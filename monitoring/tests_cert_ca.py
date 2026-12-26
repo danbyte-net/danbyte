@@ -55,7 +55,7 @@ def _three_tier():
     rk, ik, lk = _key(), _key(), _key()
     root = _mkcert("Danbyte Root CA", rk, "Danbyte Root CA", rk, ca=True)
     inter = _mkcert("Danbyte Issuing CA", ik, "Danbyte Root CA", rk, ca=True)
-    leaf = _mkcert("svc.danbyte.lan", lk, "Danbyte Issuing CA", ik, ca=False)
+    leaf = _mkcert("svc.example.lan", lk, "Danbyte Issuing CA", ik, ca=False)
     return root, inter, leaf
 
 
@@ -74,7 +74,7 @@ class ChainLinkingTests(TestCase):
     def _assert_linked(self):
         root = self._by_cn("Danbyte Root CA")
         inter = self._by_cn("Danbyte Issuing CA")
-        leaf = self._by_cn("svc.danbyte.lan")
+        leaf = self._by_cn("svc.example.lan")
         self.assertTrue(root.is_ca)
         self.assertTrue(inter.is_ca)
         self.assertFalse(leaf.is_ca)
@@ -118,7 +118,7 @@ class BundleImportTests(TestCase):
         # All three rows exist and the chain is wired up (unlike single upload,
         # which would keep only the leaf).
         self.assertEqual(Certificate.objects.filter(tenant=self.tenant).count(), 3)
-        leaf_row = Certificate.objects.get(tenant=self.tenant, subject_cn="svc.danbyte.lan")
+        leaf_row = Certificate.objects.get(tenant=self.tenant, subject_cn="svc.example.lan")
         inter_row = Certificate.objects.get(tenant=self.tenant, subject_cn="Danbyte Issuing CA")
         self.assertEqual(leaf_row.issuer_certificate_id, inter_row.id)
 
@@ -153,12 +153,12 @@ class ChainApiTests(APITestCase):
         session.save()
 
     def test_chain_action_returns_leaf_to_root(self):
-        leaf = Certificate.objects.get(tenant=self.tenant, subject_cn="svc.danbyte.lan")
+        leaf = Certificate.objects.get(tenant=self.tenant, subject_cn="svc.example.lan")
         r = self.client.get(f"/api/monitoring/certificates/{leaf.id}/chain/")
         self.assertEqual(r.status_code, 200, r.content)
         cns = [c["subject_cn"] for c in r.json()["chain"]]
         self.assertEqual(
-            cns, ["svc.danbyte.lan", "Danbyte Issuing CA", "Danbyte Root CA"]
+            cns, ["svc.example.lan", "Danbyte Issuing CA", "Danbyte Root CA"]
         )
 
     def test_authorities_lists_only_cas_with_issued_counts(self):

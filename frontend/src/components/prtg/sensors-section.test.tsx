@@ -22,7 +22,7 @@ vi.mock("@/lib/use-me", () => ({
   useMe: () => ({ me: {}, canDo: () => true, humanIds: false }),
 }))
 
-const IP = { id: "ip1", address: "10.0.0.41", dns_name: "" }
+const IP = { id: "ip1", address: "10.0.0.61", dns_name: "" }
 const IFACE = {
   id: "if1",
   name: "Gi1/0/1",
@@ -94,7 +94,7 @@ describe("PrtgSensorsSection on an object", () => {
       expect(screen.getAllByTestId("prtg-sensor-card")).toHaveLength(3)
     )
     const via = screen.getByTestId("prtg-via")
-    expect(via.textContent).toContain("via db-dev01 in PRTG")
+    expect(via.textContent).toContain("via web-01 in PRTG")
     const hrefs = [...via.querySelectorAll("a")].map((a) =>
       a.getAttribute("href")
     )

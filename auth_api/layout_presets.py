@@ -8,7 +8,7 @@ shares as the default for users, groups or the whole tenant.
                                               the preset's tables ({"dry_run"})
 
 All of it is for deployment administrators only (``can_manage_deployment`` -
-the gate the Settings → Table layouts page already uses); everyone else only
+the gate the Settings → Tables & menu page already uses); everyone else only
 receives presets, through ``GET /api/prefs/columns/<table>/``
 (``column_prefs.resolve_pref``). A preset belongs to one tenant: it is only
 found, assigned and applied inside it.
@@ -27,6 +27,7 @@ from django.views.decorators.http import require_http_methods
 from api.views import _get_active_tenant
 from audit.models import ChangeAction
 from audit.signals import _record
+from auth_api.people_scope import current as people_now
 
 from .column_prefs import clean_layout
 from .models import LayoutPreset, UserPreference
@@ -59,6 +60,8 @@ def _body(request) -> dict:
         raise _Bad("non_field_errors", f"invalid JSON: {e}") from None
     if not isinstance(data, dict):
         raise _Bad("non_field_errors", "body must be a JSON object")
+    if b"\\u0000" in request.body:
+        raise _Bad("non_field_errors", "a text can't have a NUL character in it")
     return data
 
 
@@ -116,6 +119,7 @@ def _counts(layout: dict) -> dict:
         "shown": len([c for c in order if c not in hidden]),
         "hidden": len(hidden),
         "pinned": len(layout.get("pinned", [])),
+        "widths": len(layout.get("widths") or {}),
     }
 
 
@@ -127,15 +131,13 @@ def _out(p: LayoutPreset) -> dict:
         "everyone": p.everyone,
         "weight": p.weight,
         "users": [
-            {"id": u.pk, "username": u.get_username(),
-             "display_name": u.get_full_name() or u.get_username()}
-            for u in p.users.all()
+            people_now().person(u) for u in p.users.all()
         ],
         "groups": [{"id": g.pk, "name": g.name} for g in p.groups.all()],
         "tables": {tid: _counts(lay) for tid, lay in sorted(p.layouts.items())
                    if isinstance(lay, dict)},
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
-        "created_by": p.created_by.get_username() if p.created_by_id else None,
+        "created_by": people_now().username(p.created_by),
     }
 
 

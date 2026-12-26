@@ -17,6 +17,7 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { FLOW_PROTOCOLS, PORTLESS_PROTOCOLS } from "@/lib/flows"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
@@ -244,6 +245,7 @@ function FlowEndField({
         </div>
       ) : end.kind === "ip" ? (
         <IpPicker
+          allSites
           label="Address"
           value={end.id}
           onChange={pick}
@@ -258,6 +260,7 @@ function FlowEndField({
         />
       ) : end.kind === "prefix" ? (
         <PrefixPicker
+          allSites
           label="Prefix"
           value={end.id}
           onChange={pick}
@@ -290,6 +293,7 @@ export function ApplicationFlowDialog({
   const isEdit = !!flow
   /** A generated row keeps its ends, name and application. */
   const generated = !!flow?.generated
+  useRowVersion(ENDPOINT, open ? flow : null)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const [applicationId, setApplicationId] = useState<string | null>(null)
@@ -371,6 +375,7 @@ export function ApplicationFlowDialog({
         objectType: "api.applicationflow",
         endpoint: ENDPOINT,
         id: flow?.id,
+        base: flow,
         payload: {
           ...(generated
             ? {}
@@ -445,6 +450,7 @@ export function ApplicationFlowDialog({
               <span className="ml-auto flex gap-2">
                 {flow.overridden_fields.length > 0 && (
                   <Button
+                    writes="POST /api/application-flows/{}/{}/"
                     type="button"
                     size="sm"
                     variant="outline"
@@ -455,6 +461,7 @@ export function ApplicationFlowDialog({
                   </Button>
                 )}
                 <Button
+                  writes="POST /api/application-flows/{}/{}/"
                   type="button"
                   size="sm"
                   variant="outline"

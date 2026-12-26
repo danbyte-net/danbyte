@@ -1,12 +1,15 @@
+import copy
 import re
 import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from taggit.managers import TaggableManager
 from taggit.models import GenericUUIDTaggedItemBase, TagBase
 
+from core.tag_manager import TagsManager
 from monitoring.secrets import EncryptedJSONField
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -124,6 +127,9 @@ class TaggedItem(GenericUUIDTaggedItemBase):
         on_delete=models.CASCADE,
         related_name="tagged_items",
     )
+    #: Set by a rule (``compliance.auto_tags``): ``{"since": iso time, "rules":
+    #: [{"id", "name", "kind"}]}``. None = set by hand. Only the engine writes it.
+    automatic = models.JSONField(null=True, blank=True, editable=False)
 
 
 class TimestampedModel(models.Model):
@@ -132,6 +138,72 @@ class TimestampedModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+class SettingsRow(TimestampedModel):
+    """A row of settings that several forms save, each its own part of it.
+
+    A form reads the row, changes a few fields and saves. Written whole, it
+    would put back what somebody else changed in between, silently. So a save
+    writes the fields that are different from what was read, and takes the others
+    as they are now."""
+
+    #: Fields no save changes unless it names them (``update_fields``).
+    ONLY_BY_NAME: tuple[str, ...] = ()
+
+    class Meta:
+        abstract = True
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        row = super().from_db(db, field_names, values)
+        row._remember()
+        return row
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        self._remember(fields)
+
+    def _remember(self, names=None) -> None:
+        """What the row holds, all of it or only the fields in ``names``: a
+        change to another field is still to be saved."""
+        self._read = (self.__dict__.get("_read") or {} if names is not None else {}) | {
+            f.attname: _as_read(self.__dict__[f.attname])
+            for f in self._meta.concrete_fields if f.attname in self.__dict__
+            and (names is None or f.name in names or f.attname in names)}
+
+    def save(self, *args, **kwargs):
+        read, names = self.__dict__.get("_read"), kwargs.get("update_fields")
+        if names is not None and read is not None:
+            super().save(*args, **kwargs)
+            self._remember(names)
+            return
+        if args or read is None or self._state.adding or kwargs.get("force_insert"):
+            super().save(*args, **kwargs)
+        else:
+            with transaction.atomic(using=kwargs.get("using") or self._state.db):
+                now = type(self)._base_manager.select_for_update().filter(pk=self.pk).first()
+                for name, was in read.items() if now is not None else ():
+                    mine, theirs = getattr(self, name), getattr(now, name)
+                    if (name in self.ONLY_BY_NAME or _as_read(mine) == was) \
+                            and _as_read(mine) != _as_read(theirs):
+                        setattr(self, name, _plain(theirs))
+                super().save(**kwargs)
+        self._remember()
+
+
+def _plain(value):
+    """The database hands out bytes as a view, which can't be copied."""
+    return bytes(value) if isinstance(value, memoryview) else value
+
+
+def _as_read(value):
+    """A value to compare with later: a list or a dict changes in place, and a
+    file is its name."""
+    value = _plain(value)
+    if isinstance(value, models.fields.files.FieldFile):
+        return value.name
+    return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
 
 
 class CustomFieldsMixin(models.Model):
@@ -150,7 +222,7 @@ class CustomFieldsMixin(models.Model):
 class TaggableMixin(models.Model):
     """Adds tags via the custom Tag/TaggedItem models (color-aware)."""
 
-    tags = TaggableManager(blank=True, through=TaggedItem)
+    tags = TaggableManager(blank=True, through=TaggedItem, manager=TagsManager)
 
     class Meta:
         abstract = True
@@ -218,6 +290,28 @@ class Organization(TimestampedModel):
         return self.name
 
 
+class ScheduledJob(TimestampedModel):
+    """Whether a periodic job (``core.schedule``) is on. Only a job somebody has
+    switched has a row; ``DANBYTE_SCHEDULER_OFF`` on the server wins over it. Asked
+    through ``core.job_switch``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.SlugField(max_length=64, unique=True)
+    on = models.BooleanField(default=True, db_default=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                           blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "scheduled job"
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        from .schedule import find
+
+        task = find(self.name)
+        return task.title if task else self.name
+
+
 class SiteCertificate(TimestampedModel):
     """The certificate Danbyte itself is served on - one row (``pk=1``).
 
@@ -267,7 +361,7 @@ class SiteCertificate(TimestampedModel):
         return obj
 
 
-class DeploymentSettings(TimestampedModel):
+class DeploymentSettings(SettingsRow):
     """Deployment-wide notification + outbound-delivery settings (singleton).
 
     Self-hosted installs configure a single SMTP server and outbound-delivery
@@ -276,6 +370,10 @@ class DeploymentSettings(TimestampedModel):
     tenant-scoped - so there is exactly one row (``pk=1``). The SMTP password
     lives in ``secrets`` (Fernet-encrypted), never returned in clear text.
     """
+
+    #: Changed by a superuser with a proof (auth_api.prove_setting), and by no form
+    #: that happens to save this row.
+    ONLY_BY_NAME = ("prove_ask", "prove_minutes")
 
     SECURITY_CHOICES = [
         ("none", "None"),
@@ -298,7 +396,7 @@ class DeploymentSettings(TimestampedModel):
 
     # ─── background workers ──────────────────────────────────────────────
     # How many RQ worker processes the pool runs. Applied by writing a systemd
-    # drop-in (RQ_WORKERS) and restarting danbyte-workers (Settings → Services,
+    # drop-in (RQ_WORKERS) and restarting danbyte-workers (Settings → Updates → Services,
     # superuser). Default mirrors the unit's baked-in RQ_WORKERS=8.
     rq_workers = models.PositiveSmallIntegerField(default=8)
 
@@ -403,6 +501,23 @@ class DeploymentSettings(TimestampedModel):
         default=730,
         help_text="Days to keep change-log / audit entries before pruning. "
         "0 = keep forever.",
+    )
+    #: What the change log holds of syncs and polls (audit.bookkeeping).
+    changelog_detail = models.CharField(
+        max_length=12, default="changes", db_default="changes",
+        choices=[("changes", "Changes"), ("everything", "Everything")],
+        help_text="Changes: what people change, and what a sync changes on an object. "
+        "Everything: each sync and poll as well.",
+    )
+    routine_log_retention_days = models.PositiveSmallIntegerField(
+        default=30, db_default=30,
+        help_text="Days to keep the entries of syncs and polls. 0 = keep forever.",
+    )
+    #: Entries about accounts, groups, permissions and tokens (audit.access).
+    access_log_retention_days = models.PositiveSmallIntegerField(
+        default=1825, db_default=1825,
+        help_text="Days to keep change-log entries about who may do what. "
+        "0 = keep forever. Never less than the other entries.",
     )
     # ── Housekeeping (core.housekeeping, run daily and after every upgrade) ──
     #: Before-upgrade database backups and code rollback archives kept each.
@@ -523,7 +638,7 @@ class DeploymentSettings(TimestampedModel):
     # Vault - reached directly (TLS-verified), not via the tenant SSRF guard.
     vault_addr = models.CharField(
         max_length=255, blank=True, default="",
-        help_text="Vault/OpenBao base URL, e.g. https://vault.danbyte.lan:8200.",
+        help_text="Vault/OpenBao base URL, e.g. https://vault.example.lan:8200.",
     )
     vault_mount = models.CharField(
         max_length=64, blank=True, default="danbyte",
@@ -634,6 +749,17 @@ class DeploymentSettings(TimestampedModel):
         "can override it in their preferences.",
     )
 
+    # ─── the look of a user who picked none (auth_api.user_prefs) ────────
+    default_theme = models.CharField(
+        max_length=8, default="system", db_default="system",
+        choices=[("system", "System"), ("light", "Light"), ("dark", "Dark")])
+    default_menu_style = models.CharField(
+        max_length=8, default="standard", db_default="standard",
+        choices=[("standard", "Standard"), ("side", "Side panel")])
+    default_menu_spacing = models.CharField(
+        max_length=12, default="comfortable", db_default="comfortable",
+        choices=[("comfortable", "Normal"), ("compact", "Compact")])
+
     # ─── site separation (opt-in, off by default) ────────────────────────
     # Its own override group on TenantSettings (like the floor-plan popover):
     # flipping separation must not force a tenant to fork its sharing policy.
@@ -649,6 +775,27 @@ class DeploymentSettings(TimestampedModel):
         help_text="When on, site admins (site editors, or holders of a "
         "sitesettings grant) may manage their own site's settings - e.g. "
         "email delivery.",
+    )
+    PEOPLE_VISIBILITY_CHOICES = [
+        ("tenant", "Everyone in the tenant"),
+        ("site", "Only people who share a site"),
+    ]
+    people_visibility = models.CharField(
+        max_length=8, choices=PEOPLE_VISIBILITY_CHOICES, default="tenant", db_default="tenant",
+        help_text="Whose names people see. With `site`, a person whose access "
+        "is limited to sites sees the names of the people at those sites, of "
+        "those with access to the whole tenant and of those they work with.",
+    )
+    people_pages = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Whether a person's name leads to their page for everybody "
+        "who sees the name. Off: for administrators only.",
+    )
+    # Superuser only; off clears what is stored (auth_api.last_seen).
+    show_last_seen = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Keep and show when each person last used Danbyte: one time "
+        "per person, overwritten. Off: not stored either.",
     )
 
     # ─── sharing & delegation (opt-in, off by default) ───────────────────
@@ -684,6 +831,77 @@ class DeploymentSettings(TimestampedModel):
         help_text="Allow the in-browser SSH terminal. Off by default: enabling "
         "it lets holders of the device 'connect' verb open a shell to a device "
         "through Danbyte. Sessions verify the host key and are audited.",
+    )
+    # Every open session follows a change of these (monitoring.ssh_sessions).
+    ssh_terminal_per_person = models.PositiveIntegerField(
+        default=5, db_default=5, validators=[MinValueValidator(1), MaxValueValidator(50)],
+        help_text="Open sessions one person may have.")
+    ssh_terminal_total = models.PositiveIntegerField(
+        default=50, db_default=50, validators=[MinValueValidator(1), MaxValueValidator(1000)],
+        help_text="Open sessions on this Danbyte.")
+    ssh_terminal_idle_minutes = models.PositiveIntegerField(
+        default=30, db_default=30, validators=[MinValueValidator(1), MaxValueValidator(1440)],
+        help_text="End a session after this many minutes without input.")
+    ssh_terminal_max_minutes = models.PositiveIntegerField(
+        default=480, db_default=480, validators=[MinValueValidator(1), MaxValueValidator(10080)],
+        help_text="The longest a session lasts, in minutes.")
+    ssh_terminal_keep_minutes = models.PositiveIntegerField(
+        default=2, db_default=2, validators=[MaxValueValidator(10)],
+        help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
+
+    @property
+    def terminal_on(self) -> bool:
+        """Whether the terminal may be used: the setting, unless
+        ``DANBYTE_TERMINAL_ALLOWED`` forbids it. Ask this, not the field."""
+        from django.conf import settings
+
+        return bool(settings.TERMINAL_ALLOWED and self.ssh_terminal_enabled)
+
+    # ─── API tokens and stored secrets (auth_api.prove) ────────────────────
+    tokens_may_read_secrets = models.BooleanField(
+        default=True, db_default=True,
+        help_text="An API token may be allowed to read stored secrets, by somebody who "
+        "may reveal them. Off: none can, whatever it is set to.",
+    )
+
+    # ─── personal logins (monitoring.personal_logins) ─────────────────────
+    PERSONAL_LOGIN_CHOICES = [
+        ("on", "Passwords and SSH keys"),
+        ("keys", "SSH keys only"),
+        ("off", "Off"),
+    ]
+    personal_logins = models.CharField(
+        max_length=8, choices=PERSONAL_LOGIN_CHOICES, default="on", db_default="on",
+        help_text="Whether people may keep logins of their own for the SSH terminal.",
+    )
+    personal_login_max_age_days = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="A personal login has to be typed again after this many days. "
+        "Empty: never.",
+    )
+    personal_login_show_own = models.BooleanField(
+        default=False, db_default=False,
+        help_text="A person may read their own saved password again, after proving "
+        "it's them. Off: it can only be replaced.",
+    )
+
+    # ─── Prove it's you (auth_api.prove) ──────────────────────────────────
+    # Changed by a superuser in the browser only (auth_api.prove_setting) or on
+    # the server; deliberately in no general settings form.
+    PROVE_ASK_CHOICES = [
+        ("always", "Always"),
+        ("secrets", "Only for secrets"),
+        ("off", "Off"),
+    ]
+    prove_ask = models.CharField(
+        max_length=8, choices=PROVE_ASK_CHOICES, default="always", db_default="always",
+        help_text="When a signed-in person has to prove it's them before a stored secret "
+        "is shown, sent somewhere new, or used.",
+    )
+    prove_minutes = models.PositiveSmallIntegerField(
+        default=5, db_default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(60)],
+        help_text="How long one proof counts, in minutes.",
     )
 
     # ─── built-in discovery (#451) ─────────────────────────────────────────
@@ -764,8 +982,15 @@ class DeploymentSettings(TimestampedModel):
         max_length=64,
         blank=True,
         default="",
-        help_text="IANA timezone (e.g. Europe/Copenhagen) the UI renders "
-        "times in. Blank = the server's TIME_ZONE.",
+        help_text="IANA timezone (e.g. Europe/Copenhagen) for what no one "
+        "person reads (reports, digests, channel mails) and, with "
+        "one_timezone, for every page. Blank = the server's TIME_ZONE.",
+    )
+    one_timezone = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="Everybody sees times in display_timezone. Off: each person "
+        "sees them in the zone of their own computer.",
     )
 
     # ─── human-readable object numbers (numid) ───────────────────────────
@@ -863,6 +1088,10 @@ class DeploymentSettings(TimestampedModel):
     # a fresh install, which is what opens the wizard; the migration that
     # added it marks every install that already had data as complete.
     setup_completed_at = models.DateTimeField(null=True, blank=True)
+
+    # Set while the administrators know that the scheduler has stopped: when it
+    # last ran (core/scheduler_watch.py).
+    scheduler_down_since = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "deployment settings"
@@ -1087,8 +1316,9 @@ class BookmarkFolder(TimestampedModel):
 
 class Bookmark(TimestampedModel):
     """A per-user saved page link, surfaced on the dashboard. Stores the SPA
-    path (with query string) so a filtered view can be saved verbatim. Scoped
-    to the user, not the tenant - bookmarks follow the person."""
+    path (with query string) so a filtered view can be saved verbatim. A page
+    that every tenant has follows the person; one device or a filtered list
+    stays in its tenant (``core.bookmarks.for_every_tenant``)."""
 
     from django.conf import settings as _settings
 
@@ -1105,6 +1335,10 @@ class Bookmark(TimestampedModel):
         blank=True,
         related_name="bookmarks",
     )
+    #: The tenant it belongs to. None: shown in all of them.
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+    )
     label = models.CharField(max_length=120)
     url = models.CharField(max_length=500, help_text="SPA path, e.g. /prefixes?status=active")
     weight = models.IntegerField(default=0)
@@ -1112,7 +1346,9 @@ class Bookmark(TimestampedModel):
     class Meta:
         ordering = ["folder__weight", "folder__name", "weight", "label"]
         constraints = [
-            models.UniqueConstraint(fields=["user", "url"], name="uniq_user_bookmark_url")
+            models.UniqueConstraint(
+                fields=["user", "tenant", "url"], name="uniq_user_tenant_bookmark_url",
+                nulls_distinct=False)
         ]
 
     def __str__(self) -> str:
@@ -1155,6 +1391,11 @@ class TenantGroup(TimestampedModel):
         return self.name
 
 
+def tenant_picture_to(instance, filename) -> str:
+    """A random name, which says nothing of the tenant."""
+    return f"tenant-pictures/{uuid.uuid4().hex}.webp"
+
+
 class Tenant(TimestampedModel):
     """Hard isolation scope inside an organization.
 
@@ -1181,8 +1422,18 @@ class Tenant(TimestampedModel):
         validators=[validate_hex_color],
         help_text="Optional 7-char hex. Used as a small indicator dot in the topbar.",
     )
+    #: Fitted into a square on upload (core.pictures). Blank = the first letter.
+    picture = models.FileField(
+        upload_to=tenant_picture_to, max_length=255, blank=True, default="", db_default="",
+    )
+    #: ``light`` or ``dark``: the tile its picture reads on.
+    picture_ground = models.CharField(max_length=8, blank=True, default="", db_default="")
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    #: Set while a background run deletes it (``core.tenant_lock``), with what
+    #: ``is_active`` was before: it is off meanwhile.
+    deleting_at = models.DateTimeField(null=True, blank=True, editable=False)
+    deleting_was_active = models.BooleanField(null=True, blank=True, editable=False)
     prefs = models.JSONField(
         default=dict, blank=True,
         help_text=("Tenant-wide admin-set defaults: page size override, "
@@ -1198,7 +1449,11 @@ class Tenant(TimestampedModel):
         return self.name
 
 
-class TenantSettings(TimestampedModel):
+#: What a token, a script or an assistant may write (auth_api.write_modes).
+WRITE_MODES = [("full", "Write live"), ("propose", "Propose only"), ("read", "Read only")]
+
+
+class TenantSettings(SettingsRow):
     """Per-tenant overrides of selected :class:`DeploymentSettings` groups.
 
     Each group carries an ``override_*`` toggle - off (the default, and the
@@ -1219,7 +1474,8 @@ class TenantSettings(TimestampedModel):
     # ─── per-group override toggles (off = inherit deployment default) ────
     override_email = models.BooleanField(default=False)
     override_ldap = models.BooleanField(default=False)
-    override_ui = models.BooleanField(default=False)
+    override_human_ids = models.BooleanField(db_default=False, default=False)
+    override_device_fields = models.BooleanField(default=False, db_default=False)
     override_sharing = models.BooleanField(default=False)
 
     # Default dashboard widget layout for NEW users of this tenant (a list of
@@ -1237,15 +1493,13 @@ class TenantSettings(TimestampedModel):
     smtp_username = models.CharField(max_length=255, blank=True, default="")
     email_from = models.CharField(max_length=255, blank=True, default="")
 
-    # ─── UI policy (mirrors DeploymentSettings) ────────────────────────────
+    # ─── device fields, object numbers (mirror DeploymentSettings) ─────────
     device_field_visibility = models.JSONField(default=dict, blank=True)
     human_ids_enabled = models.BooleanField(default=True)
 
     # ─── floor-plan popover (its OWN override group) ───────────────────────
-    # Deliberately not under `override_ui`: that group also carries device-field
-    # visibility and human IDs, so riding it would force a tenant to override
-    # those just to change the popover. Tenants genuinely differ here, so it
-    # gets its own switch.
+    # Each group has a switch of its own, so a tenant that changes one does not
+    # stop following the others.
     override_floorplan_popover = models.BooleanField(default=False)
     floorplan_popover_fields = models.JSONField(default=list, blank=True)
     floorplan_popover_tile_overrides = models.JSONField(default=dict, blank=True)
@@ -1277,9 +1531,33 @@ class TenantSettings(TimestampedModel):
     override_separation = models.BooleanField(default=False)
     enhanced_site_separation = models.BooleanField(default=False)
     allow_site_settings = models.BooleanField(default=False)
+    people_visibility = models.CharField(
+        max_length=8, choices=DeploymentSettings.PEOPLE_VISIBILITY_CHOICES,
+        default="tenant", db_default="tenant",
+    )
+    people_pages = models.BooleanField(default=True, db_default=True)
 
     # ─── sharing & delegation (mirrors DeploymentSettings) ─────────────────
     allow_site_editor_delegation = models.BooleanField(default=False)
+    # Any site may send equipment to any other site of the tenant without
+    # rights there (docs/features/deliveries.md); off leaves sending to
+    # people who may change devices at both ends. Tenant-only, no mirror.
+    sites_may_send = models.BooleanField(default=True, db_default=True)
+    # Whether change sets need approval at all. The rules say which and by whom
+    # (planning.ApprovalRule); this follows them, and on without any rule it
+    # asks for one technical approval on every set, as it did before the rules.
+    change_sets_need_approval = models.BooleanField(default=False, db_default=False)
+    # What a set must say before it is submitted for a business approval
+    # (planning.approval_rules.FIELDS); null is the default choice.
+    change_set_fields = models.JSONField(null=True, blank=True)
+    # The most an API token, a script and an assistant may do here
+    # (auth_api.write_modes): it wins over what each one is set to.
+    max_token_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
+    max_script_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
+    max_agent_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
 
     # ─── date & time display (its OWN override group, mirrors Deployment) ──
     # Same reasoning as separation/popover: changing the date format must not
@@ -1294,6 +1572,7 @@ class TenantSettings(TimestampedModel):
         max_length=4, choices=DeploymentSettings.TIME_STYLE_CHOICES, default="24h"
     )
     display_timezone = models.CharField(max_length=64, blank=True, default="")
+    one_timezone = models.BooleanField(default=False, db_default=False)
 
     # ─── email digest (mirrors DeploymentSettings; own override group) ────
     override_digest = models.BooleanField(default=False)
@@ -1485,13 +1764,23 @@ class TenantSettings(TimestampedModel):
     def __str__(self) -> str:
         return f"Settings for {self.tenant.name}"
 
+    @property
+    def override_ui(self) -> bool:
+        """The switch the API had for object numbers and device fields
+        together, before each got its own."""
+        return self.override_human_ids and self.override_device_fields
+
     @classmethod
     def for_tenant(cls, tenant) -> "TenantSettings":
+        from . import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant).first() or cls(tenant=tenant)
         obj, _ = cls.objects.get_or_create(tenant=tenant)
         return obj
 
 
-class SiteSettings(TimestampedModel):
+class SiteSettings(SettingsRow):
     """Per-SITE settings overrides - the third layer (site → tenant →
     deployment), for orgs whose sites run their own IT.
 
@@ -1520,6 +1809,14 @@ class SiteSettings(TimestampedModel):
     # Fernet-encrypted {"password": smtp}.
     secrets = EncryptedJSONField(default=dict, blank=True)
 
+    # Told about deliveries to this site besides its local IT
+    # (deliveries.notify). The mailbox gets only what is safe outside.
+    delivery_users = models.ManyToManyField(
+        "auth.User", blank=True, related_name="+")
+    delivery_groups = models.ManyToManyField(
+        "auth.Group", blank=True, related_name="+")
+    delivery_mailbox = models.EmailField(blank=True, default="", db_default="")
+
     class Meta:
         verbose_name = "site settings"
         verbose_name_plural = "site settings"
@@ -1529,6 +1826,10 @@ class SiteSettings(TimestampedModel):
 
     @classmethod
     def for_site(cls, site) -> "SiteSettings":
+        from . import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(site=site).first() or cls(site=site)
         obj, _ = cls.objects.get_or_create(site=site)
         return obj
 

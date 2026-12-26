@@ -12,6 +12,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -89,6 +90,89 @@ class AdminUpgradeTests(SimpleTestCase):
                 mock.patch.object(ADMIN.time, "sleep"):
             self.assertEqual(ADMIN._follow_upgrade(self.ctx), 0)
 
+    def test_online_downloads_on_a_bundle_install(self):
+        (self.app / ".git").rmdir()
+        calls = []
+
+        def manage(ctx, args, **kw):
+            calls.append(args)
+            return _run(out="v0.22.0\n" if "--dry-run" in args else "")
+
+        with mock.patch.object(ADMIN, "_upgrade_busy", return_value=""), \
+                mock.patch.object(ADMIN, "manage", side_effect=manage):
+            ADMIN.cmd_upgrade(self.ctx, self.args(tag=None, no_follow=True))
+            ADMIN.cmd_upgrade(self.ctx, self.args(tag="v0.22.0-dev5", no_follow=True))
+        self.assertEqual(calls, [["start_upgrade", "--newest", "--dry-run"],
+                                 ["start_upgrade", "--tag", "v0.22.0"],
+                                 ["start_upgrade", "--tag", "v0.22.0-dev5"]])
+
+    def _follow(self, *statuses) -> tuple[int, str]:
+        """Follow an upgrade that goes through ``statuses``, then ends."""
+        left = list(statuses)
+        path = self.app / ".upgrade-status.json"
+
+        def sleep(_):
+            if left:
+                path.write_text(json.dumps(left.pop(0)))
+
+        def unit(*a, **k):
+            return _run(out="active" if left else "inactive")
+
+        printed = io.StringIO()
+        with mock.patch.object(ADMIN, "systemctl", side_effect=unit), \
+                mock.patch.object(ADMIN.time, "sleep", side_effect=sleep), \
+                contextlib.redirect_stdout(printed):
+            code = ADMIN._follow_upgrade(self.ctx)
+        return code, printed.getvalue()
+
+    def test_following_prints_the_download(self):
+        def at(mb):
+            return {"state": "running", "step": "download",
+                    "download": {"done": mb * 1_000_000, "total": 500_000_000}}
+
+        code, text = self._follow(at(10), at(20), at(260), {"state": "running", "step": "backup"},
+                                  {"state": "done", "step": "done", "version_to": "0.22.0"})
+        self.assertEqual(code, 0)
+        self.assertEqual(text.count("Downloading"), 2, text)
+        self.assertIn("Downloading 260 of 500 MB\n  backup", text)
+
+    def test_following_a_download_that_was_killed_ends(self):
+        code, text = self._follow({"state": "running", "step": "download"})
+        self.assertEqual(code, 1)
+        self.assertIn("the download stopped. Nothing was changed.", text)
+
+    def test_a_killed_download_does_not_hold_the_next_one(self):
+        lock = self.app / ".upgrade.lock"
+        lock.write_text(json.dumps({"download": True, "launch_confirmed": True}))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="inactive")):
+            self.assertEqual(ADMIN._upgrade_busy(self.ctx), "")
+            lock.write_text(json.dumps({"download": False, "launch_confirmed": True}))
+            self.assertIn("lock is held", ADMIN._upgrade_busy(self.ctx))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="active")):
+            self.assertIn("is running", ADMIN._upgrade_busy(self.ctx))
+
+    def test_the_lock_a_finished_upgrade_left_does_not_hold_the_next_one(self):
+        lock, status = self.app / ".upgrade.lock", self.app / ".upgrade-status.json"
+        lock.write_text(json.dumps({"launch_confirmed": True, "status_started_at": 100.7}))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="inactive")):
+            for state, started, held in (("done", 100, False), ("failed", 100, False),
+                                         ("running", 100, True), ("done", 90, True)):
+                status.write_text(json.dumps({"state": state, "started_at": started}))
+                with self.subTest(state=state, started=started):
+                    self.assertEqual(bool(ADMIN._upgrade_busy(self.ctx)), held)
+
+    def test_an_upgrade_killed_early_holds_the_next_one_two_minutes(self):
+        lock = self.app / ".upgrade.lock"
+        (self.app / ".upgrade-status.json").write_text(
+            json.dumps({"state": "running", "step": "backup", "started_at": 1}))
+        with mock.patch.object(ADMIN, "systemctl", return_value=_run(out="inactive")):
+            for ago, held in ((60, True), (130, False)):
+                lock.write_text(json.dumps({
+                    "launch_confirmed": True, "via": "systemd-run", "status_started_at": 1.5,
+                    "launched_at": time.time() - ago}))
+                with self.subTest(ago=ago):
+                    self.assertEqual(bool(ADMIN._upgrade_busy(self.ctx)), held)
+
     def test_recover_runs_the_stages_recovery_with_retry(self):
         self.assertEqual(ADMIN.cmd_upgrade_recover(self.ctx, None), 0)   # nothing to do
         root = self.tmp / ".danbyte-upgrade"
@@ -104,12 +188,12 @@ class AdminUpgradeTests(SimpleTestCase):
         argv = sh.call_args.args[0]
         self.assertEqual(argv, ["/bin/sh", str(root / "recover" / "recover.sh"), "--retry"])
 
-    def test_docker_gets_the_host_sequence(self):
+    def test_docker_is_sent_to_the_steps(self):
         ctx = ADMIN.Ctx(app=self.app, shape="docker")
         with mock.patch.object(ADMIN, "die", side_effect=SystemExit) as die:
             with self.assertRaises(SystemExit):
                 ADMIN.cmd_upgrade(ctx, self.args())
-        self.assertIn("docker compose stop scheduler workers fastlane ws", die.call_args.args[0])
+        self.assertIn("getting-started/docker.md", die.call_args.args[0])
 
 
 class AdminStatusTests(SimpleTestCase):

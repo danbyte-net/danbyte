@@ -14,6 +14,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { numidColumn } from "@/components/cells/numid"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -122,7 +123,9 @@ function FhrpGroupsPage() {
   )
 
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets([protoFilter, setProtoFilter], [tagFilter, setTagFilter])}
+    >
       <FacetGroup
         label="Protocol"
         options={facets.proto}

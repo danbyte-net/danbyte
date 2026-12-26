@@ -3,6 +3,7 @@ how the admins hear about an upgrade nobody watched."""
 from __future__ import annotations
 
 import time
+import unittest
 from unittest.mock import patch
 
 from django.core import mail
@@ -15,6 +16,15 @@ from core.models import DeploymentSettings, ScheduledRun
 def _rel(tag: str, prerelease: bool = False) -> dict:
     return {"tag": tag, "name": tag, "body": "", "published_at": None,
             "prerelease": prerelease, "has_binary": False}
+
+
+def setUpModule():
+    """No test here asks GitHub for the security advisories."""
+    from unittest import mock
+
+    patcher = mock.patch("core.advisories.fetch", return_value=[])
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TickTestCase(TestCase):
@@ -148,7 +158,7 @@ class ReportTests(TickTestCase):
         run = ScheduledRun.objects.get(name="upgrade")
         self.assertEqual(run.status, ScheduledRun.FAILED)
         self.assertIn("Upgrade to 0.17.0-dev2 failed", mail.outbox[0].subject)
-        self.assertIn("Step verify", mail.outbox[0].body)
+        self.assertIn("Step: verify", mail.outbox[0].body)
 
     def test_a_watched_upgrade_that_worked_is_not_mailed(self):
         self.finished(trigger="button")

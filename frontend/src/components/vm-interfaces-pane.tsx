@@ -17,6 +17,7 @@ import {
   type VMInterfaceModel,
   type VMInterfaceWritePayload,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -62,6 +63,7 @@ import {
 import { VlanBadge } from "@/components/cells/vlan-badge"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /** Field keys as an iface_change payload spells them. */
@@ -597,6 +599,7 @@ function VMInterfaceForm({
 }) {
   const isEdit = !!iface
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(iface, "/api/vm-interfaces/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(iface?.name ?? "")
@@ -630,7 +633,7 @@ function VMInterfaceForm({
   })
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const vrfs = useQuery({
@@ -666,6 +669,7 @@ function VMInterfaceForm({
         objectType: "api.vminterface",
         endpoint: "/api/vm-interfaces/",
         id: isEdit ? iface!.id : undefined,
+        base: opened,
         payload,
       })
     },

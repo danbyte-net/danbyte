@@ -28,7 +28,7 @@ import { KvCard, type KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
 import { EmbeddedL2VPNTable } from "@/components/embedded-tables"
 import { VlanDeleteDialog } from "@/components/vlan-delete-dialog"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
@@ -104,7 +104,7 @@ function VlanDetailBody({ vlan: v }: { vlan: VLAN }) {
           badges={
             <>
               <span className="text-sm text-muted-foreground">{v.name}</span>
-              <ViolationBadge objectId={v.id} prominent />
+              <ObjectViolationBadge type="vlan" id={v.id} />
             </>
           }
           tags={v.tags.length > 0 && <TagList tags={v.tags} listTo="/vlans" />}

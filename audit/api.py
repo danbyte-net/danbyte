@@ -5,15 +5,22 @@ from django.apps import apps as django_apps
 from django.core.exceptions import FieldError
 from django.db.models import CharField, Q
 from django.db.models.functions import Cast
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.edit_version import EditVersionMixin
 from api.views import _get_active_tenant
 from api.viewsets import StandardPagination
+from auth_api.people_scope import MACHINES, NAME_COLUMN, MachineText, StoredName
+from auth_api.people_scope import current as people_now
 
+from . import events
+from .access import TYPES as ACCESS_TYPES
+from .access import Reader as AccessReader
 from .models import ChangeLogEntry, JournalEntry
 
 
@@ -210,7 +217,37 @@ def _tenant_gate(tenant):
     )
 
 
+def _at_working_site(request, qs):
+    """The tenant-wide change log and journal at the working site, by the
+    stored ``object_site_id``. A display filter: :func:`_visibility_q` is
+    what decides who may read a row."""
+    return qs.filter(_working_site_q(request))
+
+
+def _working_site_q(request) -> Q:
+    from auth_api import working_site
+
+    site = working_site.active_site(request)
+    return Q() if site is None else Q(object_site_id=site.pk) | Q(object_site_id__isnull=True)
+
+
 def _visibility_q(request):
+    """:func:`_granted_q` without the history of the contacts that are
+    somebody the caller may not see (auth_api.people_scope). A deleted
+    contact can't be told apart any more, so it is left out too."""
+    q = _granted_q(request)
+    people = people_now()
+    if q is None or people.everyone:
+        return q
+    from api.models import Contact
+
+    seen = Contact.objects.filter(
+        people.contacts(), tenant=_get_active_tenant(request),
+    ).annotate(key=Cast("pk", CharField())).values("key")
+    return q & (~Q(object_type="api.contact") | Q(object_id__in=seen))
+
+
+def _granted_q(request):
     """A ``Q`` selecting only the audit rows the caller may view - row/site
     aware via the stored ``object_site_id`` (so it still works after the object
     is deleted, unlike re-fetching the object). Returns ``Q(pk__in=[])`` when
@@ -224,7 +261,7 @@ def _visibility_q(request):
     constrained grants fail closed once the live object is gone."""
     from auth_api import rbac
     from auth_api.object_types import grant_covers, model_for
-    from auth_api.site_paths import site_path_for
+    from auth_api.site_paths import any_of, site_path_for
 
     user = request.user
     tenant = _get_active_tenant(request)
@@ -279,7 +316,11 @@ def _visibility_q(request):
             continue
 
         for permission in granting:
-            if permission.constraints:
+            # A "+" path's rows belong to several sites, but the stored site
+            # is one of them: a grant limited to sites reads them live.
+            live = permission.constraints or (
+                site_path and any_of(site_path) and site_ids_of[permission.pk])
+            if live:
                 base = model._default_manager.all()
                 if label == "core.tenant":
                     base = base.filter(pk=tenant.pk)
@@ -406,6 +447,11 @@ def _resolve_labels(model, ids, scope=None) -> dict:
     out: dict = dict.fromkeys(ids)
     if not parsed:
         return out
+    if hasattr(model, "now_at"):
+        # Rows that went into another one keep their name.
+        there = set(model.objects.filter(pk__in=parsed.values()).values_list("pk", flat=True))
+        moved = model.now_at(pk for pk in parsed.values() if pk not in there)
+        parsed = {raw: moved.get(str(pk), pk) for raw, pk in parsed.items()}
     shown = set(parsed.values())
     if scope is not None:
         try:
@@ -511,21 +557,36 @@ def _labels_for_rows(rows, scope=None, snapshots=False) -> dict:
 
 class ChangeLogSerializer(serializers.ModelSerializer):
     action_display = serializers.CharField(source="get_action_display", read_only=True)
+    user_name = StoredName("user_name", account="user_id")
+    cause = MachineText()
+    object_repr = MachineText()
     change_count = serializers.SerializerMethodField()
     changes = serializers.SerializerMethodField()
+    facts = serializers.SerializerMethodField()
     object_exists = serializers.SerializerMethodField()
+    user_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = ChangeLogEntry
         fields = [
-            "id", "timestamp", "user_name", "action", "action_display",
+            "id", "timestamp", "user_name", "user_avatar", "action", "action_display",
             "object_type", "object_label", "object_id", "object_repr",
-            "object_exists", "changes", "change_count", "request_id", "via",
-            "cause",
+            "object_exists", "changes", "facts", "change_count", "request_id", "via",
+            "cause", "routine",
         ]
+
+    def get_user_avatar(self, obj) -> dict | None:
+        return people_now().avatar(obj.user)
 
     def get_change_count(self, obj) -> int:
         return len(obj.changes or {})
+
+    @extend_schema_field({"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string"}, "label": {"type": "string"}, "value": {"type": "string"}}}})
+    def get_facts(self, obj) -> list[dict]:
+        """What ``changes`` holds that is no before and after (the host of a
+        terminal session), as labelled text."""
+        return events.facts(obj.changes)
 
     def to_representation(self, obj):
         """A field the object's API hides from this caller (a contract's
@@ -533,6 +594,8 @@ class ChangeLogSerializer(serializers.ModelSerializer):
         from core.hidden_fields import hidden_history_fields, strip_history
 
         data = super().to_representation(obj)
+        if obj.object_type in ACCESS_TYPES:
+            return self._read_access(obj, data)
         request = self.context.get("request")
         if request is None:
             return data
@@ -544,10 +607,49 @@ class ChangeLogSerializer(serializers.ModelSerializer):
             for key in ("changes", "pre_change", "post_change"):
                 if key in data:
                     data[key] = strip_history(data[key], hidden)
+            data["facts"] = [f for f in data["facts"] if f["key"] not in hidden]
             data["change_count"] = len(data.get("changes") or {})
         masker = self._name_masker(obj, memo)
         if masker is not None:
             data = masker.mask_history(obj, data)
+        return self._mask_people(data)
+
+    @staticmethod
+    def _mask_people(data):
+        """Names an object keeps as text (who authorised a scan) read as the
+        caller may read them. The accounts it links are cut with the other
+        related rows."""
+        people = people_now()
+        if people.everyone:
+            return data
+        for key in ("pre_change", "post_change"):
+            snap = data.get(key)
+            if isinstance(snap, dict):
+                data[key] = {k: people.custom_fields(v) if k in ("custom_fields", "cf_values")
+                             else people.stored(v) if v and NAME_COLUMN.match(k) else v
+                             for k, v in snap.items()}
+        changes = data.get("changes")
+        if isinstance(changes, dict):
+            data["changes"] = {
+                k: {side: people.stored(v) if v and side in ("old", "new") else v
+                    for side, v in diff.items()}
+                if NAME_COLUMN.match(k) and isinstance(diff, dict)
+                else {side: people.custom_fields(v) for side, v in diff.items()}
+                if k in ("custom_fields", "cf_values") and isinstance(diff, dict) else diff
+                for k, diff in changes.items()}
+        return data
+
+    def _read_access(self, obj, data):
+        """An entry about an account, a group, a permission or a token, with
+        the names this reader may have. Without a reader, none."""
+        reader = self.context.get("access_reader")
+        if reader is None or not reader.some:
+            return {**data, "changes": {}, "change_count": 0,
+                    **{k: None for k in ("pre_change", "post_change") if k in data}}
+        data["changes"] = reader.changes(obj.changes)
+        for key in ("pre_change", "post_change"):
+            if key in data:
+                data[key] = reader.snapshot(getattr(obj, key))
         return data
 
     def _name_masker(self, obj, memo):
@@ -742,7 +844,7 @@ class ChangeLogDetailSerializer(ChangeLogSerializer):
 
 
 class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = ChangeLogEntry.objects.select_related("user").all()
+    queryset = ChangeLogEntry.objects.select_related("user__profile").all()
     serializer_class = ChangeLogSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
@@ -760,13 +862,27 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         vis = _visibility_q(self.request)
         tenant = _get_active_tenant(self.request)
 
+        # Who may do what (audit.access) is read by administrators, whatever
+        # tenant wrote it down: an OR beside the gates of everything else.
+        access = self._reader()
+        mine = access.q() if access.some else None
+
+        def seen(gate):
+            """The entries behind ``gate``, a Q, and this reader's own rights,
+            with the access entries they may read."""
+            q = gate if vis is None else gate & vis
+            return self.queryset.filter(q if mine is None else q | mine)
+
         # Detail: one entry by id, within the active tenant (+ tenant-less
         # entries for global models) so a foreign entry UUID can't be read by IDOR.
         if self.action == "retrieve":
-            qs = self.queryset.filter(_tenant_gate(tenant))
-            return qs.filter(vis) if vis is not None else qs
+            return seen(_tenant_gate(tenant))
 
         p = self.request.query_params
+        if p.get("routine") != "1":
+            # Syncs and polls, logged with Change log detail on Everything.
+            quiet = Q(routine=False)
+            vis = quiet if vis is None else vis & quiet
         object_id = p.get("object_id")
 
         # Multi-object history (the device time machine: one device plus its
@@ -775,40 +891,49 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         object_ids = p.get("object_ids")
         if object_ids:
             ids = [x for x in object_ids.split(",") if x][:500]
-            qs = self.queryset.filter(object_id__in=ids).filter(
-                _tenant_gate(tenant)
-            )
+            qs = seen(_tenant_gate(tenant)).filter(object_id__in=ids)
             otype = p.get("object_type")
             if otype:
                 qs = qs.filter(object_type=otype)
-            return qs.filter(vis) if vis is not None else qs
+            return qs
 
         # Per-object history (a detail-page History tab): scope to that object,
         # within the active tenant (tenant-less component rows bound by site).
         if object_id:
-            qs = self.queryset.filter(object_id=object_id).filter(
-                _tenant_gate(tenant)
-            )
-            otype = p.get("object_type")
+            qs, otype = seen(_tenant_gate(tenant)), p.get("object_type")
+            if otype in ACCESS_TYPES:
+                # A group's page shows who joined it: an entry on the user.
+                return qs.filter(Q(object_type=otype, object_id=object_id) | Q(
+                    access=True, about__contains=[f"{otype}:{object_id}"]))
+            qs = qs.filter(object_id=object_id)
             if otype:
                 qs = qs.filter(object_type=otype)
-            return qs.filter(vis) if vis is not None else qs
+            return qs
 
         # Global list: tenant-scoped.
-        qs = self.queryset.filter(tenant=tenant) if tenant else self.queryset.none()
+        here = Q(tenant=tenant) if tenant else Q(pk__in=[])
+        qs = seen(here & _working_site_q(self.request))
+        if p.get("access") == "1":
+            qs = qs.filter(access=True)
         for key in ("action", "object_type", "via"):
             v = p.get(key)
             if v:
                 qs = qs.filter(**{key: v})
+        if p.get("user_id"):
+            qs = qs.filter(people_now().asked("user", p["user_id"], self.request.user))
         user = p.get("user")
         if user:
             # The filter is a dropdown of exact actor names now - a substring
             # match made "admin" also return "administrator"'s rows.
-            qs = qs.filter(user_name=user)
+            qs = qs.filter(user_name=user).filter(_named_q())
         search = p.get("search")
         if search:
             qs = qs.filter(object_repr__icontains=search)
-            qs = qs.filter(vis) if vis is not None else qs
+            hidden = people_now().named_like(search)
+            if hidden:
+                # An entry titled after somebody the reader may not see is
+                # not found by their name.
+                qs = qs.exclude(object_repr__iregex=hidden)
             # A generated flow's stored name may name a host the caller
             # may not view; it matches only as the caller reads it (#453).
             from core.hidden_fields import MASKED_NAMES, name_masker
@@ -820,8 +945,16 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
                 if masker is not None and id(masker) not in done:
                     done.add(id(masker))
                     qs = masker.narrow_history_search(qs, search)
-            return qs
-        return qs.filter(vis) if vis is not None else qs
+        return qs
+
+    def _reader(self):
+        if getattr(self, "_access_reader", None) is None:
+            self._access_reader = AccessReader(
+                self.request.user, _get_active_tenant(self.request))
+        return self._access_reader
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "access_reader": self._reader()}
 
     @action(detail=False, methods=["get"], url_path="users")
     def users(self, request):
@@ -831,7 +964,7 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         rides the same row-visibility gate as the entries themselves."""
         names = (
             self.get_queryset()
-            .exclude(user_name="")
+            .exclude(user_name="").filter(_named_q())
             .values_list("user_name", flat=True)
             .distinct()
             .order_by("user_name")
@@ -839,17 +972,34 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({"results": list(names[:500])})
 
 
+def _named_q():
+    """Entries by a person the reader sees, or by none: asking for a hidden
+    name answers as if nobody had it."""
+    people = people_now()
+    return Q() if people.everyone else (
+        people.q("user") | Q(user__isnull=True, user_name__in=_machine_names()))
+
+
+def _machine_names():
+    return [n for m in MACHINES for n in (m, m.capitalize(), m.upper(), m.title())]
+
+
 class JournalEntrySerializer(serializers.ModelSerializer):
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    author_name = StoredName("author_name", account="created_by_id")
     can_edit = serializers.SerializerMethodField()
+    author_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
         fields = [
             "id", "object_type", "object_id", "kind", "kind_display",
-            "comments", "author_name", "created_at", "updated_at", "can_edit",
+            "comments", "author_name", "author_avatar", "created_at", "updated_at", "can_edit",
         ]
         read_only_fields = ["id", "author_name", "created_at", "updated_at"]
+
+    def get_author_avatar(self, obj) -> dict | None:
+        return people_now().avatar(obj.created_by)
 
     def get_can_edit(self, obj) -> bool:
         user = getattr(self.context.get("request"), "user", None)
@@ -859,6 +1009,10 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         """A requirement's note on a pair names it by its flow's name: an
         end the caller may not view reads Hidden there (#453)."""
         data = super().to_representation(obj)
+        people = people_now()
+        if people.viewer is None or obj.created_by_id != people.viewer.pk:
+            # Your own note stays as you typed it, so an edit saves it whole.
+            data["comments"] = people.mentions(data.get("comments"))
         if obj.object_type != "api.applicationflowrequirement":
             return data
         from core.hidden_fields import name_masker
@@ -875,7 +1029,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return data
 
 
-class JournalEntryViewSet(viewsets.ModelViewSet):
+class JournalEntryViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Per-object journal notes. List is scoped to one object via
     ?object_type=&object_id= (the detail-page Journal tab); a tenant-wide list
     otherwise. Authors (or superusers) may edit/delete their own notes."""
@@ -885,7 +1039,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_queryset(self):
-        qs = JournalEntry.objects.select_related("created_by")
+        qs = JournalEntry.objects.select_related("created_by__profile")
         p = self.request.query_params
         otype, oid = p.get("object_type"), p.get("object_id")
         tenant = _get_active_tenant(self.request)
@@ -902,6 +1056,8 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
             )
             return out.filter(vis) if vis is not None else out
         out = qs.filter(tenant=tenant) if tenant else qs.none()
+        if self.action == "list":
+            out = _at_working_site(self.request, out)
         return out.filter(vis) if vis is not None else out
 
     def perform_create(self, serializer):
@@ -931,7 +1087,8 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
             if task is not None:
                 mentioned = [
                     u.pk
-                    for u in notifications.parse_mentions(entry.comments, task.tenant)
+                    for u in notifications.parse_mentions(
+                        entry.comments, task.tenant, user)
                 ]
                 notifications.enqueue(
                     notifications.send_commented,

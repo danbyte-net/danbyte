@@ -46,6 +46,7 @@ export function AutomationTargetDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/automation-targets/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

@@ -146,7 +146,7 @@ describe("LocationForm type and code", () => {
     fireEvent.change(within(field("Name")).getByRole("textbox"), {
       target: { value: "Building A" },
     })
-    fireEvent.change(within(field("Code")).getByRole("textbox"), {
+    fireEvent.change(within(field("Short name")).getByRole("textbox"), {
       target: { value: " A1 " },
     })
     await pick("Site", "Campus")

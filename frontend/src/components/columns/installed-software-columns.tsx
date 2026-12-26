@@ -3,11 +3,17 @@ import { Link } from "@tanstack/react-router"
 
 import type { InstalledSoftware, InstalledSoftwareSource } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
 import { EolBadge, eolColumn } from "@/components/cells/eol-cell"
 import { LifetimeBar } from "@/components/cells/lifecycle-cell"
 import { timeAgoColumn } from "@/components/cells/time-ago"
+import { ServicesCell, servicesText } from "@/components/cells/services-cell"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -163,6 +169,18 @@ export function buildInstalledSoftwareColumns<
             ) : (
               dash
             )}
+            {r.version && r.version_source === "banner" && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary" tabIndex={0}>
+                    Banner
+                  </Badge>
+                </TooltipTrigger>
+                <TooltipContent variant="panel">
+                  By version from a banner, may be patched
+                </TooltipContent>
+              </Tooltip>
+            )}
             {drift && (
               <Badge variant="warning">
                 Discovery reads {r.observed_version}
@@ -191,20 +209,10 @@ export function buildInstalledSoftwareColumns<
     }),
     service: () => ({
       id: "service",
-      accessorFn: (r) => r.service?.name ?? "",
-      header: ({ column }) => <SortHeader column={column} label="Service" />,
-      cell: ({ row }) =>
-        row.original.service ? (
-          <Link
-            to="/services/$id"
-            params={{ id: row.original.service.id }}
-            className="link"
-          >
-            {row.original.service.name}
-          </Link>
-        ) : (
-          dash
-        ),
+      accessorFn: (r) => servicesText(r.services),
+      header: ({ column }) => <SortHeader column={column} label="Services" />,
+      cell: ({ row }) => <ServicesCell services={row.original.services} />,
+      meta: { label: "Services" },
     }),
     // The application group whose assignment made the install (#436).
     group: () => ({
@@ -349,7 +357,7 @@ export function buildInstalledSoftwareColumns<
           {SOFTWARE_SOURCE_LABELS[row.original.source] ?? row.original.source}
         </Badge>
       ),
-      meta: { label: "Source", defaultHidden: true },
+      meta: { label: "Source" },
     }),
     last_seen: () => ({
       ...timeAgoColumn<T>({
@@ -357,7 +365,7 @@ export function buildInstalledSoftwareColumns<
         header: "Last seen",
         get: (r) => r.last_seen,
       }),
-      meta: { label: "Last seen", defaultHidden: true },
+      meta: { label: "Last seen" },
     }),
     description: () => ({
       id: "description",

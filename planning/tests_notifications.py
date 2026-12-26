@@ -8,6 +8,7 @@ from django.core import mail
 from django.utils import timezone
 
 from auth_api.models import UserProfile
+from core.models import DeploymentSettings
 
 from . import notifications
 from .models import Task
@@ -97,6 +98,39 @@ class AssignmentEmailTests(_NotifyBase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [rene.email])
         self.assertIn("Replace PSU", mail.outbox[0].subject)
+
+    def test_the_facts_go_to_who_may_view_tasks(self):
+        from datetime import date
+
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        task = self._task(description="In the storage room", due_date=date(2026, 1, 31))
+        sees = self._user("sees", prefs={"date_format": "DD.MM.YYYY"})
+        self._grant_tasks(sees)
+        blind = self._user("blind")
+        notifications.send_assigned(str(task.pk), [sees.pk, blind.pk], self.admin.pk)
+        by = {m.to[0]: m for m in mail.outbox}
+        said = by[sees.email]
+        for part in (said.body, said.alternatives[0][0]):
+            self.assertIn("31.01.2026, late", part)
+            self.assertIn("In the storage room", part)
+            self.assertIn(f"/tasks/{task.pk}", part)
+        self.assertNotIn("storage", by[blind.email].body)
+        self.assertNotIn("/tasks/", by[blind.email].body)
+
+    def test_the_daily_mail_in_the_readers_format_with_one_button(self):
+        task = self._task(due_date=timezone.localdate() - timedelta(days=1))
+        rene = self._user("rene", prefs={"date_format": "MM/DD/YYYY"})
+        task.assignees.add(rene)
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        notifications.send_due_reminders()
+        [m] = mail.outbox
+        self.assertIn(task.due_date.strftime("%m/%d/%Y"), m.body)
+        self.assertIn("Open planning: https://d.example/planning", m.body)
+        self.assertIn("#task-emails", m.body)
 
     def test_queue_mail_goes_to_members_not_already_assigned(self):
         noc = self._noc()
@@ -239,3 +273,92 @@ class BellTests(_NotifyBase):
         self.assertEqual(r.json()["unread"], 0)
         # The other user's row is untouched.
         self.assertIsNone(Notification.objects.get(user=other).read_at)
+
+    def test_the_inbox_asks_for_all_that_is_kept(self):
+        from core.models import Notification
+
+        rene, other = self._user("rene"), self._user("other")
+        Notification.objects.bulk_create(
+            Notification(user=rene, kind="x", title=f"n{i}") for i in range(40))
+        Notification.push([other], kind="x", title="For other")
+        self._as(rene)
+
+        def got(query=""):
+            r = self.client.get(f"/api/notifications/{query}")
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual(r.json()["unread"], 40)
+            titles = [n["title"] for n in r.json()["results"]]
+            self.assertNotIn("For other", titles)
+            return titles
+
+        self.assertEqual(len(got()), 30)
+        self.assertEqual(len(got("?limit=200")), 40)
+        self.assertEqual(got("?limit=1"), got()[:1])
+        for bad in ("0", "-1", "201", "x", "", "1.5"):
+            r = self.client.get("/api/notifications/", {"limit": bad})
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertIn("limit", r.json())
+
+    def test_200_rows_take_no_more_queries_than_30(self):
+        """Also for a person whose colleagues are partly hidden, with rows of other
+        tenants: the rules of the bell hold for the older rows."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from auth_api.people_scope import People
+        from core.models import Notification, Tenant, TenantSettings
+
+        TenantSettings.objects.update_or_create(
+            tenant=self.tenant, defaults={
+                "override_separation": True, "people_visibility": "site"})
+        rene = self._user("rene")
+        self._user("hidden")
+        self.assertFalse(People(rene, self.tenant).everyone)
+        others = [Tenant.objects.create(org=self.tenant.org, name=f"T{i}", slug=f"t{i}")
+                  for i in range(3)]
+        Notification.objects.bulk_create(
+            Notification(user=rene, kind="x", title=f"hidden wrote {i}", url="/x",
+                         actor_name="hidden", tenant=[self.tenant, None, *others][i % 5])
+            for i in range(Notification.KEEP))
+        self._as(rene)
+
+        def asked(limit):
+            with CaptureQueriesContext(connection) as seen:
+                r = self.client.get("/api/notifications/", {"limit": limit})
+            self.assertEqual(len(r.json()["results"]), limit)
+            return len(seen), r.json()["results"]
+
+        few, _ = asked(30)
+        many, rows = asked(Notification.KEEP)
+        self.assertEqual(many, few)
+        self.assertFalse(any("hidden" in r["title"] or "hidden" in r["actor_name"]
+                             for r in rows))
+        self.assertEqual({r["tenant"]["name"] for r in rows if r["tenant"]}, {""})
+        self.assertFalse(any(r["tenant"]["reachable"] for r in rows if r["tenant"]))
+
+    def test_the_bell_says_when_a_row_is_of_another_tenant(self):
+        """Its page opens only there, so the bell asks before it switches."""
+        from core.models import Notification, Tenant
+
+        def there(name, **kw):
+            return Tenant.objects.create(org=self.tenant.org, name=name, slug=name.lower(), **kw)
+
+        rene, boss = self._user("rene"), self._user("boss")
+        boss.is_superuser = True
+        boss.save()
+        lab, closed = there("Lab"), there("Closed", is_active=False)
+        for tenant in (self.tenant, None, lab, closed):
+            Notification.push([rene, boss], kind="x", title=str(tenant), url="/x", tenant=tenant)
+
+        def seen(user):
+            self._as(user)
+            return {n["title"]: n["tenant"]
+                    for n in self.client.get("/api/notifications/").json()["results"]}
+
+        shut = {"id": str(closed.pk), "name": "", "reachable": False}
+        self.assertEqual(seen(boss), {
+            str(self.tenant): None, "None": None, str(closed): shut,
+            str(lab): {"id": str(lab.pk), "name": "Lab", "reachable": True}})
+        # No longer let in: not even the name.
+        self.assertEqual(seen(rene)[str(lab)],
+                         {"id": str(lab.pk), "name": "", "reachable": False})

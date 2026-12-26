@@ -87,6 +87,7 @@ function PermissionsPage() {
         <>
           {canAdd && (
             <Button
+              writes="POST /api/rbac/site-role/"
               size="sm"
               variant="outline"
               onClick={() => setSiteRoleOpen(true)}

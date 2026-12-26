@@ -116,6 +116,7 @@ export function CircuitForm({ circuit, onSaved, onCancel }: CircuitFormProps) {
         objectType: "api.circuit",
         endpoint: "/api/circuits/",
         id: isEdit ? circuit!.id : undefined,
+        base: circuit,
         payload,
       })
     },

@@ -1,8 +1,8 @@
 import { type ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
-import { Badge } from "@/components/ui/badge"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { SortHeader } from "@/components/data-table"
-import { cn, cssColor } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { type Tag } from "@/lib/api"
 
 interface TagListProps {
@@ -48,30 +48,22 @@ export function TagList({
       {tags.map((t) => {
         const active = activeSlugs?.has(t.slug)
         const clickable = !!onToggle
-        const style = t.color
-          ? { backgroundColor: cssColor(t.color), color: t.text_color || "#fff" }
-          : undefined
         if (listTo && !onToggle)
           return (
-            <Badge
+            <TagBadge
               key={t.id}
-              variant="secondary"
-              asChild
+              tag={t}
+              link={<Link to={listTo} search={{ tag: t.slug } as never} />}
               className={cn(
                 "cursor-pointer hover:brightness-110",
                 inline && "shrink-0 whitespace-nowrap"
               )}
-              style={style}
-            >
-              <Link to={listTo} search={{ tag: t.slug } as never}>
-                {t.name}
-              </Link>
-            </Badge>
+            />
           )
         return (
-          <Badge
+          <TagBadge
             key={t.id}
-            variant="secondary"
+            tag={t}
             onClick={
               onToggle
                 ? (e) => {
@@ -91,10 +83,7 @@ export function TagList({
                 "ring-1 ring-foreground/30 brightness-110 saturate-150 ring-inset",
               inline && "shrink-0 whitespace-nowrap"
             )}
-            style={style}
-          >
-            {t.name}
-          </Badge>
+          />
         )
       })}
     </div>

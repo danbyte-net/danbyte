@@ -8,15 +8,26 @@ is a clean 400, not a runtime ``unknown``.
 from __future__ import annotations
 
 import ipaddress
+from datetime import timedelta
 
+from django.db import transaction
+from django.utils import timezone
 from django.utils.text import slugify
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from api.models import Device, DeviceRole, DeviceType, IPAddress, Platform, Prefix, Site, Status, VRF
 from core.models import Tag
+from core.stored_secret import KEY_CHANGED, require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
+from auth_api.people_scope import (
+    MachineData,
+    PeopleField,
+    PersonId,
+    PersonName,
+)
+from auth_api.people_scope import current as people_now
 from .checkers import CheckConfigError, get_checker
 from .worker import _split_resolver
 from .models import (
@@ -41,6 +52,7 @@ from .models import (
     SharedCredential,
     DeviceSnmp,
     MonitoringEngine,
+    MonitoringGap,
     MonitoringDenySubnet,
     MonitoringPolicy,
     MonitoringProfile,
@@ -282,6 +294,24 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
     sites."""
 
     origin = serializers.CharField(read_only=True)
+    #: Accepted for where the machine is reached now; a kept login goes only
+    #: there. ``accepted_for`` lists every place.
+    accepted_here = serializers.SerializerMethodField()
+    accepted_for = serializers.SerializerMethodField()
+
+    def get_accepted_here(self, obj) -> bool:
+        from .host_key_trust import Reach
+
+        reach = self.context.setdefault("reach", {})
+        if obj.tenant_id not in reach:
+            reach[obj.tenant_id] = Reach(obj.tenant)
+        return reach[obj.tenant_id].counts_here(obj)
+
+    def get_accepted_for(self, obj) -> list[str]:
+        return sorted({
+            str(a.address) if a.port == 22 else f"{a.address} port {a.port}"
+            for a in obj.acceptances.all() if not a.checks_only})
+
     device_name = serializers.CharField(
         source="device.name", read_only=True, default=None
     )
@@ -297,15 +327,16 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
         model = SSHHostKey
         fields = [
             "id", "device", "device_name", "virtual_machine",
-            "virtual_machine_name", "key_type", "public_key",
+            "virtual_machine_name", "ip_address", "key_type", "public_key",
             "fingerprint_sha256", "comment", "bits", "origin", "observed",
-            "uploaded", "first_seen", "last_seen", "created_at", "updated_at",
-            "public_key_line",
+            "uploaded", "accepted_here", "accepted_for", "first_seen", "last_seen",
+            "created_at", "updated_at", "public_key_line",
         ]
         # Every fact is derived from the pasted key or the collector; the client
         # only supplies device (or virtual_machine) + public_key_line.
         read_only_fields = [
-            "id", "device", "virtual_machine", "key_type", "public_key", "fingerprint_sha256",
+            "id", "device", "virtual_machine", "ip_address", "key_type", "public_key",
+            "fingerprint_sha256",
             "comment", "bits", "origin", "observed", "uploaded", "first_seen",
             "last_seen", "created_at", "updated_at",
         ]
@@ -481,6 +512,21 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", many=True, required=False, queryset=Tag.objects.all())
     scope = serializers.SerializerMethodField()
+    device_ids = serializers.ListField(
+        child=serializers.UUIDField(), write_only=True, required=False, max_length=1000,
+        help_text="The devices it is set on by hand, besides its scope. Each one added or "
+                  "removed takes *change* on that device; those you can't see stay.")
+    virtual_machine_ids = serializers.ListField(
+        child=serializers.UUIDField(), write_only=True, required=False, max_length=1000,
+        help_text="The same for virtual machines.")
+    named_hosts = serializers.SerializerMethodField(
+        help_text="How many hosts it was set on by hand, besides its scope.")
+    hosts = serializers.SerializerMethodField(
+        help_text="`count`: the hosts it is used on that you may see. `hidden`: how many more.")
+    last_used_at = serializers.SerializerMethodField()
+    times_used = serializers.SerializerMethodField()
+    why = serializers.SerializerMethodField(
+        help_text="Asked for one host (`?device=`, `?virtual_machine=`): what brings it there.")
 
     class Meta:
         model = SharedCredential
@@ -490,12 +536,33 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
             "passphrase", "certificate", "description", "enabled", "weight", "fall_through",
             "applies_to_devices", "applies_to_vms", "all_hosts", "role_ids",
             "device_type_ids", "platform_ids", "site_ids", "tag_ids", "scope",
+            "named_hosts", "hosts", "last_used_at", "times_used", "why", "device_ids", "virtual_machine_ids",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "secret_set", "scope", "created_at", "updated_at"]
+        read_only_fields = ["id", "secret_set", "scope", "named_hosts", "hosts", "last_used_at",
+                            "times_used", "why", "created_at", "updated_at"]
 
     def get_secret_set(self, obj) -> bool:
         return bool(obj.secret_path)
+
+    def _of(self, obj) -> dict:
+        """What the view read for all rows of the page at once."""
+        return getattr(self.context.get("view"), "of_rows", {}).get(obj.pk, {})
+
+    def get_hosts(self, obj) -> dict | None:
+        return self._of(obj).get("hosts")
+
+    def get_last_used_at(self, obj):
+        return self._of(obj).get("last_used_at")
+
+    def get_times_used(self, obj) -> int | None:
+        return self._of(obj).get("times_used")
+
+    def get_why(self, obj) -> list | None:
+        return getattr(self.context.get("view"), "why_here", {}).get(obj.pk)
+
+    def get_named_hosts(self, obj) -> int:
+        return len(obj.devices.all()) + len(obj.virtual_machines.all())
 
     def get_scope(self, obj) -> dict:
         return {
@@ -508,6 +575,12 @@ class SharedCredentialSerializer(TenantScopedModelSerializer):
             "tags": [{"id": str(t.pk), "name": t.name, "color": getattr(t, "color", "")}
                      for t in obj.tags.all()],
         }
+
+    def save(self, **kwargs):
+        # With its tags or checks, or not at all: a refused tag leaves no row behind
+        # that applies to more hosts than asked for.
+        with transaction.atomic():
+            return super().save(**kwargs)
 
     def validate_name(self, value):
         value = (value or "").strip()
@@ -700,9 +773,7 @@ class CertificateRequestSerializer(serializers.ModelSerializer):
 
     key_spec_display = serializers.CharField(source="get_key_spec_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    created_by_name = serializers.CharField(
-        source="created_by.get_username", read_only=True, default=None
-    )
+    created_by_name = PersonName(source="created_by")
     issued_certificate_subject_cn = serializers.CharField(
         source="issued_certificate.subject_cn", read_only=True, default=None
     )
@@ -1013,6 +1084,12 @@ class MonitoringPolicySerializer(TenantScopedModelSerializer):
         ]
         read_only_fields = ["created_at", "updated_at"]
 
+    def save(self, **kwargs):
+        # With its tags or checks, or not at all: a refused tag leaves no row behind
+        # that applies to more hosts than asked for.
+        with transaction.atomic():
+            return super().save(**kwargs)
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         from .policy_scopes import TARGET_FIELDS, target_field
@@ -1229,8 +1306,25 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
             "spike_factor", "spike_floor_ms", "availability_frame",
             "mac_port_display_limit", "mac_uplink_threshold", "mac_uplink_lldp",
             "mac_retention_days", "snmp_poll_interval_minutes",
+            "cert_expiry_alerts_enabled", "cert_expiry_warning_days",
+            "cert_expiry_critical_days", "cert_binding_stale_days",
         ]
         read_only_fields = ["updated_at"]
+        extra_kwargs = {
+            "cert_expiry_warning_days": {"min_value": 1, "max_value": 730},
+            "cert_expiry_critical_days": {"min_value": 0, "max_value": 730},
+            "cert_binding_stale_days": {"min_value": 1, "max_value": 365},
+        }
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        now = {f: attrs.get(f, getattr(self.instance, f, None))
+               for f in ("cert_expiry_warning_days", "cert_expiry_critical_days")}
+        if attrs.keys() & now.keys() and None not in now.values() \
+                and now["cert_expiry_critical_days"] > now["cert_expiry_warning_days"]:
+            raise serializers.ValidationError(
+                {"cert_expiry_critical_days": "Must not be more than the warning."})
+        return attrs
 
     def get_outpost_repo_token_set(self, obj) -> bool:
         return bool((obj.outpost_repo_token or {}).get("token"))
@@ -1256,6 +1350,7 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
 
 
 class AlertSerializer(serializers.ModelSerializer):
+    detail = MachineData()
     target_ip = IPMiniSerializer(read_only=True)
     template = TemplateMiniSerializer(read_only=True)
     rule_name = serializers.CharField(source="rule.name", read_only=True, default=None)
@@ -1263,11 +1358,14 @@ class AlertSerializer(serializers.ModelSerializer):
     acknowledged_by_name = serializers.SerializerMethodField()
     silenced = serializers.SerializerMethodField()
     root_cause = serializers.SerializerMethodField()
+    #: Null for an alert on a watched endpoint, which has no address.
+    where = serializers.CharField(read_only=True)
+    watched_endpoint = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = Alert
         fields = [
-            "id", "target_ip", "template", "rule_name", "kind", "severity",
+            "id", "target_ip", "watched_endpoint", "where", "template", "rule_name", "kind", "severity",
             "status", "check_status", "opened_at", "last_status_at",
             "resolved_at", "detail", "acknowledged", "acknowledged_at",
             "acknowledged_by_name", "ack_note", "silenced", "flapping",
@@ -1279,10 +1377,7 @@ class AlertSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        u = obj.acknowledged_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.acknowledged_by)
 
     def get_silenced(self, obj) -> bool:
         # Set by the view via an annotation/attribute to avoid N+1 silence
@@ -1305,9 +1400,11 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
     """A root-cause incident (#450): the root device, its lifecycle and
     counts. ``root_alerts`` is the root's own firing alert count."""
 
+    detail = MachineData()
     device = serializers.SerializerMethodField()
     acknowledged = serializers.SerializerMethodField()
     acknowledged_by_name = serializers.SerializerMethodField()
+    acknowledged_by_id = PersonId()
     merged_into = serializers.SerializerMethodField()
 
     class Meta:
@@ -1317,7 +1414,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
             "resolved_at", "announced_at", "recovery_announced_at",
             "explained_count", "already_alerted_count", "reduced_count",
             "merged_into", "acknowledged", "acknowledged_at",
-            "acknowledged_by_name", "ack_note", "detail",
+            "acknowledged_by_name", "acknowledged_by_id", "ack_note", "detail",
         ]
 
     def get_device(self, obj) -> dict:
@@ -1327,10 +1424,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        u = obj.acknowledged_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.acknowledged_by)
 
     def get_merged_into(self, obj):
         m = obj.merged_into if obj.merged_into_id else None
@@ -1360,10 +1454,7 @@ class SilenceSerializer(TenantScopedModelSerializer):
         read_only_fields = ["created_at", "updated_at"]
 
     def get_created_by_name(self, obj):
-        u = obj.created_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.created_by)
 
     def get_is_active(self, obj) -> bool:
         return obj.is_active()
@@ -1656,20 +1747,23 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
 class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
     channel_name = serializers.CharField(source="channel.name", read_only=True)
-    user_username = serializers.CharField(
-        source="user.username", read_only=True, default=None
-    )
+    user = PeopleField(allow_null=True, default=None)
+    user_username = PersonName(source="user")
     group_name = serializers.CharField(
         source="group.name", read_only=True, default=None
     )
+    user_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = NotificationSubscription
         fields = [
-            "id", "channel", "channel_name", "user", "user_username",
+            "id", "channel", "channel_name", "user", "user_username", "user_avatar",
             "group", "group_name", "mandatory", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def get_user_avatar(self, obj) -> dict | None:
+        return people_now().avatar(obj.user)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -1679,6 +1773,36 @@ class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
             raise serializers.ValidationError(
                 "Set exactly one of user or group."
             )
+        return attrs
+
+
+class MonitoringGapSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MonitoringGap
+        fields = ["id", "starts_at", "ends_at", "by_hand", "reason", "why", "created_by_name"]
+        read_only_fields = ["id", "by_hand", "why"]
+        extra_kwargs = {"ends_at": {"required": True, "allow_null": False},
+                        "reason": {"required": True, "allow_blank": False}}
+
+    def get_created_by_name(self, obj) -> str | None:
+        return obj.created_by.get_username() if obj.created_by else None
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        from django.conf import settings
+
+        now = timezone.now()
+        if attrs["ends_at"] <= attrs["starts_at"]:
+            raise serializers.ValidationError({"ends_at": "It ends before it starts."})
+        if attrs["ends_at"] > now:
+            raise serializers.ValidationError({"ends_at": "It has to be over."})
+        # The stored figures are written again from the results of that time.
+        days = max(1, min(int(settings.MONITORING_RESULT_RETENTION_DAYS), 28) - 1)
+        if attrs["starts_at"] < now - timedelta(days=days):
+            raise serializers.ValidationError(
+                {"starts_at": f"Results are kept for a while only: at most {days} days back."})
         return attrs
 
 
@@ -1746,6 +1870,24 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
     def get_binding_count(self, obj) -> int:
         return obj.bindings.count()
 
+    def _keep_password_home(self, attrs):
+        """A private key never leaves Danbyte; a password is sent to the host
+        that answers. Moving the host, or giving up the pinned host key, needs
+        it typed again."""
+        old = self.instance
+        pinned = old is not None and (old.ssh_host_key or "").strip()
+        repinned = pinned and "ssh_host_key" in attrs and (
+            (attrs["ssh_host_key"] or "").strip() != pinned)
+        # A credential in the request replaces the stored one whole.
+        given = attrs.get("ssh_credential") is not None
+        stored = old is not None and (old.ssh_credential or {}).get("password")
+        require_again("ssh_credential", old, attrs, given=given, stored=stored,
+                      address=("ssh_host", "ssh_port"))
+        if repinned and stored and not given:
+            raise serializers.ValidationError(
+                {"ssh_credential": KEY_CHANGED}
+            )
+
     def get_check_count(self, obj) -> int:
         return obj.check_states.count()
 
@@ -1761,6 +1903,7 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
                 {"kind": "An engine's kind cannot change - create a new one "
                          "and move its bindings."}
             )
+        self._keep_password_home(attrs)
         return attrs
 
 
@@ -1828,13 +1971,13 @@ class WatchedEndpointSerializer(serializers.ModelSerializer):
         fields = [
             "id", "host", "port", "server_name", "interval_seconds", "enabled",
             "allow_self_signed",
-            "last_run_at", "last_status", "last_detail",
+            "last_run_at", "last_read_at", "last_status", "last_detail",
             "last_certificate", "last_certificate_fingerprint",
             "last_certificate_subject_cn",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "last_run_at", "last_status", "last_detail",
+            "last_run_at", "last_read_at", "last_status", "last_detail",
             "last_certificate", "last_certificate_fingerprint",
             "last_certificate_subject_cn",
             "created_at", "updated_at",
@@ -1850,3 +1993,12 @@ class WatchedEndpointSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Host is required.")
         return value
+
+    def update(self, instance, validated_data):
+        place = ("host", "port", "server_name")
+        if any(validated_data.get(f, getattr(instance, f)) != getattr(instance, f) for f in place):
+            # Another place: what was read at the old one says nothing about it.
+            for f in ("last_run_at", "last_read_at", "last_certificate"):
+                setattr(instance, f, None)
+            instance.last_status, instance.last_detail = "", {}
+        return super().update(instance, validated_data)

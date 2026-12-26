@@ -9,6 +9,7 @@ import { numidColumn } from "@/components/cells/numid"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { scopeColumn } from "@/components/local-catalog"
 
 // The one source of truth for "a table of platforms" - /platforms and the
 // monitoring policy tab both build here, so a platform row reads the same in
@@ -17,6 +18,7 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 export type PlatformColumnId =
   | "numid"
   | "name"
+  | "scope"
   | "manufacturer"
   | "devices"
   | "lifecycle"
@@ -27,6 +29,7 @@ export type PlatformColumnId =
 const CANONICAL_ORDER: PlatformColumnId[] = [
   "numid",
   "name",
+  "scope",
   "manufacturer",
   "devices",
   "lifecycle",
@@ -42,6 +45,8 @@ export interface PlatformColumnOpts<T extends Platform = Platform> {
   selection?: boolean
   /** Leading "#" numid column - gate on `useMe().humanIds`. */
   humanIds?: boolean
+  /** Global / Local column - gate on `useMe().siteSeparation`. */
+  scope?: boolean
   /** Columns whose header stays plain text instead of a sortable SortHeader. */
   plainHeaders?: PlatformColumnId[]
   /** Trailing RowActions column. */
@@ -56,6 +61,7 @@ export function buildPlatformColumns<T extends Platform = Platform>(
   const omit = new Set(opts.omit ?? [])
   if (!opts.humanIds) omit.add("numid")
   if (!opts.eol) omit.add("eol")
+  if (!opts.scope) omit.add("scope")
   const keep = (id: PlatformColumnId) =>
     !omit.has(id) && (!opts.include || opts.include.includes(id))
 
@@ -122,6 +128,7 @@ export function buildPlatformColumns<T extends Platform = Platform>(
     lifecycle: () =>
       lifecycleColumn<T>({ get: (r) => r, header: "OS lifecycle" }),
     eol: () => eolColumn<T>({ get: (r) => r.eol }),
+    scope: () => scopeColumn<T>(),
     description: () => ({
       id: "description",
       accessorKey: "description",

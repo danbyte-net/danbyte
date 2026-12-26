@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -16,6 +18,7 @@ import { apiAll } from "@/lib/api-all"
 import { carveSizes, withLength } from "@/lib/prefix-free"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { VlanPicker } from "@/components/vlan-picker"
+import { PrefixRoleSelect } from "@/components/prefix-role-select"
 import {
   FormCheckbox,
   FormColumn,
@@ -44,6 +47,8 @@ export interface PrefixFormInitial {
   vrfId?: string | null
   siteId?: string | null
   locationId?: string | null
+  /** The role of the prefix it goes in. */
+  roleId?: string | null
   vlanId?: string | null
   /** A free block (from a free row's Create): the form offers its sizes,
    * each at the block's start. */
@@ -90,6 +95,9 @@ export function PrefixForm({
   const [statusId, setStatusId] = useState<string | null>(
     seed?.status?.id ?? null
   )
+  const [roleId, setRoleId] = useState<string | null>(
+    seed?.role?.id ?? initial?.roleId ?? null
+  )
   const [vrfId, setVrfId] = useState<string | null>(
     seed?.vrf?.id ?? initial?.vrfId ?? null
   )
@@ -125,6 +133,7 @@ export function PrefixForm({
     if (!prefix) return
     setCidr(prefix.cidr)
     setStatusId(prefix.status?.id ?? null)
+    setRoleId(prefix.role?.id ?? null)
     setVrfId(prefix.vrf?.id ?? null)
     setSiteId(prefix.site?.id ?? null)
     setLocationId(prefix.location?.id ?? null)
@@ -151,6 +160,12 @@ export function PrefixForm({
     staleTime: 10 * 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(
+    siteId,
+    setSiteId,
+    sites.options,
+    isEdit || !!clone || !!initial?.locationId
+  )
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId
@@ -173,6 +188,7 @@ export function PrefixForm({
       const payload: PrefixWritePayload = {
         cidr: cidr.trim(),
         status_id: statusId,
+        role_id: roleId,
         vrf_id: vrfId,
         site_id: siteId,
         location_id: locationId,
@@ -189,15 +205,14 @@ export function PrefixForm({
         objectType: "api.prefix",
         endpoint: "/api/prefixes/",
         id: isEdit ? prefix!.id : undefined,
+        base: prefix,
         payload,
       })
       await scanExempt.commit()
       return saved
     },
     onSuccess: (saved) => {
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix", saved.id] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       toast.success(isEdit ? `Updated ${saved.cidr}` : `Created ${saved.cidr}`)
       if (againRef.current) {
         againRef.current = false
@@ -272,6 +287,16 @@ export function PrefixForm({
                 options={statuses.data?.results ?? []}
                 error={fieldErrors.status_id}
               />
+              <PrefixRoleSelect
+                siteId={siteId}
+                value={roleId}
+                current={seed?.role}
+                onChange={setRoleId}
+                error={fieldErrors.role_id}
+              />
+            </div>
+
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormCombobox
                 label="VRF"
                 value={vrfId}
@@ -287,9 +312,6 @@ export function PrefixForm({
                 emptyText="No VRFs."
                 error={fieldErrors.vrf_id}
               />
-            </div>
-
-            <div className="grid gap-3 @md:grid-cols-2">
               <VlanPicker
                 value={vlanId}
                 onChange={setVlanId}
@@ -297,6 +319,9 @@ export function PrefixForm({
                 placeholder="No VLAN"
                 error={fieldErrors.vlan_id}
               />
+            </div>
+
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormText
                 label="Gateway"
                 hint="optional"
@@ -361,7 +386,7 @@ export function PrefixForm({
             />
             <FormCheckbox
               label="Allocate only from ranges"
-              hint="Next available, free rows, pools and utilisation come from the IP ranges inside this prefix; an address outside them is refused. For a provider's slice of a subnet that isn't yours."
+              hint="Next available, free rows, pools and utilization come from the IP ranges inside this prefix; an address outside them is refused. For a provider's slice of a subnet that isn't yours."
               checked={allocateFromRanges}
               onChange={setAllocateFromRanges}
             />

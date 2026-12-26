@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
 
 import { api } from "@/lib/api"
-import type { NamedDashboard, Paginated } from "@/lib/api"
+import type { DashboardList, NamedDashboard } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -24,8 +24,7 @@ function DashboardsPage() {
   const [q, setQ] = useUrlSearch()
   const query = useQuery({
     queryKey: ["dashboards"],
-    queryFn: () =>
-      api<Paginated<NamedDashboard>>("/api/dashboards/?page_size=200"),
+    queryFn: () => api<DashboardList>("/api/dashboards/?page_size=200"),
   })
   // Anyone may tick boards; the delete takes only their own and names the
   // ones shared with them, which stay.
@@ -33,8 +32,9 @@ function DashboardsPage() {
   const columns = useMemo(() => dashboardColumns({ selection: true }), [])
   const rows = useMemo(
     () =>
-      (query.data?.results ?? []).filter((d) =>
-        `${d.name} ${d.description}`.toLowerCase().includes(q.toLowerCase())
+      [...(query.data?.built_in ?? []), ...(query.data?.results ?? [])].filter(
+        (d) =>
+          `${d.name} ${d.description}`.toLowerCase().includes(q.toLowerCase())
       ),
     [query.data, q]
   )

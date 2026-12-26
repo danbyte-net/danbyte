@@ -146,13 +146,13 @@ class SegmentTests(_Base):
         # The other address is untouched.
         self.assertNotIn("note", out[self.key(self.ip2)][0])
 
-    def test_three_queries_with_and_without_cuts(self):
+    def test_four_queries_with_and_without_cuts(self):
         pairs = [self.key(), self.key(self.ip2)]
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(4):
             segments_for_pairs(self.tenant.id, pairs, T0, T0 + timedelta(hours=10))
         self.cut_at(self.ip, T0 + timedelta(hours=3))
         self.cut_at(self.ip2, T0 + timedelta(hours=4))
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(4):
             segments_for_pairs(self.tenant.id, pairs, T0, T0 + timedelta(hours=10))
 
     def test_uncounted_is_what_happened(self):

@@ -529,6 +529,7 @@ export function CableEndpointPicker({
         {source === "device" && (
           <div className="grid gap-1.5">
             <DevicePicker
+              allSites
               label="Device"
               value={deviceId}
               onChange={(v) => {

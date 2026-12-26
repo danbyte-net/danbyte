@@ -142,7 +142,7 @@ const nameOnly = () => screen.getByRole("switch", { name: "Name only" })
 describe("CardLinesEditor", () => {
   it("previews the inherited lines, read-only, with where they come from", () => {
     renderEditor()
-    expect(tab("Inherit").getAttribute("aria-current")).toBe("page")
+    expect(tab("Use default").getAttribute("aria-current")).toBe("page")
     expect(screen.getByText("From All devices")).toBeTruthy()
     expect(screen.getByText("IP")).toBeTruthy()
     expect(screen.getByText("Loopback")).toBeTruthy()
@@ -152,17 +152,17 @@ describe("CardLinesEditor", () => {
 
   it("starts Custom from the inherited list; Inherit sends null and keeps the edit", () => {
     const { changes } = renderEditor()
-    fireEvent.click(tab("Custom"))
+    fireEvent.click(tab("Own lines"))
     expect(changes.at(-1)).toEqual(["primary_ip", "loopback"])
     expect(screen.getByText("2 of 8")).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Loopback" }))
     expect(changes.at(-1)).toEqual(["primary_ip"])
 
-    fireEvent.click(tab("Inherit"))
+    fireEvent.click(tab("Use default"))
     expect(changes.at(-1)).toBeNull()
     // Back to Custom: the list as it was left, not the inherited one.
-    fireEvent.click(tab("Custom"))
+    fireEvent.click(tab("Own lines"))
     expect(changes.at(-1)).toEqual(["primary_ip"])
   })
 
@@ -181,7 +181,7 @@ describe("CardLinesEditor", () => {
     fireEvent.click(nameOnly())
     expect(changes.at(-1)).toEqual([])
     expect(
-      screen.getByText("The card shows just the device name.")
+      screen.getByText("Only the name of the device is shown.")
     ).toBeTruthy()
     expect(screen.getByText("0 of 8")).toBeTruthy()
     fireEvent.click(nameOnly())
@@ -203,8 +203,8 @@ describe("CardLinesEditor", () => {
     const { submit, changes } = renderEditor({ initial: ["serial", "tags"] })
     fireEvent.click(screen.getByRole("button", { name: "Move Serial down" }))
     fireEvent.click(screen.getByRole("button", { name: "Remove Tags" }))
-    fireEvent.click(tab("Inherit"))
-    fireEvent.click(tab("Custom"))
+    fireEvent.click(tab("Use default"))
+    fireEvent.click(tab("Own lines"))
     fireEvent.click(nameOnly())
     expect(changes).toEqual([
       ["tags", "serial"],
@@ -244,7 +244,7 @@ describe("CardLinesEditor", () => {
     expect(screen.getByRole("group", { name: "Card lines" })).toBeTruthy()
     expect(misdirected()).toEqual([])
     expect(nameOnly().id).toBe("")
-    fireEvent.click(tab("Inherit"))
+    fireEvent.click(tab("Use default"))
     expect(misdirected()).toEqual([])
     cleanup()
 
@@ -321,7 +321,7 @@ describe("CardLinesDialog", () => {
     expect(within(dialog).getByText("Leaf")).toBeTruthy()
     expect(save().hasAttribute("disabled")).toBe(true)
 
-    fireEvent.click(tab("Custom"))
+    fireEvent.click(tab("Own lines"))
     fireEvent.click(nameOnly())
     expect(save().hasAttribute("disabled")).toBe(false)
     fireEvent.click(save())
@@ -364,8 +364,8 @@ describe("CardLinesDialog", () => {
     stored = ["serial"]
     const { onClose } = renderDialog()
     await screen.findByText("1 of 8")
-    expect(tab("Custom").getAttribute("aria-current")).toBe("page")
-    fireEvent.click(tab("Inherit"))
+    expect(tab("Own lines").getAttribute("aria-current")).toBe("page")
+    fireEvent.click(tab("Use default"))
     fireEvent.click(save())
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(patches()).toEqual([["/api/devices/d1/", { topology_card: null }]])

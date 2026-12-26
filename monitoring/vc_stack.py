@@ -116,14 +116,15 @@ def position_from_name(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def member_name_keys(member) -> set[str]:
+def member_name_keys(member, names=None) -> set[str]:
     """Every observed name that identifies a port as ``member``'s: its current
     interfaces (and their SNMP links), plus what its device-type and module
-    templates render for its stack position."""
+    templates render for its stack position. ``names`` are the ``(name,
+    snmp_name)`` of its interfaces when the caller has them."""
     keys: set[str] = set()
-    for name, snmp_name in Interface.objects.filter(device=member).values_list(
-        "name", "snmp_name"
-    ):
+    if names is None:
+        names = Interface.objects.filter(device=member).values_list("name", "snmp_name")
+    for name, snmp_name in names:
         keys.add(_norm(name))
         if snmp_name:
             keys.add(_norm(snmp_name))
@@ -131,17 +132,20 @@ def member_name_keys(member) -> set[str]:
     if dt is not None:
         for t in dt.interface_templates.all():
             keys.add(_norm(render_component_name(t.name, member.vc_position)))
-    for module in member.modules.select_related("module_bay", "module_type").all():
+    for module in (member.modules.all() if "modules" in getattr(
+            member, "_prefetched_objects_cache", {})
+            else member.modules.select_related("module_bay", "module_type")):
         for n in _module_interface_names(module):
             keys.add(_norm(n))
     keys.discard("")
     return keys
 
 
-def partition_observed(observed: list[dict], members: list, owner) -> dict:
-    """``{member id: [observed rows]}`` - every row lands on exactly one member."""
+def partition_observed(observed: list[dict], members: list, owner, keys=None) -> dict:
+    """``{member id: [observed rows]}`` - every row lands on exactly one member.
+    ``keys`` are the members' :func:`member_name_keys` when the caller has them."""
     by_member: dict = {m.id: [] for m in members}
-    keys = {m.id: member_name_keys(m) for m in members}
+    keys = keys or {m.id: member_name_keys(m) for m in members}
     by_pos = {m.vc_position: m for m in members if m.vc_position is not None}
     for o in observed:
         cands = [_norm(o.get("name")), _norm(o.get("descr"))]

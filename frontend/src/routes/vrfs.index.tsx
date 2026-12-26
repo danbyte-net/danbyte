@@ -12,6 +12,7 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { buildVrfColumns } from "@/components/columns/vrf-columns"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -152,7 +153,13 @@ function VrfsPage() {
       title="VRFs"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets(
+            [usageFilter, setUsageFilter],
+            [rtFilter, setRtFilter],
+            [tagFilter, setTagFilter]
+          )}
+        >
           <FacetGroup
             label="Usage"
             options={facets.usage}

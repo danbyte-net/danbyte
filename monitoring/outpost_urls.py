@@ -13,6 +13,7 @@ from .outpost_views import (
     outpost_download_view,
     outpost_fast_results_view,
     outpost_fast_work_view,
+    outpost_harden_script_view,
     outpost_hello_view,
     outpost_install_script_view,
     outpost_results_view,
@@ -42,5 +43,6 @@ urlpatterns = [
          name="outpost-discovery-results"),
     # Package store: the generated installer + the build artifact.
     path("install.sh", outpost_install_script_view, name="outpost-install"),
+    path("harden.sh", outpost_harden_script_view, name="outpost-harden"),
     path("download/<str:version>/", outpost_download_view, name="outpost-download"),
 ]

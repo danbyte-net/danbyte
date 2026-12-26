@@ -13,6 +13,8 @@ from core.scheduled_runs import record_run
 
 class Command(BaseCommand):
     help = "Auto-upgrade Danbyte to the latest release when enabled + in window."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("auto-upgrade", "Auto-upgrade check") as run:

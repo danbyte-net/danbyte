@@ -3,6 +3,7 @@ import { TableActions } from "@/components/table-actions"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
+import type { ReactNode } from "react"
 
 import { type Site } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -15,17 +16,50 @@ import {
 } from "@/components/monitoring/sla-status"
 import { ListPageShell } from "@/components/list-page-shell"
 import { useUrlTableFilters } from "@/components/table-filters"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { SitesOverview } from "@/components/sites-overview"
 import { SiteDeleteDialog } from "@/components/site-delete-dialog"
+import { SiteAccessDialog } from "@/components/site-access/site-access-dialog"
+import { useMaySetUpSiteAccess } from "@/components/site-access/site-access"
 import { SiteBulkBar } from "@/components/site-bulk-bar"
 import { useMe } from "@/lib/use-me"
-import { useUrlSearch } from "@/lib/url-filters"
+import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/sites/")({ component: SitesPage })
 
+type View = "list" | "overview"
+
+const VIEWS = [
+  { value: "list", label: "List" },
+  { value: "overview", label: "Overview" },
+] as const
+
 function SitesPage() {
+  const search = useListSearch()
+  const write = useSearchWriter()
+  const view: View = search.view === "overview" ? "overview" : "list"
+  // A view's filters are its own: switching starts clean.
+  const viewSwitch = (
+    <SegmentedTabs<View>
+      label="Site views"
+      value={view}
+      onValueChange={(v) => write(() => (v === "list" ? {} : { view: v }))}
+      items={VIEWS}
+    />
+  )
+  return view === "overview" ? (
+    <SitesOverview viewSwitch={viewSwitch} />
+  ) : (
+    <SitesList viewSwitch={viewSwitch} />
+  )
+}
+
+function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Site | null>(null)
   const [selectedRows, setSelectedRows] = useState<Site[]>([])
+  const [localIt, setLocalIt] = useState(false)
+  const maySetUp = useMaySetUpSiteAccess()
   const { canDo, humanIds } = useMe()
   const canAdd = canDo("site", "add")
   const canEdit = canDo("site", "change")
@@ -88,7 +122,7 @@ function SitesPage() {
       search={{
         value: q,
         onChange: setQ,
-        placeholder: "Filter by name, location, description…",
+        placeholder: "Filter by name, short name, location…",
       }}
       add={
         canAdd && (
@@ -99,7 +133,18 @@ function SitesPage() {
       }
       actions={
         <>
+          {viewSwitch}
           <AvailabilityFramePicker value={sla.frame} onChange={sla.setFrame} />
+          {maySetUp && allRows.length > 0 && (
+            <Button
+              writes="POST /api/rbac/site-access/"
+              size="sm"
+              variant="outline"
+              onClick={() => setLocalIt(true)}
+            >
+              Set up local IT
+            </Button>
+          )}
           <TableActions ioType="site" />
         </>
       }
@@ -115,6 +160,11 @@ function SitesPage() {
       <SiteDeleteDialog
         site={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
+      />
+      <SiteAccessDialog
+        open={localIt}
+        onOpenChange={setLocalIt}
+        siteIds={selectedRows.map((s) => s.id)}
       />
       <SiteBulkBar
         selected={selectedRows}

@@ -27,6 +27,12 @@ import {
   type CheckOption,
 } from "@/components/forms"
 import { useSaveObject } from "@/lib/save-object"
+import { useMe } from "@/lib/use-me"
+import {
+  HOLDERS_LOCKED,
+  VERB_LOCKED,
+  makesSuperusers,
+} from "@/lib/superuser-guard"
 import {
   picksUnderWildcard,
   stateToTypes,
@@ -42,6 +48,7 @@ const ACTION_ORDER: RBACAction[] = [
   "delete",
   "connect",
   "reveal",
+  "use",
   "subscribe",
   "grant_superuser",
   "view_credits",
@@ -50,6 +57,12 @@ const ACTION_ORDER: RBACAction[] = [
   "view_config",
   "provision",
   "scan",
+  "deploy",
+  "approve",
+  "approve_business",
+  "merge",
+  "merge_unapproved",
+  "override_block",
 ]
 const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   view_credits: "See the service credits an agreement owes",
@@ -59,7 +72,16 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   connect: "Open an SSH session to the device or VM",
   provision: "Send an intended VM to an automation runner to be built",
   scan: "Start a discovery run that logs in to the profile's hosts",
+  deploy: "Make a blueprint's objects at a site",
+  approve: "Be the second person on a change set",
+  approve_business:
+    "Decide whether and when a change set goes live, without editing it",
+  merge: "Put a change set live",
+  merge_unapproved:
+    "Put a change set live without the approval the tenant asks for",
+  override_block: "Put a change live past a rule that blocks merging",
   reveal: "Read the referenced secret value",
+  use: "Sign in with it in the SSH terminal, without reading it",
   subscribe: "Opt in or out of this notification channel",
   grant_superuser:
     "Set or clear superuser on accounts. Counts only on a grant with no " +
@@ -67,7 +89,11 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
 }
 /** The registry, plus the types "*" does not reach (read locally so the
  *  shared API types stay untouched). */
-type ObjectTypesRegistry = RBACObjectTypes & { wildcard_excluded?: string[] }
+type ObjectTypesRegistry = RBACObjectTypes & {
+  wildcard_excluded?: string[]
+  /** Verbs "*" never carries: only a grant naming the type gives them. */
+  named_only?: string[]
+}
 
 export interface PermissionFormProps {
   permission?: ObjectPermission
@@ -84,6 +110,9 @@ export function PermissionForm({
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
+  const { canGrantSuperuser } = useMe()
+  // It can make superusers, and you can't: nobody can be added.
+  const locked = !canGrantSuperuser && makesSuperusers(permission)
 
   const [name, setName] = useState(permission?.name ?? "")
   const [description, setDescription] = useState(permission?.description ?? "")
@@ -175,10 +204,18 @@ export function PermissionForm({
   )
   const groupOptions: CheckOption<number>[] = (
     groupsQuery.data?.results ?? []
-  ).map((g) => ({ value: g.id, label: g.name }))
+  ).map((g) => ({
+    value: g.id,
+    label: g.name,
+    disabled: locked && !permission?.groups.some((x) => x.id === g.id),
+  }))
   const userOptions: CheckOption<number>[] = (
     usersQuery.data?.results ?? []
-  ).map((u) => ({ value: u.id, label: u.username }))
+  ).map((u) => ({
+    value: u.id,
+    label: u.username,
+    disabled: locked && !permission?.users.some((x) => x.id === u.id),
+  }))
   const tenantOptions: CheckOption<string>[] = (
     tenantsQuery.data?.results ?? []
   ).map((t) => ({ value: t.id, label: t.name }))
@@ -194,7 +231,9 @@ export function PermissionForm({
     const meta = typesQuery.data?.object_types ?? []
     const set = new Set<RBACAction>(CRUD_ACTIONS)
     if (allTypes) {
-      for (const a of typesQuery.data?.actions ?? []) set.add(a)
+      const named = typesQuery.data?.named_only ?? []
+      for (const a of typesQuery.data?.actions ?? [])
+        if (!named.includes(a)) set.add(a)
     } else {
       const bySlug = new Map(meta.map((t) => [t.slug, t.actions]))
       for (const slug of objectTypes)
@@ -246,6 +285,7 @@ export function PermissionForm({
         objectType: "auth_api.objectpermission",
         endpoint: "/api/object-permissions/",
         id: isEdit ? permission!.id : undefined,
+        base: permission,
         payload,
       })
     },
@@ -292,6 +332,7 @@ export function PermissionForm({
               label="Enabled"
               checked={enabled}
               onChange={setEnabled}
+              disabled={locked && !permission?.enabled}
               hint="Disabled permissions grant nothing"
             />
           </FormSection>
@@ -307,7 +348,17 @@ export function PermissionForm({
                   <FormCheckbox
                     key={a}
                     label={a}
-                    hint={ACTION_HINT[a]}
+                    hint={
+                      a === "grant_superuser" && !canGrantSuperuser
+                        ? VERB_LOCKED
+                        : ACTION_HINT[a]
+                    }
+                    disabled={
+                      a === "grant_superuser" &&
+                      !canGrantSuperuser &&
+                      !actions.includes(a) &&
+                      !permission?.actions.includes(a)
+                    }
                     checked={actions.includes(a)}
                     onChange={() => toggleAction(a)}
                   />
@@ -356,7 +407,11 @@ export function PermissionForm({
         <FormColumn>
           <FormSection title="Assigned to" card>
             <div className="grid gap-3 @md:grid-cols-2">
-              <Field label="Groups" hint="Members get this grant">
+              <Field
+                label="Groups"
+                hint={locked ? HOLDERS_LOCKED : "Members get this grant"}
+                error={fieldErrors.group_ids}
+              >
                 <CheckList
                   options={groupOptions}
                   value={groupIds}
@@ -364,7 +419,11 @@ export function PermissionForm({
                   empty="No groups yet."
                 />
               </Field>
-              <Field label="Users" hint="Direct grants (besides groups)">
+              <Field
+                label="Users"
+                hint={locked ? undefined : "Direct grants (besides groups)"}
+                error={fieldErrors.user_ids}
+              >
                 <CheckList
                   options={userOptions}
                   value={userIds}
@@ -379,6 +438,7 @@ export function PermissionForm({
             <Field
               label="Tenant scope"
               hint="Empty = every tenant the user can access"
+              error={fieldErrors.tenant_ids}
             >
               <CheckList
                 options={tenantOptions}

@@ -714,7 +714,7 @@ class AzureHttpsOnlyTests(TestCase):
         self.assertEqual(DeploymentSettings.load().vault_addr, "")
 
     def test_turning_the_opt_in_off_under_an_http_address_is_refused(self):
-        r = self._put(vault_addr="http://10.0.0.48:8200", vault_allow_http=True)
+        r = self._put(vault_addr="http://10.0.0.68:8200", vault_allow_http=True)
         self.assertEqual(r.status_code, 200, r.content)
         r = self._put(vault_allow_http=False)
         self.assertEqual(r.status_code, 400)
@@ -733,17 +733,17 @@ class AzureHttpsOnlyTests(TestCase):
         req.assert_not_called()
 
     def test_a_plain_http_hashicorp_vault_works_with_the_opt_in(self):
-        r = self._put(vault_addr="http://10.0.0.48:8200", vault_token="hvs.x",
+        r = self._put(vault_addr="http://10.0.0.68:8200", vault_token="hvs.x",
                       vault_allow_http=True, secrets_provider="vault")
         self.assertEqual(r.status_code, 200, r.content)
         store = VaultSecretStore.from_deployment()
-        self.assertEqual(store.addr, "http://10.0.0.48:8200")
+        self.assertEqual(store.addr, "http://10.0.0.68:8200")
         with mock.patch(
             "monitoring.secret_store_vault.requests.request",
             return_value=_resp(200, {"data": {"data": {"k": "v"}}}),
         ) as req:
             self.assertEqual(store.get("t", "csr/x"), {"k": "v"})
-        self.assertTrue(req.call_args[0][1].startswith("http://10.0.0.48:8200/v1/"))
+        self.assertTrue(req.call_args[0][1].startswith("http://10.0.0.68:8200/v1/"))
 
     def test_the_vault_address_field_carries_a_warning_not_a_rule(self):
         r = self.c.get("/api/deployment/secret-stores/")
@@ -766,7 +766,7 @@ class VaultHttpUpgradeTests(TestCase):
 
     def test_an_http_address_gets_the_opt_in(self):
         dep = DeploymentSettings.load()
-        dep.vault_addr = "HTTP://10.0.0.48:8200"
+        dep.vault_addr = "HTTP://10.0.0.68:8200"
         dep.vault_allow_http = False
         dep.save()
         self._run()

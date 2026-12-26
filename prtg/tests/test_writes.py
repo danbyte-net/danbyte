@@ -15,6 +15,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from audit.models import ChangeLogEntry, JournalEntry
+from auth_api.proof_testing import proved
 from monitoring.models import SnmpProfile
 from prtg import writer
 from prtg.client import PrtgError
@@ -483,6 +484,7 @@ class QueueInboxApiTests(_Writes):
         self.api = APIClient()
         admin = get_user_model().objects.create_superuser("root", "r@x.io", "pw")
         self.api.force_login(admin)
+        proved(self.api)  # sending logins on asks who is there
         sess = self.api.session
         sess["current_tenant_id"] = str(self.tenant.id)
         sess.save()

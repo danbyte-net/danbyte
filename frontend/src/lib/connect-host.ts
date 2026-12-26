@@ -11,6 +11,8 @@ export interface ConnectHost {
   name: string
   /** The recorded address, mask stripped, or "" when the host has none. */
   address: string
+  /** Where SSH listens, when the server's provider says so. */
+  sshPort?: number
 }
 
 /** Strip a CIDR mask ("10.0.0.1/24" → "10.0.0.1") before it lands in a URL. */

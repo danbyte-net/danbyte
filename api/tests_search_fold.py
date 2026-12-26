@@ -2,10 +2,14 @@
 columns the index stores it in (#300)."""
 from __future__ import annotations
 
+import uuid
+from importlib import import_module
+
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations import RunSQL
 from django.test import TestCase
 
+from core.migration_testing import OldTables
 from core.models import Organization, Tenant
 
 from .models import Site
@@ -47,7 +51,9 @@ def _columns() -> dict[str, tuple[str, str]]:
 
 def _indexes() -> dict[str, str]:
     with connection.cursor() as c:
-        c.execute("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'api_searchentry'")
+        c.execute("SELECT c.relname, pg_get_indexdef(c.oid) FROM pg_index i "
+                  "JOIN pg_class c ON c.oid = i.indexrelid "
+                  "WHERE i.indrelid = 'api_searchentry'::regclass")
         return dict(c.fetchall())
 
 
@@ -93,14 +99,13 @@ class FoldedColumnsTests(TestCase):
         self.assertEqual(_folded(site.id)[0], "geneve")
 
     def test_migration_reverses_and_applies_on_existing_rows(self):
-        site = Site.objects.create(tenant=self.tenant, name="Århus DC", description="Næstved")
-        # Rows written in this transaction leave deferred foreign-key checks
-        # pending, and ALTER TABLE refuses a table with pending checks; the
-        # upgrade checks them at every migration boundary the same way.
+        old = OldTables(FOLDED, models=[("api", "SearchEntry")])
+        # The expression indexes are no part of the model: as they were made.
+        made = import_module("api.migrations.0159_search_entry").Migration.operations
         with connection.cursor() as c:
-            c.execute("SET CONSTRAINTS ALL IMMEDIATE")
-
-        MigrationExecutor(connection).migrate([BEFORE])
+            for op in made:
+                if isinstance(op, RunSQL) and "searchentry" in op.sql:
+                    c.execute(op.sql)
         self.assertEqual(_columns(), {})
         indexes = _indexes()
         self.assertIn("danbyte_fold(", indexes["searchentry_title_trgm"])
@@ -108,9 +113,18 @@ class FoldedColumnsTests(TestCase):
         self.assertNotIn("searchentry_title_f_trgm", indexes)
         self.assertNotIn("searchentry_body_f_trgm", indexes)
 
-        MigrationExecutor(connection).migrate([FOLDED])
+        there = uuid.uuid4()
+        old.apps.get_model("api", "SearchEntry").objects.create(
+            tenant_id=self.tenant.pk, object_type="site", object_id=there, title="Århus DC",
+            body="Næstved")
+        old.migrate(FOLDED)
         self.assertFoldedSchema()
         # Rows that were already there are folded when the columns arrive.
-        title_f, body_f = _folded(site.id)
-        self.assertEqual(title_f, "arhus dc")
-        self.assertIn("naestved", body_f)
+        self.assertEqual(_folded(there), ("arhus dc", "naestved"))
+
+        old.migrate(BEFORE)
+        self.assertEqual(_columns(), {})
+        self.assertEqual(_indexes(), indexes)
+        old.migrate(FOLDED)
+        self.assertFoldedSchema()
+        self.assertEqual(_folded(there), ("arhus dc", "naestved"))

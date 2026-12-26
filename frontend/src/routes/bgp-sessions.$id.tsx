@@ -212,6 +212,7 @@ function Body({ s }: { s: BGPSession }) {
         </Link>
       ) : canPair && canDo("bgpsession", "add") ? (
         <Button
+          writes="POST /api/routing/bgp-sessions/{}/create-peer/"
           size="sm"
           variant="outline"
           className="h-6 px-2 text-[11px]"

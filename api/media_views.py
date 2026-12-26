@@ -11,6 +11,10 @@ hands ``/media/`` to this view, which serves:
   signed-in user can view the object the file belongs to, in the active
   tenant (a plan's CAD drawing files sit in ``floor-plans/cad/<plan id>/``
   and follow the plan's view permission);
+* ``avatars/`` to a signed-in user who may see that person's name: people's
+  pictures, under random names, shown wherever a person is named;
+* ``tenant-pictures/`` to a signed-in user who may use that tenant, whichever
+  one is active: the switcher shows them all;
 * nothing else. Outpost releases, OUI imports and script outputs have their
   own authenticated routes.
 
@@ -32,6 +36,8 @@ from django.views.decorators.http import require_safe
 
 #: Folders any visitor may read.
 PUBLIC_PREFIXES = ("branding/", "device-type-images/")
+#: Folders any signed-in user may read.
+SIGNED_IN_PREFIXES = ("avatars/",)
 #: Served inline; anything else downloads. An uploaded HTML or SVG file shown
 #: inline on this origin would run script as the viewer.
 INLINE_TYPES = {
@@ -49,6 +55,29 @@ def _clean(path: str) -> str:
     return norm
 
 
+def _may_see_face(request, path: str) -> bool:
+    """A picture is shown where its person is named (auth_api.people_scope)."""
+    from auth_api.models import UserProfile
+    from auth_api.people_scope import for_viewer
+
+    from .views import _get_active_tenant
+
+    people = for_viewer(request.user, _get_active_tenant(request))
+    if people.everyone:
+        return True
+    owner = UserProfile.objects.filter(avatar=path).values_list("user_id", flat=True).first()
+    return owner is not None and people.sees(owner)
+
+
+def _may_use_tenant_of(request, path: str) -> bool:
+    """The tenants the switcher lists (``TenantViewSet.get_queryset``)."""
+    from auth_api.permissions import user_tenants
+    from core.models import Tenant
+
+    mine = Tenant.objects.all() if request.user.is_superuser else user_tenants(request.user)
+    return mine.filter(picture=path).exists()
+
+
 def _may_view(request, path: str) -> bool:
     """Can this user see the object that owns ``path``, in the active tenant?"""
     from audit.api import _can_view_object
@@ -59,6 +88,11 @@ def _may_view(request, path: str) -> bool:
 
     if not request.user.is_authenticated:
         return False
+    if path.startswith(SIGNED_IN_PREFIXES):
+        # One folder deep: avatars/<random>.webp, nothing nested.
+        return path.count("/") == 1 and _may_see_face(request, path)
+    if path.startswith("tenant-pictures/"):
+        return _may_use_tenant_of(request, path)
     tenant = _get_active_tenant(request)
     if tenant is None:
         return False

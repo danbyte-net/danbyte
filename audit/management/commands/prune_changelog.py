@@ -18,7 +18,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         with record_run("prune-changelog", "Prune changelog") as run:
             r = prune()
-            if r["retention_days"]:
+            if r["retention_days"] or r["deleted"]:
                 run.note(
                     f"pruned {r['deleted']} change-log entr(ies) (> {r['retention_days']}d)",
                     deleted=r["deleted"],

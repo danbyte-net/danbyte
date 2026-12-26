@@ -8,6 +8,7 @@ groups that applies in the active tenant. ``constraints`` then limit which rows
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import logging
 
@@ -15,6 +16,12 @@ from django.core.exceptions import FieldError
 from django.db.models import Q
 
 log = logging.getLogger(__name__)
+
+
+#: Types with no site of their own whose locality is every one of their ends
+#: (``api.cable_scope``): a grant limited to sites reaches a row only when
+#: every end is inside its sites. The helpers below hand them there.
+ENDS_SCOPED = frozenset({"cable"})
 
 
 def _is_super(user) -> bool:
@@ -42,6 +49,18 @@ class RequestCacheMiddleware:
             return self.get_response(request)
         finally:
             _request_cache.reset(token)
+
+
+@contextlib.contextmanager
+def short_memo():
+    """The per-request memo for a short stretch of a background job - one
+    batch of an import. A job must open a new one often: what a user may do
+    is read once inside the block."""
+    token = _request_cache.set({})
+    try:
+        yield
+    finally:
+        _request_cache.reset(token)
 
 
 def invalidate_request_cache(*args, **kwargs):
@@ -84,14 +103,24 @@ def applicable_permissions(user, tenant):
 def _user_permissions(user) -> list:
     """Every enabled ObjectPermission assigned to ``user`` or a group of
     theirs, with its tenant and site scope prefetched."""
+    return list(held_by(user).prefetch_related("tenants", "sites"))
+
+
+def held_by(user):
+    """The enabled grants that reach ``user``, themselves or a group of theirs.
+    By subqueries on the two link tables: joined, every person and every group
+    on a grant multiplies its rows, on every request (#613)."""
+    from django.contrib.auth import get_user_model
+
     from .models import ObjectPermission
 
-    return list(
-        ObjectPermission.objects.filter(enabled=True)
-        .filter(Q(users=user) | Q(groups__in=user.groups.all()))
-        .prefetch_related("tenants", "sites")
-        .distinct()
-    )
+    direct = ObjectPermission.users.through.objects.filter(user_id=user.pk)
+    by_group = ObjectPermission.groups.through.objects.filter(
+        group_id__in=get_user_model().groups.through.objects.filter(
+            user_id=user.pk).values("group_id"))
+    return ObjectPermission.objects.filter(enabled=True).filter(
+        Q(pk__in=direct.values("objectpermission_id"))
+        | Q(pk__in=by_group.values("objectpermission_id")))
 
 
 def _applying_in(perms, tenant) -> list:
@@ -133,7 +162,11 @@ def _reaches(perm, slug: str, action: str) -> bool:
     """
     if action == "view":
         return True
+    from .object_types import NAMED_ONLY_VERBS
     from .site_paths import ORG_WIDE_WRITES, SITE_LIMIT_READ_ONLY
+
+    if action in NAMED_ONLY_VERBS and slug not in (perm.object_types or []):
+        return False
 
     if slug in SITE_LIMIT_READ_ONLY and perm.sites.all():
         return False
@@ -151,7 +184,7 @@ def effective_actions(user, tenant) -> dict[str, set[str]]:
     The built-in groups use it so new object types are covered automatically;
     the Administrator grant names the access types as well.
     """
-    from .object_types import ACTIONS, WILDCARD_EXCLUDED, registry_payload
+    from .object_types import ACTIONS, NAMED_ONLY_VERBS, WILDCARD_EXCLUDED, registry_payload
 
     all_slugs = [e["slug"] for e in registry_payload()]
     if _is_super(user):
@@ -165,7 +198,7 @@ def effective_actions(user, tenant) -> dict[str, set[str]]:
         slugs = {t for t in types if t in known}
         if "*" in types:
             slugs.update(wildcard_slugs)
-        limited = bool(perm.sites.all() or perm.tenants.all())
+        limited = bool(perm.sites.all() or perm.tenants.all() or acts & NAMED_ONLY_VERBS)
         for slug in slugs:
             if limited:
                 granted = {a for a in acts if _reaches(perm, slug, a)}
@@ -294,6 +327,18 @@ def _q_fits(model, q) -> bool:
         return False
 
 
+def _hidden_people_q(user, tenant, slug: str):
+    """A contact linked to an account *is* that person, name and address: its
+    rows are kept to the people ``user`` may see (auth_api.people_scope), in
+    lists, search, exports and pickers alike. None: nothing to cut."""
+    if slug != "contact":
+        return None
+    from .people_scope import for_viewer
+
+    people = for_viewer(user, tenant)
+    return None if people.everyone else people.contacts()
+
+
 def restrict_queryset(qs, user, tenant, slug: str, action: str):
     """Filter ``qs`` to the rows the user may act on. Tenant scoping is applied
     separately (by the viewset); this adds, per granting permission, its row
@@ -301,6 +346,13 @@ def restrict_queryset(qs, user, tenant, slug: str, action: str):
     unconstrained + unscoped grant opens every row."""
     if _is_super(user):
         return qs
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import restrict_cables
+
+        return restrict_cables(qs, user, tenant, action)
+    hidden = _hidden_people_q(user, tenant, slug)
+    if hidden is not None:
+        qs = qs.filter(hidden)
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return qs.none()  # not granted at all
@@ -344,9 +396,14 @@ def row_filter(user, tenant, slug: str, action: str):
     """
     if _is_super(user):
         return True
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import cable_row_q
+
+        return cable_row_q(user, tenant, action)
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return None
+    hidden = _hidden_people_q(user, tenant, slug)
     from .site_paths import site_path_for
 
     site_path = site_path_for(slug, tenant)
@@ -358,7 +415,8 @@ def row_filter(user, tenant, slug: str, action: str):
     for perm in perms:
         pq = _perm_q(perm, site_path, action)
         if not pq:
-            return True  # an unconstrained, unscoped grant → all rows
+            # An unconstrained, unscoped grant → all rows.
+            return True if hidden is None else hidden
         if not _q_fits(model, pq):
             log.warning(
                 "RBAC: constraint does not fit %s - permission %s skipped",
@@ -369,7 +427,7 @@ def row_filter(user, tenant, slug: str, action: str):
         matched = True
     if not matched:
         return None
-    return big_q
+    return big_q if hidden is None else big_q & hidden
 
 
 def site_scope(user, tenant, slug: str, action: str):
@@ -382,6 +440,8 @@ def site_scope(user, tenant, slug: str, action: str):
     """
     if _is_super(user):
         return None
+    if slug in ENDS_SCOPED:
+        return granted_site_ids(user, tenant, slug, action)
     from .site_paths import site_path_for
 
     if site_path_for(slug, tenant) is None:
@@ -516,6 +576,10 @@ def can_act_on(user, tenant, slug: str, action: str, obj) -> bool:
     """
     if _is_super(user):
         return True
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import can_act_on_cable
+
+        return can_act_on_cable(user, tenant, action, obj)
     q = row_filter(user, tenant, slug, action)
     if q is None:
         return False  # not granted
@@ -527,3 +591,75 @@ def can_act_on(user, tenant, slug: str, action: str, obj) -> bool:
         # Belt over row_filter's per-grant fit check: never 500, never open.
         log.warning("RBAC: bad constraint evaluating %s access", slug)
         return False
+
+
+def writable_tenants(user, tenants, action: str, token=None) -> set:
+    """The ids of those ``tenants`` on which ``user`` may do ``action``
+    (``change``, ``delete``). A tenant is written with the rights the person
+    has in it, not with those of the tenant they work in; constraints count.
+    A request with an API ``token`` writes only the tenant the token is for.
+
+    Which tenants somebody reaches is not asked here
+    (``permissions.user_tenants_listed``)."""
+    tenants = list(tenants)
+    if token is not None:
+        tenants = [t for t in tenants if t.pk == getattr(token, "tenant_id", None)]
+    if _is_super(user):
+        return {t.pk for t in tenants}
+    prime_permissions(user, tenants)
+    out, asked = set(), Q(pk__in=[])
+    for t in tenants:
+        q = row_filter(user, t, "tenant", action)
+        if q is True:
+            out.add(t.pk)
+        elif q is not None:
+            asked |= Q(pk=t.pk) & q
+    if asked != Q(pk__in=[]):
+        from core.models import Tenant
+
+        try:
+            out |= set(Tenant.objects.filter(asked).values_list("pk", flat=True))
+        except FieldError:
+            log.warning("RBAC: bad constraint on tenant/%s", action)
+    return out
+
+
+def can_act_at_site(user, tenant, slug: str, action: str, obj, site_id) -> bool:
+    """Whether one grant of ``(slug, action)`` both fits ``obj`` (its row
+    constraints) and reaches ``site_id`` (its site limit, or none).
+
+    For a verb whose site is not the object's own - deploying a blueprint, a
+    catalog row, *at* a site. :func:`can_act_on` reads a grant's sites
+    against the row's own site path, which for a global catalog entry is
+    NULL and never writable; here the limit is read against the site the
+    action happens at, with separation on or off."""
+    if _is_super(user):
+        return True
+    for perm in _granting_perms(user, tenant, slug, action):
+        site_ids = {s.pk for s in perm.sites.all()}
+        if site_ids and site_id not in site_ids:
+            continue
+        c = perm.constraints
+        if not c:
+            return True
+        cons = [c] if isinstance(c, dict) else [d for d in c if isinstance(d, dict)]
+        if cons and object_matches_constraints(obj, cons):
+            return True
+    return False
+
+
+def granted_site_ids(user, tenant, slug: str, action: str):
+    """The sites the grants of ``(slug, action)`` are limited to, read from
+    the grants alone: ``None`` = any site, ``set()`` = not granted."""
+    if _is_super(user):
+        return None
+    perms = _granting_perms(user, tenant, slug, action)
+    if not perms:
+        return set()
+    ids: set = set()
+    for perm in perms:
+        sids = {s.pk for s in perm.sites.all()}
+        if not sids:
+            return None
+        ids |= sids
+    return ids

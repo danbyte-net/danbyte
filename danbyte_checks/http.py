@@ -11,11 +11,10 @@ name-based vhosts while still dialing the IP.
 """
 from __future__ import annotations
 
-import re
 
 import httpx
 
-from . import netguard
+from . import netguard, patterns
 from .base import CheckConfigError, CheckOutcome, register, require_port
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -33,10 +32,8 @@ class HttpChecker:
             require_port(params)
         body_re = params.get("expected_body_regex")
         if body_re:
-            try:
-                re.compile(body_re)
-            except re.error as e:
-                raise CheckConfigError(f"'expected_body_regex' invalid: {e}") from None
+            if problem := patterns.check(body_re):
+                raise CheckConfigError(f"'expected_body_regex': {problem}")
         codes = params.get("expected_status")
         if codes is not None and not isinstance(codes, (list, tuple)):
             raise CheckConfigError("'expected_status' must be a list of status codes")
@@ -88,7 +85,10 @@ class HttpChecker:
 
         ok = resp.status_code in expected
         if ok and body_re:
-            ok = re.search(body_re, resp.text) is not None
+            try:
+                ok = patterns.compile(body_re).search(resp.text) is not None
+            except patterns.PatternError as e:
+                return CheckOutcome.unknown(f"'expected_body_regex': {e}", **detail)
             if not ok:
                 detail["body_mismatch"] = body_re
         if not ok:

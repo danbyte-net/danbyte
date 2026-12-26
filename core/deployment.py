@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from django.core import mail
+from django.conf import settings
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiResponse,
@@ -23,7 +23,18 @@ from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_deployment
 
+from .email import send_test_mail
 from .models import DeploymentSettings
+from .public_url import public_url
+from .stored_secret import require_again, require_smtp_password
+
+
+def ask_one_timezone(attrs: dict) -> dict:
+    """A zone sent without ``one_timezone`` is for everybody: what the field
+    meant before there was a choice, so older scripts still do that."""
+    if attrs.get("display_timezone") and "one_timezone" not in attrs:
+        attrs["one_timezone"] = True
+    return attrs
 
 
 def clean_display_timezone(value: str) -> str:
@@ -85,15 +96,51 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
     vault_token_set = serializers.SerializerMethodField()
+    # DANBYTE_TERMINAL_ALLOWED on the server forbids the terminal.
+    ssh_terminal_locked = serializers.SerializerMethodField()
+
+    def get_ssh_terminal_locked(self, obj) -> bool:
+        return not settings.TERMINAL_ALLOWED
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["ssh_terminal_enabled"] = instance.terminal_on
+        return data
+
+    def validate_ssh_terminal_enabled(self, value):
+        """Forbidden on the server: nobody turns it on. Off is what the page
+        was shown, so sending that back keeps what is stored."""
+        if settings.TERMINAL_ALLOWED:
+            return value
+        if value:
+            raise serializers.ValidationError("Turned off on the server (.env).")
+        return self.instance.ssh_terminal_enabled if self.instance else False
+
+    #: What a scheduled drift check starts, in every tenant.
+    config_drift_targets = serializers.SerializerMethodField()
+
+    def get_config_drift_targets(self, obj) -> list[dict]:
+        from integrations.dispatch_drift import drift_targets
+
+        return [{"id": str(t.pk), "name": t.name, "tenant": t.tenant.name}
+                for t in drift_targets()]
 
     def validate_upgrade_backups_keep(self, value):
         # The run that just finished prunes with this number, so 0 would
         # delete the backup the upgrade had just made.
         if value < 1:
             raise serializers.ValidationError(
-                "Keep at least one: an upgrade prunes right after making its own."
+                "Keep at least 1 backup."
             )
         return value
+
+    def validate_changelog_detail(self, value):
+        user = getattr(self.context.get("request"), "user", None)
+        if (self.instance is None or value != self.instance.changelog_detail) and not getattr(
+                user, "is_superuser", False):
+            raise serializers.ValidationError("Only a superuser can change this.")
+        return value
+
     # Key Vault app-registration secret for the secret store (write-only).
     azure_client_secret = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
@@ -104,6 +151,11 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     favicon_url = serializers.SerializerMethodField()
     # Same shape for the login-page logo.
     login_logo_url = serializers.SerializerMethodField()
+    # Where links in messages lead now; "" = they go out without links.
+    links_to = serializers.SerializerMethodField()
+    # The address the asking administrator's browser uses, to confirm with one
+    # press; "" once one is set or when it can't be trusted (core.public_url).
+    address_proposed = serializers.SerializerMethodField()
 
     class Meta:
         model = DeploymentSettings
@@ -118,10 +170,15 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "smtp_password_set",
             "email_from",
             "public_base_url",
+            "links_to",
+            "address_proposed",
             "webhook_timeout",
             "outbound_proxy",
             "deployment_name",
             "changelog_retention_days",
+            "access_log_retention_days",
+            "changelog_detail",
+            "routine_log_retention_days",
             "upgrade_backups_keep",
             "log_retention_days",
             "favicon_url",
@@ -148,13 +205,30 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "map_vector_url",
             "map_vector_attribution",
             "map_label_language",
+            "default_theme",
+            "default_menu_style",
+            "default_menu_spacing",
             "enhanced_site_separation",
+            "people_visibility",
+            "people_pages",
+            "show_last_seen",
             "allow_site_settings",
             "allow_site_editor_delegation",
             "config_drift_enabled",
             "config_drift_interval_minutes",
             "config_drift_last_run",
+            "config_drift_targets",
             "ssh_terminal_enabled",
+            "ssh_terminal_locked",
+            "ssh_terminal_per_person",
+            "ssh_terminal_total",
+            "ssh_terminal_idle_minutes",
+            "ssh_terminal_max_minutes",
+            "ssh_terminal_keep_minutes",
+            "tokens_may_read_secrets",
+            "personal_logins",
+            "personal_login_max_age_days",
+            "personal_login_show_own",
             "hide_local_login",
             "digest_enabled",
             "digest_frequency",
@@ -171,6 +245,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "date_format",
             "time_style",
             "display_timezone",
+            "one_timezone",
             "release_repo_url",
             "release_repo_token",
             "release_repo_token_set",
@@ -185,8 +260,30 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "whats_new_enabled",
             "updated_at",
         ]
-        read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",
-                        "login_logo_url", "upgrade_notes_done"]
+        read_only_fields = ["updated_at", "config_drift_last_run", "config_drift_targets",
+                        "favicon_url",
+                        "links_to", "address_proposed",
+                        "login_logo_url", "upgrade_notes_done", "ssh_terminal_locked"]
+
+    def get_links_to(self, obj) -> str:
+        return public_url()
+
+    def get_address_proposed(self, obj) -> str:
+        from .public_url import proposed
+
+        return proposed(self.context.get("request"))
+
+    def validate_public_base_url(self, value):
+        """Refuse what no link can be put on. The page sends the whole form
+        back, so one stored before this rule stays until somebody edits it."""
+        from .public_url import clean
+
+        if self.instance is not None and value == self.instance.public_base_url:
+            return value
+        try:
+            return clean(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from None
 
     # Same-origin paths: an absolute URL built from the request loses a
     # non-443 port behind nginx (#557).
@@ -202,7 +299,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         import ipaddress
 
         if not isinstance(value, list):
-            raise serializers.ValidationError("Must be a list of CIDRs.")
+            raise serializers.ValidationError("Enter a list of addresses.")
         cleaned = []
         for entry in value:
             entry = str(entry).strip()
@@ -225,7 +322,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         if not value:
             return ""
         if not value.startswith("https://"):
-            raise serializers.ValidationError("Tile URL must be https://.")
+            raise serializers.ValidationError("The tile URL must start with https://.")
         for ph in ("{z}", "{x}", "{y}"):
             if ph not in value:
                 raise serializers.ValidationError(
@@ -243,8 +340,43 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         so the SSRF guard is not the rule here; scheme and host are (#467)."""
         return clean_vector_url(value)
 
+    def validate_show_last_seen(self, value):
+        user = getattr(self.context.get("request"), "user", None)
+        if self.instance is not None and value != self.instance.show_last_seen and not (
+                getattr(user, "is_superuser", False)):
+            raise serializers.ValidationError("Only a superuser may change this.")
+        return value
+
+    def _whole_window(self, attrs):
+        """A start without an end would be ignored (core.auto_upgrade), and
+        updates would run at any time."""
+        names = ("update_window_start", "update_window_end")
+        if not any(n in attrs for n in names):
+            return
+        given = [attrs.get(n, getattr(self.instance, n, "")) or "" for n in names]
+        start, end = (v.strip() for v in given)
+        if start and not end:
+            raise serializers.ValidationError({names[1]: "Fill in an end too."})
+        if end and not start:
+            raise serializers.ValidationError({names[0]: "Fill in a start too."})
+
     def validate(self, attrs):
-        attrs = super().validate(attrs)
+        attrs = ask_one_timezone(super().validate(attrs))
+        require_smtp_password(self.instance, attrs)
+        self._whole_window(attrs)
+        stored = (self.instance.secrets or {}) if self.instance else {}
+        # The release token only ever goes to api.github.com, whatever the
+        # repository says; these two go to the address beside them.
+        require_again(
+            "vault_token", self.instance, attrs, given=attrs.get("vault_token"),
+            stored=stored.get("vault_token"), urls=("vault_addr",), checks=("vault_verify_tls",),
+        )
+        require_again(
+            "azure_client_secret", self.instance, attrs,
+            given=attrs.get("azure_client_secret"),
+            stored=stored.get("azure_client_secret"),
+            urls=("azure_authority", "azure_vault_url"),
+        )
         if "vault_addr" in attrs or "vault_allow_http" in attrs:
             from monitoring.secret_store_vault import vault_addr_problem
 
@@ -354,7 +486,7 @@ def _require_manage(request):
 @permission_classes([IsAuthenticated])
 def secret_store_providers_view(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.core.exceptions import ImproperlyConfigured
 
     from monitoring.secret_store import secret_store_providers
@@ -395,12 +527,21 @@ def secret_store_providers_view(request):
 @permission_classes([IsAuthenticated])
 def deployment_settings(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
     if request.method == "PUT":
-        ser = DeploymentSettingsSerializer(obj, data=request.data, partial=True)
+        ser = DeploymentSettingsSerializer(
+            obj, data=request.data, partial=True, context=ctx)
         ser.is_valid(raise_exception=True)
+        # Another store gets every login that is kept from now on.
+        if obj.secrets_provider and any(
+                f in ser.validated_data and ser.validated_data[f] != getattr(obj, f)
+                for f in ("secrets_provider", "vault_addr", "vault_mount", "vault_verify_tls",
+                          "azure_vault_url", "azure_authority")):
+            from .secret_routes import decides
+
+            decides(request, "keep secrets in another store")
         ser.save()
         # A changed idle timeout must take effect promptly, not after the cache
         # TTL - drop the cached value so the next request re-reads it.
@@ -427,7 +568,7 @@ def deployment_end_all_sessions(request):
     after a suspected compromise or a permissions overhaul). This signs out the
     caller too. API tokens are unaffected. Deployment admins only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.contrib.sessions.models import Session
 
     count = Session.objects.count()
@@ -473,7 +614,7 @@ def deployment_favicon(request):
     Pillow can't open as a raster image - which also rules out SVG, keeping a
     script-carrying SVG off the same-origin media path."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
 
@@ -489,7 +630,7 @@ def deployment_favicon(request):
         return Response({"detail": "No favicon file provided."}, status=400)
     if upload.size > FAVICON_MAX_BYTES:
         return Response(
-            {"detail": "Favicon too large (max 1 MB)."}, status=400
+            {"detail": "The icon is too large. At most 1 MB."}, status=400
         )
     # Validate it's a real raster image (also rejects SVG - Pillow can't open
     # it - so no active content lands on the media origin).
@@ -500,7 +641,7 @@ def deployment_favicon(request):
         image.verify()
         if max(image.size) > FAVICON_MAX_DIM:
             return Response(
-                {"detail": f"Favicon too large (max {FAVICON_MAX_DIM}px)."},
+                {"detail": f"The icon is too large. At most {FAVICON_MAX_DIM} px."},
                 status=400,
             )
     except Exception:
@@ -540,7 +681,7 @@ def deployment_logo(request):
     SVG on the same-origin media path), just roomier size limits for a wide
     wordmark."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     ctx = {"request": request}
 
@@ -555,7 +696,7 @@ def deployment_logo(request):
     if not upload:
         return Response({"detail": "No logo file provided."}, status=400)
     if upload.size > LOGO_MAX_BYTES:
-        return Response({"detail": "Logo too large (max 2 MB)."}, status=400)
+        return Response({"detail": "The logo is too large. At most 2 MB."}, status=400)
     try:
         from PIL import Image
 
@@ -563,7 +704,7 @@ def deployment_logo(request):
         image.verify()
         if max(image.size) > LOGO_MAX_DIM:
             return Response(
-                {"detail": f"Logo too large (max {LOGO_MAX_DIM}px)."},
+                {"detail": f"The logo is too large. At most {LOGO_MAX_DIM} px."},
                 status=400,
             )
     except Exception:
@@ -745,6 +886,48 @@ class DeviceFieldVisibilitySerializer(serializers.Serializer):
         return instance
 
 
+#: The groups a tenant can hold values of its own for: name in the answer →
+#: the switch on TenantSettings.
+OWN_VALUES = {
+    "email": "override_email",
+    "human_ids": "override_human_ids",
+    "device_fields": "override_device_fields",
+    "sharing": "override_sharing",
+    "separation": "override_separation",
+    "datetime": "override_datetime",
+    "floorplan_popover": "override_floorplan_popover",
+    "topology_card": "override_topology_card",
+    "digest": "override_digest",
+}
+
+
+@extend_schema(
+    summary="Which tenants have values of their own",
+    description="Per group of settings, the names of the tenants that do not "
+                "follow the deployment's value.",
+    tags=["deployment"],
+    request=None,
+    responses=inline_serializer(
+        name="TenantsWithOwnValues",
+        fields={k: serializers.ListField(child=serializers.CharField()) for k in OWN_VALUES},
+    ),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def tenants_with_own_values(request):
+    if not _require_manage(request):
+        return Response({"detail": "users.manage required."}, status=403)
+    from .models import TenantSettings
+
+    out: dict[str, list[str]] = {k: [] for k in OWN_VALUES}
+    for row in TenantSettings.objects.order_by("tenant__name").values(
+            "tenant__name", *OWN_VALUES.values()):
+        for group, switch in OWN_VALUES.items():
+            if row[switch]:
+                out[group].append(row["tenant__name"])
+    return Response(out)
+
+
 @extend_schema(
     methods=["GET"],
     summary="Read optional device-field visibility toggles",
@@ -763,7 +946,7 @@ class DeviceFieldVisibilitySerializer(serializers.Serializer):
 @permission_classes([IsAuthenticated])
 def device_field_visibility(request):
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = DeviceFieldVisibilitySerializer(obj, data=request.data, partial=True)
@@ -916,7 +1099,7 @@ class FloorplanPopoverSerializer(serializers.Serializer):
 def floorplan_popover(request):
     """Deployment-wide popover config - the default every tenant inherits."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = FloorplanPopoverSerializer(obj, data=request.data, partial=True)
@@ -1095,7 +1278,7 @@ def topology_card_vocabulary() -> dict:
 def topology_card(request):
     """Deployment-wide topology card lines - the default every tenant inherits."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         ser = TopologyCardSerializer(obj, data=request.data, partial=True)
@@ -1144,7 +1327,7 @@ def clean_component_popover_fields(value) -> list:
 def component_popover(request):
     """Deployment-wide faceplate popover config (users.manage to change)."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     obj = DeploymentSettings.load()
     if request.method == "PUT":
         obj.component_popover_fields = clean_component_popover_fields(
@@ -1187,6 +1370,12 @@ def component_popover_effective(request):
             "status": serializers.CharField(),
             "database": serializers.BooleanField(),
             "maintenance": serializers.BooleanField(),
+            "scheduler": inline_serializer(name="SchedulerHealth", fields={
+                "state": serializers.ChoiceField(choices=["running", "stopped", "unknown"]),
+                "age_seconds": serializers.IntegerField(allow_null=True),
+                "last_run": serializers.DateTimeField(
+                    required=False, allow_null=True, help_text="Only when signed in."),
+            }),
             "version": serializers.CharField(),
         },
     ),
@@ -1227,9 +1416,26 @@ def health(request):
          # A restore or an upgrade holds the site: everything but this probe
          # and the status endpoints answers 503 (core.middleware).
          "maintenance": active() is not None,
+         # Never changes the status, nor `status`: without the scheduler the
+         # site still answers, and taking it away helps nobody (#620).
+         "scheduler": _scheduler_health(request),
          "version": system_version()["version"]},
         status=200 if db_ok else 503,
     )
+
+
+def _scheduler_health(request) -> dict:
+    """Whether the scheduler runs and how long ago it last did. An outsider gets
+    no more than that."""
+    from . import scheduler_watch
+
+    scheduler_watch.glance()
+    try:
+        now = scheduler_watch.state()
+    except Exception:  # noqa: BLE001 - the run log is in the database
+        now = scheduler_watch.State(scheduler_watch.UNKNOWN)
+    said = {"state": now.state, "age_seconds": now.age()}
+    return {**said, "last_run": now.last} if request.user.is_authenticated else said
 
 
 @extend_schema(
@@ -1249,7 +1455,7 @@ def system_info(request):
     so the version + environment always render immediately, even when the
     release-repo check is slow, failing, or disabled (airgapped)."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .version import system_info as _system_info
 
     return Response(_system_info())
@@ -1276,7 +1482,7 @@ def system_sbom(request):
     generated here, so it describes the build rather than a modified tree.
     Same gate as ``system_info``: exact versions are useful reconnaissance."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from django.http import FileResponse
 
     from danbyte import __version__
@@ -1314,7 +1520,7 @@ def upgrade_notes(request):
     """Operator steps the running version still needs (core/upgrade_notes.py).
     Network-free; deployment admins only."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .upgrade_notes import payload
 
     return Response(payload(DeploymentSettings.load()))
@@ -1325,7 +1531,7 @@ def upgrade_notes(request):
 def upgrade_notes_ack(request):
     """Mark steps done: ``{"ids": [...]}`` or ``{"all": true}``."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from .upgrade_notes import acknowledge, payload
 
     dep = DeploymentSettings.load()
@@ -1349,10 +1555,11 @@ def system_updates(request):
     a cold cache answers ``checking`` and enqueues one background refresh, so
     a page load never waits on the release repo."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
 
-    from . import update_check
-    from .version import DEFAULT_RELEASE_REPO, compare_versions, is_newer, system_version
+    from . import advisories, update_check
+    from .auto_upgrade import newest_release
+    from .version import DEFAULT_RELEASE_REPO, compare_versions, system_version
 
     cur = system_version()
     dep = DeploymentSettings.load()
@@ -1378,15 +1585,20 @@ def system_updates(request):
         releases = [r for r in releases if not r["prerelease"]]
     for r in releases:
         # Same release, pre-release suffix included: 0.17.0-dev1 is not 0.17.0.
-        r["is_current"] = compare_versions(r["tag"], cur["version"]) == 0
-    update_available = any(is_newer(r["tag"], cur["version"]) for r in releases)
+        order = compare_versions(r["tag"], cur["version"])
+        r["is_current"] = order == 0
+        r["is_older"] = order < 0
+    # What the page offers, the timer installs and ``--newest`` takes.
+    newest = newest_release(releases, dep.update_channel, cur["version"])
     out = {
         "current": cur,
         "repo_url": repo,
         "releases": releases,
-        "update_available": update_available,
+        "update_available": bool(newest),
+        "newest": newest,
         "badge_hidden": dep.hide_update_badge,
         "checked_at": entry.get("checked_at"),
+        "advisories": advisories.affecting(cur["version"], entry.get("advisories")),
     }
     if entry.get("error"):
         out["error"] = entry["error"]
@@ -1410,7 +1622,7 @@ def system_updates(request):
 def deployment_test_email(request):
     """Send a test email to verify SMTP config. Accepts ``{"to": "..."}``."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from monitoring.notify import build_email_connection
 
     settings_obj = DeploymentSettings.load()
@@ -1419,13 +1631,7 @@ def deployment_test_email(request):
         return Response({"ok": False, "error": "No recipient address."}, status=400)
     try:
         conn = build_email_connection(settings_obj)
-        mail.EmailMessage(
-            subject="[Danbyte] Test email",
-            body="This is a test from Danbyte's Email & Delivery settings.",
-            from_email=settings_obj.email_from or None,
-            to=[to],
-            connection=conn,
-        ).send(fail_silently=False)
+        send_test_mail(conn, settings_obj.email_from, to, "Danbyte's email settings")
     except Exception as exc:  # noqa: BLE001 - surface the SMTP error to the admin
         from core.email import describe_smtp_error, smtp_error_text
 
@@ -1433,7 +1639,7 @@ def deployment_test_email(request):
             {"ok": False, "detail": describe_smtp_error(exc), "error": smtp_error_text(exc)},
             status=502,
         )
-    return Response({"ok": True, "to": to})
+    return Response({"ok": True, "to": to, "links": bool(public_url())})
 
 
 @extend_schema(
@@ -1447,10 +1653,11 @@ def deployment_test_email(request):
 def email_templates(request):
     """The templates a user can send a sample of, for the preview UI."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
-    from core.email_samples import TEMPLATES
+        return Response({"detail": "Only administrators can do this."}, status=403)
+    from core.email_samples import SAMPLES
 
-    return Response({"templates": [{"key": k, "label": lbl} for k, lbl in TEMPLATES]})
+    return Response({"templates": [
+        {"key": s.key, "label": s.label, "group": s.group} for s in SAMPLES]})
 
 
 @extend_schema(
@@ -1467,7 +1674,7 @@ def email_template_html(request, key: str):
     from django.http import HttpResponse
 
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from core.email import inline_logo_for_preview
     from core.email_samples import TEMPLATE_KEYS, render_sample
 
@@ -1501,7 +1708,7 @@ def email_send_preview(request):
     """Render one template (or ``"all"``) with sample data and send it, using
     Danbyte's effective SMTP config, so an admin can see how the emails look."""
     if not _require_manage(request):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     from core.email import send_html_email
     from core.email_samples import TEMPLATE_KEYS, render_sample
 

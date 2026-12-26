@@ -104,7 +104,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Tags: the version (git tag or manual input) + `latest`. Owner is
+      # Tags: the version (git tag or manual input), and `latest` for a final one. Owner is
       # lower-cased for ghcr, which rejects capitals in image names.
       - name: Image tags
         id: meta
@@ -114,9 +114,10 @@ jobs:
           ver="${ref#v}"
           base="ghcr.io/${owner}/${{ matrix.image }}"
           tags="${base}:${ver}"
-          # Only a real version-tag push moves :latest - a manual/RC dispatch
-          # must not clobber the tag operators track.
-          if [ "${{ github.event_name }}" = "push" ]; then
+          # Only the tag of a final release moves :latest. A test release (a tag
+          # with a "-") or a manual run never does: who names no tag gets :latest
+          # at the next pull.
+          if [ "${{ github.event_name }}" = "push" ] && [[ "$ref" != *-* ]]; then
             tags="${tags},${base}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"

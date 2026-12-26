@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Check, LayoutGrid, Pencil, RotateCcw } from "lucide-react"
 
 import { api } from "@/lib/api"
+import type { HomeDashboard } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDashboardData } from "@/lib/use-dashboard-data"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { useMe } from "@/lib/use-me"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { Button } from "@/components/ui/button"
@@ -46,24 +48,39 @@ const LS_KEY = "danbyte-dashboard-widgets"
  * existing user's arrangement upgrades in place instead of resetting. */
 function loadLocalLayout(): DashItem[] | null {
   if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(LS_KEY)
-    return raw
-      ? normalizeLayout(JSON.parse(raw), metaForItem, builtinLayout())
-      : null
-  } catch {
-    return null
-  }
+  const kept = readKept(LS_KEY)
+  return kept ? normalizeLayout(kept, metaForItem, builtinLayout()) : null
 }
 
-/** "/" - the dashboard a user picked as theirs, else their own layout. */
+/** The user's landing-page preference, honoured once per browser session: the
+ * first time "/" loads, bounce to their chosen page. Subsequent visits (e.g.
+ * clicking the Dashboard nav) stay here so the dashboard is reachable. */
+function useLandingPage(enabled: boolean) {
+  const nav = useNavigate()
+  const { values: prefs } = useUserPrefs()
+  useEffect(() => {
+    if (!enabled) return
+    const dest = prefs.landing_page
+    if (typeof dest !== "string" || dest === "/" || dest === "") return
+    if (sessionStorage.getItem("danbyte-landed")) return
+    sessionStorage.setItem("danbyte-landed", "1")
+    nav({ to: dest as never })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, prefs.landing_page])
+}
+
+/** "/" - the dashboard a user picked as theirs, else their own layout, else
+ * the one their group starts on, else the default layout. The server decides
+ * (`home`); only a dashboard they picked comes before their landing page. */
 function Dashboard() {
   const home = useQuery({
     queryKey: ["dashboard-home"],
-    queryFn: () => api<{ id: string | null }>("/api/dashboards/home/"),
+    queryFn: () => api<HomeDashboard>("/api/dashboards/home/"),
     staleTime: 60_000,
   })
   const { own } = Route.useSearch()
+  const picked = !own && !!home.data?.id && home.data.source !== "group"
+  useLandingPage(!home.isLoading && !picked)
   if (home.isLoading) return null
   if (home.data?.id && !own)
     return <NamedBoard key={home.data.id} id={home.data.id} />
@@ -73,20 +90,7 @@ function Dashboard() {
 function OwnDashboard() {
   usePageTitle("Dashboard")
 
-  // Honour the user's landing-page preference once per browser session: the
-  // first time "/" loads, bounce to their chosen page. Subsequent visits
-  // (e.g. clicking the Dashboard nav) stay here so the dashboard is reachable.
-  const nav = useNavigate()
-  const { values: prefs } = useUserPrefs()
-  useEffect(() => {
-    const dest = prefs.landing_page
-    if (typeof dest !== "string" || dest === "/" || dest === "") return
-    if (sessionStorage.getItem("danbyte-landed")) return
-    sessionStorage.setItem("danbyte-landed", "1")
-    nav({ to: dest as never })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs.landing_page])
-
+  const qc = useQueryClient()
   const { canManage } = useMe()
   const [items, setItems] = useState<DashItem[]>([])
   const [hydrated, setHydrated] = useState(false)
@@ -104,9 +108,17 @@ function OwnDashboard() {
     api("/api/prefs/dashboard/", {
       method: "PUT",
       body: JSON.stringify({ v: 2, items: layout }),
-    }).catch(() => {
-      /* offline / no tenant - localStorage still has it */
     })
+      .then(() => {
+        // A layout of their own comes before the group's dashboard.
+        if (
+          qc.getQueryData<HomeDashboard>(["dashboard-home"])?.source === "group"
+        )
+          void qc.invalidateQueries({ queryKey: ["dashboard-home"] })
+      })
+      .catch(() => {
+        /* offline / no tenant - localStorage still has it */
+      })
 
   // Resolve the initial layout. Precedence: server pref → localStorage
   // (adopted upward with one PUT) → tenant default → built-in. The first two
@@ -157,11 +169,7 @@ function OwnDashboard() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const persist = (next: DashItem[]) => {
     setItems(next)
-    try {
-      window.localStorage.setItem(LS_KEY, JSON.stringify({ v: 2, items: next }))
-    } catch {
-      /* storage blocked */
-    }
+    writeKept(LS_KEY, { v: 2, items: next })
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => void putServer(next), 400)
   }
@@ -179,17 +187,15 @@ function OwnDashboard() {
     } catch {
       /* offline - local reset still applies */
     }
-    try {
-      window.localStorage.removeItem(LS_KEY)
-    } catch {
-      /* ignore */
-    }
+    writeKept(LS_KEY, null)
     const tenantDefault = normalizeLayout(
       q.data?.default_widgets,
       metaForItem,
       builtinLayout()
     )
     setItems(tenantDefault ?? builtinLayout())
+    // With no layout of their own, the group's dashboard may be next.
+    void qc.invalidateQueries({ queryKey: ["dashboard-home"] })
   }
 
   // Re-pack the current widgets, keeping their sizes and settings: dragging
@@ -248,7 +254,12 @@ function OwnDashboard() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             {editing && canManage && (
-              <Button variant="ghost" size="sm" onClick={saveAsDefault}>
+              <Button
+                writes="PUT /api/tenant-settings/"
+                variant="ghost"
+                size="sm"
+                onClick={saveAsDefault}
+              >
                 <LayoutGrid className="h-3.5 w-3.5" /> Set as new-user default
               </Button>
             )}

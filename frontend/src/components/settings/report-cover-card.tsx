@@ -8,6 +8,9 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { Field } from "@/components/forms"
 import { FormColor } from "@/components/forms/color"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { useTenantSettings } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { Button } from "@/components/ui/button"
 import { COLOR_PRESETS } from "@/components/ui/color-picker"
@@ -160,7 +163,13 @@ const lookOf = (s: TenantSettings): Look => ({
   report_cover_crest: s.report_cover_crest,
 })
 
-export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
+export function ReportCoverCard() {
+  const q = useTenantSettings()
+  if (q.isError) return <QueryError error={q.error} />
+  return q.data ? <Cover settings={q.data} /> : <Loading />
+}
+
+function Cover({ settings }: { settings: TenantSettings }) {
   const qc = useQueryClient()
   const [look, setLook] = useState<Look>(() => lookOf(settings))
   const [busy, setBusy] = useState<null | "upload" | "remove">(null)
@@ -172,7 +181,7 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
     qc.invalidateQueries({ queryKey: ["object-report-schema"] })
   }
   const save = useMutation({
-    mutationFn: (patch: Look) =>
+    mutationFn: (patch: Partial<Look>) =>
       api<TenantSettings>("/api/tenant-settings/", {
         method: "PUT",
         body: JSON.stringify(patch),
@@ -217,8 +226,8 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
     : null
   const styles: { value: ReportCoverStyle; label: string }[] = [
     { value: "waves", label: "Waves" },
-    { value: "plain", label: "Plain colour" },
-    ...(hasImage ? [{ value: "upload" as const, label: "Your upload" }] : []),
+    { value: "plain", label: "Plain color" },
+    ...(hasImage ? [{ value: "upload" as const, label: "Own image" }] : []),
     { value: "none", label: "None" },
   ]
   const dirty = (Object.keys(look) as (keyof Look)[]).some(
@@ -230,12 +239,19 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
   return (
     <SettingsCard
       title="Report cover"
-      description="The cover page of this tenant's PDF reports."
+      description="For the PDF reports of this tenant."
       layout="plain"
-      onSave={() => save.mutate(look)}
+      onSave={() =>
+        save.mutate(
+          Object.fromEntries(
+            Object.entries(look).filter(
+              ([k, v]) => v !== settings[k as keyof Look]
+            )
+          )
+        )
+      }
       dirty={dirty}
       saving={save.isPending}
-      saveLabel="Save report cover"
     >
       <div className="flex flex-col gap-5 sm:flex-row" data-part="report-cover">
         <CoverPreview
@@ -283,22 +299,20 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
               </Field>
               <div className="grid gap-4 sm:grid-cols-3">
                 <FormColor
-                  label="Horizon"
-                  info="The darkest tone of the waves, and the plain background's colour."
+                  label="Dark color"
+                  info="Also the color of a plain background."
                   value={look.report_cover_horizon}
                   onChange={(v) => set("report_cover_horizon", v || "#063d66")}
                   allowEmpty={false}
                 />
                 <FormColor
-                  label="Wave"
-                  info="Moves the waves' mid tones."
+                  label="Middle color"
                   value={look.report_cover_wave}
                   onChange={(v) => set("report_cover_wave", v || "#0b6fb0")}
                   allowEmpty={false}
                 />
                 <FormColor
-                  label="Crest"
-                  info="The light the crests catch."
+                  label="Light color"
                   value={look.report_cover_crest}
                   onChange={(v) => set("report_cover_crest", v || "#ffffff")}
                   allowEmpty={false}
@@ -308,7 +322,7 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
           )}
           <Field
             label="Cover image"
-            info="PNG, JPEG or SVG, at most 2 MB. Fills the page when the background is Your upload."
+            info="PNG, JPEG or SVG, at most 2 MB. Used when the background is Own image."
           >
             <div className="flex items-center gap-2">
               <input
@@ -332,6 +346,7 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
               </Button>
               {hasImage && (
                 <Button
+                  writes="DELETE /api/tenant-settings/report-cover/"
                   variant="ghost"
                   size="sm"
                   disabled={busy !== null}

@@ -61,7 +61,7 @@ const CONFIDENCES: { value: ConfFilter; label: string }[] = [
   { value: "high", label: "High" },
   { value: "medium", label: "Medium" },
   { value: "low", label: "Low" },
-  { value: "none", label: "No candidate" },
+  { value: "none", label: "No match" },
 ]
 
 /** Whoever may change a platform, application or device type. */
@@ -86,6 +86,7 @@ export function SuggestMappingsButton({
   return (
     <>
       <Button
+        writes="POST /api/vulnerabilities/mappings/bulk-create/"
         type="button"
         variant={variant}
         size="sm"
@@ -221,7 +222,7 @@ export function SuggestMappingsDialog({
         if (Object.keys(per).length) {
           setErrors(per)
           toast.error(
-            `${Object.keys(per).length} could not be mapped; nothing was created`
+            `${Object.keys(per).length} have an error. Nothing was created.`
           )
           return
         }
@@ -274,7 +275,8 @@ export function SuggestMappingsDialog({
               )}
               {data?.nvd_status === "limited" && (
                 <span className="text-xs whitespace-nowrap text-muted-foreground">
-                  NVD limit reached; try again in {data.retry_after ?? 30} s
+                  NVD limits the number of requests. Try again in{" "}
+                  {data.retry_after ?? 30} seconds.
                 </span>
               )}
             </div>
@@ -293,13 +295,14 @@ export function SuggestMappingsDialog({
           {n > 0 && (
             <span className="mr-auto text-xs whitespace-nowrap text-muted-foreground">
               Covers {covered}
-              {blank > 0 && ` · ${blank} without a version cannot match`}
+              {blank > 0 && `, ${blank} without a version can't be matched`}
             </span>
           )}
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
+            writes="POST /api/vulnerabilities/mappings/bulk-create/"
             disabled={!n || create.isPending}
             onClick={() => {
               setErrors({})

@@ -29,11 +29,13 @@ export function SmtpFields({
   onChange,
   password,
   onPasswordChange,
+  passwordError,
 }: {
   value: SmtpValues
-  onChange: <K extends keyof SmtpValues>(key: K, v: SmtpValues[K]) => void
+  onChange: (key: keyof SmtpValues, v: SmtpValues[keyof SmtpValues]) => void
   password: string
   onPasswordChange: (v: string) => void
+  passwordError?: string
 }) {
   return (
     <div className="space-y-4">
@@ -42,11 +44,11 @@ export function SmtpFields({
           checked={value.email_enabled}
           onCheckedChange={(v) => onChange("email_enabled", !!v)}
         />
-        Enable email delivery
+        Send email
       </label>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field label="SMTP host" className="sm:col-span-2">
+        <Field label="Mail server" className="sm:col-span-2">
           <Input
             value={value.smtp_host}
             onChange={(e) => onChange("smtp_host", e.target.value)}
@@ -85,8 +87,11 @@ export function SmtpFields({
         </Field>
         <Field
           label="Password"
+          error={passwordError}
           hint={
-            value.smtp_password_set ? "saved - leave blank to keep" : undefined
+            value.smtp_password_set
+              ? "Leave empty to keep the saved value"
+              : undefined
           }
         >
           <Input
@@ -100,10 +105,7 @@ export function SmtpFields({
         </Field>
       </div>
 
-      <Field
-        label="From address"
-        hint="Shown as the sender of every alert email."
-      >
+      <Field label="Sender" hint="Used for all emails.">
         <Input
           value={value.email_from}
           onChange={(e) => onChange("email_from", e.target.value)}

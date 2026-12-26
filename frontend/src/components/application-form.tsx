@@ -104,6 +104,7 @@ export function ApplicationForm({
         objectType: "api.application",
         endpoint: "/api/applications/",
         id: isEdit ? app!.id : undefined,
+        base: app,
         payload: {
           name: name.trim(),
           slug: slug.trim() || slugify(name),

@@ -123,9 +123,7 @@ export function rackClash(
  * on `blocker`, the device in the unit; or `free`, how many units the free
  * run around it has when the device is taller. */
 export type RackPlacement =
-  | { position: number }
-  | { blocker: RackOccupant }
-  | { free: number }
+  { position: number } | { blocker: RackOccupant } | { free: number }
 
 /** Where a click on `unit` puts a device `height` units tall mounted as
  * `mount`: the clicked unit becomes its lowest, moved down as little as the
@@ -149,4 +147,37 @@ export function placeInRack(
   while (free(hi + 1)) hi++
   if (hi - lo + 1 < mount.height) return { free: hi - lo + 1 }
   return { position: Math.min(unit, hi - mount.height + 1) }
+}
+
+export interface UnitOption {
+  value: string
+  label: string
+  /** Taken: `hint` names the device there. */
+  disabled?: boolean
+  hint?: string
+}
+
+/** One option per lowest unit a device of this mount can take, in the rack's
+ * visual order (top first); one it would collide at is disabled and names
+ * the device in the way. */
+export function unitOptions(
+  rack: RackUnits,
+  occupants: RackOccupant[],
+  mount: RackMount & { height: number },
+  exclude?: string | null
+): UnitOption[] {
+  const [first, last] = unitRange(rack)
+  const out: UnitOption[] = []
+  for (let p = first; p + mount.height - 1 <= last; p++) {
+    let blocker: RackOccupant | undefined
+    for (let u = p; u < p + mount.height && !blocker; u++)
+      blocker = unitBlocker(occupants, mount, u, exclude)
+    out.push({
+      value: String(p),
+      label: fmtUnits(p, mount.height),
+      disabled: !!blocker,
+      hint: blocker?.name,
+    })
+  }
+  return rack.desc_units ? out : out.reverse()
 }

@@ -11,6 +11,7 @@ import {
   type Status,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
 import { Input } from "@/components/ui/input"
@@ -106,8 +107,8 @@ export function DeviceSensorsCard({
       if (r.error) toast.error(r.error)
       else
         toast.success(
-          `${r.readings.length} reading${r.readings.length === 1 ? "" : "s"}` +
-            (r.flipped ? ` · ${r.flipped} status change` : "")
+          `${r.readings.length} value${r.readings.length === 1 ? "" : "s"} read` +
+            (r.flipped ? `, ${r.flipped} status changed` : "")
         )
       qc.invalidateQueries({ queryKey: ["device-snmp", deviceId] })
       qc.invalidateQueries({ queryKey: ["device-inventory", deviceId] })
@@ -121,13 +122,14 @@ export function DeviceSensorsCard({
   return (
     <Section
       boxed
-      title="Custom SNMP sensors"
+      title="SNMP sensors"
       actions={
         canWrite ? (
           // Three buttons in a half-width card: wrap instead of overflowing.
           <div className="flex flex-wrap justify-end gap-1.5">
             {deviceId && (
               <Button
+                writes="POST /api/monitoring/devices/{}/oid-walk/"
                 size="sm"
                 variant="outline"
                 onClick={() => setExploring(true)}
@@ -135,11 +137,19 @@ export function DeviceSensorsCard({
                 <Search className="h-3.5 w-3.5" /> Explore OIDs
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-              <Plus className="h-3.5 w-3.5" /> Sensor
-            </Button>
+            <OutsideGate type="monitoring.snmpsensor">
+              <Button
+                writes="POST /api/monitoring/snmp-sensors/"
+                size="sm"
+                variant="outline"
+                onClick={() => setAdding(true)}
+              >
+                <Plus className="h-3.5 w-3.5" /> Sensor
+              </Button>
+            </OutsideGate>
             {deviceId && rows.length > 0 && (
               <Button
+                writes="POST /api/monitoring/devices/{}/sensor-poll/"
                 size="sm"
                 variant="outline"
                 onClick={() => poll.mutate()}
@@ -160,13 +170,13 @@ export function DeviceSensorsCard({
           <EmptyState
             title={
               typeScoped
-                ? "No sensors on this device type yet"
-                : "No sensors apply to this device"
+                ? "No sensors for this device type yet"
+                : "No sensors for this device"
             }
           >
             {typeScoped
-              ? "Define one - an OID plus a value→status map - and every device of this model reads hardware health from it."
-              : "Define one - an OID plus a value→status map - to read hardware health over vendor SNMP."}
+              ? "A sensor reads one OID and turns the value into a status. All devices of this type use it."
+              : "A sensor reads one OID and turns the value into a status."}
           </EmptyState>
         ) : (
           <div className="grid gap-1">
@@ -191,14 +201,17 @@ export function DeviceSensorsCard({
                 )}
                 {canWrite && (
                   <IconTip label="Edit">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="ml-auto h-6 w-6"
-                      onClick={() => setEditing(s)}
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </Button>
+                    <OutsideGate type="monitoring.snmpsensor">
+                      <Button
+                        writes="POST /api/monitoring/snmp-sensors/"
+                        size="icon"
+                        variant="ghost"
+                        className="ml-auto h-6 w-6"
+                        onClick={() => setEditing(s)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                    </OutsideGate>
                   </IconTip>
                 )}
               </div>
@@ -209,7 +222,7 @@ export function DeviceSensorsCard({
         {readings.length > 0 && (
           <div className="grid gap-1">
             <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-              Last readings
+              Last values
             </span>
             {readings.map((r, i) => (
               <div
@@ -217,7 +230,7 @@ export function DeviceSensorsCard({
                 className="flex flex-wrap items-center gap-2 text-[12px]"
               >
                 <span className="font-mono">{r.name}</span>
-                <span className="text-muted-foreground">raw {r.raw}</span>
+                <span className="text-muted-foreground">value {r.raw}</span>
                 {r.status && (
                   <span className="ml-auto text-muted-foreground capitalize">
                     → {r.status}
@@ -365,7 +378,7 @@ export function SensorDialog({
         : api(base, { method: "POST", body: JSON.stringify(payload) })
     },
     onSuccess: () => {
-      toast.success(editing ? "Sensor saved" : "Sensor created")
+      toast.success(editing ? "Saved" : "Sensor added")
       onSaved()
     },
     onError: (e) => apiErrorToast(e),
@@ -410,7 +423,7 @@ export function SensorDialog({
           </Field>
           <Field
             label="OID"
-            hint="numeric - a table column to walk, or a scalar"
+            hint="Numbers only. A column of a table, or a single value."
           >
             <Input
               value={oid}
@@ -421,24 +434,24 @@ export function SensorDialog({
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <FormSelect
-              label="Reading is"
+              label="Measures"
               value={kind}
               onChange={(v) => v && setKind(v as InventoryItemKind)}
               options={INVENTORY_KIND_OPTIONS}
             />
             <FormSelect
-              label="Mode"
+              label="Type of value"
               value={walk ? "walk" : "scalar"}
               onChange={(v) => setWalk(v === "walk")}
               options={[
-                { value: "walk", label: "Walk (one per component)" },
-                { value: "scalar", label: "Scalar (single value)" },
+                { value: "walk", label: "Table, one row per part" },
+                { value: "scalar", label: "Single value" },
               ]}
             />
           </div>
           <Field
-            label="Item name template"
-            hint="{index} = walk index · {kind} = kind"
+            label="Name of each part"
+            hint="{index} is the row number, {kind} is the type of part."
           >
             <Input
               value={nameTemplate}
@@ -448,7 +461,7 @@ export function SensorDialog({
             />
           </Field>
 
-          <Field label="Value → status" hint="raw SNMP value maps to a status">
+          <Field label="Status for each value">
             <div className="grid gap-1.5">
               {rows.map((r, i) => (
                 <div key={i} className="flex items-center gap-2">
@@ -461,7 +474,7 @@ export function SensorDialog({
                         )
                       )
                     }
-                    placeholder="raw (e.g. 3)"
+                    placeholder="Value"
                     className="h-8 w-28 font-mono text-[13px]"
                   />
                   <span className="text-muted-foreground">→</span>
@@ -477,7 +490,7 @@ export function SensorDialog({
                         )
                       }
                       options={statusOptions}
-                      placeholder="status…"
+                      placeholder="Status…"
                       searchPlaceholder="Search statuses…"
                       emptyText="No statuses."
                     />
@@ -516,20 +529,20 @@ export function SensorDialog({
           </Field>
 
           <FormCheckbox
-            label="Apply readings automatically"
-            hint="off (default) keeps readings observed-only and lists the difference as drift for you to accept - Danbyte never overwrites a status you set unless you ask it to"
+            label="Set the status automatically"
+            hint="Off: Danbyte shows the difference as drift, and you accept it."
             checked={autoApply}
             onChange={setAutoApply}
           />
 
           <FormCombobox
-            label="Never reported"
-            hint="status for parts this sensor covers that the agent doesn't list - the empty bays a chassis template stamped. Only applied after a poll that returned readings."
+            label="Status of parts that are not listed"
+            hint="For parts in Danbyte that the device does not report, for example empty slots. Used only after a successful poll."
             value={absentStatus || null}
             onChange={(v) => setAbsentStatus(v ?? "")}
             options={statusOptions}
-            noneLabel="Leave alone"
-            placeholder="Leave alone"
+            noneLabel="Do not change"
+            placeholder="Do not change"
             searchPlaceholder="Search statuses…"
             emptyText="No statuses."
           />
@@ -539,13 +552,14 @@ export function SensorDialog({
               label="Only this device type"
               checked={scopeThisType}
               onChange={setScopeThisType}
-              hint="uncheck to apply to all types"
+              hint="Off: for all device types."
             />
           )}
 
           <div className="flex items-center justify-between">
             {editing ? (
               <Button
+                writes="DELETE /api/monitoring/snmp-sensors/{}/"
                 type="button"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
@@ -566,6 +580,7 @@ export function SensorDialog({
                 Cancel
               </Button>
               <Button
+                writes="POST /api/monitoring/snmp-sensors/"
                 type="submit"
                 disabled={!name.trim() || !oid.trim() || save.isPending}
               >

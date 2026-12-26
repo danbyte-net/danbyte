@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from auth_api.people_scope import PersonName
 from core.cadence import Cadence, CadenceError, Retention
+from core.stored_secret import KEY_CHANGED, MOVED
 from monitoring.models import NotificationChannel
 
 from .models import COMPONENTS, Backup, BackupSchedule, BackupTarget, RestoreRun
@@ -67,6 +69,17 @@ class BackupTargetSerializer(serializers.ModelSerializer):
         if "config" in attrs:
             attrs["config"] = cleaned
         merged = dict(getattr(self.instance, "credentials", None) or {})
+        # S3 and an SSH key only sign. A password is sent to whoever answers.
+        if merged.get("password") and not (creds or {}).get("password"):
+            old = self.instance.config or {}
+            if self.instance.kind != "sftp" or any(
+                str(old.get(k) or "") != str(cleaned.get(k) or "") for k in ("host", "port")
+            ):
+                raise serializers.ValidationError({"credentials": MOVED})
+            # The key that was confirmed is the check on who answers.
+            pinned = str(old.get("host_key_fingerprint") or "")
+            if pinned and pinned != str(cleaned.get("host_key_fingerprint") or ""):
+                raise serializers.ValidationError({"credentials": KEY_CHANGED})
         for k, v in (creds or {}).items():
             if v not in ("", None):
                 merged[k] = v
@@ -145,7 +158,7 @@ class BackupSerializer(serializers.ModelSerializer):
     schedule_name = serializers.CharField(source="schedule.name", read_only=True, default=None)
     target_name = serializers.CharField(source="target.name", read_only=True)
     target_kind = serializers.CharField(source="target.kind", read_only=True)
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
     summary = serializers.SerializerMethodField()
 
     class Meta:
@@ -172,7 +185,7 @@ class BackupSerializer(serializers.ModelSerializer):
 
 class RestoreRunSerializer(serializers.ModelSerializer):
     backup_filename = serializers.CharField(source="backup.filename", read_only=True)
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
 
     class Meta:
         model = RestoreRun

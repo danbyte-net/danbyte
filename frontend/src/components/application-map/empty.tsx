@@ -32,7 +32,7 @@ export function AppMapEmpty({
       <Link to="/applications" className="font-medium hover:underline">
         Applications
       </Link>
-      ; a device&rsquo;s or VM&rsquo;s Software tab records their installs.
+      ; a device&rsquo;s or VM&rsquo;s Installed tab records their installs.
     </EmptyState>
   ) : (
     <EmptyState title="No flows yet.">

@@ -185,3 +185,23 @@ describe("the compliance overview", () => {
     expect(screen.queryByText("OK")).toBeNull()
   })
 })
+
+describe("RuleCard", () => {
+  it("colours a severity only while its rule fails", () => {
+    show()
+    const variant = (el: HTMLElement) =>
+      el.closest("[data-variant]")?.getAttribute("data-variant")
+    for (const r of summary.rules) {
+      const card = screen
+        .getByText(r.name)
+        .closest<HTMLElement>("div.rounded-lg")!
+      const label = { critical: "Critical", warning: "Warning", info: "Info" }[
+        r.severity
+      ]
+      const failing = (r.open ?? r.violations) > 0
+      if (!failing || r.severity === "info")
+        expect(variant(within(card).getByText(label))).toBe("secondary")
+      else expect(variant(within(card).getByText(label))).not.toBe("secondary")
+    }
+  })
+})

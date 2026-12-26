@@ -6,7 +6,7 @@ import type { VulnUpdateSource, VulnVersionScheme } from "@/lib/api"
 // dialog uses (what starts ticked, what is sent, what the toast says).
 
 export type SuggestionSubject = "platform" | "application" | "device_type"
-export type SuggestionSource = "sbom" | "known" | "local" | "nvd"
+export type SuggestionSource = "sbom" | "scan" | "known" | "local" | "nvd"
 export type SuggestionConfidence = "high" | "medium" | "low"
 
 export interface SuggestionCandidate {
@@ -37,6 +37,8 @@ export interface MappingSuggestion {
   /** Of those, with a blank version: they cannot match. */
   without_version: number
   candidates: SuggestionCandidate[]
+  /** The one nothing speaks against, and why; null when a person should look. */
+  clear?: { identifier: string; why: string } | null
 }
 
 export type NvdStatus = "off" | "not_asked" | "ok" | "limited" | "error"
@@ -77,6 +79,7 @@ export const SUBJECT_LABELS: Record<SuggestionSubject, string> = {
 
 export const SOURCE_LABELS: Record<SuggestionSource, string> = {
   sbom: "SBOM",
+  scan: "Scan rule",
   known: "Known",
   local: "In store",
   nvd: "NVD",

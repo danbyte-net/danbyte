@@ -65,6 +65,7 @@ import {
 } from "@/components/monitoring/sla-figure"
 import { SlaAnalysisView } from "@/components/monitoring/sla-analysis"
 import { SlaReportSchedules } from "@/components/monitoring/sla-report-schedules"
+import { SlaStaleChange } from "@/components/monitoring/sla-stale-change"
 import { SlaTemplateLine } from "@/components/monitoring/sla-templates"
 import {
   DropdownMenu,
@@ -88,6 +89,7 @@ import {
   selectorSummary,
 } from "@/components/monitoring/sla-members"
 import { fmtSpan } from "@/components/monitoring/status-strip"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/monitoring_/sla/$id")({
   component: SlaPage,
@@ -206,6 +208,7 @@ function Body({ a }: { a: SlaAgreement }) {
         <>
           {canDo("slaagreement", "change") && a.status === "active" && (
             <Button
+              writes="POST /api/monitoring/sla-agreements/{}/recompute/"
               size="sm"
               variant="outline"
               disabled={recompute.isPending}
@@ -288,6 +291,7 @@ function Body({ a }: { a: SlaAgreement }) {
     >
       <DetailTab value="overview">
         <div className="space-y-6">
+          {a.stale_change && <SlaStaleChange change={a.stale_change} />}
           {/* Stored periods: the frozen figures reports are made from. */}
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
             <span className="text-[13px] text-muted-foreground">Report</span>
@@ -401,6 +405,7 @@ function Body({ a }: { a: SlaAgreement }) {
       </DetailTab>
 
       <ConfirmDialog
+        writes="DELETE /api/monitoring/sla-agreements/{}/"
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${a.name}?`}
@@ -474,6 +479,7 @@ function Members({
           const ids = removableRowIds(row.original, current)
           return ids.length ? (
             <Button
+              writes="DELETE /api/monitoring/sla-members/{}/"
               size="icon-sm"
               variant="ghost"
               aria-label={`Remove ${row.original.name}`}
@@ -497,6 +503,7 @@ function Members({
       {canEdit && (
         <div className="flex justify-end">
           <Button
+            writes="POST /api/monitoring/sla-members/bulk-add/"
             size="sm"
             onClick={() => setAdding(true)}
             disabled={groups.length === 0}
@@ -557,7 +564,11 @@ function Groups({
     <div className="space-y-4">
       {canEdit && (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => setEditing("new")}>
+          <Button
+            writes="POST /api/monitoring/sla-check-groups/"
+            size="sm"
+            onClick={() => setEditing("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> New group
           </Button>
         </div>
@@ -574,7 +585,12 @@ function Groups({
           count={g.member_count}
           actions={
             canEdit && (
-              <Button size="sm" variant="outline" onClick={() => setEditing(g)}>
+              <Button
+                writes="POST /api/monitoring/sla-check-groups/"
+                size="sm"
+                variant="outline"
+                onClick={() => setEditing(g)}
+              >
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )
@@ -762,7 +778,15 @@ function Exclusions({
       id: "by",
       accessorFn: (r) => r.created_by_name ?? "",
       header: "By",
-      cell: ({ row }) => row.original.created_by_name ?? dash,
+      cell: ({ row }) =>
+        row.original.created_by_name ? (
+          <PersonLink
+            name={row.original.created_by_name}
+            username={row.original.created_by_name}
+          />
+        ) : (
+          dash
+        ),
     },
     ...(canEdit
       ? [
@@ -772,6 +796,7 @@ function Exclusions({
             header: "",
             cell: ({ row }) => (
               <Button
+                writes="DELETE /api/monitoring/sla-exclusions/{}/"
                 size="icon-sm"
                 variant="ghost"
                 aria-label="Remove exclusion"
@@ -788,7 +813,11 @@ function Exclusions({
     <div className="space-y-4">
       {canEdit && (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/sla-members/bulk-add/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Exclude time
           </Button>
         </div>
@@ -819,11 +848,11 @@ const RULE_LABEL: Record<string, string> = {
   target_pct: "Target",
   warning_pct: "At risk below",
   period: "Period",
-  timezone: "Timezone",
+  timezone: "Time zone",
   service_hours: "Service hours",
   holiday_calendar_id: "Holidays",
   count_degraded_as: "Degraded counts as",
-  count_stale_as: "Stale counts as",
+  count_stale_as: "Down for long counts as",
   count_unknown_as: "Unknown counts as",
   exclude_maintenance: "Exclude maintenance",
   min_outage_seconds: "Ignore outages under",

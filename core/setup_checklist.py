@@ -164,6 +164,12 @@ def _monitored(ctx):
     return CheckAssignment.objects.filter(tenant=ctx.tenant, prefix__isnull=False).exists()
 
 
+def _compliance(ctx):
+    from compliance.models import ComplianceRule
+
+    return ComplianceRule.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _floorplan(ctx):
     from api.models import FloorPlan
 
@@ -175,6 +181,12 @@ def _email(ctx):
 
     row = effective_email(ctx.tenant)
     return bool(row.email_enabled and (row.smtp_host or "").strip())
+
+
+def _address(ctx):
+    from .public_url import public_url
+
+    return bool(public_url())
 
 
 def _backups(ctx):
@@ -200,6 +212,12 @@ def _people(ctx):
                                        enabled=True).exists():
         return True
     return UserProfile.objects.filter(tenants=ctx.tenant).count() > 1
+
+
+def _empty_site_groups(ctx) -> bool:
+    from auth_api.site_access import may_set_up, memberless
+
+    return may_set_up(ctx.user, ctx.tenant) and memberless(ctx.tenant)
 
 
 def _updates(ctx):
@@ -242,6 +260,18 @@ def _oxidized(ctx):
     return OxidizedConnection.objects.filter(tenant=ctx.tenant).exists()
 
 
+def _catalyst(ctx):
+    from integrations.models import CatalystConnection
+
+    return CatalystConnection.objects.filter(tenant=ctx.tenant).exists()
+
+
+def _servicenow(ctx):
+    from integrations.models import ServiceNowConnection
+
+    return ServiceNowConnection.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _discovery(ctx):
     from discovery.models import InventoryProfile
 
@@ -269,7 +299,7 @@ ITEMS: list[Item] = [
          "/sites/new", "organization/",
          visible=lambda c: c.can("site", "add"), done=_site),
     Item("packs", "Install device library packs", "Device types with photos and 3D models.",
-         "/settings/device-library", "dcim/model-packs/",
+         "/device-library", "dcim/model-packs/",
          visible=lambda c: c.may_install_packs, done=_packs),
     Item("netbox", "Import from NetBox", "Bring sites, prefixes and devices across.",
          "/import/netbox", "features/netbox-import/",
@@ -294,15 +324,26 @@ ITEMS: list[Item] = [
          "/monitoring/checks", "monitoring/",
          visible=lambda c: c.can("checkassignment", "add"), done=_monitored,
          interests=("monitoring",)),
+    Item("compliance", "Check your data quality",
+         "Find missing sites, serial numbers and gateways.",
+         "/compliance", "features/compliance/",
+         visible=lambda c: c.can("compliancerule", "add"), done=_compliance),
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
-         "/settings/tenant-email", "architecture/tenant-settings/",
+         "/settings/email", "features/email/",
          visible=lambda c: c.tenant_admin, done=_email),
+    Item("address", "Set the address of Danbyte", "Without the address, emails and messages have no links.",
+         "/settings/email", "features/email/#address-of-danbyte",
+         visible=lambda c: c.deployment_admin, done=_address),
     Item("backups", "Schedule backups", "Regular archives of the database and media.",
          "/settings/backups", "getting-started/backup-restore/",
          visible=lambda c: c.deployment_admin, done=_backups),
     Item("people", "Invite people or connect a directory", "Users, LDAP or single sign-on.",
          "/users", "features/permissions/",
          visible=lambda c: c.tenant_admin, done=_people),
+    # Listed only while there is something to do, so it is never "done".
+    Item("site-groups", "Add people to your site groups", "Give each site's IT its group.",
+         "/users", "access/local-it/",
+         visible=_empty_site_groups, done=lambda c: False),
     Item("updates", "Choose how updates arrive", "Checks, automatic updates or offline.",
          "/settings/updates", "getting-started/upgrading/",
          visible=lambda c: c.deployment_admin, done=_updates),
@@ -319,6 +360,10 @@ ITEMS: list[Item] = [
          "/virtualization-sources", "features/external-sync/",
          visible=lambda c: c.tenant_admin, done=_virt("vcloud"),
          integration="virt_vcloud"),
+    Item("int-datalix", "Connect Datalix", "Add a source to read your servers from.",
+         "/virtualization-sources", "features/virt-datalix/",
+         visible=lambda c: c.tenant_admin, done=_virt("datalix"),
+         integration="virt_datalix"),
     Item("int-dhcp", "Connect a DHCP server", "Add a Windows server to sync scopes from.",
          "/windows-servers", "features/external-sync/",
          visible=lambda c: c.tenant_admin, done=_windows("dhcp_enabled"),
@@ -336,6 +381,12 @@ ITEMS: list[Item] = [
     Item("int-oxidized", "Connect Oxidized", "The oxidized-web address to read configs from.",
          "/oxidized", "features/oxidized/",
          visible=lambda c: c.tenant_admin, done=_oxidized, integration="oxidized"),
+    Item("int-servicenow", "Connect ServiceNow", "The instance and login to read from.",
+         "/servicenow", "features/servicenow/",
+         visible=lambda c: c.tenant_admin, done=_servicenow, integration="servicenow"),
+    Item("int-catalyst", "Connect Catalyst Center", "The controller and login to read from.",
+         "/catalyst", "features/catalyst-center/",
+         visible=lambda c: c.tenant_admin, done=_catalyst, integration="catalyst"),
     Item("int-discovery", "Create a discovery profile", "What to read, where, and how often.",
          "/discovery", "features/discovery-getting-started/",
          visible=lambda c: c.tenant_admin, done=_discovery, integration="discovery"),
@@ -343,7 +394,7 @@ ITEMS: list[Item] = [
          "/agent-access", "features/agent-access/",
          visible=lambda c: c.tenant_admin, done=_tokens, integration="ai"),
     Item("int-chat", "Choose the assistant's model", "The provider the chat talks to.",
-         "/settings/security", "features/assistant/",
+         "/settings/integrations#assistant-model", "features/assistant/",
          visible=lambda c: c.deployment_admin, done=_chat, integration="ai_chat"),
 ]
 

@@ -50,7 +50,7 @@ class SlaIncidentCauseSerializer(serializers.ModelSerializer):
     def validate_color(self, value):
         if value and not _HEX.fullmatch(value):
             raise serializers.ValidationError(
-                "Enter a 7-char hex colour like #10b981, or leave it empty.")
+                "Enter a 7-char hex color like #10b981, or leave it empty.")
         return (value or "").lower()
 
 

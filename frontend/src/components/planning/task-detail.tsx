@@ -182,6 +182,7 @@ export function TaskView({
       <UserPicker
         bare
         value={task.assignees}
+        hidden={task.assignee_detail.filter((a) => a.id === null).length}
         onChange={(ids) => set({ assignees: ids })}
         team={task.assigned_group}
         onTeamChange={(id) => set({ assigned_group: id })}

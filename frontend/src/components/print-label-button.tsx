@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { LabelTemplate, Paginated } from "@/lib/api"
+import { LocalityBadge } from "@/components/locality-badge"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,13 +33,28 @@ interface LabelTarget {
   ids: string[]
   deviceTypeId?: string | null
   roleId?: string | null
+  /** The object's site: offers global templates plus that site's own
+   * (enhanced site separation), not every site's. */
+  siteId?: string | null
 }
 
 /** The label menu's body for the templates that fit `objectType` (and the
  * device's type and role), or `null` when none does. */
-function useLabelMenu({ objectType, ids, deviceTypeId, roleId }: LabelTarget) {
+function useLabelMenu({
+  objectType,
+  ids,
+  deviceTypeId,
+  roleId,
+  siteId,
+}: LabelTarget) {
   const q = useQuery({
-    queryKey: ["label-templates", objectType, deviceTypeId ?? "", roleId ?? ""],
+    queryKey: [
+      "label-templates",
+      objectType,
+      deviceTypeId ?? "",
+      roleId ?? "",
+      siteId ?? "",
+    ],
     queryFn: () => {
       const p = new URLSearchParams({
         object_type: objectType,
@@ -46,6 +62,7 @@ function useLabelMenu({ objectType, ids, deviceTypeId, roleId }: LabelTarget) {
       })
       if (deviceTypeId) p.set("device_type", deviceTypeId)
       if (roleId) p.set("role", roleId)
+      if (siteId) p.set("usable_at", siteId)
       return api<Paginated<LabelTemplate>>(
         `/api/label-templates/?${p.toString()}`
       )
@@ -55,10 +72,11 @@ function useLabelMenu({ objectType, ids, deviceTypeId, roleId }: LabelTarget) {
   if (templates.length === 0 || ids.length === 0)
     return { loading: q.isLoading, body: null }
 
-  // Default template first, then by name (the API already orders by name).
-  const ordered = [...templates].sort(
-    (a, b) => Number(b.is_default) - Number(a.is_default)
-  )
+  // Defaults first - a site's own before the global one - then local
+  // templates before global ones, each by name (the API orders by name).
+  const rank = (t: LabelTemplate) =>
+    (t.is_default ? 0 : 2) + (t.owning_site ? 0 : 1)
+  const ordered = [...templates].sort((a, b) => rank(a) - rank(b))
 
   const openPdf = (templateId: string, paper: string) => {
     const params = new URLSearchParams({ ids: ids.join(","), paper })
@@ -159,6 +177,9 @@ function useLabelMenu({ objectType, ids, deviceTypeId, roleId }: LabelTarget) {
             <DropdownMenuSub key={t.id}>
               <DropdownMenuSubTrigger className="whitespace-nowrap">
                 {t.name}
+                {t.owning_site && (
+                  <LocalityBadge owningSite={t.owning_site} className="ml-2" />
+                )}
                 {t.is_default && (
                   <span className="ml-2 text-[11px] text-muted-foreground">
                     default

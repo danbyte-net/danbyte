@@ -4,7 +4,8 @@
 ``/api/setup/`` reads and saves the wizard's choices. Two scopes, each with
 the right its settings page takes:
 
-- **Deployment** (``online``, ``auto_update_enabled``): deployment admins
+- **Deployment** (``online``, ``auto_update_enabled``, and the look of users
+  who picked none: ``default_theme``, ``default_menu_style``): deployment admins
   (``can_manage_deployment``, as Settings → Updates). Written through
   :class:`core.deployment.DeploymentSettingsSerializer`, so the same
   validation and the same change-log entry as that page.
@@ -12,8 +13,8 @@ the right its settings page takes:
   (``can_manage_admin`` in the active tenant), stored in
   ``TenantSettings.onboarding_state``.
 
-Nothing here holds a secret. The wizard's other steps (first site, packs,
-integrations) call the endpoints their own pages use.
+Nothing here holds a secret. The wizard's other steps (first site, who
+manages the sites, packs, integrations) call the endpoints their own pages use.
 
 ``/api/setup/checklist/`` is the getting-started list (core.setup_checklist).
 """
@@ -32,7 +33,8 @@ from auth_api.permissions import can_manage_admin, can_manage_deployment
 from .models import DeploymentSettings, TenantSettings
 from .setup_checklist import INTEREST_IDS, INTERESTS, checklist, dismissed_by
 
-DEPLOYMENT_FIELDS = ("online", "auto_update_enabled")
+LOOK_FIELDS = ("default_theme", "default_menu_style")
+DEPLOYMENT_FIELDS = ("online", "auto_update_enabled", *LOOK_FIELDS)
 TENANT_FIELDS = ("interests", "netbox_import")
 
 
@@ -84,6 +86,11 @@ def setup_payload(request) -> dict:
         steps.append("use")
     if add_site:
         steps.append("site")
+    from auth_api.site_access import choice_of, may_set_up
+
+    access = may_set_up(user, tenant)
+    if access:
+        steps.append("access")
     if tenant is not None:
         from api.model_pack_install import may_install
 
@@ -106,6 +113,7 @@ def setup_payload(request) -> dict:
             else None,
             "online": not dep.disable_update_check,
             "auto_update_enabled": bool(dep.auto_update_enabled),
+            **{f: getattr(dep, f) for f in LOOK_FIELDS},
         }
     if ten_admin:
         out["tenant"] = {
@@ -113,6 +121,7 @@ def setup_payload(request) -> dict:
             "has_sites": has_sites,
             "interests": [i for i in state.get("interests") or [] if i in INTEREST_IDS],
             "netbox_import": bool(state.get("netbox_import")),
+            "site_access": choice_of(state) if access else None,
         }
     return out
 
@@ -125,12 +134,12 @@ def _bool(errors, data, key):
 
 
 def _deployment_changes(data: dict):
-    """The Connectivity step as a validated Settings → Updates serializer
+    """The Welcome and Connectivity steps as a validated Settings → Updates serializer
     (unsaved), or its field errors."""
     from .deployment import DeploymentSettingsSerializer
 
     errors: dict = {}
-    changes: dict = {}
+    changes: dict = {f: data[f] for f in LOOK_FIELDS if f in data}
     obj = DeploymentSettings.load()
     if "online" in data:
         online = _bool(errors, data, "online")
@@ -230,13 +239,13 @@ def setup_state(request):
     ten_part = {k: data[k] for k in TENANT_FIELDS if k in data}
     tenant = _tenant(request)
     if dep_part and not can_manage_deployment(request.user):
-        return Response({"detail": "Changing how this install reaches the internet takes "
-                                   "deployment admin rights."}, status=403)
+        return Response({"detail": "Only administrators of all tenants can change "
+                                   "this."}, status=403)
     if ten_part:
         if tenant is None:
             return Response({"detail": "No active tenant."}, status=400)
         if not can_manage_admin(request.user, tenant):
-            return Response({"detail": "Tenant admin required."}, status=403)
+            return Response({"detail": "Only tenant administrators can do this."}, status=403)
     # Validate both before writing either, so a bad field changes nothing.
     errors: dict = {}
     ser = changes = None

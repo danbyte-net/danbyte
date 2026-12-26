@@ -40,6 +40,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, F
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
 log = logging.getLogger("monitoring.root_cause")
 
 SENT, HELD, EXPLAINED, WITHHELD = "sent", "held", "explained", "withheld"
@@ -391,10 +393,11 @@ def release_due(tenant_ids=None, now=None, *, throttle: bool = False) -> dict:
     now = now or timezone.now()
     if tenant_ids is None:
         tenant_ids = set(
-            Alert.objects.filter(status=AlertStatus.FIRING, notify_state__in=[HELD, EXPLAINED])
+            leave_out(Alert.objects.filter(
+                status=AlertStatus.FIRING, notify_state__in=[HELD, EXPLAINED]))
             .values_list("tenant_id", flat=True).distinct()
         ) | set(
-            RCI.objects.filter(status__in=[RCI.OPEN, RCI.RECOVERING])
+            leave_out(RCI.objects.filter(status__in=[RCI.OPEN, RCI.RECOVERING]))
             .values_list("tenant_id", flat=True).distinct()
         )
     totals = {"released": 0, "explained": 0, "announced": 0, "resolved": 0,

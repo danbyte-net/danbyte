@@ -1,214 +1,127 @@
 ---
-icon: lucide/plug
+icon: lucide/key-round
 ---
 
-# Device access - Connect & the SSH terminal
+# Connect to a device
 
-Danbyte can take you from a device or virtual machine record to a live session
-on it. Two independent pieces do this:
+**Connect** on a device or VM takes you there: in an app on your own computer, or in a terminal in the browser.
 
-- **Connect protocols** - user-defined launch buttons (`ssh://`, `telnet://`,
-  `rdp://`, a web UI, or any custom scheme) that hand off to an app on your
-  machine.
-- **The in-browser SSH terminal** - an opt-in shell to the device or VM,
-  brokered by Danbyte, that runs in the browser.
+| To | See |
+|---|---|
+| Save a login for a device, or one for many hosts | [Logins for devices](device-access/logins.md) |
+| Save your own login that only you can use | [My logins](personal-logins.md) |
+| Accept the SSH host key of a device | [SSH host keys](../monitoring/ssh-host-keys.md) |
+| Use the API | [Logins and terminal API](../reference/api/logins.md) |
 
-Both live on a device's or VM's action bar under the **Connect** button, and
-both are gated on the **connect** permission for that type - *Devices* or
-*Virtual machines* (see [Permissions](permissions.md)). One does not imply the
-other.
+## Open it in an app {#connect-protocols}
 
-## Device credentials
+Press **Connect** and choose SSH, Telnet, RDP, HTTP or HTTPS. Your computer opens the app it has for it. **Copy URL**
+and **Copy SSH command** give you the text instead.
 
-A **device credential** links a device - or a virtual machine - to a login
-secret. Add and manage them in the **Credentials** card on a device's
-**Access** tab or a VM's **Monitoring** tab (SSH password, SSH key, HTTPS
-login, Windows login, Proxmox API token, VMware login or WinRM certificate).
-[Discovery](discovery-credentials.md) logs in with the SSH ones and the
-*WinRM certificate*, a client certificate and its private key (PEM) for
-[WinRM over HTTPS](discovery-windows.md#over-winrm). Windows login, Proxmox
-API token and VMware login are what PRTG's sensors get when a sensor profile
-sets credentials **on the device** with none picked (see
-[PRTG](prtg.md#where-credentials-go)): Windows takes `DOMAIN\user` as the
-username, Proxmox `user@realm!tokenid` with the token secret as the password.
+The address is the device's primary IP, else its OOB IP, else its name.
 
-An SSH password or SSH key needs a **Username**: nothing logs in as a
-guessed `root`. Other kinds may leave it blank.
+### Add your own button
 
-Each credential sources its secret one of two ways:
+1. Open **DCIM → Device access → Connect protocols** and add one.
+2. Enter a name and the URL. It can have `{host}`, `{username}`, `{port}` and `{name}`, such as `https://{host}:8443/`.
+3. Under **Applies to**, choose device types or roles. Leave it empty to show it everywhere.
 
-- **Managed** (the default): you type the secret once and Danbyte stores it in
-  the configured [secret store](../monitoring/certificates.md) - the local
-  encrypted store **or** Vault (Vault KV holds the `{username, password}` /
-  `{private_key}` JSON). Danbyte keeps only its own reference, always
-  `device-credentials/<credential id>` inside the tenant's own folder; a
-  `secret_path` sent with a managed credential is ignored. Deleting the
-  credential - on its own, in bulk, or with its device or VM - deletes the
-  secret too, as does turning it external.
-- **External**: you point at an existing path you manage yourself (e.g. a Vault
-  path your team already populates). Danbyte reads it at use-time and stores
-  nothing; deleting the credential leaves your secret where it is. Only a **deployment administrator** can create an external
-  credential, turn a managed one external, or change an external path: the path
-  is read with the deployment's one store token, which every tenant shares, so
-  naming one is a deployment-level act. Anyone with *change* on the credential
-  can still edit its name, username and port.
+A device sees the button when its type *or* its role is chosen. A VM only counts by its role. A URL that starts with a
+name of your own, such as `myproto://`, works when your computer has an app for it.
 
-An external path must be relative and slash-separated, with no `..`, empty or
-`.` segments, backslashes, `?`, `#` or control characters, and it may not lie
-inside Danbyte's own managed namespace of **any** tenant - on Vault that is
-`<mount>/data/<tenant id>/…` in every KV v2 form (`data`, `metadata`,
-`subkeys`, …), on Azure Key Vault a `danbyte-<tenant id>-…` name, and on the
-local store a `device-credentials/`, `wireless-lans/`, `ipsec-profiles/`,
-`routing-keychains/`, `routing-rpki-caches/`, `fhrp-groups/`,
-`shared-credentials/`, `csr/` or `issuer/` ref. Paths are compared after
-percent-decoding. A credential saved before these rules whose path breaks them
-is refused at reveal and connect time with the reason; one that follows them
-keeps working.
+## Open a terminal in the browser {#the-in-browser-ssh-terminal}
 
-Either way the value is never returned in the API.
+1. An administrator of all tenants turns on **Settings → Security → SSH terminal → Allow the SSH terminal**. It is off
+    from the start.
+2. On the device, press **Connect** and **Open web terminal**.
+3. Under **Connect as**, choose a login. **Type a login** is for one time only and isn't saved.
+4. The first time, compare the host key with the one of the device and press **Accept and connect**.
 
-- The value is returned only by the **reveal** action, which is gated on its own
-  **reveal** permission (independent of *change* - being able to edit a
-  credential does not let you read its secret) and is written to the change log.
-- SSH credentials (password or key) are what the in-browser terminal
-  authenticates with; the secret is fetched at connect time and never sent to
-  the browser.
+After that, **Connect** shows **Terminal as …** and one click is enough.
 
-## Shared credentials
+| Group in the list | What it is |
+|---|---|
+| **Yours** | [Your own logins](personal-logins.md) |
+| **This device**, **This virtual machine** | [Logins of the device](device-access/logins.md#device-credentials), for everyone who may connect to it |
+| **Shared** | [Shared logins](device-access/logins.md#shared-credentials) you may use here |
 
-A **shared credential** is one login for many hosts: "the ops account on
-every Linux VM at HQ". Manage them under **Settings → Devices & polling →
-Credentials**. Each has a kind, user name (required for the SSH kinds)
-and port like a device credential, and its secret is held exactly the same way - managed or
-external, write-only, in the secret store under
-`shared-credentials/<credential id>`, readable only through **reveal** with
-the *reveal* permission, change-logged without the value.
+The Danbyte server makes the connection, so it must reach the device on SSH. The terminal can't go through an
+[Outpost](../monitoring/outposts.md).
 
-**Scope** decides which hosts it is for:
+!!! note "What is recorded"
+    The change log of the device has who connected, to which address, with which login, for how long and why it ended.
+    What you type or see is never recorded.
 
-- **Devices** and **Virtual machines** say which kinds of host it applies to.
-- **Roles**, **Device types**, **Platforms**, **Sites** and **Tags** each
-  narrow it: a host matches when it has one of the picked values in *every*
-  list you filled in. A VM has no device type, so a set naming device types
-  never matches a VM.
-- With every list empty it matches **nothing**, unless **All hosts** is on.
-  A shared credential never applies everywhere by accident.
+### Several terminals {#terminal-sessions}
 
-The dialog shows how many hosts the scope matches as you edit it
-(`POST /api/monitoring/shared-credentials/preview/`; a saved one answers
-`GET …/<id>/matches/`).
+**Minimise** puts a terminal in the top bar, and it goes on running. Click there to bring it back. A click beside the
+terminal also minimises it. Only **End session** ends it.
 
-### Which login a host gets
+- They belong to the tab of your browser. If you reload the page, they come back.
+- If you close the tab, they end after two minutes.
+- An upgrade or restart of Danbyte ends them all.
 
-One rule, in `monitoring/credentials.py`, picks the logins for a host: its
-own device credentials, then a shared credential a consumer pinned, then the
-enabled shared credentials whose scope matches, lowest **Weight** first. At
-most three are tried, and a refused password is followed by another only when
-its shared credential has **Try the next if refused** on. Today [Discovery](discovery-credentials.md#which-login-a-host-gets)
-uses this rule, and documents it in full; Connect and the terminal still use
-the device's own credentials.
+### Which host gets your password {#which-machine-a-login-goes-to}
 
-### Permissions
+Another computer could answer in place of your device and collect the password. So Danbyte looks at the
+[SSH host key](../monitoring/ssh-host-keys.md) first, and sends nothing until it is accepted.
 
-Shared credentials are their own permission type (**Shared credentials**),
-with the **reveal** verb like device credentials. A person whose grant is
-limited to sites sees and changes only shared credentials scoped to those
-sites, must name at least one of them, and cannot set **All hosts**.
+| Login | Accepted here | Nobody accepted a key | Another key than the accepted one |
+|---|---|---|---|
+| Of the device, or shared | Connects | Someone who may change SSH host keys can accept it, for everyone | Refused |
+| Your own | Asks you once | Asks you once | Refused |
+| Typed | Connects | Asks you once | Refused |
 
-## Connect protocols
+A key is accepted for one address and one port. With another address or port you are asked again.
 
-A **connect protocol** is a launch-URL template. Manage the catalog under
-**Settings → Connect protocols**. Each has:
+If a device was really reinstalled, accept its new key under **Access → Certificates & keys**, or **Certificates** on a
+VM.
 
-- a **name** and **icon**,
-- a **URL template** with `{placeholders}` - `{host}`, `{username}`, `{port}`,
-  `{name}`,
-- an optional **default port** and a **weight** (lower sorts first),
-- **enabled** on/off,
-- optional **targeting** (see below).
+Danbyte also asks you to [prove it's you](../access/prove-its-you.md) when you accept a key with a saved login, and
+about every twelve hours when you use your own.
 
-A fresh tenant starts with an editable **SSH / Telnet / RDP / HTTP / HTTPS**
-catalog; rename, edit, disable, or delete them and add your own freely.
+### Limits {#terminal-limits}
 
-When you open **Connect** on a device, Danbyte fills the placeholders from the
-device (primary IP → OOB IP → name for `{host}`; a chosen credential's username
-for `{username}`). On a VM `{host}` is its primary IP, else its name, and the
-usernames come from the VM's own credentials. Danbyte then hands the result
-to your operating system's protocol handler - so `ssh://…` opens your SSH
-client, `rdp://…` your remote-desktop client, and a web URL opens in a new
-tab. Each entry also offers **Copy URL**
-and, for SSH, **Copy SSH command** (handy for pasting into an external label or
-terminal program).
+An administrator of all tenants sets them under **Settings → Security → SSH terminal**. A change also counts for open
+terminals, except for how many there may be.
 
-Custom schemes work as long as your OS has a handler registered for them (for
-example a `myproto://` handler in the Windows registry).
+| Setting | Default | |
+|---|---:|---|
+| **Terminals per user** | 5 | |
+| **Terminals in total** | 50 | |
+| **Close after (minutes without input)** | 30 | You are warned one minute before. **Stay connected** goes on. Output from the device doesn't count |
+| **Longest time open (minutes)** | 480 | You are warned five minutes before |
+| **Wait after page reload (minutes)** | 2 | At most 10. 0 ends it with the page |
 
-### Targeting by device type or role
+A terminal also ends within seconds when you sign out, change your password or may no longer connect to the host. The
+same happens when your account is deactivated, the login is deleted or the terminal is turned off.
 
-By default a protocol shows on every device and VM. Under **Applies to** you can
-restrict it to specific **device types** and/or **roles**. A device then sees a
-protocol when it is untargeted, **or** its device type is in the list, **or**
-its role is - so you can offer, say, an `rdp://` button only on Windows-server
-roles and a serial-console URL only on a console-server type.
+### Forbid it on the server {#terminal-forbidden}
 
-A VM sees untargeted protocols and those whose roles include its role. A VM
-has no device type, so the device-type half never matches it
-(`GET /api/monitoring/connect-protocols/?enabled=1&virtual_machine=<id>`).
+To make sure that nobody can turn the terminal on, not even a superuser, put `DANBYTE_TERMINAL_ALLOWED=False` in `.env`
+on the Danbyte server. See [Server settings](../reference/settings.md#terminal).
 
-## The in-browser SSH terminal
+### Close someone's terminal {#open-terminals}
 
-The terminal opens a real SSH session to the device or VM and renders it in
-the browser. It is **off by default** - a deployment admin enables it under
-**Settings → Security → In-browser SSH terminal**, because bridging a browser to
-a device shell is a high-trust capability.
+The same settings card lists all open terminals, with the user, the host and the last input. **Close** ends one, with a
+**Reason** the user sees. A tenant administrator finds those of their tenant on the **Access** tab of a
+[user's page](people-pages.md).
 
-When enabled, an **Open web terminal** entry appears in the **Connect** menu for
-users who hold the *connect* permission on that type. Choose how to
-authenticate:
+### If it doesn't work
 
-- **Stored credential** - use one of the host's own saved SSH credentials (a
-  device's **Access** tab, a VM's **Credentials** card on its **Monitoring**
-  tab). [Shared credentials](#shared-credentials) are not offered here.
-- **My login** - type your own username (defaulting to your Danbyte account) and
-  password. They are sent once over the (TLS) WebSocket, used only for that
-  session, and never stored - for environments where each operator has their own
-  device account (e.g. an LDAP/AD-backed switch).
+| You see | Do this |
+|---|---|
+| **Allow the SSH terminal** can't be ticked | It is [turned off on the server](#terminal-forbidden) |
+| It never connects | The web server must send `/ws/` to the service `danbyte-ws`. The nginx file of the installer does |
+| The host key has changed | Find out why first. Then accept the new key |
+| The login is refused | It is tried only once, so that your account isn't locked. Correct it and connect again |
 
-Security properties, enforced server-side on every session:
+## Permissions
 
-- **Authorized at connect time** - the session re-checks your login, active
-  tenant, the *connect* permission and view access on that specific device or
-  VM (a grant limited to sites must cover its site).
-- **Credential stays server-side** - the secret is fetched through the
-  tenant-scoped, audited credential store and used only to authenticate the
-  outbound SSH; it never reaches the browser.
-- **Connects only to the host's own recorded address** - a device's primary IP,
-  else its OOB IP; a VM's primary IP. Never a caller-supplied host, so the
-  terminal can't be turned into a way to reach arbitrary hosts. Management
-  addresses are usually private, so the outbound address policy that guards
-  webhooks and integrations is not applied here; the recorded-address rule is
-  the guard, the same for devices and VMs.
-- **Host key verified** - the host's recorded [SSH host
-  keys](../monitoring/ssh-host-keys.md) pin the connection, so a changed or
-  wrong key aborts the session *before* the credential is sent. A host with no
-  recorded key requires you to explicitly **accept the new host** first
-  (trust-on-first-use), exactly like a normal SSH client; the error links to
-  the host's **Certificates** tab, where its keys are listed.
-- **Audited** - opening a session is recorded in the change log against the
-  device or VM (who connected, to which address, and when).
+| To | You need |
+|---|---|
+| Press **Connect**, and use the terminal | *connect* on devices or virtual machines, and *view* on this one |
+| Use a shared login in the terminal | *use* on shared logins |
+| Accept a host key for everyone | *change* on SSH host keys |
 
-Idle and maximum-duration limits close forgotten sessions automatically. A
-session already open is not closed when a permission, the setting or the host
-is removed; the next connect is refused.
-
-Sessions run from the Danbyte server. The terminal is not relayed through an
-[Outpost](../monitoring/outposts.md), for devices or VMs, so the server needs
-SSH reach to the host.
-
-The WebSocket is `/ws/ssh/<device id>/` for a device and
-`/ws/ssh/vm/<vm id>/` for a VM.
-
-!!! note "WebSockets must be reachable"
-    The terminal uses a WebSocket to the `daphne` ASGI process. In a standard
-    install nginx already proxies `/ws/` to it; if the terminal can't connect,
-    confirm that route is in place.
+How it works inside: [Logins and terminal: how it works](../architecture/logins.md).

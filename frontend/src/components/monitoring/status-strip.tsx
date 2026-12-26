@@ -10,11 +10,7 @@ import type {
 } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "@/components/ui/popover"
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import {
   Tooltip,
   TooltipContent,
@@ -159,18 +155,31 @@ export function StatusStrip({
           </TooltipTrigger>
         </div>
         {seg && (
-          <TooltipContent side="top" className="flex items-center gap-2">
+          <TooltipContent
+            side="top"
+            variant="panel"
+            className="flex max-w-none items-center gap-2 whitespace-nowrap"
+          >
             <SegmentBadge segment={seg.s} />
             <span className="num">{fmtSpan(seg.b - seg.a)}</span>
             <span className="text-muted-foreground">
               {formatDateTime(seg.s.start)} → {formatDateTime(seg.s.end)}
+              {seg.s.why && (
+                <span className="block max-w-sm whitespace-normal">
+                  {seg.s.why}
+                </span>
+              )}
             </span>
           </TooltipContent>
         )}
       </Tooltip>
       {seg && open != null && (
         <PopoverContent side="top" align="center" className="w-96 p-3">
-          <SegmentCard segment={seg.s} clippedMs={seg.b - seg.a} scope={scope} />
+          <SegmentCard
+            segment={seg.s}
+            clippedMs={seg.b - seg.a}
+            scope={scope}
+          />
         </PopoverContent>
       )}
     </Popover>
@@ -178,11 +187,13 @@ export function StatusStrip({
 }
 
 /** What a segment was - or why it is not counted: before an availability
- * reset, or while the address was excluded from monitoring. */
+ * reset, while the address was excluded, or when nobody could look. */
 function SegmentBadge({ segment }: { segment: StatusSegment }) {
   if (segment.note === "not_counted")
     return <Badge variant="secondary">Not counted</Badge>
   if (segment.note === "excluded") return <ExcludedPill />
+  if (segment.note === "away")
+    return <Badge variant="secondary">Not measured</Badge>
   return <CheckStatusBadge status={segment.status} />
 }
 
@@ -222,7 +233,14 @@ function SegmentCard({
     staleTime: 60_000,
   })
   const alerts = useQuery({
-    queryKey: ["strip-alerts", scope?.ip, scope?.device, scope?.template, segment.start, segment.end],
+    queryKey: [
+      "strip-alerts",
+      scope?.ip,
+      scope?.device,
+      scope?.template,
+      segment.start,
+      segment.end,
+    ],
     queryFn: () => {
       const p = new URLSearchParams({
         status: "all",
@@ -237,7 +255,9 @@ function SegmentCard({
     enabled: !!(scope?.ip || scope?.device),
     staleTime: 60_000,
   })
-  const opened = change.data?.results.find((r) => r.to_status === segment.status)
+  const opened = change.data?.results.find(
+    (r) => r.to_status === segment.status
+  )
   const rows = alerts.data?.results ?? []
 
   return (
@@ -245,7 +265,9 @@ function SegmentCard({
       <div className="flex items-center gap-2">
         <SegmentBadge segment={segment} />
         <span className="num font-medium">{fmtSpan(clippedMs)}</span>
-        {clippedMs < new Date(segment.end).getTime() - new Date(segment.start).getTime() && (
+        {clippedMs <
+          new Date(segment.end).getTime() -
+            new Date(segment.start).getTime() && (
           <span className="text-xs text-muted-foreground">in this window</span>
         )}
       </div>
@@ -254,6 +276,12 @@ function SegmentCard({
         <dd className="num">{formatDateTime(segment.start)}</dd>
         <dt className="text-muted-foreground">To</dt>
         <dd className="num">{formatDateTime(segment.end)}</dd>
+        {segment.why && (
+          <>
+            <dt className="text-muted-foreground">Why</dt>
+            <dd>{segment.why}</dd>
+          </>
+        )}
       </dl>
       {opened && (
         <div className="rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs">
@@ -296,7 +324,9 @@ function SegmentCard({
                   </span>
                   <span className="num ml-auto shrink-0 text-muted-foreground">
                     {formatDateTime(a.opened_at)}
-                    {a.resolved_at ? ` → ${formatDateTime(a.resolved_at)}` : " · firing"}
+                    {a.resolved_at
+                      ? ` → ${formatDateTime(a.resolved_at)}`
+                      : " · firing"}
                   </span>
                 </li>
               ))}

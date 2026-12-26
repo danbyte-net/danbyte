@@ -11,6 +11,7 @@ import {
   type Status,
   type VRFOption,
 } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { apiAll } from "@/lib/api-all"
 import {
   Field,
@@ -61,6 +62,7 @@ export interface L2vpnFormProps {
 
 export function L2vpnForm({ l2vpn, onSaved, onCancel }: L2vpnFormProps) {
   const isEdit = !!l2vpn
+  const opened = useOpened(l2vpn)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
@@ -149,10 +151,11 @@ export function L2vpnForm({ l2vpn, onSaved, onCancel }: L2vpnFormProps) {
         custom_fields: customFields,
       }
       if (isEdit)
-        return api<L2VPN>(`/api/l2vpns/${l2vpn!.id}/`, {
-          method: "PATCH",
-          body: JSON.stringify(payload),
-        })
+        return patchVersioned<L2VPN>(
+          `/api/l2vpns/${l2vpn!.id}/`,
+          payload,
+          opened
+        )
       return api<L2VPN>("/api/l2vpns/", {
         method: "POST",
         body: JSON.stringify(payload),

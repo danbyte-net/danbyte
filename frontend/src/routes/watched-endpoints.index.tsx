@@ -386,6 +386,7 @@ function BulkDeleteButton({
               Cancel
             </Button>
             <Button
+              writes="POST /api/monitoring/watched-endpoints/bulk-delete/"
               variant="destructive"
               disabled={m.isPending}
               onClick={() => m.mutate()}
@@ -416,6 +417,7 @@ function CheckNowButton({ ep }: { ep: WatchedEndpoint }) {
   })
   return (
     <Button
+      writes="POST /api/monitoring/watched-endpoints/{}/check-now/"
       size="icon-sm"
       variant="ghost"
       title="Check now"
@@ -472,6 +474,7 @@ function DeleteButton({ ep }: { ep: WatchedEndpoint }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/watched-endpoints/{}/"
               variant="destructive"
               disabled={m.isPending}
               onClick={() => m.mutate()}

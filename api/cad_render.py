@@ -717,15 +717,19 @@ def delete_names(names) -> None:
 
 
 def delete_folder(plan_id) -> None:
-    """Remove every file of a plan's drawing."""
+    """Remove every file of a plan's drawing, once its row is gone. One that
+    another row names stays."""
     from django.core.files.storage import default_storage
+
+    from core.stored_files import still_named
 
     base = folder(plan_id)
     try:
         _dirs, files = default_storage.listdir(base)
     except (FileNotFoundError, NotADirectoryError, OSError):
         return
-    delete_names(f"{base}/{f}" for f in files)
+    names = {f"{base}/{f}" for f in files}
+    delete_names(names - still_named(names))
     try:
         path = default_storage.path(base)
     except NotImplementedError:

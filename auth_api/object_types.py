@@ -24,7 +24,14 @@ from django.apps import apps
 # so a wildcard grant covers every verb.
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
-           "view_credits", "set_default", "view_config", "view_cost", "provision", "scan"]
+           "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
+           "deploy", "use", "approve", "approve_business", "merge", "merge_unapproved", "override_block"]
+
+# Verbs a "*" grant never carries, whatever it lists: they reach a type only
+# through a grant that names it. merge_unapproved gets past the second person a
+# tenant asks for, so "all types" with every verb ticked must not hand it out;
+# override_block gets past a compliance rule set to block.
+NAMED_ONLY_VERBS: frozenset[str] = frozenset({"merge_unapproved", "override_block"})
 
 # Types an "all object types" ("*") grant does NOT reach. Adding or changing
 # these IS administration - accounts, group membership and the grants
@@ -52,8 +59,14 @@ def grant_covers(object_types, slug: str) -> bool:
 # only governs what the picker surfaces.
 CAPABILITY_VERBS: dict[str, list[str]] = {
     "devicecredential": ["reveal"],
-    # A shared credential reveals like a device credential.
-    "sharedcredential": ["reveal"],
+    # A shared credential reveals like a device credential. use: sign in with it
+    # in the SSH terminal, on the machines its scope covers, without reading it.
+    # Discovery uses them without; no built-in role carries it.
+    "sharedcredential": ["reveal", "use"],
+    # Nothing shows these two. reveal: have them sent to another server, which
+    # is as good as reading them (core.secret_routes).
+    "snmpprofile": ["reveal"],
+    "prtgcredential": ["reveal"],
     # Start a discovery run (#451): Danbyte logs in to the profile's hosts
     # with their stored credentials. Never implied by change, and no
     # built-in role carries it.
@@ -61,6 +74,17 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     # Execute a script, and mark one trusted (trusted scripts reach the
     # database directly, so that verb is its own grant).
     "script": ["run", "trust"],
+    # Make a blueprint's objects at a site (#542). Never implied by change or
+    # add; each object still needs add on its own type at that site.
+    "blueprint": ["deploy"],
+    # A change set (#582). merge: put it live, each change still needing its own
+    # live right. approve: be the second person. approve_business: decide
+    # whether and when it goes live, without any right to edit. merge_unapproved: merge without
+    # one where the tenant asks for it (NAMED_ONLY_VERBS).
+    "changeset": ["approve", "approve_business", "merge", "merge_unapproved"],
+    # Put a change live although a rule set to block merging would newly fail
+    # (#580), with a reason. NAMED_ONLY_VERBS.
+    "compliancerule": ["override_block"],
     # An SSID's PSK is a credential, so revealing it is its own grant (#68);
     # an IPsec profile's pre-shared key the same (#168).
     "wirelesslan": ["reveal"],
@@ -121,11 +145,11 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.CircuitType", "Circuit types", "Circuits"),
     ("api.Circuit", "Circuits", "Circuits"),
     ("api.CircuitTermination", "Circuit terminations", "Circuits"),
-    # ─── Power & cooling ────────────────────────────────────────────
-    ("api.PowerPanel", "Power panels", "Power & cooling"),
-    ("api.PowerFeed", "Power feeds", "Power & cooling"),
-    ("api.CoolingSource", "Cooling sources", "Power & cooling"),
-    ("api.CoolingFeed", "Cooling feeds", "Power & cooling"),
+    # ─── Facilities ────────────────────────────────────────────
+    ("api.PowerPanel", "Power panels", "Facilities"),
+    ("api.PowerFeed", "Power feeds", "Facilities"),
+    ("api.CoolingSource", "Cooling sources", "Facilities"),
+    ("api.CoolingFeed", "Cooling feeds", "Facilities"),
     # ─── Wireless ───────────────────────────────────────────────────
     ("api.WirelessLANGroup", "Wireless LAN groups", "Wireless"),
     ("api.WirelessLAN", "Wireless LANs", "Wireless"),
@@ -151,6 +175,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FHRPGroup", "FHRP groups", "IPAM"),
     ("api.FHRPGroupAssignment", "FHRP group assignments", "IPAM"),
     ("api.IPRole", "IP roles", "IPAM"),
+    ("api.PrefixRole", "Prefix roles", "IPAM"),
     ("api.NATRule", "NAT rules", "IPAM"),
     ("routing.PrefixList", "Prefix lists", "Routing"),
     ("routing.PrefixListRule", "Prefix list rules", "Routing"),
@@ -273,9 +298,11 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FrontPortTemplate", "Front port templates", "DCIM"),
     ("api.Cable", "Cables", "DCIM"),
     ("api.CableRoute", "Cable routes", "DCIM"),
-    ("api.CableWay", "Cable ways", "DCIM"),
+    ("api.CableWay", "Cable routes in racks", "DCIM"),
     ("api.PortReservation", "Port reservations", "DCIM"),
     ("api.VirtualChassis", "Virtual chassis", "DCIM"),
+    ("api.Station", "Stations", "DCIM"),
+    ("api.IoSystem", "I/O systems", "DCIM"),
     ("api.FloorPlan", "Floor plans", "DCIM"),
     ("api.FloorPlanStack", "Floor plan stacks", "DCIM"),
     ("api.FloorPlanTile", "Floor-plan tiles", "DCIM"),
@@ -357,6 +384,11 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("monitoring.MonitoringProfile", "Monitoring profiles", "Monitoring"),
     ("monitoring.MonitoringDenySubnet", "Monitoring deny subnets", "Monitoring"),
     ("compliance.ComplianceRule", "Compliance rules", "Governance"),
+    # Which rules of a ready-made pack the tenant added or left out. Written
+    # with the rules' own grant; this one reads its change log.
+    ("compliance.CompliancePack", "Compliance rule packs", "Governance"),
+    # Which roles and statuses the packs' rules mean. As above.
+    ("compliance.CompliancePlace", "Compliance: what is what", "Governance"),
     # Acknowledge, snooze and reopen a rule's violations. Its own grant: rule
     # editing never implies triage, nor triage rule editing. Tenant-wide - a
     # row names its object generically, and the triage endpoint checks that
@@ -400,6 +432,12 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("integrations.DeviceConfigState", "Device config state", "Integrations"),
     ("integrations.WindowsServerConnection", "Windows server connections", "Integrations"),
     ("integrations.VirtualizationSource", "Virtualization sources", "Integrations"),
+    ("integrations.ServiceNowConnection", "ServiceNow connections", "Integrations"),
+    ("integrations.ServiceNowLink", "ServiceNow linked records", "Integrations"),
+    ("integrations.ServiceNowChange", "ServiceNow changes", "Integrations"),
+    ("integrations.CatalystConnection", "Catalyst Center connections", "Integrations"),
+    ("integrations.CatalystLink", "Catalyst Center linked devices", "Integrations"),
+    ("integrations.CatalystChange", "Catalyst Center changes", "Integrations"),
     ("integrations.DhcpScope", "DHCP scopes", "Integrations"),
     ("integrations.DhcpReservation", "DHCP reservations", "Integrations"),
     ("integrations.DhcpLease", "DHCP leases", "Integrations"),
@@ -422,6 +460,12 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("planning.TaskLink", "Task links", "Planning"),
     ("planning.Milestone", "Milestones", "Planning"),
     ("planning.PlannedChange", "Planned changes", "Planning"),
+    ("planning.ChangeSet", "Change sets", "Planning"),
+    # Equipment sent between sites (docs/features/deliveries.md).
+    ("deliveries.Delivery", "Deliveries", "Planning"),
+    # Blueprints (#542): the catalog, and the record of each deploy.
+    ("blueprints.Blueprint", "Blueprints", "Planning"),
+    ("blueprints.BlueprintDeployment", "Blueprint deployments", "Planning"),
     # ─── Access (RBAC itself) ───────────────────────────────────────
     ("auth.User", "Users", "Access"),
     ("auth.Group", "Groups", "Access"),
@@ -468,7 +512,7 @@ def is_registered(slug: str) -> bool:
 
 
 def model_for(slug: str):
-    entry = _registry().get(slug)
+    entry = _registry().get(slug) if isinstance(slug, str) else None
     return entry["model"] if entry else None
 
 

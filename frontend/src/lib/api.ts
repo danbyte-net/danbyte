@@ -2,7 +2,19 @@
 // Same-origin in production (Django serves the SPA), proxied to :8000 in
 // dev via vite.config.ts. Carries Django's CSRF cookie automatically.
 
-// Type-only import (erased at compile time - api.ts stays runtime-import-free).
+// The two runtime imports, themselves without imports; the rest are types,
+// erased at compile time.
+import { noteHeldEntries } from "@/lib/held-entries"
+import { ACTIVE_HEADER, isActive } from "./activity"
+import {
+  CHANGE_SET_HEADER,
+  VIEW_HEADER,
+  assertLiveFile,
+  changeSetFor,
+  noteAnswer,
+  noteView,
+  viewFor,
+} from "./change-set-request"
 // The faceplate doc types live beside their algorithms in faceplate-layout.ts.
 import type { RackMountBlock, RackMountInfo } from "./rack-mount"
 import type {
@@ -13,7 +25,7 @@ import type {
   ResolvedRackLook,
 } from "./rack-look"
 import type { FaceplateDoc } from "@/lib/faceplate-layout"
-import type { BuilderOp, Expr } from "@/lib/filter-expr"
+import type { BuilderOp, Expr, VersionCond } from "@/lib/filter-expr"
 import type { ModelPortsDoc } from "@/lib/model-ports"
 
 const CSRF_COOKIE = "csrftoken"
@@ -28,9 +40,42 @@ function getCsrf(): string {
 // rejects a request as unauthenticated (session expired server-side), we
 // notify the app so it can re-resolve auth (invalidate ["me"]) and the
 // layout guard kicks the user to /login - instead of leaving stale chrome.
+/** Asks who is there and settles once they proved it, or rejects when they
+ * closed the question (lib/prove.ts). */
+export interface ProofReason {
+  /** What it is for: "accept the host key of sw-core-1". */
+  to?: string
+  /** How long it counts, in words (Settings → Security). */
+  counts?: string
+}
+let onProof: ((why: ProofReason) => Promise<void>) | null = null
+export function setProofHandler(
+  fn: ((why: ProofReason) => Promise<void>) | null
+) {
+  onProof = fn
+}
+
+/** Something the server says once with a write that went well. */
+export interface Notice {
+  text: string
+  /** A page of the app to go on to, and what the link is called. */
+  page?: string
+  label?: string
+}
+let onNotice: ((n: Notice) => void) | null = null
+export function setNoticeHandler(fn: ((n: Notice) => void) | null) {
+  onNotice = fn
+}
+
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
+}
+
+let onTenantDeleting: (() => void) | null = null
+/** The tenant the person is in is being deleted (core/tenant_lock.py). */
+export function setTenantDeletingHandler(fn: (() => void) | null) {
+  onTenantDeleting = fn
 }
 
 export class ApiError extends Error {
@@ -43,6 +88,49 @@ export class ApiError extends Error {
   }
 }
 
+/** The server wants to know who is there first (auth_api/prove.py). */
+export function wantsProof(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 403 &&
+    (err.body as { code?: unknown } | null)?.code === "proof_required"
+  )
+}
+
+// ── Versions of what was read (#579) ───────────────────────────────────
+// The server versions every single object with an ETag. It is kept beside the
+// parsed body, so whatever a form was filled from can say which version that
+// was. Only the object itself carries it: a copy has none.
+const versions = new WeakMap<object, string>()
+/** Versions this tab's own writes left behind: no news to it. */
+const written = new Set<string>()
+
+/** The version `data` was read at, or null when it has none (a list row). */
+export function versionOf(data: unknown): string | null {
+  return typeof data === "object" && data !== null
+    ? (versions.get(data) ?? null)
+    : null
+}
+
+export function setVersion(data: unknown, version: string | null): void {
+  if (typeof data === "object" && data !== null && version)
+    // Compression turns the tag into a weak one; it is the same version.
+    versions.set(data, version.replace(/^W\//, ""))
+}
+
+export function wroteVersion(version: string): boolean {
+  return written.has(version)
+}
+
+function keepVersion(res: Response, data: unknown, isWrite: boolean): void {
+  const tag = (res.headers as Headers | undefined)?.get("ETag")
+  if (!tag) return
+  setVersion(data, tag)
+  if (!isWrite) return
+  written.add(tag.replace(/^W\//, ""))
+  if (written.size > 50) written.delete(written.values().next().value!)
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await apiStatus<T>(path, init)).data
 }
@@ -53,7 +141,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 // certificate (dedup by fingerprint), and the UI reports the two differently.
 export async function apiStatus<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  asked = false
 ): Promise<{ data: T; status: number }> {
   const isMutation =
     init.method &&
@@ -72,9 +161,17 @@ export async function apiStatus<T>(
       headers.set("Content-Type", "application/json")
     }
   }
+  if (isActive()) headers.set(ACTIVE_HEADER, "1")
+  // Working in a change set: a write goes there, not live.
+  const changeSet = changeSetFor(path, !!isMutation)
+  if (changeSet) headers.set(CHANGE_SET_HEADER, changeSet)
+  // Pages that show the set's changes as if they were live.
+  const view = viewFor(path, !!isMutation)
+  if (view) headers.set(VIEW_HEADER, view)
   const res = isMutation
-    ? await fetch(path, { credentials: "include", ...init, headers })
+    ? await fetchWithRetry(path, { credentials: "include", ...init, headers })
     : await fetchRead(path, { credentials: "include", ...init, headers })
+  noteView((res.headers as Headers | undefined)?.get(VIEW_HEADER))
   // Skip the global handler ONLY for the /api/me/ auth probe - a 401 there is
   // the normal "logged out" signal, not a session that just expired. Match the
   // exact path (query string stripped); `includes("/api/me")` wrongly swallowed
@@ -83,9 +180,35 @@ export async function apiStatus<T>(
   if (res.status === 401 && pathname !== "/api/me/") {
     onUnauthorized?.()
   }
-  if (!res.ok) throw await apiErrorOf(res, path)
+  if (!res.ok) {
+    const err = await apiErrorOf(res, path)
+    // Any write may first ask who is there. Asked here, once for all of them,
+    // so no form can forget; then it goes on as if nothing happened.
+    if (isMutation && !asked && onProof && wantsProof(err)) {
+      await onProof((err as ApiError).body as ProofReason)
+      return apiStatus<T>(path, init, true)
+    }
+    if (
+      res.status === 409 &&
+      (err.body as { code?: unknown } | null)?.code === "tenant_deleting"
+    )
+      onTenantDeleting?.()
+    noteAnswer(res.status, err.body)
+    throw err
+  }
   if (res.status === 204) return { data: undefined as T, status: res.status }
-  return { data: (await res.json()) as T, status: res.status }
+  const data = (await res.json()) as T
+  keepVersion(res, data, !!isMutation)
+  noteHeldEntries(data)
+  noteAnswer(res.status, data)
+  const said = isMutation ? (data as Record<string, unknown> | null) : null
+  if (typeof said?.notice === "string" && said.notice)
+    onNotice?.({
+      text: said.notice,
+      page: said.notice_page as string | undefined,
+      label: said.notice_label as string | undefined,
+    })
+  return { data, status: res.status }
 }
 
 // Large list pages (#452). The server lets one user have two pages above
@@ -126,14 +249,33 @@ function retryAfterMs(res: Response): number | null {
   return Math.min(Math.max(s, 1), 30) * 1000
 }
 
-async function fetchWithRetry(
+// Two documents a person may have rendering at once (core/render_slots.py).
+// Whoever prints a third waits for one to finish, up to a render's time limit.
+const RENDER_RETRIES = 15
+
+async function isRenderBusy(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.clone().json()) as { code?: unknown }
+    return body.code === "render_busy"
+  } catch {
+    return false
+  }
+}
+
+/** `fetch`, sent again after the wait when the server is busy: a read always,
+ * a write only when all it met was too many renders. */
+export async function fetchWithRetry(
   path: string,
-  init: RequestInit
+  init: RequestInit = {}
 ): Promise<Response> {
+  const write = !["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase())
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(path, init)
     const wait = res.status === 429 ? retryAfterMs(res) : null
-    if (wait === null || attempt >= READ_RETRIES) return res
+    if (wait === null) return res
+    const busy = await isRenderBusy(res)
+    const most = busy ? RENDER_RETRIES : write ? 0 : READ_RETRIES
+    if (attempt >= most) return res
     await new Promise((r) => setTimeout(r, wait))
   }
 }
@@ -169,7 +311,8 @@ async function apiErrorOf(res: Response, path: string): Promise<ApiError> {
 /** A file's own bytes as text, for previewing what an endpoint serves as a
  * download (a script run's CSV, say). `api()` always parses JSON. */
 export async function apiText(path: string): Promise<string> {
-  const res = await fetch(path, {
+  assertLiveFile()
+  const res = await fetchWithRetry(path, {
     credentials: "include",
     headers: { Accept: "text/plain, */*" },
   })
@@ -269,12 +412,24 @@ export function firstErrorText(value: unknown): string | null {
 
 // ─── Domain types ──────────────────────────────────────────────────────
 
+/** Which rules set a tag on an object, and since when. */
+export interface AutomaticTag {
+  since: string
+  rules: {
+    id: string
+    name: string
+    kind: "tag_rule" | "compliance_rule"
+  }[]
+}
+
 export interface Tag {
   id: number
   name: string
   slug: string
   color: string
   text_color: string
+  /** On an object: set by a rule. null = set by hand. */
+  automatic?: AutomaticTag | null
   /** Number of objects tagged. Only present from the Tags management API. */
   usage_count?: number
   /** Site this catalog entry is scoped to - null means tenant-wide (Global).
@@ -370,6 +525,8 @@ export interface Prefix {
   has_descendants: boolean
   site: { id: string; name: string } | null
   location: { id: string; name: string } | null
+  /** What the block is for (IT, OT, …): global, or local to its site. */
+  role?: PrefixRoleMini | null
   vlan: VLANMini | null
   /** The VLAN documents one VRF and the prefix sits in another. */
   vlan_vrf_mismatch: boolean
@@ -450,25 +607,50 @@ export type TimeStyle = "24h" | "12h"
 export interface DateTimeSettings {
   date_format: DateFormat
   time_style: TimeStyle
-  /** IANA name, always resolved (never blank). */
+  /** IANA name, always resolved (never blank): the person's pick, else their
+   * computer's, else the install's. */
   timezone: string
+  /** The tenant or install shows one zone to everybody. */
+  one_timezone?: boolean
 }
 
 // ─── Identity + permissions (GET /auth/me/) ─────────────────────────────
 // Anonymous callers get { is_authenticated: false, perms: [] }.
+/** A person's avatar: a palette key and their picture, if they set one.
+ * Rides on every read shape that names a person (`lib/avatar.ts`). */
+export interface UserAvatarInfo {
+  /** Whose it is: what a name links to. Absent on a hidden person. */
+  id?: number
+  /** Null on a hidden person. */
+  color: string | null
+  url: string | null
+  /** Somebody whose name the reader may not see: the grey icon. */
+  hidden?: boolean
+}
+
+/** Whose names people kept to some sites see. */
+export type PeopleVisibility = "tenant" | "site"
+
 export interface Me {
   is_authenticated: boolean
+  id?: number
   username?: string
+  display_name?: string
+  avatar?: UserAvatarInfo
   email?: string
   is_staff?: boolean
   is_superuser?: boolean
   perms: string[]
   /** Fine-grained RBAC map: object-type slug → granted actions. */
   permissions: Record<string, string[]>
+  /** Whether a name leads to the person's page (`lib/people.ts`). */
+  people_pages?: boolean
   can_manage_users?: boolean
   /** Deployment-tier admin (global email/LDAP/updates). Stricter than
    * can_manage_users - a tenant-narrowed grant doesn't qualify. */
   can_manage_deployment?: boolean
+  /** The installation has one tenant. Only said to administrators. */
+  one_tenant?: boolean
   /** May set/clear is_superuser - superuser, or an UNSCOPED grant carrying
    * the grant_superuser verb on users. */
   can_grant_superuser?: boolean
@@ -477,6 +659,8 @@ export interface Me {
   /** Custom browser-tab icon URL (Admin → Identity); null/absent = default. */
   favicon_url?: string | null
   login_logo_url?: string | null
+  /** The theme of a browser where none was picked. */
+  default_theme?: string
   /** Hide the local username/password form when SSO providers exist (#119).
    * Cosmetic de-emphasis - the API keeps accepting local credentials. */
   hide_local_login?: boolean
@@ -497,12 +681,20 @@ export interface Me {
   /** Text colour of those labels (#rrggbb). */
   faceplate_port_label_color?: string
   /** Whether the in-browser SSH terminal is enabled deployment-wide. */
+  /** Whether anything is monitored in the active tenant. */
+  monitoring_used?: boolean
   ssh_terminal_enabled?: boolean
+  /** Where typed secrets are kept: the store in use ("" when none is set up)
+   * and every store's name by kind. */
+  secret_store?: { in: string; stores: Record<string, string> }
   /** First-run wizard: true once this tenant has completed or skipped it. */
   onboarding_dismissed?: boolean
   /** First-time setup: true once a deployment admin completed or skipped it. */
   setup_completed?: boolean
   active_tenant?: { id: string; name: string; slug: string } | null
+  /** The tenant they are in, while it is being deleted; `active_tenant` is
+   * null then. */
+  tenant_deleting?: { id: string; name: string } | null
   /** Site-editor delegation: global toggle + sites this user may invite
    * viewers to ("all" for admins/global editors, else a list of site ids). */
   site_delegation_enabled?: boolean
@@ -590,12 +782,8 @@ export const auth = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
-  /** Removing the authenticator needs the password or a current code. */
-  totpDisable: (body: { password?: string; code?: string }) =>
-    api<{ ok: boolean }>("/api/auth/mfa/totp/disable/", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  totpDisable: () =>
+    api<{ ok: boolean }>("/api/auth/mfa/totp/disable/", { method: "POST" }),
 }
 
 // ─── RBAC admin (users / groups / object permissions) ───────────────────────
@@ -607,6 +795,7 @@ export type RBACAction =
   | "delete"
   | "connect"
   | "reveal"
+  | "use"
   | "subscribe"
   | "grant_superuser"
   | "run"
@@ -617,6 +806,12 @@ export type RBACAction =
   | "view_cost"
   | "provision"
   | "scan"
+  | "deploy"
+  | "approve"
+  | "approve_business"
+  | "merge"
+  | "merge_unapproved"
+  | "override_block"
 
 export interface RBACUser {
   id: number
@@ -634,6 +829,9 @@ export interface RBACUser {
   auth_source: "local" | "ldap" | "sso"
   require_mfa: boolean
   mfa_active: boolean
+  /** Through a permission; a superuser's own flag is `is_superuser`. */
+  can_make_superusers?: boolean
+  avatar?: UserAvatarInfo
 }
 
 export interface RBACUserWritePayload {
@@ -663,6 +861,77 @@ export interface SiteRolePayload {
 }
 
 /** GET /api/users/<id>/access-summary/ - plain-language read of a user's reach. */
+/** `/api/people/<id or @username>/page/`: a person as the reader may see
+ * them (docs/features/people-pages.md). What they may not view is null. */
+export interface PersonPage {
+  id: number
+  username: string
+  display_name: string
+  avatar: UserAvatarInfo | null
+  is_you: boolean
+  is_active: boolean
+  email: string
+  contact: { id: string; name: string; title: string; phone: string } | null
+  sites: { all: boolean; sites: { id: string; name: string }[] } | null
+  hours: PersonHours | null
+  last_seen: string | null
+  /** False: the install keeps no such times. */
+  last_seen_shown: boolean
+  work: Partial<
+    Record<"task" | "change" | "delivery", { count: number; late: number }>
+  >
+  change_sets:
+    | (Record<ChangeSetState, number> & {
+        sent_back: number
+        unapproved: number
+        approved_by_them: number
+      })
+    | null
+  can_view_access: boolean
+}
+
+export interface PersonHours {
+  display: string
+  /** The zone they are stated in. */
+  tz: string
+  open: boolean | null
+  /** When that next changes; null = never, or unknown. */
+  changes_at: string | null
+}
+
+export interface PersonAccess {
+  summary: UserAccessSummary
+  is_superuser: boolean
+  groups: { id: number; name: string }[]
+  /** Null for an administrator who may not read permissions. */
+  grants: PersonGrant[] | null
+  tokens: {
+    id: string
+    name: string
+    mode: WriteMode
+    secrets_now: boolean
+    last_used_at: string | null
+    expires_at: string | null
+    is_expired: boolean
+  }[]
+  last_login: string | null
+  date_joined: string
+  auth_source: "local" | "ldap" | "sso"
+  mfa_active: boolean
+}
+
+export interface PersonGrant {
+  id: string
+  name: string
+  actions: string[]
+  types: string[]
+  sites: string[]
+  site_limited: boolean
+  constrained: boolean
+  /** The groups that give it; empty = given to the person. */
+  through: string[]
+}
+
 export interface UserAccessSummary {
   is_admin: boolean
   edit_scope: "all" | "sites" | "none"
@@ -677,12 +946,93 @@ export interface RBACGroup {
   built_in: boolean
   user_count: number
   permission_count: number
+  /** Its members can make superusers. */
+  can_make_superusers?: boolean
+}
+
+/** Local IT per site (/api/rbac/site-access/, auth_api/site_access.py). */
+export type SiteAccessSee = "all" | "own"
+
+export interface SiteAccessState {
+  /** The tenant's choice for new sites; null when it did not choose local IT. */
+  see: SiteAccessSee | null
+  head_office: { id: number; name: string } | null
+  sites: {
+    id: string
+    name: string
+    group: { id: number; name: string } | null
+  }[]
+}
+
+export interface SiteAccessRequest {
+  mode?: "one" | "local"
+  sites?: string[] | "all"
+  see?: SiteAccessSee
+  head_office?: boolean
+  /** Keep the choice for sites added later. */
+  remember?: boolean
+  /** Preview only: a site that isn't made yet. */
+  new_site?: string
+  /** A directory or SSO group to map to each group: keyed by site id or
+   * `head_office`. */
+  directory?: { source: string; groups: Record<string, string> }
+}
+
+/** Where a directory or SSO group comes from (`/api/rbac/site-access/directory/`):
+ * `ldap`, `tenant_ldap` or `sso:<provider id>`. */
+export interface SiteAccessSource {
+  id: string
+  kind: "ldap" | "sso"
+  name: string
+}
+
+export interface SiteAccessMapping {
+  /** `ldap:<pk>` or `sso:<pk>`. */
+  id: string
+  source: string
+  source_name: string
+  value: string
+}
+
+export interface SiteAccessDirectory {
+  /** Configured sources the caller may manage; empty when none. */
+  sources: SiteAccessSource[]
+  groups: {
+    id: number
+    name: string
+    kind: "site" | "head_office"
+    site: { id: string; name: string } | null
+    mappings: SiteAccessMapping[]
+  }[]
+}
+
+export interface SiteAccessResult {
+  preview: boolean
+  groups: {
+    action: "create" | "reuse"
+    kind: "site" | "head_office"
+    site: { id: string; name: string } | null
+    group_id: number | null
+    name: string
+    sees: SiteAccessSee
+    edits: boolean
+    notes: string[]
+    /** With a `directory` request: its group for this row. */
+    directory?: {
+      value: string
+      action: "create" | "reuse" | "taken"
+      taken_by: string | null
+    } | null
+  }[]
+  changes: string[]
 }
 
 export interface RBACGroupWritePayload {
   name: string
   set_description?: string
   site_role?: SiteRolePayload
+  /** A dashboard of the active tenant; null for none. */
+  start_dashboard?: string | null
 }
 
 export interface ObjectPermission {
@@ -735,6 +1085,8 @@ export interface ColumnPrefData {
   /** Column ids pinned to the left edge, in pin order. Absent on layouts
    * saved before pins existed - read as none. */
   pinned?: string[]
+  /** Column id → width in whole pixels. A column without one is automatic. */
+  widths?: Record<string, number>
 }
 
 export interface ColumnPref {
@@ -753,6 +1105,8 @@ export interface ColumnPrefSummary {
   source: ColumnPref["source"]
   is_forced: boolean
   has_user_row: boolean
+  /** An administrator published columns for the tenant. */
+  has_tenant_default: boolean
   /** The layout preset that supplies your default for the table. */
   preset?: { id: string; name: string } | null
 }
@@ -793,6 +1147,47 @@ export interface SpaceMapCell {
   /** Only populated for used cells - UUID of `overlap_with[0]`, so the map
    * can deep-link to its detail page. */
   prefix_id?: string | null
+  /** The labelled prefix the cell sits in (or is): the most specific one with
+   * a role. Its details are in the map's `labels` when it is among them. */
+  label?: string | null
+  /** That prefix's role, a key of the map's `roles`. */
+  role?: string | null
+  /** Under a label: the prefix itself, or a prefix inside it, takes the
+   * cell. False: there is room here. */
+  taken?: boolean
+  /** In a prefix, with nothing in it: a prefix can be made here. */
+  room?: boolean
+  /** No prefix can go here: held for later, in a subnet that is in use, or
+   * taken by a prefix the reader may not view. */
+  closed?: "reserved" | "used" | "hidden" | null
+  /** An existing prefix without a role: its description. */
+  name?: string
+  /** In a prefix: where smaller prefixes sit. */
+  inner_spans?: SpaceMapSpan[]
+  /** The labelled prefixes inside the cell, larger first. */
+  role_spans?: SpaceMapRoleSpan[]
+}
+
+/** A labelled prefix inside a cell, as `[start, end)` fractions of it. */
+export type SpaceMapRoleSpan = [start: number, end: number, role: string]
+
+/** A prefix with a role, as the map names it. */
+export interface SpaceMapLabel {
+  cidr: string
+  /** A key of the map's `roles`. */
+  role: string
+  description: string
+  /** Prefixes inside it the reader may view. */
+  prefixes: number
+  /** Nothing at all is in it: no prefix, no address. */
+  empty: boolean
+}
+
+/** The part of a prefix role a map paints with. */
+export interface PrefixRoleRef {
+  id: string
+  name: string
+  color: string
 }
 
 export interface SpaceMapRow {
@@ -800,6 +1195,8 @@ export interface SpaceMapRow {
   count: number
   free_count: number
   partial_count: number
+  /** Cells a prefix can be made in, in a prefix or outside every one. */
+  available_count?: number
   dirty_count: number
   /** Cells an IP range reaches. */
   ranged_count: number
@@ -808,7 +1205,31 @@ export interface SpaceMapRow {
   /** A row past the +8 window (`?deeper=`): runs of cells sharing a state,
    * as cell indexes, instead of thousands of cells. */
   runs?: SpaceMapRun[]
+  /** What takes the cells of such a row; every other cell is available. */
+  filled?: SpaceMapFilled[]
+  /** The labelled stretches of such a row. */
+  role_runs?: SpaceMapRoleRun[]
 }
+
+/** Cells `first`-`last` of a deep row under one role; see
+ * `SpaceMapCell.taken`. */
+export type SpaceMapRoleRun = [
+  first: number,
+  last: number,
+  role: string,
+  taken: boolean,
+]
+
+/** Cells `first`-`last` of a deep row that a prefix takes, with its role, or
+ * that are closed; see `SpaceMapCell.closed`. */
+export type SpaceMapFilled = [
+  first: number,
+  last: number,
+  role: string | null,
+  closed: "reserved" | "used" | "hidden" | null,
+  /** A prefix of the row's own size; else one sits inside the cell. */
+  exact: boolean,
+]
 
 /** Cells `first`-`last` of a deep row; `prefix` is the outermost child
  * prefix a used run sits in. */
@@ -834,7 +1255,17 @@ export interface SpaceMap {
   root?: string | null
   /** The most specific child prefix holding a zoomed view (null = the map's
    * own prefix) - free blocks on screen belong to it. */
-  context?: { id: string; cidr: string } | null
+  context?: { id: string; cidr: string; role?: PrefixRoleRef | null } | null
+  /** The view's free space is in a Reserved prefix. */
+  reserved?: boolean
+  /** The roles the map refers to, by id. */
+  roles?: Record<string, PrefixRoleRef>
+  /** The largest labelled prefixes on the map, by prefix id. */
+  labels?: Record<string, SpaceMapLabel>
+  /** Labelled prefixes left out of `labels`. */
+  labels_more?: number
+  /** The prefixes without a role, while there are few enough to name all. */
+  plain?: { id: string; cidr: string; description: string }[]
   subnet_details: SubnetDetailRow[] | null
   next_available: string[]
   rows: SpaceMapRow[]
@@ -885,6 +1316,7 @@ export interface PrefixAllocation {
 export interface PrefixWritePayload {
   cidr: string
   status_id?: string | null
+  role_id?: string | null
   vrf_id?: string | null
   site_id?: string | null
   location_id?: string | null
@@ -1020,6 +1452,9 @@ export interface ASNWritePayload {
 
 // ─── IP addresses ──────────────────────────────────────────────────────
 
+/** Planned equipment on its way: `late` once its expected day has passed. */
+export type Arrival = "due" | "late"
+
 export interface StatusMini {
   id: string
   name: string
@@ -1124,6 +1559,8 @@ export interface IPAddress {
   is_oob_for_device?: boolean
   /** Certificate assignments on the address - detail responses only. */
   certificate_count?: number
+  /** Services on the address - detail responses only. */
+  service_count?: number
   description: string
   reservation_note: string
   custom_fields: Record<string, unknown>
@@ -1220,6 +1657,8 @@ export interface Status {
   /** Planned work, not yet built: a cable in it draws as a planned run on
    * floor plans. */
   is_planned: boolean
+  /** A planned status whose devices are not monitored (deliveries). */
+  pauses_checks?: boolean
   /** The check state this status speaks for, "" when it is not a monitoring
    * status. See MONITORING_STATES. */
   monitoring_state: string
@@ -1244,6 +1683,7 @@ export interface StatusWritePayload {
   suppresses_alerts?: boolean
   is_closed?: boolean
   is_planned?: boolean
+  pauses_checks?: boolean
   monitoring_state?: string
 }
 
@@ -1263,6 +1703,123 @@ export interface IPRole {
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
+}
+
+export interface PrefixRoleMini {
+  id: string
+  name: string
+  slug: string
+  color: string
+  text_color: string
+}
+
+/** What a site's address block is for (docs/features/prefix-crud.md#prefix-roles):
+ * global to the tenant, or local to one site. */
+export interface PrefixRole extends PrefixRoleMini {
+  description: string
+  weight: number
+  usage_count: number
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface PrefixRolePickerRow extends PrefixRoleMini {
+  weight: number
+  owning_site_id: string | null
+}
+
+export interface PrefixRoleWritePayload {
+  name: string
+  slug?: string
+  color?: string
+  description?: string
+  weight?: number
+  owning_site_id?: string | null
+}
+
+/** A row of a site's address plan (`/api/prefixes/site-plan/`). */
+export interface SitePlanPrefixRow {
+  kind: "prefix"
+  id: string
+  cidr: string
+  family: 4 | 6
+  prefixlen: number
+  vrf: { id: string; name: string } | null
+  /** Set only when the prefix is at another site than the plan's. */
+  site: { id: string; name: string } | null
+  /** The prefix's own site, whichever it is. */
+  site_id: string | null
+  role: PrefixRoleMini | null
+  status: { id: string; name: string; color: string } | null
+  vlan: { id: string; vlan_id: number; name: string } | null
+  description: string
+  /** How full: by the prefixes inside it, else by its addresses. */
+  used_pct: number | null
+  used_by: "prefixes" | "addresses" | null
+  /** The largest free block inside it, e.g. "/20". */
+  largest_free: string | null
+  /** The built-in Reserved status: held for later, out of every figure. */
+  reserved: boolean
+  /** Nothing at all is in it: no prefix, no address. */
+  empty: boolean
+  permissions: { change: boolean; add_child: boolean }
+}
+
+/** Space inside a block no prefix takes. `whole`: the block is not split. */
+export interface SitePlanGapRow {
+  kind: "gap"
+  cidr: string
+  prefixlen: number
+  family: 4 | 6
+  whole: boolean
+}
+
+/** What is inside a block: 1 directly, 2 inside one of those. */
+export type SitePlanChild = (SitePlanPrefixRow | SitePlanGapRow) & {
+  depth: 1 | 2
+}
+
+export interface SitePlanBlock extends SitePlanPrefixRow {
+  children: SitePlanChild[]
+  children_more: number
+  gaps_more: number
+}
+
+/** Blocks that touch, in one VRF. */
+export interface SitePlanGroup {
+  vrf: { id: string; name: string } | null
+  family: 4 | 6
+  first: string
+  last: string
+  /** As prefix lengths: "/19 + /20". */
+  size: string
+  /** The space nothing takes, the same way. */
+  free: string
+  /** Block ids, in address order. */
+  blocks: string[]
+}
+
+/** One family of a site's space, blocks past the listed ones included. */
+export interface SitePlanTotal {
+  family: 4 | 6
+  size: string
+  split_pct: number | null
+  free: string
+  reserved: string
+}
+
+export interface SitePlan {
+  site: { id: string; name: string }
+  groups: SitePlanGroup[]
+  totals: SitePlanTotal[]
+  /** Each role's share, largest first. */
+  roles: { id: string; name: string; color: string; size: string }[]
+  blocks: SitePlanBlock[]
+  /** Blocks past the ones listed. */
+  blocks_more: number
+  unlabelled: boolean
 }
 
 export interface IPRoleWritePayload {
@@ -1793,6 +2350,10 @@ export interface DeviceType extends LifecycleInfo {
   din_rail_mm: number | null
   /** Rack ears and where they fit (api.rack_mount); null = not recorded. */
   rack_mount?: RackMountBlock | null
+  /** A PLC module's channels (#570); null = none of its own. */
+  io?: StationIo | null
+  /** Its own channels, else its model pack's, with the printed summary. */
+  io_effective?: (StationIo & { summary: string }) | null
   tags: Tag[]
   custom_fields: Record<string, unknown>
   device_count: number
@@ -1806,9 +2367,57 @@ export interface DeviceType extends LifecycleInfo {
   /** Documents attached to the type - detail responses only (0 on list). */
   document_count: number
   owning_site?: { id: string; name: string } | null
+  /** A site's local copy: the global type it was copied from. */
+  copied_from?: { id: string; name: string } | null
+  copied_at?: string | null
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
+}
+
+/** One difference between a local copy and its origin
+ * (`GET /api/{device,module}-types/<id>/copy-diff/`). */
+export interface TypeCopyChange {
+  key: string
+  kind: "field" | "template"
+  label: string
+  /** Fields: the field name. */
+  field?: string
+  /** Templates: the template list (`interface_templates`, …) and name. */
+  section?: string
+  name?: string
+  change: "added" | "removed" | "changed"
+  before?: unknown
+  after?: unknown
+  /** A changed template's changed values. */
+  attrs?: { field: string; before: unknown; after: unknown }[]
+}
+
+export interface TypeCopyConflict {
+  key: string
+  label: string
+  name: string | null
+  local: unknown
+  origin: unknown
+}
+
+export interface TypeCopyDiff {
+  origin: { id: string; name: string } | null
+  copied_at: string | null
+  origin_updated: boolean
+  /** What the copy changed since it was made. */
+  local: TypeCopyChange[]
+  /** What the origin changed since. */
+  origin_changes: TypeCopyChange[]
+  conflicts: TypeCopyConflict[]
+  same_shape: boolean
+}
+
+export interface TypeCopyMember {
+  id: string
+  name: string
+  site: { id: string; name: string } | null
+  can_change: boolean
 }
 
 export interface DeviceTypeWritePayload {
@@ -1841,6 +2450,7 @@ export interface DeviceTypeWritePayload {
   din_profiles?: DinProfile[]
   din_rail_mm?: number | null
   rack_mount?: RackMountBlock | null
+  io?: StationIo | null
   release_date?: string | null
   end_of_sale?: string | null
   end_of_security_updates?: string | null
@@ -2214,6 +2824,11 @@ export interface Device {
   software_version_source?: SoftwareVersionSource
   /** Last day of the unit's hardware warranty (#421). */
   warranty_end?: string | null
+  /** When it should arrive, while its status is a planned one. */
+  expected_on?: string | null
+  /** Read-only: on its way (`due`, or `late` past its day), else null. */
+  arrival?: Arrival | null
+  order_ref?: string
   /** Support & warranty coverage (#421), derived server-side. */
   coverage?: DeviceCoverageBrief
   /** The soonest end across hardware, OS and coverage (#436). */
@@ -2223,6 +2838,8 @@ export interface Device {
   vulnerabilities?: HostVulnerabilities | null
   /** Open-match summary (#451): table rows and the detail read. */
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   /** The locate beacon while it is on (docs/dcim/devices.md → Locate). */
   locate?: { until: string; at: string | null; by: string } | null
   description: string
@@ -2259,6 +2876,9 @@ export interface Device {
   } | null
   vc_position: number | null
   vc_priority: number | null
+  /** The PLC station it is a module of (#570). */
+  station?: DeviceStationRef | null
+  station_slot?: number | null
   config_template: {
     own: { id: string; name: string } | null
     resolved: { id: string; name: string } | null
@@ -2354,6 +2974,8 @@ export interface DeviceWritePayload {
   software_version?: string
   /** Last day of the hardware warranty (#421). */
   warranty_end?: string | null
+  expected_on?: string | null
+  order_ref?: string
   description?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
@@ -2390,6 +3012,8 @@ export interface DeviceWritePayload {
   virtual_chassis_id?: string | null
   vc_position?: number | null
   vc_priority?: number | null
+  station_id?: string | null
+  station_slot?: number | null
   config_template_id?: string | null
   local_context_data?: Record<string, unknown> | null
   topology_card?: string[] | null
@@ -2468,11 +3092,15 @@ export interface DeviceRole {
   tags: Tag[]
   device_count: number
   vm_count: number
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }
 
 export interface DeviceRoleWritePayload {
+  owning_site_id?: string | null
   is_patch_panel?: boolean
   has_fov?: boolean
   topology_photo_size?: "" | TopologyPhotoSize
@@ -2491,6 +3119,8 @@ export interface DeviceRoleOption {
   name: string
   slug: string
   color: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 // ─── DCIM: platforms ────────────────────────────────────────────────────────
@@ -2547,6 +3177,9 @@ export interface Platform extends LifecycleInfo, EffectiveOsDates {
   device_count: number
   /** Virtual machines running this platform. */
   vm_count: number
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }
@@ -2664,6 +3297,15 @@ export interface Application extends ApplicationMini {
 export type InstalledSoftwareSource =
   "manual" | "import" | "discovery" | "group"
 
+/** A service a program answers on. */
+export interface SoftwareService {
+  id: string
+  name: string
+  protocol: ServiceProtocol
+  ports: number[]
+  protocol_ports?: Partial<Record<ServiceProtocol, number[]>>
+}
+
 export interface InstalledSoftware extends EffectiveOsDates {
   id: string
   numid: number | null
@@ -2674,7 +3316,10 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The end-of-life cycle; derived from the version unless set by hand. */
   cycle: string
   cycle_manual: boolean
-  service: { id: string; name: string } | null
+  /** What it answers on. */
+  services: SoftwareService[]
+  /** The first of them, from before there could be several. */
+  service: SoftwareService | null
   release_date: string | null
   end_of_support: string | null
   /** End-of-life status of the (application, cycle); null while off. */
@@ -2684,6 +3329,9 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The version discovery's package inventory reads (#451); "" when no
    * linked package is there. Differs from `version` on a person's row. */
   observed_version?: string
+  /** `banner`: read from an open port, so a distribution's fixes do not show
+   * in the version. `outpost`: what the Outpost on the host says. */
+  version_source?: "" | "banner" | "outpost"
   /** The application group that made the install, while it is its. */
   group: { id: string; name: string; slug: string } | null
   /** This install's own SPDX licence expression; "" = the application's. */
@@ -2772,6 +3420,8 @@ export interface DeviceProfileMini {
   color: string
   /** Names from the root, " / " between them. */
   path: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 export type DeviceProfileSectionKind =
@@ -2802,6 +3452,7 @@ export interface DeviceProfile extends DeviceProfileMini {
   /** Devices and VMs the reader may view. */
   assignment_count: number
   child_count: number
+  permissions?: ObjectPerms
   /** Detail only: the sections with the parents applied. */
   effective: Record<
     DeviceProfileSectionKind,
@@ -3126,9 +3777,13 @@ export interface EolSuggestion {
   label: string
   score: number
   cycle: string
+  /** Certain enough to use without looking (for a platform with its cycle).
+   * At most one is. */
+  clear: boolean
 }
 
 export interface PlatformWritePayload {
+  owning_site_id?: string | null
   name: string
   slug?: string
   group_id?: string | null
@@ -3153,6 +3808,8 @@ export interface PlatformOption {
   id: string
   name: string
   slug: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 // ─── DCIM: rack roles / racks ───────────────────────────────────────────────
@@ -3854,6 +4511,9 @@ export interface FacePort {
   s?: [number, number]
   u?: [number, number, number]
   r?: number
+  /** The opening's corners when it is no rectangle: x, y, x, y, … in shares
+   * of its width and height. */
+  o?: number[]
   /** A mapped interface's untagged VLAN. */
   vlan?: { vlan_id: number; name: string } | null
 }
@@ -4614,6 +5274,8 @@ export interface ModuleType {
   /** Local to this site under enhanced site separation; null = global
    * (#559). */
   owning_site?: { id: string; name: string } | null
+  copied_from?: { id: string; name: string } | null
+  copied_at?: string | null
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
@@ -4868,6 +5530,9 @@ export interface InventoryItemRow {
   part_id: string
   serial_number: string
   asset_tag: string
+  expected_on?: string | null
+  arrival?: Arrival | null
+  order_ref?: string
   description: string
   kind: InventoryItemKind
   media: InventoryMedia
@@ -4907,6 +5572,9 @@ export interface InventoryEntryRow {
   part_id: string
   serial_number: string
   asset_tag: string
+  expected_on: string | null
+  arrival: Arrival | null
+  order_ref: string
   description: string
   status: StatusMini | null
   manufacturer: { id: string; name: string } | null
@@ -5132,6 +5800,8 @@ export interface ModuleBayRow {
   /** Part numbers of the module types that fit, from the type's bay
    * template - offered first on install. */
   suggested_modules?: string[]
+  /** The module type only the device's own interfaces explain. */
+  suggested_type?: { id: string; name: string } | null
   /** The chassis' manufacturer: its module types come first when the bay
    * suggests none. */
   chassis_manufacturer?: { id: string; name: string } | null
@@ -5243,6 +5913,9 @@ export interface Cable {
   b_terminations: Termination[]
   /** Its ways through racks, in short (`/api/cable-ways/`). */
   ways?: CableWaySummary[]
+  /** May the caller change or delete THIS cable: a grant limited to sites
+   * reaches a cable only when every end is at its sites. */
+  permissions?: ObjectPerms
   tags: Tag[]
   custom_fields: Record<string, unknown>
   created_at: string
@@ -5414,6 +6087,7 @@ export interface TopoNode {
     | "rear_port"
     | "group"
     | "provider_network"
+    | "unknown_neighbor"
   data: {
     name: string
     device_id?: string
@@ -5460,9 +6134,26 @@ export interface TopoNode {
     circuits?: TopoCircuitRef[]
     /** `group_clusters` only (#517): the cluster this device hosts. */
     cluster?: { id: string; name: string }
+    /** The PLC station this device is in (#570), when the caller may view
+     * it. A controller its modules were folded into (`collapse_stations`)
+     * also carries them. */
+    station?: TopoStation
     /** A cluster drawn as one card (components/topology/clusters.ts). */
     cluster_card?: TopoClusterCard
   }
+}
+
+/** A device's PLC station on the topology (#570). */
+export interface TopoStation {
+  id: string
+  name: string
+  slot: number
+  is_controller: boolean
+  /** Folded into this controller: the modules on the map, by slot. */
+  module_count?: number
+  modules?: { device_id: string; name: string; slot: number }[]
+  /** Cables between the station's own parts, now inside the card. */
+  inner?: number
 }
 
 /** A cluster on the topology (`group_clusters`, #517): its hosts on the
@@ -5520,6 +6211,33 @@ export interface TopoCircuitEnd {
 }
 
 /** A provider network node's data (#466): the hub its circuits meet at. */
+/** An undocumented neighbour on the map (#581): one box, or a switch's many
+ * as one card. */
+export interface TopoUnknownNeighborData {
+  kind: "unknown_neighbor"
+  name: string
+  count: number
+  kinds: { kind: KnownNeighbor["kind"]; count: number }[]
+  neighbors: Pick<
+    KnownNeighbor,
+    | "id"
+    | "label"
+    | "address"
+    | "mac"
+    | "vendor"
+    | "remote_port"
+    | "platform"
+    | "kind"
+    | "kind_label"
+    | "port_name"
+    | "device"
+    | "seen_by"
+    | "state"
+    | "last_seen"
+  >[]
+  dimmed?: boolean
+}
+
 export interface TopoProviderNetworkData {
   kind: "provider_network"
   provider_network_id: string
@@ -5768,6 +6486,9 @@ export interface GhostEdgeData {
   local_port: string
   remote_port: string
   pairs: { a: string; b: string }[]
+  /** The other end is an undocumented neighbour's card, not a device. */
+  neighbor?: boolean
+  target_node?: string
 }
 
 export interface DevicePathRun {
@@ -5983,6 +6704,9 @@ export interface TopologyQuery {
   /** Hosts of a cluster carry `cluster`, and the graph `clusters` (#517).
    * Off by default; ignored with `group_by`. */
   group_clusters?: boolean
+  /** Fold each PLC station into its controller's card (#570). The server
+   * default is on; ignored with `devices`. */
+  collapse_stations?: boolean
   group_by?: "site" | "location"
   /** Opt-in enrichment; ignored with `group_by`. */
   include?: TopologyInclude[]
@@ -6009,6 +6733,8 @@ function topologyParams(q: TopologyQuery): URLSearchParams {
   if (q.collapse_panels !== undefined)
     p.set("collapse_panels", q.collapse_panels ? "1" : "0")
   if (q.group_clusters) p.set("group_clusters", "1")
+  if (q.collapse_stations !== undefined)
+    p.set("collapse_stations", q.collapse_stations ? "1" : "0")
   if (q.include?.length) p.set("include", q.include.join(","))
   if (q.card_fields) p.set("card_fields", q.card_fields.join(","))
   return p
@@ -6365,7 +7091,11 @@ export interface RoutingTopology {
 
 export type RoutingQuery = Omit<
   TopologyQuery,
-  "include" | "card_fields" | "group_by" | "collapse_panels"
+  | "include"
+  | "card_fields"
+  | "group_by"
+  | "collapse_panels"
+  | "collapse_stations"
 > & { chassis?: string[]; layers?: RoutingLayer[]; vrf?: RoutingVrf }
 
 /** The Routing tab's map, the query as a JSON body (a device set would
@@ -6707,6 +7437,7 @@ export interface IPListResponse {
 
 export interface BulkUpdateFields {
   status_id?: string | null
+  role_id?: string | null
   vrf_id?: string | null
   site_id?: string | null
   vlan_id?: string | null
@@ -6973,10 +7704,20 @@ export interface Contact extends BusinessHoursReads {
   comments: string
   group: { id: string; name: string; slug: string } | null
   assignment_count: number
+  /** The Danbyte account this contact is, if any: its name and email
+   * follow the account and are read-only here. */
+  user?: ContactUser | null
   tags: Tag[]
   custom_fields: Record<string, unknown>
   created_at: string
   updated_at: string
+}
+
+/** The account a contact is linked to. */
+export interface ContactUser {
+  id: number
+  display_name: string
+  avatar: UserAvatarInfo | null
 }
 
 export interface ContactMini {
@@ -6985,6 +7726,9 @@ export interface ContactMini {
   title: string
   email: string
   phone: string
+  user?: ContactUser | null
+  /** Somebody whose name the reader may not see; every other field is null. */
+  hidden?: boolean
 }
 
 export interface ContactWritePayload {
@@ -7017,7 +7761,10 @@ export interface ContactAssignment {
 }
 
 export interface ContactAssignmentWritePayload {
-  contact_id: string
+  /** One of the two: a contact, or a person whose linked contact the
+   * server makes or reuses. */
+  contact_id?: string
+  user_id?: number
   role_id?: string | null
   object_type: string
   object_id: string
@@ -7067,6 +7814,7 @@ export interface VRF {
   rd: string
   color: string
   description: string
+  /** Has no effect; not shown anywhere. */
   enforce_unique: boolean
   import_targets: RouteTargetMini[]
   export_targets: RouteTargetMini[]
@@ -7089,7 +7837,6 @@ export interface VRFWritePayload {
   rd?: string
   color?: string
   description?: string
-  enforce_unique?: boolean
   import_target_ids?: string[]
   export_target_ids?: string[]
   tag_ids?: number[]
@@ -7111,6 +7858,8 @@ export interface Site {
   id: string
   numid: number | null
   name: string
+  /** Short name ("KBH") generated names use in place of the name; "" = unset. */
+  code: string
   region: { id: string; name: string } | null
   /** Free-text postal address (labelled "Address" in the UI). `address` is a
    * read+write alias of the same value; `location` stays for compatibility. */
@@ -7234,6 +7983,7 @@ export interface SiteCapacity {
 
 export interface SiteWritePayload {
   name: string
+  code?: string
   region_id?: string | null
   location?: string
   /** Alias of `location`; either may be sent. */
@@ -7578,6 +8328,8 @@ export interface VirtualMachine {
   /** Open vulnerability records (#451), as on a device row. */
   vulnerabilities?: HostVulnerabilities | null
   vulnerability_summary?: HostVulnerabilitySummary | null
+  /** The day of the newest update on it; null when nobody knows. */
+  os_updated_on?: string | null
   status: StatusMini | null
   /** The software version running (#395). */
   software_version?: string
@@ -7866,6 +8618,10 @@ export interface ZabbixConnection {
    * Its own switch: creating a host is inventory, handing over a community
    * string is handing a credential to another system. */
   send_snmp_credentials: boolean
+  /** Sending waits: the address or token changed (core/secret_routes.py). */
+  logins_held: boolean
+  /** Where they go, in words; said back to let them go again. */
+  logins_to: string
   /** Mirror maintenance and outage windows as Zabbix maintenance periods. */
   sync_maintenance: boolean
   last_maintenance_sync_at: string | null
@@ -8855,6 +9611,27 @@ export interface Service {
   monitored: boolean
   /** Ports actually scheduled now. 0 with monitored=true → no target IP yet. */
   check_count: number
+  /** What its checks found; null while nothing is scheduled for it. */
+  check_state: {
+    status: AddressState
+    ports: {
+      protocol: string
+      port: number
+      status: AddressState
+      since: string | null
+      last_checked: string | null
+      latency_ms: number | null
+    }[]
+  } | null
+  /** What answers on it. */
+  software: { id: string; name: string; version: string }[]
+  /** Where it came from and when a scan last saw its port. `closed`: the
+   * last scan did not find the port open. */
+  seen: {
+    source: "manual" | "discovery"
+    last_seen: string | null
+    closed: boolean
+  }
   description: string
   tags: Tag[]
   custom_fields: Record<string, unknown>
@@ -8955,6 +9732,12 @@ export interface ServiceTemplateWritePayload {
 
 // ─── Tenant (full read+write + switch) ───────────────────────────────────
 
+/** `ground` is the tile it reads on, in light mode and dark. */
+export interface TenantPicture {
+  url: string
+  ground: "light" | "dark"
+}
+
 export interface Tenant {
   /** Documents attached; detail reads only (#545). */
   document_count?: number
@@ -8962,8 +9745,13 @@ export interface Tenant {
   name: string
   slug: string
   color: string
+  picture?: TenantPicture | null
   description: string
   is_active: boolean
+  /** A background run is deleting it: nobody can work in it. */
+  deleting?: boolean
+  /** By your rights in this tenant, not in the one you work in. */
+  permissions?: ObjectPerms
   group: { id: string; name: string; slug: string } | null
   site_count: number
   prefix_count: number
@@ -8978,6 +9766,7 @@ export interface TenantPicker {
   name: string
   slug: string
   color: string
+  picture?: TenantPicture | null
   is_active: boolean
 }
 
@@ -9368,6 +10157,8 @@ export interface PrefixCheckAssignment {
   schedule_mode: ScheduleMode
   overrides: AssignmentOverrides
   interval_seconds: number
+  /** Seconds between two runs as they are; null: it doesn't run. */
+  runs_every: number | null
   exclusions: string[]
 }
 
@@ -9390,6 +10181,185 @@ export interface PrefixIpStatus extends ExternalRollup {
   excluded?: boolean
 }
 
+/** A check's state, or why an address has none. */
+export type AddressState =
+  CheckStatus | "excluded" | "not_monitored" | "flapping"
+
+/** One address of a prefix, device or VM with what its checks say. */
+export interface MonitoredAddress extends ExternalRollup {
+  id: string
+  ip_address: string
+  dns_name: string
+  description: string
+  device: { id: string; name: string } | null
+  virtual_machine: { id: string; name: string } | null
+  /** The worst of its checks. */
+  status: AddressState
+  excluded: boolean
+  /** Of the check that decides the status. */
+  since: string | null
+  last_latency_ms: number | null
+  last_checked: string | null
+  /** By name, as in every other row. */
+  checks: (Pick<
+    CheckListRow,
+    | "id"
+    | "template"
+    | "kind"
+    | "status"
+    | "last_latency_ms"
+    | "last_checked"
+    | "since"
+  > & { last_detail: Record<string, unknown> })[]
+  segments: StatusSegment[]
+}
+
+export interface MonitoredAddresses {
+  /** Over every address, whatever the filter. One with two troubles is in
+   * both. */
+  counts: Partial<Record<AddressState, number>>
+  total: number
+  /** Matching the filter. */
+  count: number
+  page: number
+  since: string
+  until: string
+  results: MonitoredAddress[]
+}
+
+/** What is wrong in a prefix, for the band over its table. */
+export interface AddressProblems {
+  /** The worst first, and of those the newest: five at most. */
+  problems: {
+    id: string
+    ip_address: string
+    name: string
+    status: AddressState
+    since: string | null
+  }[]
+  problem_count: number
+  /** Addresses that have a check, how many of them are up, and all there are. */
+  checked: number
+  up: number
+  total: number
+  /** With no problem: when the last change was. */
+  fine_since: string | null
+  /** Per state, as over the table. */
+  counts: Partial<Record<AddressState, number>>
+  /** Asked for at a glance: why auto-discovery is on and can't run. */
+  discovery?: { why: DiscoveryWhy; engine: string | null } | null
+}
+
+/** The squares over the table: each address of a small prefix, each /24 or
+ * child prefix of a larger one, or none when neither fits. */
+export type MonitoringBoard = AddressProblems &
+  (
+    | { kind: "none" }
+    | {
+        kind: "addresses"
+        network: string
+        size: number
+        /** The recorded ones: place, id, status, name, since, and every state
+         * it is counted under. */
+        cells: [
+          number,
+          string,
+          AddressState,
+          string,
+          string | null,
+          AddressState[],
+        ][]
+      }
+    | {
+        kind: "blocks"
+        cells: {
+          cidr: string
+          id: string | null
+          status: AddressState | null
+          counts: Partial<Record<AddressState, number>>
+        }[]
+      }
+  )
+
+/** A check that runs in a prefix and is not the prefix's own. */
+export interface InheritedCheck {
+  id: string
+  template: { id: string; name: string; kind: CheckKind }
+  /** Seconds between two runs; null: it doesn't run, or see `varies`. */
+  runs_every: number | null
+  interval_ms: number | null
+  schedule_mode: ScheduleMode | null
+  /** What differs between the addresses it is set on. */
+  varies: ("interval" | "schedule")[]
+  source: "prefix" | "policy" | "address"
+  prefix: { id: string; cidr: string } | null
+  addresses: number
+  /** The one address it is set on. */
+  address: string | null
+}
+
+/** Why a prefix can't be discovered. */
+export interface DiscoveryWhy {
+  code:
+    | "off"
+    | "no_addresses"
+    | "too_large"
+    | "denied"
+    | "outpost_down"
+    | "outpost_ssh"
+    | "outpost_old"
+    | "scheduler_down"
+    | "job_off"
+    | "job_switched"
+    | "failing"
+  at?: string | null
+  length?: number
+  limit?: number
+  /** Whether the limit is a setting. IPv6 has a fixed one. */
+  limit_is_set?: boolean
+  /** Of the Outpost that is too old. */
+  release?: string
+  /** For what is mended on the server, and only to its administrators: the
+   * command, and whether Settings can restart the services too. */
+  restart?: string
+  services?: boolean
+}
+
+/** When discovery sweeps a prefix next, or why it doesn't. */
+export interface PrefixDiscovery {
+  /** The server's clock, to count down on ours. */
+  now: string
+  /** The prefix's own switch. */
+  on: boolean
+  /** What has discovery on for it; null: nothing. */
+  through: {
+    by: "prefix" | "all" | "parent"
+    id?: string
+    cidr?: string
+  } | null
+  /** Discover now: why it can't, or that its Outpost has yet to come for it. */
+  by_hand: {
+    why: DiscoveryWhy | null
+    asked: boolean
+    /** When the Outpost comes, as far as that is known. */
+    contact_at?: string | null
+  }
+  state: "off" | "blocked" | "running" | "waiting" | "planned"
+  next_at: string | null
+  why: DiscoveryWhy | null
+  every_minutes: number
+  /** The Outpost that scans it. */
+  engine?: string
+  last: {
+    at: string
+    took?: number
+    hosts?: number
+    responders?: number
+    new?: number
+    gone?: number
+  } | null
+}
+
 export interface PrefixChecksResponse {
   prefix_id: string
   cidr: string
@@ -9397,7 +10367,10 @@ export interface PrefixChecksResponse {
   engine: { id: string; name: string; is_local: boolean }
   /** Last time this prefix was ICMP-swept (ISO), or null. */
   last_discovered_at: string | null
+  /** For checks that follow the tenant. */
+  tenant_interval: number
   assignments: PrefixCheckAssignment[]
+  inherited: InheritedCheck[]
   rollup: PrefixRollup
   ips: PrefixIpStatus[]
   truncated: boolean
@@ -9509,6 +10482,12 @@ export interface MonitoringSettings {
   /** MAC tracking (#284): learned MACs listed per port before "+N more";
    * 0 = all (0-64). */
   mac_port_display_limit: number
+  /** Certificate alerts: on, days of the warning and of critical, and after
+   * how many days without seeing a certificate it counts as gone. */
+  cert_expiry_alerts_enabled: boolean
+  cert_expiry_warning_days: number
+  cert_expiry_critical_days: number
+  cert_binding_stale_days: number
   /** "Uplink above": more distinct learned MACs than this makes a port an
    * uplink; 0 turns the count rule off (0-4096). */
   mac_uplink_threshold: number
@@ -9643,6 +10622,18 @@ export interface MonitoringDenySubnet {
 
 /** A monitoring engine - the built-in `local` (core workers) or a remote
  * **Outpost** installed at a site. GET /api/monitoring/engines/. */
+/** Time in which an engine could not look. */
+export interface MonitoringGap {
+  id: string
+  starts_at: string
+  /** Null while it lasts. */
+  ends_at: string | null
+  by_hand: boolean
+  reason: string
+  why: string
+  created_by_name: string | null
+}
+
 export interface MonitoringEngine {
   id: string
   name: string
@@ -9739,6 +10730,13 @@ export interface SystemUpgradeStatus {
   kind?: "git" | "bundle"
   trigger?: "button" | "upload" | "auto" | "admin" | "installer" | "manual"
   attempt?: number
+  /** It runs now. Not in the status of an older release. */
+  active?: boolean
+  /** Bytes, in the step "download". `retrying`: the connection was lost. */
+  download?: { done: number; total: number; retrying?: boolean } | null
+  /** Only a download can be cancelled. */
+  can_cancel?: boolean
+  cancelled?: boolean
   /** Unix seconds. */
   started_at?: number | null
   finished_at?: number | null
@@ -9786,6 +10784,11 @@ export interface UpgradeNote {
   body: string
   snippet: string
   docs: string
+  page?: string
+  page_label?: string
+  /** Pages to go through one by one, and how many more there are. */
+  links?: { page: string; label: string }[]
+  more?: number
   platforms: string[]
   /** The combined root-steps card: the steps its one command covers, each
    * with its by-hand snippet. */
@@ -9813,12 +10816,32 @@ export interface SystemUpdates {
     prerelease: boolean
     has_binary: boolean
     is_current: boolean
+    /** There is no way back to it. */
+    is_older?: boolean
   }[]
+  /** The newest one after the running release, or "". */
+  newest?: string
+  /** This server has no internet access. */
+  disabled?: boolean
   error?: string
   /** No release list cached yet; a background refresh is on its way. */
   checking?: boolean
   /** When the cached list was fetched (ISO). */
   checked_at?: string | null
+  /** Published security problems the running version has, worst first. */
+  advisories?: DanbyteAdvisory[]
+}
+
+export interface DanbyteAdvisory {
+  /** GHSA-… */
+  id: string
+  cve: string
+  title: string
+  severity: "" | "critical" | "high" | "medium" | "low"
+  url: string
+  published_at: string | null
+  /** The release that fixes it, or "" when none is named. */
+  fixed_in: string
 }
 
 /** Releases available in the configured Outpost repo (for the version dropdown). */
@@ -10116,9 +11139,10 @@ export interface StatusSegment {
   start: string
   end: string
   status: CheckStatus
-  /** Why it is not counted: before an availability reset, or while the
-   * address was excluded from monitoring. */
-  note?: "not_counted" | "excluded"
+  /** Why it is not counted: before an availability reset, while the address
+   * was excluded from monitoring, or when nobody could look (`why`). */
+  note?: "not_counted" | "excluded" | "away"
+  why?: string
 }
 
 export interface TransitionRow {
@@ -10529,6 +11553,9 @@ export interface LabelTemplate {
   role_ids: string[]
   device_types_detail: { id: string; name: string }[]
   roles_detail: { id: string; name: string }[]
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }
@@ -10561,6 +11588,9 @@ export interface SSHHostKey {
   origin: SSHKeyOrigin
   observed: boolean
   uploaded: boolean
+  /** Accepted for the address and ports the machine is reached at now. */
+  accepted_here: boolean
+  accepted_for: string[]
   first_seen: string | null
   last_seen: string | null
   created_at: string
@@ -10597,7 +11627,11 @@ export type AlertLifecycle = "firing" | "resolved"
 
 export interface MonitoringAlert {
   id: string
-  target_ip: { id: string; ip_address: string }
+  /** Null for a watched endpoint, which has a host name and no address. */
+  target_ip: { id: string; ip_address: string } | null
+  watched_endpoint: string | null
+  /** The address, or the endpoint as host:port. */
+  where: string
   template: { id: string; name: string; kind: CheckKind } | null
   rule_name: string | null
   kind: CheckKind
@@ -10660,6 +11694,7 @@ export interface RootCauseIncident {
   acknowledged: boolean
   acknowledged_at: string | null
   acknowledged_by_name: string | null
+  acknowledged_by_id: number | null
   ack_note: string
   detail: {
     silenced?: boolean
@@ -10823,6 +11858,9 @@ export type ComplianceCheck =
   | "coverage"
   | "software_target"
   | "vulnerabilities"
+  | "uplinks"
+  | "power_feeds"
+  | "single_point"
   | "expression"
 export type ComplianceSeverity = "critical" | "warning" | "info"
 
@@ -10841,12 +11879,46 @@ export interface ComplianceRef {
   hidden?: boolean
 }
 
+/** One thing a condition on what a host has can say: its name, its version. */
+export interface HasPart {
+  key: string
+  label: string
+  kind:
+    | "names"
+    | "text"
+    | "version"
+    | "days"
+    | "ports"
+    | "vlans"
+    | "networks"
+    | "speeds"
+    | "choice"
+    | "choices"
+    | "bool"
+    | "ref"
+  ref: ComplianceField["ref"]
+  choices: { value: string; label: string }[]
+}
+
 /** One field of GET /api/compliance/fields/. */
 export interface ComplianceField {
   key: string
   label: string
   kind:
-    "string" | "number" | "date" | "bool" | "choice" | "ref" | "tags" | "type"
+    | "string"
+    | "number"
+    | "date"
+    | "bool"
+    | "choice"
+    | "ref"
+    | "tags"
+    | "type"
+    | "has"
+  /** What a `has` field can ask for, and how its two operators read. */
+  parts?: HasPart[]
+  op_labels?: Partial<Record<BuilderOp, string>>
+  /** A host has several of it: a number of them, or every one, can be asked. */
+  many?: boolean
   /** The chosen object types that have it. */
   types: string[]
   ops: BuilderOp[]
@@ -10857,6 +11929,8 @@ export interface ComplianceField {
     noun: string
   } | null
   choices: { value: string; label: string }[]
+  /** What the (i) beside the field says. */
+  help?: string
 }
 
 /** Response of POST /api/compliance-rules/preview/. */
@@ -10866,10 +11940,111 @@ export interface CompliancePreview {
     {
       in_scope: number
       failing: number
-      sample: { id: string; repr: string; site_name: string }[]
+      /** Connection checks: objects too little is documented about. */
+      unknown?: number
+      sample: {
+        id: string
+        repr: string
+        site_name: string
+        /** What was found on it, for a rule on software or services. */
+        detail?: string
+      }[]
+      /** Worth knowing before saving: "12 devices have no interface named …" */
+      notes?: string[]
     }
   >
   error: string | null
+  /** Why there is nothing to judge on yet, or null. */
+  not_checked?: string | null
+}
+
+/** One pack of GET /api/compliance/packs/. */
+export interface CompliancePackMini {
+  key: string
+  name: string
+  description: string
+  /** Rules in the pack, and how many of them are added. */
+  rules: number
+  added: number
+  /** Rules changed in the pack since they were added, or new in it. */
+  updates: number
+}
+
+/** One rule of a pack as the tenant has it. */
+export interface CompliancePackRule {
+  key: string
+  name: string
+  description: string
+  severity: ComplianceSeverity
+  object_types: string[]
+  object_type_label: string
+  /** `skipped`: left out before. `removed`: added once and deleted. */
+  state: "new" | "skipped" | "added" | "removed"
+  /** Ticked when the pack is first shown. */
+  suggested?: boolean
+  rule_id: string | null
+  /** What an update changes, and which edits made here it keeps. */
+  update: { take: string[]; keep: string[] } | null
+  /** Counts over what the reader may view; null once added. */
+  in_scope: number | null
+  failing: number | null
+  unknown?: number | null
+  not_checked: string | null
+  /** Why it cannot be added, or null. */
+  error: string | null
+  /** The places it needs that the user has said nothing about yet. */
+  needs?: string[]
+  /** The places it needs that a user says something about. */
+  places?: string[]
+}
+
+/** What rule packs need to know about the tenant's own catalogs, such as which
+ * roles are access switches (compliance/places.py). */
+export interface CompliancePlace {
+  key: string
+  name: string
+  about: string
+  ref: {
+    model: string
+    api: string
+    badge: "" | "color" | "status"
+    noun: string
+  }
+  ask: boolean
+  /** "I don't have this" is an answer. */
+  can_lack: boolean
+  /** `used`: from rules already added. `guess`: by name, only filled in. */
+  state: "chosen" | "none" | "used" | "guess" | "missing"
+  ids: string[]
+  refs: Record<string, ComplianceRef>
+  count: { n: number; of: "device" | "address" } | null
+  /** The packs' rules that need it; `id` once added. */
+  rules: { key: string; name: string; id: string | null }[]
+}
+
+export type CompliancePlaceChoice = { ids: string[]; none: boolean }
+
+/** Response of PUT /api/compliance/places/. */
+export interface CompliancePlacesResult {
+  places: CompliancePlace[]
+  changes: {
+    id: string
+    name: string
+    changed: boolean
+    /** Parts edited here, which stay. */
+    kept: string[]
+    /** Why the rule stays as it is, or "". */
+    reason: string
+  }[]
+  clashes: Partial<Record<string, string>>
+}
+
+/** Response of GET /api/compliance/packs/<key>/. */
+export interface CompliancePack {
+  key: string
+  name: string
+  description: string
+  rules: CompliancePackRule[]
 }
 
 export interface ComplianceRule {
@@ -10898,8 +12073,8 @@ export interface ComplianceRule {
   cf_key: string
   /** eol_status checks: eol | ending | unknown. */
   eol_fail_on?: "" | "eol" | "ending" | "unknown"
-  /** coverage checks (#421): expired | expiring. */
-  coverage_fail_on?: "" | "expired" | "expiring"
+  /** coverage checks (#421): expired | expiring | lapsed. */
+  coverage_fail_on?: "" | "expired" | "expiring" | "lapsed"
   /** software_target checks (#395): a blank software version fails too. */
   fail_on_unknown?: boolean
   /** eol_status checks (#436): installed software counts too. */
@@ -10908,6 +12083,29 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** vulnerabilities checks: also on a match by a banner's version alone. */
+  vuln_version_only?: boolean
+  /** uplinks checks: how many devices, of which roles. */
+  min_count?: number | null
+  uplink_roles?: string[]
+  /** uplinks checks: members of one stack count as devices of their own. */
+  count_members?: boolean
+  /** When a connection check last ran. */
+  checked_at?: string | null
+  /** A change set that would newly fail it is not merged. */
+  blocks?: boolean
+  /** Set on a device or VM while it fails the rule. */
+  fail_tags?: Tag[]
+  /** Set while it was checked and passes. */
+  pass_tags?: Tag[]
+  /** Hosts with the tag for failing, and with the one for passing; null when it
+   * has no such tag. */
+  fail_tagged?: number | null
+  pass_tagged?: number | null
+  /** The tag rule it was made from with "Also not allowed". */
+  made_from?: { id: string; name: string } | null
+  /** The pack it was added from, and the parts edited since. */
+  pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
   updated_at: string
 }
@@ -10934,6 +12132,8 @@ export interface ComplianceViolation {
   state?: ComplianceTriageState
   acknowledged_at?: string | null
   acknowledged_by?: string
+  /** When the acknowledgement ends; null = no end date. */
+  acknowledged_until?: string | null
   /** Set only while the snooze runs. */
   snoozed_until?: string | null
   note?: string
@@ -10950,6 +12150,17 @@ export interface ComplianceRuleResult {
   by_type?: Record<string, number>
   /** Why the rule could not be judged (Broken), or null. */
   error?: string | null
+  /** Why there is nothing to judge it on: it neither passes nor fails. */
+  not_checked?: string | null
+  /** How many objects the check got through, when not all of them. */
+  judged?: number | null
+  /** Connection checks: objects too little is documented about - neither
+   * failed nor passed. */
+  /** A rule on what hosts have: `unknown` counts the hosts nobody read. */
+  asks_hosts?: boolean
+  unknown?: number
+  /** When a connection check last ran. */
+  checked_at?: string | null
   severity: ComplianceSeverity
   violations: number
   open?: number
@@ -10986,6 +12197,10 @@ export interface ComplianceSummary {
     disabled_rules: number
     passing: number
     failing: number
+    not_checked?: number
+    broken?: number
+    /** Rules nothing fails but some objects are unknown for. */
+    unknown?: number
     violations: number
     open: number
     acknowledged: number
@@ -11015,9 +12230,45 @@ export interface ComplianceSummary {
       | "coverage_fail_on"
       | "fail_on_unknown"
     > &
-    Partial<Pick<ComplianceRule, "scope" | "condition" | "refs">>)[]
+    Partial<
+      Pick<
+        ComplianceRule,
+        | "scope"
+        | "condition"
+        | "refs"
+        | "min_count"
+        | "uplink_roles"
+        | "count_members"
+      >
+    >)[]
+  /** The background run of the connection checks; null without such a rule. */
+  run?: ComplianceRunState | null
   /** The visible objects failing the most rules. */
   top_offenders: ComplianceOffender[]
+}
+/** GET /api/compliance/run/. */
+export interface ComplianceRunState {
+  status: "idle" | "queued" | "running" | "ok" | "failed"
+  finished_at: string | null
+  error: string
+}
+export type ConnectionState = "failed" | "unknown" | "passed"
+/** GET /api/compliance-rules/<id>/results/: one page of one state. */
+export interface ComplianceConnectionResults {
+  count: number
+  counts: Record<ConnectionState, number>
+  checked_at: string | null
+  results: ComplianceConnectionResult[]
+}
+export interface ComplianceConnectionResult {
+  object_type: string
+  object_id: string
+  object_repr: string
+  site_id: string | null
+  site_name: string
+  state: ConnectionState
+  detail: string
+  link: string
 }
 export interface ComplianceOffender {
   object_type: string
@@ -11077,17 +12328,22 @@ export interface DeviceComplianceViolation {
   detail?: string
   vuln_fail_on?: string
   cvss_min?: DecimalValue | null
+  vuln_version_only?: boolean
   /** Where the fix is looked up, an SPA path (vulnerabilities checks). */
   link?: string
 }
 
-/** Response of GET /api/compliance/devices/<id>/ - one device's compliance
+/** Response of GET /api/compliance/objects/<type>/<id>/ - one object's compliance
  * status: all-clear, or the rules it currently fails (grouped per rule). */
-export interface DeviceComplianceStatus {
-  device: { id: string; name: string }
+export interface ObjectComplianceStatus {
+  object: { id: string; name: string; object_type: string }
   all_clear: boolean
   total: number
   violations: DeviceComplianceViolation[]
+  /** Enabled rules for its type with nothing to judge on yet. */
+  not_checked?: { rule_id: string; rule_name: string; reason: string }[]
+  /** Connection rules too little is documented to answer. */
+  unknown?: { rule_id: string; rule_name: string; detail: string }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */
@@ -11146,12 +12402,27 @@ export interface JournalEntry {
   kind_display: string
   comments: string
   author_name: string
+  author_avatar?: UserAvatarInfo | null
   created_at: string
   updated_at: string
   can_edit: boolean
 }
 
-export type ChangeAction = "create" | "update" | "delete"
+export type ChangeAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "reveal"
+  | "connect"
+  | "disconnect"
+  | "provision"
+/** Something an entry says that is no before and after: the host of a
+ * terminal session, which key was shown. */
+export interface ChangeFact {
+  key: string
+  label: string
+  value: string
+}
 /** One field's before/after. FK fields also carry a resolved `*_label`
  * (e.g. the VLAN name) so the UI can show a name beside the raw UUID. */
 export interface FieldChange {
@@ -11168,6 +12439,7 @@ export interface ChangeLogEntry {
   id: string
   timestamp: string
   user_name: string
+  user_avatar?: UserAvatarInfo | null
   action: ChangeAction
   action_display: string
   object_type: string
@@ -11177,6 +12449,7 @@ export interface ChangeLogEntry {
   /** The target row still exists - links render only while true. */
   object_exists: boolean
   changes: Record<string, FieldChange>
+  facts?: ChangeFact[]
   change_count: number
   request_id: string
   /** How the change arrived: "ui", "api", "system", or "" on old rows. */
@@ -11184,6 +12457,8 @@ export interface ChangeLogEntry {
   /** Why a derived write happened ("Requirement 'WMS to Broker': install
    * added on wms-07"); blank for ordinary edits. */
   cause?: string
+  /** A sync or a poll: nothing changed on the object itself. */
+  routine?: boolean
   /** Full row snapshots - only present on the detail endpoint. Pre is null
    * for a create, post is null for a delete. */
   pre_change?: Record<string, unknown> | null
@@ -11339,9 +12614,82 @@ type SnmpDriftItemShape =
  * something other than the device itself said it. */
 export type SnmpDriftItem = SnmpDriftItemShape & { source?: string }
 
+/** Which device a neighbour is: none, more than one fits, one, or one the
+ * reader may not view. */
+export type NeighborState = "unknown" | "ambiguous" | "known" | "hidden"
+
+interface NeighborBase {
+  id: string
+  /** The switch that reports it and its port. */
+  device: { id: string; name: string }
+  interface: { id: string; name: string } | null
+  port_name: string
+  /** Found by following: the unknown box whose port it is on. `device` is
+   * then where the way there started. */
+  seen_by: { id: string; label: string } | null
+  first_seen: string
+  last_seen: string
+  gone_at: string | null
+  ignored: boolean
+}
+
+export interface KnownNeighbor extends NeighborBase {
+  state: "unknown" | "ambiguous" | "known"
+  /** Its name, else its address or MAC. */
+  label: string
+  name: string
+  mac: string
+  vendor: MacVendor | null
+  address: string | null
+  addresses: string[]
+  remote_port: string
+  platform: string
+  serial: string
+  description: string
+  capabilities: string[]
+  kind: "switch" | "ap" | "phone" | "other"
+  kind_label: string
+  protocols: ("lldp" | "cdp")[]
+  matched_device: { id: string; name: string } | null
+  matched_by: "" | "mac" | "address" | "name" | "user"
+  candidates: { id: string; name: string }[]
+}
+
+/** One neighbour on one port (`GET /api/monitoring/neighbors/`, #581). A
+ * hidden one is a device the reader can't view: its port, and no more. */
+export type Neighbor = KnownNeighbor | (NeighborBase & { state: "hidden" })
+
+export interface NeighborPage {
+  count: number
+  page: number
+  page_size: number
+  num_pages: number
+  results: Neighbor[]
+}
+
+/** What the device form starts from. */
+export interface NeighborPrefill {
+  name: string
+  site_id: string | null
+  device_type_id: string | null
+  serial: string
+  address: string
+  address_note: string
+  local_port: { name: string; exists: boolean }
+  port: string
+  cable: boolean
+  cable_note: string
+}
+
+export type NeighborDetail = Neighbor & { prefill?: NeighborPrefill }
+
 export interface SnmpNeighbor {
   local_port: string
   remote_device: string
+  state?: NeighborState
+  matched_device?: { id: string; name: string } | null
+  /** The row that remembers it, once a poll has stored one. */
+  neighbor_id?: string | null
   remote_port: string
   /** The local port as an ifIndex, from an agent that resolved it (#284). */
   local_if_index?: string
@@ -11699,10 +13047,21 @@ export interface DeploymentSettings {
   smtp_password?: string
   email_from: string
   public_base_url: string
+  /** Where links lead now; "" = messages go out without links. Read-only. */
+  links_to: string
+  /** The address this browser uses, to confirm; "" when one is set or the
+   * server can't trust it. Read-only. */
+  address_proposed: string
   webhook_timeout: number
   outbound_proxy: string
   deployment_name: string
   changelog_retention_days: number
+  /** Of the entries about who may do what. */
+  access_log_retention_days: number
+  /** Of the entries of syncs and polls. */
+  routine_log_retention_days: number
+  /** "everything" also logs each sync and poll. */
+  changelog_detail: "changes" | "everything"
   /** Before-upgrade backups and code rollback archives kept, each. */
   upgrade_backups_keep: number
   /** Days rotated log files are kept; 0 = forever. */
@@ -11733,13 +13092,33 @@ export interface DeploymentSettings {
   map_vector_url: string
   map_vector_attribution: string
   map_label_language: MapLabelLanguage
+  default_theme: "system" | "light" | "dark"
+  default_menu_style: "standard" | "side"
+  default_menu_spacing: "comfortable" | "compact"
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
+  people_pages: boolean
+  show_last_seen: boolean
   allow_site_editor_delegation: boolean
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
+  /** What a scheduled drift check starts, in every tenant. */
+  config_drift_targets: { id: string; name: string; tenant: string }[]
   ssh_terminal_enabled: boolean
+  /** `DANBYTE_TERMINAL_ALLOWED` on the server forbids it. */
+  ssh_terminal_locked: boolean
+  tokens_may_read_secrets: boolean
+  personal_logins: "on" | "keys" | "off"
+  personal_login_max_age_days: number | null
+  personal_login_show_own: boolean
+  ssh_terminal_per_person: number
+  ssh_terminal_total: number
+  ssh_terminal_idle_minutes: number
+  ssh_terminal_max_minutes: number
+  /** How long a session waits for its page to come back; 0 ends it. */
+  ssh_terminal_keep_minutes: number
   hide_local_login: boolean
   digest_enabled: boolean
   digest_frequency: "daily" | "weekly"
@@ -11759,6 +13138,8 @@ export interface DeploymentSettings {
   time_style: TimeStyle
   /** Raw stored value - blank inherits the server's TIME_ZONE. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
   release_repo_url: string
   release_repo_token_set: boolean
   disable_update_check: boolean
@@ -11794,6 +13175,8 @@ export interface SiteSettingsPayload {
     smtp_security: SmtpSecurity
     smtp_username: string
     email_from: string
+    /** "" while Danbyte's address is not set: mails have no links. */
+    links_to: string
   }
 }
 
@@ -11806,10 +13189,14 @@ export interface TenantSettingsDefaults {
   smtp_security: SmtpSecurity
   smtp_username: string
   email_from: string
+  /** "" while Danbyte's address is not set: mails have no links. */
+  links_to: string
   device_field_visibility: Record<string, boolean>
   human_ids_enabled: boolean
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
+  people_pages: boolean
   allow_site_editor_delegation: boolean
   ldap_enabled: boolean
   ldap_server_uri: string
@@ -11817,15 +13204,25 @@ export interface TenantSettingsDefaults {
   time_style: TimeStyle
   /** Resolved for the "inherit" summary - never blank. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
+  /** Without the recipients: they are not the tenant's to see. */
+  digest_enabled: boolean
+  digest_frequency: "daily" | "weekly"
+  digest_weekday: number
+  cert_digest_enabled: boolean
 }
 
 export interface TenantSettings {
   override_email: boolean
-  override_ui: boolean
+  override_human_ids: boolean
+  override_device_fields: boolean
   override_sharing: boolean
   override_separation: boolean
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
+  people_pages: boolean
   email_enabled: boolean
   smtp_host: string
   smtp_port: number
@@ -11836,11 +13233,23 @@ export interface TenantSettings {
   device_field_visibility: Record<string, boolean>
   human_ids_enabled: boolean
   allow_site_editor_delegation: boolean
+  /** Local IT may send to any site of the tenant (deliveries). */
+  sites_may_send?: boolean
+  /** Whether there are approval rules (`/api/change-sets/rules/`). */
+  change_sets_need_approval?: boolean
+  /** Null: the default choice. */
+  change_set_fields?: ChangeSetField[] | null
+  /** The most a token, a script and an assistant may do in this tenant. */
+  max_token_mode?: WriteMode
+  max_script_mode?: WriteMode
+  max_agent_mode?: WriteMode
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
   /** Raw stored value - blank inherits the server's TIME_ZONE. */
   display_timezone: string
+  /** Everybody sees times in `display_timezone`, not in their own zone. */
+  one_timezone: boolean
   /** Rack capacity levels in percent: above warn a rack is filling up,
    * above critical it is full. warn < critical. */
   capacity_warn_pct: number
@@ -11902,6 +13311,9 @@ export interface LdapSettings {
   ldap_group_type: LdapGroupType
   ldap_require_group: string
   bind_password_set: boolean
+  /** Superusers sign in through it, and you can't make one: the server and
+   * where to search can't be changed. */
+  server_locked?: boolean
   updated_at: string
 }
 
@@ -11977,6 +13389,9 @@ export interface IdentityProvider {
   acs_url: string
   metadata_url: string
   sp_entity_id: string
+  /** Superusers sign in through it, and you can't make one: its address and
+   * certificate can't be changed. */
+  server_locked?: boolean
 }
 
 export type IdentityProviderWritePayload = Omit<
@@ -11987,6 +13402,7 @@ export type IdentityProviderWritePayload = Omit<
   | "login_url"
   | "acs_url"
   | "metadata_url"
+  | "server_locked"
   | "sp_entity_id"
 > & {
   /** Write-only. Send only when setting or changing it; omit or leave blank on
@@ -12044,6 +13460,7 @@ export interface NotificationSubscription {
   channel_name: string
   user: number | null
   user_username: string | null
+  user_avatar?: UserAvatarInfo | null
   group: number | null
   group_name: string | null
   mandatory: boolean
@@ -12115,9 +13532,12 @@ export interface PlanningLabel {
 export type PlanningPriority = "none" | "low" | "medium" | "high" | "urgent"
 
 export interface PlanningAssignee {
-  id: number
+  /** Null for somebody whose name the reader may not see. */
+  id: number | null
   username: string
   email: string
+  display_name?: string
+  avatar?: UserAvatarInfo
 }
 
 // ─── Maintenance & outage events (issue #20) ─────────────────────────────
@@ -12176,6 +13596,21 @@ export interface PlanningCalendar {
   milestones: PlanningCalendarMilestone[]
   changes: PlanningCalendarChange[]
   events: PlanningCalendarEvent[]
+  /** Change sets planned for a time in the window, like events. */
+  change_sets?: PlanningCalendarEvent[]
+  /** Open deliveries expected in the window; empty with a board filter. */
+  deliveries?: PlanningCalendarDelivery[]
+}
+
+export interface PlanningCalendarDelivery {
+  id: string
+  numid: number | null
+  title: string
+  state: string
+  state_label: string
+  from_name: string
+  to_name: string
+  expected_on: string
 }
 
 export interface PlanningCalendarTask {
@@ -12207,7 +13642,7 @@ export interface PlanningCalendarMilestone {
 /** A maintenance window or outage on the calendar (issue #20). */
 export interface PlanningCalendarEvent {
   id: string
-  kind: "maintenance" | "outage"
+  kind: "maintenance" | "outage" | "change_set"
   status_name: string
   status_color: string
   name: string
@@ -12217,6 +13652,13 @@ export interface PlanningCalendarEvent {
   etr: string | null
   is_open: boolean
   impact_count: number
+  /** Of a change set: whether the reader may open it, whether it is
+   * approved, and what those it concerns may know. */
+  readable?: boolean
+  approved?: boolean
+  impact?: string
+  sites?: string[]
+  shared?: boolean
   /** Unique per entry: a repeating event has one entry per occurrence. */
   key: string
   recurrence_summary: string
@@ -12224,9 +13666,12 @@ export interface PlanningCalendarEvent {
 
 export interface PlanningCalendarChange {
   id: string
-  task: string
+  /** Null for a change planned without a task. */
+  task: string | null
   task_title: string
-  board: string
+  board: string | null
+  /** Its title, else what it changes. */
+  title?: string
   kind: PlanningPlannedChangeKind
   object_type: string
   object_id: string | null
@@ -12243,7 +13688,7 @@ export interface PlanningTaskLink {
 }
 
 export type PlanningPlannedChangeState = "planned" | "applied" | "cancelled"
-export type PlanningPlannedChangeKind = "update" | "create"
+export type PlanningPlannedChangeKind = "update" | "create" | "upgrade"
 
 /** One rendered line of a planned change's diff, computed server-side at plan
  *  time so it still reads correctly after a referenced row is renamed. */
@@ -12252,6 +13697,8 @@ export interface PlanningChangeLine {
   label: string
   from: string
   to: string
+  /** A secret the plan doesn't hold; applying leaves the stored one alone. */
+  left_out?: boolean
 }
 
 /** A change set a task says it will make: one saved submission of the object's
@@ -12259,7 +13706,13 @@ export interface PlanningChangeLine {
  *  not push config to the device. */
 export interface PlanningPlannedChange {
   id: string
-  task: string
+  /** Null for a change planned without a task. */
+  task: string | null
+  task_title?: string | null
+  board?: string | null
+  title?: string
+  responsible?: number | null
+  responsible_detail?: PlanningPerson | null
   kind: PlanningPlannedChangeKind
   object_type: string
   /** Null for a create until it is applied. */
@@ -12282,6 +13735,434 @@ export interface PlanningPlannedChange {
   created_by_username: string | null
   applied_at: string | null
   applied_by_username: string | null
+  /** Set on a link between two sites: the far site that accepts it. */
+  far_site_id?: string | null
+  link?: SiteLinkInfo | null
+}
+
+/** Changes prepared together and merged in one step
+ * (docs/features/change-sets.md). */
+export type ChangeSetState =
+  "open" | "submitted" | "approved" | "merged" | "undone" | "closed"
+
+export interface ChangeSet {
+  id: string
+  name: string
+  description: string
+  state: ChangeSetState
+  state_label: string
+  counts: {
+    create: number
+    update: number
+    delete: number
+    restore: number
+    /** By an undo, of what it would delete. */
+    kept: number
+  }
+  /** Of an undo, or of merging again after one (`redo`): the set it belongs
+   * to, where a person goes on. */
+  origin: { id: string; name: string } | null
+  redo: boolean
+  undone_at: string | null
+  undone_by_username: string | null
+  /** Of a merged set, on its own page: what is next, undoing it or (`redo`)
+   * merging it again; until when, or why not; and the one being prepared. */
+  undo: {
+    redo: boolean
+    blocked: string
+    until: string | null
+    open: { id: string; name: string; state_label: string } | null
+  } | null
+  revision: number
+  /** The last review still describes the set. */
+  reviewed: boolean
+  reviewed_at: string | null
+  created_by: number | null
+  created_by_username: string | null
+  /** What proposed it, when that was not a person. */
+  proposer: { kind: "token" | "script" | "assistant"; name: string } | null
+  submitted_at: string | null
+  submitted_by_username: string | null
+  approved_at: string | null
+  approved_by_username: string | null
+  merged_at: string | null
+  merged_by_username: string | null
+  /** Why it was merged without the approval the tenant asks for. */
+  merge_reason: string
+  closed_at: string | null
+  created_at: string
+  updated_at: string
+  /** How many times it was sent back. */
+  sent_back: number
+  /** Went live without the approval it needed. */
+  unapproved: boolean
+  /** Site names, in a list asked for with `?sites=1`; else null. */
+  sites: string[] | null
+  /** What the people who approve go by, besides the changes. */
+  risk: ChangeSetRisk
+  planned_from: string | null
+  planned_to: string | null
+  impact: string
+  rollback: string
+  change_number: string
+  change_url: string
+  /** Whom it is told to when it is approved, besides the people at its
+   * sites; null in a list. */
+  tell:
+    | {
+        kind: "u" | "g"
+        id: number
+        name: string
+        avatar: UserAvatarInfo | null
+      }[]
+    | null
+}
+
+/** Empty: nobody chose one, which a rule counts as high. */
+export type ChangeSetRisk = "" | "low" | "medium" | "high"
+
+export type ApprovalKind = "technical" | "business"
+
+/** One line of what a set needs, with who gave it. */
+export interface ChangeSetAsk {
+  kind: ApprovalKind
+  label: string
+  people: number
+  /** Only from this group; "" for anybody with the right. */
+  group: string
+  why: string[]
+  given: {
+    by: string
+    by_id: number | null
+    at: string
+    comment: string
+  }[]
+  /** Nobody is left to give it: why, and what the reader can do. */
+  stuck: ApprovalStuck | null
+}
+
+/** Why an approval can't be given by enough people. */
+export interface ApprovalStuck {
+  text: string
+  kind: ApprovalKind | null
+  group: { id: number; name: string } | null
+  /** What the reader may do about it: give the group the right to approve,
+   * its first rights here, or add people. */
+  fixes: ("allow" | "rights" | "people")[]
+  /** Who can, when the reader may not. */
+  ask: string
+}
+
+/** What a set has to say before a business approval. */
+export type ChangeSetField =
+  "description" | "risk" | "planned" | "impact" | "rollback" | "change_number"
+
+/** `/api/change-sets/rules/`: when change sets need approval. */
+export interface ApprovalRule {
+  id: string
+  when: "always" | "sites" | "types" | "tags" | "roles" | "risk" | "deletes"
+  match: string[]
+  technical: number
+  business: number
+  technical_group: number | null
+  business_group: number | null
+  condition: string
+  technical_group_name: string
+  business_group_name: string
+  /** What it is about that is gone, so that it counts for every set. */
+  problem: string
+  stuck: ApprovalStuck[]
+}
+
+/** How many people can give each approval. */
+export interface ApprovalAble {
+  technical: number
+  business: number
+  /** The approvals nobody but the reader can give. */
+  only_you: ApprovalKind[]
+}
+
+export interface ApprovalRuleOptions {
+  types: { value: string; label: string }[]
+  groups: (ApprovalAble & {
+    id: number
+    name: string
+    /** It has a right of any kind in this tenant. */
+    here: boolean
+    /** The other tenant the local IT setup made it for, or "". */
+    made_for: string
+  })[]
+  anybody: ApprovalAble
+  /** The group the caller may have made for those who only decide. */
+  group_to_make: string | null
+}
+
+export interface ChangeSetConflict {
+  field: string
+  label: string
+  was: string
+  live: string
+  yours: string
+}
+
+export interface ChangeSetChange {
+  id: string
+  kind: "create" | "update" | "delete" | "restore"
+  object_type: string
+  type_label: string
+  object_id: string | null
+  name: string
+  display: PlanningChangeLine[]
+  added_by: string | null
+  added_at: string
+  /** What the last review said; null while there is no current one. */
+  status: "ok" | "conflict" | "error" | "waiting" | "kept" | null
+  /** In an undo: a new object that stays. Because somebody chose so, with
+   * what it keeps (`also`), or because it is needed (`for`). */
+  kept: { chosen: boolean; also?: string; for?: string } | null
+  errors: string[]
+  conflicts: ChangeSetConflict[]
+  /** What an undo says about it besides: links it puts back too. */
+  notes: string[]
+  /** What does not come back with a deleted object. */
+  lost: string[]
+  /** Two or three telling things about what is added or deleted, in words. */
+  facts: string[]
+  /** Of a new cable: the devices at its ends. */
+  between: string[]
+  /** Its type, several of them, in a sentence: "cables". */
+  type_many: string
+  /** The site it is at, or "". */
+  site: string
+  /** What comes or goes with it: a switch's interfaces. */
+  also: { label: string; count: number }[]
+}
+
+/** One compliance rule and one object a change would move
+ * (compliance/whatif.py). */
+export interface RuleCheckRow {
+  rule_id: string
+  rule: string
+  severity: ComplianceSeverity
+  /** The rule stops a merge. */
+  blocks: boolean
+  object_type: string
+  /** Null when the reader may not view it. */
+  object_id: string | null
+  object: string
+  /** False for an object the change makes. */
+  live: boolean
+  detail: string
+}
+
+/** What a change would do to the compliance rules, before it is live. */
+export interface RuleChecks {
+  failing: RuleCheckRow[]
+  /** Could be told before, and no longer. */
+  unsure: RuleCheckRow[]
+  fixed: RuleCheckRow[]
+  /** How many of `failing` stop the merge. */
+  blocked: number
+  hidden: number
+  /** Blocking rules that could not be judged. */
+  skipped: { rule: string; reason: string }[]
+  partial: boolean
+  may_override?: boolean
+}
+
+/** What two change sets both change (`/api/change-sets/<id>/compare/`). */
+export interface ChangeSetCompare {
+  with: { id: string; name: string }
+  objects: {
+    object_type: string
+    object_id: string
+    name: string
+    here: "update" | "delete"
+    there: "update" | "delete"
+    /** The fields both change. */
+    fields: { name: string; label: string }[]
+    /** Merging both ends in a conflict. */
+    clash: boolean
+  }[]
+  hidden: number
+}
+
+export interface ChangeSetChanges {
+  changes: ChangeSetChange[]
+  /** Changes on objects the reader can't see. */
+  hidden: number
+  /** Reviewed, and changed since. Then `review` is null. */
+  outdated?: { at: string | null; by: string } | null
+  review: {
+    ok: boolean
+    errors: string[]
+    counts: ChangeSet["counts"] & { problems: number; waiting: number }
+    token: string | null
+    seconds: number | null
+    /** A choice was made since: it has to be reviewed again. */
+    stale: boolean
+    at: string
+    by: string | null
+    /** Compliance rules it would move; null when there are none. */
+    rules?: RuleChecks | null
+  } | null
+  approval: {
+    /** A rule asks for approval of this set. */
+    required: boolean
+    met: boolean
+    /** Some rules can tell only once it is reviewed. */
+    later: boolean
+    /** Why the reader can't give the technical approval; "" when they can. */
+    blocked: string
+    /** The business approval is asked for, and why the reader can't give it. */
+    business: boolean
+    business_blocked: string
+    /** The approvals the reader gave and can withdraw. */
+    mine: ApprovalKind[]
+    may_send_back: boolean
+    /** The reader made the set or worked on it. */
+    worked: boolean
+    /** A mark of the risk, time and texts shown; sent back with a decision. */
+    plan: string
+    missing: ChangeSetField[]
+    /** Now is not the time it is approved for. */
+    outside: boolean
+    asks: ChangeSetAsk[]
+  }
+  /** What it does, for whoever doesn't read the changes. */
+  plainly: string[]
+  /** The sites it changes something at; `shared`: also what is at no site. */
+  sites: { names: string[]; shared: boolean }
+  /** Of an undo or merging again: what it does to which objects. */
+  in_words: string[]
+  /** A large undo is reviewed and approved in the background: the reader's
+   * run that is going on. */
+  run: {
+    id: string
+    approves: boolean
+    done: number
+    total: number
+    state: BackgroundRun["state"]
+  } | null
+  events: ChangeSetEvent[]
+  /** Other open sets that change objects this one changes too. */
+  others: { id: string; name: string; objects: number }[]
+}
+
+export interface ChangeSetEvent {
+  id: string
+  kind:
+    | "submitted"
+    | "approved"
+    | "approved_business"
+    | "sent_back"
+    | "withdrawn"
+    | "merged"
+    | "merged_unapproved"
+    | "past_rule"
+    | "outside_window"
+    | "closed"
+    | "reopened"
+    | "undone"
+    | "merged_again"
+  label: string
+  by: string
+  by_id: number | null
+  comment: string
+  /** Somebody took their own approval back; the comment is theirs. */
+  own?: boolean
+  at: string
+  /** The change set that undid it or merged it again. */
+  round: { id: string; name: string } | null
+}
+
+/** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */
+export interface SiteLinkInfo {
+  near_site: { id: string; name: string }
+  far_site: { id: string; name: string }
+  /** The reader may accept or reject it now. */
+  can_accept: boolean
+  /** The reader is at the proposing site and may withdraw it. */
+  can_withdraw: boolean
+  rejected_by: string | null
+  reject_reason: string
+}
+
+export interface PlanningPerson {
+  /** Null for somebody whose name the reader may not see. */
+  id: number | null
+  username: string
+  display_name: string
+}
+
+export type PlannedKind = "change" | "delivery" | "maintenance" | "task"
+
+/** One row of `/api/planning/planned/`. */
+export interface PlannedRow {
+  kind: PlannedKind
+  id: string
+  date: string | null
+  late: boolean
+  title: string
+  state: { name: string; color: string } | null
+  site: { id: string; name: string } | null
+  person: PlanningPerson | null
+  change?: {
+    kind: PlanningPlannedChangeKind
+    object_type: string
+    object_id: string | null
+    object_name: string
+    display: PlanningChangeLine[]
+    task: string | null
+    task_title: string
+    board: string | null
+    note: string
+    link?: SiteLinkInfo | null
+  }
+  task?: {
+    board: string
+    board_name: string
+    priority: PlanningPriority
+    due_date: string | null
+    assignees: string[]
+  }
+  delivery?: {
+    numid: number | null
+    state: string
+    from_name: string
+    to_name: string
+  }
+  maintenance?: {
+    kind: "maintenance" | "outage"
+    provider_name: string
+    starts_at: string
+    ends_at: string | null
+    impact_count: number
+  }
+}
+
+export interface PlannedPage {
+  count: number
+  late: number
+  /** Rows per kind under every other filter, for the kind filter. */
+  kinds: Record<PlannedKind, number>
+  page: number
+  page_size: number
+  results: PlannedRow[]
+}
+
+/** `/api/planning/planned-changes/apply-many/` - one row per id. */
+export interface ApplyManyRow {
+  id: string
+  ok: boolean
+  error: string
+  stale?: boolean
+  label?: string
+  object_type?: string
+  object_id?: string | null
+  display?: PlanningChangeLine[]
+  /** Preview: the compliance rules it would move; null when not checked. */
+  rules?: RuleChecks | null
 }
 
 /** A candidate task assignee, from /api/planning/assignable-users/. Gated on
@@ -12292,6 +14173,7 @@ export interface PlanningAssignableUser {
   username: string
   display_name: string
   email: string
+  avatar?: UserAvatarInfo
 }
 
 /** `/api/planning/assignable-groups/` - teams a task can be queued on. */
@@ -12699,6 +14581,7 @@ export type SoftwareVersionSource =
   | "oxidized"
   | "import"
   | "discovery"
+  | "catalyst"
 
 /** One row of GET /api/lifecycle/versions/ (#451): a platform and version
  * with its device and VM counts. */
@@ -12796,6 +14679,7 @@ export type PowerFeedType = "primary" | "redundant"
 export type PowerSupply = "ac" | "dc"
 export type PowerPhase = "single" | "three"
 
+export type PowerSide = "" | "A" | "B"
 export interface PowerFeed {
   /** Documents attached; detail reads only (#545). */
   document_count?: number
@@ -12811,6 +14695,8 @@ export interface PowerFeed {
   supply_display: string
   phase: PowerPhase
   phase_display: string
+  /** Side of a redundant supply; "" = not recorded. */
+  side: PowerSide
   voltage: number | null
   amperage: number | null
   max_utilization: number
@@ -12831,6 +14717,7 @@ export interface PowerFeedWritePayload {
   type?: PowerFeedType
   supply?: PowerSupply
   phase?: PowerPhase
+  side?: PowerSide
   voltage?: number | null
   amperage?: number | null
   max_utilization?: number
@@ -13083,6 +14970,31 @@ export type IPSecEncryption =
 export type IPSecAuth =
   "hmac-sha1" | "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-md5"
 
+/** An additional key exchange (RFC 9370), named as the API names it. */
+export type AdditionalKeyExchange = "ml-kem-512" | "ml-kem-768" | "ml-kem-1024"
+export type KeyPolicy = "required" | "optional"
+
+/** One row of `/api/ipsec-profiles/key-exchanges/`. */
+export interface KeyExchangeMethod {
+  number: number
+  name: string
+  /** "20 - NIST P-384" */
+  label: string
+  judgement: "weak" | "fine" | "quantum_safe"
+  /** Its name in `additional_key_exchanges`; empty when it can't go there. */
+  additional: string
+}
+
+export type QuantumSafetyValue =
+  "quantum_safe" | "may_fall_back" | "classical" | "unknown"
+
+/** The key exchange a profile documents, worked out on read (#583). */
+export interface QuantumSafety {
+  value: QuantumSafetyValue
+  label: string
+  reason: string
+}
+
 export interface IPSecProfileOption {
   id: string
   name: string
@@ -13099,8 +15011,31 @@ export interface IPSecProfile {
   authentication: IPSecAuth
   authentication_display: string
   dh_group: number
+  dh_group_display: string
+  /** Empty for a number that isn't on the list. */
+  dh_group_judgement: KeyExchangeMethod["judgement"] | ""
   pfs_group: number | null
+  pfs_group_display: string
+  pfs_group_judgement: KeyExchangeMethod["judgement"] | ""
   sa_lifetime: number | null
+  /** The IPsec (phase 2) settings; empty = same as IKE. */
+  ipsec_encryption: IPSecEncryption | ""
+  ipsec_encryption_display: string
+  ipsec_authentication: IPSecAuth | ""
+  ipsec_authentication_display: string
+  ipsec_lifetime: number | null
+  /** In order, after the DH group. IKEv2 only. */
+  additional_key_exchanges: AdditionalKeyExchange[]
+  additional_key_exchanges_display: string[]
+  kem_policy: KeyPolicy | ""
+  kem_policy_display: string
+  /** Post-quantum pre-shared key (RFC 8784); empty = off. */
+  ppk_policy: KeyPolicy | ""
+  ppk_policy_display: string
+  ppk_id: string
+  /** As `psk_set`; the key comes from `reveal-ppk/`. */
+  ppk_set: boolean
+  quantum_safety: QuantumSafety
   /** Whether a pre-shared key is stored (#168). The key itself never rides
    * along: fetch it from `POST /api/ipsec-profiles/{id}/reveal-psk/`. */
   psk_set: boolean
@@ -13121,6 +15056,15 @@ export interface IPSecProfileWritePayload {
   /** Write-only: a value stores the key, `null` clears it, omitting or
    * blank keeps what is stored. */
   psk?: string | null
+  ipsec_encryption?: IPSecEncryption | ""
+  ipsec_authentication?: IPSecAuth | ""
+  ipsec_lifetime?: number | null
+  additional_key_exchanges?: AdditionalKeyExchange[]
+  kem_policy?: KeyPolicy | ""
+  ppk_policy?: KeyPolicy | ""
+  ppk_id?: string
+  /** Write-only, as `psk`. */
+  ppk?: string | null
   description?: string
 }
 
@@ -13197,6 +15141,9 @@ export interface Tunnel {
   tunnel_id: number | null
   group: TunnelGroupOption | null
   ipsec_profile: IPSecProfileOption | null
+  quantum_safety: QuantumSafety
+  /** How the two ends prove who they are; empty when nothing says. */
+  sign_in: string
   terminations: TunnelTermination[]
   /** How fast the tunnel's path is, in kbps; null when unknown. The site map
    * shows it on the tunnel's line (#246) - nothing derives it. */
@@ -13234,6 +15181,8 @@ export interface Webhook {
   on_create: boolean
   on_update: boolean
   on_delete: boolean
+  /** One message when an import is through. */
+  on_import: boolean
   payload_url: string
   http_method: WebhookMethod
   http_content_type: string
@@ -13254,6 +15203,7 @@ export interface WebhookWritePayload {
   on_create?: boolean
   on_update?: boolean
   on_delete?: boolean
+  on_import?: boolean
   payload_url: string
   http_method?: WebhookMethod
   http_content_type?: string
@@ -13493,18 +15443,85 @@ export interface ImportFieldInfo {
 }
 
 export interface ImportResult {
-  total: number
+  /** Null when a first look stopped before the end of a very large file. */
+  total: number | null
   created: number
   updated?: number
   errors: { row: number; error: string; action?: string }[]
   dry_run: boolean
+  /** False for a check, and when `only_if_valid` found an error. */
+  imported?: boolean
   preview?: {
     row: number
     action: "create" | "update"
     key: string
     changes: Record<string, [unknown, unknown]>
   }[]
+  /** Rows left when the answer had to stop, and the row to go on from. */
+  not_processed?: number | null
+  continue_from?: number | null
 }
+
+/** Long work the server does by itself: an import, a bulk delete. */
+export interface BackgroundRun {
+  id: string
+  kind: string
+  title: string
+  object_type: string
+  /** The one object it works on, when it is about one. */
+  object_id?: string
+  dry_run: boolean
+  /** It wants every row to be fine, and is looking at them now. */
+  checking: boolean
+  state: "queued" | "running" | "done" | "cancelled" | "failed"
+  /** Why a queued run has not started. */
+  waiting: string
+  total: number | null
+  done: number
+  /** Rows by outcome: created, updated, deleted, failed, skipped, exported. */
+  counts: Record<string, number | undefined>
+  /** "Stopped at row 3,398", with `detail` saying why. */
+  stopped_at: string
+  detail: string
+  cancelling: boolean
+  input_name: string
+  output_name: string
+  output_size: number
+  started_by: string
+  started_by_id?: number | null
+  mine: boolean
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  files_until: string | null
+  can_download: boolean
+  can_download_failed: boolean
+  can_continue: boolean
+  /** Continuing it begins at the beginning. */
+  starts_over?: boolean
+}
+
+export interface BackgroundRunDetail extends BackgroundRun {
+  /** The first failed rows; a bulk edit or delete names the object it left. */
+  issues: { row: number; error: string; name?: string; id?: string }[]
+}
+
+const RUNS = "/api/background-runs/"
+
+export const backgroundRuns = (query = "") =>
+  api<{ results: BackgroundRun[] }>(`${RUNS}${query}`).then((r) => r.results)
+
+export const backgroundRun = (id: string) =>
+  api<BackgroundRunDetail>(`${RUNS}${id}/`)
+
+export const backgroundRunAction = (id: string, act: "cancel" | "continue") =>
+  api<BackgroundRun>(`${RUNS}${id}/${act}/`, { method: "POST" })
+
+/** The file a run made, or the rows it could not do. */
+export const backgroundRunFile = (
+  id: string,
+  file: "download" | "failed-rows"
+) => `${RUNS}${id}/${file}/`
 
 // ─── Round-trip export/import (generic, any IO-capable type) ─────────────
 export interface IOTypeMeta {
@@ -13524,39 +15541,35 @@ export interface IOFields {
 
 export type IOFormat = "csv" | "xlsx" | "json"
 
-/** Server round-trip export URL (downloadable anchor). `filter` narrows by
- * model field, e.g. `{ prefix: prefixId }` to export only a prefix's IPs.
- * A selection of rows goes through `ioExportFile` instead. */
-export function ioExportUrl(
-  slug: string,
-  opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> } = {
-    fmt: "csv",
-  }
-): string {
-  const p = new URLSearchParams({ fmt: opts.fmt })
-  if (opts.ids && opts.ids.length) p.set("ids", opts.ids.join(","))
-  for (const [k, v] of Object.entries(opts.filter ?? {})) {
-    if (v) p.set(k, v)
-  }
-  return `/api/io/${slug}/export/?${p.toString()}`
-}
-
-/** Round-trip export of chosen rows, as a file to save. POSTed: a bulk bar's
+/** Round-trip export as a file to save: `ids` for chosen rows, `filter` by
+ * model field (`{ prefix: prefixId }` for a prefix's IPs), neither for every
+ * row. Fetched, not linked: a failed export then shows its reason. POSTed: a
  * selection can run to more ids than a URL holds (a few hundred UUIDs pass
- * the proxy's 8 KB request-line limit). */
+ * the proxy's 8 KB request-line limit). A large one is made in the background
+ * and answers with that run. */
 export async function ioExportFile(
   slug: string,
-  opts: { fmt: IOFormat; ids: string[] }
-): Promise<{ blob: Blob; filename: string }> {
+  opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> }
+): Promise<{ blob: Blob; filename: string } | { run: BackgroundRun }> {
+  assertLiveFile()
   const path = `/api/io/${slug}/export/`
+  const filter = Object.fromEntries(
+    Object.entries(opts.filter ?? {}).filter(([, v]) => v)
+  )
   const res = await fetch(path, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrf() },
-    body: JSON.stringify({ fmt: opts.fmt, ids: opts.ids }),
+    body: JSON.stringify({
+      ...filter,
+      fmt: opts.fmt,
+      ids: opts.ids,
+      background: true,
+    }),
   })
   if (res.status === 401) onUnauthorized?.()
   if (!res.ok) throw await apiErrorOf(res, path)
+  if (res.status === 202) return (await res.json()) as { run: BackgroundRun }
   const named = /filename="([^"]+)"/.exec(
     res.headers.get("Content-Disposition") ?? ""
   )
@@ -13594,6 +15607,7 @@ export function sbomUrl(filter: SbomFilter = {}): string {
 export async function sbomFile(
   filter: SbomFilter
 ): Promise<{ blob: Blob; filename: string }> {
+  assertLiveFile()
   const path = "/api/sbom/"
   const res = await fetch(path, {
     method: "POST",
@@ -13612,38 +15626,54 @@ export async function sbomFile(
 export const ioFields = (slug: string) =>
   api<IOFields>(`/api/io/${slug}/fields/`)
 
-/** Import via JSON body (csv/json text) or a multipart xlsx file. */
+export interface ImportOptions {
+  dry_run: boolean
+  /** Check every row first; import nothing when one has an error. */
+  only_if_valid?: boolean
+  /** Stop after this many rows. */
+  limit?: number
+  /** First row to import, counted from 1. */
+  start_row?: number
+  /** Let a large file run by itself; the answer is then its `run`. */
+  background?: boolean
+}
+
+/** Import a file, or pasted csv/json text. */
 export function ioImport(
   slug: string,
-  payload:
-    | { format: "csv" | "json"; content: string; dry_run: boolean }
-    | { file: File; dry_run: boolean }
-): Promise<ImportResult> {
-  if ("file" in payload) {
-    const fd = new FormData()
-    fd.append("file", payload.file)
-    fd.append("dry_run", String(payload.dry_run))
-    return api<ImportResult>(`/api/io/${slug}/import/`, {
-      method: "POST",
-      body: fd,
-    })
-  }
-  return api<ImportResult>(`/api/io/${slug}/import/`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  })
+  source:
+    | { format: "csv" | "json"; content: string; filename?: string }
+    | { file: File },
+  opts: ImportOptions
+): Promise<ImportResult | { run: BackgroundRun }> {
+  let body: FormData | string
+  if ("file" in source) {
+    body = new FormData()
+    body.append("file", source.file)
+    for (const [k, v] of Object.entries(opts))
+      if (v !== undefined) body.append(k, String(v))
+  } else body = JSON.stringify({ ...source, ...opts })
+  return api(`/api/io/${slug}/import/`, { method: "POST", body })
 }
 
 // ─── API tokens (runner auth) ──────────────────────────────────────────
+/** What an API token, a script or an assistant may write. */
+export type WriteMode = "full" | "propose" | "read"
+
 export interface ApiToken {
   id: string
   name: string
   tenant: { id: string; name: string }
   prefix: string
-  /** `read` tokens are refused for every unsafe method. */
-  scope: "full" | "read"
+  scope: WriteMode
+  /** What it may do now: `scope`, or less when the tenant allows less. */
+  mode: WriteMode
   /** `run` tokens are platform-minted and never listed here. */
   kind: "user" | "run"
+  /** Allowed to read stored secrets, and whether it can now: the token's mode,
+   * the tenant or the install may say otherwise. */
+  reads_secrets: boolean
+  secrets_now: boolean
   last_used_at: string | null
   expires_at: string | null
   is_expired: boolean
@@ -13694,6 +15724,8 @@ export interface AutomationTarget {
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
+  /** The scheduled drift check starts it for every device. */
+  drift_check: boolean
   object_types: string[]
   created_at: string
   updated_at: string
@@ -13710,6 +15742,7 @@ export interface AutomationTargetWritePayload {
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean
+  drift_check?: boolean
   object_types?: string[]
 }
 
@@ -13979,12 +16012,82 @@ export interface PresentUser {
   name: string
   mode: PresenceMode
   since: number | null
+  avatar?: UserAvatarInfo | null
+}
+
+/** Who else is on an object. `others` counts the people this reader may not
+ * see; the server says nothing else about them. */
+export interface PresencePayload {
+  present: PresentUser[]
+  others?: { count: number; editing: number }
+  /** The last save made while somebody else had the object open. */
+  saved?: {
+    at: number
+    version: string
+    you: boolean
+    by: { id: number; name: string; avatar?: UserAvatarInfo | null } | null
+  } | null
+}
+
+/** Who made a change: a person this reader may see, or `hidden`. */
+export type ChangeAuthor =
+  | {
+      id: number
+      name: string
+      avatar?: UserAvatarInfo | null
+      you: boolean
+      hidden?: undefined
+    }
+  | { hidden: true }
+
+export interface EditConflictField {
+  field: string
+  label: string
+  changed: "yours" | "theirs" | "both"
+  sent: boolean
+  /** Written by a sync or a check, not by a person. */
+  automatic?: boolean
+  changed_by?: ChangeAuthor | null
+  changed_at?: string | null
+  yours?: string
+  theirs?: string
+  /** The custom fields each side set, by name. */
+  yours_parts?: string[]
+  theirs_parts?: string[]
+  /** Tags, links and custom fields: both people's changes in one value. */
+  merged?: unknown
+  /** Custom fields both set to different values. */
+  items?: {
+    key: string
+    label: string
+    yours: string
+    theirs: string
+    theirs_value: unknown
+  }[]
+}
+
+/** The body of a 412: the object changed since the version that was sent. */
+export interface EditConflictBody {
+  detail: string
+  code: "edit_conflict"
+  changed_by: ChangeAuthor | null
+  changed_at: string | null
+  comparable: boolean
+  version: string
+  fields: EditConflictField[]
+  current: Record<string, unknown>
 }
 
 // ---- Background jobs (RQ queue admin) -------------------------------------
 
 export type JobState =
-  "queued" | "started" | "deferred" | "scheduled" | "finished" | "failed"
+  | "queued"
+  | "rate_limited"
+  | "started"
+  | "deferred"
+  | "scheduled"
+  | "finished"
+  | "failed"
 
 // ─── NetBox import (GET/POST /api/netbox-import/) ───────────────────────────
 export interface NetBoxTestResult {
@@ -14068,7 +16171,10 @@ export interface JobWorker {
   pid: number | null
   state: string
   queues: string[]
+  /** Never takes the background queues. */
+  reserved: boolean
   current_job_id: string | null
+  current_job: string | null
   successful_jobs: number | null
   failed_jobs: number | null
   last_heartbeat: string | null
@@ -14107,6 +16213,7 @@ export interface ScheduledTask {
   cadence: string
   last_run: ScheduledRunBrief | null
   recent: ScheduledRunBrief[]
+  late?: boolean
 }
 
 export interface EngineHeartbeat {
@@ -14138,6 +16245,9 @@ export interface SystemJobStatus {
     outcome: UpgradeOutcome | null
     /** Unix seconds. */
     finished_at: number | null
+    download?: SystemUpgradeStatus["download"]
+    can_cancel?: boolean
+    cancelled?: boolean
   }
   auto_update: {
     enabled: boolean
@@ -14215,6 +16325,180 @@ export interface VirtualChassisWritePayload {
   comments?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
+}
+
+// ─── PLC stations (#570) ─────────────────────────────────────────────────
+
+/** A PLC module's channels: digital/analog inputs and outputs, voltage. */
+export interface StationIo {
+  di?: number
+  dq?: number
+  ai?: number
+  aq?: number
+  voltage?: string
+}
+
+/** A device's station, as its own row carries it. */
+export interface DeviceStationRef {
+  id: string
+  name: string
+  slot: number | null
+  is_controller: boolean
+}
+
+/** One slot of a station, as the station's detail lists it. */
+export interface StationMember {
+  id: string
+  name: string
+  slot: number
+  is_controller: boolean
+  device_type: {
+    id: string
+    name: string
+    part_number: string
+    width_mm: number | null
+    io: StationIo | null
+    io_summary: string
+  } | null
+  role: { id: string; name: string; color: string } | null
+  status: StatusMini | null
+  serial_number: string
+  software_version: string
+  cabinet: { id: string; name: string } | null
+  din_rail: { id: string; label: string } | null
+  din_offset_mm: number | null
+}
+
+/** How the members' placement agrees with their slots. */
+export interface StationLayout {
+  /** Members on a rail. */
+  placed: number
+  /** Rails and cabinets they are spread over. */
+  rails: number
+  cabinets: number
+  /** Members off any rail while others are on one. */
+  loose: number
+  /** Left to right on the rail is slot order. */
+  order: boolean
+  /** The one rail they share, when they share one. */
+  rail: {
+    id: string
+    label: string
+    cabinet_id: string
+    profile: DinProfile
+  } | null
+}
+
+export interface Station {
+  id: string
+  numid: number | null
+  name: string
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
+  controller: { id: string; name: string; slot: number | null } | null
+  controller_hidden: boolean
+  first_slot: 0 | 1
+  site: { id: string; name: string } | null
+  /** Detail only (null on the list); those the caller may view. */
+  members: StationMember[] | null
+  member_count: number
+  layout: StationLayout | null
+  description: string
+  comments: string
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface StationWritePayload {
+  name?: string
+  controller_id?: string
+  controller_slot?: number
+  first_slot?: 0 | 1
+  description?: string
+  comments?: string
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** The bus of an I/O system (#570). */
+export type IoProtocol =
+  "profinet" | "profibus" | "ethernet_ip" | "modbus_tcp" | "other"
+
+/** /api/io-systems/ - the I/O devices one controller talks to. */
+export interface IoSystem {
+  id: string
+  numid: number | null
+  name: string
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
+  controller: { id: string; name: string } | null
+  controller_hidden: boolean
+  protocol: IoProtocol
+  protocol_display: string
+  number: number | null
+  site: { id: string; name: string } | null
+  device_count: number
+  description: string
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface IoSystemWritePayload {
+  name?: string
+  controller_id?: string
+  protocol?: IoProtocol
+  number?: number | null
+  description?: string
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** /api/io-devices/ - a device in an I/O system. */
+export interface IoDevice {
+  id: string
+  io_system: {
+    id: string
+    name: string
+    protocol: IoProtocol
+    controller: { id: string; name: string } | null
+  }
+  /** Null when the caller may not view it. */
+  device: {
+    id: string
+    name: string
+    device_type: { id: string; name: string } | null
+    station: { id: string; name: string } | null
+    status: StatusMini | null
+    primary_ip: { id: string; ip_address: string; dns_name: string } | null
+  } | null
+  /** PROFINET device number or PROFIBUS address. */
+  device_number: number | null
+  /** PROFINET name. */
+  device_name: string
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+export interface IoDeviceWritePayload {
+  io_system_id?: string
+  device_id?: string
+  device_number?: number | null
+  device_name?: string
+  description?: string
+}
+
+/** What "Add module" answers: the new device, and whether it went on the
+ * station's rail (`note` says why not). */
+export interface StationAddModuleResult {
+  device: { id: string; name: string; slot: number }
+  placed: boolean
+  note: string
 }
 
 // ─── L2VPN (EVPN / VXLAN / VPWS overlays) ────────────────────────────────
@@ -15688,6 +17972,21 @@ export interface SiteMapCable {
   link_count?: number
 }
 
+/** Many cables between the same two sites, or inside one: a line with a
+ * number, whose cables are listed by `?between=<site>,<site>`. */
+export interface SiteMapCableBundle {
+  id: string
+  a: { site_id: string; name: string; lat: number; lng: number }
+  z: { site_id: string; name: string; lat: number; lng: number }
+  count: number
+}
+
+/** `GET /api/site-map/cables/`. */
+export interface SiteMapCables {
+  cables: SiteMapCable[]
+  bundles?: SiteMapCableBundle[]
+}
+
 export interface CableRouteWritePayload {
   name?: string
   kind?: string
@@ -16507,7 +18806,7 @@ export interface DnsLiveRecord {
 export interface VirtualizationSource {
   id: string
   name: string
-  kind: "proxmox" | "vcenter" | "vcloud"
+  kind: "proxmox" | "vcenter" | "vcloud" | "datalix"
   kind_display: string
   host: string
   port: number
@@ -16567,6 +18866,25 @@ export interface VirtualizationSource {
   /** What the last run saw but couldn't record - an address with no
    * prefix, a host with no matching site. Not errors. */
   last_sync_skipped: string[]
+  /** Where servers go when no placement rule matches. */
+  site_id: string | null
+  site_name: string | null
+  /** A sync that waits or runs, and how far it is. */
+  syncing: {
+    state: "waiting" | "running"
+    done: number | null
+    of: number | null
+  } | null
+  /** Failed several times in a row: when it is tried again by itself. */
+  resting: { times: number; until: string } | null
+  /** Places nobody said the site of. */
+  unplaced: { scope: string; name: string; count: number }[]
+  last_sync_counts: Partial<
+    Record<"vms" | "hosts" | "vms_created" | "devices_created", number>
+  >
+  /** Datalix: services brought in, and servers nobody decided on yet. */
+  services_chosen: number
+  services_new: number
   enabled: boolean
   pending_count: number
   last_sync_at: string | null
@@ -16576,6 +18894,37 @@ export interface VirtualizationSource {
   last_sync_log: string
   created_at: string
   updated_at: string
+}
+
+/** A service of a Datalix account. Only chosen ones are ever read. */
+export interface DatalixService {
+  id: string
+  name: string
+  product: string
+  /** Blank for a service that is no server. */
+  kind: "kvm" | "dedicated" | ""
+  /** Unix seconds; 0 when Datalix gives none. */
+  expires: number
+  gone: boolean
+  /** Null until somebody decides. */
+  chosen: boolean | null
+  /** `other` is no server; `place` waits for somebody to say its site. */
+  state: "other" | "off" | "unread" | "place" | "review" | "ignored" | "here"
+  power_state: string
+  record: {
+    type: "vm" | "device"
+    id: string
+    name: string
+    status: StatusMini | null
+  } | null
+}
+
+/** "Where is Frankfurt am Main?", with the sites it may be. */
+export interface VirtPlaceQuestion {
+  scope: string
+  name: string
+  count: number
+  similar: { id: string; name: string }[]
 }
 
 export interface VirtPlacementRule {
@@ -16602,6 +18951,10 @@ export interface VirtChange {
     | "removed_guest"
     | "iface_extra"
     | "iface_change"
+    | "new_device"
+    | "match_device"
+    | "new_prefix"
+    | "gone"
   kind_display: string
   /** Null on a hypervisor that keys guests by string. */
   vmid: number | null
@@ -16609,8 +18962,12 @@ export interface VirtChange {
   guest_key: string
   node: string
   vm: string | null
+  device: string | null
+  /** The VM's or the device's name. */
   vm_name: string
   detail: Record<string, unknown>
+  /** match_device: the devices it may be, those you may see. */
+  candidates: { id: string; name: string }[]
   ignored: boolean
   last_seen_at: string | null
 }
@@ -16841,7 +19198,7 @@ export interface Script {
   language: ScriptLanguage
   source: string
   params_schema: ScriptParam[]
-  token_scope: "full" | "read"
+  token_scope: WriteMode
   timeout_seconds: number
   trusted: boolean
   run_as: "caller" | "owner"
@@ -16900,6 +19257,8 @@ export interface ScriptRun {
 export interface ScriptRunDetail extends ScriptRun {
   log: string
   source: string
+  /** What it proposed, when it only proposes. */
+  change_set: { id: string; name: string } | null
 }
 
 // ─── Agent access (MCP) (/api/agent/) ────────────────────────────────────────
@@ -16909,6 +19268,7 @@ export interface AgentSettings {
   max_rows: number
   log_retention_days: number
   enabled: boolean
+  mode: WriteMode
   writes_enabled: boolean
   known_types: string[]
 }
@@ -16950,6 +19310,8 @@ export interface ChatStatus {
   configured: boolean
   model: string
   writes_enabled: boolean
+  /** The forms it can fill in for this person. */
+  forms?: string[]
   conversations: number
 }
 
@@ -17087,6 +19449,13 @@ export interface SlaBurnState {
   at: string
 }
 
+export interface SlaTemplateChange {
+  field: string
+  /** The agreement's value, and the template's. */
+  here: string
+  template: string
+}
+
 export interface SlaAgreement {
   id: string
   name: string
@@ -17097,7 +19466,7 @@ export interface SlaAgreement {
   sites_detail: { id: string; name: string }[]
   for_label: string
   customer: string | null
-  customer_detail: { id: string; name: string } | null
+  customer_detail: { id: string; name: string; hidden?: boolean } | null
   customer_name: string
   target_pct: string
   warning_pct: string | null
@@ -17109,6 +19478,16 @@ export interface SlaAgreement {
   holiday_calendar_detail: { id: string; name: string } | null
   count_degraded_as: "up" | "down"
   count_stale_as: "unmeasured" | "down"
+  /** From before 0.22: stale counts as down from here on. Null: nothing waits. */
+  stale_down_from: string | null
+  /** The same with both figures, null for a reader who sees a part. `done`: a
+   * rolling agreement that changed already. */
+  stale_change: {
+    from: string
+    now: number | null
+    then: number | null
+    done: boolean
+  } | null
   count_unknown_as: "unmeasured" | "down"
   exclude_maintenance: boolean
   min_outage_seconds: number
@@ -17135,7 +19514,13 @@ export interface SlaAgreement {
   report_format: "pdf" | "csv" | "both"
   /** The template it was made from. */
   template: string | null
-  template_detail: { id: string; name: string; differs: string[] } | null
+  template_detail: {
+    id: string
+    name: string
+    differs: string[]
+    /** Both values of each field that differs, as they read. */
+    changes: SlaTemplateChange[]
+  } | null
   status: "draft" | "active" | "archived"
   effective_from: string | null
   revision: number
@@ -17382,6 +19767,7 @@ export interface SlaTemplateAgreement {
   revision: number
   /** Fields where the agreement no longer matches the template. */
   differs: string[]
+  changes: SlaTemplateChange[]
 }
 
 export interface SlaFiguresResponse {
@@ -17460,6 +19846,9 @@ export interface NamedDashboard {
   owner_name: string
   /** The caller owns it - only then can they change it. */
   mine: boolean
+  /** Shipped with Danbyte: `id` is its name, and it can only be read and
+   * duplicated. */
+  built_in?: boolean
   visibility: "private" | "tenant" | "groups"
   groups: number[]
   layout:
@@ -17468,8 +19857,28 @@ export interface NamedDashboard {
   scope: Partial<Record<DashboardScopeKey, string[]>>
   frame: "24h" | "7d" | "30d" | "90d"
   refresh_seconds: number
-  created_at: string
-  updated_at: string
+  /** Null on a built-in one. */
+  created_at: string | null
+  updated_at: string | null
+}
+
+/** The dashboards list: the named ones, and beside them the built-in ones
+ * the reader is offered. */
+export interface DashboardList extends Paginated<NamedDashboard> {
+  built_in?: NamedDashboard[]
+}
+
+/** The dashboard "/" opens, and who chose it; null is the own layout or the
+ * default. */
+export interface HomeDashboard {
+  id: string | null
+  source?: "own" | "group" | null
+}
+
+/** Where a group's members can start in the active tenant. */
+export interface GroupStartDashboards {
+  value: string | null
+  options: { id: string; name: string; built_in: boolean }[]
 }
 
 /** A slice of an agreement over a window - the analysis view. */
@@ -17559,6 +19968,777 @@ export interface SlaAnalysis {
     kinds: string[]
     redundancy: { name: string; count: number }[]
   }
+}
+
+// ─── ServiceNow ─────────────────────────────────────────────────────────────
+
+export interface ServiceNowTableCheck {
+  table: string
+  label: string
+  status: "readable" | "not_allowed" | "not_found"
+  /** Rows ServiceNow counts. Null when it did not say. */
+  rows: number | null
+  /** Some of the counted rows were held back from the account. */
+  partial: boolean
+  detail: string
+}
+
+export interface ServiceNowConnection {
+  id: string
+  name: string
+  /** Bare host name, e.g. dev12345.service-now.com. */
+  instance: string
+  auth_kind: "oauth" | "basic"
+  auth_kind_display: string
+  credentials_set: boolean
+  /** Open review rows this reader may see (list and detail); null when
+   * the reader may not see the review. */
+  open_review?: number | null
+  verify_ssl: boolean
+  sync_mode: "review" | "auto" | "manual"
+  enabled: boolean
+  vrf_mode: "pinned" | "search"
+  vrf_id?: string | null
+  vrf_name: string
+  poll_interval_minutes: number
+  grace_days: number
+  /** When the import setup was finished; null before that. */
+  setup_at: string | null
+  import_tables: ServiceNowImportTable[]
+  /** Asset model categories read from alm_hardware; empty: none. */
+  import_assets: ServiceNowAssetCategory[]
+  last_sync_at: string | null
+  last_sync_status: "" | "ok" | "failed"
+  last_sync_error: string
+  last_sync_skipped: string[]
+  last_sync_counts: ServiceNowSyncCounts
+  last_full_at: string | null
+  /** Set while a run is queued or under way. */
+  queued_at: string | null
+  /** The newest run's record. */
+  last_run: Pick<
+    ServiceNowRun,
+    "id" | "started_at" | "finished_at" | "state" | "counts"
+  > | null
+  last_test_at: string | null
+  last_test_status: "" | "ok" | "partial" | "failed"
+  last_test_error: string
+  last_test_tables: ServiceNowTableCheck[]
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/servicenow-connections/<id>/test/ - 200 also when it failed. */
+export interface ServiceNowTestResult {
+  ok: boolean
+  status: "ok" | "partial" | "failed"
+  error: string
+  tables: ServiceNowTableCheck[]
+}
+
+export interface ServiceNowColumn {
+  name: string
+  label: string
+  /** ServiceNow's own type name; blank when the definition is unreadable. */
+  type: string
+  /** The table a reference column points at. */
+  reference: string
+  /** The table that defines it: the one asked for, or a parent. */
+  table: string
+  choices: { value: string; label: string }[]
+  samples: string[]
+}
+
+/** GET /api/servicenow-connections/<id>/columns/?table= */
+export interface ServiceNowColumns {
+  table: string
+  parents: string[]
+  definitions_read: boolean
+  columns: ServiceNowColumn[]
+}
+
+export interface ServiceNowImportTable {
+  table: string
+  label: string
+  /** Role id new devices of this table get. */
+  role: string | null
+}
+
+/** A hardware asset model category. */
+export interface ServiceNowAssetCategory {
+  sys_id: string
+  name: string
+  /** The CI class its assets are. */
+  ci_class: string
+}
+
+/** GET /api/servicenow-connections/<id>/asset-categories/?table=… */
+export interface ServiceNowAssetCategories {
+  /** False: the categories table is closed; these come from the assets. */
+  readable: boolean
+  assets_readable: boolean
+  categories: (ServiceNowAssetCategory & { suggested: boolean })[]
+}
+
+/** What an asset row does: plan, stock, link, receive, install, fill or
+ * unstock (the stock item goes; its device stands for it). */
+export type ServiceNowAssetAction =
+  "plan" | "stock" | "link" | "receive" | "install" | "fill" | "unstock"
+
+export interface ServiceNowAssetPlan {
+  action: ServiceNowAssetAction
+  label: string
+  /** What will happen and why, in one or two sentences. */
+  summary: string
+  status?: {
+    id: string
+    name: string
+    color: string
+    text_color: string
+  } | null
+  from?: { id: string; name: string } | null
+  fills?: Record<string, string>
+  item?: { id: string; name: string } | null
+  location?: { id: string; name: string } | null
+}
+
+export interface ServiceNowSyncCounts {
+  full?: boolean
+  complete?: boolean
+  read?: number
+  hidden?: number
+  skipped?: number
+  missing?: number
+  applied?: number
+  skipped_by?: Record<string, number>
+}
+
+export type ServiceNowRule = "danbyte" | "servicenow" | "merge"
+
+/** GET and PUT /api/servicenow-connections/<id>/setup/ */
+export interface ServiceNowImportSetup {
+  setup_at: string | null
+  offered_tables: { table: string; label: string }[]
+  tables: ServiceNowImportTable[]
+  assets: ServiceNowAssetCategory[]
+  locations: {
+    sys_id: string
+    name: string
+    create: boolean
+    site: { id: string; name: string } | null
+  }[]
+  fields: {
+    field: string
+    label: string
+    column: string
+    /** ServiceNow's label of the column, e.g. Model for model_id. */
+    column_label: string
+    rule: ServiceNowRule
+  }[]
+  /** ServiceNow columns brought over into device custom fields or tags. */
+  columns: {
+    column: string
+    label: string
+    rule: ServiceNowRule
+    /** Null for a tag column. */
+    custom_field: ServiceNowCustomField | null
+    /** Into a tag per record, named `prefix` + the value. */
+    tag: boolean
+    prefix: string
+    /** Values a run met that are no choice of the field yet. */
+    new_choices: string[]
+  }[]
+}
+
+export interface ServiceNowCustomField {
+  id: string
+  key: string
+  label: string
+  type: string
+  choices: string[]
+  /** Applies to devices already. */
+  device: boolean
+}
+
+/** One column the Fields step offers. */
+export interface ServiceNowFieldColumn {
+  name: string
+  label: string
+  /** ServiceNow's type; blank when the definitions are not readable. */
+  type: string
+  reference: string
+  tables: string[]
+  samples: string[]
+  /** Choice labels: ServiceNow's list, else samples, plus values runs met. */
+  choices: string[]
+  /** The Danbyte type it most likely is. */
+  guess: string
+  /** Key for a new field: free in the tenant. */
+  key: string
+  /** The custom field it most likely goes into. */
+  match: string | null
+  /** Has values, and is the instance's own or a commonly used column. */
+  suggested: boolean
+}
+
+/** GET /api/servicenow-connections/<id>/fields/?table=… */
+export interface ServiceNowFields {
+  definitions_read: boolean
+  unreadable: string[]
+  columns: ServiceNowFieldColumn[]
+  custom_fields: ServiceNowCustomField[]
+  types: { value: string; label: string }[]
+}
+
+/** A tag a tag column would put on records, in the preview. */
+export interface ServiceNowTagPlan {
+  name: string
+  /** Records that get it. */
+  count: number
+  /** No such tag yet: made on accept. */
+  new: boolean
+  color: string
+  text_color: string
+}
+
+/** What saving the setup does to one custom field, or a tag column. */
+export interface ServiceNowFieldPlan {
+  column: string
+  key: string
+  label: string
+  type: string
+  action: "create" | "extend" | "use" | "tag"
+  /** A new field's choices, or the ones an existing field gains. */
+  choices: string[]
+  adds_device: boolean
+  /** Tag columns only. */
+  prefix?: string
+  tags?: ServiceNowTagPlan[]
+}
+
+export interface ServiceNowLocation {
+  sys_id: string
+  name: string
+  path: string
+  parent: string
+  depth: number
+  /** The site it most likely is: same name, else same code. */
+  match: { id: string; name: string } | null
+  match_by: "" | "name" | "code"
+  /** Records of the asked tables in this location itself. */
+  records: number
+}
+
+/** GET /api/servicenow-connections/<id>/locations/?table=… */
+export interface ServiceNowLocations {
+  locations: ServiceNowLocation[]
+  truncated: boolean
+  /** Records were counted (tables were given). */
+  counted: boolean
+  /** Every record was counted. */
+  counts_complete: boolean
+  /** Why there are no counts, when tables were given. */
+  note?: string
+}
+
+export type ServiceNowRunState = "running" | "ok" | "failed" | "stopped"
+
+/** An object a run made. */
+export interface ServiceNowMade {
+  id: string
+  name: string
+}
+
+/** GET /api/servicenow-connections/<id>/runs/ - one row per run. */
+export interface ServiceNowRun {
+  id: string
+  started_at: string
+  finished_at: string | null
+  state: ServiceNowRunState
+  full: boolean
+  counts: { created: number; updated: number; skipped: number; waiting: number }
+  made: Record<"sites" | "custom_fields" | "tags", ServiceNowMade[]>
+  /** Per kind, how many more it made that the reader may not see. */
+  made_hidden?: Partial<Record<"sites" | "custom_fields" | "tags", number>>
+  /** Records it could not match; empty without the right to see the review. */
+  unmatched: { sys_id: string; name: string; table: string; reason: string }[]
+  unmatched_count: number
+  error: string
+}
+
+export type ServiceNowChangeKind =
+  "site" | "new" | "link" | "update" | "ambiguous" | "missing"
+
+export interface ServiceNowPreviewRow {
+  sys_id: string
+  name: string
+  kind: ServiceNowChangeKind | "skipped"
+  table: string
+  reason: string
+  notes: string[]
+  device: { id: string; name: string } | null
+  site: string
+  device_type: string
+  model: string
+  fields: string[]
+  /** Custom-field values a new device gets. */
+  custom: { label: string; value: string }[]
+  /** Set on a hardware asset's row. */
+  asset: Pick<ServiceNowAssetPlan, "action" | "label" | "summary"> | null
+}
+
+export interface ServiceNowUnmatchedModel {
+  manufacturer: string
+  model: string
+  count: number
+}
+
+/** POST /api/servicenow-connections/<id>/preview/ */
+export interface ServiceNowPreview {
+  counts: Record<
+    "read" | "new" | "link" | "update" | "ambiguous" | "same" | "skipped",
+    number
+  >
+  sites: number
+  /** New records that would wait in review for want of a site. */
+  no_site: number
+  total: number
+  hidden: number
+  /** Time ran out: only `counts.read` of `total` records were looked at. */
+  stopped: boolean
+  truncated: boolean
+  unmatched_models: ServiceNowUnmatchedModel[]
+  custom_fields: ServiceNowFieldPlan[]
+  /** The reader may add tags: tag columns can make the ones missing. */
+  may_add_tags: boolean
+  /** Values per field label that are no choice yet. */
+  new_choices: Record<string, string[]>
+  rows: ServiceNowPreviewRow[]
+}
+
+/** One side of a difference. A tag (`tag:<column>`) carries its colours,
+ * or `new` when it does not exist yet. */
+export interface ServiceNowSide {
+  value: string
+  label: string
+  field?: string
+  color?: string
+  text_color?: string
+  new?: boolean
+}
+
+export interface ServiceNowEntry {
+  field: string
+  label: string
+  /** `fill` a blank, `set` ServiceNow's value, or `choose`. */
+  mode: "fill" | "set" | "choose"
+  required?: boolean
+  danbyte: ServiceNowSide
+  servicenow: ServiceNowSide
+}
+
+export interface ServiceNowChange {
+  id: string
+  connection: string
+  kind: ServiceNowChangeKind
+  kind_display: string
+  name: string
+  table: string
+  sys_id: string
+  url: string
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  info: Partial<
+    Record<"class" | "manufacturer" | "model" | "location" | "status", string>
+  >
+  notes: string[]
+  reason: string
+  role: { id: string; name: string } | null
+  matched_by: string
+  /** The site that has to be accepted before this device. */
+  waits_for: string
+  missing_since: string | null
+  /** Keys `cf:<key>` are custom fields, `tag:<column>` tags; `field` is
+   * their label. */
+  values: Record<string, ServiceNowSide | undefined>
+  entries: ServiceNowEntry[]
+  candidates: { id: string; name: string }[]
+  /** Names what was shown; an accept sends it back. */
+  version: string
+  /** Set on a hardware asset's row. */
+  asset: ServiceNowAssetPlan | null
+  needs_choice: boolean
+  ignored: boolean
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** GET /api/<catalyst|servicenow>-connections/<id>/accepting/: an accept that runs by
+ * itself, as anybody who sees the review list may see it. */
+export interface ImportAccepting extends Pick<
+  BackgroundRun,
+  | "id"
+  | "state"
+  | "waiting"
+  | "done"
+  | "counts"
+  | "detail"
+  | "cancelling"
+  | "started_by"
+  | "mine"
+  | "created_at"
+  | "started_at"
+  | "finished_at"
+> {
+  total: number
+  may_stop: boolean
+}
+
+/** POST /api/<catalyst|servicenow>-changes/accept-selected/ */
+export interface ImportBulkResult {
+  accepted: number
+  needs_choice: number
+  failed: { id: string; name: string; detail: string }[]
+  /** Not reached in time: send them again. */
+  left?: string[]
+}
+
+export interface ServiceNowLink {
+  id: string
+  connection: string
+  connection_name: string
+  sys_id: string
+  table: string
+  name: string
+  url: string
+  device: { id: string; name: string } | null
+  matched_by: string
+  matched_by_display: string
+  last_seen_at: string | null
+  missing_since: string | null
+  last_sync_at: string | null
+  created_at: string
+}
+
+/** GET /api/servicenow-connections/setup-script/?user= */
+export interface ServiceNowSetupScripts {
+  user: string
+  setup: string
+  undo: string
+}
+
+// ─── Cisco Catalyst Center ──────────────────────────────────────────────────
+
+/** One kind of data the connection test tried to read. */
+export interface CatalystCheck {
+  key: "version" | "devices" | "sites" | "assigned" | "interfaces" | "modules"
+  label: string
+  status: "readable" | "not_allowed" | "not_found" | "failed"
+  rows: number | null
+  detail: string
+}
+
+export interface CatalystCounts {
+  read?: number
+  devices?: number
+  stacks?: number
+  interfaces?: number
+  new?: number
+  link?: number
+  update?: number
+  ambiguous?: number
+  same?: number
+  skipped?: number
+  not_chosen?: number
+  left_out?: number
+  hidden?: number
+  missing?: number
+  waiting?: number
+  calls?: number
+  complete?: boolean
+  skipped_by?: Record<string, number>
+  /** Step → why it could not be read. */
+  not_read?: Record<string, string>
+  applied?: Record<string, number>
+}
+
+export interface CatalystConnection {
+  id: string
+  name: string
+  address: string
+  credentials_set: boolean
+  verify_ssl: boolean
+  sync_mode: "review" | "auto" | "manual"
+  enabled: boolean
+  open_review: number | null
+  /** The controller's release; blank until a test or run read it. */
+  version: string
+  vrf_mode: "pinned" | "search"
+  vrf_id?: string | null
+  vrf_name: string
+  last_sync_skipped: string[]
+  poll_interval_minutes: number
+  grace_days: number
+  setup_at: string | null
+  groups: { key: string; role: string | null }[]
+  read_interfaces: boolean
+  read_modules: boolean
+  last_sync_at: string | null
+  last_sync_status: "" | "ok" | "failed"
+  last_sync_error: string
+  last_sync_counts: CatalystCounts
+  last_full_at: string | null
+  queued_at: string | null
+  retry_at: string | null
+  /** A run stopped part way and goes on by itself. */
+  unfinished: boolean
+  last_test_at: string | null
+  last_test_status: "" | "ok" | "partial" | "failed"
+  last_test_error: string
+  last_test_checks: CatalystCheck[]
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/catalyst-connections/<id>/test/ - 200 also when it failed. */
+export interface CatalystTestResult {
+  ok: boolean
+  status: "ok" | "partial" | "failed"
+  error: string
+  version: string
+  checks: CatalystCheck[]
+}
+
+export type CatalystRule = "danbyte" | "catalyst" | "ask"
+
+/** GET and PUT /api/catalyst-connections/<id>/setup/ */
+export interface CatalystSetup {
+  setup_at: string | null
+  groups: { key: string; label: string; read: boolean; role: string | null }[]
+  read_interfaces: boolean
+  read_modules: boolean
+  places: {
+    id: string
+    name: string
+    create: boolean
+    site: { id: string; name: string } | null
+  }[]
+  fields: { field: string; label: string; rule: CatalystRule }[]
+}
+
+export interface CatalystPlace {
+  id: string
+  name: string
+  path: string
+  parent: string
+  type: string
+  match: { id: string; name: string } | null
+  devices: number
+}
+
+/** GET /api/catalyst-connections/<id>/places/ */
+export interface CatalystPlaces {
+  places: CatalystPlace[]
+  counted: boolean
+  note: string
+  truncated: boolean
+}
+
+export type CatalystChangeKind =
+  "site" | "new" | "link" | "update" | "ambiguous" | "missing"
+
+export interface CatalystPreviewRow {
+  key: string
+  name: string
+  kind: CatalystChangeKind | "skipped"
+  reason: string
+  notes: string[]
+  device: { id: string; name: string } | null
+  site: string
+  device_type: string
+  model: string
+  serial: string
+  stack: string
+  fields: string[]
+}
+
+export interface CatalystModuleType {
+  id: string
+  name: string
+  part_number: string
+}
+
+/** Where a module's type comes from; blank: nothing is known. */
+export type CatalystModuleSource =
+  "" | "controller" | "ports" | "before" | "likely" | "only"
+
+/** One empty bay of a single change's device. */
+export interface CatalystBay {
+  bay: string
+  type: CatalystModuleType | null
+  serial: string
+  source: CatalystModuleSource
+  source_label: string
+  /** A reported part number no module type has. */
+  unknown: string
+  options: CatalystModuleType[]
+  /** What to search the library for when nothing fits. */
+  find: string
+}
+
+/** Alike bays of one device type, over all devices of an accept. */
+export interface CatalystBayLine {
+  bays: string[]
+  label: string
+  /** Certain already, and never changed by the choice. */
+  found: (CatalystModuleType & { count: number })[]
+  likely: (CatalystModuleType & { count: number })[]
+  unknown: string[]
+  /** How many devices the choice is for. */
+  open: number
+  chosen: string | null
+  source: CatalystModuleSource
+  options: CatalystModuleType[]
+  find: string
+}
+
+/** POST /api/catalyst-changes/module-models/ */
+export interface CatalystModuleModel {
+  device_type: { id: string; name: string }
+  devices: number
+  bays: CatalystBayLine[]
+}
+
+export interface CatalystUnmatchedModel {
+  kind: "device" | "module"
+  manufacturer: string
+  model: string
+  count: number
+}
+
+/** POST /api/catalyst-connections/<id>/preview/ */
+export interface CatalystPreview {
+  counts: Record<
+    | "read"
+    | "new"
+    | "link"
+    | "update"
+    | "ambiguous"
+    | "same"
+    | "skipped"
+    | "not_chosen"
+    | "left_out",
+    number
+  >
+  skipped_by: Record<string, number>
+  sites: number
+  no_site: number
+  stopped: boolean
+  not_read: string[]
+  truncated: boolean
+  unmatched_models: CatalystUnmatchedModel[]
+  rows: CatalystPreviewRow[]
+}
+
+export interface CatalystSide {
+  value: string
+  label: string
+}
+
+export interface CatalystEntry {
+  field: string
+  label: string
+  /** `fill` a blank, `set` the controller's value, or `choose`. */
+  mode: "fill" | "set" | "choose"
+  required?: boolean
+  danbyte: CatalystSide
+  catalyst: CatalystSide
+}
+
+export interface CatalystChange {
+  id: string
+  connection: string
+  kind: CatalystChangeKind
+  kind_display: string
+  name: string
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  info: Partial<
+    Record<
+      | "model"
+      | "hostname"
+      | "family"
+      | "role"
+      | "location"
+      | "status"
+      | "software"
+      | "kind",
+      string
+    >
+  >
+  notes: string[]
+  reason: string
+  matched_by: string
+  waits_for: string
+  missing_since: string | null
+  proposed_status: { id: string; name: string; color: string } | null
+  values: Record<string, CatalystSide | undefined>
+  entries: CatalystEntry[]
+  candidates: { id: string; name: string }[]
+  stack: { size: number; member: number; master: boolean; name: string } | null
+  interface_count: number
+  /** Only on a single change. */
+  interfaces: {
+    add: { name: string; description: string }[]
+    set: { name: string; fields: Record<string, string | number | boolean> }[]
+    add_count: number
+    set_count: number
+  } | null
+  /** Only on a single change. */
+  modules: CatalystBay[] | null
+  version: string
+  needs_choice: boolean
+  ignored: boolean
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CatalystLink {
+  id: string
+  connection: string
+  connection_name: string
+  name: string
+  member: number
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  device_type: { id: string; name: string } | null
+  role: { id: string; name: string; color: string; icon: string } | null
+  stack: { id: string; name: string } | null
+  /** Whether Catalyst Center reached it; "" when it does not say. */
+  reachable: "yes" | "no" | ""
+  matched_by: string
+  matched_by_display: string
+  last_seen_at: string | null
+  missing_since: string | null
+  last_sync_at: string | null
+  created_at: string
+}
+
+export type CatalystRunState =
+  "running" | "ok" | "failed" | "stopped" | "paused"
+
+/** GET /api/catalyst-connections/<id>/runs/ */
+export interface CatalystRun {
+  id: string
+  started_at: string
+  finished_at: string | null
+  state: CatalystRunState
+  counts: CatalystCounts
+  error: string
+  problems: { name: string; reason: string }[]
+  problem_count: number
 }
 
 // ─── Oxidized config backups (#35) ──────────────────────────────────────────
@@ -17755,6 +20935,9 @@ export interface PrtgConnection {
   /** Writing to PRTG. */
   seed_device_objid: string
   send_credentials: boolean
+  logins_held: boolean
+  /** Where they go, in words; said back to let them go again. */
+  logins_to: string
   /** Send the object's Danbyte tags to PRTG. */
   send_tags?: boolean
   /** Also site-<slug> and role-<slug>. */
@@ -18928,7 +22111,7 @@ export type VulnUpdateSource = "upload" | "server" | "browser"
 export type VulnImportKind = "nvd" | "osv" | "msrc" | "kev" | "epss"
 export type VulnPriority = "fix_first" | "high" | "medium" | "low"
 export type VulnSeverity = "critical" | "high" | "medium" | "low" | "none" | ""
-export type VulnConfidence = "exact" | "range" | "partial"
+export type VulnConfidence = "exact" | "range" | "partial" | "banner"
 export type VulnRunStatus = "running" | "ok" | "failed" | "abandoned"
 /** DRF sends decimals as strings. */
 export type DecimalValue = string | number
@@ -19071,6 +22254,8 @@ export type VulnVersionScheme =
   | "dpkg"
   | "apk"
   | "rpm"
+  | "winbuild"
+  | "dotted"
   | "generic"
 
 export interface ProductMapping {
@@ -19088,6 +22273,8 @@ export interface ProductMapping {
   version_scheme: VulnVersionScheme
   /** The scheme in force (`auto` resolved). */
   scheme: VulnVersionScheme
+  /** How it was chosen when no person did, "Named by the scan rule …". */
+  automatic?: string
   enabled: boolean
   coverage: Record<string, number>
   matched_at: string | null
@@ -19111,6 +22298,33 @@ export interface VulnCoverageRow {
   blank_version: number
   version_not_understood: number
   records: Record<string, number>
+  /** Null when every record could be compared. */
+  not_compared: VulnNotCompared | null
+}
+
+/** Records that were neither matched nor ruled out, and why. */
+export interface VulnNotCompared {
+  records: number
+  candidates: number
+  reason: "build" | "exact_only" | "scheme" | "bounds" | "version"
+  /** `version`: how many hosts or installs have such a version. */
+  hosts?: number
+}
+
+/** What an object's vulnerability list could not tell. */
+export interface VulnComparison {
+  compared: boolean
+  not_compared: (VulnNotCompared & {
+    name: string
+    mapping: string
+    scheme: VulnVersionScheme
+  })[]
+}
+
+export interface VulnCoverage {
+  results: VulnCoverageRow[]
+  /** A platform's hosts that are matched by their Windows build. */
+  windows?: { hosts: number; loaded: boolean } | null
 }
 
 export interface CpeSearchRow {
@@ -19144,6 +22358,8 @@ export interface HostVulnerabilities {
   /** The worst priority among them; "" when none is open. */
   priority: VulnPriority | ""
   kev: boolean
+  /** Records by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** `vulnerability_summary` on device and VM table rows and detail reads
@@ -19157,6 +22373,8 @@ export interface HostVulnerabilitySummary {
   max_cvss: number | null
   fix_first: number
   kev: number
+  /** Matches by a banner's version alone, in none of the others. */
+  version_only?: number
 }
 
 /** GET /api/vulnerabilities/ - one row per record matched in the tenant. */
@@ -19170,6 +22388,8 @@ export interface VulnRecordRow extends VulnRecordBrief {
   matches: number
   /** Its matches an exception covers (not in the other counts). */
   excepted: number
+  /** Its matches by a banner's version alone (not in the other counts). */
+  version_only?: number
   first_seen_at: string
 }
 
@@ -19204,6 +22424,8 @@ export interface VulnRecordDetail extends VulnRecordBrief {
   priority: VulnPriority
   affected_count: number
   excepted_count: number
+  /** By a banner's version alone, not in `affected_count`. */
+  version_only_count?: number
   affected: VulnMatch[]
 }
 
@@ -19218,6 +22440,9 @@ export interface VulnSummary {
   new_this_week: number
   excepted: number
   excepted_records: number
+  /** Matches and records by a banner's version alone, in no other count. */
+  version_only?: number
+  version_only_records?: number
   by_priority: Record<VulnPriority, number>
 }
 
@@ -19261,7 +22486,12 @@ export interface VulnException {
   application: VulnRef | null
   status: VulnExceptionStatus
   reason: string
-  owner: { id: number; username: string; display_name: string } | null
+  owner: {
+    id: number
+    username: string
+    display_name: string
+    hidden?: boolean
+  } | null
   owner_name: string
   expires_on: string | null
   active: boolean
@@ -19342,7 +22572,16 @@ export interface DiscoveryStatus {
   first_use_keys_allowed: boolean
 }
 
+/** Which findings are accepted without a person, by their confidence. */
+export type AutoAccept = "off" | "high" | "medium" | "all"
+
+/** Which accepted software is mapped to its product without a person. */
+export type AutoMap = "off" | "named" | "name"
+
 export interface DiscoverySettings {
+  auto_map: AutoMap
+  /** For profiles without a setting of their own. */
+  auto_accept: AutoAccept
   deny_subnets: string[]
   /** The transports discovery may log in with, tried in this order. */
   transports: { ssh_key: boolean; ssh_password: boolean; winrm: boolean }
@@ -19368,6 +22607,8 @@ export interface DiscoverySettings {
   }
   can_change: boolean
   updated_at: string
+  /** There is a login a profile could sign in with. */
+  logins: boolean
 }
 
 export type InventoryRunStatus =
@@ -19378,6 +22619,7 @@ export type InventoryRunStatus =
   | "failed"
   | "skipped"
   | "nothing_read"
+  | "cancelled"
 
 export type InventoryHostStatus =
   | "ok"
@@ -19398,6 +22640,10 @@ export type InventoryHostStatus =
   | "no_outpost"
   | "outpost_offline"
   | "outpost_unsupported"
+  /** Following neighbours. */
+  | "outside"
+  | "not_followed"
+  | "limit"
 
 export interface InventoryRunCounts {
   hosts?: number
@@ -19407,7 +22653,8 @@ export interface InventoryRunCounts {
   [status: string]: number | undefined
 }
 
-/** `inventory` reads packages; `service_scan` scans TCP ports (#451 B3). */
+/** `inventory` logs in and reads packages; `service_scan` scans TCP ports
+ * (#451 B3). */
 export type DiscoveryProfileKind = "inventory" | "service_scan"
 
 /** Where a profile runs: the server, one Outpost, or each host's Outpost. */
@@ -19445,7 +22692,10 @@ export interface InventoryProfile {
   name: string
   description: string
   enabled: boolean
+  /** From before a profile could do both: the first it was given. */
   kind: DiscoveryProfileKind
+  /** What it does, in the order it runs. */
+  kinds: DiscoveryProfileKind[]
   /** Service scan: ports and "a-b" ranges; empty = the default list. */
   ports: (number | string)[]
   /** Service scan: new connections per second across a run. */
@@ -19459,6 +22709,18 @@ export interface InventoryProfile {
   nmap_timing: number
   /** Where it runs; a run on Outposts never falls back to the server. */
   runs_on: DiscoveryRunsOn
+  /** Neighbours may be followed into its ranges (#581); switching it on
+   * clears the authorisation unless a new statement comes with it. */
+  follow_neighbours: boolean
+  /** Its own setting; "" = the tenant's. */
+  auto_accept: AutoAccept | ""
+  /** What the next run accepts: never more than was authorised. */
+  accepts: AutoAccept
+  auto_map: AutoMap | ""
+  /** What the next run maps; "off" while it accepts nothing. */
+  maps: AutoMap
+  /** What stands in the way of accepting; "" when nothing does. */
+  accept_note: string
   outpost_id: string | null
   outpost: DiscoveryOutpost | null
   site_ids: string[]
@@ -19509,6 +22771,17 @@ export interface InventoryProfile {
     finished_at: string | null
     counts: InventoryRunCounts
   } | null
+  /** The last run of each of its kinds. */
+  last_runs: {
+    id: string
+    kind: DiscoveryProfileKind
+    status: InventoryRunStatus
+    created_at: string
+    finished_at: string | null
+    counts: InventoryRunCounts
+  }[]
+  /** When it starts by itself; null when it doesn't. */
+  next_run_at: string | null
   created_at: string
   updated_at: string
 }
@@ -19533,7 +22806,9 @@ export interface InventoryRun {
   id: string
   profile: { id: string; name: string }
   trigger: "manual" | "schedule"
-  kind: DiscoveryProfileKind
+  kind: DiscoveryProfileKind | "follow"
+  /** Following neighbours: how far, and how many devices at most. */
+  options?: { steps?: number; limit?: number }
   started_by_name: string
   /** The profile's authorisation when the run was queued, and who
    * recorded it; blank on runs from before it was kept. */
@@ -19574,8 +22849,21 @@ export interface PackageAdvisoryState {
 /** How discovery read a host, most secure first; `ssh` is an older run. */
 export type InventoryTransport = "ssh_key" | "ssh_password" | "winrm" | "ssh"
 
+/** `GET /api/discovery/follow/`: what a follow run can ride on. */
+export interface FollowOptions {
+  /** Those that allow it. `reason`: why it can't carry one now, "" when it
+   * can. */
+  profiles: { id: string; name: string; reason: string }[]
+  steps: { default: number; max: number }
+  limit: { default: number; max: number }
+}
+
 export interface InventoryHostResult {
   id: string
+  /** Following neighbours: what the neighbour is called, and its distance
+   * from the start. */
+  name?: string
+  step?: number | null
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string
@@ -19589,6 +22877,8 @@ export interface InventoryHostResult {
   /** The host's key was accepted on first use by this run. */
   key_first_use: boolean
   message: string
+  /** Who can accept its host key, when that is why no login was sent. */
+  can_accept_key?: string
   packages: number
   added: number
   removed: number
@@ -19644,16 +22934,33 @@ export interface ObservedService {
   run: string | null
 }
 
+export type FindingPlace =
+  | "services"
+  | "software"
+  // A field of the host itself.
+  | "platform"
+  | "software_version"
+  | "serial_number"
+  | "dns_name"
+
 export type FindingKind =
   | "service"
   | "software"
+  | "join"
   | "cpe"
   // From the package inventory (#451).
   | "platform"
   | "application"
   | "link"
+  // What a source read about the host.
+  | "version"
+  | "serial"
+  | "dns_name"
+  // From either: an application without an end-of-life product.
+  | "eol"
 
-/** A host and the package that put it in an `application`/`link` finding. */
+/** A host and the package that put it in an `application`/`link` finding. For
+ * `eol` the application itself. */
 export interface FindingPackageEvidence {
   kind: "device" | "virtual_machine"
   id: string
@@ -19683,7 +22990,12 @@ export interface FindingEvidence {
 export interface DiscoveryFinding {
   id: string
   kind: FindingKind
-  host: { kind: "device" | "virtual_machine"; id: string; name: string } | null
+  /** `ip_address`: an address without a device or VM. */
+  host: {
+    kind: "device" | "virtual_machine" | "ip_address"
+    id: string
+    name: string
+  } | null
   title: string
   proposal: {
     name?: string
@@ -19697,12 +23009,22 @@ export interface DiscoveryFinding {
      * host's platform now and the end-of-life cycle it gets. */
     platform?: { id: string; name: string } | null
     platform_name?: string
-    current?: { id: string; name: string } | null
+    current?: { id: string; name: string } | string | null
     eol?: { product: string; cycle: string } | null
+    /** `eol`: the end-of-life product the application gets. */
+    product?: { source: string; name: string; label: string }
     /** `application` / `link`. */
     software?: string
     package_names?: string[]
+    /** Also `eol`. */
     hosts?: number
+    /** `version`, `serial`, `dns_name`: what was read, what is recorded now is
+     * in `current`, and who read it, the most trusted first. */
+    value?: string
+    sources?: { source: string; label: string; seen_at: string }[]
+    /** What a new platform gets. */
+    manufacturer_id?: string | null
+    ip_address?: string | { id: string; ip_address: string }
   }
   /** `platform`: what the read found. */
   os?: {
@@ -19711,15 +23033,58 @@ export interface DiscoveryFinding {
     pretty_name: string
     collected_at: string
   }
+  /** `software` of a host that runs an Outpost, in place of `evidence`: the
+   * address it calls from and the name it gives. */
+  outpost?: { address: string; hostname: string; last_seen: string }
   /** `application` / `link`: up to 20 hosts with the package. */
   packages?: FindingPackageEvidence[]
   confidence: ServiceConfidence
   ignored: boolean
+  /** Whether the reader may accept it. */
+  can_accept: boolean
+  /** Where on the host's page its result would stand. */
+  place: FindingPlace
+  /** `platform`: the shared logins that cover the host once it is accepted;
+   * "" for one the reader may not see. */
+  logins?: string[]
   evidence: FindingEvidence[]
+}
+
+/** `POST /api/discovery/findings/accept/`. */
+export interface FindingsAccepted {
+  created: { finding: string; kind: FindingKind; accepted: string }[]
+  /** Findings whose object was there already. */
+  already: string[]
+  refused: { id: string; title: string; reason: string }[]
 }
 
 export interface FindingsPage extends Paginated<DiscoveryFinding> {
   totals: Record<FindingKind, number>
+  /** Open ports on addresses that no device or VM has. */
+  without_host: { ports: number; addresses: number }
+}
+
+/** A finding that was accepted and not taken back. */
+export interface AcceptedFinding {
+  id: string
+  kind: FindingKind
+  title: string
+  confidence: ServiceConfidence | ""
+  host: DiscoveryFinding["host"]
+  /** By a profile, without a person; `accepted_by` authorised it. */
+  automatic: boolean
+  profile: string
+  accepted_by: string
+  accepted_at: string
+}
+
+/** What a new device or VM for an address starts from. */
+export interface AddressHostStart {
+  id: string
+  ip_address: string
+  name: string
+  name_from: "dns" | "certificate" | ""
+  site_id: string | null
 }
 
 /** A host as a profile's scope resolves now (`.../hosts/`). */
@@ -19757,6 +23122,8 @@ export interface PendingHostKey {
   fingerprint: string
   first_seen: string | null
   last_seen: string | null
+  /** For a key accepted elsewhere: the addresses it was accepted for. */
+  accepted_for: string[]
   /** The host has an accepted key of this type and this one differs. */
   mismatch: boolean
   can_accept: boolean
@@ -19777,7 +23144,7 @@ export type SharedCredentialKind =
   | "vmware"
   | "winrm_cert"
 
-/** A login shared by every host its scope matches (Settings → Credentials). */
+/** A login shared by every host its scope matches (DCIM → Device access). */
 export interface SharedCredential {
   id: string
   name: string
@@ -19807,8 +23174,63 @@ export interface SharedCredential {
     sites: { id: string; name: string }[]
     tags: { id: string; name: string; color: string }[]
   }
+  /** Hosts it was set on by hand, besides the scope. */
+  named_hosts: number
+  /** The hosts it is used on that one sees, and how many more there are. Null
+   * in the answer to a save. */
+  hosts: { count: number; hidden: number } | null
+  last_used_at: string | null
+  times_used: number | null
+  /** Asked for one host: what brings it there. */
+  why: SharedLoginReason[] | null
   created_at: string
   updated_at: string
+}
+
+export interface SharedLoginReason {
+  /** "host": set on it by hand. */
+  by: "host" | "all" | "role" | "device_type" | "platform" | "site" | "tag"
+  name: string
+  color: string
+}
+
+/** A host a shared login is used on (monitoring/shared_login_hosts.py). */
+export interface SharedLoginHost {
+  id: string
+  kind: "device" | "virtualmachine"
+  name: string
+  address: string
+  role: { id: string; name: string; color: string } | null
+  site: { id: string; name: string; color: string } | null
+  platform: { id: string; name: string; color: string } | null
+  why: SharedLoginReason[]
+  by_hand: boolean
+  may_change: boolean
+  last_used_at: string | null
+  times_used: number
+  /** Null for a login that is not for SSH, or a host without an address. */
+  key: "accepted" | "not_accepted" | null
+}
+
+export interface SharedLoginHosts {
+  count: number
+  total: number
+  hidden: number
+  page: number
+  results: SharedLoginHost[]
+  facets: Record<
+    "kind" | "site" | "role",
+    { id: string; name: string; count: number }[]
+  >
+}
+
+export interface SharedLoginHolder {
+  kind: "user" | "group"
+  id: number
+  name: string
+  /** Null: not allowed. A list: only at these sites; empty: anywhere. */
+  use: string[] | null
+  reveal: string[] | null
 }
 
 export interface SharedCredentialMatches {
@@ -19838,6 +23260,47 @@ export interface HostPackage {
   cves?: { count: number; severity: VulnSeverity | "" } | null
 }
 
+export interface WindowsHotfix {
+  /** "KB5044281"; "" for a cumulative update from the registry, which has a
+   * `build` ("26300.10251") and no KB number. */
+  id: string
+  build?: string
+  description: string
+  installed_on: string
+}
+
+export type WindowsPartName =
+  | "hotfixes"
+  | "features"
+  | "architecture"
+  | "programs"
+  | "framework"
+  | "dotnet"
+  | "antivirus"
+  | "defender"
+
+/** Where a value was read. */
+export type WindowsSource =
+  "" | "cim" | "registry" | "files" | "services" | "process"
+
+/** One antivirus program of a Windows host (discovery/host_antivirus.py). */
+export interface HostAntivirus {
+  name: string
+  /** Comes with Windows: being there says nothing about being on. */
+  builtin: boolean
+  /** "" when not known. */
+  state: "on" | "off" | "passive" | ""
+  signatures_at: string | null
+  sources: Partial<Record<"name" | "state" | "signatures", WindowsSource>>
+}
+
+export interface WindowsPart {
+  state: "read" | "refused" | "failed" | "not_applicable"
+  source: WindowsSource
+  /** Windows' own code, short. */
+  error: string
+}
+
 export interface HostOsFact {
   os_id: string
   version_id: string
@@ -19854,10 +23317,109 @@ export interface HostOsFact {
    * `Server Core`, `Client`) and the OS architecture (`x64`, `arm64`, `x86`). */
   installation_type: string
   architecture: string
-  hotfixes: { id: string; description: string; installed_on: string }[]
+  hotfixes: WindowsHotfix[]
   features: string[]
+  /** Windows: the updates on it, and how many. */
+  updates?: HostUpdatesState & { count: number }
+  /** Windows: whether each part was read. Empty for a read from before that
+   * was asked. */
+  windows_parts: Partial<Record<WindowsPartName, WindowsPart>>
+  /** Windows: found, looked and found none, could not look; "" for a read that
+   * didn't ask. */
+  antivirus?: "found" | "none" | "unknown" | ""
+  antivirus_programs?: HostAntivirus[]
   transport: InventoryTransport | ""
   collected_at: string
+}
+
+/** What is known about the updates of a host (discovery/host_updates.py). */
+export interface HostUpdatesState {
+  /** Of the last read of the host; `unknown` when nobody noted it. */
+  state: "read" | "refused" | "failed" | "unknown"
+  source: WindowsPart["source"]
+  /** Windows' own code, short. */
+  error: string
+  /** When the list was last read; null when it never was. */
+  read_at: string | null
+  /** The day of the newest update. */
+  last_updated_on: string | null
+}
+
+/** One row of /api/devices/<id>/updates/. */
+export interface HostUpdate {
+  id: string
+  /** Empty for a cumulative update only known by its build. */
+  kb: string
+  build: string
+  kind: string
+  installed_on: string | null
+  /** Microsoft's page of the KB. */
+  url: string
+}
+
+export interface HostUpdatePage extends Paginated<HostUpdate> {
+  /** Null for a host that is not Windows. */
+  updates: HostUpdatesState | null
+}
+
+/** One row of /api/windows-updates/: an update some host has. */
+export interface WindowsUpdateRow {
+  /** The KB, else the build: what its page is opened with. */
+  id: string
+  kb: string
+  build: string
+  kind: string
+  hosts: number
+  first_installed_on: string | null
+  last_installed_on: string | null
+  url: string
+}
+
+/** Whether a host has one update (discovery/windows_updates.py). */
+export type UpdateVerdict =
+  | "installed"
+  | "newer"
+  /** Its build is older. */
+  | "missing"
+  /** Only that its list does not have it: no build to go by. */
+  | "not_listed"
+  | "unknown"
+  | "other_release"
+
+/** /api/windows-updates/<KB or build>/. */
+export interface WindowsUpdateDetail {
+  id: string
+  kb: string
+  build: string
+  url: string
+  hosts: Record<UpdateVerdict, number>
+  /** The builds that brought it, one per release; empty when not known. */
+  builds: string[]
+}
+
+/** One row of /api/windows-updates/<KB or build>/hosts/. */
+export interface WindowsUpdateHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  os: string
+  build: string
+  verdict: UpdateVerdict
+  installed_on: string | null
+  last_updated_on: string | null
+  updates_read_at: string | null
+}
+
+/** One row of /api/program-hosts/?name=: a host that has the program now. */
+export interface ProgramHost {
+  id: string
+  host: { kind: "device" | "virtual_machine"; id: string; name: string }
+  site: { id: string; name: string } | null
+  version: string
+  arch: string
+  publisher: string
+  first_seen: string
+  last_seen: string
 }
 
 export interface HostPackagePage extends Paginated<HostPackage> {
@@ -20300,7 +23862,69 @@ export type ModelPackLibrary =
       fetched_at: string
       packs: LibraryPack[]
       devices: LibraryDevice[]
+      /** How many types the list holds, community ones included. */
+      types: number
     }
+
+/** One row of the library's list of types: a pack's, or a community one. */
+export interface LibraryType {
+  id: string
+  kind: "device" | "module" | "pluggable" | "rack-kit" | "rack-type"
+  vendor: string
+  model: string
+  part_number: string
+  family: string
+  category: string
+  u_height: number | null
+  ports: number
+  bays: number
+  has_3d: boolean
+  packs: string[]
+  /** A community type: added by itself, without a 3D model. */
+  community: boolean
+  /** A community type's YAML in the library. */
+  file: string
+  /** The device or module type a community type already is here. */
+  added: { id: string; name: string } | null
+}
+
+export type LibrarySource = "server" | "browser" | "file"
+
+/** A pack in the copy a browser read: with its zip, for the browser to get. */
+export interface OfferedPack extends LibraryPack {
+  url: string
+  sha256: string
+}
+
+/** The library as this user brought it (GET /api/model-packs/library/offer/). */
+export interface LibraryOffer {
+  catalog_url: string
+  can_install: boolean
+  can_add: ("device" | "module")[]
+  offer: {
+    source: "browser" | "file"
+    file: string
+    fetched_at: string
+    types: number
+    packs: OfferedPack[]
+  } | null
+}
+
+/** One community type's outcome (POST /api/model-packs/library/add/). */
+export interface LibraryAddResult {
+  id: string
+  name: string
+  vendor?: string
+  ok: boolean
+  error: string | null
+  type?: {
+    kind: "device" | "module"
+    id: string
+    name: string
+    created: Record<string, number>
+    notes: string[]
+  }
+}
 
 export interface ModelPackLimits {
   max_bytes: number
@@ -20317,6 +23941,7 @@ export type SetupStep =
   | "connectivity"
   | "use"
   | "site"
+  | "access"
   | "library"
   | "integrations"
   | "done"
@@ -20330,12 +23955,16 @@ export interface SetupState {
     completed_at: string | null
     online: boolean
     auto_update_enabled: boolean
+    default_theme: "system" | "light" | "dark"
+    default_menu_style: "standard" | "side"
   } | null
   tenant: {
     dismissed: boolean
     has_sites: boolean
     interests: string[]
     netbox_import: boolean
+    /** What local IT may see in a tenant that chose local IT, else null. */
+    site_access: SiteAccessSee | null
   } | null
   interest_choices: { id: string; label: string }[]
 }
@@ -20355,4 +23984,1019 @@ export interface Checklist {
   done: number
   total: number
   dismissed: boolean
+}
+
+// ─── Sites overview (docs/features/site-overview.md) ─────────────────────
+
+/** A row of a site's Equipment tab (`/api/sites/<id>/equipment/`): a device,
+ * a part, or an installed module (read only here). */
+export interface SiteEquipmentRow {
+  id: string
+  kind: "device" | "part" | "module"
+  group: "arriving" | "ready"
+  name: string
+  type: { id: string; name: string } | null
+  part_id: string
+  role: { id: string; name: string; color: string } | null
+  status: StatusMini | null
+  expected_on: string | null
+  arrival: Arrival | null
+  order_ref: string
+  serial_number: string
+  asset_tag: string
+  rack: { id: string; name: string } | null
+  position: number | null
+  face: string
+  location: { id: string; name: string } | null
+  /** The device a part is on; null in stock. */
+  device: { id: string; name: string } | null
+  home: "port" | "bay" | "device" | "stock" | null
+  /** No place in a rack yet, and of a type that takes one. */
+  needs_position: boolean
+  u_height: number
+  half_width: boolean
+  full_depth: boolean
+  can_change: boolean
+  /** On its way in a delivery the reader may view (arriving rows). */
+  delivery?: DeliveryBadge | null
+}
+
+export interface SiteEquipmentGroup {
+  /** All of them; `rows` holds the first 500. */
+  count: number
+  late: number
+  rows: SiteEquipmentRow[]
+}
+
+export interface SiteEquipment {
+  arriving: SiteEquipmentGroup
+  ready: SiteEquipmentGroup
+  /** Counted, not listed. Null when the reader may not view devices. */
+  installed: { count: number; statuses: string[] } | null
+  /** The device statuses that mean ready in this answer. */
+  ready_statuses: string[]
+  planned_devices_marked: boolean
+  can_add: boolean
+  add_max: number
+}
+
+/** A name of the Add planned preview, with what stands in its way. */
+export interface SiteEquipmentName {
+  name: string
+  position: number | null
+  rack_side: "" | "left" | "right"
+  error: string | null
+}
+
+export type RiskLevel = "high" | "medium" | "low" | "no_data"
+
+export type RiskCode =
+  | "fix_first"
+  | "critical_alerts"
+  | "past_support"
+  | "high_cves"
+  | "violations"
+  | "ending"
+  | "past_coverage"
+  | "capacity"
+  | "few_versions"
+  | "vulnerabilities_off"
+  | "no_devices"
+  | "not_visible"
+
+export interface RiskReason {
+  code: RiskCode
+  level: RiskLevel
+  /** How many - for `capacity`, the percentage used. */
+  count: number | null
+  /** Its list shows the same number. */
+  linked: boolean
+}
+
+/** One site of `/api/sites/overview/`. A number is null where the reader may
+ * not view what it counts. */
+export interface SiteOverviewRow {
+  id: string
+  name: string
+  region: { id: string; name: string } | null
+  risk: { level: RiskLevel; reasons: RiskReason[] }
+  cves: number | null
+  fix_first: number | null
+  devices: number | null
+  devices_planned: number
+  racks: number | null
+  racks_planned: number
+  capacity: { used: number; total: number; pct: number | null } | null
+  arriving: {
+    devices: number | null
+    parts: number | null
+    late_devices: number
+    late_parts: number
+    /** The earliest expected date of what is on its way. */
+    first_expected_on: string | null
+  }
+  stock: number | null
+  stock_planned: number
+  alerts: number | null
+  ending: number | null
+  tasks: number | null
+  coverage: { known: number; total: number } | null
+  /** The site's address blocks; null where no prefix there is visible. */
+  address_space?: SiteAddressSpace | null
+  /** The numbers whose filtered list shows the same. */
+  linked: string[]
+}
+
+export interface SiteAddressSpace {
+  /** The first top-level block, IPv4 first. */
+  first: string | null
+  /** How many top-level blocks. */
+  blocks: number
+  family: 4 | 6 | null
+  /** The share of the blocks split into smaller prefixes. */
+  used_pct: number | null
+  /** Each role's share, largest first; `size` as prefix lengths ("/19"). */
+  roles: { id: string; name: string; color: string; size: string }[]
+  /** Space held for later, as prefix lengths; out of the other figures. */
+  reserved?: string
+  /** Some of the blocks carry no role. */
+  unlabelled: boolean
+}
+
+export interface SiteOverview {
+  count: number
+  results: SiteOverviewRow[]
+  vulnerabilities_enabled: boolean
+  /** A status offered to devices is marked planned. */
+  planned_devices_marked: boolean
+  installed_rack_statuses: string[]
+  min_version_coverage_pct: number
+}
+
+// ─── Deliveries (docs/features/deliveries.md) ────────────────────────────
+
+export type DeliveryState =
+  "preparing" | "sent" | "partly_delivered" | "delivered" | "cancelled"
+
+export type DeliveryItemState =
+  "pending" | "missing" | "damaged" | "delivered" | "returned" | "removed"
+
+export interface DeliveryPerson {
+  id: number
+  username: string
+  display_name: string
+}
+
+/** A delivery's site; ``id`` is null once the site is deleted. */
+export interface DeliverySite {
+  id: string | null
+  name: string
+}
+
+export interface Delivery {
+  id: string
+  numid: number | null
+  display: string
+  state: DeliveryState
+  state_label: string
+  destination: DeliverySite | null
+  origin: DeliverySite | null
+  supplier: string
+  from_name: string
+  to_name: string
+  responsible: DeliveryPerson | null
+  carrier: string
+  tracking: string
+  expected_on: string | null
+  note: string
+  sent_by: DeliveryPerson | null
+  sent_at: string | null
+  closed_by: DeliveryPerson | null
+  closed_at: string | null
+  declined: boolean
+  reason: string
+  arrival: "due" | "late" | null
+  counts: {
+    devices: number
+    parts: number
+    open: number
+    delivered: number
+    missing: number
+    damaged: number
+  }
+  can: {
+    edit: boolean
+    send: boolean
+    cancel: boolean
+    confirm: boolean
+    decline: boolean
+    delete: boolean
+  }
+  /** In the list only: the last thing somebody did to it. */
+  last_activity: { label: string; at: string; by: string | null } | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DeliveryItemRow {
+  id: string
+  kind: "device" | "part"
+  state: DeliveryItemState
+  state_label: string
+  note: string
+  /** The device or part, when the reader may view it. */
+  object_id: string | null
+  name: string
+  type: string
+  serial_number: string
+  asset_tag: string
+  status: StatusMini | null
+  /** Sent with its own status: confirming leaves status, serial and asset tag. */
+  keeps_status: boolean
+  can_change: boolean
+  confirmed_by: DeliveryPerson | null
+  confirmed_at: string | null
+}
+
+export interface DeliveryDetail extends Delivery {
+  items: DeliveryItemRow[]
+  /** Rows the reader may not view: counted, not named. */
+  hidden: number
+}
+
+/** One line of what happened to a delivery (`…/activity/`), latest first. */
+/** One line of what happened to something, with who was told: a delivery's
+ * activity, a change set's. */
+export interface ActivityLine {
+  id: string
+  kind: string
+  label: string
+  at: string
+  by: ActivityActor | null
+  text: string
+  /** What they wrote: a reason, a note, a comment. */
+  comment: string
+  /** `short: false`: the values are long, only that it changed is said. */
+  changes: {
+    field: string
+    label: string
+    from: string
+    to: string
+    short?: boolean
+  }[]
+  told: {
+    person: ActivityActor | null
+    name: string
+    /** Only for whoever may see it. */
+    address: string
+    bell: boolean
+    mail:
+      | ""
+      | "sent"
+      | "failed"
+      | "no_address"
+      | "turned_off"
+      | "no_server"
+      | "recent"
+    mail_label: string
+  }[]
+  /** A mail to one of them failed. */
+  failed: boolean
+  /** Something a person wrote, that they may change. */
+  note: { id: string; can_edit: boolean; edited_at?: string | null } | null
+}
+
+export interface DeliveryActivity extends ActivityLine {
+  kind:
+    | "made"
+    | "sent"
+    | "changed"
+    | "confirmed"
+    | "removed"
+    | "declined"
+    | "cancelled"
+    | "closed"
+    | "late"
+    | "told"
+    | "note"
+  rows: {
+    id: string
+    kind: "device" | "part"
+    name: string
+    state: DeliveryItemState | "added"
+    outcome: string
+    note: string
+    object_id: string | null
+  }[]
+  /** Rows the reader may not view: counted, not named. */
+  hidden: number
+  due: string | null
+}
+
+export interface ChangeSetActivity extends ActivityLine {
+  kind:
+    | ChangeSetEvent["kind"]
+    | "made"
+    | "reviewed"
+    | "changed"
+    | "told"
+    | "comment"
+  /** The change set that undid it or merged it again. */
+  round: { id: string; name: string } | null
+  /** The change a comment is about; no id once it was taken out. */
+  about: { id: string | null; name: string } | null
+}
+
+export type ActivityActor = DeliveryPerson & { avatar?: UserAvatarInfo | null }
+
+/** "On the way from X, due 3 Jan" on a device or an Equipment row. */
+export interface DeliveryBadge {
+  id: string
+  numid: number | null
+  from: string
+  to: string
+  due: string | null
+  late: boolean
+  state: DeliveryItemState | null
+}
+
+/** A row of a send preview: what happens, and what is in the way. */
+export interface DeliverySendRow {
+  id: string
+  kind: "device" | "part"
+  name: string | null
+  blocked: string[]
+  notes: string[]
+}
+
+export interface DeliverySendResult {
+  rows: DeliverySendRow[]
+  blocked: number
+  from: string
+  to: string
+  status: { id: string; name: string } | null
+  /** Who would be told at the destination. */
+  told: { people: number; mailbox: boolean }
+  checks_keep_running: boolean
+  detail?: string
+  delivery?: { id: string; numid: number | null; state: DeliveryState }
+}
+
+export interface DeliveryCard {
+  deliveries: number
+  devices?: number
+  parts?: number
+  to?: string[]
+  /** The one delivery, when there is only one. */
+  first?: string | null
+}
+
+export interface DeliveryContacts {
+  users: DeliveryPerson[]
+  groups: { id: number; name: string }[]
+  mailbox: string
+  /** Everybody told about deliveries to the site, local IT included. */
+  told: number
+  can_change: boolean
+}
+
+// ─── Blueprints (#542, docs/features/blueprints.md) ────────────────────────────
+
+export type BlueprintParameterType =
+  "text" | "integer" | "boolean" | "choice" | "prefix" | "ip" | "object"
+
+/** What an `object` parameter picks. */
+export type BlueprintObjectType =
+  | "devicetype"
+  | "devicerole"
+  | "platform"
+  | "rackrole"
+  | "racktype"
+  | "vlangroup"
+  | "vrf"
+  // Objects at the target site, not catalog rows.
+  | "device"
+  | "vlan"
+  | "prefix"
+
+export interface BlueprintParameter {
+  name: string
+  type: BlueprintParameterType
+  label: string
+  help: string
+  required: boolean
+  default: string | number | boolean | null
+  min?: number | null
+  max?: number | null
+  min_length?: number | null
+  max_length?: number | null
+  pattern?: string | null
+  choices?: string[]
+  object?: BlueprintObjectType
+}
+
+/** `{kind: count}`: rack, device, interface, cable, vlan, prefix, ip. */
+export type BlueprintSummary = Partial<Record<string, number>>
+
+export interface Blueprint {
+  id: string
+  numid: number | null
+  name: string
+  slug: string
+  description: string
+  body: string
+  version: number
+  parameters: BlueprintParameter[]
+  summary: BlueprintSummary
+  summary_text: string
+  owning_site: { id: string; name: string } | null
+  deployment_count: number
+  /** Holds `deploy` on blueprints at all; the site is checked on review. */
+  can_deploy: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BlueprintWritePayload {
+  name: string
+  slug?: string
+  description?: string
+  body?: string
+  /** Kept on the version this save writes, when it changes the body. */
+  version_note?: string
+  /** On create, under site separation: the owning site; null = global. */
+  owning_site_id?: string | null
+}
+
+/** One saved body of a blueprint; `body` only on the one-version read. */
+export interface BlueprintVersion {
+  id: string
+  version: number
+  note: string
+  created_by: { id: number; username: string; name: string } | null
+  created_at: string
+  /** Deployments whose body is this version's. */
+  deployments: number
+  current: boolean
+  body?: string
+}
+
+export interface BlueprintVersionDiff {
+  from: number
+  to: number
+  diff: string
+  too_large: boolean
+  added: number
+  removed: number
+}
+
+/** What a body may hold, from blueprints/schema.py (GET kinds/). Field kinds:
+ * `str`, `int`, `num`, `bool`, `catalog:<slug>`, `ref:<kind>`, `end`, `iface`. */
+export interface BlueprintKinds {
+  kinds: Record<
+    string,
+    { fields: Record<string, string>; required: string[]; label: string }
+  >
+  entry_keys: string[]
+  /** The keys of an `include` entry: blueprint, as, version, values, … */
+  include_keys?: string[]
+  /** How deep includes nest. */
+  max_depth?: number
+  parameter_types: string[]
+  parameter_keys: Record<string, string[]>
+  parameter_common: string[]
+  object_types: Record<string, string>
+  port_kinds: string[]
+  max_objects: number
+  max_parameters: number
+}
+
+/** A body as plain values: what the builder edits. */
+export interface BlueprintDocument {
+  parameters: Record<string, unknown>
+  objects: unknown[]
+}
+
+export interface BlueprintDump extends BlueprintCheck {
+  body: string
+}
+
+export type BlueprintCaptureKind =
+  "rack" | "device" | "interface" | "cable" | "vlan" | "prefix" | "ip"
+
+export interface BlueprintCaptureAvailable {
+  /** Null when the site is too large to count it. */
+  counts: Record<BlueprintCaptureKind, number | null>
+  max_objects: number
+}
+
+export interface BlueprintCapture {
+  name: string
+  description: string
+  body: string
+  counts: Partial<Record<BlueprintCaptureKind, number>>
+  notes: string[]
+  errors: BlueprintError[]
+}
+
+export interface BlueprintError {
+  where: string
+  message: string
+}
+
+export interface BlueprintCheck extends TemplateCheck {
+  parameters: BlueprintParameter[]
+  summary: BlueprintSummary
+  summary_text: string
+  errors: BlueprintError[]
+}
+
+/** One object of a review or an apply. `id` is set only after apply. */
+export interface BlueprintPlanObject {
+  kind: string
+  ref: string
+  where: string
+  name: string
+  /** `[label, value]` rows: "Type", "Rack", … */
+  detail: [string, string][]
+  errors: string[]
+  id: string | null
+  object_type: string
+  /** New, adopted (there already, left as it is), an existing one it only
+   * uses, or an existing one it changes (a port cabled). */
+  role: BlueprintRowRole
+  /** One line each: what it does to or with the object. */
+  notes: string[]
+  /** A clash with an object that could be adopted instead. */
+  adoptable?: boolean
+  /** A next-free value the run picked, or the one typed in its place. */
+  picked?: { value: string; within: string; override: boolean }
+  /** The include it came from (`closet1`, `closet1.inner`); "" for the
+   * blueprint's own entries. */
+  include?: string
+}
+
+/** One include of a review or a deployment: where its objects came from. */
+export interface BlueprintIncludeGroup {
+  /** `closet1`, or `closet1.inner` for one nested inside it. */
+  path: string
+  as: string
+  slug: string
+  name: string
+  version: number
+  depth: number
+}
+
+/** A blueprint that includes another (GET used-by/). */
+export interface BlueprintUsedBy {
+  id: string
+  numid: number | null
+  name: string
+  slug: string
+  version: number
+}
+
+export type BlueprintRowRole = "created" | "adopted" | "existing" | "changed"
+
+export interface BlueprintPlan {
+  ok: boolean
+  /** Hand back on deploy; empty while the review has errors. */
+  token: string
+  errors: BlueprintError[]
+  value_errors: Record<string, string>
+  objects: BlueprintPlanObject[]
+  summary: BlueprintSummary
+  summary_text: string
+  /** How many objects it adopts, changes, or only uses. */
+  counts: Partial<Record<"adopted" | "changed" | "existing", number>>
+  /** The blueprints it includes, in order. */
+  includes?: BlueprintIncludeGroup[]
+  /** What it makes, counted; empty while the review has errors. */
+  parts: BlueprintParts
+  /** Space, power, cooling and weight of the racks it fills. */
+  checks: BlueprintRackCheck[]
+}
+
+/** What a deploy makes, counted: nothing it adopts or only uses. */
+export interface BlueprintParts {
+  devices: {
+    manufacturer: string
+    model: string
+    count: number
+    u_each: number
+    u_total: number
+  }[]
+  /** By rack type; `type` is empty for a rack without one. */
+  racks: {
+    manufacturer: string
+    type: string
+    u_height: number
+    count: number
+  }[]
+  cables: { type: string; length: string; length_unit: string; count: number }[]
+}
+
+export type BlueprintCheckKind = "space" | "power" | "cooling" | "weight"
+
+/** One physical check of a rack: a warning (apply still allowed) or a
+ * note that figures are missing. A rack the caller can't view has no id,
+ * no kind and no figures. */
+export interface BlueprintRackCheck {
+  rack: { id: string | null; name: string }
+  kind: BlueprintCheckKind | null
+  level: "warning" | "info"
+  text: string
+  used: number | null
+  limit: number | null
+}
+
+export interface BlueprintDeployResult extends BlueprintPlan {
+  deployment: BlueprintDeployment
+}
+
+/** The 409 body: why, and the fresh review. */
+export interface BlueprintConflict {
+  detail: string
+  reason: string
+  plan: BlueprintPlan
+}
+
+export interface BlueprintDeploymentObject {
+  kind: string
+  ref: string
+  object_type: string
+  /** Null when the caller may not view it. */
+  id: string | null
+  name: string
+  hidden: boolean
+  exists: boolean
+  role: "created" | "adopted" | "changed"
+  /** The include it came from; "" for the blueprint's own entries. */
+  include?: string
+}
+
+export type BlueprintDeploymentState = "planned" | "applied" | "removed"
+
+export interface BlueprintDeployment {
+  id: string
+  numid: number | null
+  blueprint: { id: string; name: string; version: number } | null
+  blueprint_name: string
+  blueprint_version: number
+  site: { id: string; name: string }
+  location: { id: string; name: string } | null
+  values: Record<string, unknown>
+  summary: BlueprintSummary
+  summary_text: string
+  cause: string
+  created_by: { id: number; username: string; name: string } | null
+  created_at: string
+  state: BlueprintDeploymentState
+  applied_at: string | null
+  removed_at: string | null
+  removed_by: { id: number; username: string; name: string } | null
+  /** On one deployment only: the planned change it was staged as. */
+  planned_change: {
+    id: string
+    title: string
+    state: string
+    task: string | null
+    board: string | null
+  } | null
+  /** On one deployment only: whether the caller may start a removal. */
+  can_remove: boolean
+  object_count: number
+  /** On one deployment only. */
+  objects: BlueprintDeploymentObject[] | null
+  /** On one deployment only: what it made, counted. */
+  parts: BlueprintParts | null
+  body: string
+  /** The saved version this body is; on one deployment only. */
+  version: { id: string; version: number } | null
+  /** The blueprints it included, as deployed. */
+  includes?: BlueprintIncludeGroup[]
+  /** On one deployment: a newer version of its blueprint, or of a
+   * blueprint it includes; null when it is up to date. */
+  upgrade?: BlueprintUpgradeAvailable | null
+  /** On one deployment: whether the caller may upgrade it. */
+  can_upgrade?: boolean
+  /** On one deployment: its open planned upgrade. */
+  planned_upgrade?: {
+    id: string
+    title: string
+    state: string
+    version: number | null
+    task: string | null
+    board: string | null
+  } | null
+  /** On one deployment: its upgrades, newest first. */
+  revisions?: BlueprintDeploymentRevision[] | null
+}
+
+export interface BlueprintUpgradeAvailable {
+  /** The blueprint's current version. */
+  to: number
+  /** How many versions the deployment is behind. */
+  behind: number
+  /** Included blueprints with a newer version. */
+  includes: { slug: string; name: string; from: number; to: number }[]
+}
+
+export interface BlueprintDeploymentRevision {
+  id: string
+  from_version: number
+  to_version: number
+  created_at: string
+  created_by: { id: number; username: string; name: string } | null
+  changes: { made?: number; changed?: number; removed?: number }
+  cause: string
+}
+
+export type BlueprintUpgradeState =
+  "new" | "changed" | "conflict" | "gone" | "same"
+
+/** One field an upgrade writes: what is there and what the new version
+ * says; `was` is what the old version said (a conflict only). */
+export interface BlueprintUpgradeField {
+  field: string
+  label: string
+  from: string
+  to: string
+  was?: string
+}
+
+/** One row of the upgrade review. */
+export interface BlueprintUpgradeRow extends BlueprintPlanObject {
+  /** The recorded object (matched or gone), or the step's `where` (new). */
+  key: string
+  state: BlueprintUpgradeState
+  /** How it was matched when not by ref: `name` or `position`. */
+  match: "" | "name" | "position"
+  fields: BlueprintUpgradeField[]
+  conflicts: BlueprintUpgradeField[]
+  /** A conflict ticked to overwrite the hand edit. */
+  overwrite?: boolean
+  /** Gone: whether it may be deleted, whether it is ticked, and why not. */
+  removable?: boolean
+  remove?: boolean
+  reasons?: string[]
+  deleted?: boolean
+}
+
+export interface BlueprintUpgradePlan {
+  ok: boolean
+  token: string
+  /** Why there is nothing to apply, when no row says. */
+  problem: string
+  errors: BlueprintError[]
+  value_errors: Record<string, string>
+  from_version: number
+  to_version: number
+  /** The settings to ask for: new ones, and ones the new version refuses. */
+  parameters: BlueprintParameter[]
+  /** The settings it will use: the kept ones and any given. */
+  values: Record<string, unknown>
+  rows: BlueprintUpgradeRow[]
+  /** Existing objects the new rows use or change. */
+  others: BlueprintPlanObject[]
+  counts: Partial<Record<BlueprintUpgradeState, number>>
+  summary: BlueprintSummary
+  summary_text: string
+  parts: BlueprintParts
+  checks: BlueprintRackCheck[]
+  includes?: BlueprintIncludeGroup[]
+}
+
+export interface BlueprintUpgradeConflict {
+  detail: string
+  reason: string
+  plan: BlueprintUpgradePlan
+}
+
+/** One object in the removal review. */
+export interface BlueprintRemovalItem {
+  key: string
+  kind: string
+  object_type: string
+  id: string | null
+  name: string
+  role: string
+  reasons: string[]
+  /** Changed since the deployment: may be ticked to delete anyway. */
+  changed: boolean
+  ticked: boolean
+}
+
+export interface BlueprintRemoval {
+  state: BlueprintDeploymentState
+  delete: BlueprintRemovalItem[]
+  keep: BlueprintRemovalItem[]
+  gone: BlueprintRemovalItem[]
+  ok: boolean
+  problem: string
+  token: string
+}
+
+export interface BlueprintCompareObject {
+  key: string
+  kind: string
+  object_type: string
+  role: string
+  id: string | null
+  name: string
+  state: "unchanged" | "changed" | "missing" | "hidden"
+  changes: { field: string; label: string; expected: string; actual: string }[]
+}
+
+export interface BlueprintCompare {
+  ok: boolean
+  error: string
+  state: BlueprintDeploymentState
+  deployed_version: number
+  blueprint_version: number | null
+  objects: BlueprintCompareObject[]
+  not_made: { kind: string; name: string }[]
+  counts: Partial<
+    Record<"unchanged" | "changed" | "missing" | "hidden" | "not_made", number>
+  >
+  differs: boolean
+}
+
+/** A deployment that made or adopted one object. */
+export interface BlueprintDeploymentRef {
+  id: string
+  numid: number | null
+  blueprint_name: string
+  state: BlueprintDeploymentState
+  site: string
+  role: string
+}
+
+export interface BlueprintStageResult {
+  deployment: BlueprintDeployment
+  planned_change: {
+    id: string
+    title: string
+    task: string | null
+    board: string | null
+  }
+}
+
+/** One row of tags of a tag rule; with a version, only for the hosts it fits. */
+export interface TagRuleStep {
+  id: string
+  version: VersionCond | null
+  tags: Tag[]
+}
+
+/** /api/tag-rules/: a rule that tags devices and VMs by what they have. */
+export interface TagRule {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  object_types: string[]
+  condition: ComplianceExpr
+  refs: Record<string, ComplianceRef>
+  steps: TagRuleStep[]
+  /** The tag stays when the rule no longer matches. */
+  keep: boolean
+  /** The tag also goes where somebody set it by hand. */
+  take_over: boolean
+  runs_as_name: string
+  /** The compliance rule made from it with "Also not allowed". */
+  not_allowed: {
+    id: string
+    name: string
+    severity: ComplianceSeverity
+    enabled: boolean
+  } | null
+  /** Hosts with a tag of this rule, of those you may view. */
+  hosts: number
+  checked_at: string | null
+  /** Why it stands still, or "". */
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** What a tag decides besides being shown. */
+export interface TagUse {
+  key: string
+  label: string
+  count: number
+  /** It gives access: no rule may set the tag. */
+  door: boolean
+}
+
+/** Response of POST /api/tag-rules/preview/. */
+export interface TagRulePreview {
+  tag: number
+  untag: number
+  not_checked: number
+  error: string | null
+  notes?: string[]
+  hosts: {
+    object_type: string
+    id: string
+    name: string
+    site_name: string
+    change: "tag" | "untag"
+    tags: string[]
+    found: string
+  }[]
+  uses: Record<string, TagUse[]>
+}
+
+export type TagRuleHostState = "tagged" | "not_checked" | "exception"
+/** GET /api/tag-rules/<id>/hosts/: one page of one state. */
+export interface TagRuleHosts {
+  count: number
+  counts: Record<TagRuleHostState, number>
+  results: {
+    object_type: string
+    object_id: string
+    object_repr: string
+    site_name: string
+    detail: string
+    link: string
+    tags: Tag[]
+    since: string | null
+  }[]
+}
+
+/** What a ready-made rule waits for before it can be switched on. */
+export type ReadyMadeNeed =
+  "" | "programs" | "versions" | "roles" | "names" | "eol"
+/** GET /api/tag-rules/ready-made/: one question with one rule. */
+export interface ReadyMadeUse {
+  key: string
+  kind: "programs" | "versions" | "days" | "fixed" | "missing" | "eol"
+  /** What the days are of, such as "The newest update". */
+  days_of: string
+  name: string
+  about: string
+  info: string
+  needs: ReadyMadeNeed
+  /** What it asks for is known of no host yet: not read, its ports not scanned, or
+   * no platform with end-of-life data. */
+  waits: "" | "read" | "scan" | "platform"
+  /** Hosts it hits; null when nobody knows or you may not see it. */
+  hosts: number | null
+  error: string
+  /** The tag it proposes. Without an id there is no such tag yet. */
+  tag: Pick<Tag, "name" | "color"> & Partial<Tag>
+  rule: {
+    id: string
+    kind: "tag" | "compliance"
+    name: string
+    enabled: boolean
+    /** Somebody edited it since it was added. */
+    changed: boolean
+    keep: boolean
+    tags: Tag[]
+    /** Hosts that have its tag now. */
+    tagged: number
+    not_allowed: ComplianceSeverity | null
+  } | null
+  /** You may switch it. */
+  may: boolean
+}
+export interface ReadyMade {
+  uses: ReadyMadeUse[]
+  may_ban: boolean
+}
+export interface ReadyMadeOptions {
+  programs: string[]
+  versions: Record<string, string>
+  roles: string[]
+  names: string[]
+  days: number | null
+}
+/** /api/tag-rules/ready-made/<key>/: its choices and what it hits with them. */
+export interface ReadyMadeDetail {
+  key: string
+  needs: ReadyMadeNeed
+  options: ReadyMadeOptions
+  programs: {
+    key: string
+    label: string
+    looks_for: string[]
+    one_user: boolean
+    proposed: string
+    why: "" | "supported" | "faults"
+    year: boolean
+    hosts: number | null
+  }[]
+  place: {
+    name: string
+    about: string
+    guessed: boolean
+    ref: NonNullable<ComplianceField["ref"]>
+    refs: Record<string, ComplianceRef>
+  } | null
+  hosts: { object_type: string; id: string; name: string; found: string }[]
+  total: number | null
+  not_checked: number
+  error: string
 }

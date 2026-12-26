@@ -68,10 +68,12 @@ class SetupStateTests(_Base):
         self.login(self.root)
         body = self.get()
         self.assertEqual(body["auto_open"], "deployment")
-        self.assertEqual(body["steps"], ["welcome", "connectivity", "use", "site", "library",
-                                         "integrations", "done"])
+        self.assertEqual(body["steps"], ["welcome", "connectivity", "use", "site", "access",
+                                         "library", "integrations", "done"])
         self.assertEqual(body["deployment"], {"completed_at": None, "online": True,
-                                              "auto_update_enabled": False})
+                                              "auto_update_enabled": False,
+                                              "default_theme": "system",
+                                              "default_menu_style": "standard"})
         self.assertEqual(body["tenant"]["interests"], [])
 
     def test_tenant_admin_sees_tenant_steps_only(self):
@@ -125,6 +127,34 @@ class SetupStateTests(_Base):
         self.login(self.oadmin, self.tenant)
         self.post({"interests": ["racks"]})
         self.assertEqual(TenantSettings.for_tenant(self.tenant).onboarding_state, {})
+
+    def look(self, user):
+        self.login(user)
+        r = self.client.get("/api/me/prefs/").json()
+        return r["values"]["menu_style"], r["defaults"]["menu_style"], \
+            self.client.get("/api/me/").json()["default_theme"]
+
+    def test_the_look_picked_here_is_for_users_who_picked_none(self):
+        self.login(self.plain)
+        self.client.put("/api/me/prefs/", {"menu_style": "standard"},
+                        content_type="application/json")
+        self.login(self.root)
+        r = self.post({"default_theme": "dark", "default_menu_style": "side"})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.look(self.tadmin), ("side", "side", "dark"))
+        self.assertEqual(self.look(self.plain), ("standard", "side", "dark"))
+        self.client.logout()
+        # The sign-in page has it too.
+        self.assertEqual(self.client.get("/api/me/").json()["default_theme"], "dark")
+
+    def test_only_a_deployment_admin_sets_the_look_and_only_to_a_choice(self):
+        self.login(self.tadmin)
+        self.assertEqual(self.post({"default_theme": "dark"}).status_code, 403)
+        self.login(self.root)
+        for bad in ({"default_theme": "pink"}, {"default_menu_style": None},
+                    {"default_menu_style": ["side"]}):
+            self.assertEqual(self.post(bad).status_code, 400, bad)
+        self.assertEqual(DeploymentSettings.load().default_theme, "system")
 
     def test_strict_validation(self):
         self.login(self.root)
@@ -314,6 +344,17 @@ class ChecklistTests(_Base):
         FloorPlan.objects.create(tenant=self.tenant, site=site, name="F")
         self.assertTrue(self.done("floorplan"))
 
+    def test_data_quality(self):
+        from compliance.models import ComplianceRule
+
+        self.assertEqual(self.items()["compliance"]["to"], "/compliance")
+        ComplianceRule.objects.create(tenant=self.other, name="r", object_type="device",
+                                      check_type="required", field="name")
+        self.assertFalse(self.done("compliance"))
+        ComplianceRule.objects.create(tenant=self.tenant, name="r", object_type="device",
+                                      check_type="required", field="name")
+        self.assertTrue(self.done("compliance"))
+
     def test_monitoring_on_a_prefix(self):
         from monitoring.models import CheckAssignment, CheckKind, CheckTemplate
 
@@ -336,7 +377,18 @@ class ChecklistTests(_Base):
         self.assertFalse(self.done("email"))
         # Deployment admins are sent to the deployment page, tenant admins to theirs.
         self.assertEqual(self.items()["email"]["to"], "/settings/email")
-        self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/tenant-email")
+        self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/email")
+
+    def test_address(self):
+        self.assertFalse(self.done("address"))
+        ds = DeploymentSettings.load()
+        ds.public_base_url = "danbyte.example.com"  # nothing a link can start with
+        ds.save()
+        self.assertFalse(self.done("address"))
+        ds.public_base_url = "https://danbyte.example.com"
+        ds.save()
+        self.assertTrue(self.done("address"))
+        self.assertNotIn("address", self.items(self.tadmin))
 
     def test_backups(self):
         from backups.models import BackupSchedule
@@ -387,7 +439,11 @@ class ChecklistTests(_Base):
         self.assertIn("site", ids)  # not tied to an interest
 
     def test_integration_items_follow_the_switches(self):
-        from integrations.models import VirtualizationSource, WindowsServerConnection
+        from integrations.models import (
+            ServiceNowConnection,
+            VirtualizationSource,
+            WindowsServerConnection,
+        )
         from oxidized.models import OxidizedConnection
         from prtg.models import PrtgConnection
         from zabbix.models import ZabbixConnection
@@ -397,10 +453,11 @@ class ChecklistTests(_Base):
                           virt_vcloud_enabled=True, dhcp_sync_enabled=True,
                           dns_sync_enabled=True, zabbix_enabled=True, prtg_enabled=True,
                           oxidized_enabled=True, ai_access_enabled=True,
-                          ai_chat_enabled=True)
+                          ai_chat_enabled=True, servicenow_enabled=True)
         body = self.items()
         for k in ("int-proxmox", "int-vcenter", "int-vcloud", "int-dhcp", "int-dns",
-                  "int-zabbix", "int-prtg", "int-oxidized", "int-agents", "int-chat"):
+                  "int-zabbix", "int-prtg", "int-oxidized", "int-servicenow",
+                  "int-agents", "int-chat"):
             self.assertIn(k, body)
             self.assertFalse(body[k]["done"], k)
         VirtualizationSource.objects.create(tenant=self.tenant, name="pve", host="pve",
@@ -413,6 +470,8 @@ class ChecklistTests(_Base):
                                       url="https://p.example.com")
         OxidizedConnection.objects.create(tenant=self.tenant, name="o",
                                           url="https://o.example.com")
+        ServiceNowConnection.objects.create(tenant=self.tenant, name="s",
+                                            instance="s.service-now.com")
         from auth_api.models import ApiToken
 
         ApiToken.objects.create(user=self.root, tenant=self.tenant, name="t",
@@ -422,7 +481,7 @@ class ChecklistTests(_Base):
         ds.save()
         body = self.items()
         for k in ("int-proxmox", "int-dhcp", "int-zabbix", "int-prtg", "int-oxidized",
-                  "int-agents", "int-chat"):
+                  "int-servicenow", "int-agents", "int-chat"):
             self.assertTrue(body[k]["done"], k)
         for k in ("int-vcenter", "int-vcloud", "int-dns"):
             self.assertFalse(body[k]["done"], k)

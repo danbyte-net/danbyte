@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { BookOpen, ChevronDown, ChevronRight, X } from "lucide-react"
+import { BookOpen, ChevronDown, ChevronRight, Rocket, X } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { Checklist, ChecklistItem } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { docsUrl } from "@/lib/docs"
+import { GETTING_STARTED_EVENT, openSetupWizard } from "@/lib/setup-events"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -104,7 +106,11 @@ export function ChecklistItems({
           </span>
           {!item.done && (
             <Button size="sm" variant="outline" asChild>
-              <Link to={item.to as never} onClick={onNavigate}>
+              <Link
+                to={item.to.split("#")[0] as never}
+                hash={item.to.split("#").at(1)}
+                onClick={onNavigate}
+              >
                 Open <ChevronRight className="size-3.5" />
               </Link>
             </Button>
@@ -193,14 +199,6 @@ export function ChecklistCard() {
   )
 }
 
-const OPEN_EVENT = "danbyte:open-getting-started"
-
-/** Open the full getting-started list from anywhere (user menu, Guides);
- * a dismissed list is shown again. */
-export function openGettingStarted() {
-  window.dispatchEvent(new Event(OPEN_EVENT))
-}
-
 /** The full list in a dialog, mounted once in the app shell. */
 export function GettingStartedDialog() {
   const [open, setOpen] = useState(false)
@@ -211,8 +209,8 @@ export function GettingStartedDialog() {
       setOpen(true)
       restore(false)
     }
-    window.addEventListener(OPEN_EVENT, h)
-    return () => window.removeEventListener(OPEN_EVENT, h)
+    window.addEventListener(GETTING_STARTED_EVENT, h)
+    return () => window.removeEventListener(GETTING_STARTED_EVENT, h)
   }, [restore])
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -235,6 +233,18 @@ export function GettingStartedDialog() {
             onNavigate={() => setOpen(false)}
           />
         )}
+        <DialogFooter>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setOpen(false)
+              openSetupWizard()
+            }}
+          >
+            <Rocket className="size-3.5" /> Run setup again
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

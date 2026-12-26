@@ -61,6 +61,7 @@ export function CustomFieldGroupForm({
         objectType: "customization.customfieldgroup",
         endpoint: "/api/custom-field-groups/",
         id: isEdit ? group!.id : undefined,
+        base: group,
         payload,
       })
     },

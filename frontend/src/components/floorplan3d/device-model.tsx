@@ -12,7 +12,7 @@ import { coversKey } from "@/lib/port-covers"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
 import { useStacksMode } from "@/lib/stacks-pref"
 
-import { isBayLabel, upInModel } from "./bay-label"
+import { disposeSerials, isBayLabel, upInModel } from "./bay-label"
 import { glbBudgetError } from "./glb-budget"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
@@ -413,6 +413,13 @@ export interface ReadyPart {
   entry: ModelEntry
 }
 
+/** The serial numbers a drawn device's stickers may show: its own, and its
+ * installed modules' by bay name. */
+export interface ModelSerials {
+  device?: string | null
+  bays: Readonly<Record<string, string>>
+}
+
 /** The parts of `planned` whose models have loaded. */
 export function readyParts(
   planned: readonly {
@@ -475,6 +482,7 @@ export function PlacedModel({
   showPlugs = false,
   pluggables = "show",
   deviceId,
+  serials,
   overlay,
 }: {
   entry: ModelEntry
@@ -501,6 +509,9 @@ export function PlacedModel({
   /** The device drawn: in the 3D room its cords' cable ends are published
    * under it (cord-ends), so its cable runs start at them. */
   deviceId?: string
+  /** The serial numbers to print on the stickers (bay-label): one device
+   * seen up close, never a whole room. */
+  serials?: ModelSerials | null
   /** Drawn in the assembled model's own frame, beside it: a viewer's bay
    * hit boxes. Gets the assembled root and the bays a part was posed in. */
   overlay?: (root: THREE.Object3D, drawn: ReadonlySet<string>) => ReactNode
@@ -509,9 +520,10 @@ export function PlacedModel({
   const partsKey = parts
     .map(
       (p) =>
-        `${p.bay}\u0001${p.position}\u0001${p.label ?? ""}\u0001${p.entry.scene?.uuid}`
+        `${p.bay}\u0001${p.position}\u0001${p.label ?? ""}\u0001${p.entry.scene?.uuid}\u0001${serials?.bays[p.bay] ?? ""}`
     )
     .join("\u0000")
+  const serial = serials?.device || null
   // Which way the bay labels stand: the world's up in the model's frame.
   const [rx, ry, rz] = [fit.rotation.x, fit.rotation.y, fit.rotation.z]
   const upKey = `${rx}:${ry}:${rz}`
@@ -525,11 +537,13 @@ export function PlacedModel({
         bay: p.bay,
         position: p.position,
         label: p.label,
+        serial: serials?.bays[p.bay],
         scene: p.entry.scene!,
       })),
       bays,
       emptyMode,
-      upInModel(fit.rotation)
+      upInModel(fit.rotation),
+      serial
     )
     assembled.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return
@@ -541,7 +555,8 @@ export function PlacedModel({
     return assembled
     // The keys stand for parts, bays and the fit's turn: a re-render with
     // equal ones keeps the assembled copy.
-  }, [entry.scene, partsKey, baysKey, emptyMode, upKey])
+  }, [entry.scene, partsKey, baysKey, emptyMode, upKey, serial])
+  useEffect(() => () => disposeSerials(obj), [obj])
   // Status LEDs: each led: node's meshes take the shared material for its
   // state - on a state change only (the key), never per frame. Skipped
   // while ghosted; the ghost effect below puts these materials back after.

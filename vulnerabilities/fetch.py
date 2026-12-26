@@ -579,8 +579,11 @@ def _osv_stale(seen: dict[str, str]) -> list[str]:
     ids = sorted(seen)
     for i in range(0, len(ids), 1000):
         chunk = ids[i:i + 1000]
-        for osv in Cve.objects.filter(osv__has_any_keys=chunk).values_list("osv", flat=True):
+        for vuln_id, osv in Cve.objects.filter(osv__has_any_keys=chunk).values_list(
+                "vuln_id", "osv"):
             for k, v in (osv or {}).items():
+                if k == vuln_id and isinstance(v, dict) and "upstream" not in v:
+                    continue  # stored before it was asked which CVEs it names
                 if k in seen and isinstance(v, dict):
                     stored[k] = v.get("modified", "")
     out = []

@@ -369,6 +369,8 @@ def connect_options(*, username: str, password: str | None = None,
         "known_hosts": pinned,
         "agent_path": None,
         "config": None,
+        # Off: a little can unpack to a lot in the worker's memory.
+        "compression_algs": None,
         "gss_auth": False,
         "host_based_auth": False,
         "kbdint_auth": False,
@@ -391,9 +393,19 @@ def connect_options(*, username: str, password: str | None = None,
     return opts
 
 
+#: What is kept of a failed command's own words, for the run's page.
+MAX_SAID = 170
+
+
 async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
-    """Run one constant command; stdin closed, stderr discarded, stdout
-    capped at :data:`MAX_OUTPUT`."""
+    """Run one constant command; stdin closed, stdout capped at
+    :data:`MAX_OUTPUT`."""
+    status, out, _ = await _run_all(conn, command, timeout)
+    return status, out
+
+
+async def _run_all(conn, command: str, timeout: float) -> tuple[int | None, bytes, bytes]:
+    """As :func:`_run`, with the start of stderr."""
     import asyncssh
 
     from .inventory_windows import COMMANDS as WINDOWS_COMMANDS
@@ -401,8 +413,8 @@ async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
     if command not in COMMANDS.values() and command not in WINDOWS_COMMANDS.values():
         raise InventoryError(FAILED, "Not an inventory command.")
     proc = await conn.create_process(command, encoding=None, stdin=asyncssh.DEVNULL,
-                                     stderr=asyncssh.DEVNULL)
-    chunks, total = [], 0
+                                     stderr=asyncssh.PIPE)
+    chunks, total, errors = [], 0, b""
 
     async def read():
         nonlocal total
@@ -417,55 +429,101 @@ async def _run(conn, command: str, timeout: float) -> tuple[int | None, bytes]:
                                              f"{MAX_OUTPUT // (1024 * 1024)} MB.")
             chunks.append(data)
 
-    await asyncio.wait_for(read(), timeout)
+    async def read_errors():
+        # Read to the end, or a talkative command would wait for it.
+        nonlocal errors
+        while data := await proc.stderr.read(65536):
+            errors = (errors + data)[:4096]
+
+    await asyncio.wait_for(asyncio.gather(read(), read_errors()), timeout)
     await asyncio.wait_for(proc.wait_closed(), max(1.0, timeout))
-    return proc.exit_status, b"".join(chunks)
+    return proc.exit_status, b"".join(chunks), errors
+
+
+def _said(status: int | None, out: bytes, errors: bytes) -> str:
+    """How a command ended and the start of what it wrote, on one line."""
+    ended = "It gave no exit code" if status is None else f"It ended with {status}"
+    text = _text(errors or out)
+    if text.startswith("#< CLIXML"):
+        # PowerShell's errors over SSH: XML, with the progress bar among them.
+        text = "".join(re.findall(r'<S S="Error">([^<]*)</S>', text)).replace("_x000D__x000A_",
+                                                                              " ")
+    words = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
+    if not words:
+        return f"{ended} and wrote nothing."
+    return f"{ended}: {words[:MAX_SAID]}"
 
 
 def _text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-async def read_windows(conn, timeout: float) -> InventoryResult:
-    """The fixed PowerShell inventory (``inventory_windows``) over ``conn``."""
+async def read_windows(conn, timeout: float, deadline: float | None = None) -> InventoryResult:
+    """The fixed PowerShell inventory (``inventory_windows``) over ``conn``, then the
+    second script (``windows_facts``) on the same connection. What the first gave is
+    kept whatever becomes of the second."""
     from . import inventory_windows as win
+    from . import windows_facts
 
-    status, out = await _run(conn, win.COMMANDS["powershell"], timeout)
+    loop = asyncio.get_running_loop()
+    deadline = deadline or loop.time() + timeout
+    status, out, errors = await _run_all(conn, win.COMMANDS["powershell"], timeout)
     if status != 0 or not out.strip():
-        return InventoryResult(FAILED, "PowerShell could not read the inventory.",
+        return InventoryResult(FAILED, "PowerShell could not read the inventory. "
+                                       + _said(status, out, errors),
                                os={"id": "windows"}, manager="windows")
-    return windows_result(_text(out))
+    left = min(windows_facts.TIMEOUT, deadline - loop.time() - 2)
+    if left < 1:
+        return windows_result(_text(out), windows_facts.failed("Timeout"))
+    try:
+        # Bounded as a whole: a command waits for its output and then for its end.
+        status, more = await asyncio.wait_for(_run(conn, win.COMMANDS["facts"], left), left)
+        facts = windows_facts.parse(_text(more) if status in (0, None) else "")
+    except TimeoutError:
+        facts = windows_facts.failed("Timeout")
+    except Exception as exc:  # noqa: BLE001 - the programs are read, keep them
+        facts = windows_facts.failed(type(exc).__name__)
+    return windows_result(_text(out), facts)
 
 
-def windows_result(text: str) -> InventoryResult:
+def windows_result(text: str, more=None) -> InventoryResult:
     """A result from the Windows script's output: the programs as
-    ``generic`` packages (inventory, not matched against OSV)."""
+    ``generic`` packages (inventory, not matched against OSV). ``more`` is what the
+    second script gave (``windows_facts.Facts``)."""
     from . import inventory_windows as win
 
     try:
         facts = win.parse_inventory(text)
     except win.WindowsParseError as exc:
         return InventoryResult(FAILED, str(exc), os={"id": "windows"}, manager="windows")
+    if more is not None:
+        win.add_facts(facts, more)
     packages = [Package("generic", p.name, p.version, p.arch, publisher=p.publisher)
                 for p in facts.programs]
     return InventoryResult(OK, "", os=win.os_facts(facts), manager="windows",
                            packages=packages, truncated=facts.truncated)
 
 
-async def read_host(conn, timeout: float) -> InventoryResult:
+async def read_host(conn, timeout: float, deadline: float | None = None) -> InventoryResult:
     """os-release, then the package list of the host's package manager. A
-    host with no os-release that answers ``cmd /c ver`` as Windows is read
-    with the Windows script instead."""
+    host whose SSH server is OpenSSH for Windows, or that has no os-release and
+    answers ``cmd /c ver`` as Windows, is read with the Windows script instead."""
     from . import inventory_windows as win
 
+    # First: it is the same in every language, and a Windows host whose shell is
+    # Git Bash or WSL has an os-release that isn't the host's.
+    if win.is_windows_ssh(conn.get_extra_info("server_version")):
+        return await read_windows(conn, timeout, deadline)
     status, out = await _run(conn, COMMANDS["os_release"], timeout)
     if status != 0 or not out.strip():
         status, out = await _run(conn, COMMANDS["os_release_fallback"], timeout)
     if status != 0 or not out.strip():
-        status, out = await _run(conn, win.COMMANDS["ver"], timeout)
-        if status == 0 and win.parse_ver(_text(out)):
-            return await read_windows(conn, timeout)
-        raise InventoryError(UNSUPPORTED, "The host has no readable os-release.")
+        status, out, errors = await _run_all(conn, win.COMMANDS["ver"], timeout)
+        if win.parse_ver(_text(out)):
+            return await read_windows(conn, timeout, deadline)
+        raise InventoryError(UNSUPPORTED, "Neither a Linux host with an os-release nor "
+                                          "Windows. Asked for its Windows version: "
+                                          + _said(status, out, errors))
     os_facts = parse_os_release(_text(out))
     manager = package_manager(os_facts)
     if manager is None:
@@ -509,9 +567,10 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
         return _key_dict(key) if key is not None else None
 
     async def go():
+        deadline = asyncio.get_running_loop().time() + timeout
         async with asyncssh.connect(host, port=port, connect_timeout=min(timeout, 15),
                                     login_timeout=min(timeout, 30), **opts) as conn:
-            return await read_host(conn, timeout)
+            return await read_host(conn, timeout, deadline)
 
     def done(r: InventoryResult) -> InventoryResult:
         if first_use:
@@ -526,7 +585,7 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
         return done(InventoryResult(HOST_KEY_REFUSED,
                                     "The host key does not match an accepted key."))
     except asyncssh.PermissionDenied:
-        return done(InventoryResult(AUTH_FAILED, "The host refused the credential."))
+        return done(InventoryResult(AUTH_FAILED, "The host refused the login."))
     except TimeoutError:
         return done(InventoryResult(TIMEOUT, f"No answer within {int(timeout)} s."))
     except (OSError, asyncssh.Error) as exc:
@@ -632,7 +691,7 @@ async def read_with_logins(address: str, logins: list[dict], *, known_hosts: byt
         if transport != "winrm" and not str(cred.get("username") or "").strip():
             # Never a guessed user (root, or the local account).
             tried.append({"transport": transport, "outcome": "skipped",
-                          "reason": "The credential has no user name."})
+                          "reason": "The login has no username."})
             continue
         if transport == "winrm":
             if collect_winrm is None:
@@ -745,6 +804,51 @@ def verify_host_key(value) -> dict | None:
     return out
 
 
+def _parts_from(value) -> dict:
+    """What became of each part of a Windows read. An Outpost from before that
+    was said sends none."""
+    from . import inventory_windows as win
+
+    if value in (None, {}):
+        return {}
+    if not isinstance(value, dict):
+        raise WireError("os.windows.parts is an object.")
+    out = {}
+    for name in win.PARTS:
+        part = value.get(name)
+        if part is None:
+            continue
+        if not isinstance(part, dict) or part.get("state") not in win.PART_STATES \
+                or part.get("source") not in win.SOURCES:
+            raise WireError("os.windows.parts does not parse.")
+        out[name] = {"state": part["state"], "source": part["source"],
+                     "error": _s(part.get("error"), 64)}
+    return out
+
+
+def _antivirus_from(value) -> list[dict]:
+    from . import inventory_windows as win
+    from . import windows_facts as wf
+
+    if value in (None, []):
+        return []
+    if not isinstance(value, list) or len(value) > wf.MAX_ANTIVIRUS + 1:
+        raise WireError("os.windows.antivirus is not a list.")
+    out = {}
+    for a in value:
+        sources = a.get("sources") if isinstance(a, dict) else None
+        name = _s(a.get("name"), 128).strip() if isinstance(a, dict) else ""
+        if not name or a.get("state") not in wf.STATES or not isinstance(a.get("builtin"), bool) \
+                or not isinstance(sources, dict) \
+                or any(sources.get(k, "") not in win.SOURCES for k in wf.SOURCE_KEYS):
+            raise WireError("os.windows.antivirus does not parse.")
+        out[name.lower()] = {
+            "name": name, "builtin": a["builtin"], "state": a["state"],
+            "signatures_at": wf.time_from(a.get("signatures_at")),
+            "sources": {k: sources[k] for k in wf.SOURCE_KEYS if sources.get(k)}}
+    return list(out.values())
+
+
 def _os_from(value) -> dict:
     if value in (None, {}):
         return {}
@@ -764,6 +868,8 @@ def _os_from(value) -> dict:
            "name": _s(value.get("name"), MAX_FIELD).strip()}
     win = value.get("windows")
     if win is not None:
+        from .inventory_windows import is_feature_id
+
         if not isinstance(win, dict):
             raise WireError("os.windows is an object.")
         ubr = win.get("ubr")
@@ -778,6 +884,11 @@ def _os_from(value) -> dict:
         if not isinstance(features, list) or len(features) > MAX_FEATURES \
                 or not all(isinstance(f, str) for f in features):
             raise WireError("os.windows.features is not a list of names.")
+        # An Outpost from before sends none.
+        ids = win.get("feature_ids")
+        if ids is not None and (not isinstance(ids, list) or len(ids) != len(features)
+                                or not all(map(is_feature_id, ids))):
+            raise WireError("os.windows.feature_ids is not a list of their numbers.")
         out["windows"] = {
             "product_name": _s(win.get("product_name"), 128),
             "edition": _s(win.get("edition"), 64),
@@ -786,8 +897,12 @@ def _os_from(value) -> dict:
             "installation_type": _s(win.get("installation_type"), 32),
             "architecture": _s(win.get("architecture"), 32),
             "hotfixes": [{"id": _s(h.get("id"), 16), "description": _s(h.get("description"), 64),
-                          "installed_on": _s(h.get("installed_on"), 32)} for h in hotfixes],
-            "features": [_s(f, 64) for f in features],
+                          "installed_on": _s(h.get("installed_on"), 32),
+                          **({"build": _s(h.get("build"), 16)} if h.get("build") else {})}
+                         for h in hotfixes],
+            "features": [_s(f, 64) for f in features], "feature_ids": ids,
+            "parts": _parts_from(win.get("parts")),
+            "antivirus": _antivirus_from(win.get("antivirus")),
         }
     return out
 

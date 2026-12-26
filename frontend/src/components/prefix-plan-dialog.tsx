@@ -4,8 +4,9 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Plus, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api  } from "@/lib/api"
-import type {Status} from "@/lib/api";
+import { api } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
+import type { Status } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { parseSize, scopeError } from "@/lib/prefix-free"
@@ -218,9 +219,7 @@ export function PrefixPlanDialog({
       toast.success(
         `Created ${data.created.length} prefix${data.created.length === 1 ? "" : "es"} in ${data.parent.cidr}`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       setConfirming(false)
       onOpenChange(false)
     },
@@ -399,6 +398,7 @@ export function PrefixPlanDialog({
               onChange={setGrowth}
             />
             <Button
+              writes="POST /api/prefixes/{}/plan/"
               variant="outline"
               disabled={!ready || run.isPending}
               onClick={() => run.mutate(true)}
@@ -450,6 +450,7 @@ export function PrefixPlanDialog({
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/prefixes/{}/plan/"
               disabled={run.isPending}
               onClick={(e) => {
                 e.preventDefault()

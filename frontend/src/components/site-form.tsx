@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTimezoneOptions } from "@/lib/use-timezones"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -55,9 +56,17 @@ import {
   BindingDraftsProvider,
   useBindingDraftsRoot,
 } from "@/lib/binding-drafts"
-import { useSaveObject } from "@/lib/save-object"
+import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { invalidateSiteViews } from "@/lib/site-cache"
 import { useMe } from "@/lib/use-me"
+import { apiErrorToast } from "@/lib/api-toast"
+import { SiteAccessNew } from "@/components/site-access/site-access-new"
+import {
+  afterSiteAccess,
+  applySiteAccess,
+  useMaySetUpSiteAccess,
+  useSiteAccess,
+} from "@/components/site-access/site-access"
 
 export interface SiteFormProps {
   /** Extra card rendered in the right column (the edit page's address-scope
@@ -91,6 +100,7 @@ export function SiteForm({
   const bindingDrafts = useBindingDraftsRoot()
 
   const [name, setName] = useState(site?.name ?? "")
+  const [code, setCode] = useState(site?.code ?? "")
   const [regionId, setRegionId] = useState<string | null>(
     site?.region?.id ?? null
   )
@@ -117,9 +127,18 @@ export function SiteForm({
     site?.custom_fields ?? {}
   )
 
+  // A planned site isn't made yet, so neither is its group.
+  const planning = !!usePlanTarget()
+  const offerLocalIt = useMaySetUpSiteAccess() && !isEdit && !planning
+  const access = useSiteAccess(offerLocalIt)
+  const [localItPick, setLocalIt] = useState<boolean | null>(null)
+  const localIt = offerLocalIt && (localItPick ?? !!access.data?.see)
+  const see = access.data?.see ?? "all"
+
   useEffect(() => {
     if (!site) return
     setName(site.name)
+    setCode(site.code ?? "")
     setRegionId(site.region?.id ?? null)
     setLocation(site.location)
     setLatitude(site.latitude ?? "")
@@ -194,6 +213,7 @@ export function SiteForm({
     mutationFn: async () => {
       const payload: SiteWritePayload = {
         name: name.trim(),
+        code: code.trim(),
         region_id: regionId,
         location: location.trim(),
         time_zone: timeZone.trim(),
@@ -212,9 +232,19 @@ export function SiteForm({
         objectType: "api.site",
         endpoint: "/api/sites/",
         id: isEdit ? site.id : undefined,
+        base: site,
         payload,
       })
       await bindingDrafts.commit()
+      if (localIt) {
+        // The site is saved: a failure here must not send the form again.
+        try {
+          await applySiteAccess({ sites: [saved.id], see, remember: false })
+          afterSiteAccess(qc)
+        } catch (e) {
+          apiErrorToast(e)
+        }
+      }
       return saved
     },
     onSuccess: (saved) => {
@@ -239,15 +269,26 @@ export function SiteForm({
       <FormColumns>
         <FormColumn>
           <FormSection title="Site" card>
-            <FormText
-              label="Name"
-              required
-              autoFocus={!isEdit}
-              placeholder="dc-fra-01"
-              value={name}
-              onChange={setName}
-              error={fieldErrors.name}
-            />
+            <div className="grid gap-3 @md:grid-cols-[1fr_11rem]">
+              <FormText
+                label="Name"
+                required
+                autoFocus={!isEdit}
+                placeholder="dc-fra-01"
+                value={name}
+                onChange={setName}
+                error={fieldErrors.name}
+              />
+              <FormText
+                label="Short name"
+                hint="optional"
+                info="Used in place of the name where names are generated, such as blueprint device names and labels. Unique among sites."
+                placeholder="KBH"
+                value={code}
+                onChange={setCode}
+                error={fieldErrors.code}
+              />
+            </div>
 
             <FormCombobox
               label="Region"
@@ -429,7 +470,7 @@ export function SiteForm({
                 />
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[11px] tracking-[0.08em] text-zinc-500 uppercase">
-                    SNMP credentials
+                    SNMP profile
                   </span>
                   <SnmpBindingControl
                     scope="site"
@@ -449,6 +490,22 @@ export function SiteForm({
                 </div>
               </FormSection>
             </BindingDraftsProvider>
+          )}
+
+          {offerLocalIt && (
+            <FormSection title="Access" card>
+              <WriteGate
+                writes="POST /api/rbac/site-access/"
+                className="flex [&>*]:w-full"
+              >
+                <SiteAccessNew
+                  name={name}
+                  see={see}
+                  checked={localIt}
+                  onChange={setLocalIt}
+                />
+              </WriteGate>
+            </FormSection>
           )}
 
           {scopePanel}

@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from api.natural import natural_key
+from core.secret_routes import still_sends
 from integrations.toggles import integration_enabled
 
 from . import facts
@@ -58,6 +59,10 @@ IFACE_AGENT = 1
 DEFAULT_AGENT_PORT = "10050"
 #: Where a device has no site to name a group after.
 FALLBACK_GROUP = "Danbyte"
+
+
+def sends_logins(conn: ZabbixConnection) -> bool:
+    return still_sends(conn, switch="send_snmp_credentials")
 
 
 def _client(conn: ZabbixConnection) -> ZabbixClient:
@@ -553,7 +558,7 @@ def apply_change(change: ZabbixChange) -> str:
         found = client.template_ids(wanted)
         missing = [n for n in wanted if n not in found]
         profile = profile_for(device, conn.tenant)
-        macros = snmp_macros(profile) if conn.send_snmp_credentials else []
+        macros = snmp_macros(profile) if sends_logins(conn) else []
         proxy_name = proxy_for(device, rules)
         proxyid = client.proxy_id(proxy_name) if proxy_name else None
         hostid = client.create_host(host_payload(
@@ -658,7 +663,7 @@ def _ensure_snmp_ready(client, conn, device, hostid) -> bool:
         if payload is not None:
             client.create_interface(hostid, payload)
             acted = True
-    if conn.send_snmp_credentials:
+    if sends_logins(conn):
         # A secret macro's value never comes back, so presence is the only
         # honest question - and the only one worth asking, because a value
         # somebody changed is theirs.

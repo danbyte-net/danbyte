@@ -3,7 +3,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import type {
   SiteOption,
@@ -22,6 +21,8 @@ import { FieldEditor, useFieldEditorOptions } from "@/components/forms"
 import type { BulkFieldSpec } from "@/components/forms"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 export const Route = createFileRoute("/vlans/bulk-edit")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -90,7 +91,7 @@ function BulkEditVlansPage() {
   const back = () => nav({ to: "/vlans" })
 
   const m = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const fields: BulkFields = {}
       if (statusId !== KEEP)
         fields.status_id = statusId === NONE ? null : statusId
@@ -104,10 +105,10 @@ function BulkEditVlansPage() {
       if (Object.keys(fields).length === 0) {
         throw new Error("Pick at least one field to update.")
       }
-      return api<{ updated: number }>("/api/vlans/bulk-update/", {
-        method: "POST",
-        body: JSON.stringify({ ids, fields }),
+      const answers = await bulkWrite("/api/vlans/bulk-update/", ids, {
+        fields,
       })
+      return { updated: sumOf(answers, (r) => r.updated) }
     },
     onSuccess: (res) => {
       toast.success(

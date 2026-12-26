@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type { EolCustomProduct } from "@/lib/api"
 import {
   FormFooter,
@@ -34,6 +35,7 @@ export function EolProductForm({
   onCancel,
 }: EolProductFormProps) {
   const isEdit = !!product
+  const opened = useOpened(product)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [label, setLabel] = useState(product?.label ?? "")
@@ -50,15 +52,16 @@ export function EolProductForm({
         notes: notes.trim(),
         ...(isEdit ? {} : { name: name.trim() || keyOf(label) }),
       }
-      return api<EolCustomProduct>(
-        isEdit
-          ? `/api/eol/custom-products/${product.id}/`
-          : "/api/eol/custom-products/",
-        {
-          method: isEdit ? "PATCH" : "POST",
-          body: JSON.stringify(payload),
-        }
-      )
+      return isEdit
+        ? patchVersioned<EolCustomProduct>(
+            `/api/eol/custom-products/${product.id}/`,
+            payload,
+            opened
+          )
+        : api<EolCustomProduct>("/api/eol/custom-products/", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          })
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["eol-custom-products"] })

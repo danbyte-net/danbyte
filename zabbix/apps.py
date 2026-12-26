@@ -23,7 +23,7 @@ class ZabbixConfig(AppConfig):
         register_window_listener("zabbix", hooks.window_changed)
         register_ack_writer(KIND, hooks.write_back, system=hooks.SYSTEM)
 
-        # On the shared beat, but still driven by danbyte-zabbix-sync.timer -
+        # On the shared beat, but still driven by the scheduler's zabbix-sync job -
         # extmon_sync skips it unless named, so nothing runs twice.
         from monitoring.external.beat import register_beat
 
@@ -36,9 +36,9 @@ class ZabbixConfig(AppConfig):
 
         # What Zabbix knows about a device reaches the drift inbox the SNMP
         # poller fills, rather than a second one beside it.
-        from .facts import observed_state
+        from .facts import observed_state, observed_states
 
-        register_observation_source("zabbix", "Zabbix", observed_state)
+        register_observation_source("zabbix", "Zabbix", observed_state, observed_states)
 
         register_monitoring_engine(
             "zabbix",

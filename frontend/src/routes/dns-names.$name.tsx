@@ -4,12 +4,7 @@ import { type ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import {
-  api,
-  type DnsRecord,
-  type IPAddress,
-  type Paginated,
-} from "@/lib/api"
+import { api, type DnsRecord, type IPAddress, type Paginated } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -300,7 +295,11 @@ function DnsNamePage() {
         const to = row.original.ip?.assigned_to
         if (!to) return dash
         return to.kind === "device" ? (
-          <Link to="/devices/$id" params={{ id: to.id }} className="link text-xs">
+          <Link
+            to="/devices/$id"
+            params={{ id: to.id }}
+            className="link text-xs"
+          >
             {to.name}
           </Link>
         ) : (
@@ -319,7 +318,9 @@ function DnsNamePage() {
       header: "Known from",
       enableSorting: false,
       cell: ({ row }) => (
-        <span className="text-xs text-muted-foreground">{row.original.via}</span>
+        <span className="text-xs text-muted-foreground">
+          {row.original.via}
+        </span>
       ),
     },
   ]
@@ -333,6 +334,7 @@ function DnsNamePage() {
       cell: ({ row }) =>
         row.original.ipId ? null : (
           <Button
+            writes="POST /api/dns-records/{}/import/"
             size="sm"
             variant="outline"
             className="h-7 px-2 text-xs"
@@ -406,7 +408,9 @@ function DnsNamePage() {
           <KvCard title="DNS name" rows={kv} />
           {splitHorizon && (
             <div className="rounded-lg border border-border p-4 text-sm">
-              <p className="font-medium">This name answers differently per zone</p>
+              <p className="font-medium">
+                This name answers differently per zone
+              </p>
               <p className="mt-1 text-muted-foreground">
                 It exists in {zones.length} zones, so what a client resolves
                 depends on which server it asks. Use the Records tab to compare

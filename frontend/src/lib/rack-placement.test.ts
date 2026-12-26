@@ -5,6 +5,7 @@ import {
   placeInRack,
   rackClash,
   unitBlocker,
+  unitOptions,
   unitRange,
   unitRow,
 } from "./rack-placement"
@@ -196,5 +197,27 @@ describe("placeInRack", () => {
     expect(placeInRack(RACK, devices, { ...twoU, face: "rear" }, 10)).toEqual({
       position: 10,
     })
+  })
+})
+
+describe("unitOptions", () => {
+  const rack = { u_height: 4, starting_unit: 1, desc_units: false }
+  it("lists the lowest units top first, with the device in the way", () => {
+    const got = unitOptions(rack, [dev("sw", 1)], { ...FULL, height: 2 })
+    expect(got).toEqual([
+      { value: "3", label: "U3–U4", disabled: false, hint: undefined },
+      { value: "2", label: "U2–U3", disabled: false, hint: undefined },
+      { value: "1", label: "U1–U2", disabled: true, hint: "sw" },
+    ])
+  })
+  it("follows a rack numbered downward, and leaves out the device itself", () => {
+    const got = unitOptions(
+      { ...rack, desc_units: true },
+      [dev("sw", 1)],
+      { ...FULL, height: 1 },
+      "sw"
+    )
+    expect(got.map((o) => o.value)).toEqual(["1", "2", "3", "4"])
+    expect(got.some((o) => o.disabled)).toBe(false)
   })
 })

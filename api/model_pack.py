@@ -50,6 +50,7 @@ hold, members over their cap, zip bombs). Nothing is extracted to disk.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import math
 import os
@@ -60,6 +61,8 @@ from pathlib import Path
 
 import yaml
 from django.core.exceptions import ValidationError
+
+from core import numbers, safe_yaml
 
 from .led_state import SOURCES, validate_bindings
 from .model_anchors import EMPTY_MODES
@@ -434,8 +437,10 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
         obj.model_ports = None
         model_3d.store(obj, data)
         if obj.model_3d_far and far_data is None:
-            obj.model_3d_far.delete(save=False)
-            obj.model_3d_far = None
+            from .type_copies import drop_file
+
+            # A local copy may still show the same file.
+            drop_file(obj, "model_3d_far")
             obj.save()
     if far_data is not None:
         obj.model_anchors = anchors
@@ -529,12 +534,43 @@ def _render_image(files, path, face, expect, notes, fits=None):
     return data, fmt.lower()
 
 
+def modules_named(tenant_id, named: str, *, maker_id=None, maker: str = "") -> list:
+    """The tenant's module types a pack means by ``named``: a part number, or
+    the name of one of the chassis' own maker, as makers reuse each other's
+    names. Several of one part number: the global ones come first, then the
+    chassis' maker's; more than one left is for the caller to call ambiguous."""
+    from django.db.models import Q
+
+    from .models import ModuleType
+
+    # A site's local copy follows its origin: never the one picked.
+    mts = ModuleType.objects.filter(
+        tenant_id=tenant_id, copied_from__isnull=True).select_related("manufacturer")
+    own = Q(manufacturer_id=maker_id) if maker_id else Q(manufacturer__name__iexact=maker)
+    hits = list(mts.filter(part_number=named)[:20])
+    if not hits:
+        return list(mts.filter(own, name=named)) if maker_id or maker else []
+    if len(hits) > 1:
+        hits = [m for m in hits if m.owning_site_id is None] or hits
+    if len(hits) > 1:
+        ids = set(mts.filter(own, pk__in=[m.pk for m in hits]).values_list("pk", flat=True))
+        hits = [m for m in hits if m.pk in ids] or hits
+    return hits
+
+
+def other_makers_name(tenant_id, named: str) -> str:
+    """Who makes the tenant's module type of this name, when
+    :func:`modules_named` found none of the chassis' maker."""
+    from .models import ModuleType
+
+    return ModuleType.objects.filter(tenant_id=tenant_id, name=named).values_list(
+        "manufacturer__name", flat=True).first() or ""
+
+
 def _map_modules(dt, modules, notes) -> tuple[dict, dict]:
     """``renders.modules`` (bay → part number) as ``({bay: module type},
     {bay: part number})``: the tenant's module types with a 3D model, the
     chassis' manufacturer first when a part number is shared."""
-    from .models import ModuleType
-
     if modules in (None, "", {}):
         return {}, {}
     if not isinstance(modules, dict):
@@ -554,15 +590,11 @@ def _map_modules(dt, modules, notes) -> tuple[dict, dict]:
         if anchored and bay not in anchored:
             notes.append(f"renders.modules.{bay}: the model has no bay:{bay}.")
             continue
-        hits = list(ModuleType.objects.filter(tenant_id=dt.tenant_id, part_number=pn)[:20])
+        hits = modules_named(dt.tenant_id, pn, maker_id=dt.manufacturer_id)
         if not hits:
-            # A module type without a part number is named by its model.
-            hits = list(ModuleType.objects.filter(tenant_id=dt.tenant_id, name=pn)[:20])
-        if len(hits) > 1:
-            own = [m for m in hits if m.manufacturer_id == dt.manufacturer_id]
-            hits = own or hits
-        if not hits:
-            notes.append(f"renders.modules.{bay}: no module type {pn}.")
+            other = other_makers_name(dt.tenant_id, pn)
+            notes.append(f"renders.modules.{bay}: no module type {pn}."
+                         + (f" The one of that name is by {other}." if other else ""))
         elif len(hits) > 1:
             notes.append(f"renders.modules.{bay}: more than one module type {pn} - ignored.")
         elif not hits[0].model_3d:
@@ -731,8 +763,10 @@ def apply_renders(dt, block, files: PackFiles, *, pack_name: str = "", pack_vers
         if dry_run:
             continue
         if field and face in made:
-            # A render of ours: nothing else points at the file.
-            field.delete(save=False)
+            # A render of ours: only a local copy of the type may still show it.
+            from .type_copies import drop_file
+
+            drop_file(dt, f"{face}_image")
         img = downscale_image(ContentFile(data, name=f"{face}.{ext}"))
         getattr(dt, f"{face}_image").save(f"{face}-{uuid.uuid4().hex[:10]}.{ext}", img,
                                           save=False)
@@ -800,13 +834,21 @@ def _match(model_cls, tenant, data):
     """The existing type a YAML doc describes: same manufacturer (by name)
     and part number - or, without a part number, the same name; failing
     both, a type with no part number named after the pack's model or part
-    number. Returns
-    (type, None) or (None, why-not) when ambiguous."""
+    number, then one added from the library's community types
+    (api.community_library) with the YAML's slug or its very name: the pack
+    may have corrected the part number. Returns
+    (type, None) or (None, why-not) when ambiguous.
+
+    A site's local copy of a type (``copied_from`` set) is never the match:
+    it follows its origin and the import leaves it alone (``followers``).
+    Of the rest, a global entry wins over site-local ones, so a site that
+    made its own type with the same part number doesn't stop the update."""
     mfr = str(data.get("manufacturer") or "").strip()
     pn = str(data.get("part_number") or "").strip()
     name = str(data.get("model") or "").strip()
-    qs = model_cls.objects.filter(tenant=tenant, manufacturer__name__iexact=mfr)
-    hits = list(qs.filter(part_number=pn)[:2]) if pn else list(qs.filter(name=name)[:2])
+    qs = model_cls.objects.filter(tenant=tenant, manufacturer__name__iexact=mfr,
+                                  copied_from__isnull=True)
+    hits = _prefer_global(qs.filter(part_number=pn) if pn else qs.filter(name=name))
     if not hits and pn:
         # A type made by hand before packs carried part numbers: no part
         # number of its own, and the pack's model or part number as its name
@@ -817,10 +859,51 @@ def _match(model_cls, tenant, data):
         same = Q(name__iexact=name) | Q(name__iexact=pn)
         if any(f.name == "model" for f in model_cls._meta.fields):
             same |= Q(model__iexact=name) | Q(model__iexact=pn)
-        hits = list(qs.filter(part_number="").filter(same)[:2])
+        hits = _prefer_global(qs.filter(part_number="").filter(same))
+    if not hits and pn:
+        from django.db.models import Q
+
+        from .community_library import PACK_ID
+
+        # Case apart, a part number is the same one.
+        hits = _prefer_global(qs.filter(part_number__iexact=pn))
+        if not hits:
+            same = Q(name__iexact=name)
+            if slug := str(data.get("slug") or "").strip():
+                same |= Q(pack_state__pack__slug=slug)
+            hits = _prefer_global(qs.filter(same, pack_state__pack__id=PACK_ID))
     if len(hits) > 1:
+        # Two community files may give one part number (a chassis and its
+        # bundle): of types added from them, the one named like this YAML.
+        from .community_library import PACK_ID
+
+        named = [h for h in _prefer_global(qs.filter(part_number__iexact=pn))
+                 if h.name.casefold() == name.casefold()
+                 and ((h.pack_state or {}).get("pack") or {}).get("id") == PACK_ID]
+        if len(named) == 1:
+            return named[0], None
         return None, f"more than one {mfr} type has part number {pn or name} - skipped."
     return (hits[0] if hits else None), None
+
+
+def _prefer_global(qs) -> list:
+    """Up to two rows of ``qs``, the global ones (no owning site) when any."""
+    from django.db.models import F
+
+    rows = list(qs.order_by(F("owning_site_id").asc(nulls_first=True), "pk")[:3])
+    glob = [r for r in rows if r.owning_site_id is None]
+    return (glob or rows)[:2]
+
+
+def followers(obj) -> list[str]:
+    """The note naming ``obj``'s local copies, which an import never changes."""
+    copies = list(obj.local_copies.select_related("owning_site").order_by("name")[:6])
+    if not copies:
+        return []
+    names = [f"{c.name} ({c.owning_site.name})" if c.owning_site else c.name
+             for c in copies[:5]]
+    more = ", …" if len(copies) > 5 else ""
+    return [f"local copies not updated: {', '.join(names)}{more}."]
 
 
 def apply_rack_mount(dt, data: dict) -> list[str]:
@@ -997,7 +1080,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     manifest = files.read("pack.yaml", MAX_YAML_BYTES) if "pack.yaml" in names else None
     if manifest:
         try:
-            meta = yaml.safe_load(manifest) or {}
+            meta = safe_yaml.load(manifest) or {}
         except yaml.YAMLError:
             meta = {}
         if isinstance(meta, dict):
@@ -1022,7 +1105,8 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     pack = {"name": result.name, "version": result.version}
     if result.id:
         pack["id"] = result.id
-    with cause(label), transaction.atomic():
+    counting = numbers.previewed() if dry_run else contextlib.nullcontext()
+    with cause(label), counting, transaction.atomic():
         # Port parts first: the generated models lay their ports out with
         # them (api.port_parts).
         with transaction.atomic():
@@ -1038,7 +1122,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
             result.types.append(tr)
             try:
                 text = files.read(path, MAX_YAML_BYTES).decode("utf-8")
-                data = yaml.safe_load(text)
+                data = safe_yaml.load(text)
             except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
                 tr.action, tr.notes = "error", [f"Not readable: {exc}"]
                 continue
@@ -1114,6 +1198,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                 # YAML; what was changed here stays (api.model_pack_update).
                 upd = update_type(obj, data, kind=kind, pack=pack, overwrite=overwrite)
                 tr.notes += upd.notes
+                tr.notes += followers(obj)
                 tr.changes = upd.changes
                 if not dry_run:
                     tr.id = str(obj.pk)

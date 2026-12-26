@@ -29,7 +29,7 @@ a lot of data fast - typography and spacing serve that, not decoration.
   stale side and has been corrected here rather than the token. Blue is for
   *primary action and selection only* - it is not decoration, and it never
   carries meaning that belongs to a status colour.
-- **One selection colour.** Anything meaning "this is the selected thing" uses
+- **One selection color.** Anything meaning "this is the selected thing" uses
   `--primary`. Canvas surfaces (3D, floor plan, site map, topology) can't read
   CSS variables today and hard-code `#0ea5e9` in ~19 places, which is a
   *different* blue - so selection currently reads as two colours depending on
@@ -49,6 +49,7 @@ a lot of data fast - typography and spacing serve that, not decoration.
 - **Mono font**: for every IP, CIDR, MAC, serial, ID, UUID, custom-field key.
 - **Tabular nums**: on every counter, percentage, timestamp.
 - **Radii**: `rounded-md` and `rounded-lg` only. `rounded-full` for presence/health dots and avatars.
+- **Presence ring**: an avatar in the top bar wears a ring, grey (`ring-zinc-300`/`-600`) while its person views and `ring-amber-500` while they edit; the tooltip says it in words.
 - **Statuses are pills, never dots.** A status renders as its `ColorBadge` pill everywhere it appears - table cells, dropdown options, the selected value of a select. A colored dot beside a plain name is not an acceptable compact form of a status.
 - **Hardware LEDs are not status dots.** A device's own status lights - drawn
   on its 3D model or over its rack-face image (`LedOverlay`,
@@ -129,14 +130,48 @@ browser's own widget, ignores the theme, and drifts the moment tokens change.
 | Long / searchable option list, and any field whose options are rows of another table (site, location, VRF, role, tenant, interface) | `FormCombobox` / `Combobox`; `FormStatusSelect` for a status | `FormSelect` or `<select>` fed with query rows |
 | Searchable picker in a popover | `Popover` + `Command` (see `ui/combobox.tsx`) | a hand-built input + `<button>` list |
 | Free text with common values | `FormText` with `suggestions` (or `SuggestInput` directly) | `<datalist>`, or a `<select>` that locks out other values |
+| A day, a time of day, a moment | `FormDate`, `FormTime`, `FormDateTime`; `FormFromTo` for a start and an end (see **Dates and times** below) | `<input type="date">`, `"time"` or `"datetime-local"` - a test fails on one |
 | Object reference | `ObjectPicker` or an existing domain picker preset (`onPickMany` when a list collects several at once) | a bespoke fetch + list |
 | A long read-only text: a rendered config, JSON, a log, a diff | `FileViewer` (`components/file-viewer/`): read-only CodeMirror on the semantic tokens, line numbers, search (`hotkey` for ++slash++), wrap, copy, download, syntax colours on the `--syntax-*` tokens (`language`: `json`, `xml`, `yaml`, `ini`, `netconf`, `log`, `text`; the default `config`, or `auto`, picks from the file name then the first lines), outline and folding for config and JSON, a diff view (unified or side by side), resizable with the height kept per user (`storageKey`), full screen | a `<pre className="max-h-96 overflow-auto">` |
 | PRTG sensor kind | `SensorKindPicker` (button + dialog) or `SensorKindBrowser` (inline) from `components/prtg/sensor-kind-picker.tsx`: search, category rail, sortable columns, Standard kinds pinned | a `FormSelect` of kinds, or another kind list |
 
+**Dates and times.** The browser's own fields follow the browser's language,
+not the person's *Date & time* settings, so Danbyte has three of its own, made
+from the same parts (`ui/picker-field.tsx`):
+
+| For | In a form | On its own | Value |
+| --- | --- | --- | --- |
+| A day: a due date, an expiry | `FormDate` | `DatePicker` | `YYYY-MM-DD` |
+| A time of day, on any day: working hours, a daily window | `FormTime` | `TimePicker` | 24-hour `HH:MM` |
+| A moment: when a change starts, when a silence ends | `FormDateTime` | `DateTimePicker` | ISO, in UTC |
+| A start and an end of any of these | `FormFromTo kind="…"` | `FromTo kind="…"` | two of the above |
+
+![The date and time picker, light on a 24-hour clock and dark on a 12-hour one in another time zone](../assets/design/pickers.webp)
+
+They take the same props: `value` and `onChange` ("" for none), `min`, `max`,
+`step` (minutes to pick from, 5; any minute can be typed), `clearable`,
+`disabled`, `error`. They read and write the person's date format, clock and
+time zone (`lib/date-input.ts`). When the zone shown isn't the computer's, the
+line under the box says what the time means: *01:30 Kyiv is 00:30 where you
+are.* Weeks start on Monday, as in the calendar. A time of day has no
+zone; say whose it is beside it.
+
+Typing works as well as picking: `23:00`, `2300`, `11pm`, `tomorrow 22:00`, a
+pasted ISO moment. Text that can't be read stays in the box with a message
+under it and holds the form; nothing is guessed or moved. A time the clocks
+skip in spring is refused, and one they say twice in autumn offers both. Up and
+Down step the part the caret is in, Alt+Down opens the popover, Escape closes
+it and leaves the dialog open.
+
+In a pair, picking the start moves the end along by the same length
+(`keepLength`, on for days and moments) and an end before the start is said at
+once; `overnight` allows 22:00 to 06:00. A filter over a period passes
+`keepLength={false}`.
+
 **Labels name their control.** `Field` (and every `Form*` built on it) gives
 its `<label>` an id and hands it to the control through context: `Input`,
 `Textarea`, `SelectTrigger`, `Combobox`, `MultiCombobox`, `Checkbox`,
-`Switch`, `DatePicker`, `TimePicker`, `IdMultiSelect` and `TagMultiSelect`
+`Switch`, `DatePicker`, `TimePicker`, `DateTimePicker`, `IdMultiSelect` and `TagMultiSelect`
 take the id, `aria-labelledby`, `aria-describedby` for the hint and error,
 and `aria-invalid` on an error. A child of `<Field>` built from these needs no
 wiring. A field that sits in a page header beside the other filters (a
@@ -217,6 +252,7 @@ parts, so a control reads the same on each:
 | A legend's rows | From `components/map-legend.tsx`: `LegendRow` (swatch, then label), `LegendLine` (a line keys a line), `LegendTones` (a colour mode's keys as short lines, wrapping), and `LegendPills` / `LegendStatuses` for roles and statuses as their `ColorBadge` / `StatusBadge` pills - never a coloured dot beside a name. `LegendItems` draws a list of `LegendItem`s in that order |
 | Speeds | `lib/speed.ts`: `parseSpeedMbps` (a bare number is kbps, as on the server), `parseSpeedKbps` (a speed typed into a `*_kbps` form field: whole kbps, null when blank, undefined when it is not a speed), `fmtKbps` / `fmtMbps` (short `10G`, `100/20M`; long `10 Gbps`) and the one tier scale, `SPEED_TIERS`, that the faceplates, the 3D room and the topology's and the site map's *Speed* colouring share |
 | Time left to an end date (end of life, support coverage) | `LifetimeBar` (`components/cells/lifecycle-cell.tsx`) is the one time bar: a thin muted track filled with the elapsed share of start → end, a terse countdown (*EoL in 2 y*, *Ends in 40 d*) and the exact date in the shared tooltip. Its colour goes by time left against the source's warning window - destructive once past, warning inside the window, else primary - never by percent, so it agrees with the status pills. An end without a start is the countdown alone, no end is the source's pill, nothing is a dash: never an empty track. `LifecycleBar` wraps it for a device type or platform |
+| The addresses of a prefix, device or VM with what their checks say | `MonitoredAddressSection` (`components/monitoring/monitored-addresses.tsx`): counts per state as filters on the heading line, one toolbar row, the table of `monitoredAddressColumns`. Time that was fine is grey in its 7-day strip (`StatusStrip quiet`), so colour means trouble. A prefix's squares are `StatusBoard` (`components/monitoring/status-board.tsx`): 9 px squares with a 2 px gap in the status colours, outlines for what nobody checks, one shared tooltip, arrow keys. Never larger blocks. `useFitTable` (`lib/fit-table.ts`) narrows the names and check names until every column fits, so the table does not scroll sideways |
 | What monitors an object (a device's or VM's Overview and header) | `MonitoringHeaderBadge` (`components/monitoring/monitoring-bar.tsx`) in the header: the overall pill (worst wins) with the sources on hover. `MonitoringBar` on the Overview: the overall pill once in its header line, then up to three problems, each a link with the state as a `w-1` left edge in its semantic colour plus the state's name (no second pill), the source as a bordered muted chip and the message clamped with the shared tooltip; then one segment per source - name, a stacked `h-1.5 rounded-md` bar (destructive / amber / emerald, muted for unknown and paused), counts as muted text. All clear, it is one line (`slot="compact"`, in the grid); with problems full width (`slot="banner"`). At most one pill per card. The Sensors strip and the Monitoring tab's PRTG row keep `MonitoringSourceRow` |
 | A measured value against its limits (a PRTG channel, a check's reading) | `Gauge` (`components/gauge.tsx`): a half-circle track, the value as an arc and as the big number with its unit, min and max at the ends, no needle. Props `value`, `unit`, `min`, `max`, `warn` and `error` - each a band `{ below?, above? }` drawn as a thin arc outside the track in the warning and destructive colours. The value arc takes the colour of the band it is in (`gaugeTone`), emerald inside the limits, and stays neutral when there are no bands |
 | A value from a fixed set of outcomes (a PRTG lookup channel: *Yes / No*, *Good / Weak / Unsafe*) | `LookupBar` (`components/lookup-bar.tsx`): one segment per possible state in order, the current one filled in its tone (`ok` emerald, `warning` amber, `error` destructive, `neutral` muted), the others quiet track, the current label underneath, each segment named in the shared tooltip. Props `states` (`{ key, label, tone }[]`), `current`, optional `label` |
@@ -273,13 +309,27 @@ can't drift page to page (source of truth:
   `actions` - `TableActions` (Import / Export) and any view controls - then
   `Add X` (the shell's `add` prop, solid primary) at the right end.
 - **Search sits in the toolbar row over the table, not the header** (#507).
-  The shell draws one row at the top of the body - the narrow-window
-  rail button, Saved views, then the search box - and the page's
+  The shell draws one row at the top of the body - the Filters button, Saved
+  views, then the search box - and the page's
   `DataTable` moves its own controls (selection count, Download, Columns) up
   into the same row, right-aligned, instead of drawing a second row. The row
   sits outside the loading switch, so the search box never remounts while
   someone types. A page whose list is not a `DataTable` still gets the row,
-  with search alone.
+  with search alone, and a list without a search box still gets it for the
+  Filters button.
+- **The rail can be hidden** (#589), for all lists at once
+  (`lib/filter-panel.ts`), so filters must never act out of sight: `FilterRail`
+  takes `active` (how many are on) and `onClear` (all of them, in one write)
+  as required props, and the Filters button shows both. `facetSets` builds the
+  two for a page with one `useUrlSet` per facet. A rail outside `ListPageShell`
+  sits in a `FilterPanelScope` (`components/filter-panel.tsx`) with a
+  `FiltersButton`, or with `inTable` so its `DataTable` draws the button beside
+  its search box; a rail with neither always shows. A page's own toggle that
+  narrows the rows and lives in `railExtras` is counted through `extrasOn`.
+  With *Floating filters* the same rail opens in a popover under the controls:
+  a row of controls over a table carries `data-list-tools`, so the popover starts
+  below it. Hidden, the rail stays mounted. Pass `rail={null}`, not `undefined`, while a
+  rail waits for its rows: the button then keeps its place.
 - The header is one h-14 row when everything fits; the toolbar row wraps too -
   the search box narrows (18rem down to 10rem) before Download and Columns
   move to a second line, so a 320 px window shows every control. Nothing in a
@@ -445,13 +495,238 @@ part of the saved layout (`pinned` beside `order` and `hidden` in
 `/api/prefs/columns/<table>/`; the list's order does not matter, and older
 layouts without the key load unchanged). Guardrails: the stuck band is
 capped at 60% of the frame (later pins scroll), and pins are ignored in a
-frame under 640 px. A stuck cell is opaque - `--background` with the row's
-stripe / hover / selected tint over it (styles.css) - and the right-most
+frame under 640 px. A stuck cell - the row actions too - is opaque:
+`--background` with the row's stripe / `rowStyle` / hover / selected tint
+over it (styles.css) - and the right-most
 column that is actually stuck carries a 1 px `--border` hairline; no shadow.
 Nothing is reordered, so exports and prints keep the table's order. A
-table where pinning makes no sense passes `pinnable={false}`. Known limit: a
-page's own `rowClassName` tint does not reach the stuck cells, which show
-the plain row colour.
+table where pinning makes no sense passes `pinnable={false}`. A page's
+own row colour goes in `rowStyle`, which reaches the stuck cells; a background
+in `rowClassName` does not.
+
+**Column widths.** Every `DataTable` header has a handle at its right edge
+(`components/column-resize-handle.tsx`), except the row tick and the row
+actions; a page does nothing for it. The table keeps its automatic layout. A
+resized column holds its width on the header cell alone (`data-sized` and
+`--cw`, styles.css), and one generated rule (`cutCellsCss` in
+`lib/column-widths.ts`) lets its body cells be cut to it. The free space goes
+where it always goes: to the `flexColumn`, else to the automatic columns. When
+the `flexColumn` has a width, the last automatic column takes the space; when
+all have one, the last column grows, never the actions. A drag changes the one
+header cell and renders nothing; it is saved once, at the end, as `widths`
+beside `order` and `hidden`. A cell is cut with an ellipsis when its text sits in
+the cell or in a direct child, so do not wrap a cell's text in more elements than it
+needs. Only one handle per table is a tab stop; Up and Down reach the others.
+
+**What makes a row render again.** A table row (`components/data-table-row.tsx`)
+renders only when its own data, the columns, its tick, its class or its style
+changed, so a tick on a page of a thousand rows renders one. Per-row state
+therefore reaches a row in one of three ways: in the row's data, in columns
+built again when what they close over changed (list it in their `useMemo`), or
+through `rowClassName` / `rowStyle`, which are read for every row on each
+render of the table. A ref changed in place is not seen. A column's `cell` is
+called as a function and uses no hooks itself; one that needs a hook returns a
+component. Build a list's columns in one `useMemo` and wire them to the filter
+rail in another (`wireFacetColumns`), so a filter ticked leaves the rows alone.
+A new page of rows is drawn behind the old one; `refreshing` (set by `useServerList`)
+dims the old rows while the server answers. Never put a `has-*` class on an
+element that wraps the page: the browser then restyles everything in it for
+any change anywhere.
+
+## The menu
+
+Two styles (#589), picked in Preferences. Both start from `useSidebarModel()`,
+where rights, integrations and plugins are settled, with the user's own layout
+on top (`lib/sidebar-layout.ts`) - never from `sections` - and both draw a
+section's pages with `SectionPages`.
+
+- **Standard** (`AppSidebar`): one scrolling list, `listSidebar`. Nothing in it
+  is pinned.
+- **Side panel** (`SidePanelMenu`): the sections and the pages of one, two flush
+  columns with a hairline between, `placeSidebar`. `bottom: true` on a section
+  is where the bottom part starts from. Nothing opens or closes on hover; what
+  is folded or kept open is written by a click only (`lib/side-panel.ts`).
+
+A section of six pages or more has headings over groups of two or more. A
+section has a short name; its `id` is what layouts store and never changes.
+
+*Menu spacing: Compact* (`lib/menu-look.ts`) changes heights and gaps only,
+through the `menu-compact:` variant beside the class it replaces: section rows
+26 px, page rows 24 px, no gap between pages. Type size, icons and indents stay,
+and no row goes under 24 px. A new row in the sidebar gets its `menu-compact:`
+height too. A preference that changes the first paint, like this one, is listed
+in `lib/first-paint-prefs.ts`, so no page opens one way and turns into the other.
+
+## Settings pages
+
+Each card needs an entry in `lib/settings-catalog.json`: its name, its fields,
+the words people use for it, and `scopes` where it is not at all levels of its
+page. Link to a card with `toSetting("email.server")`, never by its address, so
+the link follows the card when it moves.
+
+A card with levels is a `LevelCard` with the store of each
+(`components/settings/levels.tsx`): it shows the level, opens on the one that
+counts, names the tenants with their own settings, and has the switch back to the
+default. Any other card gets its level from its `scopes`. Never build a second
+way to show or choose a level. A card saves only what was changed.
+
+A page is a `SettingsPage` with its catalog key, and `tabs` when it has them; the
+catalog says who sees the page and each tab. A card that not everybody on the page
+may change goes in `<Shown card="…">`. Cards go in `SettingsGrid`, which measures them and fills one to three columns
+that end at about the same height (`lib/card-columns.ts`): never a hole beside a
+tall card, never a form wider than about 1000 px. It keeps the cards where they
+are once somebody works in them. A wide editor or a long list goes under the
+grid at full width, not in it. A page with more than about eight cards splits
+into `SegmentedTabs` by subject, with the tab in the address: give each card its
+`tab` in `lib/settings-catalog.json`, so search and links to `#card` open it.
+
+## Words
+
+Every text a person reads must sound like a network engineer said it, and be easy
+for a reader who learned English at school. Read a new text aloud once. If you
+have to read it again, write it again. `frontend/src/lib/wording.test.ts` fails
+for the words in the second column that must not come back in the settings.
+
+### One word per thing
+
+| Write | Not | Meaning |
+|---|---|---|
+| installation | deployment, install, instance | this Danbyte as a whole |
+| All tenants, This tenant, This site | Deployment, deployment-wide | the levels a setting has |
+| Danbyte server | host, "here" | the computer Danbyte runs on |
+| default, own settings | inherit, override | a level uses the settings above it, or its own |
+| administrator, tenant administrator, site administrator, superuser | deployment admin, site editor, operator, `users.manage` | who may do something |
+| user, someone, everyone | person, people, somebody, everybody | who has an account |
+| sign in, sign out, sign-in page | log in, log out, authenticate | opening Danbyte |
+| login: shared login, personal login | credential, stored login | what opens a device or VM: username with a password or key |
+| password or key | stored secret | what is secret, in a sentence |
+| host | machine | a device or VM that Danbyte signs in to or scans |
+| permission | grant, right, verb | what a user may do |
+| email, mail server, summary email | mail, relay, transport, digest | |
+| identity provider, LDAP | IdP, directory | where users sign in |
+| without internet access | airgapped, offline install | |
+| pop-up | popover | what shows when you point at something |
+| prefix | subnet, CIDR block | an IP network |
+| time zone, color | timezone, colour | |
+| release bundle | bundle, tarball | the upgrade file; a config bundle and a 3D pack are other things |
+| Empty uses …, Leave empty to keep the saved value | blank, unchanged | an empty field |
+| delete, remove | prune, clear, drop, forget | deleted is gone; removed is only off a list |
+
+The API and the code keep their names: a login is a `credential` there, and "All
+tenants" is `deployment`. "Inherit" stays for a value an object takes from another
+object, such as a device from its role. Network and Danbyte words stay as they are:
+tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
+
+### Ten rules
+
+1. **A label names the thing, or says what "on" does.** It is clear without the page.
+   "People may show their own" → "Users can see their own saved passwords"
+2. **Help only when the label is not enough.** Never repeat the title.
+   "Identity: What this install calls itself." → "Identity"
+3. **"It", "one", "them" and "here" have their noun close before them.**
+   "An older one has to be typed again" → "The user must then enter the password or key again."
+4. **One idea per sentence, at most 20 words, at most three sentences.** No dash between
+   sentences, no parentheses that explain.
+   "When off, logins only try the deployment directory (if any)." → "Off uses the LDAP server for all tenants, if there is one."
+5. **Say what happens.** No images, no "X, not Y", no "whatever the …".
+   "Entries here punch specific holes" → "Everyone who can add a webhook or import can then reach these addresses."
+6. **Use the word list,** and page names exactly as on the screen.
+   "the mail card in the settings" → "Settings → Email → Delivery → Mail server"
+7. **A number shows its unit, and the help says what 0 or empty means.**
+   "Stale after N scans" → "Stale after failed checks", with "0 = never."
+8. **Say what "off" does, or what goes wrong,** when a user can't guess it. The danger first.
+   "Off = only pre-created users may sign in." → "Off: only users who already have an account can sign in."
+9. **Never explain how the page or the code works.** No permission codes or class names.
+   "You need the users.manage permission" → "Only administrators can open this page."
+10. **A button is a verb, and the dialog and the toast use the same verb.** In a settings card
+    the button is "Save" (its `aria-label` has the title of the card) and the toast "Saved".
+    Sentence case. "…" is one character, for something that runs or opens a dialog.
+    "Regenerate", "Opening…" → "Create", "Creating…"
+
+## Docs {#docs}
+
+A page answers one question for a network engineer who is in the middle of something. [§ Words](#words) applies here too.
+
+There are four kinds of page. Don't mix them.
+
+| Kind | Holds | Length |
+|---|---|---|
+| **Feature** (`features/`, `dcim/`, `monitoring/`) | What it is in two sentences, a table *To / See* when there are sub-pages, numbered steps for the first task, then a section per task | Up to 1,200 words |
+| **Guide** (`getting-started/`) | What you need, the steps, how you see that it worked, what to do when it didn't | Up to 1,500 words |
+| **Reference** (`reference/`) | Tables: settings, commands, calls, limits. No reasons | As long as the table |
+| **How it works** (`architecture/`) | For developers of Danbyte: how it is built, the numbers and the reasons | As long as needed |
+
+1. **Say what it is, then how to start.** The first screen has both. Every page in the menu has an `icon:`, the same as its subject has in Danbyte. For a group, see `scripts/docs_menu_icons.py`.
+
+    | Before | After |
+    |---|---|
+    | "Everything is self-contained: an SVG canvas, uploaded background images served from your own deployment, no external tile servers." | "A floor plan shows where racks, cabinets and devices stand in a room, a hall or on a whole site." |
+
+2. **Steps are numbered, one action each, with the exact words on the button.**
+
+    | Before | After |
+    |---|---|
+    | "With the floor-plan add permission, **+** beside the switcher adds a floor. **Above** adds a floor (on top, or below a chosen floor above ground)…" | "1. Open the plan and press **+** beside the floor's name. 2. Choose **Above** for a floor, or **Below** for a basement." |
+
+3. **No design talk on a user's page.** Ask of each sentence: does it help the reader decide or do something? If it says why, or how it was found out, it goes to the developers' page. How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes. Only where a part is newer than 0.22, half a line says so: "Since 0.23".
+
+    | Before | After |
+    |---|---|
+    | "A tile smaller than that draws grown to 28 px along its longer side, its aspect kept, centred on its true place…" | "**Readable** keeps small objects large enough to see." |
+
+4. **A table cell holds a fact, not a paragraph.** At most 25 words. Move the rest under the table.
+
+    | Before | After |
+    |---|---|
+    | One cell of 359 words about `POST …/map/` | The call and its fields in the cell, the refusals as a list under the table |
+
+5. **Bold is for words on the screen.** Not for emphasis, and not to start each item of a list.
+
+    | Before | After |
+    |---|---|
+    | "**Rows stay rows.** Racks in a row never spread…" | "Crowded objects are grouped with a count." |
+
+6. **Say who may do it, where the task is.** "It needs *change* on floor plans." A page with many permissions has one table for them.
+
+    | Before | After |
+    |---|---|
+    | "gated by `floorplan · change` (site-scoped grants apply)" | "You need *change* on floor plans." |
+
+7. **Keep every limit, warning and default, but shorter.** Limits go in one table or note. A warning is a `!!! warning` with one or two sentences.
+
+    | Before | After |
+    |---|---|
+    | "Uploads are capped at **50 MB**. The file's name and its first bytes must agree (…)" | "File size: 50 MB" |
+
+8. **Calls go on the area's page in `reference/api/`.** A feature page links there. The API page has what the OpenAPI reference can't say: units, limits, refusals.
+
+    | Before | After |
+    |---|---|
+    | Three pages of tables at the end of a feature page | "Use the API: [Floor plans API](../reference/api/floor-plans.md)" |
+
+9. **One picture where a reader would otherwise have to imagine the screen.** From demo data, light, 1440 pixels wide, under 300 kB, in `docs/assets/<area>/`.
+
+    | Before | After |
+    |---|---|
+    | Four paragraphs on how a prefix's tab is laid out | A picture and one table |
+
+10. **Moving a section keeps its address.** Add the old `#anchor` to `docs/javascripts/moved.js`, or the old page to `redirect_maps` in `zensical.toml`. Then run `make docs-build` and `python3 scripts/check_docs_moved.py`.
+
+    | Before | After |
+    |---|---|
+    | A bookmark that opens the top of the page | The bookmark opens the section on its new page |
+
+11. **The technical why has its own page.** An area with something to explain has two pages: the user's, and `architecture/<area>.md`, *<Area>: how it works*.
+
+    It holds how it is built, why, what was tried or rejected, thresholds, formulas, where limits come from, the order things load, and the modules and tests. It doesn't repeat the user's page, tell what each release changed, or keep what is no longer true.
+
+    Give only reasons that the code, a test or the older text gives. Check every number against the code. What can't be confirmed goes in a note at the end.
+
+    The user's page ends with one line, *How it works inside: …*. The developers' page begins with a link back.
+
+    | Before | After, for users | After, for developers |
+    |---|---|---|
+    | "**Readable** (the default…) keeps every placed object at least 28 px on screen…" in the middle of a guide | "**Readable** keeps small objects large enough to see." | A table: smallest object 28 px on the screen, 5 mm on paper (`readable.ts`) |
 
 ## The action ribbon
 
@@ -595,14 +870,37 @@ Every object detail page follows one tab convention (source of truth:
 - After Overview come the related-object tabs (with a count where the API
   provides one), then always **Journal** and **Change log** as the last two, in
   that order.
-- On a narrow window the tab strip wraps onto more rows instead of scrolling,
-  so Journal and Change log never sit out of sight past its edge. The header's
-  actions do the same beside the breadcrumb, moving under it when less than
-  18rem is left.
+- A page with a handful of tabs lists them all, and on a narrow window the strip
+  wraps onto more rows instead of scrolling, so Journal and Change log never
+  sit out of sight past its edge. The header's actions do the same beside the
+  breadcrumb, moving under it when less than 18rem is left.
+- A page whose tabs take more than one row at 1440 px with the sidebar open puts
+  them in **groups**: give the tabs a `group` and `DetailShell` draws
+  `GroupedTabs` (`frontend/src/components/grouped-tabs.tsx`), one row at every
+  width. Never build a second tab menu.
+    - Keep the two or three tabs people open most without a group, right after
+      Overview. A group is a subject (*Monitoring*, *Space*), not a leftover.
+    - `RECORDS` is the last group, on every grouped page: Contacts, Documents,
+      Planning, Journal, Change log.
+    - A tab doesn't repeat its group's name (*Monitoring* holds *Checks*). The
+      one exception is a group named after its main tab, like *Components*:
+      then its count stands on the button.
+    - Renaming a tab never changes its `value`: links and pins carry it.
+    - A mark on a tab (the drift dot) goes in `marker`, not in the label, so a
+      closed group can show it.
+    - One pin, one meaning: on a grouped bar the pin keeps a tab on the bar and
+      the house marks the tab the page opens on.
+    - The menus open on hover, but nothing is behind hover only: a click, a tap
+      and the keyboard reach every tab.
 
 Never render Change log (`ChangeLogPanel`) or Journal (`JournalPanel`) - or a
 wall of attribute fields - inline in the header. Attributes go in the Overview
 tab's `KvCard`s; history and journal are always their own tabs.
+
+## Tags {#tags}
+
+`TagBadge` draws every tag. One that someone set is filled with its colour. One that a rule sets is an outline in its
+colour, with a tooltip that names the rule. No icon: at 11 px on a strong colour it was a smudge.
 
 ## The detail hero
 

@@ -1,3 +1,4 @@
+import { TerminalsButton } from "@/components/terminal-sessions"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -5,11 +6,18 @@ import { SearchPalette } from "@/components/search-palette"
 import { BookmarkButton } from "@/components/bookmark-button"
 import { NotificationBell } from "@/components/notification-bell"
 import { DocsButton } from "@/components/docs-button"
+import {
+  ChangeSetButton,
+  ChangeSetChip,
+} from "@/components/change-sets/change-set-button"
 import { ChatButton } from "@/components/chat/chat-button"
 import { UpdateBadge } from "@/components/update-badge"
 import { UpgradeNotesBadge } from "@/components/upgrade-notes-badge"
+import { SiteSwitcherChip } from "@/components/site-switcher"
 import { PresenceBar } from "@/components/presence-bar"
 import { usePresentUsers } from "@/lib/presence-context"
+import { useWorkingSite } from "@/lib/use-working-site"
+import { cn } from "@/lib/utils"
 import { useMe } from "@/lib/use-me"
 import {
   Breadcrumb,
@@ -26,10 +34,11 @@ interface Crumb {
 }
 
 export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
-  const present = usePresentUsers()
+  const here = usePresentUsers()
   const { brandName } = useMe()
+  const { site } = useWorkingSite()
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
+    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear">
       {/* On a narrow window the search box gives up its width first (it only
           grows into spare room, from its icon up to 14rem), then the badges
           drop out, then the name truncates. The icon buttons never shrink, so
@@ -39,7 +48,10 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
         <SidebarTrigger className="-ml-1" />
         <Separator
           orientation="vertical"
-          className="mx-2 shrink-0 data-[orientation=vertical]:h-4"
+          className={cn(
+            "mx-2 shrink-0 data-vertical:h-4 data-vertical:self-center",
+            site && "max-md:hidden"
+          )}
         />
         <div className="mr-auto flex min-w-0 items-center gap-1 overflow-clip lg:gap-2">
           {crumbs && crumbs.length > 0 ? (
@@ -69,29 +81,44 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
               </BreadcrumbList>
             </Breadcrumb>
           ) : (
-            <h1 className="max-w-full shrink-0 truncate text-base font-medium">
+            <h1
+              className={cn(
+                "max-w-full shrink-0 truncate text-base font-medium",
+                // A phone has room for one name: the working site's.
+                site && "max-md:hidden"
+              )}
+            >
               {brandName}
             </h1>
           )}
+          <SiteSwitcherChip />
           {/* A badge that doesn't fit wraps onto a second line, which this
               one-line box clips: it shows whole or not at all, never cut off
               mid-word. The empty first item lets even the first badge wrap. */}
-          <div className="flex h-6 min-w-0 flex-wrap items-center gap-x-1 overflow-clip lg:gap-x-2">
+          <div
+            className={cn(
+              "flex h-6 min-w-0 flex-wrap items-center gap-x-1 overflow-clip lg:gap-x-2",
+              site && "max-md:hidden"
+            )}
+          >
             <span aria-hidden className="-mr-1 h-6 lg:-mr-2" />
             <UpdateBadge />
             <UpgradeNotesBadge />
           </div>
         </div>
-        {present.length > 0 && (
+        {(here.present.length > 0 || !!here.others?.count) && (
           <div className="flex shrink-0 items-center gap-2">
-            <PresenceBar present={present} />
+            <PresenceBar here={here} />
             <Separator
               orientation="vertical"
-              className="data-[orientation=vertical]:h-4"
+              className="data-vertical:h-4 data-vertical:self-center"
             />
           </div>
         )}
+        <TerminalsButton />
+        <ChangeSetChip />
         <SearchPalette />
+        <ChangeSetButton />
         <DocsButton />
         <ChatButton />
         <NotificationBell />

@@ -18,7 +18,9 @@ import {
   FormColumn,
   FormColumns,
   FormCombobox,
+  FormDateTime,
   FormFooter,
+  FormFromTo,
   FormSection,
   FormSelect,
   FormText,
@@ -26,10 +28,11 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { TimePicker } from "@/components/ui/time-picker"
+import { fromNow } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTimezoneOptions } from "@/lib/use-timezones"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { LEVELS, levelTone } from "@/components/monitoring/impact-levels"
 
@@ -73,17 +76,6 @@ export function impactSummary(impacts: InitialImpact[]): string {
     .join(", ")
 }
 
-// ISO ↔ <input type="datetime-local"> - same helpers the silence form uses.
-function toLocalInput(iso: string | null): string {
-  if (!iso) return ""
-  const d = new Date(iso)
-  const off = d.getTimezoneOffset() * 60000
-  return new Date(d.getTime() - off).toISOString().slice(0, 16)
-}
-function fromLocalInput(v: string): string | null {
-  return v ? new Date(v).toISOString() : null
-}
-
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 const minutesOf = (hhmm: string) =>
@@ -118,6 +110,7 @@ export function MaintenanceEventForm({
 }) {
   const isEdit = !!event
   const qc = useQueryClient()
+  const opened = useOpened(event)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
@@ -137,26 +130,26 @@ export function MaintenanceEventForm({
     event?.provider ?? null
   )
   const [externalRef, setExternalRef] = useState(event?.external_ref ?? "")
-  const [startsAt, setStartsAt] = useState(
-    toLocalInput(event?.starts_at ?? new Date().toISOString())
-  )
-  const [endsAt, setEndsAt] = useState(toLocalInput(event?.ends_at ?? null))
-  const [etr, setEtr] = useState(toLocalInput(event?.etr ?? null))
+  const [startsAt, setStartsAt] = useState(event?.starts_at ?? fromNow(0))
+  const [endsAt, setEndsAt] = useState(event?.ends_at ?? "")
+  const [etr, setEtr] = useState(event?.etr ?? "")
   const [repeat, setRepeat] = useState<MaintenanceRecurrence>(
     event?.recurrence ?? ""
   )
   const [weekdays, setWeekdays] = useState<string[]>(
     (event?.recurrence_weekdays ?? []).map(String)
   )
-  const [fromTime, setFromTime] = useState<string | null>(
+  const [fromTime, setFromTime] = useState(
     event?.recurrence_start_time ?? "22:00"
   )
-  const [toTime, setToTime] = useState<string | null>(
+  const [toTime, setToTime] = useState(
     event?.recurrence_start_time && event.recurrence_duration
       ? endTime(event.recurrence_start_time, event.recurrence_duration)
       : "06:00"
   )
-  const [zone, setZone] = useState(event?.timezone ?? "")
+  // The hours are typed in the zone the page shows, so that is the one.
+  const { settings } = useDateFormat()
+  const [zone, setZone] = useState(event?.timezone || settings.timezone)
   const timezones = useTimezoneOptions()
   const repeats = kind === "maintenance" && repeat !== ""
 
@@ -193,6 +186,7 @@ export function MaintenanceEventForm({
         objectType: "monitoring.maintenanceevent",
         endpoint: "/api/monitoring/maintenance-events/",
         id: event?.id,
+        base: opened,
         payload: {
           kind,
           status_id: statusId,
@@ -200,13 +194,13 @@ export function MaintenanceEventForm({
           description,
           provider,
           external_ref: externalRef.trim(),
-          starts_at: fromLocalInput(startsAt),
-          ends_at: fromLocalInput(endsAt),
-          etr: kind === "outage" ? fromLocalInput(etr) : null,
+          starts_at: startsAt || null,
+          ends_at: endsAt || null,
+          etr: kind === "outage" ? etr || null : null,
           recurrence: repeats ? repeat : "",
           recurrence_weekdays:
             repeats && repeat === "weekly" ? weekdays.map(Number) : [],
-          recurrence_start_time: repeats ? fromTime : null,
+          recurrence_start_time: repeats ? fromTime || null : null,
           recurrence_duration:
             repeats && fromTime && toTime
               ? durationBetween(fromTime, toTime)
@@ -227,6 +221,18 @@ export function MaintenanceEventForm({
       if (msg) toast.error(msg)
     },
   })
+
+  const span = {
+    kind: "datetime",
+    from: startsAt,
+    to: endsAt,
+    onChange: (from: string, to: string) => {
+      setStartsAt(from)
+      setEndsAt(to)
+    },
+    fromError: fieldErrors.starts_at,
+    toError: fieldErrors.ends_at,
+  } as const
 
   return (
     <form
@@ -348,73 +354,50 @@ export function MaintenanceEventForm({
             )}
             {repeats && (
               <div className="grid gap-3 @md:grid-cols-2">
-                <Field
-                  label="From"
+                <FormFromTo
+                  kind="time"
+                  overnight
+                  from={fromTime}
+                  to={toTime}
+                  onChange={(from, to) => {
+                    setFromTime(from)
+                    setToTime(to)
+                  }}
                   required
-                  error={fieldErrors.recurrence_start_time}
-                >
-                  <TimePicker value={fromTime} onChange={setFromTime} />
-                </Field>
-                <Field
-                  label="To"
-                  required
-                  error={fieldErrors.recurrence_duration}
-                  info="At or before From means the next morning."
-                >
-                  <TimePicker value={toTime} onChange={setToTime} />
-                </Field>
+                  fromError={fieldErrors.recurrence_start_time}
+                  toError={fieldErrors.recurrence_duration}
+                  toInfo="At or before From means the next morning."
+                />
               </div>
             )}
             <div className="grid gap-3 @md:grid-cols-2">
-              <Field
-                label={repeats ? "Valid from" : "Starts"}
-                required
-                error={fieldErrors.starts_at}
-              >
-                <Input
-                  type="datetime-local"
-                  value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
-                  required
-                />
-              </Field>
               {kind === "maintenance" ? (
-                <Field
-                  label={repeats ? "Until" : "Ends"}
-                  required={!repeats}
-                  error={fieldErrors.ends_at}
-                >
-                  <Input
-                    type="datetime-local"
-                    value={endsAt}
-                    onChange={(e) => setEndsAt(e.target.value)}
-                    required={!repeats}
-                  />
-                </Field>
+                <FormFromTo
+                  {...span}
+                  fromLabel={repeats ? "Valid from" : "Starts"}
+                  toLabel={repeats ? "Until" : "Ends"}
+                  required
+                  toRequired={!repeats}
+                />
               ) : (
-                <Field
-                  label="ETR"
-                  error={fieldErrors.etr}
-                  info="Estimated time to restore. Leave empty while unknown; set Ends when the outage actually closes."
-                >
-                  <Input
-                    type="datetime-local"
-                    value={etr}
-                    onChange={(e) => setEtr(e.target.value)}
+                <>
+                  <FormFromTo
+                    {...span}
+                    fromLabel="Starts"
+                    toLabel="Ended"
+                    required
+                    toRequired={false}
                   />
-                </Field>
+                  <FormDateTime
+                    label="ETR"
+                    value={etr}
+                    onChange={setEtr}
+                    error={fieldErrors.etr}
+                    info="Estimated time to restore. Leave empty while unknown; set Ended when the outage actually closes."
+                  />
+                </>
               )}
             </div>
-
-            {kind === "outage" && (
-              <Field label="Ended" error={fieldErrors.ends_at}>
-                <Input
-                  type="datetime-local"
-                  value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
-                />
-              </Field>
-            )}
           </FormSection>
 
           <FormSection title="Provider" card>

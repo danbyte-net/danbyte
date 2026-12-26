@@ -5,7 +5,10 @@
 ``high``       CVSS at or over the high threshold, or CVSS at or over the
                lower EPSS-backed threshold with EPSS at or over its own;
 ``medium``     CVSS at or over the medium threshold;
-``low``        everything else, including a record without a score.
+``low``        everything else.
+
+A record without a score counts with the lowest one of its severity, and
+without a severity as ``low``.
 
 The thresholds are per tenant (``VulnerabilityPolicy``); a tenant without a
 policy row gets the column defaults. An exception (Phase 8) never changes the
@@ -58,5 +61,12 @@ def level(cvss_score, epss, kev: bool, policy=None) -> str:
     return "low"
 
 
+#: Where each severity begins in CVSS 3 and 4.
+SEVERITY_FLOOR = {"critical": Decimal("9.0"), "high": Decimal("7.0"), "medium": Decimal("4.0")}
+
+
 def of_cve(cve, policy=None) -> str:
-    return level(cve.cvss_score, cve.epss, cve.kev_added is not None, policy)
+    score = cve.cvss_score
+    if score is None:
+        score = SEVERITY_FLOOR.get(cve.cvss_severity)
+    return level(score, cve.epss, cve.kev_added is not None, policy)

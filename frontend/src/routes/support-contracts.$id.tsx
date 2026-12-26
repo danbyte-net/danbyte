@@ -294,6 +294,7 @@ function CoveredDevices({
         <div className="flex items-center justify-end gap-2">
           {canRemove && selected.length > 0 && (
             <Button
+              writes="POST /api/support-coverage/bulk-remove/"
               size="sm"
               variant="outline"
               className="text-destructive hover:text-destructive"
@@ -305,7 +306,11 @@ function CoveredDevices({
             </Button>
           )}
           {canAdd && (
-            <Button size="sm" onClick={() => setAdding(true)}>
+            <Button
+              writes="POST /api/support-coverage/bulk-add/"
+              size="sm"
+              onClick={() => setAdding(true)}
+            >
               <Plus className="h-3.5 w-3.5" /> Add devices
             </Button>
           )}

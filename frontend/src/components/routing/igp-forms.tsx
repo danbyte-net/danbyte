@@ -267,6 +267,7 @@ export function OSPFAreaForm({
     endpoint: "/api/routing/ospf-areas/",
     queryKey: "ospf-areas",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -397,6 +398,7 @@ export function OSPFInstanceForm({
     endpoint: "/api/routing/ospf-instances/",
     queryKey: "ospf-instances",
     id: item?.id,
+    base: item,
     label: (v) => `OSPF ${v.process_id} on ${ownerName(v)}`,
     onSaved,
   })
@@ -585,6 +587,7 @@ export function OSPFInterfaceForm({
     endpoint: "/api/routing/ospf-interfaces/",
     queryKey: "ospf-instances",
     id: item?.id,
+    base: item,
     label: (v) => portOf(v)?.name ?? "interface",
     onSaved,
   })
@@ -834,6 +837,7 @@ export function ISISInstanceForm({
     endpoint: "/api/routing/isis-instances/",
     queryKey: "isis-instances",
     id: item?.id,
+    base: item,
     label: (v) => `IS-IS ${v.process} on ${ownerName(v)}`,
     onSaved,
   })
@@ -1149,6 +1153,7 @@ export function ISISInterfaceForm({
     endpoint: "/api/routing/isis-interfaces/",
     queryKey: "isis-instances",
     id: item?.id,
+    base: item,
     label: (v) => portOf(v)?.name ?? "interface",
     onSaved,
   })
@@ -1360,6 +1365,7 @@ export function EIGRPInstanceForm({
     endpoint: "/api/routing/eigrp-instances/",
     queryKey: "eigrp-instances",
     id: item?.id,
+    base: item,
     label: (v) => `EIGRP ${v.asn} on ${ownerName(v)}`,
     onSaved,
   })
@@ -1565,6 +1571,7 @@ export function EIGRPInterfaceForm({
     endpoint: "/api/routing/eigrp-interfaces/",
     queryKey: "eigrp-instances",
     id: item?.id,
+    base: item,
     label: (v) => portOf(v)?.name ?? "interface",
     onSaved,
   })

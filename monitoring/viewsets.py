@@ -7,13 +7,15 @@ every referenced IP/prefix belongs to the active tenant.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import timedelta
 from secrets import token_urlsafe
 
 from django.core.exceptions import FieldError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.utils import timezone
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -22,13 +24,22 @@ from rest_framework.response import Response
 
 from api.bulk_delete import SafeBulkDeleteMixin
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
+from api.edit_version import EditVersionMixin
+from api.models import Device, VirtualMachine
 from api.parsers import ObjectJSONParser
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.permissions import can_manage_admin
+from auth_api.prove import reader, require_reader
+from core.secret_routes import (
+    decides,
+    decides_outpost,
+    outposts_get_any,
+    outposts_that_get_it,
+)
 
-from . import policy_scopes
+from . import gaps, host_key_trust, policy_scopes
 from .models import (
     PortUtilizationRule,
     AlertRule,
@@ -43,9 +54,11 @@ from .models import (
     SSHHostKey,
     CertificateBinding,
     CheckAssignment,
+    CheckState,
     CheckTemplate,
     MonitoringDenySubnet,
     MonitoringEngine,
+    MonitoringGap,
     MonitoringPolicy,
     MonitoringProfile,
     NotificationChannel,
@@ -56,6 +69,7 @@ from .models import (
     SnmpSensor,
     WatchedEndpoint,
 )
+from .outpost_ssh import own_address
 from .serializers import (
     PortUtilizationRuleSerializer,
     AlertRuleSerializer,
@@ -74,6 +88,7 @@ from .serializers import (
     CheckTemplateSerializer,
     MonitoringDenySubnetSerializer,
     MonitoringEngineSerializer,
+    MonitoringGapSerializer,
     MonitoringPolicySerializer,
     MonitoringProfileSerializer,
     NotificationChannelSerializer,
@@ -103,7 +118,7 @@ class _EnginePermission(permissions.BasePermission):
         return can_manage_admin(request.user, _get_active_tenant(request))
 
 
-class MonitoringEngineViewSet(viewsets.ModelViewSet):
+class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Monitoring engines (Outposts) - admin-gated, tenant-scoped. The built-in
     local engine is ensured on read; it can't be created or deleted here."""
 
@@ -121,15 +136,67 @@ class MonitoringEngineViewSet(viewsets.ModelViewSet):
         # An Outpost unless a driver kind was asked for - the serializer has
         # already checked it against the registry. `local` is the built-in
         # singleton and is never created through the API.
+        if self._leads_elsewhere(MonitoringEngine(), serializer.validated_data):
+            decides_outpost(self.request, _get_active_tenant(self.request),
+                            "add an Outpost")
         serializer.save(
             tenant=_get_active_tenant(self.request),
             kind=serializer.validated_data.get("kind") or MonitoringEngine.REMOTE,
         )
 
+    @staticmethod
+    def _leads_elsewhere(old, new: dict) -> bool:
+        """Whether an Outpost reached over SSH is somewhere else after this."""
+        ssh = new.get("transport", old.transport) == MonitoringEngine.SSH
+        return ssh and any(f in new and new[f] != getattr(old, f) for f in (
+            "transport", "ssh_host", "ssh_port", "ssh_user", "ssh_host_key"))
+
+    def perform_update(self, serializer):
+        if self._leads_elsewhere(serializer.instance, serializer.validated_data):
+            decides_outpost(self.request, serializer.instance.tenant,
+                            f"move the Outpost {serializer.instance.name}")
+        super().perform_update(serializer)
+
     def perform_destroy(self, instance):
         if instance.is_local:
             raise ValidationError("The built-in local engine can't be deleted.")
-        instance.delete()
+        with transaction.atomic():
+            # What it missed stays with the checks it ran.
+            gaps.moved(list(CheckState.objects.filter(engine=instance).select_related("engine")),
+                       timezone.now())
+            CheckState.objects.filter(engine=instance).update(engine_since=timezone.now())
+            instance.delete()
+
+    @action(detail=True, methods=["get", "post"], url_path="not-measured")
+    def not_measured(self, request, pk=None):
+        """When this engine could not look: the times Danbyte noticed, newest
+        first, and those an administrator marked (POST ``starts_at``, ``ends_at``,
+        ``reason``), for an Outpost that ran but was cut off from its network."""
+        engine = self.get_object()
+        if request.method == "GET":
+            rows = MonitoringGap.objects.filter(removed_at__isnull=True, states__isnull=True)
+            rows = rows.filter(
+                Q(kind=MonitoringGap.SERVER) & (Q(tenant=None) | Q(tenant=engine.tenant))
+                if engine.is_local else Q(engine=engine)).select_related("created_by")[:50]
+            return Response({"results": MonitoringGapSerializer(rows, many=True).data})
+        serializer = MonitoringGapSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        gap = serializer.save(
+            kind=MonitoringGap.SERVER if engine.is_local else MonitoringGap.ENGINE,
+            tenant=engine.tenant, engine=engine, name=engine.name, by_hand=True, lane_too=True,
+            created_by=request.user)
+        return Response(MonitoringGapSerializer(gap).data, status=201)
+
+    @action(detail=True, methods=["delete"], url_path=r"not-measured/(?P<gap_id>[0-9a-f-]{36})")
+    def measured_after_all(self, request, pk=None, gap_id=None):
+        """Take back a time that was marked by hand."""
+        gap = MonitoringGap.objects.filter(
+            pk=gap_id, engine=self.get_object(), by_hand=True, removed_at__isnull=True).first()
+        if gap is None:
+            raise NotFound("Only a time somebody marked can be taken back.")
+        gap.removed_at, gap.rolled, gap.rolled_to = timezone.now(), False, None
+        gap.save(update_fields=["removed_at", "rolled", "rolled_to"])
+        return Response(status=204)
 
     @action(detail=True, methods=["post"])
     def enroll(self, request, pk=None):
@@ -138,10 +205,24 @@ class MonitoringEngineViewSet(viewsets.ModelViewSet):
         engine = self.get_object()
         if engine.is_local:
             raise ValidationError("The local engine has no token.")
+        # Whoever holds the token is handed the logins of what it checks.
+        decides_outpost(request, engine.tenant, f"enrol the Outpost {engine.name}")
         token = token_urlsafe(32)
         engine.token = {"secret": token}
         engine.save(update_fields=["token", "updated_at"])
         return Response({"token": token, "engine_id": str(engine.id)})
+
+    @action(detail=True, methods=["get"], url_path="own-address")
+    def own_address(self, request, pk=None):
+        """The address Danbyte reaches this Outpost from over SSH, for the list
+        of who may use SSH there. Empty when Danbyte can't know it."""
+        engine = self.get_object()
+        if not can_manage_admin(request.user, engine.tenant):
+            raise PermissionDenied("Admin access required.")
+        found = ""
+        if engine.transport == MonitoringEngine.SSH:
+            found = own_address(engine.ssh_host, engine.ssh_port)
+        return Response({"address": found})
 
     @action(detail=True, methods=["get"])
     def stats(self, request, pk=None):
@@ -217,7 +298,36 @@ class MonitoringEngineViewSet(viewsets.ModelViewSet):
         })
 
 
-class SnmpProfileViewSet(TenantScopedViewSet):
+class _TellsOnce:
+    """What the first login kept means, said once, as ``notice`` in the answer:
+    that Outposts are handed it, and how many host keys were accepted while there
+    was none to protect."""
+
+    def create(self, request, *args, **kwargs):
+        return self._told(super().create, request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        return self._told(super().update, request, *args, **kwargs)
+
+    def _told(self, save, request, *args, **kwargs):
+        tenant = _get_active_tenant(request)
+        had = tenant is None or outposts_get_any(tenant)
+        had_ssh = tenant is None or host_key_trust.keeps_ssh_logins(tenant)
+        response = save(request, *args, **kwargs)
+        if response.status_code >= 300:
+            return response
+        said = [outposts_that_get_it(tenant)] if not had and outposts_get_any(tenant) else []
+        if not had_ssh and host_key_trust.keeps_ssh_logins(tenant) and (
+                keys := host_key_trust.accepted_before(tenant)):
+            said.append(keys)
+            response.data = {**response.data, "notice_page": "/audit-log?type=monitoring.sshhostkey",
+                             "notice_label": "Show them"}
+        if text := " ".join(filter(None, said)):
+            response.data = {**response.data, "notice": text}
+        return response
+
+
+class SnmpProfileViewSet(_TellsOnce, TenantScopedViewSet):
     queryset = SnmpProfile.objects.all().order_by("name")
     serializer_class = SnmpProfileSerializer
 
@@ -422,13 +532,12 @@ class CertificateViewSet(BulkEditMixin, TenantScopedViewSet):
         from .certificates import import_bundle as run_import
 
         tenant = self._tenant_or_403()
+        upload = CertificateUploadSerializer(data=request.data)
+        upload.is_valid(raise_exception=True)
         try:
-            result = run_import(
-                tenant,
-                request.data.get("pem") or "",
-                name=(request.data.get("name") or "")[:255],
-                notes=request.data.get("notes") or "",
-            )
+            result = run_import(tenant, upload.validated_data["pem"],
+                                name=upload.validated_data["name"],
+                                notes=upload.validated_data["notes"])
         except CertificateUploadError as exc:
             raise ValidationError({"pem": str(exc)}) from exc
         return Response(
@@ -480,12 +589,16 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
       any ``ssh_host_key_mismatch`` for that device+type.
 
     Filters: ``?device=<id>``, ``?virtual_machine=<id>`` (a VM's keys, #451),
+    ``?ip_address=<id>`` (an address of no machine, for the checks on it),
     ``?origin=observed|uploaded|both``, ``?key_type=``.
     """
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device", "virtual_machine_id": "virtual_machine"}
 
-    queryset = SSHHostKey.objects.select_related("device", "virtual_machine").all()
+    queryset = SSHHostKey.objects.select_related(
+        "device__primary_ip", "device__oob_ip", "virtual_machine__primary_ip",
+        "ip_address__prefix",
+    ).prefetch_related("acceptances").all()
     serializer_class = SSHHostKeySerializer
     parser_classes = [ObjectJSONParser, FormParser, MultiPartParser]
     http_method_names = ["get", "post", "delete", "head", "options"]
@@ -497,6 +610,8 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
             qs = qs.filter(device_id=p["device"])
         if p.get("virtual_machine"):
             qs = qs.filter(virtual_machine_id=p["virtual_machine"])
+        if p.get("ip_address"):
+            qs = qs.filter(ip_address_id=p["ip_address"])
         if p.get("key_type"):
             qs = qs.filter(key_type=p["key_type"])
         origin = p.get("origin")
@@ -509,53 +624,74 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
         return qs
 
     def create(self, request, *args, **kwargs):
-        from api.models import Device, VirtualMachine
+        from api.models import Device, IPAddress, VirtualMachine
 
-        from .ssh_host_keys import HostKeyUploadError, upload_host_key
+        from .ssh_host_keys import HostKeyUploadError, known_host_key, upload_host_key
 
         tenant = self._tenant_or_403()
-        device_id = request.data.get("device")
-        vm_id = request.data.get("virtual_machine")
         line = request.data.get("public_key_line")
-        if not device_id and not vm_id:
+        given = [(field, model, request.data[field]) for field, model in (
+            ("device", Device), ("virtual_machine", VirtualMachine), ("ip_address", IPAddress))
+            if request.data.get(field)]
+        if not given:
             raise ValidationError({"device": "This field is required."})
-        if device_id and vm_id:
+        if len(given) > 1:
             raise ValidationError({"device": "Give a device or a virtual machine, not both."})
         if not line:
             raise ValidationError({"public_key_line": "This field is required."})
-        field, model, pk = (("device", Device, device_id) if device_id
-                            else ("virtual_machine", VirtualMachine, vm_id))
+        field, model, pk = given[0]
         try:
             device = model.objects.filter(pk=pk, tenant=tenant).first()
         except (ValueError, DjangoValidationError):
             device = None  # not a UUID
         if device is None:
             raise ValidationError({field: "Not found in this tenant."})
+        if field == "ip_address" and (device.assigned_device_id or device.assigned_vm_id):
+            raise ValidationError({field: "This address belongs to a machine. Add the key there."})
+        if (row := known_host_key(tenant, device, line)) and host_key_trust.accepted_already(row):
+            response = Response(self.get_serializer(row).data)
+            with transaction.atomic():
+                self._assert_write_in_site_scope(response, "add")
+            return response
+        host_key_trust.guard(request, [device])
+        verb = "change" if host_key_trust.needs_change(tenant, device) else "add"
         # This create skips the base create(), so it runs the same post-save
         # site-scope guard itself: a site-scoped user may only put a key on a
         # device in their sites (#458).
         with transaction.atomic():
             try:
-                row, created = upload_host_key(tenant, device, line)
+                row, created = upload_host_key(tenant, device, line, by=request.user)
             except HostKeyUploadError as exc:
                 raise ValidationError({"public_key_line": str(exc)}) from exc
             response = Response(
                 self.get_serializer(row).data, status=201 if created else 200
             )
-            self._assert_write_in_site_scope(response, "add")
+            self._assert_write_in_site_scope(response, verb)
         return response
+
+    def perform_destroy(self, instance):
+        from auth_api.prove import in_browser
+
+        # Without the accepted key another one would be the first again.
+        if not in_browser(self.request):
+            require_reader(self.request, "remove a host key")
+        super().perform_destroy(instance)
 
     @action(detail=True, methods=["post"], url_path="accept-observed")
     def accept_observed(self, request, pk=None):
-        """Declare this observed host key as expected; clears its mismatch."""
+        """Accept this host key for the address its machine is reached at now;
+        clears its mismatch. Also for a key accepted at another address."""
         from .ssh_host_keys import accept_observed
 
         key = self.get_object()
-        accept_observed(key)
+        if not host_key_trust.accepted_already(key):
+            host_key_trust.guard(request, [key.host])
+            accept_observed(key, by=request.user)
+            key = self.get_object()
         return Response(self.get_serializer(key).data)
 
 
-class DeviceCredentialViewSet(TenantScopedViewSet):
+class DeviceCredentialViewSet(_TellsOnce, TenantScopedViewSet):
     """A device's login credentials - each references an externally-stored secret.
 
     Standard tenant-scoped CRUD (the secret value is never serialised, only its
@@ -619,9 +755,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
             return
         if not can_manage_deployment(self.request.user):
             raise PermissionDenied(
-                "Only a deployment administrator can point a credential at an "
+                "Only an administrator can point a login at an "
                 "external secret path."
             )
+        # From here on what the store has at that path is sent for this login.
+        decides(self.request, "point this login at an external path")
 
     def _pop_secret(self, serializer):
         """Pull the write-only secret material out of validated_data (it is not
@@ -671,14 +809,45 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
             super().perform_create(serializer)
             self._store_secret(serializer.instance, value)
 
+    #: What says where a login goes. Moving it without typing its secret again
+    #: is a way to have the secret sent somewhere, so it asks for a proof.
+    _where = ("device", "virtual_machine", "kind", "port")
+    #: An edit that also sets a shared login on more hosts.
+    _more_hosts = False
+
+    def _ask_before_moving(self, serializer, value) -> None:
+        inst = serializer.instance
+        managed = serializer.validated_data.get("secret_managed", inst.secret_managed)
+        # Typed again is only what Danbyte keeps itself: for a login that points
+        # at an external path, whatever was typed is thrown away.
+        typed = value is not None and inst.secret_managed and managed
+        if typed or not inst.secret_path:
+            return
+
+        def now(field):
+            is_many = inst._meta.get_field(field).many_to_many or field == "tags"
+            return {o.pk for o in getattr(inst, field).all()} if is_many \
+                else getattr(inst, field)
+
+        def new(field, given):
+            return {getattr(o, "pk", o) for o in given} if isinstance(now(field), set) else given
+
+        if self._more_hosts or any(
+               field in serializer.validated_data
+               and new(field, serializer.validated_data[field]) != now(field)
+               for field in self._where):
+            decides(self.request, f"have {inst.name} sent somewhere else")
+
     def perform_update(self, serializer):
         from django.db import transaction
 
+        from . import login_log
         from .secret_refs import discard_secret
 
         self._validate_device(serializer)
         self._validate_external_path(serializer)
         value = self._pop_secret(serializer)
+        self._ask_before_moving(serializer, value)
         inst = serializer.instance
         # Only the derived ref is ever removed, never a path taken from the row.
         was_managed = inst.secret_managed and inst.secret_path == inst.managed_secret_ref()
@@ -686,34 +855,27 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         with transaction.atomic():
             super().perform_update(serializer)
             self._store_secret(serializer.instance, value)
+            if value and serializer.instance.secret_managed:
+                login_log.secret_replaced(serializer.instance)
             if was_managed and not serializer.instance.secret_managed:
                 # Turned external: the secret Danbyte filed is no longer used.
                 discard_secret(inst.tenant_id, inst.managed_secret_ref(), old_provider)
 
     def _audit_reveal(self, cred):
-        """Record who revealed which credential's secret, when - revealing a
-        secret writes no model change, so nothing else logs it (mirrors the
-        certificate-request key-reveal trail)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Record who was shown which credential's secret: on the credential,
+        and on its device or VM. Showing a secret writes no model change, so
+        nothing else logs it."""
+        from audit import events
+        from audit.models import ChangeAction
+        from auth_api.prove import reader
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(cred, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=cred._meta.label_lower,
-            object_label=str(cred._meta.verbose_name).capitalize(),
-            object_id=str(cred.pk),
-            object_repr=str(cred),
-            object_site_id=entry_site_id(cred),
-            changes={"revealed": "secret"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        from . import login_log
+
+        by = reader(self.request)
+        events.record(cred, ChangeAction.REVEAL, {"revealed": "secret", **by},
+                      user=self.request.user, label=str(cred._meta.verbose_name).capitalize())
+        if isinstance(cred, DeviceCredential):
+            login_log.shown(cred, self.request.user, by)
 
     @action(detail=True, methods=["post"], url_path="reveal")
     def reveal(self, request, pk=None):
@@ -723,6 +885,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         secret store is enabled."""
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(request)
         cred = self.get_object()  # tenant- + reveal-row-scoped already
         tenant = self._tenant_or_403()
         if cred.virtual_machine_id:
@@ -757,29 +920,86 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
       the same body as a create - nothing is written;
     * ``matches`` (GET): the hosts a saved set matches now.
 
-    Filters: ``?kind=``, ``?enabled=``, ``?search=``."""
+    Filters: ``?kind=``, ``?enabled=``, ``?search=``, and ``?device=`` or
+    ``?virtual_machine=`` for the ones that cover a machine."""
 
     query_param_aliases = {}
     queryset = SharedCredential.objects.prefetch_related(
-        "roles", "device_types", "platforms", "sites", "tags")
+        "roles", "device_types", "platforms", "sites", "tags",
+        Prefetch("devices", Device.objects.only("pk")),
+        Prefetch("virtual_machines", VirtualMachine.objects.only("pk")))
     serializer_class = SharedCredentialSerializer
-    rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view"}
+    rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view",
+                       "hosts": "change", "used_on": "view", "who": "view"}
+
+    def _read_rows(self, rows):
+        from . import shared_login_hosts
+
+        self.of_rows = shared_login_hosts.facts(rows, self.request.user, self._tenant_or_403())
+        return rows
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        return page if page is None or self.action != "list" else self._read_rows(page)
+
+    def get_object(self):
+        row = super().get_object()
+        if self.action == "retrieve":
+            self._read_rows([row])
+        return row
+
+    @action(detail=True, methods=["get"], url_path="used-on")
+    def used_on(self, request, pk=None):
+        """The hosts this login is used on that the caller may view, a page at a time,
+        each with why, when it was last used there and whether its SSH host key is
+        accepted. ``?search=``, ``?kind=device|virtualmachine``, ``?site=``, ``?role=``,
+        ``?by=hand|rule``, ``?page=``, ``?page_size=``."""
+        from . import shared_login_hosts
+
+        return Response(shared_login_hosts.page(
+            self.get_object(), request.user, self._tenant_or_403(), request.query_params))
+
+    @action(detail=True, methods=["get"], url_path="who")
+    def who(self, request, pk=None):
+        """The users and groups that may use or show this login, for administrators."""
+        from auth_api.permissions import can_manage_admin
+
+        from . import shared_login_hosts
+
+        tenant = self._tenant_or_403()
+        if not can_manage_admin(request.user, tenant):
+            raise PermissionDenied("Only administrators see who can use a login.")
+        return Response({"results": shared_login_hosts.holders(
+            self.get_object(), request.user, tenant)})
 
     def get_queryset(self):
         from .serializers import shared_credential_site_limit
 
         qs = TenantScopedViewSet.get_queryset(self)
         verb = {"reveal": "reveal", "destroy": "delete", "update": "change",
-                "partial_update": "change"}.get(getattr(self, "action", ""), "view")
+                "partial_update": "change", "hosts": "change"}.get(getattr(self, "action", ""), "view")
         limit = shared_credential_site_limit(self.request.user, self._tenant_or_403(), verb)
         if limit is not None:
             from api.models import Site
 
             qs = qs.filter(all_hosts=False, sites__isnull=False).exclude(
                 sites__in=Site.objects.exclude(pk__in=limit)).distinct()
+            # Nor one that was given to a machine elsewhere.
+            for model, relation in ((Device, "devices"), (VirtualMachine, "virtual_machines")):
+                elsewhere = model.objects.filter(tenant=self._tenant_or_403()).exclude(
+                    site__in=limit)
+                qs = qs.exclude(pk__in=SharedCredential.objects.filter(
+                    **{f"{relation}__in": elsewhere}).values("pk"))
+        if self.action != "list":
+            # The page of one has filters of its own, over its hosts.
+            return qs.order_by("weight", "name", "pk")
         p = self.request.query_params
         if p.get("kind"):
             qs = qs.filter(kind=p["kind"])
+        for param, model, slug in (("device", Device, "device"),
+                                   ("virtual_machine", VirtualMachine, "virtualmachine")):
+            if p.get(param):
+                qs = qs.filter(pk__in=self._covering(param, p[param], model, slug))
         enabled = (p.get("enabled") or "").lower()
         if enabled in ("1", "true"):
             qs = qs.filter(enabled=True)
@@ -791,9 +1011,34 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
                            | Q(description__icontains=q))
         return qs.order_by("weight", "name", "pk")
 
+    def _covering(self, param, host_id, model, slug) -> list:
+        """The enabled logins that cover one machine the caller may view."""
+        from .credentials import CredentialResolver
+
+        tenant = self._tenant_or_403()
+        try:
+            host = rbac.restrict_queryset(
+                model.objects.filter(tenant=tenant, pk=uuid.UUID(host_id)),
+                self.request.user, tenant, slug, "view").first()
+        except ValueError:
+            raise ValidationError({param: "Not an id."}) from None
+        if host is None:
+            return []
+        kinds = [k for k, _label in SharedCredential._meta.get_field("kind").flatchoices]
+        #: The serializer says it with each login (``why``).
+        self.why_here = {row.pk: why for row, why in CredentialResolver(
+            tenant, kinds=kinds).shared_with_why(host)}
+        return list(self.why_here)
+
+    _where = ("kind", "port", "enabled", "all_hosts", "applies_to_devices", "applies_to_vms",
+              "roles", "device_types", "platforms", "sites", "tags")
+
     def _validate_device(self, serializer):
         """No host on a shared credential; the scope ids are tenant-checked
         by their fields."""
+
+    #: Hosts an answer names; the count is of all.
+    SAMPLE = 100
 
     def _hosts_payload(self, devices, vms):
         user = self.request.user
@@ -802,9 +1047,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             devices = rbac.restrict_queryset(devices, user, tenant, "device", "view")
             vms = rbac.restrict_queryset(vms, user, tenant, "virtualmachine", "view")
         sample = [{"kind": "device", "id": str(d.pk), "name": d.name}
-                  for d in devices.order_by("name")[:20]]
+                  for d in devices.order_by("name")[:self.SAMPLE]]
         sample += [{"kind": "virtual_machine", "id": str(v.pk), "name": v.name}
-                   for v in vms.order_by("name")[:max(0, 20 - len(sample))]]
+                   for v in vms.order_by("name")[:max(0, self.SAMPLE - len(sample))]]
         return {"count": devices.count() + vms.count(), "sample": sample}
 
     @action(detail=False, methods=["post"], url_path="preview")
@@ -829,6 +1074,8 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             "platforms": [o.pk for o in vd.get("platforms", [])],
             "sites": [o.pk for o in vd.get("sites", [])],
             "tags": [o.pk for o in vd.get("tags", [])],
+            "devices": vd.get("device_ids", []),
+            "virtual_machines": vd.get("virtual_machine_ids", []),
         })
         return Response(self._hosts_payload(devices, vms))
 
@@ -840,11 +1087,142 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         devices, vms = matching_hosts(self.get_object())
         return Response(self._hosts_payload(devices, vms))
 
+    @action(detail=True, methods=["get", "post"], url_path="hosts")
+    def hosts(self, request, pk=None):
+        """The hosts this login was set on one by one, besides its scope.
+
+        ``GET`` lists those the caller may view. ``POST {"device_ids": [],
+        "virtual_machine_ids": [], "remove": false}`` sets it on more, or
+        stops using it on some. Needs ``change`` on the login and on each host:
+        its password is sent there from now on."""
+        cred = self.get_object()
+        user, tenant = request.user, self._tenant_or_403()
+        if request.method == "GET":
+            out = []
+            for _model, slug, relation in self._HOSTS.values():
+                rows = rbac.restrict_queryset(
+                    getattr(cred, relation).all(), user, tenant, slug, "view")
+                out += [{"kind": slug, "id": str(o.pk), "name": o.name}
+                        for o in rows.order_by("name")[:1000]]
+            return Response({"hosts": out})
+
+        chosen = {field: self._ids(request.data.get(field) or [], field) for field in self._HOSTS}
+        if not any(chosen.values()):
+            raise ValidationError({"detail": "Pick a host first."})
+        remove = request.data.get("remove") is True
+        moves = self._check_hosts(cred, *((None, chosen) if remove else (chosen, None)))
+        if not remove:
+            decides(request, f"set {cred.name} on more hosts")
+        with transaction.atomic():
+            return Response({"changed": self._move_hosts(cred, moves)})
+
+    #: The fields that name hosts one by one: model, RBAC type, relation.
+    _HOSTS = {"device_ids": (Device, "device", "devices"),
+              "virtual_machine_ids": (VirtualMachine, "virtualmachine", "virtual_machines")}
+
+    @staticmethod
+    def _ids(ids, field) -> set:
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise ValidationError({field: "A list of ids."})
+        try:
+            ids = {uuid.UUID(i) for i in ids}
+        except ValueError:
+            raise ValidationError({field: "A list of ids."}) from None
+        if len(ids) > 1000:
+            raise ValidationError({field: "1000 at a time at most."})
+        return ids
+
+    def _check_hosts(self, cred, add=None, remove=None) -> list:
+        """``[(relation, remove?, rows)]`` for the hosts that move, once the caller
+        may *change* each of them: the login's password is sent there from
+        then on. ``add`` and ``remove`` are ``{field: ids}``."""
+        from .serializers import shared_credential_site_limit
+
+        user, tenant = self.request.user, self._tenant_or_403()
+        limit = None if user.is_superuser else shared_credential_site_limit(
+            user, tenant, "add" if cred is None else "change")
+        moves = []
+        for wanted, removes in ((add, False), (remove, True)):
+            for field, ids in (wanted or {}).items():
+                model, slug, relation = self._HOSTS[field]
+                rows = list(rbac.restrict_queryset(
+                    model.objects.filter(tenant=tenant, pk__in=ids), user, tenant, slug,
+                    "change"))
+                if len(rows) != len(ids) or (limit is not None and any(
+                        r.site_id not in limit for r in rows)):
+                    raise ValidationError({field: "You can't change some of these hosts."})
+                have = set() if cred is None else set(getattr(cred, relation).filter(
+                    pk__in=ids).values_list("pk", flat=True))
+                moves.append((relation, removes, [r for r in rows if (r.pk in have) == removes]))
+        return moves
+
+    def _move_hosts(self, cred, moves) -> int:
+        """Set the login on these hosts, or stop using it there, and say so in the
+        change log of each and of the login."""
+        from audit import events
+        from audit.models import ChangeAction
+
+        from .login_log import describe
+
+        text = f"{describe(cred)}, shared"
+        for removes in (False, True):
+            moved = []
+            for relation, takes, rows in moves:
+                if takes != removes or not rows:
+                    continue
+                (getattr(cred, relation).remove if removes else getattr(cred, relation).add)(*rows)
+                moved += rows
+            for row in moved:
+                events.record(row, ChangeAction.UPDATE, {"login": {
+                    "old": text if removes else None, "new": None if removes else text}})
+            if moved:
+                names = sorted(r.name or str(r) for r in moved)
+                events.record(cred, ChangeAction.UPDATE, {
+                    "machines_removed" if removes else "machines_added": len(moved),
+                    "machines": ", ".join(names[:20]) + ("…" if len(names) > 20 else "")})
+        return sum(len(rows) for _rel, _takes, rows in moves)
+
+    def _pop_hosts(self, serializer) -> list:
+        """The hosts named in a create or an edit, as moves. An edit says which it
+        is set on; one the caller can't see is not theirs to leave out."""
+        user, tenant, cred = self.request.user, self._tenant_or_403(), serializer.instance
+        add, remove = {}, {}
+        for field, (_model, slug, relation) in self._HOSTS.items():
+            given = serializer.validated_data.pop(field, None)
+            if given is None:
+                continue
+            now = set() if cred is None else set(rbac.restrict_queryset(
+                getattr(cred, relation).all(), user, tenant, slug, "view").values_list(
+                    "pk", flat=True))
+            add[field], remove[field] = set(given) - now, now - set(given)
+        return self._check_hosts(cred, add, remove)
+
+    def perform_create(self, serializer):
+        moves = self._pop_hosts(serializer)
+        with transaction.atomic():
+            super().perform_create(serializer)
+            self._move_hosts(serializer.instance, moves)
+        self._read_again(serializer)
+
+    def perform_update(self, serializer):
+        moves = self._pop_hosts(serializer)
+        self._more_hosts = any(rows for _rel, takes, rows in moves if not takes)
+        with transaction.atomic():
+            super().perform_update(serializer)
+            self._move_hosts(serializer.instance, moves)
+        self._read_again(serializer)
+
+    @staticmethod
+    def _read_again(serializer) -> None:
+        """The answer counts the hosts as they are now."""
+        serializer.instance = SharedCredentialViewSet.queryset.get(pk=serializer.instance.pk)
+
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared
         credential has no host. Needs ``reveal`` on it; audited."""
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(request)
         cred = self.get_object()
         try:
             secret = cred.resolve_secret()
@@ -1108,11 +1486,11 @@ class CertificateAssignmentViewSet(TenantScopedViewSet):
         """Fire the source-of-truth expiry pass now, so assigning/unassigning a
         declared cert opens or resolves its expiry alert immediately instead of
         waiting for the nightly sweep. Best-effort - never breaks the write."""
-        from .cert_expiry import evaluate_sot_expiry
+        from .cert_expiry import evaluate_unbound
 
         try:
             tenant = self._tenant_or_403()
-            evaluate_sot_expiry(tenant_ids=[tenant.id])
+            evaluate_unbound(tenant_ids=[tenant.id])
         except Exception:  # noqa: BLE001
             logger.exception("reactive SoT cert expiry evaluation failed")
 
@@ -1186,29 +1564,12 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
         return qs
 
     def _audit_key_reveal(self, req):
-        """Leave a trail whenever stored private-key material is handed out -
-        who, which request, when (revealing a secret writes no model change, so
-        nothing else logs it)."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        """Leave a trail whenever stored private-key material is handed out."""
+        from audit import events
+        from audit.models import ChangeAction
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(req, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=req._meta.label_lower,
-            object_label="Certificate request",
-            object_id=str(req.pk),
-            object_repr=str(req),
-            object_site_id=entry_site_id(req),
-            changes={"revealed": "private_key"},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        events.record(req, ChangeAction.REVEAL, {"revealed": "private_key", **reader(self.request)},
+                      user=self.request.user, label="Certificate request")
 
     def create(self, request, *args, **kwargs):
         from .csr import CsrError, generate
@@ -1253,9 +1614,12 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
 
     @action(detail=True, methods=["get"], url_path="private-key")
     def private_key(self, request, pk=None):
+        """The stored key, to a person who just proved it's them or a token that
+        may read stored secrets (audited)."""
         from .csr import get_private_key
         from .secret_store import SecretStoreDisabled
 
+        require_reader(request)
         req = self.get_object()
         try:
             key = get_private_key(req)
@@ -1627,7 +1991,7 @@ class SnmpSensorViewSet(TenantScopedViewSet):
         })
 
 
-class CheckTemplateViewSet(TenantScopedViewSet):
+class CheckTemplateViewSet(_TellsOnce, TenantScopedViewSet):
     queryset = CheckTemplate.objects.all().order_by("name")
     serializer_class = CheckTemplateSerializer
 
@@ -2046,7 +2410,7 @@ class NotificationSubscriptionViewSet(TenantScopedViewSet):
     manage their own via the self-service endpoints below, not this viewset."""
 
     queryset = NotificationSubscription.objects.select_related(
-        "channel", "user", "group"
+        "channel", "user__profile", "group"
     ).order_by("channel__name")
     serializer_class = NotificationSubscriptionSerializer
 
@@ -2482,7 +2846,7 @@ class _IsDeploymentAdminOnly(permissions.BasePermission):
     admin could upload/select the software distributed to every outpost
     (fleet RCE / supply-chain escalation)."""
 
-    message = "Deployment admin required."
+    message = "Only administrators can do this."
 
     def has_permission(self, request, view):
         from auth_api.permissions import can_manage_deployment
@@ -2553,10 +2917,13 @@ class OutpostReleaseViewSet(viewsets.ModelViewSet):
     permission_classes = [_IsDeploymentAdminOnly]
     parser_classes = [MultiPartParser, FormParser, ObjectJSONParser]
 
+    # What an Outpost runs, and so who sees the logins it is handed.
     def perform_create(self, serializer):
+        decides(self.request, "change what Outposts run")
         self._stamp_size(serializer.save())
 
     def perform_update(self, serializer):
+        decides(self.request, "change what Outposts run")
         self._stamp_size(serializer.save())
 
     def _stamp_size(self, obj):
@@ -2597,6 +2964,7 @@ class OutpostReleaseViewSet(viewsets.ModelViewSet):
 
         from .models import MonitoringSettings
 
+        decides(request, "change what Outposts run")
         git_url = (request.data.get("git_url") or "").strip()
         ref = (request.data.get("ref") or "").strip()
         token = (request.data.get("token") or "").strip()
@@ -2642,6 +3010,16 @@ class WatchedEndpointViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         if cert:
             qs = qs.filter(last_certificate_id=cert)
         return qs
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        # Switched off, or another host: its alert follows at once.
+        from .cert_expiry import evaluate_unbound
+
+        try:
+            evaluate_unbound(tenant_ids=[serializer.instance.tenant_id])
+        except Exception:  # noqa: BLE001 - never breaks the write
+            logger.exception("certificate alerts of a watched endpoint: evaluation failed")
 
     @action(detail=True, methods=["post"], url_path="check-now")
     def check_now(self, request, pk=None):

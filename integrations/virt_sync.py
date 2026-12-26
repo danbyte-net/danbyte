@@ -39,15 +39,17 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+from collections import Counter
 from datetime import timedelta
 from functools import partial
 
-from django.db import IntegrityError, transaction
+from django.db import DataError, IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
 from api import vrf_placement
+from core.storable import UNSTORABLE, storable
 
 from . import placement
 from .virt_client import VirtAPIError, proxmox_get
@@ -74,10 +76,11 @@ def _parse_net(value: str) -> dict:
     """
     out = {"mac": "", "name": "", "bridge": "", "tag": None, "mtu": None,
            "model": "", "firewall": None}
-    m = _MAC_RE.search(value or "")
+    value = str(value or "")
+    m = _MAC_RE.search(value)
     if m:
         out["mac"] = m.group(1).lower()
-    for part in (value or "").split(","):
+    for part in value.split(","):
         k, _, v = part.partition("=")
         k, v = k.strip(), v.strip()
         if k in _NIC_MODELS:
@@ -176,7 +179,7 @@ def _apply_notes(vm, notes) -> None:
     """Blank-fill the VM description from the hypervisor's notes - only when the
     operator hasn't written one (a sync-created VM's «Synced from …» placeholder
     counts as empty). Never overwrites a real description."""
-    notes = (notes or "").strip()
+    notes = str(notes or "").strip()
     if not notes:
         return
     cur = (vm.description or "").strip()
@@ -445,7 +448,7 @@ def _link_vnet(sdn, cluster, guest, iface_name, vnet_id, now, mac="") -> int:
     return 1
 
 
-def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts):
+def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts, **_pass):
     """After the guests: every VNet gets its row (an unused one too, for the
     network plan), then the opt-in cables from VNets."""
     from .models import VirtGuest
@@ -592,7 +595,7 @@ def sync_proxmox(source) -> dict:
     except VirtAPIError:
         status = []
     cluster_name = next(
-        (s.get("name") for s in status if s.get("type") == "cluster"),
+        (s["name"] for s in status if s.get("type") == "cluster" and s.get("name")),
         source.name,
     )
     node_rows = [
@@ -730,7 +733,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
         s.name.lower(): s
         for s in Site.objects.filter(tenant=source.tenant).only("id", "name")
     }
+    if source.site_id:
+        site_by_name = {}  # the source names the site itself
     warnings: list[str] = list(extra_warnings or [])
+    nowhere: Counter = Counter()  # places nobody said the site of
     with transaction.atomic():
         # Clusters are containers - only materialise one when a guest actually
         # lands on it (so a review-mode source with nothing accepted stays
@@ -756,7 +762,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             r.get("ext_id") or r.get("vmid") for r in resources
             if (r.get("ext_id") or r.get("vmid")) not in (None, "")
         }
-        for r in resources:
+        def one(r):
             # Whichever identity the hypervisor keys its guests by: an
             # integer (Proxmox VMID, vCenter MoRef) or a string urn (Cloud
             # Director, which has no integer of its own). `seen` collects
@@ -764,7 +770,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # know which column this source uses.
             key = r.get("ext_id") or r.get("vmid")
             if key is None or key == "":
-                continue
+                return
             lookup = {"ext_id": key} if isinstance(key, str) else {"vmid": key}
             counts["vms"] += 1
             kind = r.get("kind") or ("lxc" if r.get("type") == "lxc" else "qemu")
@@ -779,6 +785,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # Back from the dead: a guest that reappears starts its grace
             # period over rather than resuming a part-spent one (#160).
             guest.missing_since = None
+            guest.facts = r.get("facts") or {}
             guest.save()
             # Skipped, not absent. `seen` already has this vmid, so a powered
             # off guest is never a candidate for pruning - it exists, we are
@@ -787,14 +794,14 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 counts["vms_skipped_offline"] = (
                     counts.get("vms_skipped_offline", 0) + 1
                 )
-                continue
+                return
             # Each guest carries the cluster it actually runs on; Proxmox
             # reports one for the whole source, so its behaviour is unchanged.
             guest_cluster_name = r.get("cluster") or cluster_name
             guest_cluster = partial(
                 cluster_for, guest_cluster_name, r.get("cluster_group") or ""
             )
-            guest_path = placement.PlacementPath(
+            guest_path = r.get("path") or placement.PlacementPath(
                 datacenter=r.get("datacenter") or "",
                 cluster=guest_cluster_name,
                 host=r.get("node") or "",
@@ -806,15 +813,28 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 # worked.
                 ips=_reported_ips((details.get(key) or {}).get("ips")),
             )
+            if guest.place != (stored := guest_path.stored()):
+                guest.place = stored
+                guest.save(update_fields=["place"])
             place = placement.resolve(
                 guest_path, rules, site_by_name=site_by_name
             )
+            if not place.ok and source.site_id:
+                place = placement.Placement(source.site, None, "the source's site")
             # Only worth saying when placement could plausibly have worked -
             # a deployment with no sites and no rules isn't using this, and
             # nagging it every pass would be noise. Duplicates collapse in
             # record_skipped, so this is one line per distinct location.
-            if not place.ok and (rules or site_by_name):
+            if not place.ok and source.kind == "datalix":
+                # Somebody has to say where it is; until then it waits.
+                if guest.vm_id is None or guest.vm.site_id is None:
+                    nowhere[guest_path.asked] += 1
+                if guest.vm_id is None:
+                    return
+            elif not place.ok and (rules or site_by_name):
                 warnings.append(placement.unplaced_warning(guest_path))
+                if guest.vm_id is None or guest.vm.site_id is None:
+                    nowhere[guest_path.asked] += 1
             _reconcile_guest(source, guest_cluster, guest_cluster_name, guest, r,
                              apply, now, counts, fresh_changes, place, warnings,
                              present=present)
@@ -855,8 +875,23 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 if sync_meta_fn:
                     sync_meta_fn(guest, d.get("meta"))
 
+        for r in resources:
+            clusters = set(cluster_cache)
+            try:
+                with transaction.atomic():
+                    one(r)
+            except (DataError, ValueError) as exc:
+                # Left out and named: one odd guest doesn't end the pass (#609).
+                # The driver itself refuses a zero character, as a ValueError.
+                logger.warning("guest %r of %s can't be stored: %s", r.get("name"), source, exc)
+                name = storable(str(r.get("name") or r.get("ext_id") or r.get("vmid")))
+                warnings.append(f"{name}: {UNSTORABLE}")
+                for made in set(cluster_cache) - clusters:
+                    del cluster_cache[made]
+
         if post_fn is not None:
-            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts)
+            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts,
+                    seen=seen, fresh_changes=fresh_changes, unplaced=nowhere)
 
         # Guests gone from the hypervisor.
         grace = timedelta(days=source.auto_prune_after_days)
@@ -875,6 +910,11 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 counts["vms_missing_intended"] = (
                     counts.get("vms_missing_intended", 0) + 1
                 )
+                continue
+            if source.kind == "datalix" and (gone.vm_id or gone.device_id):
+                # A cancelled service: marked in every mode, never deleted.
+                _queue_change(gone, "gone", {}, now, fresh_changes)
+                counts["vms_missing"] = counts.get("vms_missing", 0) + 1
                 continue
             if gone.vm_id and gone.created_vm:
                 if now - gone.missing_since < grace:
@@ -930,8 +970,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             f"this source's Address VRF."
         )
     source.record_skipped(warnings, summary=summary)
-    source.save(update_fields=["last_sync_at", "last_sync_status",
-                               "last_sync_error", "last_sync_skipped"])
+    source.unplaced = [{"scope": scope, "name": name, "count": n}
+                       for (scope, name), n in sorted(nowhere.items())]
+    source.save(update_fields=["last_sync_at", "last_sync_status", "last_sync_error",
+                               "last_sync_skipped", "unplaced"])
     for line in warnings:
         logger.warning("%s", line)
     logger.info("%s sync %s (%s): %s", label, source.name, source.sync_mode, counts)
@@ -1304,7 +1346,8 @@ def _reconcile_guest(source, cluster, cluster_name, guest, resource, apply, now,
             counts["vms_created"] += 1
         else:
             detail = {"name": name, "node": guest.node, "kind": guest.kind,
-                      "cluster": cluster_name, **_nonnull(specs)}
+                      "cluster": cluster_name, **_nonnull(specs),
+                      **(resource.get("detail") or {})}
             _queue_change(guest, "new_guest", detail, now, fresh_changes)
         return
 
@@ -1478,14 +1521,15 @@ def _queue_change(guest, kind, detail, now, fresh_changes) -> None:
 
     row, created = VirtChange.objects.get_or_create(
         guest=guest, kind=kind,
-        defaults={"source": guest.source, "vm": guest.vm, "detail": detail,
-                  "last_seen_at": now},
+        defaults={"source": guest.source, "vm": guest.vm, "device": guest.device,
+                  "detail": detail, "last_seen_at": now},
     )
     if not created:
         row.detail = detail
         row.vm = guest.vm
+        row.device = guest.device
         row.last_seen_at = now
-        row.save(update_fields=["detail", "vm", "last_seen_at"])
+        row.save(update_fields=["detail", "vm", "device", "last_seen_at"])
     else:
         logger.info("queued %s change for review: %s",
                     kind, guest.vm.name if guest.vm_id else guest.key())
@@ -1511,6 +1555,7 @@ _CLUSTER_TYPE = {
     "proxmox": ("Proxmox VE", "proxmox-ve"),
     "vcenter": ("VMware vCenter", "vmware-vcenter"),
     "vcloud": ("VMware Cloud Director", "vmware-cloud-director"),
+    "datalix": ("Datalix", "datalix"),
 }
 
 
@@ -1813,6 +1858,15 @@ def _platform_key(name: str) -> str:
     return " ".join(text.split())
 
 
+def _platform_known(tenant, name: str):
+    """The platform somebody made for ``name``, or None. Never a new one."""
+    from api.models import Platform
+
+    key = _platform_key(name)
+    return next((p for p in Platform.objects.filter(tenant=tenant).only("id", "name", "slug")
+                 if key and key in (_platform_key(p.name), _platform_key(p.slug))), None)
+
+
 def _platform_for(tenant, name: str):
     """The Platform row for ``name`` - an existing one wherever possible.
 
@@ -1921,6 +1975,7 @@ def _sync_hosts(source, cluster_name: str, hosts, *, placements=None,
     """
     from api.models import Device
     from api.status_registry import resolve_status
+    from core.host_reads import report
 
     hosts = [h for h in hosts if (h.get("name") or "").strip()]
     if not hosts:
@@ -1963,6 +2018,9 @@ def _sync_hosts(source, cluster_name: str, hosts, *, placements=None,
             changed += _apply_host_hardware(dev, h["hardware"], source)
         if changed:
             dev.save(update_fields=changed)
+        if h.get("hardware"):
+            report(dev, "virtualization", serial_number=h["hardware"].get("serial"),
+                   software_version=h["hardware"].get("version"))
         if place is not None and not place.ok and warnings is not None:
             warnings.append(place.reason)
     return made
@@ -2380,7 +2438,9 @@ def sync_vcenter(source) -> dict:
                 soap_nets.close()
 
         # Fallback name for guests that belong to no cluster (standalone hosts).
-        cluster_name = clusters[0]["name"] if len(clusters) == 1 else source.name
+        cluster_name = (
+            clusters[0].get("name") if len(clusters) == 1 else ""
+        ) or source.name
 
         # Map each VM to the cluster it runs on. The VM summary doesn't carry
         # it, but `?clusters=` filters by it - the same trick the host mapping
@@ -2736,7 +2796,7 @@ def _vcloud_ext_id(record: dict) -> str:
     """
     from urllib.parse import urlsplit
 
-    tail = urlsplit(record.get("href") or "").path.rstrip("/").rsplit("/", 1)[-1]
+    tail = urlsplit(str(record.get("href") or "")).path.rstrip("/").rsplit("/", 1)[-1]
     if tail.startswith("vm-"):
         return tail[:128]
     raw = record.get("id")
@@ -2791,17 +2851,14 @@ def _vcloud_nics(detail: dict) -> list:
     """
     from .vcloud_client import _int, _truthy
 
-    sections = (detail or {}).get("section") or []
     section = next(
-        (s for s in sections
-         if (s or {}).get("_type") == "NetworkConnectionSectionType"),
-        None,
+        (s for s in _dict_rows((detail or {}).get("section"))
+         if s.get("_type") == "NetworkConnectionSectionType"),
+        {},
     )
     out = []
-    for index, conn in enumerate(
-        (section or {}).get("networkConnection") or []
-    ):
-        conn = conn or {}
+    for index, raw in enumerate(_dict_rows(section.get("networkConnection"))):
+        conn = {k: v if v is None else str(v) for k, v in raw.items()}
         idx = _int(conn.get("networkConnectionIndex"), index)
         out.append({
             "index": idx,
@@ -3096,15 +3153,13 @@ def _vcloud_fetch_details(client, wanted: list) -> tuple[dict, dict]:
             continue
         failed_in_a_row = 0
         stats["vapps"] += 1
-        children = ((vapp or {}).get("children") or {}).get("vm") or []
-        if isinstance(children, dict):
-            children = [children]  # a single child can arrive unwrapped
+        children = (vapp or {}).get("children")
         listed = {}
-        for child in children:
-            if isinstance(child, dict):
-                cid = _vcloud_ext_id(child)
-                if cid:
-                    listed[cid] = child
+        # A single child can arrive unwrapped; _dict_rows takes both.
+        for child in _dict_rows(children.get("vm") if isinstance(children, dict) else None):
+            cid = _vcloud_ext_id(child)
+            if cid:
+                listed[cid] = child
         for ext_id, rec in members:
             child = listed.get(ext_id)
             if child is None:

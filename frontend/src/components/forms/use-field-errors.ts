@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react"
 
-import { ApiError, firstErrorText } from "@/lib/api"
-import { PlanStaged } from "@/lib/save-object"
+import { ApiError, apiErrorMessage, firstErrorText } from "@/lib/api"
+import { ProofCancelled } from "@/lib/prove"
+import { SaveStopped } from "@/lib/edit-conflict"
 
 // Manages the per-field error map that DRF 400 responses populate.
 // Pass the result of `catch(handleApiError)` into the mutation's onError.
@@ -15,10 +16,11 @@ export function useFieldErrors() {
   const reset = useCallback(() => setFieldErrors({}), [])
 
   const handleApiError = useCallback((err: unknown): string | null => {
-    // A staged planned change is not an error: useSaveObject already reported
-    // it and navigated away. Returning null means the form shows no toast and
-    // its onSaved never runs, which is exactly right - nothing was saved.
-    if (err instanceof PlanStaged) return null
+    // Not an error: a staged planned change (useSaveObject already reported it
+    // and navigated away), or an edit conflict the person closed. Returning
+    // null means the form shows no toast and its onSaved never runs, which is
+    // exactly right - nothing was saved.
+    if (err instanceof SaveStopped || err instanceof ProofCancelled) return null
     if (
       err instanceof ApiError &&
       err.status === 400 &&
@@ -35,7 +37,10 @@ export function useFieldErrors() {
         const msg = firstErrorText(v) ?? String(v)
         // `detail` / `non_field_errors` aren't tied to a form field - surface
         // them as the toast message instead of silently highlighting nothing.
-        if (k === "detail" || k === "non_field_errors") general = msg
+        // `payload` is a planned change's own refusal ("Nothing changed - no
+        // plan was recorded."): a sentence about the whole form.
+        if (k === "detail" || k === "non_field_errors" || k === "payload")
+          general = msg
         else errs[k] = msg
       }
       setFieldErrors(errs)
@@ -57,13 +62,28 @@ export function useFieldErrors() {
           })
         })
       }
-      if (Object.keys(errs).length > 0) {
-        return general ?? "Couldn't save - check the highlighted fields."
+      const first = Object.entries(errs)[0]
+      if (first) {
+        // Name the field and the reason: the field may not be on this form
+        // (or folded away), and "check the highlighted fields" then points
+        // at nothing.
+        return general ?? `Couldn't save - ${fieldLabel(first[0])}: ${first[1]}`
       }
       return general ?? "Couldn't save."
     }
-    return (err as Error)?.message ?? "Unknown error"
+    return apiErrorMessage(err, "Unknown error")
   }, [])
 
   return { fieldErrors, handleApiError, reset }
+}
+
+/** `topology_card` / `site_id` / `custom_fields.owner` -> "Topology card" /
+ * "Site" / "Owner": a readable name for a server error key. */
+export function fieldLabel(key: string): string {
+  const last = key.split(".").pop() ?? key
+  const words = last
+    .replace(/_ids?$/, "")
+    .replace(/_/g, " ")
+    .trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : key
 }

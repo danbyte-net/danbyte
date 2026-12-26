@@ -99,7 +99,7 @@
    "body": {
     "basic": {
      "name": "danbyte-write-test",
-     "host": "10.0.0.42",
+     "host": "10.0.0.62",
      "tags": [
       "danbyte",
       "danbyte-6a1d0abe-5735-4913-986e-6e49cd70620e"
@@ -185,7 +185,7 @@
    "body": null,
    "status": 200,
    "location": "",
-   "response": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.42\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-write-test\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-6a1d0abe-5735-4913-986e-6e49cd70620e\"]},\"href\":\"/api/v2/devices/2114\",\"id\":\"2114\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-write-test\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
+   "response": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.62\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-write-test\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-6a1d0abe-5735-4913-986e-6e49cd70620e\"]},\"href\":\"/api/v2/devices/2114\",\"id\":\"2114\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-write-test\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
   },
   {
    "method": "GET",

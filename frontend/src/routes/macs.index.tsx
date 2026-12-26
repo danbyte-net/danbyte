@@ -178,7 +178,20 @@ function LearnedMacs() {
       title="MAC addresses"
       count={query.data?.count}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={
+            [!!site, !!device, !!vlan, state !== "present"].filter(Boolean)
+              .length
+          }
+          onClear={() =>
+            filter({
+              site: undefined,
+              device: undefined,
+              vlan: undefined,
+              state: undefined,
+            })
+          }
+        >
           <RailFilter label="Site">
             <Combobox
               value={site || null}
@@ -350,16 +363,17 @@ function RecordedMacs() {
     savedViews: "macaddress",
   })
   const { selectedValues, toggleValue } = list
-  const columns = useMemo<ColumnDef<MacRow>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<MacRow>[]>(
     () =>
-      wireFacetColumns(
-        canRemove
-          ? [selectionColumn<MacRow>(), ...buildMacColumns<MacRow>()]
-          : buildMacColumns<MacRow>(),
-        selectedValues,
-        toggleValue
-      ),
-    [canRemove, selectedValues, toggleValue]
+      canRemove
+        ? [selectionColumn<MacRow>(), ...buildMacColumns<MacRow>()]
+        : buildMacColumns<MacRow>(),
+    [canRemove]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
   const summary = (list.query.data as { summary?: MacListSummary } | undefined)
     ?.summary

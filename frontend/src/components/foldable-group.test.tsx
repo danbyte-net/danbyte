@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { keptFor, readKept } from "@/lib/kept-here"
 import {
   CheckCountBadge,
   FoldableGroup,
@@ -11,7 +12,10 @@ import {
 } from "./foldable-group"
 
 afterEach(cleanup)
-beforeEach(() => localStorage.clear())
+beforeEach(() => {
+  localStorage.clear()
+  keptFor(1, "t")
+})
 
 // Radix measures the tooltip arrow; jsdom has no ResizeObserver.
 class ResizeObserverStub {
@@ -85,7 +89,7 @@ describe("FoldableGroup", () => {
       </FoldableGroup>
     )
     fireEvent.click(screen.getByRole("button", { expanded: true }))
-    expect(JSON.parse(localStorage.getItem("test:folds")!)).toEqual({
+    expect(readKept("test:folds")).toEqual({
       Links: false,
     })
   })

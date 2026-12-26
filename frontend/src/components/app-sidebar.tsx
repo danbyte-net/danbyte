@@ -1,7 +1,14 @@
 import * as React from "react"
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router"
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   AppWindow,
   ArrowDownUp,
   BellRing,
@@ -17,10 +24,12 @@ import {
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
+  CircleUserRound,
   Clock,
   Cloud,
   Contact,
   Container,
+  CircuitBoard,
   Cpu,
   DoorClosed,
   Plug,
@@ -35,6 +44,7 @@ import {
   Gauge,
   FolderTree,
   GitBranch,
+  FileStack,
   GitCompareArrows,
   GitFork,
   GitPullRequestArrow,
@@ -52,6 +62,7 @@ import {
   LayoutPanelTop,
   ArrowLeftRight,
   LayoutTemplate,
+  DraftingCompass,
   ListChecks,
   Locate,
   LogOut,
@@ -99,10 +110,15 @@ import {
   ScanSearch,
   Webhook,
   Workflow,
+  Truck,
   Wrench,
   Zap,
   ListFilter,
   Shapes,
+  Cable,
+  Library,
+  MonitorDown,
+  Spline,
 } from "lucide-react"
 
 import {
@@ -117,8 +133,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
@@ -130,7 +144,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { TruncatedText } from "@/components/ui/truncated-text"
+import { TenantTile } from "@/components/tenant-tile"
+import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -159,19 +180,26 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
+import { signedOut } from "@/lib/kept-here"
 import { openWhatsNew } from "@/lib/whats-new"
-import { openGettingStarted } from "@/components/setup/checklist"
+import { openGettingStarted } from "@/lib/setup-events"
+import { closeAllTerminals } from "@/lib/terminal-sessions"
 import { useMe } from "@/lib/use-me"
+import { settingsDoor, toSetting } from "@/lib/settings-catalog"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
 import { usePluginUi } from "@/lib/plugins"
+import { useMenuLook } from "@/lib/menu-look"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { LazyDynamicIcon } from "@/components/dynamic-icon-lazy"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
+import { SiteSwitcher } from "@/components/site-switcher"
 import { naturalCompare } from "@/lib/natural-sort"
 import {
   parseLayout,
-  resolveSidebar,
+  listSidebar,
   setHidden,
   type SidebarLayout,
 } from "@/lib/sidebar-layout"
@@ -206,6 +234,8 @@ type NavItem = {
     | "zabbix"
     | "prtg"
     | "oxidized"
+    | "servicenow"
+    | "catalyst"
     | "discovery"
   >
   /** Also require this deployment-wide feature to be on. */
@@ -223,6 +253,9 @@ type NavSection = {
   id: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  /** Belongs at the bottom, in a menu that has one (#589): the standard menu
+   * is one list. */
+  bottom?: boolean
   clusters: NavCluster[]
 }
 
@@ -236,11 +269,14 @@ export type SidebarEntry = {
   icon?: React.ComponentType<{ className?: string }>
   /** Plugin entries name a Lucide icon instead. */
   iconName?: string
+  /** Ships as its own row at the bottom (a plugin's `bottom=True`). */
+  bottom?: boolean
 }
 export type SidebarSection = {
   id: string
   label: string
   icon: React.ComponentType<{ className?: string }>
+  bottom?: boolean
   clusters: { label?: string; items: SidebarEntry[] }[]
 }
 
@@ -281,9 +317,9 @@ export function useSidebarModel(): SidebarSection[] {
       !item.integration.some((k) => integrations.data?.[k])
     )
       return false
+    if (item.perm && !can(item.perm)) return false
     if (item.objectType) return canDo(item.objectType, "view")
     if (item.anyOf) return item.anyOf.some((t) => canDo(t, "view"))
-    if (item.perm) return can(item.perm)
     return true
   }
   // Drop RBAC-hidden items, then any cluster (and section) left empty so a
@@ -293,6 +329,7 @@ export function useSidebarModel(): SidebarSection[] {
       id: section.id,
       label: section.label,
       icon: section.icon,
+      bottom: section.bottom,
       clusters: section.clusters
         .map((cluster) => ({
           label: cluster.label,
@@ -321,13 +358,18 @@ export function useSidebarModel(): SidebarSection[] {
       title: item.title,
       url: item.url,
       iconName: item.icon,
+      bottom: item.bottom,
     })
   }
+  const atBottom = new Set(
+    (pluginUi.data?.sections ?? []).filter((s) => s.bottom).map((s) => s.title)
+  )
   const plugins: SidebarSection[] = Array.from(pluginGroups.entries()).map(
     ([label, items]) => ({
       id: `plugin:${label}`,
       label,
       icon: Puzzle,
+      bottom: atBottom.has(label),
       clusters: [{ items }],
     })
   )
@@ -340,6 +382,7 @@ export function useSidebarModel(): SidebarSection[] {
           id: "admin",
           label: "Admin",
           icon: UserCog,
+          bottom: true,
           clusters: [{ items: ADMIN_ITEMS }],
         },
       ]
@@ -362,7 +405,7 @@ export function useSidebarLayout() {
   }
 }
 
-function EntryIcon({
+export function EntryIcon({
   entry,
   className,
 }: {
@@ -373,6 +416,20 @@ function EntryIcon({
   if (entry.iconName)
     return <LazyDynamicIcon name={entry.iconName} className={className} />
   return null
+}
+
+/** Pages without a menu entry of their own light up the one they belong to. */
+const NAV_HOME: Record<string, string> = {
+  "/blueprint-deployments": "/blueprints",
+  "/io-systems": "/stations",
+  "/tag-rules": "/rules",
+  "/compliance-rules": "/rules",
+}
+
+export function navPath(pathname: string): string {
+  const base = `/${pathname.split("/")[1]}`
+  const home = NAV_HOME[base]
+  return home ? home + pathname.slice(base.length) : pathname
 }
 
 /** The one nav URL that owns `pathname`: the longest entry that is the path
@@ -390,6 +447,21 @@ export function activeNavUrl(
   return best
 }
 
+/** The favorite somebody is on: the one saved with just this address, else the one of
+ *  the page, whatever its filters are now. */
+export function activeFavorite(
+  pathname: string,
+  search: string,
+  urls: readonly string[]
+): string | null {
+  const here = pathname + search
+  if (urls.includes(here)) return here
+  return activeNavUrl(
+    navPath(pathname),
+    urls.filter((u) => !/[?#]/.test(u))
+  )
+}
+
 export const sections: NavSection[] = [
   {
     id: "organization",
@@ -397,7 +469,6 @@ export const sections: NavSection[] = [
     icon: Users,
     clusters: [
       {
-        label: "Tenancy",
         items: [
           {
             title: "Tenants",
@@ -414,19 +485,38 @@ export const sections: NavSection[] = [
             title: "Planning",
             url: "/planning",
             icon: SquareKanban,
-            objectType: "board",
+            objectType: "plannedchange",
+          },
+          {
+            title: "Change sets",
+            url: "/change-sets",
+            icon: FileStack,
+            objectType: "changeset",
           },
           {
             title: "Calendar",
             url: "/planning/calendar",
             icon: CalendarDays,
-            objectType: "task",
+            // Also the changes at the sites one looks after.
+            anyOf: ["task", "changeset", "plannedchange"],
           },
           {
             title: "Maintenance",
             url: "/maintenance",
             icon: Wrench,
             objectType: "maintenanceevent",
+          },
+          {
+            title: "Deliveries",
+            url: "/deliveries",
+            icon: Truck,
+            objectType: "delivery",
+          },
+          {
+            title: "Blueprints",
+            url: "/blueprints",
+            icon: DraftingCompass,
+            objectType: "blueprint",
           },
         ],
       },
@@ -535,6 +625,12 @@ export const sections: NavSection[] = [
             objectType: "iprole",
           },
           {
+            title: "Prefix roles",
+            url: "/prefix-roles",
+            icon: TagsIcon,
+            objectType: "prefixrole",
+          },
+          {
             title: "MAC addresses",
             url: "/macs",
             icon: Fingerprint,
@@ -606,7 +702,7 @@ export const sections: NavSection[] = [
         ],
       },
       {
-        label: "VRFs",
+        label: "VRFs & zones",
         items: [
           { title: "VRFs", url: "/vrfs", icon: GitBranch, objectType: "vrf" },
           {
@@ -615,27 +711,11 @@ export const sections: NavSection[] = [
             icon: GitPullRequestArrow,
             objectType: "routetarget",
           },
-        ],
-      },
-      {
-        label: "Zones",
-        items: [
           {
             title: "Zones",
             url: "/zones",
             icon: ShieldCheck,
             objectType: "zone",
-          },
-        ],
-      },
-      {
-        label: "FHRP",
-        items: [
-          {
-            title: "FHRP groups",
-            url: "/fhrp-groups",
-            icon: Shield,
-            objectType: "fhrpgroup",
           },
         ],
       },
@@ -660,6 +740,12 @@ export const sections: NavSection[] = [
             icon: ArrowLeftRight,
             objectType: "natrule",
           },
+          {
+            title: "FHRP groups",
+            url: "/fhrp-groups",
+            icon: Shield,
+            objectType: "fhrpgroup",
+          },
         ],
       },
     ],
@@ -683,6 +769,18 @@ export const sections: NavSection[] = [
             url: "/virtual-chassis",
             icon: Layers,
             objectType: "virtualchassis",
+          },
+          {
+            title: "Device access",
+            url: "/device-access",
+            icon: KeyRound,
+            anyOf: ["sharedcredential", "connectprotocol"],
+          },
+          {
+            title: "Stations",
+            url: "/stations",
+            icon: CircuitBoard,
+            objectType: "station",
           },
           {
             title: "Device roles",
@@ -755,6 +853,12 @@ export const sections: NavSection[] = [
             icon: Layers,
             objectType: "platformgroup",
           },
+          {
+            title: "Device library",
+            url: "/device-library",
+            icon: Library,
+            objectType: "devicetype",
+          },
         ],
       },
       {
@@ -814,6 +918,12 @@ export const sections: NavSection[] = [
             objectType: "cable",
           },
           {
+            title: "Fibre cables",
+            url: "/fiber-cables",
+            icon: Spline,
+            objectType: "cable",
+          },
+          {
             title: "Dependencies",
             url: "/device-dependencies",
             icon: GitFork,
@@ -843,6 +953,7 @@ export const sections: NavSection[] = [
     icon: Package,
     clusters: [
       {
+        label: "Applications",
         items: [
           {
             title: "Applications",
@@ -856,6 +967,11 @@ export const sections: NavSection[] = [
             icon: LayoutGrid,
             objectType: "applicationgroup",
           },
+        ],
+      },
+      {
+        label: "Lifecycle",
+        items: [
           {
             title: "Lifecycle",
             url: "/lifecycle",
@@ -868,6 +984,13 @@ export const sections: NavSection[] = [
             icon: ShieldAlert,
             anyOf: ["device", "virtualmachine"],
             feature: "vulnerabilities",
+          },
+          {
+            title: "Windows updates",
+            url: "/windows-updates",
+            icon: MonitorDown,
+            objectType: "installedsoftware",
+            integration: ["discovery"],
           },
           {
             title: "End-of-life products",
@@ -963,10 +1086,11 @@ export const sections: NavSection[] = [
   },
   {
     id: "power",
-    label: "Power & cooling",
+    label: "Facilities",
     icon: Zap,
     clusters: [
       {
+        label: "Power",
         items: [
           {
             title: "Power feeds",
@@ -980,6 +1104,11 @@ export const sections: NavSection[] = [
             icon: SquareStack,
             objectType: "powerpanel",
           },
+        ],
+      },
+      {
+        label: "Cooling",
+        items: [
           {
             title: "Cooling sources",
             url: "/cooling-sources",
@@ -1232,6 +1361,7 @@ export const sections: NavSection[] = [
     icon: Boxes,
     clusters: [
       {
+        label: "VMs & switches",
         items: [
           {
             title: "Virtual machines",
@@ -1240,22 +1370,27 @@ export const sections: NavSection[] = [
             objectType: "virtualmachine",
           },
           {
+            title: "VM groups",
+            url: "/vm-groups",
+            icon: Group,
+            objectType: "virtualmachinegroup",
+          },
+          {
             title: "Virtual switches",
             url: "/virtual-switches",
             icon: Network,
             objectType: "virtualswitch",
           },
+        ],
+      },
+      {
+        label: "Clusters",
+        items: [
           {
             title: "Clusters",
             url: "/clusters",
             icon: Boxes,
             objectType: "cluster",
-          },
-          {
-            title: "VM groups",
-            url: "/vm-groups",
-            icon: Group,
-            objectType: "virtualmachinegroup",
           },
           {
             title: "Cluster types",
@@ -1283,6 +1418,7 @@ export const sections: NavSection[] = [
     icon: Activity,
     clusters: [
       {
+        label: "Operations",
         items: [
           {
             title: "Status",
@@ -1321,6 +1457,12 @@ export const sections: NavSection[] = [
             objectType: "inventoryprofile",
             integration: ["discovery"],
           },
+          {
+            title: "Neighbours",
+            url: "/neighbours",
+            icon: Waypoints,
+            objectType: "device",
+          },
         ],
       },
       {
@@ -1331,6 +1473,13 @@ export const sections: NavSection[] = [
             url: "/monitoring/policies",
             icon: SlidersHorizontal,
             anyOf: ["checktemplate", "checkassignment", "silence"],
+          },
+          {
+            title: "SNMP",
+            url: "/monitoring/snmp",
+            icon: Cable,
+            perm: "users.manage",
+            anyOf: ["snmpprofile", "snmpsensor"],
           },
           {
             title: "Settings",
@@ -1352,8 +1501,10 @@ export const sections: NavSection[] = [
     id: "governance",
     label: "Governance",
     icon: ShieldCheck,
+    bottom: true,
     clusters: [
       {
+        label: "Certificates",
         items: [
           {
             title: "Certificates",
@@ -1379,11 +1530,22 @@ export const sections: NavSection[] = [
             icon: Globe,
             objectType: "watchedendpoint",
           },
+        ],
+      },
+      {
+        label: "Audit",
+        items: [
           {
             title: "Compliance",
             url: "/compliance",
             icon: ShieldCheck,
             objectType: "compliancerule",
+          },
+          {
+            title: "Rules",
+            url: "/rules",
+            icon: SlidersHorizontal,
+            anyOf: ["tag", "compliancerule"],
           },
           {
             // Ungated: the API row-scopes entries to what the caller may
@@ -1407,11 +1569,12 @@ export const sections: NavSection[] = [
     id: "customize",
     label: "Customize",
     icon: SquareStack,
+    bottom: true,
     clusters: [
       {
+        label: "Labels & filters",
         items: [
           { title: "Tags", url: "/tags", icon: TagsIcon, objectType: "tag" },
-          { title: "Saved filters", url: "/saved-filters", icon: ListFilter },
           {
             title: "Statuses",
             url: "/statuses",
@@ -1424,6 +1587,12 @@ export const sections: NavSection[] = [
             icon: Shield,
             objectType: "sensitivitylabel",
           },
+          { title: "Saved filters", url: "/saved-filters", icon: ListFilter },
+        ],
+      },
+      {
+        label: "Fields",
+        items: [
           {
             title: "Custom fields",
             url: "/custom-fields",
@@ -1436,13 +1605,23 @@ export const sections: NavSection[] = [
             icon: Layers,
             objectType: "customfieldgroup",
           },
+        ],
+      },
+      {
+        label: "Plans & fibre",
+        items: [
           {
             title: "Floor tiles",
             url: "/floor-tile-types",
             icon: LayoutGrid,
             objectType: "floortiletype",
           },
-          { title: "Fibre colours", url: "/fiber", icon: CableIcon },
+          { title: "Fibre colors", url: "/fiber", icon: CableIcon },
+        ],
+      },
+      {
+        label: "Templates & config",
+        items: [
           {
             title: "Config contexts",
             url: "/config-contexts",
@@ -1450,16 +1629,16 @@ export const sections: NavSection[] = [
             objectType: "configcontext",
           },
           {
-            title: "Export templates",
-            url: "/export-templates",
-            icon: GitPullRequestArrow,
-            objectType: "exporttemplate",
-          },
-          {
             title: "Config bundles",
             url: "/config-bundles",
             icon: FolderArchive,
             objectType: "configbundle",
+          },
+          {
+            title: "Export templates",
+            url: "/export-templates",
+            icon: GitPullRequestArrow,
+            objectType: "exporttemplate",
           },
           {
             title: "Label templates",
@@ -1475,26 +1654,16 @@ export const sections: NavSection[] = [
     id: "integrations",
     label: "Integrations",
     icon: Webhook,
+    bottom: true,
     clusters: [
       {
+        label: "Automation",
         items: [
           {
             title: "Scripts",
             url: "/scripts",
             icon: FileCode,
             objectType: "script",
-          },
-          {
-            title: "Agent access",
-            url: "/agent-access",
-            icon: Bot,
-            integration: ["ai"],
-          },
-          {
-            title: "Webhooks",
-            url: "/webhooks",
-            icon: Webhook,
-            objectType: "webhook",
           },
           {
             title: "Automation targets",
@@ -1520,11 +1689,28 @@ export const sections: NavSection[] = [
             icon: GitCompareArrows,
             objectType: "device",
           },
+        ],
+      },
+      {
+        label: "Connections",
+        items: [
           {
             title: "Import",
             url: "/import",
             icon: Upload,
             perm: "import.run",
+          },
+          {
+            title: "Webhooks",
+            url: "/webhooks",
+            icon: Webhook,
+            objectType: "webhook",
+          },
+          {
+            title: "Agent access",
+            url: "/agent-access",
+            icon: Bot,
+            integration: ["ai"],
           },
           {
             title: "Windows servers",
@@ -1561,11 +1747,206 @@ export const sections: NavSection[] = [
             objectType: "oxidizedconnection",
             integration: ["oxidized"],
           },
+          {
+            title: "ServiceNow",
+            url: "/servicenow",
+            icon: Cloud,
+            objectType: "servicenowconnection",
+            integration: ["servicenow"],
+          },
+          {
+            title: "Catalyst Center",
+            url: "/catalyst",
+            icon: Network,
+            objectType: "catalystconnection",
+            integration: ["catalyst"],
+          },
         ],
       },
     ],
   },
 ]
+
+export const DASHBOARD: SidebarEntry = {
+  id: "/",
+  title: "Dashboard",
+  url: "/",
+  icon: LayoutDashboard,
+}
+
+export const sectionUrls = (section: SidebarSection) =>
+  section.clusters.flatMap((c) => c.items).map((i) => i.url)
+
+/** A single page among the category headers (Dashboard): their height and weight, without a chevron, since there is nothing
+ * to fold (#166). The icon rail keeps an ordinary icon button, as headers hide
+ * there. */
+function PageRow({ entry, active }: { entry: SidebarEntry; active: boolean }) {
+  return (
+    <SidebarGroup className="py-0">
+      <SidebarGroupLabel
+        asChild
+        className={cn(
+          "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent menu-compact:h-6.5",
+          active && "bg-sidebar-band hover:bg-sidebar-band"
+        )}
+      >
+        <Link
+          to={entry.url as never}
+          activeOptions={{ exact: entry.url === "/" }}
+          className="flex w-full items-center gap-2 hover:text-foreground"
+        >
+          <EntryIcon entry={entry} className="size-4 shrink-0 opacity-80" />
+          <span className="truncate">{entry.title}</span>
+        </Link>
+      </SidebarGroupLabel>
+      <SidebarGroupContent className="hidden group-data-[collapsible=icon]:block">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip={entry.title} isActive={active}>
+              <Link
+                to={entry.url as never}
+                activeOptions={{ exact: entry.url === "/" }}
+              >
+                <EntryIcon entry={entry} />
+                <span>{entry.title}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
+
+/** A section's ⋯, also on a right click: hide it, or move it to the bottom and
+ * back where the menu has one. */
+export function SectionMenu({
+  label,
+  open,
+  onOpenChange,
+  onHide,
+  atBottom = false,
+  onMove,
+  className,
+}: {
+  label: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onHide: () => void
+  atBottom?: boolean
+  onMove?: () => void
+  /** What brings it into view: the hover of the row it is on. */
+  className?: string
+}) {
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${label} menu`}
+          className={cn(
+            "ml-1 shrink-0 rounded-sm opacity-0 hover:opacity-100 focus-visible:opacity-100",
+            className,
+            open && "opacity-100"
+          )}
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-44">
+        <DropdownMenuItem onClick={onHide}>
+          <EyeOff className="size-4" />
+          Hide section
+        </DropdownMenuItem>
+        {onMove && (
+          <DropdownMenuItem onClick={onMove}>
+            {atBottom ? (
+              <ArrowUp className="size-4" />
+            ) : (
+              <ArrowDown className="size-4" />
+            )}
+            {atBottom ? "Move up" : "Keep at the bottom"}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem asChild>
+          <Link {...toSetting("prefs.sidebar")}>
+            <SlidersHorizontal className="size-4" />
+            Customize sidebar
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** The mark of the current page, on the line at the pages' left. */
+const PAGE_MARK =
+  "before:absolute before:inset-y-1 before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
+
+/** A section's pages under their headings, in either menu. */
+export function SectionPages({
+  section,
+  isPage,
+  onPick,
+  markClassName,
+}: {
+  section: SidebarSection
+  isPage: (url: string) => boolean
+  onPick?: () => void
+  /** Where the current page's mark goes: on the line at the pages' left. */
+  markClassName: string
+}) {
+  return (
+    <>
+      {section.clusters.map((cluster, i) => (
+        <div key={cluster.label ?? i}>
+          {/* Cluster sub-heading. Hidden in the icon-rail (where
+                    there's no room for text) and omitted for unlabelled
+                    clusters so short sections stay flat. */}
+          {cluster.label && (
+            <div
+              className={cn(
+                "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden menu-compact:pb-0.5",
+                i === 0 ? "pt-1 menu-compact:pt-0" : "pt-3 menu-compact:pt-1.5"
+              )}
+            >
+              {cluster.label}
+            </div>
+          )}
+          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+            {cluster.items.map((item) => (
+              <SidebarMenuItem
+                key={item.id}
+                className={cn(
+                  isPage(item.url) && markClassName,
+                  isPage(item.url) && PAGE_MARK
+                )}
+              >
+                <SidebarMenuButton
+                  asChild
+                  size="sm"
+                  className="h-6.5 text-[13px] menu-compact:h-6"
+                  tooltip={item.title}
+                  isActive={isPage(item.url)}
+                >
+                  <Link to={item.url as never} onClick={onPick}>
+                    {/* Icon only in the collapsed icon-rail; the expanded
+                              list is plain text (category labels carry the icons). */}
+                    <EntryIcon
+                      entry={item}
+                      className="hidden group-data-[collapsible=icon]:block"
+                    />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </div>
+      ))}
+    </>
+  )
+}
 
 // A sidebar category group whose label toggles its items open/closed. State
 // is lifted to AppSidebar (persisted per browser) so collapse-all/expand-all
@@ -1577,6 +1958,7 @@ function NavGroup({
   open,
   onOpenChange,
   onHide,
+  action,
   children,
 }: {
   label: string
@@ -1586,6 +1968,8 @@ function NavGroup({
   onOpenChange: (open: boolean) => void
   /** Hide this section from your sidebar (#285). */
   onHide?: () => void
+  /** A button before the arrow. */
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   const { state } = useSidebar()
@@ -1607,17 +1991,13 @@ function NavGroup({
           on the inner button, which is why the first pass changed nothing. */}
       {/* Sticky: while you're inside a section's items, its name stays
           pinned at the top of the rail - the next section's header pushes it
-          away. The solid accent band doubles as the backdrop items slide
-          under (translucent would ghost) and as the visual chip that makes
-          section names read at a glance. */}
+          away. The sidebar's own colour, solid, is what items slide under. */}
       <SidebarGroupLabel
         asChild
         className={cn(
-          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar-band px-2.5 text-sm font-semibold text-sidebar-foreground",
-          // You-are-here: the group holding the current page wears a primary
-          // edge inside the band (inset shadow - no layout shift, respects
-          // the rounding).
-          hasActive && "shadow-[inset_3px_0_0_0_var(--primary)]"
+          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent menu-compact:h-6.5",
+          // Folded over the current page: the only trace of where you are.
+          hasActive && !shown && "bg-sidebar-band hover:bg-sidebar-band"
         )}
       >
         <div
@@ -1632,6 +2012,7 @@ function NavGroup({
         >
           <button
             type="button"
+            aria-expanded={shown}
             onClick={() => onOpenChange(!open)}
             className="flex min-w-0 flex-1 items-center gap-2 self-stretch hover:text-foreground"
           >
@@ -1639,33 +2020,15 @@ function NavGroup({
             <span className="truncate">{label}</span>
           </button>
           {onHide && (
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`${label} menu`}
-                  className={cn(
-                    "ml-1 shrink-0 rounded-sm opacity-0 group-hover/band:opacity-60 hover:opacity-100 focus-visible:opacity-100",
-                    menuOpen && "opacity-100"
-                  )}
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-44">
-                <DropdownMenuItem onClick={onHide}>
-                  <EyeOff className="size-4" />
-                  Hide section
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/settings/preferences" hash="sidebar">
-                    <SlidersHorizontal className="size-4" />
-                    Customize sidebar
-                  </Link>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SectionMenu
+              label={label}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              onHide={onHide}
+              className="group-hover/band:opacity-60"
+            />
           )}
+          {action}
           <button
             type="button"
             aria-hidden
@@ -1682,17 +2045,10 @@ function NavGroup({
           </button>
         </div>
       </SidebarGroupLabel>
-      {/* You-are-here rail: the category holding the current page gets a
-          primary line down its whole body. Inactive groups keep a transparent
-          border so nothing shifts. The padding keeps the first row and the
-          active-row ring off the band. */}
+      {/* The pages hang on a quiet line under the category's icon. The
+          current one turns its own piece of it primary (NavItem). */}
       {shown && (
-        <SidebarGroupContent
-          className={cn(
-            "border-l-2 pt-1 pb-0.5 pl-1 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0",
-            hasActive ? "border-primary/60" : "border-transparent"
-          )}
-        >
+        <SidebarGroupContent className="mb-1.5 ml-[17px] w-auto border-l border-sidebar-border pl-2 group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0 menu-compact:mb-0.5">
           {children}
         </SidebarGroupContent>
       )}
@@ -1737,7 +2093,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // one of its pages - closes every other group.
   const { values: prefs } = useUserPrefs()
   const oneOpen = prefs.nav_one_open === true
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const { spacing } = useMenuLook()
+  const pathname = navPath(
+    useRouterState({ select: (s) => s.location.pathname })
+  )
   // The group that owns the current page stays open even if the user collapsed
   // it. An item matches if its URL is the path or a parent of it.
   const inGroup = (urls: string[]) =>
@@ -1748,21 +2107,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // convenience only - the pages still open by URL.
   const model = useSidebarModel()
   const { layout, save: saveLayout } = useSidebarLayout()
-  const visibleSections = resolveSidebar(model, layout)
+  const visibleSections = listSidebar<SidebarEntry, SidebarSection>(
+    model,
+    layout
+  )
   // Active state for a nav item: its page, or any page nested under it
   // (a device detail keeps Devices lit), but only the most specific entry
   // lights - /planning/calendar is Calendar, not Planning too (#418). Every
   // menu button passes this; the sidebar's data-active styling otherwise
   // never fires.
-  const activeUrl = activeNavUrl(
-    pathname,
-    visibleSections.flatMap((s) =>
-      s.clusters.flatMap((c) => c.items.map((i) => i.url))
-    )
-  )
+  const activeUrl = activeNavUrl(pathname, visibleSections.flatMap(sectionUrls))
   const isPage = (u: string) => u === activeUrl
-  const sectionUrls = (section: SidebarSection) =>
-    section.clusters.flatMap((c) => c.items).map((i) => i.url)
   const hideSection = (section: SidebarSection) => {
     const before = layout
     saveLayout(setHidden(layout, section.id, true))
@@ -1778,153 +2133,99 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         ? Object.fromEntries(groupLabels.map((l) => [l, l === label]))
         : { [label]: open }
     )
+  const group = (section: SidebarSection) => (
+    <NavGroup
+      key={section.id}
+      label={section.label}
+      icon={section.icon}
+      hasActive={inGroup(sectionUrls(section))}
+      open={openGroups[section.label] ?? inGroup(sectionUrls(section))}
+      onOpenChange={(o) => openGroup(section.label, o)}
+      onHide={() => hideSection(section)}
+    >
+      <SectionPages
+        section={section}
+        isPage={isPage}
+        markClassName="before:-left-[10px]"
+      />
+    </NavGroup>
+  )
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* Header: tenant switcher.
+      <div className="contents" data-menu-spacing={spacing}>
+        {/* Header: tenant switcher.
           Currently a static "Danbyte / Acme Networks" item - when we wire
           /api/tenants/, swap the body of TenantSwitcher to fetch + map. */}
-      <SidebarHeader>
-        <TenantSwitcher />
-      </SidebarHeader>
+        <SidebarHeader className="menu-compact:gap-0.5 menu-compact:py-1">
+          <TenantSwitcher />
+          <SiteSwitcher />
+        </SidebarHeader>
 
-      <SidebarContent className="gap-1">
-        {/* Collapse/expand every category at once (#43). One state-aware
+        <SidebarContent className="gap-1 menu-compact:gap-0.5">
+          {/* Collapse/expand every category at once (#43). One state-aware
             button: the label names the action that is available. Hidden in
             the icon rail, where groups are always shown. */}
-        {(() => {
-          const anyOpen = visibleSections.some(
-            (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
-          )
-          // Styled exactly like a NavGroup label row, so it reads as part
-          // of the list rather than a stray floating link.
-          return (
-            <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel asChild>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setGroupsOpen(
-                      Object.fromEntries(groupLabels.map((l) => [l, !anyOpen]))
-                    )
-                  }
-                  className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
-                  title={anyOpen ? "Collapse all" : "Expand all"}
-                >
-                  {anyOpen ? (
-                    <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
-                  ) : (
-                    <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
-                  )}
-                  <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
-                </button>
-              </SidebarGroupLabel>
-            </SidebarGroup>
-          )
-        })()}
-        <FavoritesSection />
+          {(() => {
+            const anyOpen = visibleSections.some(
+              (s) => openGroups[s.label] ?? inGroup(sectionUrls(s))
+            )
+            // Styled exactly like a NavGroup label row, so it reads as part
+            // of the list rather than a stray floating link.
+            return (
+              <SidebarGroup className="py-0.5 group-data-[collapsible=icon]:hidden menu-compact:py-0">
+                <SidebarGroupLabel asChild className="menu-compact:h-6">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGroupsOpen(
+                        Object.fromEntries(
+                          groupLabels.map((l) => [l, !anyOpen])
+                        )
+                      )
+                    }
+                    className="flex w-full items-center gap-2 text-[13px] hover:text-foreground"
+                    title={anyOpen ? "Collapse all" : "Expand all"}
+                  >
+                    {anyOpen ? (
+                      <ChevronsDownUp className="size-4 shrink-0 opacity-60" />
+                    ) : (
+                      <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
+                    )}
+                    <span>{anyOpen ? "Collapse all" : "Expand all"}</span>
+                  </button>
+                </SidebarGroupLabel>
+              </SidebarGroup>
+            )
+          })()}
+          <FavoritesSection
+            open={openGroups[FAVORITES_KEY] ?? true}
+            onOpenChange={(o) => setGroupsOpen({ [FAVORITES_KEY]: o })}
+          />
 
-        {/* Dashboard sits above the grouped sections. It is a single page,
-            not a category, but it wears the same band as the category
-            headers (#166) - same height, weight and you-are-here edge -
-            without a chevron, since there is nothing to fold. The icon
-            rail keeps an ordinary icon button, as bands hide there. */}
-        <SidebarGroup className="py-0">
-          <SidebarGroupLabel
-            asChild
-            className={cn(
-              "h-8 rounded-md bg-sidebar-band px-2.5 text-sm font-semibold text-sidebar-foreground",
-              pathname === "/" && "shadow-[inset_3px_0_0_0_var(--primary)]"
-            )}
-          >
-            <Link
-              to="/"
-              activeOptions={{ exact: true }}
-              className="flex w-full items-center gap-2 hover:text-foreground"
-            >
-              <LayoutDashboard className="size-4 shrink-0 opacity-80" />
-              <span>Dashboard</span>
-            </Link>
-          </SidebarGroupLabel>
-          <SidebarGroupContent className="hidden group-data-[collapsible=icon]:block">
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  tooltip="Dashboard"
-                  isActive={pathname === "/"}
-                >
-                  <Link to="/" activeOptions={{ exact: true }}>
-                    <LayoutDashboard />
-                    <span>Dashboard</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+          {/* Dashboard sits above the grouped sections. It is a single page,
+            not a category, but it looks like the category headers (#166) -
+            same height and weight - without a chevron, since there is
+            nothing to fold. The icon rail keeps an ordinary icon button, as
+            headers hide there. */}
+          <PageRow entry={DASHBOARD} active={pathname === "/"} />
 
-        {/* Core, plugin-contributed (server-driven) and Admin sections, all
+          {/* Core, plugin-contributed (server-driven) and Admin sections, all
             RBAC-gated in useSidebarModel and laid out by the user. */}
-        {visibleSections.map((section) => (
-          <NavGroup
-            key={section.id}
-            label={section.label}
-            icon={section.icon}
-            hasActive={inGroup(sectionUrls(section))}
-            open={openGroups[section.label] ?? inGroup(sectionUrls(section))}
-            onOpenChange={(o) => openGroup(section.label, o)}
-            onHide={() => hideSection(section)}
-          >
-            {section.clusters.map((cluster, i) => (
-              <div key={cluster.label ?? i}>
-                {/* Cluster sub-heading. Hidden in the icon-rail (where
-                    there's no room for text) and omitted for unlabelled
-                    clusters so short sections stay flat. */}
-                {cluster.label && (
-                  <div className="px-2 pt-1 pb-0 text-[10px] font-bold tracking-[0.1em] text-primary uppercase group-data-[collapsible=icon]:hidden">
-                    {cluster.label}
-                  </div>
-                )}
-                <SidebarMenu className="gap-0.5">
-                  {cluster.items.map((item) => (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton
-                        asChild
-                        size="sm"
-                        className="h-6 text-[13px]"
-                        tooltip={item.title}
-                        isActive={isPage(item.url)}
-                      >
-                        <Link to={item.url as never}>
-                          {/* Icon only in the collapsed icon-rail; the expanded
-                              list is plain text (category labels carry the icons). */}
-                          <EntryIcon
-                            entry={item}
-                            className="hidden group-data-[collapsible=icon]:block"
-                          />
-                          <span>{item.title}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </div>
-            ))}
-          </NavGroup>
-        ))}
-      </SidebarContent>
+          {visibleSections.map(group)}
+        </SidebarContent>
 
-      {/* Footer: just the signed-in user - Preferences / Settings / Docs all
+        {/* Footer: just the signed-in user - Preferences / Settings / Docs all
           live in its popover now, so the nav stays focused on data pages. */}
-      <SidebarFooter>
-        <SidebarMenu className="gap-0.5">
-          <SidebarMenuItem>
-            <UserMenu />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+        <SidebarFooter className="menu-compact:py-1">
+          <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+            <SidebarMenuItem>
+              <UserMenu />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
 
-      <SidebarRail />
+        <SidebarRail />
+      </div>
     </Sidebar>
   )
 }
@@ -1933,7 +2234,22 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 // SelectItem value, so it maps back to null on change.
 const ROOT = "__root__"
 
-function FavoritesSection() {
+/** Where the list menu keeps whether Favorites is open, next to the sections. */
+const FAVORITES_KEY = "favorites"
+
+/** The name over a section's pages in the side panel. */
+export const PANEL_HEADING =
+  "sticky top-0 z-10 flex h-12 items-center gap-1 bg-sidebar pr-7 pl-2 menu-compact:h-10"
+
+/** Favorites as a section like the others: folded with `open` in the list menu,
+ * under the side panel's heading without. */
+export function FavoritesSection({
+  open: shown,
+  onOpenChange,
+}: {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
   const {
     bookmarks,
     folders,
@@ -1949,6 +2265,12 @@ function FavoritesSection() {
   const [label, setLabel] = React.useState("")
   const [url, setUrl] = React.useState("")
 
+  const location = useLocation()
+  const active = activeFavorite(
+    location.pathname,
+    location.searchStr,
+    bookmarks.map((b) => b.url)
+  )
   const rootFolders = folders.filter((f) => !f.parent)
   const rootBookmarks = bookmarks.filter((b) => !b.folder)
   const byParent = React.useMemo(() => {
@@ -1988,46 +2310,71 @@ function FavoritesSection() {
     )
   }
 
-  const hasFavorites = rootFolders.length > 0 || rootBookmarks.length > 0
-  return (
-    <SidebarGroup className="py-0">
-      <SidebarGroupLabel className="flex items-center gap-2">
-        <Bookmark className="size-4 shrink-0 opacity-60" />
-        <span>Favorites</span>
+  const manage = (
+    <Tooltip>
+      <TooltipTrigger asChild>
         <button
           type="button"
-          className="ml-auto rounded-sm opacity-60 hover:opacity-100"
-          title="Manage favorites"
+          aria-label="Manage favorites"
+          className="ml-1 shrink-0 rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100"
           onClick={() => setOpen(true)}
         >
           <Plus className="size-3.5" />
         </button>
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu className="gap-0.5">
-          {hasFavorites ? (
-            <>
-              {rootBookmarks.map((b) => (
-                <FavoriteBookmark key={b.id} bookmark={b} />
-              ))}
-              {rootFolders.map((f) => (
-                <FavoriteFolder
-                  key={f.id}
-                  folder={f}
-                  byParent={byParent}
-                  byFolder={byFolder}
-                />
-              ))}
-            </>
-          ) : (
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" className="h-6 opacity-70">
-                <span>No favorites</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
-        </SidebarMenu>
-      </SidebarGroupContent>
+      </TooltipTrigger>
+      <TooltipContent side="right">Manage favorites</TooltipContent>
+    </Tooltip>
+  )
+  const pages = (
+    <SidebarMenu className="gap-0.5 menu-compact:gap-0">
+      {rootBookmarks.map((b) => (
+        <FavoriteRow
+          key={b.id}
+          bookmark={b}
+          active={b.url === active}
+          markClassName={onOpenChange ? undefined : "before:-left-2"}
+        />
+      ))}
+      {rootFolders.map((f) => (
+        <FavoriteFolder
+          key={f.id}
+          folder={f}
+          active={active}
+          byParent={byParent}
+          byFolder={byFolder}
+        />
+      ))}
+      {rootFolders.length + rootBookmarks.length === 0 && (
+        <li className="flex h-6.5 items-center px-2 text-[13px] text-muted-foreground group-data-[collapsible=icon]:hidden menu-compact:h-6">
+          No favorites
+        </li>
+      )}
+    </SidebarMenu>
+  )
+  return (
+    <>
+      {onOpenChange ? (
+        <NavGroup
+          label="Favorites"
+          icon={Bookmark}
+          hasActive={false}
+          open={shown ?? true}
+          onOpenChange={onOpenChange}
+          action={manage}
+        >
+          {pages}
+        </NavGroup>
+      ) : (
+        <div className="px-2">
+          <div className={PANEL_HEADING}>
+            <h2 className="min-w-0 truncate text-sm font-semibold">
+              Favorites
+            </h2>
+            <span className="ml-auto flex">{manage}</span>
+          </div>
+          {pages}
+        </div>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="lg">
           <DialogHeader>
@@ -2060,7 +2407,7 @@ function FavoritesSection() {
 
             <section className="space-y-2">
               <h3 className="text-[11px] font-semibold tracking-[0.04em] text-muted-foreground uppercase">
-                New bookmark
+                New favorite
               </h3>
               <div className="space-y-2">
                 <Input
@@ -2182,7 +2529,7 @@ function FavoritesSection() {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          title="Delete bookmark"
+                          title="Delete favorite"
                           onClick={() => remove.mutate(bookmark.id)}
                         >
                           <Trash2 />
@@ -2195,87 +2542,146 @@ function FavoritesSection() {
           </div>
         </DialogContent>
       </Dialog>
-    </SidebarGroup>
+    </>
   )
 }
 
-function FavoriteBookmark({ bookmark }: { bookmark: BookmarkRow }) {
+const FAVORITE_ROW = "h-6.5 text-[13px] menu-compact:h-6"
+
+/** The icon of the menu's page a favorite is on, for the icon rail. */
+function favoriteIcon(url: string): NavItem["icon"] {
+  const items = sections.flatMap((s) => s.clusters.flatMap((c) => c.items))
+  const page = activeNavUrl(
+    url.split(/[?#]/)[0],
+    items.map((i) => i.url)
+  )
+  return items.find((i) => i.url === page)?.icon ?? Bookmark
+}
+
+function FavoriteRow({
+  bookmark,
+  active,
+  markClassName = "before:-left-[10px]",
+}: {
+  bookmark: BookmarkRow
+  active: boolean
+  markClassName?: string
+}) {
+  const away = /^https?:\/\//.test(bookmark.url)
+  const Icon = away ? ExternalLink : favoriteIcon(bookmark.url)
+  const inside = (
+    <>
+      <Icon className="hidden group-data-[collapsible=icon]:block" />
+      <TruncatedText>{bookmark.label}</TruncatedText>
+    </>
+  )
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className={cn(active && [PAGE_MARK, markClassName])}>
+      {/* The link itself, not a component around it: the button hands its looks
+          to its child. */}
       <SidebarMenuButton
         asChild
         size="sm"
-        className="h-6 text-[13px]"
+        className={FAVORITE_ROW}
         tooltip={bookmark.label}
+        isActive={active}
       >
-        <FavoriteLink bookmark={bookmark} />
+        {away ? (
+          <a href={bookmark.url} target="_blank" rel="noreferrer">
+            {inside}
+          </a>
+        ) : (
+          <Link to={bookmark.url as never}>{inside}</Link>
+        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
 }
 
-function FavoriteLink({ bookmark }: { bookmark: BookmarkRow }) {
-  if (/^https?:\/\//.test(bookmark.url)) {
-    return (
-      <a href={bookmark.url} target="_blank" rel="noreferrer">
-        <span>{bookmark.label}</span>
-      </a>
+const FAVORITE_FOLDERS_KEY = "danbyte-favorite-folders"
+
+function openFavoriteFolders(): string[] {
+  if (typeof window === "undefined") return []
+  try {
+    const ids: unknown = JSON.parse(
+      window.localStorage.getItem(FAVORITE_FOLDERS_KEY) ?? "[]"
     )
+    return Array.isArray(ids) ? ids : []
+  } catch {
+    return []
   }
-  return (
-    <Link to={bookmark.url as never}>
-      <span>{bookmark.label}</span>
-    </Link>
-  )
 }
 
 function FavoriteFolder({
   folder,
+  active,
   byParent,
   byFolder,
 }: {
   folder: BookmarkFolder
+  /** The address of the favorite somebody is on. */
+  active: string | null
   byParent: Map<string | null, BookmarkFolder[]>
   byFolder: Map<string | null, BookmarkRow[]>
 }) {
-  const [open, setOpen] = React.useState(false)
-  const children = byParent.get(folder.id) ?? []
-  const bookmarks = byFolder.get(folder.id) ?? []
+  const { state } = useSidebar()
+  const [open, setOpen] = React.useState(() =>
+    openFavoriteFolders().includes(folder.id)
+  )
+  const toggle = () => {
+    const others = openFavoriteFolders().filter((id) => id !== folder.id)
+    try {
+      window.localStorage.setItem(
+        FAVORITE_FOLDERS_KEY,
+        JSON.stringify(open ? others : [...others, folder.id])
+      )
+    } catch {
+      /* storage full/blocked - it still opens */
+    }
+    setOpen(!open)
+  }
+  const inside = (
+    <>
+      {(byFolder.get(folder.id) ?? []).map((bookmark) => (
+        <FavoriteRow
+          key={bookmark.id}
+          bookmark={bookmark}
+          active={bookmark.url === active}
+        />
+      ))}
+      {(byParent.get(folder.id) ?? []).map((child) => (
+        <FavoriteFolder
+          key={child.id}
+          folder={child}
+          active={active}
+          byParent={byParent}
+          byFolder={byFolder}
+        />
+      ))}
+    </>
+  )
+  // The icon rail has no room for folders: what is in them, one by one.
+  if (state === "collapsed") return inside
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         type="button"
         size="sm"
-        className="h-6 text-[13px]"
-        tooltip={folder.name}
-        onClick={() => setOpen((v) => !v)}
+        className={FAVORITE_ROW}
+        aria-expanded={open}
+        onClick={toggle}
       >
-        <Folder className="hidden group-data-[collapsible=icon]:block" />
-        <span>{folder.name}</span>
+        <TruncatedText>{folder.name}</TruncatedText>
         <ChevronDown
-          className={
-            "ml-auto size-3 shrink-0 opacity-60 transition-transform " +
-            (open ? "" : "-rotate-90")
-          }
+          className={cn(
+            "ml-auto size-3! shrink-0 opacity-60 transition-transform",
+            !open && "-rotate-90"
+          )}
         />
       </SidebarMenuButton>
       {open && (
-        <SidebarMenuSub>
-          {bookmarks.map((bookmark) => (
-            <SidebarMenuSubItem key={bookmark.id}>
-              <SidebarMenuSubButton asChild>
-                <FavoriteLink bookmark={bookmark} />
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-          {children.map((child) => (
-            <FavoriteFolder
-              key={child.id}
-              folder={child}
-              byParent={byParent}
-              byFolder={byFolder}
-            />
-          ))}
+        <SidebarMenuSub className="mr-0 ml-2 gap-0.5 pr-0 pl-2 menu-compact:gap-0">
+          {inside}
         </SidebarMenuSub>
       )}
     </SidebarMenuItem>
@@ -2284,8 +2690,7 @@ function FavoriteFolder({
 
 // ─── Tenant switcher ──────────────────────────────────────────────────────
 
-function TenantSwitcher() {
-  const qc = useQueryClient()
+export function TenantSwitcher({ narrow = false }: { narrow?: boolean }) {
   const list = useQuery({
     queryKey: ["tenants-picker"],
     queryFn: () => apiAll<TenantPicker>("/api/tenants/?picker=1"),
@@ -2296,52 +2701,33 @@ function TenantSwitcher() {
     queryFn: () => api<TenantPicker | { id: null }>("/api/tenants/active/"),
     staleTime: 60_000,
   })
-  const switchMutation = useMutation({
-    mutationFn: (id: string) =>
-      api<TenantPicker>(`/api/tenants/${id}/switch/`, { method: "POST" }),
-    onSuccess: (t) => {
-      // Hard boundary: a full navigation to "/" is the only way to guarantee
-      // NO previous-tenant data survives the switch. qc.clear() empties the
-      // cache but does NOT refetch already-mounted observers - they keep
-      // rendering their stale (other-tenant) result until something re-triggers
-      // them, a cross-tenant leak. A document load rebuilds every query against
-      // the new active tenant from scratch.
-      toast.success(`Switched to ${t.name}`)
-      qc.clear()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
   const tenants = list.data?.results ?? []
   const activeTenant: TenantPicker | null =
     active.data && "id" in active.data && active.data.id
       ? (active.data as TenantPicker)
       : (tenants[0] ?? null)
-  const initial = activeTenant?.name.slice(0, 1).toUpperCase() ?? "·"
 
   return (
-    <SidebarMenu className="gap-0.5">
+    <SidebarMenu className="gap-0.5 menu-compact:gap-0">
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className={cn(
+                "data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1",
+                // The side panel's first column: the room goes to the name.
+                narrow &&
+                  "gap-1.5 px-1 group-data-[collapsible=icon]:justify-center"
+              )}
             >
-              <div
-                className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground"
-                style={{
-                  backgroundColor:
-                    activeTenant?.color || "var(--sidebar-primary)",
-                }}
-              >
-                {initial}
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">
+              <TenantTile tenant={activeTenant} size="lg" />
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                <TruncatedText className="font-medium">
                   {activeTenant?.name ?? "No tenant"}
-                </span>
+                </TruncatedText>
                 <span className="truncate text-xs text-muted-foreground">
                   {activeTenant?.slug ?? "select one to begin"}
                 </span>
@@ -2371,15 +2757,10 @@ function TenantSwitcher() {
                 <DropdownMenuItem
                   key={t.id}
                   disabled={!t.is_active || switchMutation.isPending}
-                  onClick={() => switchMutation.mutate(t.id)}
+                  onClick={() => switchMutation.mutate({ id: t.id })}
                   className="gap-2 p-2"
                 >
-                  <div
-                    className="flex size-6 items-center justify-center rounded-md text-[10px] text-white"
-                    style={{ backgroundColor: t.color || "var(--muted)" }}
-                  >
-                    {t.name.slice(0, 1).toUpperCase()}
-                  </div>
+                  <TenantTile tenant={t} />
                   <div className="flex flex-1 flex-col leading-tight">
                     <span className="text-sm">{t.name}</span>
                     <span className="font-mono text-[11px] text-muted-foreground">
@@ -2407,13 +2788,13 @@ function TenantSwitcher() {
 
 // ─── Signed-in user (bottom) ─────────────────────────────────────────────
 
-function UserMenu() {
-  const { me, canManage, canManageDeployment } = useMe()
+export function UserMenu() {
+  const { me, canManageDeployment } = useMe()
+  const door = settingsDoor(useSettingsScopes())
   const qc = useQueryClient()
   const navigate = useNavigate()
   const name = me.username || "Account"
   const email = me.email || ""
-  const initials = name.slice(0, 2).toUpperCase()
 
   // Running Danbyte version - a neat footer in the menu. system/info is
   // users.manage-gated, so only show it to those who can see it.
@@ -2426,8 +2807,13 @@ function UserMenu() {
   })
 
   const logout = useMutation({
-    mutationFn: () => auth.logout(),
+    mutationFn: () => {
+      // The server ends them too; here at once, with what they show.
+      closeAllTerminals()
+      return auth.logout()
+    },
     onSuccess: async () => {
+      signedOut()
       // Drop every cached query so the next account in this browser can't be
       // served the previous user's data (cross-account cache leak).
       qc.clear()
@@ -2442,11 +2828,14 @@ function UserMenu() {
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
           size="lg"
-          className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+          className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground menu-compact:h-10 menu-compact:py-1"
         >
-          <Avatar className="h-8 w-8 rounded-lg">
-            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-          </Avatar>
+          <UserAvatar
+            name={me.display_name || name}
+            avatar={me.avatar}
+            id={me.id}
+            size="lg"
+          />
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">{name}</span>
             {email && <span className="truncate text-xs">{email}</span>}
@@ -2468,15 +2857,23 @@ function UserMenu() {
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {me.id !== undefined && (
+          <DropdownMenuItem asChild>
+            <Link to="/people/$id" params={{ id: String(me.id) }}>
+              <CircleUserRound className="size-4" />
+              Your page
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild>
-          <Link to="/settings/preferences">
+          <Link to="/preferences">
             <SlidersHorizontal className="size-4" />
             Preferences
           </Link>
         </DropdownMenuItem>
-        {canManage && (
+        {door.key !== "preferences" && (
           <DropdownMenuItem asChild>
-            <Link to="/settings/admin">
+            <Link to={door.to}>
               <SettingsIcon className="size-4" />
               Settings
             </Link>
@@ -2504,7 +2901,7 @@ function UserMenu() {
           disabled={logout.isPending}
         >
           <LogOut className="size-4" />
-          Log out
+          Sign out
         </DropdownMenuItem>
         {info.data?.version && (
           <>

@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 import yaml
 from django.core.exceptions import ValidationError
 
+from core import safe_yaml
+
 from .model_pack import MAX_YAML_BYTES, PackFiles
 from .model_pack_check import PACK_ID_RE, CheckReport, Finding, check_pack
 
@@ -65,7 +67,7 @@ def read_bundle(files: PackFiles) -> Bundle:
                       if n.startswith("packs/") and n.count("/") >= 2})
     loose = [n for n in names if n.startswith("packs/") and n.count("/") == 1]
     try:
-        raw = yaml.safe_load((files.read(BUNDLE_FILE, MAX_YAML_BYTES) or b"").decode("utf-8"))
+        raw = safe_yaml.load((files.read(BUNDLE_FILE, MAX_YAML_BYTES) or b"").decode("utf-8"))
     except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as exc:
         out.problem("error", f"bundle.yaml: not readable: {exc}")
         raw = None
@@ -120,7 +122,7 @@ def module_parts(files: PackFiles) -> set[str]:
         if not n.startswith("module-types/") or not n.endswith((".yaml", ".yml")):
             continue
         try:
-            doc = yaml.safe_load((files.read(n, MAX_YAML_BYTES) or b"").decode("utf-8"))
+            doc = safe_yaml.load((files.read(n, MAX_YAML_BYTES) or b"").decode("utf-8"))
         except (ValidationError, UnicodeDecodeError, yaml.YAMLError):
             continue
         if isinstance(doc, dict):

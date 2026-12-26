@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from core.secret_routes import still_sends
 from monitoring.external.beat import skip_reason
 
 from . import sensor_kinds as sk
@@ -488,6 +489,10 @@ def _scan_value(row: dict) -> str:
 # ── credentials ─────────────────────────────────────────────────────────────
 
 
+HELD = ("Logins aren't sent: the address or key of this connection changed. Somebody who may "
+        "reveal them can turn it on again.")
+
+
 def snmp_section(profile) -> dict:
     """An SNMP profile as PRTG's ``snmpversiongroup``, inheritance off."""
     params = profile.params or {}
@@ -556,7 +561,16 @@ def credentials_hash(sections: dict) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), data, hashlib.sha256).hexdigest()
 
 
-def send_credentials(w: Writer, objid: str, link) -> list[str]:
+def held(conn) -> bool:
+    """Whether ``conn`` is sent no logins now (``still_sends``)."""
+    return not still_sends(conn)
+
+
+def send_credentials(w: Writer, objid: str, link) -> list[str] | None:
+    """The names of what was set; None when nothing may be sent."""
+    if held(w.conn):
+        w.step(HELD)
+        return None
     sections, names = credential_sections(w.obj, w.conn.tenant)
     if not sections:
         return []
@@ -663,10 +677,12 @@ def apply_create_device(w: Writer) -> str:
     link.save(update_fields=["created_here", "tagged", "sent_tags", "host_source"])
     if w.conn.send_credentials and not w.result.get("credentials"):
         names = send_credentials(w, objid, link)
-        w.keep(credentials=names or ["none"])
+        if names is not None:
+            w.keep(credentials=names or ["none"])
     if d.get("placement") and not w.result.get("placed"):
         names = place_on_device(w, objid, d)
-        w.keep(placed=names or ["none"])
+        if names is not None:
+            w.keep(placed=names or ["none"])
     failures = []
     for inst in d.get("sensors") or []:
         try:
@@ -696,7 +712,8 @@ def apply_add_sensor(w: Writer) -> str:
         inst["key"] = w.change.key
     if w.detail.get("device_credentials") and not w.result.get("placed"):
         names = place_on_device(w, link.objid, w.detail)
-        w.keep(placed=names or ["none"])
+        if names is not None:
+            w.keep(placed=names or ["none"])
     objid = w.create_sensor(link.objid, inst, link)
     w.refresh(link)
     return f"Added {inst.get('name') or sk.label(inst.get('kind', ''))} ({objid}) in PRTG."
@@ -924,6 +941,8 @@ def apply_group_credentials(w: Writer) -> str:
     from .credentials import values_for
     from .models import PrtgGroupLink
 
+    if held(w.conn):
+        raise Refused(HELD)
     _need_groups(w)
     d = w.detail
     group = layout_target(w, d.get("group") or {})
@@ -952,9 +971,16 @@ def apply_group_credentials(w: Writer) -> str:
     return f"Set {', '.join(names)} on {group.get('path') or group['objid']} in PRTG."
 
 
-def place_on_device(w: Writer, objid: str, d: dict) -> list[str]:
-    """The sections a profile sets on the device itself, inheritance off."""
+def place_on_device(w: Writer, objid: str, d: dict) -> list[str] | None:
+    """The sections a profile sets on the device itself, inheritance off. The
+    names of what was set; None when nothing may be sent."""
     from .credentials import DEVICE, values_for
+
+    if not any(row.get("mode") == DEVICE for row in d.get("placement") or []):
+        return []
+    if held(w.conn):
+        w.step(HELD)
+        return None
 
     sections, names = {}, []
     for row in d.get("placement") or []:

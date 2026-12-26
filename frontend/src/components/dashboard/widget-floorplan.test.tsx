@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -21,7 +21,8 @@ import { FloorplanWidget } from "./widget-floorplan"
 // viewer: the page's PlanCanvas, fed the walls, raised floors, areas and
 // labels, and the Display settings saved on the plan.
 
-const { apiMock, canvasProps } = vi.hoisted(() => ({
+const { apiMock, canvasProps, navigate } = vi.hoisted(() => ({
+  navigate: vi.fn(() => Promise.resolve()),
   apiMock: vi.fn<(path: string) => Promise<unknown>>(),
   canvasProps: [] as Record<string, unknown>[],
 }))
@@ -35,7 +36,7 @@ vi.mock("@/lib/api-all", () => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="#">{children}</a>,
   createLink: (component: unknown) => component,
-  useNavigate: () => () => Promise.resolve(),
+  useNavigate: () => navigate,
 }))
 vi.mock("@/components/floorplan/plan-canvas", () => ({
   PlanCanvas: (props: Record<string, unknown>) => {
@@ -194,6 +195,42 @@ describe("FloorplanWidget", () => {
     expect(paths).toContain("/api/floor-plans/p1/contents/")
     expect(paths).toContain("/api/floor-plans/p1/state/")
     expect(paths).toContain("/api/floor-plans/p1/cable-paths/")
+  })
+})
+
+describe("a click on a tile", () => {
+  type Click = (t: FloorPlanTile) => void
+  const linked = (kind: string) =>
+    ({ ...tile("t1", 4), linked: { kind, id: "x1", name: "X" } }) as never
+  const pinned = () =>
+    (last().popover as { target: { pinned: boolean } | null }).target?.pinned
+
+  it("pins the popover of a rack, and Details opens the plan's page", async () => {
+    navigate.mockClear()
+    mount()
+    await screen.findByTestId("plan-canvas")
+    const over = last().popover as {
+      onHover: (t: FloorPlanTile, at: { x: number; y: number }) => void
+    }
+    act(() => {
+      over.onHover(linked("rack"), { x: 5, y: 5 })
+      ;(last().clickTile as Click)(linked("rack"))
+    })
+    expect(pinned()).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+    act(() => (last().openTile as Click)(linked("rack")))
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ search: { tile: "t1" } })
+    )
+  })
+  it("opens a nested plan", async () => {
+    navigate.mockClear()
+    mount()
+    await screen.findByTestId("plan-canvas")
+    act(() => (last().clickTile as Click)(linked("floorplan")))
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { id: "x1" } })
+    )
   })
 })
 

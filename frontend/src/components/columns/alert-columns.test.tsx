@@ -29,6 +29,8 @@ afterEach(cleanup)
 const BASE: MonitoringAlert = {
   id: "a1",
   target_ip: { id: "ip1", ip_address: "10.0.0.7" },
+  watched_endpoint: null,
+  where: "10.0.0.7",
   template: null,
   rule_name: null,
   kind: "icmp",

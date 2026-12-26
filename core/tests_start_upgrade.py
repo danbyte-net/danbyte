@@ -91,7 +91,13 @@ class StartUpgradeCommandTests(SimpleTestCase):
         self.assertEqual(status["state"], "failed")
         self.assertIs(status["launch_attempted"], False)
 
-    def test_a_bundle_install_needs_a_bundle(self):
+    def test_a_bundle_install_needs_a_release_of_the_source(self):
         with patch("core.upgrade._is_git_install", return_value=False):
-            with self.assertRaises(CommandError):
+            with patch("core.upgrade.find_release", side_effect=RuntimeError("not a release")), \
+                    self.assertRaises(CommandError):
                 self.run_cmd("--tag", "v0.17.0-dev2")
+            with patch("core.upgrade.find_release", return_value=""), \
+                    self.assertRaises(CommandError) as ctx:
+                self.run_cmd("--newest")
+        self.assertIn("already installed", str(ctx.exception))
+        self.assertFalse(upgrade.LOCK_FILE.exists())

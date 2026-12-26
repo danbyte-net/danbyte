@@ -22,6 +22,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { reportExport, useObjectReport } from "@/components/object-report"
 
 export interface IpBulkBarProps {
@@ -79,6 +81,7 @@ export function IpBulkBar({ selected, onCleared, returnTo }: IpBulkBarProps) {
             <CheckProgress run={checkRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-check-now/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"
@@ -150,11 +153,12 @@ function BulkDeleteConfirm({
 }) {
   const qc = useQueryClient()
   const m = useMutation({
-    mutationFn: () =>
-      api<{ deleted: number }>("/api/ips/bulk-delete/", {
-        method: "POST",
-        body: JSON.stringify({ ids }),
-      }),
+    mutationFn: async () => ({
+      deleted: sumOf(
+        await bulkWrite("/api/ips/bulk-delete/", ids),
+        (r) => r.deleted
+      ),
+    }),
     onSuccess: (res) => {
       toast.success(`Deleted ${res.deleted} IP${res.deleted === 1 ? "" : "s"}.`)
       qc.invalidateQueries({ queryKey: ["prefix-ips"] })

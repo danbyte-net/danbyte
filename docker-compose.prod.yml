@@ -18,6 +18,8 @@ x-app-env: &app-env
   CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
   DANBYTE_HTTPS: ${DANBYTE_HTTPS:-False}
   DANBYTE_TRUSTED_PROXY_DEPTH: ${DANBYTE_TRUSTED_PROXY_DEPTH:-1}
+  # "-" and not ":-": set but empty reaches Danbyte as it is, and forbids.
+  DANBYTE_TERMINAL_ALLOWED: ${DANBYTE_TERMINAL_ALLOWED-True}
   # Backup archives live on the backups volume, outside the code: a volume
   # mounted over /app/backups hid the backups app's own code behind the
   # copy Docker took when the volume was made (#332).
@@ -113,7 +115,9 @@ services:
     # left them Created - never started (#441). A check that passes ends the
     # start period at once, so a quick start is not held back.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/"]
+      # By the internal host name, which is always allowed: with only the public
+      # name in ALLOWED_HOSTS, 127.0.0.1 got a 400 and nothing else started.
+      test: ["CMD-SHELL", "h=$${DANBYTE_INTERNAL_URL#*://}; curl -fsS -H \"Host: $${h%%/*}\" http://127.0.0.1:8000/api/health/"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -182,9 +186,9 @@ services:
       backend:
         condition: service_healthy
 
-  # The beat. Bare metal runs each entry in core/schedule.py as its own systemd
-  # timer; a container has no init to do that, so one process reads the same
-  # table and calls the same commands. Without it nothing is ever *triggered*:
+  # The beat: one process reads core/schedule.py and forks a child for each
+  # run - bare metal runs the same command as danbyte-scheduler.service, with
+  # four jobs left to timers of their own. Without it nothing is ever *triggered*:
   # checks stay unmaterialised and never dispatch, digests never send, retention
   # never runs - an install that looks configured but measures nothing.
   # Keep it to one replica per deployment (it claims each occurrence in Redis,
@@ -193,6 +197,8 @@ services:
     <<: *app-build
     environment: *app-env
     command: ["python", "manage.py", "run_scheduler"]
+    # A stop lets running jobs finish first.
+    stop_grace_period: 2m
     depends_on:
       postgres:
         condition: service_healthy

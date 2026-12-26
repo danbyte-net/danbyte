@@ -6,9 +6,9 @@ neighbours but have **no cable** between them, we surface a dashed **ghost** edg
 An operator can then materialise a ghost into a real ``Cable`` (picking the cable
 type, since SNMP can't report the physical connector).
 
-Matching an LLDP neighbour (a remote ``sysName``) to a Danbyte device is by name
-*or* the device's observed ``sys_name`` - so it still lines up before you accept
-any name drift.
+Which device a neighbour is comes from :class:`monitoring.neighbors.Matcher`: by
+MAC, management address, then name or observed ``sys_name``, over the whole
+tenant - so a name that fits one device in view and one out of it draws nothing.
 
 A virtual chassis answers SNMP as one box, so every polled member's table - and
 the owner's, which stands for the stack - lists the whole stack's neighbours,
@@ -19,6 +19,8 @@ member has, else the slot number in the port's name, else the stack's owner.
 from __future__ import annotations
 
 from collections import defaultdict
+
+from django.db.models import Q
 
 from api.models import Device, Interface
 from api.topology_views import _status_mini
@@ -176,27 +178,18 @@ def ghost_graph_for_device(tenant, device, candidates_qs=None) -> dict:
     surfaces a Site-B neighbour node. Defaults to every device in the tenant."""
     st = _Stacks(tenant, [device])
     rows = _neighbor_rows(tenant, [device], st, _snmp_rows(tenant, {device.id, *st.of}))
-    names = {
-        _norm(n.get("remote_device"))
-        for n in rows.get(device.id, []) if n.get("remote_device")
-    }
-    if not names:
+    peers = set(_peers(tenant, rows.get(device.id, [])).values()) - {device.id}
+    if not peers:
         return {"nodes": [], "edges": []}
     if candidates_qs is None:
         candidates_qs = Device.objects.filter(tenant=tenant)
-    candidates = list(candidates_qs.select_related("status", "site"))
-    cand_snmp = _snmp_rows(tenant, {c.id for c in candidates})
-    matched = []
-    for c in candidates:
-        if c.id == device.id:
-            continue
-        keys = {_norm(c.name)}
-        s = cand_snmp.get(c.id)
-        sys_name = (s.data or {}).get("sys_name") if s else None
-        if sys_name:
-            keys.add(_norm(sys_name))
-        if keys & names:
-            matched.append(c)
+    peer_stacks = Device.objects.filter(
+        tenant=tenant, pk__in=peers, virtual_chassis__isnull=False).values("virtual_chassis")
+    candidates = list(
+        candidates_qs.filter(Q(pk__in=peers) | Q(virtual_chassis__in=peer_stacks))
+        .select_related("status", "site")
+    )
+    matched = [c for c in candidates if c.id in peers]
     # A neighbour names a stack, and its port says which member: every member
     # of a matched stack may be the peer, and the ones an edge reaches are
     # drawn - the matched one too when no member got an edge.
@@ -216,6 +209,16 @@ def ghost_graph_for_device(tenant, device, candidates_qs=None) -> dict:
     }
 
 
+def _peers(tenant, rows) -> dict:
+    """``{id(row): device id}`` for the neighbour rows that are one device."""
+    from .neighbors import Facts, Matcher
+
+    facts = {id(n): Facts.of(n) for n in rows if isinstance(n, dict)}
+    matcher = Matcher(tenant, facts.values())
+    found = ((key, matcher.match(f).device_id) for key, f in facts.items())
+    return {key: device_id for key, device_id in found if device_id}
+
+
 def ghost_edges(tenant, devices) -> list[dict]:
     """LLDP-adjacency edges with no backing cable, in the topology edge shape
     (``type="ghost"``). ``devices`` is the in-scope device list."""
@@ -226,33 +229,14 @@ def ghost_edges(tenant, devices) -> list[dict]:
     if not any(rows.values()):
         # No LLDP neighbour to draw: nothing to match against the cables.
         return []
-    # name / observed-sysName → device, for resolving LLDP remote names.
-    by_key: dict[str, Device] = {}
-    for d in devices:
-        by_key.setdefault(_norm(d.name), d)
-    for d in devices:  # sysName is a fallback key (don't override a real name)
-        s = snmp.get(d.id)
-        sys_name = (s.data or {}).get("sys_name") if s else None
-        if sys_name:
-            by_key.setdefault(_norm(sys_name), d)
-    for members in st.members.values():  # a stack's, whichever member was polled
-        here = next((m for m in members if m.id in device_ids), None)
-        for m in members:
-            s = snmp.get(m.id)
-            sys_name = (s.data or {}).get("sys_name") if s else None
-            if here is not None and sys_name:
-                by_key.setdefault(_norm(sys_name), here)
+    peers = _peers(tenant, [n for found in rows.values() for n in found])
+    by_id = {d.id: d for d in devices}
 
     cabled = _cabled_pairs(tenant, device_ids)
     edges: dict = {}
     for d in devices:
         for n in rows.get(d.id, []):
-            peer = by_key.get(_norm(n.get("remote_device")))
-            if peer is not None and peer.id in st.of:
-                # The neighbour names the stack: its port says which member.
-                peer = st.member(st.of[peer.id], n.get("remote_port"))
-                if peer.id not in device_ids:
-                    continue
+            peer = by_id.get(peers.get(id(n)))
             if peer is None or peer.id == d.id:
                 continue
             pair = frozenset((str(d.id), str(peer.id)))

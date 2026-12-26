@@ -231,7 +231,7 @@ export function BundleReport({
       )}
       {pack.report.catalog_error && (
         <p className="text-xs text-muted-foreground">
-          Pack catalog: {pack.report.catalog_error}
+          Library of the pack: {pack.report.catalog_error}
         </p>
       )}
       <div className="divide-y rounded-md border">
@@ -327,7 +327,7 @@ export function InstallOutcomes({
         >
           {o.record ? (
             <Link
-              to="/settings/device-library/packs/$id"
+              to="/device-library/packs/$id"
               params={{ id: o.record }}
               className="link font-medium whitespace-nowrap"
               onClick={onOpen}

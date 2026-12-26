@@ -8,6 +8,7 @@ from rest_framework.test import APITestCase
 
 from api.models import Contact, ContactAssignment, Device, Rack, Site
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import proved
 from core.models import Organization, Tenant
 
 
@@ -157,7 +158,7 @@ class DeviceCredentialPathTests(_Case):
         for dry in (True, False):
             res = self._import("devicecredential", [self._row()], dry_run=dry)
             self.assertEqual(res["created"], 0)
-            self.assertIn("deployment administrator", res["errors"][0]["error"])
+            self.assertIn("Only an administrator", res["errors"][0]["error"])
         self.assertFalse(DeviceCredential.objects.filter(tenant=self.tenant).exists())
 
     def test_operator_cannot_repoint_an_external_credential(self):
@@ -170,7 +171,7 @@ class DeviceCredentialPathTests(_Case):
         self._login(self.op)
         res = self._import("devicecredential", [self._row(id=str(cred.id))])
         self.assertEqual(res["updated"], 0)
-        self.assertIn("deployment administrator", res["errors"][0]["error"])
+        self.assertIn("Only an administrator", res["errors"][0]["error"])
         cred.refresh_from_db()
         self.assertEqual(cred.secret_path, "kv/data/team/ssh")
         # Editing the login of the external credential stays open.
@@ -193,6 +194,7 @@ class DeviceCredentialPathTests(_Case):
         from monitoring.models import DeviceCredential
 
         self._login(self.root)
+        proved(self.client)  # it asks first (api.tests_asking_rows)
         res = self._import("devicecredential", [self._row()])
         self.assertEqual((res["created"], res["errors"]), (1, []))
         cred = DeviceCredential.objects.get(tenant=self.tenant, name="y")

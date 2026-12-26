@@ -319,6 +319,7 @@ function DeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/deploy-pipelines/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

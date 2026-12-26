@@ -7,6 +7,7 @@ import {
   type PlanningAssignableGroup,
   type PlanningAssignableUser,
 } from "@/lib/api"
+import { ANOTHER_USER } from "@/lib/people"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -17,6 +18,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Field } from "@/components/forms"
+import { UserAvatar } from "@/components/user-avatar"
 
 /** Multi-select assignee picker. Value is user ids.
  *
@@ -36,6 +38,7 @@ export function UserPicker({
   /** Drop the labelled `Field` wrapper and the full-width outline button - for
    *  the task sheet's property list, where the value itself is the control. */
   bare = false,
+  hidden = 0,
 }: {
   label?: string
   value: number[]
@@ -43,6 +46,8 @@ export function UserPicker({
   team?: number | null
   onTeamChange?: (id: number | null) => void
   bare?: boolean
+  /** People on it whose names the reader may not see. They stay on it. */
+  hidden?: number
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState("")
@@ -78,16 +83,17 @@ export function UserPicker({
   )
   const selected = new Set(value)
   const teamName = allGroups.find((g) => g.id === team)?.name ?? null
-  const names = all
-    .filter((u) => selected.has(u.id))
-    .map((u) => u.display_name)
-    .join(", ")
+  const names = [
+    ...all.filter((u) => selected.has(u.id)).map((u) => u.display_name),
+    ...Array<string>(hidden).fill(ANOTHER_USER),
+  ].join(", ")
+  const count = value.length + hidden
   const summary =
-    value.length === 0
+    count === 0
       ? (teamName ?? "Unassigned")
       : teamName
-        ? `${teamName} · ${names || `${value.length} selected`}`
-        : names || `${value.length} selected`
+        ? `${teamName} · ${names || `${count} selected`}`
+        : names || `${count} selected`
 
   const toggle = (id: number) =>
     onChange(selected.has(id) ? value.filter((v) => v !== id) : [...value, id])
@@ -96,7 +102,7 @@ export function UserPicker({
 
   const picker = (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={setOpen} modal>
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -110,7 +116,7 @@ export function UserPicker({
           >
             <span
               className={
-                bare && value.length === 0
+                bare && count === 0
                   ? "truncate text-[12px] text-muted-foreground"
                   : "truncate"
               }
@@ -178,6 +184,12 @@ export function UserPicker({
                 <Checkbox
                   checked={selected.has(u.id)}
                   onCheckedChange={() => toggle(u.id)}
+                />
+                <UserAvatar
+                  name={u.display_name}
+                  avatar={u.avatar}
+                  id={u.id}
+                  size="xs"
                 />
                 <span className="truncate">{u.display_name}</span>
                 {u.email && (

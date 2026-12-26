@@ -202,9 +202,9 @@ class HostColumnTests(PagesBase):
         self.login(self.admin)
         rows = _rows(self.client, "/api/devices/?view=table&page_size=50")
         self.assertEqual(rows["a1"]["vulnerabilities"],
-                         {"open": 4, "priority": "fix_first", "kev": True})
+                         {"open": 4, "priority": "fix_first", "kev": True, "version_only": 0})
         self.assertEqual(rows["c1"]["vulnerabilities"],
-                         {"open": 0, "priority": "", "kev": False})
+                         {"open": 0, "priority": "", "kev": False, "version_only": 0})
         # The plain list stays as it was.
         plain = _rows(self.client, "/api/devices/?page_size=50")
         self.assertIsNone(plain["a1"]["vulnerabilities"])
@@ -289,11 +289,11 @@ class HostSummaryTests(PagesBase):
         self.login(self.admin)
         rows = _rows(self.client, "/api/devices/?view=table&page_size=50")
         full = {"open": 4, "worst_severity": "critical", "max_cvss": 9.8, "fix_first": 2,
-                "kev": 1}
+                "kev": 1, "version_only": 0}
         self.assertEqual(rows["a1"]["vulnerability_summary"], full)
         self.assertEqual(rows["c1"]["vulnerability_summary"],
                          {"open": 0, "worst_severity": "", "max_cvss": None, "fix_first": 0,
-                          "kev": 0})
+                          "kev": 0, "version_only": 0})
         r = self.client.get(f"/api/devices/{self.d_a.pk}/")
         self.assertEqual(r.json()["vulnerability_summary"], full)
         # The tab's open rows are the same matches.
@@ -304,7 +304,7 @@ class HostSummaryTests(PagesBase):
         vm = self.client.get(f"/api/virtual-machines/{self.vm.pk}/").json()
         self.assertEqual(vm["vulnerability_summary"],
                          {"open": 3, "worst_severity": "critical", "max_cvss": 9.8,
-                          "fix_first": 2, "kev": 1})
+                          "fix_first": 2, "kev": 1, "version_only": 0})
         vms = _rows(self.client, "/api/virtual-machines/?view=table&page_size=50")
         self.assertEqual(vms["vm1"]["vulnerability_summary"]["open"], 3)
 
@@ -314,7 +314,7 @@ class HostSummaryTests(PagesBase):
         r = self.client.get(f"/api/devices/{self.d_b.pk}/").json()
         self.assertEqual(r["vulnerability_summary"],
                          {"open": 2, "worst_severity": "high", "max_cvss": 7.5,
-                          "fix_first": 1, "kev": 1})
+                          "fix_first": 1, "kev": 1, "version_only": 0})
         tab = self.client.get(f"/api/devices/{self.d_b.pk}/vulnerabilities/").json()
         self.assertEqual(tab["count"], 2)
 

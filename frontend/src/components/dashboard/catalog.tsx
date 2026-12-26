@@ -19,8 +19,15 @@ import { StatusHistoryWidget } from "./widget-status-history"
 import type { StatusHistoryConfig } from "./widget-status-history"
 import { AlertsPerDay, LatencyWeek } from "./widget-monitoring-charts"
 import { MyTasksWidget } from "./widget-tasks"
+import { PlannedWidget } from "./widget-planned"
 import { SupportCoverageWidget } from "./widget-support-coverage"
 import { VulnerabilitiesWidget } from "./widget-vulnerabilities"
+import {
+  SitesArrivingWidget,
+  SitesAttentionWidget,
+  SitesFullestWidget,
+  SitesRiskWidget,
+} from "./widget-sites"
 import type { SupportCoverageConfig } from "./widget-support-coverage"
 import {
   SensorAlarmsWidget,
@@ -74,6 +81,7 @@ export type WidgetId =
   | "expired-certs"
   | "cert-health"
   | "my-tasks"
+  | "planned"
   | "map"
   | "floorplan"
   | "status-history"
@@ -85,6 +93,10 @@ export type WidgetId =
   | "upcoming-maintenance"
   | "support-coverage"
   | "vulnerabilities"
+  | "sites-risk"
+  | "sites-attention"
+  | "sites-arriving"
+  | "sites-fullest"
   | "prtg-sensor"
   | "prtg-alarms"
 
@@ -178,6 +190,11 @@ export const LAYOUT_META: Partial<Record<WidgetId, WidgetMeta>> = {
     min: { w: 2, h: 2 },
     max: { w: 6, h: 6 },
   },
+  planned: {
+    span: { w: 3, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: 6 },
+  },
   "cert-health": {
     span: { w: 2, h: 2 },
     min: { w: 2, h: 1 },
@@ -225,6 +242,18 @@ export const LAYOUT_META: Partial<Record<WidgetId, WidgetMeta>> = {
     span: { w: 3, h: 2 },
     min: { w: 2, h: 2 },
     max: { w: 6, h: 4 },
+  },
+  "sites-risk": {
+    span: { w: 2, h: 2 },
+    min: { w: 1, h: 2 },
+    max: { w: 3, h: 3 },
+  },
+  "sites-attention": BIGGY,
+  "sites-arriving": BIGGY,
+  "sites-fullest": {
+    span: { w: 2, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 4, h: 6 },
   },
   "prtg-sensor": {
     span: { w: 2, h: 2 },
@@ -457,7 +486,7 @@ export const CATALOG: WidgetDef[] = [
   },
   {
     id: "top-prefixes",
-    title: "Top prefixes by utilisation",
+    title: "Top prefixes by utilization",
     description: "Busiest subnets",
     render: (d) => <TopPrefixes data={d.top_prefixes} />,
   },
@@ -560,6 +589,12 @@ export const CATALOG: WidgetDef[] = [
     render: () => <MyTasksWidget />,
   },
   {
+    id: "planned",
+    title: "Planned at my sites",
+    description: "This week and late: changes, deliveries, maintenance, tasks",
+    render: (_d, ctx) => <PlannedWidget scope={ctx?.scope} />,
+  },
+  {
     id: "cert-health",
     title: "Certificate health",
     description: "Expiry buckets across the certificate inventory",
@@ -618,7 +653,14 @@ export const CATALOG: WidgetDef[] = [
     fit: "stretch",
     title: "Map",
     description: "Your sites, devices, and cables on a live map",
-    render: () => <OsmMapWidget />,
+    render: (_d, ctx) => (
+      <OsmMapWidget
+        config={ctx?.config}
+        editing={ctx?.editing}
+        setConfig={(c) => ctx?.setConfig({ ...c })}
+        scope={ctx?.scope}
+      />
+    ),
   },
   {
     id: "floorplan",
@@ -725,6 +767,31 @@ export const CATALOG: WidgetDef[] = [
     title: "Vulnerabilities",
     description: "Open records by priority, known exploited and new this week",
     render: () => <VulnerabilitiesWidget />,
+  },
+  {
+    id: "sites-risk",
+    fit: "stretch",
+    title: "Sites by risk",
+    description: "How many sites are at each risk level",
+    render: (_d, ctx) => <SitesRiskWidget scope={ctx?.scope} />,
+  },
+  {
+    id: "sites-attention",
+    title: "Needs attention",
+    description: "The sites at most risk, and why",
+    render: (_d, ctx) => <SitesAttentionWidget scope={ctx?.scope} />,
+  },
+  {
+    id: "sites-arriving",
+    title: "Arriving equipment",
+    description: "Planned devices and parts per site, late first",
+    render: (_d, ctx) => <SitesArrivingWidget scope={ctx?.scope} />,
+  },
+  {
+    id: "sites-fullest",
+    title: "Fullest sites",
+    description: "Rack space used per site",
+    render: (_d, ctx) => <SitesFullestWidget scope={ctx?.scope} />,
   },
   {
     id: "prtg-sensor",

@@ -84,8 +84,8 @@ export interface StudioPanel {
  * white; from above, the low rim lies below the reflected angle, so cage
  * tops do not flare white.
  *
- * The 3D room (stage) keeps its own: ACES and three's RoomEnvironment,
- * tuned for walls, floors and racks.
+ * The 3D room (stage) keeps its own: `stageLight` and three's
+ * RoomEnvironment, tuned for walls, floors and racks.
  */
 export const STUDIO_LIGHTS = {
   toneMapping: THREE.AgXToneMapping as THREE.ToneMapping,

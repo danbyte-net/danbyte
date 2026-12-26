@@ -416,7 +416,7 @@ class ChecksListTests(_Base):
         super().setUp()
         self.login()
         self.zabbix = MonitoringEngine.objects.create(
-            tenant=self.tenant, name="db-zabbix", slug="zbx", kind="zabbix"
+            tenant=self.tenant, name="zabbix-01", slug="zbx", kind="zabbix"
         )
         self.st_a = CheckState.objects.create(
             tenant=self.tenant, target_ip=self.ip_a, template=self.ping, kind="icmp",

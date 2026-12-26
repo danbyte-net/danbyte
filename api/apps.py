@@ -30,6 +30,9 @@ class ApiConfig(AppConfig):
         from . import summary_hooks
 
         summary_hooks.connect()
+        from . import software_services
+
+        software_services.connect_signals()
         from . import flow_requirements
 
         flow_requirements.connect_signals()
@@ -38,6 +41,14 @@ class ApiConfig(AppConfig):
         # A live view following an area keeps its crop when the area goes.
         floor_plan_snapshots.connect_signals()
         io.register_builtins()
+        from . import bulk_runs, io_runs, renumber_runs  # noqa: F401 - register their runs
+
+        renumber_runs.connect_signals()
+
+        # A contact linked to an account follows its name and email.
+        from . import contact_people
+
+        contact_people.connect_signals()
         autodiscover_modules("io")
         # The global search index follows every indexed model's saves/deletes.
         from .search_index import connect_signals
@@ -63,6 +74,10 @@ class ApiConfig(AppConfig):
         from . import stack_cables
 
         stack_cables.connect_signals()
+        # A station and an I/O system are where their controller is.
+        from . import controller_site
+
+        controller_site.connect_signals()
         # The `tunnels` block of a device or VM render: each tunnel end with
         # its far end(s) resolved, WireGuard keys and ports included.
         from .export_templates import register_context_provider

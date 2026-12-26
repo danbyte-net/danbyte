@@ -11,11 +11,9 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { FirstRows, FoldRow } from "@/components/settings/fold-row"
 import { SettingsCard } from "@/components/settings/settings-card"
-import {
-  useMarkWhatsNewSeen,
-  useWhatsNew,
-} from "@/components/whats-new/whats-new-dialog"
+import { useWhatsNew } from "@/components/whats-new/whats-new-dialog"
 
 /** Settings → Updates: the deployment switch. Same right as the other
  * update settings (the page is for deployment admins). */
@@ -40,7 +38,7 @@ export function WhatsNewDeploymentCard() {
       void qc.invalidateQueries({ queryKey: WHATS_NEW_KEY })
       toast.success("Saved")
     },
-    onError: (e: unknown) => apiErrorToast(e, "Save failed"),
+    onError: (e: unknown) => apiErrorToast(e, "Could not save"),
   })
   return (
     <SettingsCard
@@ -60,7 +58,7 @@ export function WhatsNewDeploymentCard() {
       ) : (
         <SwitchRow
           id="whats-new-deployment"
-          hint="Off, nobody gets the dialog by itself; the user menu still opens it."
+          hint="Off: users can still open it from the user menu."
           checked={on}
           onChange={setOn}
         />
@@ -92,79 +90,37 @@ export function PastHighlightsCard() {
       ) : !state.data.history.length ? (
         <p className="p-4 text-sm text-muted-foreground">No highlights yet.</p>
       ) : (
-        <div className="divide-y divide-border">
-          {state.data.history.map((r) => (
-            <div key={r.version} className="px-4 py-3">
-              <div className="flex items-baseline gap-2 text-[13px]">
-                <span className="font-mono font-medium">{r.version}</span>
-                {r.title && (
-                  <span className="truncate text-muted-foreground">
-                    {r.title}
-                  </span>
-                )}
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+        <FirstRows rows={state.data.history}>
+          {(r) => (
+            <FoldRow
+              key={r.version}
+              label={
+                <>
+                  <span className="font-mono font-medium">{r.version}</span>
+                  {r.title && (
+                    <span className="truncate text-muted-foreground">
+                      {r.title}
+                    </span>
+                  )}
+                </>
+              }
+              trailing={
+                <span className="num shrink-0 text-xs text-muted-foreground">
                   {formatDate(r.date)}
                 </span>
-              </div>
-              <ul className="mt-1.5 space-y-0.5 text-xs">
+              }
+            >
+              <ul className="list-disc space-y-1 pl-4 text-[13px] marker:text-muted-foreground">
                 {r.items.map((i) => (
-                  <li key={i.title} className="truncate">
+                  <li key={i.title}>
                     <span className="font-medium">{i.title}</span>
-                    <span className="text-muted-foreground"> - {i.body}</span>
+                    <span className="text-muted-foreground">: {i.body}</span>
                   </li>
                 ))}
               </ul>
-            </div>
-          ))}
-        </div>
-      )}
-    </SettingsCard>
-  )
-}
-
-/** Your preferences: the per-user switch. */
-export function WhatsNewPrefCard() {
-  const state = useWhatsNew()
-  const mark = useMarkWhatsNewSeen()
-  const [show, setShow] = useState(true)
-  useEffect(() => {
-    if (state.data) setShow(!state.data.muted)
-  }, [state.data])
-  const dirty = !!state.data && show === state.data.muted
-  return (
-    <SettingsCard
-      title="What's new"
-      onSave={() =>
-        mark.mutate(
-          { muted: !show, advance: false },
-          { onSuccess: () => toast.success("Saved") }
-        )
-      }
-      dirty={dirty}
-      saving={mark.isPending}
-      footer={
-        <Button size="sm" variant="outline" onClick={() => openWhatsNew()}>
-          Show what&rsquo;s new
-        </Button>
-      }
-    >
-      {state.isPending ? (
-        <Loading />
-      ) : state.isError ? (
-        <div className="p-4">
-          <QueryError error={state.error} />
-        </div>
-      ) : (
-        <SwitchRow
-          id="whats-new-mine"
-          hint={
-            state.data.enabled
-              ? "The highlights open once after an update."
-              : "Turned off for this install."
-          }
-          checked={show}
-          onChange={setShow}
-        />
+            </FoldRow>
+          )}
+        </FirstRows>
       )}
     </SettingsCard>
   )

@@ -51,6 +51,7 @@ export function ClusterTypeForm({
         objectType: "api.clustertype",
         endpoint: "/api/cluster-types/",
         id: isEdit ? clusterType!.id : undefined,
+        base: clusterType,
         payload,
       })
     },

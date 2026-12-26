@@ -6,6 +6,7 @@ import { bayLabelText, plannedParts } from "@/lib/model-assembly"
 import {
   INK_DARK,
   INK_LIGHT,
+  disposeSerials,
   findLabelField,
   fitLabel,
   inkOn,
@@ -29,7 +30,9 @@ function carrierGlb({
   rgb = [0.05, 0.05, 0.05],
   extras = { danbyte_w: 0.013, danbyte_h: 0.006 },
   turn = false,
+  name = "label:bay",
 }: {
+  name?: string
   rgb?: number[]
   extras?: Record<string, unknown>
   turn?: boolean
@@ -54,7 +57,7 @@ function carrierGlb({
       { name: "DELL-DRIVE-25-SAS-ME5", children: [1, 2] },
       { name: "face", mesh: 0 },
       {
-        name: "label:bay",
+        name,
         translation: [0.01, 0.002, 0.0002],
         // About +Z: +X (the baseline) points up the carrier.
         ...(turn ? { rotation: [0, 0, s, s] } : {}),
@@ -269,6 +272,57 @@ describe("ink", () => {
   it("is light on a dark face and dark on a light one", () => {
     expect(inkOn(new THREE.Color("#18181b"))).toBe(INK_LIGHT)
     expect(inkOn(new THREE.Color("#d4d4d8"))).toBe(INK_DARK)
+  })
+})
+
+describe("serial numbers", () => {
+  const glb = () =>
+    carrierGlb({
+      name: "label:serial",
+      rgb: [0.8, 0.8, 0.8],
+      extras: { danbyte_w: 0.04, danbyte_h: 0.004 },
+    })
+
+  it("prints the device's own and each module's, not each other's", async () => {
+    const scene = await parseModel(glb())
+    const root0 = scene.clone(true)
+    const bay = new THREE.Group()
+    bay.userData.gltfName = "bay:FAN 1"
+    root0.add(bay)
+    const parts = [{ bay: "FAN 1", position: "1", serial: "FAN42", scene }]
+    const up = new THREE.Vector3(0, 1, 0)
+    const both = assembleModel(root0, parts, null, "filler", up, "FOC1234")
+    const texts = labelsIn(both.root).map((l) => l.userData.danbyteLabel)
+    expect(texts.sort()).toEqual(["FAN42", "FOC1234"])
+    expect(drawn).toContain(`${INK_DARK}|FAN42`)
+    // Only the module has one: the chassis' sticker stays empty.
+    const one = labelsIn(assembleModel(root0, parts, null).root)
+    expect(one.map((l) => l.userData.danbyteLabel)).toEqual(["FAN42"])
+  })
+
+  it("starts at the field's left edge and keeps no look behind", async () => {
+    const scene = await parseModel(glb())
+    const before = labelLookCount()
+    const up = new THREE.Vector3(0, 1, 0)
+    const { root } = assembleModel(scene, [], null, "filler", up, "AB1")
+    const [label] = labelsIn(root)
+    expect(label.position.x - label.scale.x / 2).toBeCloseTo(0.01 - 0.02, 6)
+    expect(label.scale.y).toBeCloseTo(0.004)
+    expect(labelLookCount()).toBe(before)
+    let gone = 0
+    const mat = label.material as THREE.MeshStandardMaterial
+    mat.addEventListener("dispose", () => gone++)
+    mat.map!.addEventListener("dispose", () => gone++)
+    disposeSerials(root)
+    expect(gone).toBe(2)
+  })
+
+  it("prints nothing without a number", async () => {
+    const scene = await parseModel(glb())
+    for (const s of [null, "", "  "])
+      expect(
+        labelsIn(assembleModel(scene, [], null, "filler", undefined, s).root)
+      ).toHaveLength(0)
   })
 })
 

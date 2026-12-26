@@ -1,3 +1,5 @@
+import type { UserAvatarInfo } from "@/lib/api"
+import { UserAvatar } from "@/components/user-avatar"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -16,6 +18,7 @@ interface Named {
   id: string
   username?: string
   name?: string
+  avatar?: UserAvatarInfo
 }
 
 /** Who else can see and run this script. */
@@ -88,6 +91,14 @@ export function ScriptSharingPanel({
             options={(people.data?.results ?? []).map((u) => ({
               value: u.id,
               label: u.username ?? u.id,
+              icon: (
+                <UserAvatar
+                  name={u.username ?? u.id}
+                  avatar={u.avatar}
+                  id={u.id}
+                  size="xs"
+                />
+              ),
             }))}
             value={users}
             onChange={setUsers}

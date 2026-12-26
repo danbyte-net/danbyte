@@ -16,7 +16,16 @@ from rest_framework.routers import DefaultRouter
 
 from agents.views import mcp as agent_mcp
 from audit.api import ChangeLogViewSet, JournalEntryViewSet
-from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs
+from audit.cleanup_api import sync_entries
+from auth_api import (
+    column_prefs,
+    dashboard_prefs,
+    layout_presets,
+    prove,
+    prove_setting,
+    sidebar_prefs,
+    working_site_api,
+)
 from auth_api import views as auth_views
 from auth_api.api import (
     GroupViewSet,
@@ -26,6 +35,7 @@ from auth_api.api import (
     rbac_object_types,
     user_access_summary,
 )
+from auth_api.avatar_api import MyAvatar
 from auth_api.ldap_api import (
     LDAPGroupMappingViewSet,
     TenantLDAPGroupMappingViewSet,
@@ -59,6 +69,12 @@ from auth_api.people_api import (
     PeopleList,
     PersonDetail,
 )
+from auth_api.people_pages import person_access, person_page
+from auth_api.site_access import site_access
+from auth_api.site_access_directory import (
+    site_access_directory,
+    site_access_directory_mapping,
+)
 from auth_api.sso_admin import IdentityProviderViewSet, SsoGroupMappingViewSet
 from auth_api.sso_api import (
     sso_acs,
@@ -66,14 +82,21 @@ from auth_api.sso_api import (
     sso_login,
     sso_metadata,
     sso_providers,
+    sso_saml_finish,
 )
 from auth_api.token_api import ApiTokenViewSet
+from auth_api.working_hours import my_working_hours
 from compliance.api import (
     ComplianceRuleViewSet,
     compliance_device_status,
+    compliance_object_status,
     compliance_evaluate,
     compliance_fields,
+    compliance_installed,
     compliance_object_types,
+    compliance_pack,
+    compliance_packs,
+    compliance_run,
     compliance_summary,
     compliance_triage,
 )
@@ -86,28 +109,24 @@ from compliance.eol_api import (
     eol_settings,
 )
 from compliance.eol_custom import EolCustomProductViewSet
-from vulnerabilities.api import (
-    vulnerability_import,
-    vulnerability_settings,
-    vulnerability_sync_run,
-)
-from vulnerabilities import browser_api as vuln_browser
-from vulnerabilities.fetch_api import vulnerability_cpe_search, vulnerability_refresh
+from compliance.places_api import compliance_places
+from compliance.tag_rules_api import TagRuleViewSet
 from core import (
     deployment,
+    server_protection,
     service_api,
     site_tls_api,
     upgrade,
+    whats_new_api,
 )
 from core import notifications_api as core_notifications
-from core import whats_new_api
+from core import setup as core_setup
 from core import (
     site_settings as site_settings_mod,
 )
 from core import (
     tenant_settings as tenant_settings_mod,
 )
-from core import setup as core_setup
 from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
@@ -119,6 +138,12 @@ from integrations.api import (
     DeviceConfigStateViewSet,
     WebhookViewSet,
 )
+from integrations.catalyst_api import (
+    CatalystChangeViewSet,
+    CatalystConnectionViewSet,
+    CatalystLinkViewSet,
+)
+from integrations.connection_state import integration_connections
 from integrations.connections_api import (
     VirtualizationSourceViewSet,
     WindowsServerConnectionViewSet,
@@ -142,6 +167,8 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
+from integrations.servicenow_api import ServiceNowConnectionViewSet
+from integrations.servicenow_import_api import ServiceNowChangeViewSet, ServiceNowLinkViewSet
 from integrations.stored_configs import (
     DeviceConfigVersionDiffView,
     DeviceConfigVersionsView,
@@ -151,7 +178,10 @@ from integrations.virt_api import (
     VirtChangeViewSet,
     VirtNetworkViewSet,
     VirtPlacementRuleViewSet,
+    provider_facts,
 )
+from monitoring import my_logins_api as my_logins
+from monitoring.terminal_list import EndTerminal, OpenTerminals
 from routing.topology import bgp_topology_view
 from routing.viewsets import (
     ASPathListRuleViewSet,
@@ -188,39 +218,59 @@ from routing.viewsets import (
     VTEPMembershipViewSet,
     VTEPViewSet,
 )
+from vulnerabilities import browser_api as vuln_browser
+from vulnerabilities.api import (
+    vulnerability_import,
+    vulnerability_settings,
+    vulnerability_sync_run,
+)
+from vulnerabilities.fetch_api import vulnerability_cpe_search, vulnerability_refresh
 
+from .accessory_type_views import AccessoryTypeViewSet
 from .application_flows_api import ApplicationFlowViewSet
-from .dependency_maps import topology_dependencies_view
-from .dependency_views import DependencyMediumViewSet, DeviceDependencyViewSet
 from .application_groups_api import ApplicationGroupAssignmentViewSet, ApplicationGroupViewSet
 from .applications_api import ApplicationViewSet, InstalledSoftwareViewSet
+from .cable_way_views import CableWayViewSet
 from .csp_views import csp_report
 from .dashboard_views import dashboard_view
 from .dcim_choices import dcim_choices_view
+from .dependency_maps import topology_dependencies_view
+from .dependency_views import DependencyMediumViewSet, DeviceDependencyViewSet
 from .editable_fields import editable_fields_view
 from .flow_requirements_api import ApplicationFlowRequirementViewSet
+from .inventory_list import InventoryViewSet
 from .inventory_views import ansible_inventory
+from .io_systems_api import IoDeviceViewSet, IoSystemViewSet
 from .io_views import (
     io_export_view,
     io_fields_view,
     io_import_view,
     io_types_view,
 )
+from .led_state_api import device_leds_view
 from .lifecycle_list import LifecycleViewSet
-from .inventory_list import InventoryViewSet
-from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
 from .list_fields import list_fields_view
 from .mac_bulk import mac_bulk_remove_view, mac_object_bulk_delete_view
 from .mac_views import MacListViewSet, mac_detail_view
-from .port_utilization_list import PortUtilizationViewSet
+from .model_pack_views import ModelPackViewSet
 from .oui_views import OuiRangeViewSet, oui_import, oui_import_run, oui_status
-from .led_state_api import device_leds_view
 from .panel_layouts_api import PanelLayoutViewSet
 from .platforms_api import PlatformViewSet
+from .port_part_views import PortPartViewSet
+from .port_utilization_list import PortUtilizationViewSet
 from .presence_views import (
     presence_heartbeat,
     presence_leave,
     presence_list,
+)
+from .rack_kit_views import RackKitViewSet
+from .rack_pathway_views import RackPathwayViewSet
+from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
+from .reports.kinds.topology import (
+    topology_report_file_view,
+    topology_report_job_file_view,
+    topology_report_job_view,
+    topology_report_view,
 )
 from .sbom import sbom
 from .schema_view import CachedSpectacularAPIView
@@ -230,30 +280,17 @@ from .site_map_views import site_map, site_map_cables, site_map_connections
 from .software_versions_api import software_versions_summary
 from .support_coverage_api import SupportContractViewSet, SupportCoverageViewSet
 from .terraform_views import vm_render_view
-from .reports.kinds.topology import (
-    topology_report_file_view,
-    topology_report_job_file_view,
-    topology_report_job_view,
-    topology_report_view,
-)
 from .topology_export import topology_pdf_file_view, topology_pdf_view
 from .topology_views import (
     topology_logical_view,
     topology_summary_view,
     topology_view,
 )
-from .model_pack_views import ModelPackViewSet
-from .accessory_type_views import AccessoryTypeViewSet
-from .port_part_views import PortPartViewSet
-from .rack_kit_views import RackKitViewSet
-from .rack_pathway_views import RackPathwayViewSet
-from .cable_way_views import CableWayViewSet
 from .viewsets import (
     AggregateViewSet,
     AntennaTemplateViewSet,
     AntennaViewSet,
     AreaTypeViewSet,
-    SensitivityLabelViewSet,
     ASNViewSet,
     AuxPortTemplateViewSet,
     AuxPortViewSet,
@@ -326,10 +363,10 @@ from .viewsets import (
     ManufacturerViewSet,
     ModuleBayTemplateViewSet,
     ModuleBayViewSet,
+    ModuleFrontPortTemplateViewSet,
     ModuleInterfaceTemplateViewSet,
     ModulePowerPortTemplateViewSet,
     ModuleRearPortTemplateViewSet,
-    ModuleFrontPortTemplateViewSet,
     ModuleTypeViewSet,
     ModuleViewSet,
     NATRuleViewSet,
@@ -341,6 +378,7 @@ from .viewsets import (
     PowerPanelViewSet,
     PowerPortTemplateViewSet,
     PowerPortViewSet,
+    PrefixRoleViewSet,
     PrefixViewSet,
     ProviderNetworkViewSet,
     ProviderViewSet,
@@ -354,10 +392,12 @@ from .viewsets import (
     RIRViewSet,
     RoomViewSet,
     RouteTargetViewSet,
+    SensitivityLabelViewSet,
     ServiceTemplateViewSet,
     ServiceViewSet,
     SiteMarkerViewSet,
     SiteViewSet,
+    StationViewSet,
     StatusViewSet,
     TagViewSet,
     TenantGroupViewSet,
@@ -426,6 +466,9 @@ router.register(r"tunnel-terminations", TunnelTerminationViewSet, basename="tunn
 router.register(r"l2vpns",        L2VPNViewSet,       basename="l2vpn")
 router.register(r"l2vpn-terminations", L2VPNTerminationViewSet, basename="l2vpn-termination")
 router.register(r"virtual-chassis", VirtualChassisViewSet, basename="virtual-chassis")
+router.register(r"stations", StationViewSet, basename="station")
+router.register(r"io-systems", IoSystemViewSet, basename="io-system")
+router.register(r"io-devices", IoDeviceViewSet, basename="io-device")
 router.register(r"power-panels",  PowerPanelViewSet,  basename="power-panel")
 router.register(r"power-feeds",   PowerFeedViewSet,   basename="power-feed")
 router.register(r"cooling-sources", CoolingSourceViewSet, basename="cooling-source")
@@ -443,6 +486,7 @@ router.register(r"statuses",      StatusViewSet,    basename="status")
 # not just IPs); old integrations keep working.
 router.register(r"ip-statuses",   StatusViewSet,    basename="ip-status")
 router.register(r"ip-roles",      IPRoleViewSet,      basename="ip-role")
+router.register(r"prefix-roles",  PrefixRoleViewSet,  basename="prefix-role")
 router.register(r"zones",         ZoneViewSet,        basename="zone")
 router.register(r"manufacturers", ManufacturerViewSet, basename="manufacturer")
 router.register(r"cluster-types", ClusterTypeViewSet, basename="cluster-type")
@@ -605,6 +649,14 @@ router.register(r"webhooks",      WebhookViewSet,     basename="webhook")
 router.register(r"automation-targets", AutomationTargetViewSet, basename="automation-target")
 router.register(r"windows-connections", WindowsServerConnectionViewSet,
                 basename="windows-connection")
+router.register(r"servicenow-connections", ServiceNowConnectionViewSet,
+                basename="servicenow-connection")
+router.register(r"servicenow-changes", ServiceNowChangeViewSet, basename="servicenow-change")
+router.register(r"servicenow-links", ServiceNowLinkViewSet, basename="servicenow-link")
+router.register(r"catalyst-connections", CatalystConnectionViewSet,
+                basename="catalyst-connection")
+router.register(r"catalyst-changes", CatalystChangeViewSet, basename="catalyst-change")
+router.register(r"catalyst-links", CatalystLinkViewSet, basename="catalyst-link")
 router.register(r"virtualization-sources", VirtualizationSourceViewSet,
                 basename="virtualization-source")
 router.register(r"dhcp-scopes", DhcpScopeViewSet, basename="dhcp-scope")
@@ -625,6 +677,7 @@ router.register(r"deploy-pipeline-runs", DeployPipelineRunViewSet,
 router.register(r"config-states", DeviceConfigStateViewSet, basename="config-state")
 router.register(r"config-snapshots", DeviceConfigSnapshotViewSet, basename="config-snapshot")
 router.register(r"journal",       JournalEntryViewSet, basename="journal")
+router.register(r"tag-rules", TagRuleViewSet, basename="tag-rule")
 router.register(r"compliance-rules", ComplianceRuleViewSet, basename="compliance-rule")
 router.register(r"eol/custom-products", EolCustomProductViewSet,
                 basename="eol-custom-product")
@@ -658,9 +711,16 @@ urlpatterns = [
     path("compliance/summary/", compliance_summary, name="compliance-summary"),
     path("compliance/triage/", compliance_triage, name="compliance-triage"),
     path("compliance/object-types/", compliance_object_types, name="compliance-object-types"),
+    path("compliance/run/", compliance_run, name="compliance-run"),
+    path("compliance/packs/", compliance_packs, name="compliance-packs"),
+    path("compliance/packs/<slug:key>/", compliance_pack, name="compliance-pack"),
+    path("compliance/places/", compliance_places, name="compliance-places"),
     path("compliance/fields/", compliance_fields, name="compliance-fields"),
+    path("compliance/installed/", compliance_installed, name="compliance-installed"),
     path("compliance/devices/<uuid:device_id>/", compliance_device_status,
          name="compliance-device-status"),
+    path("compliance/objects/<slug:object_type>/<uuid:pk>/", compliance_object_status,
+         name="compliance-object-status"),
     path("eol/settings/", eol_settings, name="eol-settings"),
     path("eol/refresh/", eol_refresh, name="eol-refresh"),
     path("eol/import/", eol_import, name="eol-import"),
@@ -691,6 +751,11 @@ urlpatterns = [
          name="vulnerability-cpe-search"),
     path("rbac/object-types/", rbac_object_types, name="rbac-object-types"),
     path("rbac/site-role/", create_site_role, name="rbac-site-role"),
+    path("rbac/site-access/", site_access, name="rbac-site-access"),
+    path("rbac/site-access/directory/", site_access_directory,
+         name="rbac-site-access-directory"),
+    path("rbac/site-access/directory/<str:ref>/", site_access_directory_mapping,
+         name="rbac-site-access-directory-mapping"),
     path("users/<int:user_id>/access-summary/", user_access_summary,
          name="user-access-summary"),
     # Tenant members for pickers outside user administration. The literal
@@ -699,6 +764,26 @@ urlpatterns = [
     path("people/groups/", PeopleGroupList.as_view(), name="people-group-list"),
     path("people/groups/<int:pk>/", PeopleGroupDetail.as_view(),
          name="people-group-detail"),
+    # A person's own page (auth_api.people_pages); <who> is an id or @username.
+    path("people/<str:who>/page/", person_page, name="person-page"),
+    path("people/<str:who>/access/", person_access, name="person-access"),
+    path("me/working-hours/", my_working_hours, name="me-working-hours"),
+    # Logins of one's own for the SSH terminal (monitoring.personal_logins).
+    path("me/logins/", my_logins.MyLogins.as_view(), name="me-logins"),
+    path("me/logins/here/", my_logins.LoginsHere.as_view(), name="me-logins-here"),
+    path("me/logins/<uuid:pk>/", my_logins.MyLogin.as_view(), name="me-login"),
+    path("me/logins/<uuid:pk>/show/", my_logins.ShowMyLogin.as_view(), name="me-login-show"),
+    path("personal-logins/locks/preview/", my_logins.WouldLock.as_view(),
+         name="personal-logins-would-lock"),
+    # Open SSH terminals, for administrators (monitoring.terminal_list).
+    path("terminal-sessions/", OpenTerminals.as_view(), name="terminal-sessions"),
+    path("terminal-sessions/<str:ref>/end/", EndTerminal.as_view(),
+         name="terminal-session-end"),
+    path("monitoring/terminal-logins/", my_logins.TerminalLogins.as_view(),
+         name="terminal-logins"),
+    path("people/<str:who>/logins/", my_logins.PersonLogins.as_view(), name="person-logins"),
+    path("people/<str:who>/logins/<uuid:pk>/", my_logins.PersonLogin.as_view(),
+         name="person-login"),
     path("people/<int:pk>/", PersonDetail.as_view(), name="people-detail"),
     path("inventory/ansible/", ansible_inventory, name="inventory-ansible"),
     path("sbom/", sbom, name="sbom"),
@@ -732,8 +817,11 @@ urlpatterns = [
     path("io/<slug:slug>/export/", io_export_view, name="io-export"),
     path("io/<slug:slug>/import/", io_import_view, name="io-import"),
     # NetBox instance migration (tenant-admin; runs on the RQ low queue).
+    path("integrations/settings/connections/", integration_connections,
+         name="integration-connections"),
     path("integrations/settings/", integration_settings,
          name="integration-settings"),
+    path("provider-facts/", provider_facts, name="provider-facts"),
     path("integrations/enabled/", integrations_enabled,
          name="integrations-enabled"),
     path("netbox-import/test/", netbox_test, name="netbox-import-test"),
@@ -813,9 +901,14 @@ urlpatterns = [
     # Built-in discovery: profiles, runs, per-host packages (#451 B2).
     path("", include("discovery.api_urls")),
     path("planning/", include("planning.api_urls")),
+    path("deliveries/", include("deliveries.urls")),
+    path("", include("blueprints.api_urls")),
+    path("", include("planning.change_set_urls")),
     path("outpost/", include("monitoring.outpost_urls")),
     # Background job queue admin (RQ introspection) - gated on jobs.manage.
     path("jobs/", include("jobs.api_urls")),
+    # Imports and exports that run in the background, and their files.
+    path("background-runs/", include("jobs.runs_urls")),
     path("backups/", include("backups.api_urls")),
     path("scripts/", include("scripting.api_urls")),
     path("agent/", include("agents.api_urls")),
@@ -831,6 +924,7 @@ urlpatterns = [
     path("system/services/", service_api.services_list, name="services-list"),
     path("system/services/workers/", service_api.set_workers,
          name="services-workers"),
+    path("system/server-protection/", server_protection.server_protection, name="server-protection"),
     path("system/site-certificate/", site_tls_api.site_certificate, name="site-certificate"),
     path("system/site-certificate/upload/", site_tls_api.site_certificate_upload,
          name="site-certificate-upload"),
@@ -848,19 +942,28 @@ urlpatterns = [
     # auth_api HTML urlconf isn't mounted (archived), so these JSON views are
     # surfaced here under /api/ where the SPA can reach them.
     path("me/", auth_views.me_json, name="me"),
+    # The site the lists are narrowed to (a filter, never a permission).
+    path("working-site/", working_site_api.working_site_view, name="working-site"),
+    path("working-site/object/", working_site_api.object_site_view,
+         name="working-site-object"),
     path("timezones/", auth_views.timezones_json, name="timezones"),
     path("me/prefs/", auth_views.me_prefs, name="me-prefs"),
+    path("me/avatar/", MyAvatar.as_view(), name="me-avatar"),
     path("notifications/", core_notifications.notifications, name="notifications"),
     path("notifications/read/", core_notifications.notifications_read,
          name="notifications-read"),
     # Session login + MFA for the React SPA (two-step: password → code).
     path("auth/login/", login_api, name="auth-login"),
     path("auth/logout/", logout_api, name="auth-logout"),
+    # Prove it's you before a stored secret is shown (auth_api.prove).
+    path("auth/prove/", prove.ProveView.as_view(), name="auth-prove"),
+    path("auth/prove/sso/", prove.start_sso, name="auth-prove-sso"),
     # Single sign-on (OIDC): public provider list + login/callback per provider.
     path("auth/sso/providers/", sso_providers, name="sso-providers"),
     path("auth/sso/<slug:slug>/login/", sso_login, name="sso-login"),
     path("auth/sso/<slug:slug>/callback/", sso_callback, name="sso-callback"),
     path("auth/sso/<slug:slug>/acs/", sso_acs, name="sso-acs"),
+    path("auth/sso/<slug:slug>/finish/", sso_saml_finish, name="sso-saml-finish"),
     path("auth/sso/<slug:slug>/metadata/", sso_metadata, name="sso-metadata"),
     path("auth/set-password/", set_password_api, name="auth-set-password"),
     # Self-service password change (session + CSRF) and reset by email (#492).
@@ -897,6 +1000,8 @@ urlpatterns = [
     # Optional built-in device fields - admin-controlled visibility.
     path("deployment/secret-stores/", deployment.secret_store_providers_view,
          name="deployment-secret-stores"),
+    path("deployment/own-values/", deployment.tenants_with_own_values,
+         name="deployment-own-values"),
     path("deployment/device-fields/", deployment.device_field_visibility,
          name="deployment-device-fields"),
     # Floor-plan tile popover - deployment default (the tenant override rides
@@ -960,6 +1065,7 @@ urlpatterns = [
     path("system/info/", deployment.system_info, name="system-info"),
     path("system/sbom/", deployment.system_sbom, name="system-sbom"),
     path("system/updates/", deployment.system_updates, name="system-updates"),
+    path("system/sync-entries/", sync_entries, name="system-sync-entries"),
     path("system/upgrade-notes/", deployment.upgrade_notes, name="system-upgrade-notes"),
     path("system/upgrade-notes/ack/", deployment.upgrade_notes_ack,
          name="system-upgrade-notes-ack"),
@@ -974,6 +1080,7 @@ urlpatterns = [
     path("system/upgrade/cancel/", upgrade.system_upgrade_cancel,
          name="system-upgrade-cancel"),
     # LDAP / Active Directory (admin, users.manage).
+    path("deployment/prove/", prove_setting.ProveSetting.as_view(), name="deployment-prove"),
     path("deployment/ldap/", ldap_settings, name="deployment-ldap"),
     path("deployment/ldap/test/", ldap_test, name="deployment-ldap-test"),
     path("deployment/ldap/test-login/", ldap_test_login, name="deployment-ldap-test-login"),

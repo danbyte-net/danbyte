@@ -307,7 +307,7 @@ class ProxmoxPoolGroupTests(TestCase):
 
         group = VirtualMachineGroup.objects.get()
         self.assertEqual((group.name, group.kind), ("prod", "pool"))
-        self.assertEqual(group.cluster.name, "DB-CLUSTER01")
+        self.assertEqual(group.cluster.name, "PVE-CLUSTER01")
         self.assertEqual(
             VirtualMachine.objects.get(name="router-vm").group_id, group.id
         )

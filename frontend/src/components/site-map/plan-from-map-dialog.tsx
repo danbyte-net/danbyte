@@ -314,11 +314,21 @@ function PlanFromMapForm({
           Cancel
         </Button>
         {tilesFailed ? (
-          <Button type="button" disabled={!ready} onClick={() => create(false)}>
+          <Button
+            writes="POST /api/floor-plans/from-map/"
+            type="button"
+            disabled={!ready}
+            onClick={() => create(false)}
+          >
             {busy ? "Creating…" : "Create without background"}
           </Button>
         ) : (
-          <Button type="button" disabled={!ready} onClick={() => create(true)}>
+          <Button
+            writes="POST /api/floor-plans/from-map/"
+            type="button"
+            disabled={!ready}
+            onClick={() => create(true)}
+          >
             {busy ? "Creating…" : "Create"}
           </Button>
         )}

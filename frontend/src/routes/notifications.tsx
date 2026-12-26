@@ -1,5 +1,6 @@
+import { UserName } from "@/components/user-avatar"
 import { type ReactNode, useMemo, useState } from "react"
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { Plus, Trash2 } from "lucide-react"
@@ -16,11 +17,14 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { usePeople, usePeopleGroups } from "@/lib/people"
 import { useMe } from "@/lib/use-me"
+import { useUrlTab } from "@/lib/use-url-tab"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/data-table"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { EmptyState } from "@/components/empty-state"
+import { Loading } from "@/components/loading"
+import { NotificationInbox } from "@/components/notification-inbox"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -35,8 +39,11 @@ import { usePageTitle } from "@/lib/page-title"
 
 export const Route = createFileRoute("/notifications")({
   component: NotificationsPage,
-  validateSearch: (s: Record<string, unknown>) => ({
-    tab: (s.tab as string) === "admin" ? "admin" : "you",
+  validateSearch: (
+    s: Record<string, unknown>
+  ): { tab?: string; show?: string } => ({
+    ...(typeof s.tab === "string" && { tab: s.tab }),
+    ...(typeof s.show === "string" && { show: s.show }),
   }),
 })
 
@@ -112,14 +119,21 @@ function SourceBadge({ source }: { source: string }) {
 function NotificationsPage() {
   usePageTitle("Notifications")
   const { canManage, canDo } = useMe()
-  const nav = useNavigate({ from: Route.fullPath })
-  const { tab } = Route.useSearch()
   const canAdmin = canManage || canDo("notificationsubscription", "view")
 
   const items = [
-    { value: "you", label: "For you" },
-    ...(canAdmin ? [{ value: "admin", label: "All channels" }] : []),
+    { value: "inbox", label: "Inbox" },
+    { value: "subscriptions", label: "Subscriptions" },
+    ...(canAdmin ? [{ value: "channels", label: "All channels" }] : []),
   ]
+  // "you" and "admin" are the names of older links.
+  const channels = canAdmin ? "channels" : "subscriptions"
+  const [tab, setTab] = useUrlTab(
+    "inbox",
+    "tab",
+    items.map((i) => i.value),
+    { you: "subscriptions", admin: channels, channels }
+  )
 
   return (
     // Own scroll as well as own padding: the root shell clips a top-level
@@ -130,25 +144,23 @@ function NotificationsPage() {
           <h1 className="text-xl font-semibold tracking-tight">
             Notifications
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            What you're subscribed to, and - for admins - every channel and who
-            it reaches.
-          </p>
         </div>
-        <SegmentedTabs
-          items={items}
-          value={canAdmin ? tab : "you"}
-          onValueChange={(v) => nav({ search: { tab: v }, replace: true })}
-        />
-        {tab === "admin" && canAdmin ? <AdminTab /> : <ForYouTab />}
+        <SegmentedTabs items={items} value={tab} onValueChange={setTab} />
+        {tab === "channels" ? (
+          <AdminTab />
+        ) : tab === "subscriptions" ? (
+          <SubscriptionsTab />
+        ) : (
+          <NotificationInbox />
+        )}
       </div>
     </div>
   )
 }
 
-// ─── "For you" ──────────────────────────────────────────────────────────────
+// ─── subscriptions ───────────────────────────────────────────────────────────
 
-function ForYouTab() {
+function SubscriptionsTab() {
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ["notifications-me"],
@@ -243,6 +255,7 @@ function ForYouTab() {
   )
 
   if (q.isError) return <QueryError error={q.error} />
+  if (q.isPending) return <Loading />
   const data = q.data
   const subs = data?.subscriptions ?? []
   const available = data?.available ?? []
@@ -340,7 +353,11 @@ function AdminTab() {
           row.original.group ? (
             <Badge variant="secondary">group · {row.original.group_name}</Badge>
           ) : (
-            <span>{row.original.user_username}</span>
+            <UserName
+              name={row.original.user_username ?? ""}
+              avatar={row.original.user_avatar}
+              id={row.original.user}
+            />
           ),
       },
       {
@@ -360,6 +377,7 @@ function AdminTab() {
           canWrite ? (
             <div className="flex justify-end">
               <Button
+                writes="DELETE /api/monitoring/subscriptions/{}/"
                 size="sm"
                 variant="ghost"
                 disabled={delM.isPending}
@@ -375,6 +393,7 @@ function AdminTab() {
   )
 
   if (subsQ.isError) return <QueryError error={subsQ.error} />
+  if (subsQ.isPending) return <Loading />
   const rows = subsQ.data?.results ?? []
 
   return (
@@ -386,7 +405,11 @@ function AdminTab() {
           be self-removed.
         </p>
         {canWrite && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/subscriptions/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add subscription
           </Button>
         )}
@@ -550,6 +573,7 @@ function AddSubscriptionDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/subscriptions/"
             disabled={!ready || save.isPending}
             onClick={() => save.mutate()}
           >

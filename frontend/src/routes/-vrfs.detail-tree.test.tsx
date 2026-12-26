@@ -65,6 +65,7 @@ vi.mock("@/lib/use-table-preference", () => ({
       order: rail ? storedMode : [],
       hidden: [],
       pinned: [],
+      widths: {},
       isForced: false,
       hasUserRow: false,
       presetName: null,
@@ -408,10 +409,15 @@ describe("VRF page tree rail", () => {
   it("opens the rail in a sheet on a narrow window", async () => {
     const router = setup("/vrfs/lab?tab=prefixes&rail=tree")
     await screen.findAllByRole("treeitem", { name: "10.0.0.0/16" })
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
     const trigger = screen
-      .getAllByRole("button", { name: "Tree" })
-      .find((b) => b.getAttribute("aria-haspopup") === "dialog")!
-    expect(trigger.className).toContain("lg:hidden")
+      .getAllByRole("button", { name: /^Tree/ })
+      .find((b) => b.getAttribute("aria-keyshortcuts"))!
     fireEvent.click(trigger)
     const sheet = await screen.findByRole("dialog")
     fireEvent.click(
@@ -419,5 +425,6 @@ describe("VRF page tree rail", () => {
     )
     await waitFor(() => expect(search(router).within).toBe("d"))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    vi.unstubAllGlobals()
   })
 })

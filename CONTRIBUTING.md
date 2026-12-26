@@ -75,6 +75,7 @@ Python dependency changes in `requirements.txt`; then `make lock` regenerates
 cd frontend
 npm run build
 npm run typecheck
+npm run lint:hooks
 npm test
 ```
 

@@ -153,7 +153,7 @@ export function RackLookFields({
           error={errors.base}
         />
         <FormSelect
-          label="Colour"
+          label="Color"
           value={colourChoice || null}
           onChange={(v) =>
             set("colour", v === "custom" ? value.colour || "#1b1c1e" : v)
@@ -164,7 +164,7 @@ export function RackLookFields({
         />
         {!named && (
           <FormColor
-            label="Custom colour"
+            label="Custom color"
             value={value.colour}
             onChange={(v) => set("colour", v)}
             allowEmpty={false}
@@ -243,7 +243,7 @@ export function lookKvRows(
         ] as [keyof RackLookFields, string][])
       : []),
     ["base", "Base"],
-    ["colour", "Colour"],
+    ["colour", "Color"],
     ["kit", "Kit"],
     ["blanking_fill", "Blanking fill"],
   ]

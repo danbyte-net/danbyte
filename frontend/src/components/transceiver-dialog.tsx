@@ -472,6 +472,11 @@ export function TransceiverDialog({
             </>
           )}
           <FormFooter
+            writes={
+              mode === "stock"
+                ? "POST /api/inventory-items/{}/move/"
+                : undefined
+            }
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel="Set transceiver"

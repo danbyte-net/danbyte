@@ -25,6 +25,10 @@ from django.db import IntegrityError
 from django.db.models import Q
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
+from . import sweeps
+
 log = logging.getLogger("monitoring.discovery")
 
 
@@ -57,8 +61,9 @@ def auto_discovered_status(tenant):
     return status
 
 
-def _sweep_hosts(hosts: list[str], cidr: str = "") -> list[str]:
-    """ICMP-sweep a list of host strings (sharded) → the alive addresses."""
+def _sweep_hosts(hosts: list[str], cidr: str = "", unknown: list | None = None) -> list[str]:
+    """ICMP-sweep a list of host strings (sharded) → the alive addresses. Those
+    of a shard that could not be sent are added to ``unknown``."""
     from .worker import _multiping
 
     alive: list[str] = []
@@ -68,6 +73,8 @@ def _sweep_hosts(hosts: list[str], cidr: str = "") -> list[str]:
             results = asyncio.run(_multiping(shard, count=1, timeout_ms=1000))
         except Exception as e:  # noqa: BLE001 - a failed shard mustn't abort the rest
             log.warning("discovery sweep failed for %s: %s", cidr or "shard", e)
+            if unknown is not None:
+                unknown.extend(shard)
             continue
         alive.extend(h.address for h in results if h.is_alive)
     return alive
@@ -133,8 +140,10 @@ def discover_prefix(prefix, settings, now=None) -> dict:
     if not hosts:
         return {"skipped": "no_hosts", "created": 0}
 
-    alive = _sweep_hosts(hosts, prefix.cidr)
+    run, unknown = sweeps.begin(prefix), []
+    alive = _sweep_hosts(_allowed(prefix, hosts), prefix.cidr, unknown)
     created = _create_for_alive(prefix, alive, now)
+    sweeps.report(prefix, run, alive, created, count=len(hosts), unknown=unknown)
 
     # Stamp the sweep time so run_discovery can honour the interval.
     type(prefix).objects.filter(pk=prefix.pk).update(last_discovered_at=now)
@@ -217,12 +226,13 @@ def run_progress(run_id: str) -> dict | None:
     }
 
 
-def discover_shard_job(prefix_id, start: int, count: int, run_id=None) -> dict:
+def discover_shard_job(prefix_id, start: int, count: int, run_id=None, sweep=None) -> dict:
     """RQ entry point: sweep one **shard** of a prefix (the host slice
     ``[start : start+count]``) and create IPs for responders. The manual
     "Discover now" path fans these out so shards run in parallel across the
     worker pool instead of one job grinding the whole range sequentially.
-    ``run_id`` ties the shard to a live-progress record the UI polls."""
+    ``run_id`` ties the shard to a live-progress record the UI polls, ``sweep``
+    to the prefix's own record (``monitoring.sweeps``)."""
     from itertools import islice
 
     from api.models import Prefix
@@ -244,8 +254,12 @@ def discover_shard_job(prefix_id, start: int, count: int, run_id=None) -> dict:
         if run_id:
             _bump_run(run_id, hosts=0, responders=0, created=0)
         return {"scanned": 0, "responders": 0, "created": 0}
-    alive = _sweep_hosts(hosts, prefix.cidr)
+    unknown: list[str] = []
+    alive = _sweep_hosts(_allowed(prefix, hosts), prefix.cidr, unknown)
     created = _create_for_alive(prefix, alive, timezone.now())
+    if sweep:
+        sweeps.report(prefix, sweep, alive, created, count=len(hosts), first=hosts[0],
+                      unknown=unknown)
     if run_id:
         _bump_run(run_id, hosts=len(hosts), responders=len(alive), created=created)
     return {"scanned": len(hosts), "responders": len(alive), "created": created}
@@ -297,8 +311,9 @@ def enqueue_prefix_discovery(prefix, owner_id=None) -> dict:
         log.warning("discovery progress seed failed: %s", e)
 
     queue = django_rq.get_queue("default")
+    sweep = str(sweeps.begin(prefix, parts=len(starts)))
     for start in starts:
-        queue.enqueue(discover_shard_job, str(prefix.id), start, ss, run_id)
+        queue.enqueue(discover_shard_job, str(prefix.id), start, ss, run_id, sweep)
 
     type(prefix).objects.filter(pk=prefix.pk).update(last_discovered_at=timezone.now())
     return {"run_id": run_id, "shards": len(starts), "scanned": total}
@@ -358,8 +373,9 @@ def enqueue_bulk_discovery(prefixes, settings, owner_id=None) -> dict:
     queue = django_rq.get_queue("default")
     now = timezone.now()
     for prefix, starts in plan:
+        sweep = str(sweeps.begin(prefix, parts=len(starts)))
         for start in starts:
-            queue.enqueue(discover_shard_job, str(prefix.id), start, ss, run_id)
+            queue.enqueue(discover_shard_job, str(prefix.id), start, ss, run_id, sweep)
         type(prefix).objects.filter(pk=prefix.pk).update(last_discovered_at=now)
 
     return {
@@ -434,7 +450,9 @@ def _prefix_denied(prefix) -> bool:
     )
 
 
-def _filter_denied_alive(prefix, alive):
+def _allowed(prefix, alive):
+    """Without the addresses in a monitoring deny subnet: before a sweep the
+    ones not to touch, after one that an Outpost made the ones not to save."""
     import ipaddress
 
     denies = _deny_networks(prefix.tenant, prefix.vrf_id)
@@ -452,29 +470,44 @@ def _filter_denied_alive(prefix, alive):
     return out
 
 
+#: Discovery looks for due prefixes every five minutes, an Outpost every ten,
+#: and not to the second. One that would be due a moment later goes now: it
+#: would wait a whole round for it, and nobody could say when it is next.
+DUE_SLACK = timedelta(minutes=1)
+
+
+def due_at(prefix, settings):
+    """From when a round sweeps this prefix; None: from now on."""
+    if prefix.last_discovered_at is None:
+        return None
+    return (prefix.last_discovered_at
+            + timedelta(minutes=settings.discovery_interval_minutes) - DUE_SLACK)
+
+
 def _prefix_due(prefix, settings, now) -> bool:
     """Has this prefix's discovery interval elapsed (or never scanned)?"""
-    if prefix.last_discovered_at is None:
-        return True
-    due_before = now - timedelta(minutes=settings.discovery_interval_minutes)
-    return prefix.last_discovered_at < due_before
+    due = due_at(prefix, settings)
+    return due is None or due <= now
 
 
 def sweep_work_for_engine(engine, now=None) -> list[dict]:
     """The discovery prefixes a remote Outpost should sweep - those resolving to
-    this engine, due, and small enough. Returns ``[{prefix_id, cidr}]``; the
+    this engine, due or asked for by hand, and small enough. Returns ``[{prefix_id, cidr}]``; the
     agent sweeps each locally and posts back live IPs to ``ingest_discovered``."""
     from .engines import engine_for_prefix
     from .models import MonitoringSettings
 
     now = now or timezone.now()
     s = MonitoringSettings.for_tenant(engine.tenant)
-    if not s.discovery_enabled:
-        return []
+    # What somebody asked for by hand, on auto-discover or not, and what is due.
+    asked = sweeps.asked_for(engine.tenant, now)
+    wanted = {p.pk: p for p in asked}
+    if s.discovery_enabled:
+        for prefix in discovery_candidates(engine.tenant, s):
+            if _prefix_due(prefix, s, now):
+                wanted.setdefault(prefix.pk, prefix)
     work = []
-    for prefix in discovery_candidates(engine.tenant, s):
-        if not _prefix_due(prefix, s, now):
-            continue
+    for prefix in wanted.values():
         if engine_for_prefix(prefix).id != engine.id:
             continue
         net = prefix.network
@@ -495,7 +528,9 @@ def ingest_discovered(prefix_id, alive, tenant, now=None) -> int:
     prefix = Prefix.objects.filter(pk=prefix_id, tenant=tenant).first()
     if prefix is None:
         return 0
-    created = _create_for_alive(prefix, _filter_denied_alive(prefix, alive), now)
+    alive = _allowed(prefix, alive)
+    created = _create_for_alive(prefix, alive, now)
+    sweeps.reported(prefix, alive, created, now)
     Prefix.objects.filter(pk=prefix.pk).update(last_discovered_at=now)
     return created
 
@@ -508,7 +543,7 @@ def run_discovery(now=None) -> dict:
 
     now = now or timezone.now()
     total = {"prefixes": 0, "created": 0}
-    enabled = MonitoringSettings.objects.filter(discovery_enabled=True)
+    enabled = leave_out(MonitoringSettings.objects.filter(discovery_enabled=True))
     for s in enabled.select_related("tenant"):
         for prefix in discovery_candidates(s.tenant, s):
             if not _prefix_due(prefix, s, now):
@@ -541,7 +576,7 @@ def cleanup_stale_ips(now=None) -> dict:
 
     now = now or timezone.now()
     total = {"deleted": 0}
-    enabled = MonitoringSettings.objects.filter(cleanup_enabled=True)
+    enabled = leave_out(MonitoringSettings.objects.filter(cleanup_enabled=True))
     for s in enabled.select_related("tenant"):
         cutoff = now - timedelta(days=s.cleanup_after_days)
         qs = IPAddress.objects.filter(

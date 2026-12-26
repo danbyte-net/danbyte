@@ -27,6 +27,8 @@ from collections import defaultdict
 from django.db import transaction
 from django.db.models.signals import post_delete, post_init, post_save
 
+from core.tenant_delete import going
+
 HOST_FIELDS = {
     "device": ("software_version", "platform_id", "device_type_id"),
     "virtualmachine": ("software_version", "platform_id"),
@@ -50,6 +52,8 @@ def _add(mutate) -> None:
     """Record a change; flush when the transaction commits (at once outside
     one). Pending changes whose transaction rolled back are dropped: their
     flush is no longer registered."""
+    if going():
+        return  # what would be counted again goes with the tenant
     conn = transaction.get_connection()
     if not conn.in_atomic_block:
         p = _fresh()
@@ -67,7 +71,7 @@ def _add(mutate) -> None:
 
 
 def _flush() -> None:
-    from . import jobs
+    from . import jobs, own_advisories
     from .models import ProductMapping, VulnerabilitySettings
 
     p = getattr(_local, "pending", None)
@@ -91,6 +95,8 @@ def _flush() -> None:
             jobs.enqueue_objects(tenant_id, objects)
     if p["products"]:
         _fetch_products(p["products"])
+        if own_advisories.KEY in {tuple(k) for k in p["products"]}:
+            jobs._push(own_advisories.store_cached)
 
 
 def _flush_stats(tenants) -> None:

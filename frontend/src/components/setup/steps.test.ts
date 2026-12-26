@@ -14,6 +14,7 @@ import {
   packsToStart,
   progressOf,
   setupPatch,
+  siteAccessRequest,
   stepState,
 } from "./steps"
 
@@ -31,12 +32,19 @@ const STATE: SetupState = {
     "integrations",
     "done",
   ],
-  deployment: { completed_at: null, online: true, auto_update_enabled: false },
+  deployment: {
+    completed_at: null,
+    online: true,
+    auto_update_enabled: false,
+    default_theme: "system",
+    default_menu_style: "standard",
+  },
   tenant: {
     dismissed: false,
     has_sites: false,
     interests: ["ipam"],
     netbox_import: false,
+    site_access: null,
   },
   interest_choices: [],
 }
@@ -74,6 +82,33 @@ describe("initialDraft", () => {
 })
 
 describe("setupPatch", () => {
+  const shown = { theme: "dark", menu: "standard" } as const
+  const welcome = (completed_at: string | null, look = {}) =>
+    setupPatch(
+      "welcome",
+      { ...initialDraft(STATE), look },
+      { ...STATE, deployment: { ...STATE.deployment!, completed_at } },
+      shown
+    )
+  it("the first run sets the look of new users as it is shown", () => {
+    expect(welcome(null)).toEqual({ default_theme: "dark" })
+    expect(welcome(null, { menu: "side" })).toEqual({
+      default_theme: "dark",
+      default_menu_style: "side",
+    })
+  })
+  it("a later run only sets what is picked in it", () => {
+    expect(welcome("2026-12-01")).toBeNull()
+    expect(welcome("2026-12-01", { menu: "side" })).toEqual({
+      default_menu_style: "side",
+    })
+  })
+  it("the look of somebody else's is their own", () => {
+    const d = { ...initialDraft(STATE), look: { menu: "side" as const } }
+    expect(
+      setupPatch("welcome", d, { ...STATE, deployment: null }, shown)
+    ).toBeNull()
+  })
   it("saves nothing when the step is unchanged", () => {
     const d = initialDraft(STATE)
     expect(setupPatch("connectivity", d, STATE)).toBeNull()
@@ -110,6 +145,46 @@ describe("setupPatch", () => {
   })
 })
 
+describe("siteAccessRequest", () => {
+  it("one IT team is the default and asks for nothing", () => {
+    const d = initialDraft(STATE)
+    expect(d.siteAccess).toBe("one")
+    expect(siteAccessRequest(d, STATE)).toBeNull()
+  })
+  it("local IT covers every site", () => {
+    const d = { ...initialDraft(STATE), siteAccess: "local" as const }
+    expect(siteAccessRequest(d, STATE)).toEqual({
+      sites: "all",
+      see: "all",
+      head_office: false,
+    })
+  })
+  it("sends the typed directory groups with local IT", () => {
+    const d = {
+      ...initialDraft(STATE),
+      siteAccess: "local" as const,
+      directory: { source: "ldap", groups: { n: "CN=N,DC=a", s: "" } },
+    }
+    expect(siteAccessRequest(d, STATE)).toEqual({
+      sites: "all",
+      see: "all",
+      head_office: false,
+      directory: { source: "ldap", groups: { n: "CN=N,DC=a" } },
+    })
+  })
+  it("starts from the tenant's choice and can forget it", () => {
+    const chosen: SetupState = {
+      ...STATE,
+      tenant: { ...STATE.tenant!, site_access: "own" },
+    }
+    const d = initialDraft(chosen)
+    expect([d.siteAccess, d.see]).toEqual(["local", "own"])
+    expect(siteAccessRequest({ ...d, siteAccess: "one" }, chosen)).toEqual({
+      mode: "one",
+    })
+  })
+})
+
 describe("integrationsPatch", () => {
   const current = {
     dhcp_sync_enabled: false,
@@ -117,6 +192,7 @@ describe("integrationsPatch", () => {
     virt_proxmox_enabled: true,
     virt_vcenter_enabled: false,
     virt_vcloud_enabled: false,
+    virt_datalix_enabled: false,
     ai_access_enabled: false,
     ai_writes_enabled: false,
     ai_chat_enabled: false,
@@ -124,6 +200,8 @@ describe("integrationsPatch", () => {
     prtg_enabled: false,
     oxidized_enabled: false,
     discovery_enabled: false,
+    servicenow_enabled: false,
+    catalyst_enabled: false,
   }
   it("sends only the switches that changed", () => {
     const d = {

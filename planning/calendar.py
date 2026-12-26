@@ -12,6 +12,10 @@ boards by default and returns the three dated things planning knows about:
   outages. These are *not* board-scoped: a carrier's window matters to whoever
   is scheduling work no matter which board they look at, so the board filter
   deliberately leaves them in place.
+- **change sets** (#582) planned for a time, next to the maintenance windows
+  they should not run into. The board filter leaves them in place too.
+- **deliveries** on their way or being prepared, on their expected day -
+  read through the reader's delivery grants, and left out by a board filter.
 
 Everything is read through the same querysets the list endpoints use, so tenant
 scoping and RBAC row constraints apply unchanged: the calendar can only ever
@@ -29,6 +33,7 @@ from rest_framework.response import Response
 
 from api.views import _get_active_tenant
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 
 from .models import Milestone, PlannedChangeState, Task
 
@@ -70,8 +75,8 @@ def calendar(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         raise PermissionDenied("No active tenant selected.")
-    if not rbac.has_action(request.user, tenant, "task", "view"):
-        raise PermissionDenied("task:view required.")
+    if not may_open(request.user, tenant):
+        raise PermissionDenied("Nothing on the calendar is for you to see.")
 
     start, end = _window(request.query_params)
     board = request.query_params.get("board")
@@ -117,6 +122,8 @@ def calendar_payload(request, start: date, end: date, board=None) -> dict:
         "milestones": [_milestone_entry(m) for m in milestones],
         "changes": _change_entries(changes, start, end),
         "events": _event_entries(request, start, end),
+        "change_sets": _change_set_entries(request, start, end),
+        "deliveries": [] if board else _delivery_entries(request, start, end),
     }
 
 
@@ -135,7 +142,7 @@ def _task_entry(task: Task) -> dict:
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "due_time": task.due_time.isoformat("minutes") if task.due_time else None,
         "milestone": str(task.milestone_id) if task.milestone_id else None,
-        "assignees": [u.username for u in task.assignees.all()],
+        "assignees": [people_now().username(u) for u in task.assignees.all()],
     }
 
 
@@ -157,7 +164,8 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
     a deliberately narrow pre-filter."""
     horizon = (start - timedelta(days=1), end + timedelta(days=1))
     candidates = queryset.filter(
-        Q(planned_for__range=horizon) | Q(task__due_date__range=horizon)
+        Q(planned_for__range=horizon)
+        | Q(planned_for__isnull=True, task__due_date__range=horizon)
     )
     out = []
     for change in candidates:
@@ -167,9 +175,10 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
         out.append(
             {
                 "id": str(change.id),
-                "task": str(change.task_id),
-                "task_title": change.task.title,
-                "board": str(change.task.board_id),
+                "task": str(change.task_id) if change.task_id else None,
+                "task_title": change.task.title if change.task_id else "",
+                "board": str(change.task.board_id) if change.task_id else None,
+                "title": change.label,
                 "kind": change.kind,
                 "object_type": change.object_type,
                 "object_id": str(change.object_id) if change.object_id else None,
@@ -178,6 +187,93 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
             }
         )
     return out
+
+
+def _delivery_entries(request, start: date, end: date) -> list[dict]:
+    """Open deliveries expected inside the window, by the reader's grants."""
+    from deliveries.access import visible_deliveries
+    from deliveries.models import Delivery
+
+    tenant = _get_active_tenant(request)
+    if tenant is None or not rbac.has_action(request.user, tenant, "delivery", "view"):
+        return []
+    rows = (
+        visible_deliveries(request.user, tenant)
+        .filter(state__in=Delivery.OPEN_STATES, expected_on__range=(start, end))
+        .select_related("origin", "destination")
+        .order_by("expected_on", "numid")
+    )
+    return [
+        {
+            "id": str(d.id),
+            "numid": d.numid,
+            "title": str(d),
+            "state": d.state,
+            "state_label": d.get_state_display(),
+            "from_name": d.from_name,
+            "to_name": d.to_name,
+            "expected_on": d.expected_on.isoformat(),
+        }
+        for d in rows
+    ]
+
+
+def _change_set_entries(request, start: date, end: date) -> list[dict]:
+    """Change sets planned for a time in the window, shaped like the events.
+
+    Whoever may see a set finds it here in any state but closed. The people it
+    concerns (``planning.affected``) find it once it is approved, also without
+    that right: then ``readable`` is false, and its name, time, sites and
+    expected impact are all there is."""
+    from api.drawing_pdf import reader_zone
+
+    from . import affected
+    from .change_set_access import SLUG, fence
+    from .models import ChangeSet, ChangeSetState
+
+    user, tenant = request.user, _get_active_tenant(request)
+    if tenant is None:
+        return []
+    zone = reader_zone(user, tenant)
+    # A day either side: whose day it is depends on the reader's zone.
+    planned = ChangeSet.objects.filter(
+        tenant=tenant, planned_from__date__lte=end + timedelta(days=1),
+        planned_to__date__gte=start - timedelta(days=1),
+    ).exclude(state=ChangeSetState.CLOSED).select_related("tenant").order_by("planned_from")
+    mine = set(fence(planned, user, tenant).values_list("pk", flat=True)) if rbac.has_action(
+        user, tenant, SLUG, "view") else set()
+    known = (ChangeSetState.APPROVED, ChangeSetState.MERGED)
+    out = []
+    for cs in planned:
+        begins, ends = cs.planned_from.astimezone(zone), cs.planned_to.astimezone(zone)
+        if begins.date() > end or ends.date() < start:
+            continue
+        if cs.pk not in mine and not (
+                cs.state in known and affected.concerns(user, tenant, cs)):
+            continue
+        sites, shared = affected.where(cs)
+        out.append({
+            "id": str(cs.id), "key": str(cs.id), "kind": "change_set", "name": cs.name,
+            "status_name": cs.get_state_display(), "status_color": "", "provider_name": "",
+            "starts_at": begins.isoformat(), "ends_at": ends.isoformat(),
+            "etr": None, "is_open": cs.state != ChangeSetState.MERGED, "impact_count": 0,
+            "recurrence_summary": "", "readable": cs.pk in mine,
+            "approved": cs.state in known, "impact": cs.impact,
+            "sites": affected.site_names(user, tenant, sites), "shared": shared,
+        })
+    return out
+
+
+def may_open(user, tenant) -> bool:
+    """Anybody who has something on the calendar: tasks, change sets, or the
+    changes at the sites they look after. Each part checks its own right."""
+    from .models import ChangeSet
+
+    return any(rbac.has_action(user, tenant, slug, action) for slug, action in (
+        ("task", "view"), ("changeset", "view"), ("plannedchange", "view"),
+        ("device", "change"))) or (
+        ChangeSet.objects.filter(tenant=tenant).filter(
+            Q(tell_users=user) | Q(tell_groups__in=user.groups.values("pk"))).exists())
 
 
 def _event_entries(request, start: date, end: date) -> list[dict]:

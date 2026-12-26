@@ -482,8 +482,11 @@ class AuditHistoryBackfillTests(SiteBIpFixture):
         )
 
     def test_frozen_paths_match(self):
+        # Widened since: a device can be behind the row as well as a VM.
+        since = {"virtchange": "vm__site|device__site"}
         for label, path in AUDIT_BACKFILL.SITE_PATHS.items():
-            self.assertEqual(SITE_PATHS[label.split(".")[1]], path, label)
+            name = label.split(".")[1]
+            self.assertEqual(SITE_PATHS[name], since.get(name, path), label)
 
     def test_backfill(self):
         svc = Service.objects.create(tenant=self.tenant, name="b-ssh", device=self.dev_b)

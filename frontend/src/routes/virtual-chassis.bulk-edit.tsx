@@ -146,7 +146,11 @@ function BulkEditVirtualChassisPage() {
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={m.isPending}>
+          <Button
+            writes="POST /api/virtual-chassis/bulk-update/"
+            type="submit"
+            disabled={m.isPending}
+          >
             {m.isPending ? "Applying…" : `Apply to ${ids.length}`}
           </Button>
         </div>

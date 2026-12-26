@@ -1,21 +1,18 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, ScanSearch, Search } from "lucide-react"
+import { ArrowRight, MapPin, ScanSearch, Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { api } from "@/lib/api"
+import { allSites, useWorkingSite } from "@/lib/use-working-site"
 import { macQuery } from "@/lib/mac-tracking"
 import type { SearchHit, SearchResponse } from "@/lib/api"
-import {
-  recentHits,
-  recentQueries,
-  rememberHit,
-  rememberQuery,
-} from "@/lib/search-recents"
-import { matchCards, matchPages, visiblePages } from "@/lib/settings-catalog"
-import type { SettingsPage } from "@/lib/settings-catalog"
-import { cardAnchor } from "@/components/settings/settings-card"
+import { useRecents } from "@/lib/search-recents"
+import { searchSettings } from "@/lib/settings-catalog"
+import type { SettingsHit } from "@/lib/settings-catalog"
+import { OPEN_SETTING } from "@/lib/open-setting"
+import { useMe } from "@/lib/use-me"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -74,6 +71,8 @@ export function SearchPalette() {
   const [open, setOpen] = useState(false)
   const [raw, setRaw] = useState("")
   const [debounced, setDebounced] = useState("")
+  const kept = useRecents()
+  const { rememberHit, rememberQuery } = kept
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -94,11 +93,19 @@ export function SearchPalette() {
     return () => window.clearTimeout(t)
   }, [raw])
 
+  // The working site's objects first; "All sites" widens this search only.
+  const { filtering } = useWorkingSite()
+  const [everywhere, setEverywhere] = useState(false)
+  const scoped = (url: string) =>
+    filtering && everywhere ? allSites(url) : url
+
   const q = useQuery({
-    queryKey: ["search-suggest", debounced],
+    queryKey: ["search-suggest", debounced, ...(filtering ? [everywhere] : [])],
     queryFn: () =>
       api<SearchResponse>(
-        `/api/search/?q=${encodeURIComponent(debounced)}&limit=${SUGGEST_LIMIT}`
+        scoped(
+          `/api/search/?q=${encodeURIComponent(debounced)}&limit=${SUGGEST_LIMIT}`
+        )
       ),
     enabled: open && debounced.length >= 1,
     staleTime: 5_000,
@@ -108,6 +115,7 @@ export function SearchPalette() {
   const close = () => {
     setOpen(false)
     setRaw("")
+    setEverywhere(false)
   }
 
   const openHit = (
@@ -122,10 +130,11 @@ export function SearchPalette() {
 
   // A card links to the page plus its anchor, so the page scrolls to the
   // setting rather than dropping someone at the top of a long one.
-  const openSetting = (to: string, hash?: string) => {
+  const openSetting = ({ target, opens }: SettingsHit) => {
     if (debounced) rememberQuery(debounced)
     close()
-    nav({ to: to as never, hash })
+    if (target) void nav(target)
+    else if (opens) OPEN_SETTING[opens]()
   }
 
   const seeAll = () => {
@@ -133,12 +142,15 @@ export function SearchPalette() {
     if (!term) return
     rememberQuery(term)
     close()
-    nav({ to: "/search", search: { q: term } })
+    nav({
+      to: "/search",
+      search: { q: term, ...(filtering && everywhere ? { all: 1 } : {}) },
+    })
   }
 
   const hits = q.data?.hits ?? []
-  const recents = recentHits()
-  const queries = recentQueries()
+  const recents = kept.hits()
+  const queries = kept.queries()
   const settings = useSettingsHits(debounced)
   // A whole MAC in any notation (#284): the server puts the port it sits on
   // first, and this offers the MAC page itself.
@@ -165,7 +177,9 @@ export function SearchPalette() {
       >
         <Search className="h-3.5 w-3.5" />
         <span className="min-w-0 flex-1 truncate text-left">Search…</span>
-        <CommandShortcut className="font-mono text-[10px]">⌘K</CommandShortcut>
+        <CommandShortcut className="font-mono text-[10px] max-md:hidden">
+          ⌘K
+        </CommandShortcut>
       </Button>
       <CommandDialog
         open={open}
@@ -288,7 +302,7 @@ export function SearchPalette() {
                   <CommandItem
                     key={hit.key}
                     value={hit.key}
-                    onSelect={() => openSetting(hit.to, hit.hash)}
+                    onSelect={() => openSetting(hit)}
                     className={rowCls(i)}
                     data-row=""
                   >
@@ -299,6 +313,18 @@ export function SearchPalette() {
             )}
             {debounced.length > 0 && (
               <CommandGroup>
+                {filtering && !everywhere && (
+                  <CommandItem
+                    value="all-sites"
+                    onSelect={() => setEverywhere(true)}
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="text-xs">Search all sites</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">
+                      {filtering.name}
+                    </span>
+                  </CommandItem>
+                )}
                 <CommandItem value="see-all" onSelect={seeAll}>
                   <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="text-xs">
@@ -318,48 +344,20 @@ export function SearchPalette() {
   )
 }
 
-interface SettingHit {
-  key: string
-  label: string
-  /** The page it sits on, or the group it belongs to. */
-  where: string
-  to: string
-  hash?: string
-}
-
 /**
- * Settings the query matches, cards first (#51).
+ * Settings the query matches, best first (#51).
  *
  * The settings section has its own search box, but nobody looking for
- * "session timeout" thinks to open Settings first - they type it here. The
- * catalog is the same one that builds the hub, so a result is a page that
- * exists and the scopes gate it exactly as the section does.
+ * "session timeout" thinks to open Settings first - they type it here. It is
+ * the same search, so what one finds the other does too.
  */
-function useSettingsHits(query: string): SettingHit[] {
+function useSettingsHits(query: string): SettingsHit[] {
   const held = useSettingsScopes()
-  const pages = visiblePages(held)
-  if (!query) return []
-
-  const cards: SettingHit[] = matchCards(pages, query).map(
-    ({ card, page }) => ({
-      key: `setting-card-${card.key}`,
-      label: card.label,
-      where: page.label,
-      to: page.to,
-      hash: cardAnchor(card.label),
-    })
+  const { canDo } = useMe()
+  return searchSettings(held, query, (type) => canDo(type, "view")).slice(
+    0,
+    SETTINGS_LIMIT
   )
-  const seen = new Set(cards.map((c) => c.to))
-  const rest: SettingHit[] = matchPages(pages, query)
-    .filter((p: SettingsPage) => !seen.has(p.to))
-    .map((p: SettingsPage) => ({
-      key: `setting-page-${p.key}`,
-      label: p.label,
-      where: p.description,
-      to: p.to,
-    }))
-
-  return [...cards, ...rest].slice(0, SETTINGS_LIMIT)
 }
 
 function SettingRow({ label, where }: { label: string; where: string }) {

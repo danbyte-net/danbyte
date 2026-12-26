@@ -16,6 +16,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from api.devicetype_import_tasks import QueueUnavailable
+from api.edit_version import EditVersionMixin
 from auth_api.permissions import can_manage_deployment
 from core.errors import public_error
 from core.models import DeploymentSettings
@@ -45,7 +46,7 @@ from .storage import StorageError, storage_kinds
 
 
 class DeploymentAdmin(permissions.BasePermission):
-    message = "Deployment admin required."
+    message = "Only administrators can manage backups."
 
     def has_permission(self, request, view):
         u = request.user
@@ -80,7 +81,7 @@ def backups_status(request):
 
 # ─── targets ────────────────────────────────────────────────────────────────
 
-class BackupTargetViewSet(viewsets.ModelViewSet):
+class BackupTargetViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = BackupTarget.objects.all()
     serializer_class = BackupTargetSerializer
     permission_classes = [DeploymentAdmin]
@@ -108,7 +109,7 @@ class BackupTargetViewSet(viewsets.ModelViewSet):
                 if not accept:
                     return Response({
                         "ok": False, "confirm_host_key": True, "host_key": presented,
-                        "detail": f"Confirm the host key {presented['fingerprint']}.",
+                        "detail": f"Check the host key {presented['fingerprint']} and confirm it.",
                     })
                 from .sftp import normalize_fingerprint
 
@@ -127,7 +128,7 @@ class BackupTargetViewSet(viewsets.ModelViewSet):
             return Response({"ok": False, "detail": str(exc)}, status=400)
         target.last_error = ""
         target.save(update_fields=["last_error", "updated_at"])
-        return Response({"ok": True, "detail": f"Wrote and removed a marker on {target.location}."})
+        return Response({"ok": True, "detail": f"Test file written and deleted on {target.location}."})
 
     @action(detail=True, methods=["post"])
     def scan(self, request, pk=None):
@@ -143,7 +144,7 @@ class BackupTargetViewSet(viewsets.ModelViewSet):
 
 # ─── schedules ──────────────────────────────────────────────────────────────
 
-class BackupScheduleViewSet(viewsets.ModelViewSet):
+class BackupScheduleViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = BackupSchedule.objects.select_related("target", "last_backup").prefetch_related("notify_channels")
     serializer_class = BackupScheduleSerializer
     permission_classes = [DeploymentAdmin]

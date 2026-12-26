@@ -74,8 +74,10 @@ def new_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge) -> str:
-    """The IdP authorization URL to redirect the browser to."""
+def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge, *,
+                        fresh: bool = False) -> str:
+    """The IdP authorization URL to redirect the browser to. ``fresh`` asks for
+    a sign-in now, and for its time in the ID token (auth_api.prove)."""
     doc = discover(provider.oidc_issuer)
     params = {
         "response_type": "code",
@@ -87,6 +89,10 @@ def build_authorize_url(provider, redirect_uri, state, nonce, code_challenge) ->
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
+    if fresh:
+        params |= {"prompt": "login", "max_age": "0"}
+        if doc.get("claims_parameter_supported") is True:
+            params["claims"] = '{"id_token":{"auth_time":{"essential":true}}}'
     return f"{doc['authorization_endpoint']}?{urlencode(params)}"
 
 
@@ -285,6 +291,8 @@ def _guard_safe_link(user, provider, subject) -> None:
     """Refuse to attach this SSO identity to an existing account when doing so
     could hijack it - the core defence against an IdP asserting someone else's
     email/username to seize their Danbyte account. Fails closed."""
+    from .superuser_guard import is_holder
+
     prof = getattr(user, "profile", None)
     if prof is not None and prof.sso_subject:
         # Already bound to an SSO identity. Matching (provider, subject) never
@@ -302,10 +310,10 @@ def _guard_safe_link(user, provider, subject) -> None:
             "An account with this name already exists. Ask an administrator to "
             "link it to SSO."
         )
-    # Superusers, staff and Admin-role accounts are never linked by a name or
-    # email match, whatever the provider: a colliding username at any IdP would
-    # otherwise hand out the deployment.
-    if _is_privileged(user):
+    # Superusers, staff, Admin-role accounts and whoever can make superusers
+    # are never linked by a name or email match, whatever the provider: a
+    # colliding username at any IdP would otherwise hand out the deployment.
+    if _is_privileged(user) or is_holder(user):
         raise SsoError(
             "This account can't be linked to SSO automatically. Ask an administrator."
         )
@@ -365,13 +373,23 @@ def resolve_user(provider, claims):
                 "This account isn't provisioned in Danbyte. Ask an administrator "
                 "to create it first."
             )
-        user = User.objects.create_user(username=username or subject, email=email)
-        user.set_unusable_password()
-        user.save()
+        with _signing_in(provider):
+            user = User(username=User.normalize_username(username or subject),
+                        email=User.objects.normalize_email(email))
+            user.set_unusable_password()
+            user.save()
 
-    _sync_names(user, provider, claims)
-    _apply_profile_and_groups(provider, user, claims, subject)
+    with _signing_in(provider):
+        _sync_names(user, provider, claims)
+        _apply_profile_and_groups(provider, user, claims, subject)
     return user
+
+
+def _signing_in(provider):
+    """What the provider says about somebody who signs in is nobody's edit."""
+    from audit.context import by_the_system
+
+    return by_the_system(f"Sign-in through {provider.name}")
 
 
 def _sync_names(user, provider, claims) -> None:

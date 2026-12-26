@@ -408,6 +408,10 @@ class StatusColumnTests(_WithFigures):
         self.assertEqual(a["lowest"]["agreement"]["name"], "Gold")
         self.assertEqual(a["lowest"]["state"], "ok")
         self.assertEqual(b["lowest"]["state"], "breached")
+        r = self.post(kind="device", ids=[str(self.dev_a.id)], availability=False)
+        a = r.json()["results"][str(self.dev_a.id)]
+        self.assertIsNone(a["availability"])
+        self.assertEqual(a["lowest"]["agreement"]["name"], "Gold")
         self.assertIsNone(b["availability"])
 
     def test_default_frame_is_the_tenant_setting(self):

@@ -36,6 +36,7 @@ from .history import (
 from .models import CheckResult, CheckState, StateTransition
 from .timeline import integrate, merge_worst, segments_for_pairs
 from .views import (
+    _at_working_site,
     _get_ip,
     _scope_ip_keyed,
     _scoped_get,
@@ -144,7 +145,8 @@ def transitions_view(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=403)
-    base = _scope_ip_keyed(request, tenant, StateTransition.objects.filter(tenant=tenant))
+    base = _at_working_site(request, _scope_ip_keyed(
+        request, tenant, StateTransition.objects.filter(tenant=tenant)))
     return _transitions_response(request, base, request.query_params)
 
 

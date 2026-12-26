@@ -31,6 +31,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.views import _get_active_tenant
+from auth_api.people_scope import PersonName
 
 from .models import SavedFilter, SavedFilterDefault
 
@@ -39,7 +40,7 @@ PIN_SCOPES = ("me", "tenant")
 
 
 class SavedFilterSerializer(serializers.ModelSerializer):
-    owner = serializers.CharField(source="created_by.username", read_only=True)
+    owner = PersonName(source="created_by")
     mine = serializers.SerializerMethodField()
     is_default = serializers.SerializerMethodField()
     is_tenant_default = serializers.SerializerMethodField()

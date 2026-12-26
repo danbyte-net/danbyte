@@ -8,6 +8,7 @@ import { api, ApiError, itemErrors } from "@/lib/api"
 import type {
   Cable,
   CableWritePayload,
+  PlanningPlannedChange,
   Status,
   TagOption,
   Termination,
@@ -45,6 +46,8 @@ import { useSaveObject } from "@/lib/save-object"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 import { apiErrorToast } from "@/lib/api-toast"
 import { advanceEnd } from "@/lib/cable-runs"
+import { mayProposeInstead, proposesCable } from "@/lib/cable-rights"
+import { useMe } from "@/lib/use-me"
 
 const LENGTH_UNITS = [
   { value: "m", label: "m" },
@@ -65,6 +68,9 @@ export interface CableFormProps {
   /** After "Many at once" creates its cables. Defaults to `onCancel`: the
    * caller is done either way, and there is no single cable to open. */
   onSavedMany?: (cables: Cable[]) => void
+  /** After a link to another site is proposed (no cable yet). Defaults to
+   * `onCancel`. */
+  onProposed?: (change: PlanningPlannedChange) => void
   onCancel: () => void
 }
 
@@ -111,9 +117,16 @@ export function CableForm({
   initialB,
   onSaved,
   onSavedMany,
+  onProposed,
   onCancel,
 }: CableFormProps) {
   const isEdit = !!cable
+  const { canDo } = useMe()
+  // No cable rights, only planning - or a create refused because an end is
+  // outside the caller's sites: the cable is proposed and waits for the
+  // other site (planning.site_links).
+  const [crossSite, setCrossSite] = useState(false)
+  const propose = !isEdit && (proposesCable(canDo) || crossSite)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
@@ -141,9 +154,11 @@ export function CableForm({
   const [tagIds, setTagIds] = useState<number[]>(
     cable?.tags.map((t) => t.id) ?? []
   )
+  // Other ports may all be inside the caller's sites: try a create again.
+  useEffect(() => setCrossSite(false), [a, b])
   // "Many at once" (#454): two port lists, paired positionally.
   const [mode, setMode] = useState<"one" | "many">("one")
-  const bulk = !isEdit && mode === "many"
+  const bulk = !isEdit && !propose && mode === "many"
   const [pairs, setPairs] = useState<BulkPair[]>([])
   const [pairErrors, setPairErrors] = useState<Record<string, unknown>[]>()
   // Cables made with "Save and add another" in this sitting, each undoable.
@@ -218,6 +233,7 @@ export function CableForm({
         objectType: "api.cable",
         endpoint: "/api/cables/",
         id: isEdit ? cable!.id : undefined,
+        base: cable,
         payload,
       })
     },
@@ -244,6 +260,17 @@ export function CableForm({
       setB(nextB)
     },
     onError: (err) => {
+      if (
+        !isEdit &&
+        err instanceof ApiError &&
+        err.status === 403 &&
+        (err.body as { code?: string } | null)?.code === "cable_other_site" &&
+        mayProposeInstead(canDo)
+      ) {
+        setCrossSite(true)
+        toast.info("An end is at another site. Propose the link.")
+        return
+      }
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },
@@ -281,6 +308,26 @@ export function CableForm({
     },
   })
 
+  const proposeMutation = useMutation({
+    mutationFn: () =>
+      api<PlanningPlannedChange>("/api/planning/planned-changes/link/", {
+        method: "POST",
+        body: JSON.stringify({ a, b, label: label.trim(), ...shared() }),
+      }),
+    onSuccess: (change) => {
+      void qc.invalidateQueries({ queryKey: ["planned"] })
+      void qc.invalidateQueries({ queryKey: ["planned-changes-for"] })
+      const far = change.link?.far_site.name
+      toast.success(far ? `Proposed. Waits for ${far}.` : "Proposed")
+      if (onProposed) onProposed(change)
+      else onCancel()
+    },
+    onError: (err) => {
+      const msg = handleApiError(err)
+      if (msg) toast.error(msg)
+    },
+  })
+
   const undo = useMutation({
     mutationFn: (id: string) =>
       api<void>(`/api/cables/${id}/`, { method: "DELETE" }),
@@ -293,7 +340,8 @@ export function CableForm({
   })
 
   const canSubmit = bulk ? pairs.length > 0 : a.length > 0 && b.length > 0
-  const pending = mutation.isPending || bulkMutation.isPending
+  const pending =
+    mutation.isPending || bulkMutation.isPending || proposeMutation.isPending
   const manyLabel =
     pairs.length === 1 ? "Create 1 cable" : `Create ${pairs.length} cables`
 
@@ -310,18 +358,20 @@ export function CableForm({
         const again = againRef.current
         againRef.current = false
         if (!canSubmit || pending) return
-        if (bulk) bulkMutation.mutate()
+        if (propose) proposeMutation.mutate()
+        else if (bulk) bulkMutation.mutate()
         else mutation.mutate(again)
       }}
       // Enter saves and closes; Ctrl/Cmd+Enter saves and adds another. The
       // footer turns Ctrl/Cmd+Enter into a submit; this only marks which.
       onKeyDownCapture={(e) => {
         if (e.key === "Enter")
-          againRef.current = !isEdit && !bulk && (e.metaKey || e.ctrlKey)
+          againRef.current =
+            !isEdit && !bulk && !propose && (e.metaKey || e.ctrlKey)
       }}
       className="grid gap-4"
     >
-      {!isEdit && (
+      {!isEdit && !propose && (
         <SegmentedTabs
           value={mode}
           onValueChange={setMode}
@@ -527,22 +577,37 @@ export function CableForm({
         </FormSection>
       )}
 
-      {!canSubmit && (
+      {!canSubmit ? (
         <p className="text-[11px] text-muted-foreground">
           {bulk
             ? "Tick ports on both sides to pair them."
             : "Add at least one port to each side."}
         </p>
+      ) : (
+        propose && (
+          <p className="text-[11px] text-muted-foreground">
+            The other site accepts before the cable is made.
+          </p>
+        )
       )}
       <FormFooter
+        writes={
+          propose ? "POST /api/planning/planned-changes/link/" : undefined
+        }
         onCancel={onCancel}
         cancelLabel={added.length > 0 ? "Done" : "Cancel"}
         submitting={pending}
         submitLabel={
-          isEdit ? "Save changes" : bulk ? manyLabel : "Create cable"
+          isEdit
+            ? "Save changes"
+            : propose
+              ? "Propose link"
+              : bulk
+                ? manyLabel
+                : "Create cable"
         }
         secondary={
-          isEdit || bulk ? undefined : (
+          isEdit || bulk || propose ? undefined : (
             <Button
               type="button"
               variant="outline"

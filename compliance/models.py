@@ -5,7 +5,9 @@ active prefix must have a description", "prod IPs must carry the `monitored`
 tag"). Evaluated on demand by ``compliance.engine``; violations are computed,
 not stored, so rules always reflect current data.
 
-Zero-pre-filled-data: ships the model + check types, never any rules.
+No rule is ever added by itself. ``compliance.packs`` holds ready-made rules a
+tenant may add; the copies are ordinary rules that remember what the pack gave
+them.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
-from core.models import Tenant, TimestampedModel
+from core.models import SettingsRow, Tenant, TimestampedModel
 
 from .eol_sources import CUSTOM
 
@@ -31,11 +33,23 @@ class CheckType(models.TextChoices):
     SOFTWARE_TARGET = "software_target", "Software target"
     EXPRESSION = "expression", "Conditions"
     VULNERABILITIES = "vulnerabilities", "Known vulnerabilities"
+    UPLINKS = "uplinks", "Uplinks"
+    POWER_FEEDS = "power_feeds", "Power on two feeds"
+    SINGLE_POINT = "single_point", "Single point of failure"
 
 
 #: The single-field checks from before conditions. They keep working; the
 #: rule form offers to convert them to conditions.
 LEGACY_CHECKS = ("required", "forbidden", "regex", "required_tag", "required_cf")
+
+
+#: The checks on how things are connected (#580, ``compliance.connections``).
+#: They follow cables and dependencies over the whole tenant, so a background
+#: run works them out and stores the result per object.
+CONNECTION_CHECKS = ("uplinks", "power_feeds", "single_point")
+
+#: The one object type each of them judges.
+CONNECTION_OBJECT_TYPE = {"uplinks": "device", "power_feeds": "device", "single_point": "site"}
 
 
 class EolFailOn(models.TextChoices):
@@ -51,6 +65,8 @@ class CoverageFailOn(models.TextChoices):
 
     EXPIRED = "expired", "Expired or not covered"
     EXPIRING = "expiring", "Expiring, expired or not covered"
+    #: Cover that ended; a device that never had any passes (#580).
+    LAPSED = "lapsed", "Expired"
 
 
 class VulnFailOn(models.TextChoices):
@@ -164,10 +180,65 @@ class ComplianceRule(TimestampedModel):
         db_default="",
     )
     cvss_min = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    #: Also on a match by the version of a banner alone, which may be patched.
+    vuln_version_only = models.BooleanField(default=False, db_default=False)
+    #   uplinks                       → {"min_count": 2, "uplink_roles": [role
+    #                                    ids], "count_members": false}
+    min_count = models.PositiveSmallIntegerField(null=True, blank=True)
+    uplink_roles = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="Device roles a far end must have to count as an uplink.",
+    )
+    count_members = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Members of one stack count as devices of their own.",
+    )
+
+    #: A change set, or a planned change, that would make an object newly fail
+    #: this rule is not put live (``compliance.whatif``).
+    blocks = models.BooleanField(default=False, db_default=False)
+
+    # A connection check's last run: when, and the rule it ran (its
+    # ``connections.spec_of``). Written by UPDATE, out of the change log.
+    checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    checked_spec = models.CharField(
+        max_length=16, blank=True, default="", db_default="", editable=False)
+
+    # A copy of a pack's rule (#580): which one, and what the pack last gave
+    # it, so an update tells the pack's values from ones edited here.
+    pack = models.CharField(max_length=32, blank=True, default="", db_default="",
+                            editable=False)
+    pack_rule = models.CharField(max_length=48, blank=True, default="", db_default="",
+                                 editable=False)
+    #: ``{"spec": hash of the pack's rule, "values": {field: value}}``.
+    pack_state = models.JSONField(null=True, blank=True, editable=False)
+
+    #: Tags a device or VM carries while it fails the rule (#616), put there with
+    #: what ``fail_tags_by`` may change.
+    fail_tags = models.ManyToManyField("core.Tag", blank=True, related_name="failing_rules")
+    #: And while it passes: only where that was checked, never where nobody knows.
+    pass_tags = models.ManyToManyField("core.Tag", blank=True, related_name="passing_rules")
+    fail_tags_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+", editable=False)
+    #: Made from this tag rule with *Also not allowed*, and follows it until somebody
+    #: changes what it looks for (:mod:`compliance.not_allowed`).
+    tag_rule = models.OneToOneField(
+        "compliance.TagRule", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="not_allowed", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
 
     class Meta:
         ordering = ["object_type", "name"]
         indexes = [models.Index(fields=["tenant", "enabled"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack", "pack_rule"], condition=~models.Q(pack=""),
+                name="uniq_compliancerule_pack_rule",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.name} ({self.object_type})"
@@ -187,13 +258,119 @@ class ComplianceRule(TimestampedModel):
         return list(self.object_types or ([self.object_type] if self.object_type else []))
 
 
+class ComplianceResult(models.Model):
+    """What a connection check last found for one object (#580): machine
+    data, replaced by every run and never edited."""
+
+    class State(models.TextChoices):
+        FAILED = "failed", "Failed"
+        #: Not enough is documented to say.
+        UNKNOWN = "unknown", "Unknown"
+        PASSED = "passed", "Passed"
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    rule = models.ForeignKey(
+        ComplianceRule, on_delete=models.CASCADE, related_name="results")
+    object_type = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    state = models.CharField(max_length=8, choices=State.choices)
+    #: What the result's sentence is built from when it is read
+    #: (``connections.sentences``): ids and counts, never names, so a reader
+    #: is told only about what they may view.
+    facts = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rule", "object_id"], name="uniq_complianceresult_rule_object")
+        ]
+        indexes = [models.Index(fields=["rule", "state"]),
+                   models.Index(fields=["tenant", "object_id"])]
+
+
+class ComplianceRun(models.Model):
+    """A tenant's background run of its connection checks; one row, one run
+    at a time (``compliance.runs``)."""
+
+    IDLE, QUEUED, RUNNING, OK, FAILED = "idle", "queued", "running", "ok", "failed"
+
+    tenant = models.OneToOneField(
+        Tenant, on_delete=models.CASCADE, primary_key=True, related_name="+")
+    status = models.CharField(max_length=8, default=IDLE)
+    #: Which worker holds the run; one that lost it writes nothing more.
+    token = models.UUIDField(null=True, blank=True)
+    #: Asked for again while running: another run follows.
+    again = models.BooleanField(default=False)
+    requested_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    #: Moved forward while the run works, so a dead one shows.
+    beat_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=255, blank=True, default="")
+
+
+class CompliancePack(TimestampedModel):
+    """What a tenant decided about one rule pack (``compliance.packs``), so a
+    rule it deleted is never added back and one it left out is not offered as
+    new."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_packs"
+    )
+    pack = models.CharField(max_length=32)
+    #: Keys of the pack's rules the tenant has been shown, and of those ever
+    #: added.
+    offered = models.JSONField(default=list, blank=True)
+    added = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["pack"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack"], name="uniq_compliancepack_tenant_pack"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.pack
+
+
+class CompliancePlace(TimestampedModel):
+    """What a tenant has at a place that rule packs name (``compliance.places``):
+    which device roles are its access switches. For every pack that names it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_places"
+    )
+    #: ``places.Place.key``.
+    place = models.CharField(max_length=48)
+    #: Ids in the catalog of the place's kind.
+    chosen = models.JSONField(default=list, blank=True, db_default=[])
+    #: The tenant has no such thing: rules that need it stay out.
+    none = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        ordering = ["place"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "place"], name="uniq_complianceplace_tenant_place"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.place
+
+
 # ─── End-of-life data (#8) ───────────────────────────────────────────────────
 # Opt-in, deployment-wide. A deployment admin switches it on and picks the
 # sources; the fetched catalog (EolProduct) is cached data, not seed data, and
 # nothing maps a platform until someone picks the product and cycle for it.
 
 
-class EolSettings(TimestampedModel):
+class EolSettings(SettingsRow):
     """Deployment-wide end-of-life settings (singleton, ``pk=1``)."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
@@ -342,7 +519,8 @@ class EolMapping(TimestampedModel):
 # evaluation reads these back and marks each violation open, acknowledged or
 # snoozed. Clearing the row returns the violation to open. An acknowledgement
 # covers one occurrence: an evaluation that finds the object passing clears it
-# (engine.clear_passed_acknowledgements); a snooze keeps to its date.
+# (engine.clear_passed_acknowledgements); a snooze keeps to its date. An
+# acknowledgement may carry an end date, after which it reads as open.
 
 
 class ComplianceTriage(TimestampedModel):
@@ -363,6 +541,8 @@ class ComplianceTriage(TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
     )
+    #: When the acknowledgement ends; null = while the violation lasts.
+    acknowledged_until = models.DateTimeField(null=True, blank=True)
     snoozed_until = models.DateTimeField(null=True, blank=True)
     snoozed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -381,3 +561,131 @@ class ComplianceTriage(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.object_repr or self.object_id} · {self.rule.name}"
+
+
+class TagRule(TimestampedModel):
+    """Tags devices and VMs by what they have (:mod:`compliance.auto_tags`, #616).
+
+    ``condition`` is a compliance expression. Each step adds its own tags; with
+    versions the first step that fits a host wins."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="tag_rules")
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="", db_default="")
+    enabled = models.BooleanField(default=True, db_default=True)
+    #: ``device``, ``virtualmachine`` or both.
+    object_types = ArrayField(models.CharField(max_length=20), default=list)
+    condition = models.JSONField()
+    #: The tag stays when the rule no longer matches.
+    keep = models.BooleanField(default=False, db_default=False)
+    #: The tag also goes from a host where somebody set it by hand.
+    take_over = models.BooleanField(default=False, db_default=False)
+    #: Who saved it last: it reaches the hosts this person may change, asked anew at
+    #: every run. Without one it stands still.
+    runs_as = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+", editable=False)
+    #: The entry of :mod:`compliance.ready_made` it was added from.
+    ready_made = models.CharField(max_length=32, blank=True, default="", db_default="",
+                                  editable=False)
+    #: Bookkeeping, by UPDATE (out of the change log).
+    checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    error = models.CharField(max_length=300, blank=True, default="", db_default="",
+                             editable=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_tagrule_tenant_name"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TagRuleStep(models.Model):
+    """The tags of a rule, or of one range of versions in it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, related_name="steps")
+    position = models.PositiveSmallIntegerField(default=0, db_default=0)
+    #: A version condition (:mod:`compliance.version_match`); None without versions.
+    version = models.JSONField(null=True, blank=True)
+    tags = models.ManyToManyField("core.Tag", blank=True, related_name="rule_steps")
+
+    class Meta:
+        ordering = ["position"]
+
+
+def _one_host():
+    return (models.Q(device__isnull=False, virtual_machine__isnull=True)
+            | models.Q(device__isnull=True, virtual_machine__isnull=False))
+
+
+class TagRuleException(models.Model):
+    """A host a rule leaves alone: "Don't tag this host"."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, related_name="exceptions")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=_one_host(), name="tagruleexception_one_host"),
+            models.UniqueConstraint(fields=["rule", "device", "virtual_machine"],
+                                    nulls_distinct=False, name="uniq_tagruleexception"),
+        ]
+
+
+class AutomaticTag(models.Model):
+    """A tag a rule put on a host, one row per rule that wants it there. The tag goes
+    with its last row; a tag set by hand has none."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    tag = models.ForeignKey("core.Tag", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    tag_rule = models.ForeignKey(TagRule, on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name="+")
+    compliance_rule = models.ForeignKey(ComplianceRule, on_delete=models.CASCADE, null=True,
+                                        blank=True, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=_one_host(), name="automatictag_one_host"),
+            models.CheckConstraint(
+                condition=(models.Q(tag_rule__isnull=False, compliance_rule__isnull=True)
+                           | models.Q(tag_rule__isnull=True, compliance_rule__isnull=False)),
+                name="automatictag_one_rule"),
+            models.UniqueConstraint(
+                fields=["tag", "device", "virtual_machine", "tag_rule", "compliance_rule"],
+                nulls_distinct=False, name="uniq_automatictag"),
+        ]
+
+
+class TagCheckDue(models.Model):
+    """A host that changed since the rules that set tags last looked at it. Written with
+    the change, taken by the next check (:mod:`compliance.auto_tags`)."""
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    object_type = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "object_type", "object_id"],
+                                    name="uniq_tagcheckdue"),
+        ]

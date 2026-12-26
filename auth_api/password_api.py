@@ -39,6 +39,9 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import base36_to_int, urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.http import require_POST
 
+from audit.context import by_the_owner, cause
+from core.public_url import public_url
+
 from . import login_api
 from .login_api import (
     LOGIN_MAX_ACCOUNT_FAILURES,
@@ -93,14 +96,9 @@ def reset_available() -> bool:
     from core.models import DeploymentSettings
 
     dep = DeploymentSettings.load()
-    if not dep.email_enabled or not _public_base(dep):
+    if not dep.email_enabled or not public_url():
         return False
     return login_api.deployment_relay_configured()
-
-
-def _public_base(dep) -> str:
-    base = (dep.public_base_url or "").strip().rstrip("/")
-    return base if base.startswith(("https://", "http://")) else ""
 
 
 # ─── sessions + audit ────────────────────────────────────────────────────────
@@ -138,27 +136,6 @@ def end_sessions(user, keep: str | None = None) -> int:
     for key in doomed:
         store(session_key=key).delete()
     return len(doomed)
-
-
-def _audit_password(user, actor, cause: str) -> None:
-    """A change-log line saying the password changed - never the password."""
-    from audit.context import current_request_id
-    from audit.models import ChangeAction, ChangeLogEntry
-
-    ChangeLogEntry.objects.create(
-        tenant_id=None,
-        user=actor,
-        user_name=actor.get_username() if actor else "",
-        action=ChangeAction.UPDATE,
-        object_type="auth.user",
-        object_label="User",
-        object_id=str(user.pk),
-        object_repr=user.get_username(),
-        changes={"password": {"old": "", "new": "changed"}},
-        request_id=current_request_id(),
-        via="ui",
-        cause=cause,
-    )
 
 
 def _validation_errors(password: str, user) -> list[str]:
@@ -220,12 +197,15 @@ def password_change_api(request):
         return JsonResponse({"new_password": errors}, status=400)
 
     user.set_password(new)
-    user.save(update_fields=["password"])
+    # They knew the old one, so their own saved logins stay open to them
+    # (monitoring.personal_logins).
+    user.own_password_change = True
+    with cause("Password changed by the account owner"):
+        user.save(update_fields=["password"])
     # Keeps this session signed in (and gives it a new key) ...
     update_session_auth_hash(request, user)
     # ... and ends every other one.
     ended = end_sessions(user, keep=request.session.session_key)
-    _audit_password(user, user, "Password changed by the account owner")
     return JsonResponse({"ok": True, "sessions_ended": ended})
 
 
@@ -317,6 +297,20 @@ def build_reset_url(user, base: str) -> str:
     return f"{base}/reset-password?uid={uid}&token={token}"
 
 
+def reset_mail(username: str, url: str, name: str) -> tuple[str, str]:
+    """``(subject, text)``. Plain text on purpose: the link is there to read."""
+    minutes = max(1, settings.PASSWORD_RESET_LINK_TIMEOUT // 60)
+    return f"Reset your {name} password", (
+        f"Someone asked to reset the password of the {name} account "
+        f"{username}.\n\n"
+        f"Choose a new password here:\n{url}\n\n"
+        f"The link works once and expires in {minutes} minutes. Signing in "
+        f"also cancels it.\n\n"
+        f"If you didn't ask for this, ignore this email. Your password stays "
+        f"as it is.\n"
+    )
+
+
 def send_reset_job(identifier: str) -> int:
     """RQ job: mail a reset link to each local, active account the identifier
     names. Silent for anything else. Returns how many mails went out."""
@@ -326,29 +320,18 @@ def send_reset_job(identifier: str) -> int:
     from core.models import DeploymentSettings
 
     dep = DeploymentSettings.load()
-    base = _public_base(dep)
+    base = public_url()
     name = dep.deployment_name or "Danbyte"
-    minutes = max(1, settings.PASSWORD_RESET_LINK_TIMEOUT // 60)
     sent = 0
     for user in _reset_accounts(identifier):
         if not cache.add(f"pwreset-mail:{user.pk}", 1, RESET_MAIL_COOLDOWN):
             continue
-        text = (
-            f"Someone asked to reset the password of the {name} account "
-            f"{user.get_username()}.\n\n"
-            f"Choose a new password here:\n{build_reset_url(user, base)}\n\n"
-            f"The link works once and expires in {minutes} minutes. Signing in "
-            f"also cancels it.\n\n"
-            f"If you didn't ask for this, ignore this email. Your password stays "
-            f"as it is.\n"
-        )
+        subject, text = reset_mail(user.get_username(), build_reset_url(user, base), name)
         profile = getattr(user, "profile", None)
         tenant = login_api.mail_tenant_for(
             user, profile.current_tenant_id if profile else None
         )
-        if ek.send_text_email(
-            f"Reset your {name} password", [user.email], text_body=text, tenant=tenant
-        ):
+        if ek.send_text_email(subject, [user.email], text_body=text, tenant=tenant):
             sent += 1
     return sent
 
@@ -381,7 +364,7 @@ def password_reset_confirm_api(request):
         if errors:
             return JsonResponse({"password": errors, "detail": " ".join(errors)}, status=400)
         user.set_password(password)
-        user.save(update_fields=["password"])
-        _audit_password(user, user, "Password reset through an emailed link")
+        with by_the_owner(user, "Password reset through an emailed link"):
+            user.save(update_fields=["password"])
     end_sessions(user)
     return JsonResponse({"ok": True})

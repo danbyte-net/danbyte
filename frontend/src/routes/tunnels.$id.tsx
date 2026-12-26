@@ -33,6 +33,8 @@ import { CopyButton, KvCard, dash, type KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { StatusBadge } from "@/components/status-badge"
+import { InfoTip } from "@/components/ui/info-tip"
+import { QuantumSafetyValueRow } from "@/components/cells/quantum-safety-cell"
 import { TunnelDeleteDialog } from "@/components/tunnel-delete-dialog"
 import { TunnelTerminationDialog } from "@/components/tunnel-termination-dialog"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -202,6 +204,28 @@ function TunnelOverview({ tunnel: t }: { tunnel: Tunnel }) {
         dash
       ),
     },
+    {
+      label: "Key exchange",
+      value: <QuantumSafetyValueRow value={t.quantum_safety} />,
+    },
+    ...(t.ipsec_profile
+      ? [
+          {
+            label: "Sign-in",
+            value: (
+              <span className="inline-flex items-center gap-1.5">
+                {t.sign_in || (
+                  <span className="text-muted-foreground">Not recorded</span>
+                )}
+                <InfoTip>
+                  How the two ends prove who they are. It is separate from the
+                  key exchange.
+                </InfoTip>
+              </span>
+            ),
+          } satisfies KvRow,
+        ]
+      : []),
     {
       label: "Capacity",
       value: t.capacity_kbps ? (

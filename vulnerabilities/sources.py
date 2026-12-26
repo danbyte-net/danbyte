@@ -463,8 +463,10 @@ def _osv_cvss(severity) -> tuple[dict | None, bool]:
 
 
 def normalise_osv(rec) -> dict:
-    """One OSV record. A record with a CVE id, or a CVE alias, is filed under
-    that CVE (so KEV and EPSS apply); others under their own id."""
+    """One OSV record. A record with a CVE id, a CVE alias, or one CVE in
+    ``upstream`` (how the distributions name it) is filed under that CVE, so
+    KEV and EPSS apply; others under their own id. An advisory over several
+    CVEs (DSA, USN) keeps its id and names them (``upstream``)."""
     if not isinstance(rec, dict):
         raise RecordError("A record is not an object.")
     osv_id = rec.get("id")
@@ -476,10 +478,13 @@ def normalise_osv(rec) -> dict:
     published = parse_datetime(rec.get("published")) if rec.get("published") else None
     aliases = sorted({a for a in (rec.get("aliases") or []) if is_vuln_id(a)} - {osv_id})
     cve_aliases = [a for a in aliases if is_cve_id(a)]
+    upstream = sorted({u for u in (rec.get("upstream") or []) if is_cve_id(u)} - {osv_id})
     if is_cve_id(osv_id):
         vuln_id = osv_id
     elif cve_aliases:
         vuln_id = cve_aliases[0]
+    elif len(upstream) == 1:
+        vuln_id = upstream[0]
     else:
         vuln_id = osv_id
     all_ids = sorted(({osv_id, *aliases}) - {vuln_id})
@@ -507,7 +512,7 @@ def normalise_osv(rec) -> dict:
         "kev": None,
         "products": products,
         "osv": {"id": osv_id, "modified": modified.isoformat(),
-                "affected": affected, "fixed_in": fixed},
+                "affected": affected, "fixed_in": fixed, "upstream": upstream[:500]},
     }
 
 

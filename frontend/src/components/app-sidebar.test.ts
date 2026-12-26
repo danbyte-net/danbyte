@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { activeNavUrl, sections } from "./app-sidebar"
+import { activeNavUrl, navPath, sections } from "./app-sidebar"
 
 function urlsOf(label: string): string[] {
   const section = sections.find((s) => s.label === label)
@@ -8,7 +8,46 @@ function urlsOf(label: string): string[] {
   return section.clusters.flatMap((c) => c.items.map((i) => i.url))
 }
 
+describe("navPath", () => {
+  it("puts I/O systems under Stations", () => {
+    expect(navPath("/io-systems/3f2a/edit")).toBe("/stations/3f2a/edit")
+    expect(navPath("/devices/3f2a")).toBe("/devices/3f2a")
+    expect(navPath("/")).toBe("/")
+  })
+})
+
 describe("app sidebar sections", () => {
+  it("puts power and cooling under Facilities, with the id layouts store", () => {
+    const f = sections.find((s) => s.id === "power")!
+    expect(f.label).toBe("Facilities")
+    expect(f.clusters.map((c) => [c.label, c.items.map((i) => i.url)])).toEqual(
+      [
+        ["Power", ["/power-feeds", "/power-panels"]],
+        ["Cooling", ["/cooling-sources", "/cooling-feeds"]],
+      ]
+    )
+  })
+
+  it("heads the pages of every long section", () => {
+    for (const s of sections) {
+      const pages = s.clusters.flatMap((c) => c.items)
+      if (pages.length < 6) continue
+      expect([s.id, s.clusters.slice(1).every((c) => c.label)]).toEqual([
+        s.id,
+        true,
+      ])
+      expect(s.clusters.length).toBeGreaterThan(1)
+    }
+  })
+
+  it("marks the set-up sections for a menu with a bottom", () => {
+    expect(sections.filter((s) => s.bottom).map((s) => s.id)).toEqual([
+      "governance",
+      "customize",
+      "integrations",
+    ])
+  })
+
   it("lists the map pages under Maps, in order", () => {
     expect(urlsOf("Maps")).toEqual([
       "/site-map",
@@ -29,6 +68,8 @@ describe("app sidebar sections", () => {
         [
           "/devices",
           "/virtual-chassis",
+          "/device-access",
+          "/stations",
           "/device-roles",
           "/dependency-media",
           "/device-profiles",
@@ -45,6 +86,7 @@ describe("app sidebar sections", () => {
           "/pluggables",
           "/platforms",
           "/platform-groups",
+          "/device-library",
         ],
       ],
       [
@@ -63,6 +105,7 @@ describe("app sidebar sections", () => {
         [
           "/interfaces",
           "/cables",
+          "/fiber-cables",
           "/device-dependencies",
           "/port-reservations",
           "/port-utilization",
@@ -79,6 +122,7 @@ describe("app sidebar sections", () => {
       "/application-groups",
       "/lifecycle",
       "/vulnerabilities",
+      "/windows-updates",
       "/eol-products",
       "/support-contracts",
     ])
@@ -102,6 +146,7 @@ describe("app sidebar sections", () => {
     expect(gate("/lifecycle")).toEqual(["device", "virtualmachine"])
     expect(gate("/applications")).toBe("application")
     expect(gate("/application-groups")).toBe("applicationgroup")
+    expect(gate("/windows-updates")).toBe("installedsoftware")
     expect(gate("/eol-products")).toBe("eolproduct")
     expect(gate("/support-contracts")).toBe("supportcontract")
     expect(gate("/manufacturers")).toBe("manufacturer")
@@ -234,7 +279,7 @@ describe("sidebar active entry (#418)", () => {
       monitoring.clusters.map((c) => [c.label, c.items.map((i) => i.url)])
     ).toEqual([
       [
-        undefined,
+        "Operations",
         [
           "/monitoring",
           "/monitoring/checks",
@@ -242,11 +287,17 @@ describe("sidebar active entry (#418)", () => {
           "/monitoring/sla",
           "/monitoring/performance",
           "/discovery",
+          "/neighbours",
         ],
       ],
       [
         "Setup",
-        ["/monitoring/policies", "/monitoring/settings", "/monitoring-engines"],
+        [
+          "/monitoring/policies",
+          "/monitoring/snmp",
+          "/monitoring/settings",
+          "/monitoring-engines",
+        ],
       ],
     ])
     const ids = sections.map((s) => s.id)
@@ -269,6 +320,12 @@ describe("sidebar active entry (#418)", () => {
       "/monitoring/policies",
     ])
       expect(item(url).anyOf, url).toEqual(monitoring)
+    // Its lists open to an administrator who may view them.
+    expect(item("/monitoring/snmp").perm).toBe("users.manage")
+    expect(item("/monitoring/snmp").anyOf).toEqual([
+      "snmpprofile",
+      "snmpsensor",
+    ])
     expect(item("/monitoring/settings").perm).toBe("users.manage")
     expect(item("/monitoring-engines").perm).toBe("users.manage")
     expect(item("/discovery").objectType).toBe("inventoryprofile")

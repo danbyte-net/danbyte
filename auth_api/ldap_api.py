@@ -21,7 +21,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.models import DeploymentSettings
+from core.stored_secret import require_ldap_password
 
+from . import superuser_guard
 from .models import LDAPGroupMapping
 from .permissions import can_manage_deployment
 
@@ -33,7 +35,7 @@ def _require_manage(request):
 
 
 def _denied():
-    return Response({"detail": "users.manage required."}, status=403)
+    return Response({"detail": "Only administrators can do this."}, status=403)
 
 
 # ─── Connection settings ─────────────────────────────────────────────────────
@@ -45,7 +47,27 @@ _LDAP_FIELDS = [
 ]
 
 
-class LDAPSettingsSerializer(serializers.ModelSerializer):
+class _GuardedServer(serializers.ModelSerializer):
+    """``server_locked``: superusers sign in through this directory, and the
+    caller can't make one, so where it is stays as it is."""
+
+    server_locked = serializers.SerializerMethodField()
+
+    def _tenant(self):
+        return getattr(self.instance, "tenant", None)
+
+    def get_server_locked(self, obj) -> bool:
+        actor = getattr(self.context.get("request"), "user", None)
+        return not superuser_guard.may_give(actor) \
+            and superuser_guard.directory_is_strong(self._tenant())
+
+    def _keep_server(self, attrs):
+        problems = superuser_guard.moved(self.instance, attrs, superuser_guard.LDAP_FIELDS)
+        if problems and self.get_server_locked(self.instance):
+            raise serializers.ValidationError(problems)
+
+
+class LDAPSettingsSerializer(_GuardedServer):
     ldap_bind_password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
@@ -54,11 +76,16 @@ class LDAPSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = DeploymentSettings
         fields = [*_LDAP_FIELDS, "ldap_bind_password", "bind_password_set",
-                  "updated_at"]
+                  "server_locked", "updated_at"]
         read_only_fields = ["updated_at"]
 
     def get_bind_password_set(self, obj) -> bool:
         return bool((obj.secrets or {}).get("ldap_bind_password"))
+
+    def validate(self, attrs):
+        self._keep_server(attrs)
+        require_ldap_password(self.instance, attrs)
+        return attrs
 
     def update(self, instance, validated_data):
         pw = validated_data.pop("ldap_bind_password", None)
@@ -93,10 +120,11 @@ def ldap_settings(request):
         return _denied()
     obj = DeploymentSettings.load()
     if request.method == "PUT":
-        ser = LDAPSettingsSerializer(obj, data=request.data, partial=True)
+        ser = LDAPSettingsSerializer(
+            obj, data=request.data, partial=True, context={"request": request})
         ser.is_valid(raise_exception=True)
         ser.save()
-    return Response(LDAPSettingsSerializer(obj).data)
+    return Response(LDAPSettingsSerializer(obj, context={"request": request}).data)
 
 
 # ─── Connection test ─────────────────────────────────────────────────────────
@@ -358,21 +386,15 @@ class LDAPGroupMappingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"grants_superuser": "Not available on a tenant directory."}
             )
-        # Arming the flag IS a superuser grant: it takes the same power as
-        # flipping is_superuser directly, or an admin below that bar could map
-        # their own directory group and promote themselves at next login.
-        turning_on = bool(attrs.get("grants_superuser")) and not bool(
-            getattr(self.instance, "grants_superuser", False)
-        )
-        if turning_on:
-            from .permissions import can_grant_superuser
-
-            actor = getattr(self.context.get("request"), "user", None)
-            if actor is None or not can_grant_superuser(actor):
-                raise serializers.ValidationError(
-                    {"grants_superuser": "Granting superuser via a mapping needs "
-                                         "the grant-superuser permission."}
-                )
+        # A mapping that makes superusers, or puts people in a group that can,
+        # is that right given away: at the next sign-in, to the members of a
+        # group the caller may be in.
+        actor = getattr(self.context.get("request"), "user", None)
+        if not superuser_guard.may_give(actor):
+            problems = superuser_guard.mapping_problems(
+                self.instance, attrs, group="group_id", names=("ldap_group_dn",))
+            if problems:
+                raise serializers.ValidationError(problems)
         return attrs
 
 
@@ -386,11 +408,11 @@ def _tenant_or_denied(request):
     if tenant is None:
         return None, Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 
-class TenantLDAPSettingsSerializer(serializers.ModelSerializer):
+class TenantLDAPSettingsSerializer(_GuardedServer):
     ldap_bind_password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
@@ -401,7 +423,7 @@ class TenantLDAPSettingsSerializer(serializers.ModelSerializer):
 
         model = _TS
         fields = [*_LDAP_FIELDS, "override_ldap", "ldap_login_domains",
-                  "ldap_bind_password", "bind_password_set", "updated_at"]
+                  "ldap_bind_password", "bind_password_set", "server_locked", "updated_at"]
         read_only_fields = ["updated_at"]
 
     def get_bind_password_set(self, obj) -> bool:
@@ -413,6 +435,8 @@ class TenantLDAPSettingsSerializer(serializers.ModelSerializer):
         return [d.strip().lstrip("@").lower() for d in value if d.strip()]
 
     def validate(self, attrs):
+        self._keep_server(attrs)
+        require_ldap_password(self.instance, attrs)
         # A login domain routes ``user@domain`` straight to one tenant's
         # directory (ldap_directory_chain short-circuits on it). If two tenants
         # claimed the same domain, that routing would be ambiguous and a tenant
@@ -475,10 +499,11 @@ def tenant_ldap_settings(request):
         return err
     obj = TenantSettings.for_tenant(tenant)
     if request.method == "PUT":
-        ser = TenantLDAPSettingsSerializer(obj, data=request.data, partial=True)
+        ser = TenantLDAPSettingsSerializer(
+            obj, data=request.data, partial=True, context={"request": request})
         ser.is_valid(raise_exception=True)
         ser.save()
-    return Response(TenantLDAPSettingsSerializer(obj).data)
+    return Response(TenantLDAPSettingsSerializer(obj, context={"request": request}).data)
 
 
 @extend_schema(
@@ -703,7 +728,7 @@ class TenantLDAPGroupMappingViewSet(viewsets.ModelViewSet):
 
         tenant = self._tenant()
         if tenant is None or not can_manage_admin(self.request.user, tenant):
-            raise PermissionDenied("Tenant admin required.")
+            raise PermissionDenied("Only tenant administrators can do this.")
         return tenant
 
     def get_queryset(self):
@@ -767,7 +792,7 @@ class LDAPGroupMappingViewSet(viewsets.ModelViewSet):
         if not _require_manage(self.request):
             from rest_framework.exceptions import PermissionDenied
 
-            raise PermissionDenied("users.manage required.")
+            raise PermissionDenied("Only administrators can do this.")
 
     def list(self, request, *a, **k):
         self._check()

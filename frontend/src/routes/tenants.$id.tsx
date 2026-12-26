@@ -1,11 +1,12 @@
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useState } from "react"
-import { toast } from "sonner"
 
-import { api, type Tenant, type TenantPicker } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { Tenant, TenantPicker } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -13,12 +14,13 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { QueryError } from "@/components/query-error"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
-import { KvCard, type KvRow } from "@/components/kv-card"
+import { TenantTile } from "@/components/tenant-tile"
+import { KvCard } from "@/components/kv-card"
+import type { KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
-import { useMe } from "@/lib/use-me"
-import { apiErrorToast } from "@/lib/api-toast"
+import { objCan, useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/tenants/$id")({
   component: TenantDetail,
@@ -26,30 +28,47 @@ export const Route = createFileRoute("/tenants/$id")({
 
 function TenantDetail() {
   const { id } = Route.useParams()
+  const [deleting, setDeleting] = useState<Tenant | null>(null)
   const tenant = useQuery({
     queryKey: ["tenant", id],
     queryFn: () => api<Tenant>(`/api/tenants/${id}/`),
+    refetchInterval: (now) => (now.state.data?.deleting ? 5000 : false),
   })
   if (tenant.isLoading)
     return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
-  if (tenant.isError)
+  // A run that is watched to its end is not cut off by the tenant being gone.
+  if (tenant.isError && !(tenant.data && deleting))
     return (
       <div className="p-6">
         <QueryError error={tenant.error} />
       </div>
     )
   if (!tenant.data) return null
-  return <TenantDetailBody tenant={tenant.data} />
+  return (
+    <TenantDetailBody
+      tenant={tenant.data}
+      deleting={deleting}
+      setDeleting={setDeleting}
+    />
+  )
 }
 
-function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
+function TenantDetailBody({
+  tenant: t,
+  deleting,
+  setDeleting,
+}: {
+  tenant: Tenant
+  deleting: Tenant | null
+  setDeleting: (t: Tenant | null) => void
+}) {
   const [tab, setTab] = useUrlTab<
     "overview" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
-  const [deleting, setDeleting] = useState<Tenant | null>(null)
-  const qc = useQueryClient()
   const { canDo } = useMe()
+  const canEdit = objCan(t, "change", canDo("tenant", "change"))
+  const canDelete = objCan(t, "delete", canDo("tenant", "delete"))
 
   const active = useQuery({
     queryKey: ["tenant-active"],
@@ -58,23 +77,15 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
   })
   const isActive = active.data && "id" in active.data && active.data.id === t.id
 
-  const switchMutation = useMutation({
-    mutationFn: () =>
-      api<TenantPicker>(`/api/tenants/${t.id}/switch/`, { method: "POST" }),
-    onSuccess: (saved) => {
-      // Hard boundary: full document load so NO previous-tenant data survives
-      // (invalidateQueries alone leaves mounted observers on stale rows).
-      toast.success(`Switched to ${saved.name}`)
-      qc.clear()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
-  const openDelete = useCallback(() => setDeleting(t), [t])
-  const closeDelete = useCallback((o: boolean) => {
-    if (!o) setDeleting(null)
-  }, [])
+  const openDelete = useCallback(() => setDeleting(t), [t, setDeleting])
+  const closeDelete = useCallback(
+    (o: boolean) => {
+      if (!o) setDeleting(null)
+    },
+    [setDeleting]
+  )
   const goBack = useCallback(() => nav({ to: "/tenants" }), [nav])
 
   return (
@@ -84,16 +95,20 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
       title={t.name}
       presence={{ type: "tenant", id: t.id }}
       edit={
-        canDo("tenant", "change") && (
-          <EditButton to="/tenants/$id/edit" params={{ id: t.id }} />
-        )
+        !t.deleting &&
+        canEdit && <EditButton to="/tenants/$id/edit" params={{ id: t.id }} />
       }
       actions={
         <>
+          {t.deleting && canDelete && (
+            <Button size="sm" variant="outline" onClick={openDelete}>
+              Progress
+            </Button>
+          )}
           {!isActive && t.is_active && (
             <Button
               size="sm"
-              onClick={() => switchMutation.mutate()}
+              onClick={() => switchMutation.mutate({ id: t.id })}
               disabled={switchMutation.isPending}
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -104,18 +119,19 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
           )}
         </>
       }
-      remove={
-        canDo("tenant", "delete") && <DeleteButton onClick={openDelete} />
-      }
+      remove={!t.deleting && canDelete && <DeleteButton onClick={openDelete} />}
       hero={
         <>
           <DetailHero
             title={
-              <ColorBadge
-                name={t.name}
-                color={t.color || undefined}
-                className="h-7 px-3 text-sm"
-              />
+              <span className="flex items-center gap-2">
+                {t.picture && <TenantTile tenant={t} size="lg" />}
+                <ColorBadge
+                  name={t.name}
+                  color={t.color || undefined}
+                  className="h-7 px-3 text-sm"
+                />
+              </span>
             }
             badges={
               <>
@@ -123,7 +139,11 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
                   {t.slug}
                 </span>
                 {isActive && <Badge variant="secondary">active</Badge>}
-                {!t.is_active && <Badge variant="outline">inactive</Badge>}
+                {t.deleting ? (
+                  <Badge variant="warning">Being deleted</Badge>
+                ) : (
+                  !t.is_active && <Badge variant="outline">inactive</Badge>
+                )}
               </>
             }
             description={t.description}
@@ -143,7 +163,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
-      onTabChange={(v) => setTab(v as typeof tab)}
+      onTabChange={(v) => setTab(v)}
     >
       <DetailTab value="overview">
         <TenantOverview tenant={t} />
@@ -187,7 +207,9 @@ function TenantOverview({ tenant: t }: { tenant: Tenant }) {
     },
     {
       label: "Status",
-      value: t.is_active ? (
+      value: t.deleting ? (
+        <Badge variant="warning">Being deleted</Badge>
+      ) : t.is_active ? (
         <Badge variant="secondary">active</Badge>
       ) : (
         <Badge variant="outline">inactive</Badge>

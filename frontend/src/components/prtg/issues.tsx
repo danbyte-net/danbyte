@@ -160,7 +160,7 @@ export function prtgIssueLinks(
               object={target}
               tab={target.kind === "device" ? "access" : "snmp"}
             >
-              {target.kind === "device" ? "Access" : "SNMP"}
+              {target.kind === "device" ? "Logins" : "SNMP"}
             </ObjectLink>,
           ]
         : []
@@ -168,7 +168,7 @@ export function prtgIssueLinks(
       return target
         ? [
             <ObjectLink key="obj" object={target} tab="access">
-              Access
+              Logins
             </ObjectLink>,
           ]
         : []

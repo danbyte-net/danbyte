@@ -9,6 +9,7 @@ import { QueryError } from "@/components/query-error"
 import {
   PRIORITY_LABELS,
   PRIORITY_ORDER,
+  versionOnlyText,
 } from "@/components/vulnerabilities/badges"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 
@@ -63,27 +64,39 @@ export function VulnerabilitiesWidget() {
   if (q.isLoading) return <Loading className="min-h-[80px]" />
   if (q.isError) return <QueryError error={q.error} />
   if (!q.data) return null
+  const byVersion = q.data.version_only_records
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {vulnTiles(q.data).map((t) => (
-        <Link
-          key={t.key}
-          to="/vulnerabilities"
-          search={t.search}
-          className="flex flex-col justify-center rounded-md border border-border p-2 hover:bg-muted/40"
-        >
-          <span
-            className={`text-xl font-semibold tabular-nums ${
-              t.n > 0 ? TONE[t.key] : "text-muted-foreground"
-            }`}
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {vulnTiles(q.data).map((t) => (
+          <Link
+            key={t.key}
+            to="/vulnerabilities"
+            search={t.search}
+            className="flex flex-col justify-center rounded-md border border-border p-2 hover:bg-muted/40"
           >
-            {t.n.toLocaleString()}
-          </span>
-          <span className="mt-0.5 text-[11px] whitespace-nowrap text-muted-foreground">
-            {t.label}
-          </span>
+            <span
+              className={`text-xl font-semibold tabular-nums ${
+                t.n > 0 ? TONE[t.key] : "text-muted-foreground"
+              }`}
+            >
+              {t.n.toLocaleString()}
+            </span>
+            <span className="mt-0.5 text-[11px] whitespace-nowrap text-muted-foreground">
+              {t.label}
+            </span>
+          </Link>
+        ))}
+      </div>
+      {!!byVersion && (
+        <Link
+          to="/vulnerabilities"
+          search={{ confidence: "banner" }}
+          className="link num text-xs text-muted-foreground"
+        >
+          {versionOnlyText(byVersion)}
         </Link>
-      ))}
+      )}
     </div>
   )
 }

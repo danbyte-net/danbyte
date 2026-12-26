@@ -164,6 +164,7 @@ export function UploadCertificateDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/certificates/"
             type="button"
             disabled={!pem.trim() || upload.isPending}
             onClick={() => upload.mutate()}

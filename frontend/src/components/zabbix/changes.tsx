@@ -204,6 +204,7 @@ export function ZabbixChanges({
                 if (view === "dismissed")
                   return (
                     <Button
+                      writes="POST /api/zabbix/changes/{}/restore/"
                       size="sm"
                       variant="outline"
                       disabled={restore.isPending}
@@ -216,6 +217,7 @@ export function ZabbixChanges({
                   <span className="inline-flex items-center gap-2">
                     {c.applicable ? (
                       <Button
+                        writes="POST /api/zabbix/changes/{}/apply/"
                         size="sm"
                         variant="outline"
                         disabled={anyApplying}
@@ -244,6 +246,7 @@ export function ZabbixChanges({
                       </span>
                     )}
                     <Button
+                      writes="POST /api/zabbix/changes/{}/dismiss/"
                       size="sm"
                       variant="ghost"
                       disabled={dismiss.isPending}
@@ -279,6 +282,7 @@ export function ZabbixChanges({
           />
           {canApply && view === "queue" && applicable.length > 1 && (
             <Button
+              writes="POST /api/zabbix/changes/apply-all/"
               size="sm"
               variant="outline"
               disabled={applyAll.isPending}
@@ -320,6 +324,7 @@ export function ZabbixChanges({
       )}
 
       <ConfirmDialog
+        writes="POST /api/zabbix/changes/{}/apply/"
         open={!!confirmApply}
         onOpenChange={(o) => !o && setConfirmApply(null)}
         title={`Remove ${confirmApply?.device?.name ?? "this host"} from Zabbix?`}
@@ -330,6 +335,7 @@ export function ZabbixChanges({
         onConfirm={() => confirmApply && apply.mutate(confirmApply.id)}
       />
       <ConfirmDialog
+        writes="POST /api/zabbix/changes/apply-all/"
         open={confirmAll}
         onOpenChange={setConfirmAll}
         title={`Apply ${applicable.length} changes?`}

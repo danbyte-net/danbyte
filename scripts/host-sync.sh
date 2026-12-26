@@ -14,6 +14,8 @@
 #
 #   * logrotate for the log directory;
 #   * the site-certificate unit, with its apply script as a root-owned copy;
+#   * danbyte-harden and its list of ports, as root-owned copies. On a server
+#     that is hardened, the new release's rules go in with the lists it has;
 #   * the nginx site: a fresh install gets a self-signed certificate and a new
 #     site. An existing site is re-rendered only while it is still exactly
 #     what Danbyte rendered (a stored hash, or --old-template rendered the
@@ -39,7 +41,8 @@ R="${DANBYTE_HOST_ROOT:-}"
 # (core/upgrade_notes.py HOST_SYNC_SOURCES is the same list).
 SOURCES="scripts/host-sync.sh scripts/danbyte-tls-apply.sh deploy/logrotate/danbyte
 deploy/systemd/danbyte-tls.path.template deploy/systemd/danbyte-tls.service.template
-deploy/nginx/danbyte.prod.conf.template"
+deploy/nginx/danbyte.prod.conf.template
+scripts/danbyte-harden deploy/harden/ports.json"
 APP="" SVC_USER="" HOST="" FRESH=0 OLD_TEMPLATE="" LOG_DIR="/var/log/danbyte" NGINX=1 ADOPT=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -82,6 +85,19 @@ cert_kind() {  # <certificate file>: self-signed, issued or unknown
   i=$(openssl x509 -in "$1" -noout -issuer 2>/dev/null | sed 's/^issuer= *//') || i=""
   if [ -z "$s" ]; then echo unknown; elif [ "$s" = "$i" ]; then echo self-signed; else echo issued; fi
 }
+harden_sync() {
+  install -d -o root -g root -m 755 "$LIBEXEC" "$R/usr/local/sbin"
+  install -o root -g root -m 755 "$TREE/scripts/danbyte-harden" "$LIBEXEC/danbyte-harden"
+  install -o root -g root -m 644 "$TREE/deploy/harden/ports.json" "$LIBEXEC/harden-ports.json"
+  ln -sfn /usr/local/libexec/danbyte/danbyte-harden "$R/usr/local/sbin/danbyte-harden"
+  [ -f "$HASH_DIR/harden.json" ] || return 0
+  local out
+  if out=$("$LIBEXEC/danbyte-harden" sync 2>&1); then
+    say "$out"
+  else
+    note "the hardening could not be updated: $out. See: danbyte-harden status"
+  fi
+}
 stamp() {  # <how the site went>: current, re-rendered, fresh, edited, refused or off
   local ver sum kind=none ok=true
   ver=$(sed -n 's/^__version__ *= *"\([^"]*\)".*/\1/p' "$TREE/danbyte/__init__.py" 2>/dev/null) || ver=""
@@ -109,10 +125,11 @@ if [ "$NGINX" -eq 1 ] && [ "$FRESH" -eq 0 ] && [ ! -f "$SITE" ] \
     && grep -q '"nginx":"off"' "$STAMP" 2>/dev/null; then
   NGINX=0
   say "nginx: left out, as at install (--no-nginx); --fresh adds the site"
+  harden_sync
   stamp off
   exit 0
 fi
-[ "$NGINX" -eq 1 ] || { say "nginx: skipped (--no-nginx)"; stamp off; exit 0; }
+[ "$NGINX" -eq 1 ] || { say "nginx: skipped (--no-nginx)"; harden_sync; stamp off; exit 0; }
 command -v nginx >/dev/null 2>&1 || { echo "host-sync: nginx is not installed" >&2; exit 1; }
 
 # ── the site-certificate unit ────────────────────────────────────────────────
@@ -231,6 +248,7 @@ else
   fi
 fi
 
+harden_sync
 stamp "$SITE_WENT"
 for n in "${NOTES[@]}"; do printf '\033[1;33m! %s\033[0m\n' "$n" >&2; done
 exit 0

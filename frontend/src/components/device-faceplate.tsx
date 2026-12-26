@@ -427,10 +427,37 @@ function Cage({
     )
   }
 
-  const i = r.iface
-  const state = portState(i)
+  return (
+    <InterfaceCage
+      i={r.iface}
+      num={r.num}
+      style={style}
+      showNum={showNum}
+      observed={observed}
+    />
+  )
+}
+
+/** An interface's cage. Its own component, so the hooks run on every render
+ * of it and the cages that need none (blank, console, power) don't pay. */
+function InterfaceCage({
+  i,
+  num,
+  style,
+  showNum,
+  observed,
+}: {
+  i: Interface
+  num: ResolvedSlot["num"]
+  style: { width: number; height: number }
+  showNum: boolean
+  observed?: ObservedPort
+}) {
   const { faceplateMarkedLit } = useMe()
   const labelStyle = usePortLabelStyle()
+  const onTrace = React.useContext(PortTraceContext)
+  const faceMenu = React.useContext(FaceMenuContext)
+  const state = portState(i)
   const portLabel = portLabelText(labelStyle.source, ifaceLabelFacts(i))
   const keepNumber = showNum && style.height >= CAGE_NUMBER_MIN_H
   const trunk = i.mode === "tagged" || i.mode === "tagged-all"
@@ -439,16 +466,13 @@ function Cage({
   // capability outline from their type's max speed; disabled stays neutral.
   const tint = { ...i, type: i.type_display || i.type }
   // A port that is only "marked connected" lights up too when the deployment
-  // asks for it (Settings → Admin → Faceplates).
+  // asks for it (Settings → Devices & maps → Devices → Faceplates).
   const markedLit = faceplateMarkedLit && cableState(i) === "marked"
   const cabled = (state !== "free" && state !== "disabled") || markedLit
   // The tier colour helpers key off "has a cable"; a lit marked port borrows
   // the cabled path so it draws in its speed tier, not the free grey.
   const tintAsCabled = markedLit ? { ...tint, cable: true } : tint
   const capability = portCapabilityHex(tint)
-  // `use`, not `useContext`: this runs after the early returns above.
-  const onTrace = React.use(PortTraceContext)
-  const faceMenu = React.use(FaceMenuContext)
   return (
     <HoverCard openDelay={100} closeDelay={80}>
       <HoverCardTrigger asChild>
@@ -510,7 +534,7 @@ function Cage({
                   aria-hidden
                   className="absolute top-0 right-0 left-0 text-center text-[7px] leading-[8px] opacity-70"
                 >
-                  {r.num ?? ""}
+                  {num ?? ""}
                 </span>
               )}
               <PortLabelText
@@ -522,7 +546,7 @@ function Cage({
               />
             </>
           ) : showNum ? (
-            (r.num ?? "·")
+            (num ?? "·")
           ) : (
             ""
           )}
@@ -571,7 +595,7 @@ const PORT_POPOVER_DEFAULTS = [
 ]
 
 /** The admin-ordered field list for the port hover card - the component
- * analogue of the floor-plan tile popover (Settings → Components). */
+ * analogue of the floor-plan tile popover (Settings → Devices & maps → Devices → Port pop-up). */
 function usePortPopoverFields(): string[] {
   const q = useQuery({
     queryKey: ["component-popover"],

@@ -1,7 +1,10 @@
 import { useMemo, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { ColorBadge } from "@/components/cells/color-badge"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { useFieldControlProps } from "@/components/ui/field-control"
 import {
   Command,
@@ -21,6 +24,13 @@ import { cn } from "@/lib/utils"
 export interface MultiComboboxOption {
   value: string
   label: string
+  /** Shown before the label (an avatar, a kind icon). */
+  icon?: ReactNode
+  /** A coloured catalog row (a role, a tag): set, even to null, and the row
+   * is its ColorBadge, as in its table. */
+  color?: string | null
+  /** The tab this row is listed under, when the list has `tabs`. */
+  tab?: string
 }
 
 export interface MultiComboboxProps {
@@ -31,6 +41,9 @@ export interface MultiComboboxProps {
   placeholder?: string
   searchPlaceholder?: string
   emptyText?: string
+  /** A row under the list, outside the search - e.g. widen a picker the
+   * working site narrows to every site. */
+  listFooter?: ReactNode
   /** Verb on the footer button - "Add" by default. */
   verb?: string
   /** Most that can be ticked at once; further rows are left unticked. */
@@ -44,6 +57,10 @@ export interface MultiComboboxProps {
   onSearchChange?: (search: string) => void
   /** Options on their way: the empty row says so. */
   loading?: boolean
+  /** Split the list by kind: a tab strip under the search, each tab listing
+   * the options whose `tab` matches. Ticks are kept across tabs; select-all
+   * covers the open tab. */
+  tabs?: { value: string; label: string }[]
 }
 
 /** The Combobox's shape - one full-width trigger, a searchable list - for
@@ -56,6 +73,7 @@ export function MultiCombobox({
   placeholder = "Select…",
   searchPlaceholder = "Search…",
   emptyText = "No results.",
+  listFooter,
   verb = "Add",
   max,
   disabled,
@@ -63,8 +81,15 @@ export function MultiCombobox({
   onOpenChange,
   onSearchChange,
   loading,
+  tabs,
 }: MultiComboboxProps) {
   const [open, setOpen] = useState(false)
+  const [tabState, setTab] = useState<string | undefined>(undefined)
+  const tab = tabs?.length
+    ? tabs.some((t) => t.value === tabState)
+      ? tabState
+      : tabs[0].value
+    : undefined
   const [query, setQueryState] = useState("")
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   // Every option seen since the list opened: a server search replaces
@@ -78,10 +103,12 @@ export function MultiCombobox({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const inTab =
+      tab === undefined ? options : options.filter((o) => o.tab === tab)
     return q && !onSearchChange
-      ? options.filter((o) => o.label.toLowerCase().includes(q))
-      : options
-  }, [options, query, onSearchChange])
+      ? inTab.filter((o) => o.label.toLowerCase().includes(q))
+      : inTab
+  }, [options, query, onSearchChange, tab])
   const allShown = shown.length > 0 && shown.every((o) => picked.has(o.value))
   const full = max !== undefined && picked.size >= max
   const fieldProps = useFieldControlProps({}, { withOwnText: true })
@@ -157,6 +184,14 @@ export function MultiCombobox({
             onValueChange={setQuery}
             className="h-9"
           />
+          {tabs && tabs.length > 0 && tab !== undefined && (
+            <SegmentedTabs
+              items={tabs}
+              value={tab}
+              onValueChange={setTab}
+              className="border-b border-border px-2 py-1"
+            />
+          )}
           {shown.length > 1 && (
             <div className="flex items-center justify-between border-b border-border px-3 py-1">
               <button
@@ -197,12 +232,24 @@ export function MultiCombobox({
                     >
                       {on && <Check className="size-3" />}
                     </span>
-                    <span className="min-w-0 truncate">{o.label}</span>
+                    {o.icon && (
+                      <span className="mr-2 flex shrink-0 items-center">
+                        {o.icon}
+                      </span>
+                    )}
+                    {o.color !== undefined ? (
+                      <ColorBadge name={o.label} color={o.color ?? undefined} />
+                    ) : (
+                      <span className="min-w-0 truncate">{o.label}</span>
+                    )}
                   </CommandItem>
                 )
               })}
             </CommandGroup>
           </CommandList>
+          {listFooter && (
+            <div className="border-t border-border p-1">{listFooter}</div>
+          )}
           <div className="flex items-center justify-end gap-2 border-t border-border p-2">
             <Button
               type="button"

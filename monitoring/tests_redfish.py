@@ -271,11 +271,12 @@ class RedfishApiTests(_Base):
         self.assertTrue(data["has_credentials"])
         self.assertNotIn("password", str(data))
         self.assertNotIn("calvin", str(data))
-        # PUT without credentials keeps the stored ones.
-        resp = self.client.put(url, {"host": "192.168.10.6"}, format="json")
+        # PUT without credentials keeps the stored ones, for the same host.
+        resp = self.client.put(
+            url, {"host": "192.168.10.5", "timeout_ms": 5000}, format="json")
         self.assertEqual(resp.status_code, 200, resp.content)
         self.ep.refresh_from_db()
-        self.assertEqual(self.ep.host, "192.168.10.6")
+        self.assertEqual(self.ep.timeout_ms, 5000)
         self.assertEqual(self.ep.secret_params["password"], "calvin")
 
     def test_poll_endpoint_view(self):

@@ -67,7 +67,8 @@ def effective_separation(tenant):
 
     Its own override group (like the floor-plan popover): flipping separation
     must not force a tenant to fork the sharing group. Carries
-    ``enhanced_site_separation`` and ``allow_site_settings``.
+    ``enhanced_site_separation``, ``allow_site_settings``,
+    ``people_visibility`` and ``people_pages``.
     """
     ts = _tenant_row(tenant)
     if ts is not None and ts.override_separation:
@@ -84,18 +85,37 @@ def separation_enabled(tenant) -> bool:
     settings row forgets it (:func:`forget_separation`); outside a request
     nothing is kept.
     """
+    return _separation_of(tenant)[0]
+
+
+def people_visibility(tenant) -> str:
+    """``"tenant"`` or ``"site"``: whose names a person kept to some sites
+    sees (auth_api.people_scope). Part of the separation group, read and kept
+    with :func:`separation_enabled`."""
+    return _separation_of(tenant)[1]
+
+
+def people_pages(tenant) -> bool:
+    """Whether everybody who sees a person's name may open their page
+    (auth_api.people_pages); off, only administrators."""
+    return _separation_of(tenant)[2]
+
+
+def _separation_of(tenant) -> tuple[bool, str, bool]:
     from auth_api.rbac import request_memo
 
     memo = request_memo()
     key = getattr(tenant, "pk", tenant)
     if memo is not None and key in memo.get("separation", ()):
         return memo["separation"][key]
-    on = bool(effective_separation(tenant).enhanced_site_separation)
+    row = effective_separation(tenant)
+    out = (bool(row.enhanced_site_separation), row.people_visibility,
+           bool(row.people_pages))
     if memo is not None:
         # Looked up again: creating the deployment row on first use is
         # itself a save that forgets the flags.
-        memo.setdefault("separation", {})[key] = on
-    return on
+        memo.setdefault("separation", {})[key] = out
+    return out
 
 
 def forget_separation(*args, **kwargs) -> None:
@@ -108,13 +128,11 @@ def forget_separation(*args, **kwargs) -> None:
         memo.pop("separation", None)
 
 
-def effective_ui(tenant):
-    """The object whose ``human_ids_enabled`` / ``device_field_visibility``
-    apply."""
+def human_ids_enabled(tenant) -> bool:
+    """Whether object numbers are shown in this tenant."""
     ts = _tenant_row(tenant)
-    if ts is not None and ts.override_ui:
-        return ts
-    return _deployment()
+    row = ts if ts is not None and ts.override_human_ids else _deployment()
+    return bool(row.human_ids_enabled)
 
 
 def effective_digest(tenant):
@@ -133,7 +151,9 @@ def effective_device_fields(tenant) -> dict:
     from core.deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 
     out = dict(DEVICE_FIELD_VISIBILITY_DEFAULTS)
-    stored = effective_ui(tenant).device_field_visibility or {}
+    ts = _tenant_row(tenant)
+    row = ts if ts is not None and ts.override_device_fields else _deployment()
+    stored = row.device_field_visibility or {}
     for key, val in stored.items():
         if key in out:
             out[key] = bool(val)
@@ -157,7 +177,9 @@ def effective_datetime(tenant):
 def effective_datetime_values(tenant) -> dict:
     """The tenant-effective date/time display settings, fully resolved:
     ``{"date_format", "time_style", "timezone"}`` where a blank stored
-    timezone falls back to the server's ``TIME_ZONE``."""
+    timezone falls back to the server's ``TIME_ZONE``. The timezone is the one
+    for what no one person reads; a person's own is
+    ``auth_api.user_prefs.datetime_prefs``."""
     from django.conf import settings
 
     row = effective_datetime(tenant)
@@ -166,6 +188,11 @@ def effective_datetime_values(tenant) -> dict:
         "time_style": row.time_style,
         "timezone": row.display_timezone or settings.TIME_ZONE,
     }
+
+
+def one_timezone(tenant) -> bool:
+    """Whether everybody sees times in one zone, or each person in their own."""
+    return bool(effective_datetime(tenant).one_timezone)
 
 
 def port_count_virtual(tenant) -> bool:
@@ -271,9 +298,7 @@ def cable_ways_mode(tenant) -> str:
 def effective_floorplan_row(tenant):
     """The object whose floor-plan popover config applies.
 
-    Its own override group, NOT ``override_ui`` - that one also governs
-    device-field visibility and human IDs, and a tenant shouldn't have to
-    override those just to change what a tile popover shows.
+    Its own override group, like the others.
     """
     ts = _tenant_row(tenant)
     if ts is not None and ts.override_floorplan_popover:

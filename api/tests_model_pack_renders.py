@@ -380,6 +380,61 @@ class RenderImportTests(_Pack):
         self.assertNotIn("renders.modules.FAN 1", out)
         self.assertEqual(list(self.dt_x1().model_reference), ["FAN 1"])
 
+    def _module_errors(self):
+        from .model_pack import PackFiles
+        from .model_pack_check import check_pack
+
+        files = PackFiles(self.pack)
+        try:
+            rep = check_pack(files, tenant=self.tenant)
+        finally:
+            files.close()
+        return [f"{f.level}: {f.message}" for f in rep.findings
+                if "renders.modules" in f.message]
+
+    def _module(self, name, maker, part_number=""):
+        from .models import Manufacturer, ModuleType
+
+        m, _ = Manufacturer.objects.get_or_create(
+            tenant=self.tenant, name=maker, defaults={"slug": maker.lower()})
+        return ModuleType.objects.create(
+            tenant=self.tenant, manufacturer=m, name=name, part_number=part_number)
+
+    def test_a_tenants_module_is_found_by_its_name(self):
+        """A module type of another pack without a part number (#611)."""
+        os.remove(os.path.join(self.pack, "module-types/Acme/NM-9.yaml"))
+        self.renders(modules={"FAN 1": "4 x 1GbE card"})
+        got = self._module_errors()
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("error"), got)
+        self._module("4 x 1GbE card", "Acme")
+        self.assertEqual(self._module_errors(), [])
+
+    def test_another_makers_module_of_that_name_is_not_taken(self):
+        os.remove(os.path.join(self.pack, "module-types/Acme/NM-9.yaml"))
+        self.renders(modules={"FAN 1": "Fan"})
+        self._module("Fan", "Bmaker")
+        self.assertEqual(self._module_errors(), [
+            "warning: renders.modules.FAN 1: the tenant's Fan is by Bmaker, not Acme: "
+            "the bay is left empty."])
+        out = self.run_import("--apply")
+        self.assertIn("no module type Fan. The one of that name is by Bmaker.", out)
+        self.assertFalse(self.dt_x1().model_reference)
+
+    def test_a_shared_part_number_takes_the_chassis_makers(self):
+        from .model_pack import modules_named
+
+        os.remove(os.path.join(self.pack, "module-types/Acme/NM-9.yaml"))
+        self.renders(modules={"FAN 1": "F-1"})
+        self._module("Fan b", "Bmaker", "F-1")
+        self._module("Fan c", "Cmaker", "F-1")
+        got = self._module_errors()
+        self.assertEqual(len(got), 1)
+        self.assertIn("2 module types F-1, none by Acme", got[0])
+        own = self._module("Fan", "Acme", "F-1")
+        self.assertEqual(self._module_errors(), [])
+        self.assertEqual(modules_named(self.tenant.pk, "F-1", maker="acme"), [own])
+
     def test_unknown_module_is_noted_and_the_photos_kept(self):
         self.renders(modules={"FAN 1": "NM-9", "PS-0": "PWR-C4-950WAC-R"})
         out = self.run_import("--apply")

@@ -319,3 +319,29 @@ describe("card pill", () => {
     expect(c.pillSlot).toEqual(["Offline", "Degraded"])
   })
 })
+
+describe("a PLC station folded into its controller (#570)", () => {
+  const station = {
+    id: "st",
+    name: "Line-2-PLC",
+    slot: 1,
+    is_controller: true,
+    module_count: 6,
+  }
+  it("says so on the card, whatever lines the view picked", () => {
+    const c = cardContent(node([], {}, { station }))
+    expect(c.lines).toEqual([
+      { key: "station", label: "Station", text: "Line-2-PLC · 6 modules" },
+    ])
+    const one = cardContent(
+      node([], {}, { station: { ...station, module_count: 1 } })
+    )
+    expect(one.lines[0]?.text).toBe("Line-2-PLC · 1 module")
+  })
+  it("a member that was not folded says nothing", () => {
+    const c = cardContent(
+      node([], {}, { station: { ...station, module_count: undefined } })
+    )
+    expect(c.lines).toEqual([])
+  })
+})

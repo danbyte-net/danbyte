@@ -135,6 +135,7 @@ export function MaterializeCableDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/topology/materialize-cable/"
             size="sm"
             disabled={create.isPending || !type}
             onClick={() => create.mutate()}

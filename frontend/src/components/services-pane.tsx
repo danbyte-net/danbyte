@@ -44,6 +44,7 @@ import { DataTable } from "@/components/data-table"
 import { IpPicker } from "@/components/ip-picker"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import {
   EMPTY_SERVICE_PORTS,
@@ -54,7 +55,11 @@ import {
   type ServicePortsValue,
 } from "@/components/service-ports-field"
 
-type Parent = { kind: "device" | "vm"; id: string }
+/** `ip`: services on one address, whose device or VM (when it has one) a new
+ * service gets as well. */
+type Parent =
+  | { kind: "device" | "vm"; id: string }
+  | { kind: "ip"; id: string; device?: string; vm?: string }
 
 /** Parse a free-text "443, 8443 22" field into a deduped, valid port list. */
 // Thrown to abort the save when a port field is wrong: the message is already
@@ -90,10 +95,13 @@ export function ServicesPane({
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Service | null>(null)
 
-  const queryParam = parent.kind === "device" ? "device" : "vm"
+  const queryParam = parent.kind === "ip" ? "ip_address" : parent.kind
   const q = useQuery({
     queryKey: ["services", parent.kind, parent.id],
     queryFn: () => apiAll<Service>(`/api/services/?${queryParam}=${parent.id}`),
+    // The status is live while something here is monitored.
+    refetchInterval: (query) =>
+      query.state.data?.results.some((s) => s.monitored) ? 60_000 : false,
   })
   const rows = q.data?.results ?? []
 
@@ -136,7 +144,16 @@ export function ServicesPane({
       // The shared service columns, rendered plainly: this pane's own edit
       // dialog is the way into a row, so name / IP aren't links here.
       ...buildServiceColumns<Service>({
-        include: ["name", "ports", "ip", "monitored", "description"],
+        include: [
+          "name",
+          "ports",
+          "ip",
+          "software",
+          "monitored",
+          "source",
+          "last_seen",
+          "description",
+        ],
         linked: false,
       }),
       {
@@ -166,7 +183,7 @@ export function ServicesPane({
                 onClick={() => toggle.mutate(svc)}
               >
                 <Radar className="h-3.5 w-3.5" />
-                {svc.monitored ? "Monitoring" : "Monitor"}
+                {svc.monitored ? "Stop monitoring" : "Monitor"}
               </Button>
               <Button
                 variant="ghost"
@@ -300,6 +317,7 @@ function ServiceForm({
 }) {
   const isEdit = !!service
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(service, "/api/services/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(service?.name ?? "")
@@ -318,7 +336,7 @@ function ServiceForm({
   }>({ tcp: null, udp: null })
   const [description, setDescription] = useState(service?.description ?? "")
   const [ipId, setIpId] = useState<string | null>(
-    service?.ip_address?.id ?? null
+    service?.ip_address?.id ?? (parent?.kind === "ip" ? parent.id : null)
   )
   const [monitored, setMonitored] = useState(service?.monitored ?? false)
   const [templateId, setTemplateId] = useState<string | null>(null)
@@ -376,7 +394,10 @@ function ServiceForm({
         monitored,
       }
       if (!isEdit && parent) {
-        if (parent.kind === "device") payload.device_id = parent.id
+        if (parent.kind === "ip") {
+          if (parent.device) payload.device_id = parent.device
+          else if (parent.vm) payload.virtual_machine_id = parent.vm
+        } else if (parent.kind === "device") payload.device_id = parent.id
         else payload.virtual_machine_id = parent.id
       } else if (!isEdit && pickedDeviceId) {
         payload.device_id = pickedDeviceId
@@ -385,6 +406,7 @@ function ServiceForm({
         objectType: "api.service",
         endpoint: "/api/services/",
         id: isEdit ? service!.id : undefined,
+        base: opened,
         payload,
       })
     },

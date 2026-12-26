@@ -826,7 +826,7 @@ def start_job(request, tenant, data: dict, seconds: float) -> Response:
     raw = {k: v for k, v in data.items() if k != "_marking"}
     auth = request.auth
     try:
-        django_rq.get_queue("low").enqueue(
+        django_rq.get_queue("default").enqueue(
             run_job,
             token,
             request.user.pk,

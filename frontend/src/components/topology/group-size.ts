@@ -1,3 +1,4 @@
+import { kindCount } from "@/lib/neighbors"
 import { measureText, wrapText } from "@/lib/diagram/measure"
 import type { Measure, Weight } from "@/lib/diagram/measure"
 
@@ -47,10 +48,23 @@ export interface GroupSizeData {
   device_count?: number
   circuit_count?: number
   provider?: { name?: string } | null
+  /** An undocumented neighbour's card (unknown-neighbor-node.tsx). */
+  count?: number
+  kinds?: { kind: string; count: number }[]
+  neighbors?: { platform?: string; kind_label?: string }[]
+}
+
+/** The line under an undocumented neighbour's name: what it says it is, or
+ * how many of each kind. */
+export function groupNote(d: GroupSizeData): string {
+  if ((d.count ?? 0) > 1) return (d.kinds ?? []).map(kindCount).join(" · ")
+  const n = d.neighbors?.[0]
+  return n?.platform || n?.kind_label || ""
 }
 
 /** "N devices" or "N circuits", as the card writes it. */
 export function groupCount(d: GroupSizeData): string {
+  if (d.kind === "unknown_neighbor") return "Unknown"
   if (d.kind === "provider_network") {
     const n = d.circuit_count ?? 0
     return `${n} ${n === 1 ? "circuit" : "circuits"}`

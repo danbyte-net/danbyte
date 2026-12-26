@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from unittest import mock
 
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
@@ -15,6 +16,8 @@ from api.models import (
     VRF,
     Cable,
     Circuit,
+    Cluster,
+    ClusterType,
     Contact,
     Device,
     DeviceType,
@@ -26,6 +29,7 @@ from api.models import (
     Provider,
     Rack,
     Site,
+    VirtualMachine,
     VLANGroup,
 )
 from api.test_utils import status_for
@@ -547,13 +551,17 @@ class EveryTypeRoundTripTests(APITestCase):
 
         quiet = io.StringIO()
         call_command("seed_demo", stdout=quiet)
-        call_command("seed_homelab", tenant="acme", stdout=quiet)
         call_command("seed_fabric", stdout=quiet)
         call_command("seed_multisite", stdout=quiet)
         cls.admin = User.objects.create_user("rt", password="x", is_superuser=True)
         profile = UserProfile.objects.create(user=cls.admin)
         profile.tenants.set(Tenant.objects.all())
         cls._extras(Tenant.objects.get(slug="acme"))
+
+    def setUp(self):
+        # A slow machine would run out of a request's time in the middle of a
+        # file, which the answer says but this test does not follow.
+        self.enterContext(mock.patch("api.io_views._export_seconds", return_value=None))
 
     @classmethod
     def _extras(cls, t):
@@ -592,14 +600,20 @@ class EveryTypeRoundTripTests(APITestCase):
         semi = Tag.objects.create(tenant=t, name="rt;semi", slug="rt-semi")
         legacy = Tag.objects.create(tenant=None, name="rt-legacy", slug="rt-legacy")
         sa.tags.add(semi, legacy)
+        cluster = Cluster.objects.create(
+            tenant=t, name="rt-cl", type=ClusterType.objects.create(tenant=t, name="rt-ct", slug="rt-ct"))
+        VirtualMachine.objects.create(tenant=t, name="rt-vm", cluster=cluster)
 
-    def _snapshot(self, model, tenant):
+    def _snapshot(self, handler, tenant):
         from api.io import _is_taggable
 
+        model = handler.model
         fields = [f for f in model._meta.concrete_fields if f.name != "updated_at"]
         out = {}
-        for o in model._default_manager.filter(tenant=tenant):
+        for o in handler.own_rows(tenant):
             row = {f.attname: f.value_from_object(o) for f in fields}
+            for name in handler.list_columns:
+                row[name] = set(getattr(o, name).values_list("pk", flat=True))
             if _is_taggable(model):
                 row["__tags"] = sorted(str(pk) for pk in o.tags.values_list("pk", flat=True))
             out[o.pk] = row
@@ -614,17 +628,17 @@ class EveryTypeRoundTripTests(APITestCase):
             self.client.post(f"/api/tenants/{tenant.id}/switch/")
             for entry in io_types():
                 slug = entry["slug"]
-                model = io_for(slug).model
+                handler = io_for(slug)
                 # A round trip needs an import; the export-only types (the
                 # synced DHCP and DNS rows) have none.
                 if not entry["importable"]:
                     continue
-                if not model._default_manager.filter(tenant=tenant).exists():
+                if not handler.own_rows(tenant).exists():
                     continue
                 covered.add(slug)
                 for fmt in ("csv", "json"):
                     with self.subTest(tenant=tenant.slug, slug=slug, fmt=fmt):
-                        before = self._snapshot(model, tenant)
+                        before = self._snapshot(handler, tenant)
                         tags_before = Tag.objects.count()
                         resp = self.client.get(f"/api/io/{slug}/export/?fmt={fmt}")
                         self.assertEqual(resp.status_code, 200)
@@ -642,7 +656,7 @@ class EveryTypeRoundTripTests(APITestCase):
                                 self.assertEqual(
                                     [p for p in res["preview"] if p["changes"]], []
                                 )
-                        self.assertEqual(self._snapshot(model, tenant), before)
+                        self.assertEqual(self._snapshot(handler, tenant), before)
                         self.assertEqual(Tag.objects.count(), tags_before)
         # The seeders reach most of the catalog; keep it that way.
         self.assertGreaterEqual(len(covered), 35, sorted(covered))

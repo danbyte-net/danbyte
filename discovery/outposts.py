@@ -63,7 +63,7 @@ log = logging.getLogger(__name__)
 #: The first Outpost agent that runs discovery work.
 AGENT_VERSION = "0.10.0"
 KINDS = ("inventory", "service_scan")
-KIND_LABELS = {"inventory": "package inventory", "service_scan": "service scans"}
+KIND_LABELS = {"inventory": "read installed software", "service_scan": "scan ports"}
 #: A pending item no Outpost claimed in this long is given up.
 UNCLAIMED_MINUTES = 30
 #: Items handed out per claim, at most.
@@ -171,7 +171,7 @@ def why_not(engine, kind: str, scan_engine: str = "builtin", *, now=None,
     if kind not in (caps.get("kinds") or []):
         agent = f"agent {engine.agent_version}" if engine.agent_version else "an agent"
         return "outpost_unsupported", (
-            f"Outpost {name} runs {agent} that cannot run {KIND_LABELS.get(kind, kind)}; "
+            f"Outpost {name} runs {agent} that cannot {KIND_LABELS.get(kind, kind)}; "
             f"it needs {AGENT_VERSION} or later.")
     if kind == "service_scan" and scan_engine == "nmap" and not (caps.get("nmap") or {}).get(
             "version"):
@@ -221,19 +221,19 @@ def _engines_for(profile, kind, targets) -> dict:
     return out
 
 
-def preview(profile, targets) -> dict:
+def preview(profile, targets, kind: str) -> dict:
     """For the scope preview of a profile that runs on Outposts: each ready
     target's Outpost (``{id(target): "outpost: <name>"}``), and a target
     whose Outpost cannot take the work now gets that as its status."""
     ready = [t for t in targets if not t.skip]
-    engines = _engines_for(profile, profile.kind, ready)
+    engines = _engines_for(profile, kind, ready)
     out = {}
     for t in ready:
         engine = engines.get(id(t))
         if profile.runs_on == "outpost" and engine is None:
             status, message = "no_outpost", "The profile names no Outpost."
         else:
-            status, message = why_not(engine, profile.kind, profile.scan_engine)
+            status, message = why_not(engine, kind, profile.scan_engine)
         if status:
             t.skip, t.message = status, message
         if engine is not None and engine.kind == "remote":
@@ -333,6 +333,7 @@ def dispatch(run, profile, *, user=None, now=None) -> dict:
                 payload["port"] = t.extra.get("port") or 22
             else:
                 payload.update(logins=_login_refs(t), first_use=bool(t.extra.get("first_use")),
+                               ssh_port=t.extra.get("ssh_port"),
                                known_hosts=(t.known_hosts or b"").decode() or None)
             host_kw = {t.kind: t.host}
         else:
@@ -377,7 +378,7 @@ def finish_if_done(run_id) -> bool:
     """Close a run on Outposts once none of its items is open. Returns
     whether it closed."""
     from .models import OUTPOST_STATUSES, DiscoveryWorkItem, InventoryHostResult, InventoryRun
-    from .runner import DELIBERATE, run_outcome
+    from .runner import DELIBERATE, after_run, run_outcome
 
     with transaction.atomic():
         run = InventoryRun.objects.select_for_update().filter(pk=run_id,
@@ -396,6 +397,7 @@ def finish_if_done(run_id) -> bool:
             status = "ok"
         InventoryRun.objects.filter(pk=run.pk).update(status=status,
                                                       finished_at=timezone.now())
+    after_run(run_id)
     return True
 
 
@@ -611,7 +613,7 @@ def _job(run, profile, items, plan, now) -> dict:
                     "known_hosts": p.get("known_hosts"), "first_use": bool(p.get("first_use")),
                     "logins": logins})
     if unreadable:
-        _close_items(unreadable, "no_credential", "The credential's secret cannot be read.",
+        _close_items(unreadable, "no_credential", "The password or key of the login can't be read.",
                      now=now)
     return {"run_id": str(run.pk), "kind": "inventory",
             "concurrency": max(1, min(CONCURRENCY_MAX, profile.max_concurrency or 1)),
@@ -716,6 +718,7 @@ def _after_read(run_id, read, changed, since) -> None:
 
 def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
     from danbyte_checks import inventory, service_scan
+    from monitoring import shared_login_hosts
 
     from . import runner, services
     from .models import DiscoveryWorkItem, InventoryRun
@@ -765,7 +768,8 @@ def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
                        address=item.address, skip=p.get("skip") or "",
                        message=p.get("message") or "",
                        extra={"skipped": p.get("skipped") or [],
-                              "first_use": bool(p.get("first_use"))})
+                              "first_use": bool(p.get("first_use")),
+                              "ssh_port": p.get("ssh_port")})
             if bad:
                 t.skip, t.message, result, observed = "failed", bad, None, None
             ref = (p.get("logins") or [])[used] if used is not None else {}
@@ -776,6 +780,8 @@ def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
                 transport=ref.get("transport", "") if result is not None else "",
                 credential_source=ref.get("source", ""), tried=tried, engine=where,
                 windows_products=windows_products, read=read)
+            if ref.get("model") == "shared" and result is not None and result.status == "ok":
+                shared_login_hosts.used(ref["credential"], **{f"{t.kind}_id": host.pk})
             if windows_products:
                 # A Windows release new to the store: one debounced fetch.
                 runner._fetch_windows(windows_products)

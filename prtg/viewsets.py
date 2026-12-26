@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 
+from django.db import transaction
 from django.db.models import Case, Count, IntegerField, Max, Q, Value, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -29,10 +30,12 @@ from api.models import Device, IPAddress, VirtualMachine
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
 from auth_api import rbac
+from core.secret_routes import decides, goes_elsewhere, may_send_on, release
 from integrations.toggles import IntegrationToggleMixin, integration_enabled
 from monitoring.external.queue import ChangeQueueMixin
 
 from . import status as st
+from .credentials import hands_out_logins, held_logins
 from .models import (
     PrtgAdoptionRule,
     PrtgChange,
@@ -89,6 +92,33 @@ class PrtgConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         "adopt_site", "adopt_role", "adopt_device_type"
     ).order_by("name")
     serializer_class = PrtgConnectionSerializer
+
+    def perform_create(self, serializer):
+        if serializer.validated_data.get("send_credentials"):
+            decides(self.request, "send stored logins to PRTG",
+                    tenant=self._tenant_or_403(), reveals=held_logins())
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        """Another address or key is another server: who may send logins on
+        answers for it, else nothing is sent until somebody does."""
+        conn, new = serializer.instance, serializer.validated_data
+        elsewhere = goes_elsewhere(
+            conn, new, urls=("url", "api_v2_url"), secret="api_key")
+        again = conn.logins_held and new.get("logins_held") is False
+        new.pop("logins_held", None)  # only set here
+        with transaction.atomic():
+            if again:
+                release(self.request, conn, held_logins())
+                new["logins_held"] = False
+            if new.get("send_credentials") and not conn.send_credentials:
+                decides(self.request, "send stored logins to PRTG",
+                        tenant=conn.tenant, reveals=held_logins())
+            elif elsewhere and not again and hands_out_logins(conn) and not conn.logins_held:
+                new["logins_held"] = not may_send_on(
+                    self.request, conn.tenant, held_logins(),
+                    "go on sending stored logins to PRTG")
+            super().perform_update(serializer)
 
     @action(detail=False, methods=["get"])
     def defaults(self, request):
@@ -856,6 +886,7 @@ class PrtgSensorViewSet(IntegrationToggleMixin, _ByConnection, TenantScopedReadV
     query_param_aliases = {"device_id": "device", "interface_id": "interface"}
 
     integration_keys = ("prtg",)
+    working_site_actions = ("summary",)
     queryset = PrtgSensor.objects.select_related(
         "device", "virtual_machine", "connection", "link",
         "ip_address", "interface", "vm_interface", "service",

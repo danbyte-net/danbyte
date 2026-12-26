@@ -7,6 +7,7 @@ from __future__ import annotations
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .address_rows import addresses_view, board_view
 from .explore_views import check_detail_view, explore_view, latency_view
 from .history_views import (
     device_timeline_view,
@@ -20,6 +21,14 @@ from .history_views import (
     transitions_view,
 )
 from .iface_live_api import interfaces_live_view
+from .neighbor_api import (
+    neighbor_add_view,
+    neighbor_ignore_view,
+    neighbor_match_view,
+    neighbor_view,
+    neighbors_view,
+    unknown_neighbors_topology_view,
+)
 from .mac_api import (
     device_mac_refresh_view,
     device_macs_view,
@@ -123,6 +132,7 @@ from .views import (
     ip_uptime_view,
     prefix_checks_view,
     prefix_discover_view,
+    prefix_discovery_view,
     engine_binding_view,
     engine_health_view,
     check_kinds_view,
@@ -244,6 +254,15 @@ urlpatterns = [
     path("interfaces/live/", interfaces_live_view, name="monitoring-interfaces-live"),
     path("interfaces/<uuid:interface_id>/macs/", interface_macs_view,
          name="monitoring-interface-macs"),
+    path("neighbors/", neighbors_view, name="monitoring-neighbors"),
+    path("neighbors/ignore/", neighbor_ignore_view, name="monitoring-neighbors-ignore"),
+    path("neighbors/<uuid:neighbor_id>/", neighbor_view, name="monitoring-neighbor"),
+    path("neighbors/<uuid:neighbor_id>/match/", neighbor_match_view,
+         name="monitoring-neighbor-match"),
+    path("neighbors/<uuid:neighbor_id>/add/", neighbor_add_view,
+         name="monitoring-neighbor-add"),
+    path("topology/unknown-neighbors/", unknown_neighbors_topology_view,
+         name="monitoring-topology-unknown-neighbors"),
     path("mac-sightings/", mac_sightings_view, name="monitoring-mac-sightings"),
     path("mac-refresh/<str:run_id>/", mac_refresh_run_view, name="monitoring-mac-refresh-run"),
     path("virtual-chassis/<uuid:vc_id>/snmp-poll/", vc_snmp_poll_view, name="monitoring-vc-snmp-poll"),
@@ -269,10 +288,14 @@ urlpatterns = [
     path("snmp-profile-options/", snmp_profile_options_view, name="monitoring-snmp-profile-options"),
     path("snmp-binding/<str:scope>/<uuid:object_id>/", snmp_binding_view, name="monitoring-snmp-binding"),
     path("snmp-vrf-binding/<str:scope>/<uuid:object_id>/", snmp_vrf_binding_view, name="monitoring-snmp-vrf-binding"),
+    path("prefixes/<uuid:prefix_id>/discovery/", prefix_discovery_view,
+         name="monitoring-prefix-discovery"),
     path("prefixes/<uuid:prefix_id>/discover/", prefix_discover_view, name="monitoring-prefix-discover"),
     path("discover-runs/<str:run_id>/", discover_run_view, name="monitoring-discover-run"),
     path("check-runs/<str:run_id>/", check_run_view, name="monitoring-check-run"),
     path("status/", bulk_status_view, name="monitoring-bulk-status"),
+    path("addresses/", addresses_view, name="monitoring-addresses"),
+    path("addresses/board/", board_view, name="monitoring-addresses-board"),
     path("checks/", checks_list_view, name="monitoring-checks-list"),
     path("checks/<uuid:state_id>/", check_detail_view, name="monitoring-check-detail"),
     path("explore/", explore_view, name="monitoring-explore"),

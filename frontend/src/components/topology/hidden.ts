@@ -89,6 +89,8 @@ export function nodeHidden(
   if (h.devices.includes(n.id)) return true
   // A provider network has no site, location or role of its own.
   if (n.type === "provider_network") return h.kinds.includes(PROVIDER_NETWORKS)
+  // An undocumented neighbour goes with the LLDP lines that hold it.
+  if (n.type === "unknown_neighbor") return h.kinds.includes(DISCOVERED)
   if (n.type === "group") {
     const kind = (n.data as { kind?: string }).kind
     return kind === "site"

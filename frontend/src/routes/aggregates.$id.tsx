@@ -160,7 +160,7 @@ function AggregateOverview({ aggregate: a }: { aggregate: Aggregate }) {
       label: "Date added",
       value: <span className="num text-xs">{a.date_added ?? "-"}</span>,
     },
-    { label: "Utilisation", value: <UtilCell pct={a.utilisation_pct} /> },
+    { label: "Utilization", value: <UtilCell pct={a.utilisation_pct} /> },
   ]
   return (
     <div className="grid gap-6 lg:grid-cols-2">

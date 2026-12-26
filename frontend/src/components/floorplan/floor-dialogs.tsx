@@ -279,7 +279,11 @@ export function AddFloorDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || add.isPending}>
+            <Button
+              writes="POST /api/floor-plan-stacks/{}/floors/"
+              type="submit"
+              disabled={!name.trim() || add.isPending}
+            >
               {add.isPending
                 ? "Adding…"
                 : side === "below"
@@ -389,7 +393,11 @@ export function RenameStackDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || save.isPending}>
+            <Button
+              writes="PATCH /api/floor-plan-stacks/{}/"
+              type="submit"
+              disabled={!name.trim() || save.isPending}
+            >
               {save.isPending ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -551,6 +559,7 @@ export function ManageFloorsDialog({
         onMoved={invalidate}
       />
       <ConfirmDialog
+        writes="DELETE /api/floor-plans/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete floor ${deleting?.name ?? ""}?`}
@@ -728,6 +737,7 @@ function MoveFloorDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/floor-plans/{}/move/"
             disabled={!target || move.isPending}
             onClick={() => move.mutate()}
           >
@@ -809,6 +819,7 @@ export function MergeStacksDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/floor-plan-stacks/{}/merge/"
             disabled={picked.length === 0 || merge.isPending}
             onClick={() => merge.mutate()}
           >

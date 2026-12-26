@@ -141,7 +141,7 @@ describe("the tool", () => {
       screen.getByText("Works best on maps, CAD and line drawings")
     ).toBeTruthy()
     // A picture: Colour and Fill room; no drawing, no CAD shape.
-    expect(screen.getByRole("button", { name: "Colour" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Color" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Fill room" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "CAD shape" })).toBeNull()
   })

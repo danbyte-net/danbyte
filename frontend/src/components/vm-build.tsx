@@ -14,6 +14,7 @@ import type {
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { DeployDialog } from "@/components/deploy-dialog"
 import type { DeployResult } from "@/components/deploy-dialog"
@@ -248,6 +249,7 @@ export function VmDriftCard({
               r.first ? (
                 <span className="flex justify-end gap-1 whitespace-nowrap">
                   <Button
+                    writes="POST /api/virt-changes/{}/{}/"
                     size="sm"
                     variant={removes(r) ? "destructive" : "outline"}
                     className="h-7 px-2 text-xs"
@@ -263,6 +265,7 @@ export function VmDriftCard({
                     {removes(r) ? "Delete interface" : "Use hypervisor's"}
                   </Button>
                   <Button
+                    writes="POST /api/virt-changes/{}/{}/"
                     size="sm"
                     variant="ghost"
                     className="h-7 px-2 text-xs"
@@ -309,6 +312,7 @@ export function VmDriftCard({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/virt-changes/{}/{}/"
               variant={confirm && removes(confirm) ? "destructive" : "default"}
               onClick={(e) => {
                 e.preventDefault()
@@ -505,6 +509,7 @@ function DiskForm({
   onCancel: () => void
 }) {
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(disk, "/api/virtual-disks/")
   const saveObject = useSaveObject()
   const [key, setKey] = useState(disk?.key ?? "")
   const [name, setName] = useState(disk?.name ?? "")
@@ -532,6 +537,7 @@ function DiskForm({
         objectType: "api.virtualdisk",
         endpoint: "/api/virtual-disks/",
         id: disk?.id,
+        base: opened,
         payload,
       })
     },
@@ -640,7 +646,12 @@ export function VmProvisionButton({ vm }: { vm: VirtualMachine }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/virtual-machines/{}/provision/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <Rocket className="h-3.5 w-3.5" /> Provision
       </Button>
       <DeployDialog

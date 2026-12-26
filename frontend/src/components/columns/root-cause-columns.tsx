@@ -64,6 +64,7 @@ export function RootCauseAckButton({
   if (labeled)
     return (
       <Button
+        writes="POST /api/monitoring/root-causes/{}/ack/"
         variant="outline"
         size="sm"
         disabled={ack.isPending}
@@ -81,6 +82,7 @@ export function RootCauseAckButton({
     )
   return (
     <Button
+      writes="POST /api/monitoring/root-causes/{}/ack/"
       variant="ghost"
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-foreground"

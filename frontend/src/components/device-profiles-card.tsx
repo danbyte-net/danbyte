@@ -48,7 +48,12 @@ export function DeviceProfilesCard({ host }: { host: ProfileHost }) {
   const rows = q.data?.results ?? []
 
   const apply = canAdd ? (
-    <Button size="sm" variant="outline" onClick={() => setApplying(true)}>
+    <Button
+      writes="POST /api/device-profile-assignments/"
+      size="sm"
+      variant="outline"
+      onClick={() => setApplying(true)}
+    >
       <Plus className="h-3.5 w-3.5" /> Apply profile
     </Button>
   ) : null
@@ -72,6 +77,7 @@ export function DeviceProfilesCard({ host }: { host: ProfileHost }) {
         <span className="inline-flex gap-1">
           {canReapply && (
             <Button
+              writes="POST /api/device-profile-assignments/{}/reapply/"
               variant="ghost"
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"

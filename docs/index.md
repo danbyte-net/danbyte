@@ -1,98 +1,35 @@
 ---
-icon: lucide/box
+icon: lucide/home
 ---
 
 # Danbyte
 
-**Danbyte is a customizable IPAM / DCIM platform** - one place to track your IP
-address space, your physical gear, and how it all connects.
+Danbyte holds what you know about your network: sites, racks, devices, cables, addresses and circuits. It can also check that they answer, and
+compare them with what the devices report.
 
-Its guiding idea is **zero pre-filled data**: Danbyte ships the *models*, never
-the data. You define your own device types, statuses, roles, compliance rules,
-and custom fields, so the system reflects *your* network instead of someone
-else's defaults.
+## Start here
 
-!!! tip "Docs from inside the app"
-    The book icon in the app's top bar opens the documentation page for the
-    screen you are on; unmapped pages land here on the docs home.
+1. [Install Danbyte](getting-started/installation.md), or run it with [Docker](getting-started/docker.md).
+2. Follow the [first-time setup](features/onboarding.md).
+3. Bring in what you have, from [NetBox](features/netbox-import.md) or a [spreadsheet](features/import-export.md).
+4. Or begin by hand: add a [prefix](features/prefix-crud.md) and a [device](dcim/devices.md).
 
-## Explore
+A new installation has no example data. You make your own device types, or import them from a [library](dcim/device-catalog.md).
 
-<div class="grid cards" markdown>
+## Find your way
 
--   :material-ip-network:{ .lg .middle } **IPAM**
+The menu here has the same names as the menu in Danbyte.
 
-    ---
+| To | See |
+|---|---|
+| Keep track of addresses, VLANs and VRFs | [IPAM](ipam/index.md) |
+| Document devices, racks and cables | [DCIM](dcim/index.md) |
+| See it on a map | [Site map](features/site-map.md), [Floor plans](features/floor-plans.md), [Topology](features/topology.md) |
+| Know when something is down | [Monitoring](features/monitoring.md) |
+| Find software that is old or vulnerable | [Lifecycle](features/lifecycle-overview.md), [Vulnerabilities](features/vulnerabilities.md) |
+| Connect other systems | [Integrations](automation/index.md) |
+| Give people access | [Permissions](features/permissions.md) |
+| Write a script | [API](reference/api.md), [Scripts](features/scripts.md) |
+| Change Danbyte itself | [For developers](architecture/overview.md) |
 
-    Subnets, IP addresses, VLANs, VRFs, and route targets.
-
-    [:octicons-arrow-right-24: Manage addresses](ipam/index.md)
-
--   :material-server-network:{ .lg .middle } **DCIM**
-
-    ---
-
-    Devices, racks, interfaces, and the cables between them.
-
-    [:octicons-arrow-right-24: Manage infrastructure](dcim/index.md)
-
--   :material-office-building:{ .lg .middle } **Organization**
-
-    ---
-
-    Contacts, regions, and locations.
-
-    [:octicons-arrow-right-24: Organize](organization/index.md)
-
--   :material-transit-connection-variant:{ .lg .middle } **Circuits & links**
-
-    ---
-
-    Carrier circuits, power, wireless, and VPN tunnels.
-
-    [:octicons-arrow-right-24: Connect sites](connectivity/index.md)
-
--   :material-heart-pulse:{ .lg .middle } **Monitoring & compliance**
-
-    ---
-
-    Health checks, alerts, and configuration rules.
-
-    [:octicons-arrow-right-24: Stay healthy](monitoring/index.md)
-
--   :material-cog-sync:{ .lg .middle } **Automation & integrations**
-
-    ---
-
-    Config contexts, templates, webhooks, import/export.
-
-    [:octicons-arrow-right-24: Automate](automation/index.md)
-
--   :material-shield-account:{ .lg .middle } **Access & history**
-
-    ---
-
-    Users, permissions, change log, and journals.
-
-    [:octicons-arrow-right-24: Control access](access/index.md)
-
--   :material-table:{ .lg .middle } **Working with data**
-
-    ---
-
-    The dashboard, table columns, and exports.
-
-    [:octicons-arrow-right-24: Get around](working-with-data/index.md)
-
-</div>
-
-## New here?
-
-1. **[Install Danbyte](getting-started/installation.md)** and get it running.
-2. Create your first **[subnet](features/prefix-crud.md)**, then add addresses to it.
-3. Add a **[device](dcim/devices.md)**, give it interfaces, and **[assign IPs](dcim/ip-assignment.md)** to them.
-4. Make it yours with **[tags & custom fields](features/tags-and-custom-fields.md)**.
-
-!!! tip "Can't find something?"
-    Use the **search box** at the top of any page - it searches every page in
-    these docs.
+The book button at the top of each page in Danbyte opens the page about it here.

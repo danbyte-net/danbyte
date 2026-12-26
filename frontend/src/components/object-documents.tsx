@@ -15,6 +15,7 @@ import { toast } from "sonner"
 import { api, type Document, type DocumentCategory } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -143,22 +144,34 @@ export function ObjectDocuments({
         </h2>
         {canAdd && (
           <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setDialog({ mode: "create", kind: "file" })}
-            >
-              <FilePlus className="h-3.5 w-3.5" />
-              Add file
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setDialog({ mode: "create", kind: "link" })}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              Add link
-            </Button>
+            <OutsideSet what="Documents">
+              {(blocked) => (
+                <Button
+                  writes="POST /api/documents/"
+                  disabled={blocked}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDialog({ mode: "create", kind: "file" })}
+                >
+                  <FilePlus className="h-3.5 w-3.5" />
+                  Add file
+                </Button>
+              )}
+            </OutsideSet>
+            <OutsideSet what="Documents">
+              {(blocked) => (
+                <Button
+                  writes="POST /api/documents/"
+                  disabled={blocked}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDialog({ mode: "create", kind: "link" })}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  Add link
+                </Button>
+              )}
+            </OutsideSet>
           </div>
         )}
       </div>
@@ -637,6 +650,7 @@ function DocumentFormDialog({
           />
 
           <FormFooter
+            writes="POST /api/documents/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Save"}
@@ -810,6 +824,7 @@ function DocumentDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={del.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/documents/{}/"
             className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
             disabled={del.isPending}
             onClick={(e) => {

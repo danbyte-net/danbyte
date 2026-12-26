@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import type { ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -17,8 +18,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { heldEntry, localTo } from "@/lib/held-entries"
+import type { HeldEntry } from "@/lib/held-entries"
 import { cn } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { NamedIcon } from "@/components/dynamic-icon"
 import { TruncatedText } from "@/components/ui/truncated-text"
 
@@ -47,6 +51,13 @@ export interface ComboboxOption {
   /** A label chip after the name, here and on the trigger - e.g. `Custom`
    * on a tenant's own end-of-life product among the fetched ones. */
   chip?: string
+  /** Says why the value is unusual ("Local to site-02"): a chip in the list,
+   * and the field's hint while it is the value. */
+  note?: string
+  /** Shown before the label, here and on the trigger - a person's avatar. */
+  leading?: ReactNode
+  /** The tab this row is listed under, when the list has `tabs`. */
+  tab?: string
 }
 
 export interface ComboboxProps {
@@ -56,6 +67,9 @@ export interface ComboboxProps {
   placeholder?: string
   searchPlaceholder?: string
   emptyText?: string
+  /** A row under the list, outside the search - e.g. widen a picker the
+   * working site narrows to every site. */
+  listFooter?: ReactNode
   /** When set, offers a clear-to-null row at the top with this label. */
   noneLabel?: string
   disabled?: boolean
@@ -64,11 +78,29 @@ export interface ComboboxProps {
   "aria-label"?: string
   /** The list opened or closed - a server-searched list loads on open. */
   onOpenChange?: (open: boolean) => void
+  /** The list closed and focus is about to return to the trigger. Prevent the
+   * default to send it elsewhere. */
+  onCloseAutoFocus?: (event: Event) => void
   /** Searched on the server (#534): the typed text goes here, and `options`
    * are shown as they come, not filtered again. */
   onSearchChange?: (search: string) => void
   /** Options on their way: the empty row says so. */
   loading?: boolean
+  /** Split the list by kind: a tab strip under the search, each tab listing
+   * the options whose `tab` matches. Opens on the selected option's tab. A
+   * tab's `emptyText` replaces the list's own when that tab has no rows. */
+  tabs?: { value: string; label: string; emptyText?: string }[]
+}
+
+/** The note of the current value, for the field around the combobox. */
+export function valueNote(
+  options: readonly Pick<ComboboxOption, "value" | "note">[],
+  value: string | null
+): string | undefined {
+  const option = options.find((o) => o.value === value)
+  if (option) return option.note
+  const held = heldEntry(value)
+  return held && localTo(held.site)
 }
 
 // Searchable single-select (shadcn Combobox pattern: Button + Popover +
@@ -77,29 +109,58 @@ export interface ComboboxProps {
 export function Combobox({
   value,
   onChange,
-  options,
+  options: offered,
   placeholder = "Select…",
   searchPlaceholder = "Search…",
   emptyText = "No results.",
+  listFooter,
   noneLabel,
   disabled,
   className,
   "aria-label": ariaLabel,
   onOpenChange,
+  onCloseAutoFocus,
   onSearchChange,
   loading,
+  tabs,
 }: ComboboxProps) {
   const [open, setOpenState] = useState(false)
   const [search, setSearch] = useState("")
+  // A value local to another site is not among the options, and may stay:
+  // it reads by its name, and can be put back while the form is open.
+  const [kept, setKept] = useState<HeldEntry | undefined>()
+  const now = offered.some((o) => o.value === value)
+    ? undefined
+    : heldEntry(value)
+  if (now && now.id !== kept?.id) setKept(now)
+  const options = useMemo(
+    () =>
+      kept && !offered.some((o) => o.value === kept.id)
+        ? [
+            ...offered,
+            { value: kept.id, label: kept.name, note: localTo(kept.site) },
+          ]
+        : offered,
+    [offered, kept]
+  )
+  const selected = options.find((o) => o.value === value)
+  const [tabState, setTab] = useState<string | undefined>(undefined)
+  const tab = tabs?.length
+    ? tabs.some((t) => t.value === tabState)
+      ? tabState
+      : tabs[0].value
+    : undefined
   const setOpen = (next: boolean) => {
     setOpenState(next)
     if (!next && onSearchChange) {
       setSearch("")
       onSearchChange("")
     }
+    // Reopening shows the picked row's tab, not the one last browsed.
+    if (next && tabs?.length && selected?.tab) setTab(selected.tab)
     onOpenChange?.(next)
   }
-  const selected = options.find((o) => o.value === value)
+  const tabEmpty = tabs?.find((t) => t.value === tab)?.emptyText
   // Inside a Field the trigger takes the label's id and name (#428).
   const fieldProps = useFieldControlProps(
     { "aria-label": ariaLabel },
@@ -112,6 +173,7 @@ export function Combobox({
     const out: { heading?: string; items: ComboboxOption[] }[] = []
     const byGroup = new Map<string, ComboboxOption[]>()
     for (const o of options) {
+      if (tab !== undefined && o.tab !== tab) continue
       const key = o.group ?? ""
       let items = byGroup.get(key)
       if (!items) {
@@ -122,7 +184,7 @@ export function Combobox({
       items.push(o)
     }
     return out
-  }, [options])
+  }, [options, tab])
 
   function pick(v: string | null) {
     // Re-picking the current row is a no-op, as in a native select: a
@@ -159,10 +221,13 @@ export function Combobox({
                 ) : undefined
               }
             />
-          ) : selected?.chip ? (
+          ) : selected?.chip || selected?.leading ? (
             <span className="flex min-w-0 items-center gap-1.5">
+              {selected.leading}
               <TruncatedText>{selected.label}</TruncatedText>
-              <Badge variant="secondary">{selected.chip}</Badge>
+              {selected.chip && (
+                <Badge variant="secondary">{selected.chip}</Badge>
+              )}
             </span>
           ) : selected ? (
             // The field is narrow, so a long value still truncates here -
@@ -176,6 +241,7 @@ export function Combobox({
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        onCloseAutoFocus={onCloseAutoFocus}
         // min-w = trigger width, but the list may grow wider: an option's
         // full name always has to be readable (a truncated "Cisco Nexus
         // 931..." is useless when three types share that prefix).
@@ -195,8 +261,18 @@ export function Combobox({
           ) : (
             <CommandInput placeholder={searchPlaceholder} className="h-9" />
           )}
+          {tab !== undefined && tabs && (
+            <SegmentedTabs
+              items={tabs}
+              value={tab}
+              onValueChange={setTab}
+              className="border-b border-border px-2 py-1"
+            />
+          )}
           <CommandList>
-            <CommandEmpty>{loading ? "Loading…" : emptyText}</CommandEmpty>
+            <CommandEmpty>
+              {loading ? "Loading…" : (tabEmpty ?? emptyText)}
+            </CommandEmpty>
             {noneLabel && (
               <CommandGroup>
                 <CommandItem
@@ -253,9 +329,18 @@ export function Combobox({
                         }
                       />
                     ) : (
-                      <span className="whitespace-normal">{o.label}</span>
+                      <>
+                        {o.leading && (
+                          <span className="flex shrink-0 items-center">
+                            {o.leading}
+                          </span>
+                        )}
+                        <span className="whitespace-normal">{o.label}</span>
+                      </>
                     )}
-                    {o.chip && <Badge variant="secondary">{o.chip}</Badge>}
+                    {(o.chip ?? o.note) && (
+                      <Badge variant="secondary">{o.chip ?? o.note}</Badge>
+                    )}
                     {o.hint && (
                       <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
                         {o.hint}
@@ -266,6 +351,9 @@ export function Combobox({
               </CommandGroup>
             ))}
           </CommandList>
+          {listFooter && (
+            <div className="border-t border-border p-1">{listFooter}</div>
+          )}
         </Command>
       </PopoverContent>
     </Popover>

@@ -305,17 +305,16 @@ class ReadToolTests(_Base):
             any(e["call"].startswith("output_csv(") for e in payload["sdk"]["run"])
         )
         self.assertIn("string", payload["params_schema"]["types"])
-        self.assertEqual(payload["create_with"]["type"], "script")
+        self.assertEqual(payload["a_script_has"]["type"], "script")
         self.assertIn("danbyte_sdk", payload["example"])
 
-    def test_script_guide_says_whether_it_may_save_one(self):
-        # Writes are off by default, so it should offer the code to paste
-        # rather than claim it can save the script.
+    def test_script_guide_never_offers_to_save_one(self):
+        # A script is saved by a person, with writes on too.
         self.assertIn("paste", self.tool("script_guide")["you_may"])
         IntegrationSettings.objects.filter(tenant=self.tenant).update(
             ai_writes_enabled=True
         )
-        self.assertIn("create", self.tool("script_guide")["you_may"])
+        self.assertIn("paste", self.tool("script_guide")["you_may"])
 
     def test_find_setting_answers_with_a_real_path(self):
         payload = self.tool("find_setting", {"query": "session timeout"})

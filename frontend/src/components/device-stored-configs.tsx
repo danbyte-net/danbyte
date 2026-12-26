@@ -37,6 +37,7 @@ import {
   pickHighlight,
 } from "@/components/file-viewer"
 import type { Highlight } from "@/components/file-viewer"
+import { PersonLink } from "@/components/user-avatar"
 
 type View = "current" | "history" | "diff"
 
@@ -115,7 +116,12 @@ function StoredConfigs({
       count={rows.length || undefined}
       actions={
         canAdd && (
-          <Button size="sm" variant="outline" onClick={() => setAdding("new")}>
+          <Button
+            writes="POST /api/devices/{}/stored-configs/"
+            size="sm"
+            variant="outline"
+            onClick={() => setAdding("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> Add config
           </Button>
         )
@@ -229,7 +235,12 @@ function VersionText({
           </Button>
         )}
         <TimeCell iso={version.created_at} />
-        {version.created_by_name && <span>{version.created_by_name}</span>}
+        {version.created_by_name && (
+          <PersonLink
+            name={version.created_by_name}
+            username={version.created_by_name}
+          />
+        )}
         <Badge variant="secondary">{SOURCE[version.source]}</Badge>
         {version.note && <span className="truncate">{version.note}</span>}
       </div>
@@ -267,7 +278,16 @@ function History({
       header: "When",
       cell: (v) => <TimeCell iso={v.created_at} />,
     },
-    { id: "who", header: "By", cell: (v) => v.created_by_name || "-" },
+    {
+      id: "who",
+      header: "By",
+      cell: (v) =>
+        v.created_by_name ? (
+          <PersonLink name={v.created_by_name} username={v.created_by_name} />
+        ) : (
+          "-"
+        ),
+    },
     {
       id: "source",
       header: "Source",
@@ -540,6 +560,7 @@ function AddConfigDialog({
             error={fieldErrors.note}
           />
           <FormFooter
+            writes="POST /api/devices/{}/stored-configs/"
             onCancel={onClose}
             submitting={save.isPending}
             submitLabel="Save"

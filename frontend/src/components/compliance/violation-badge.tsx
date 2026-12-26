@@ -1,5 +1,5 @@
 import { useMemo, type MouseEvent } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { TriangleAlert } from "lucide-react"
 
@@ -8,7 +8,7 @@ import type {
   ComplianceEvaluation,
   ComplianceSeverity,
   ComplianceViolation,
-  DeviceComplianceStatus,
+  ObjectComplianceStatus,
 } from "@/lib/api"
 import {
   Tooltip,
@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { SeverityBadge } from "@/components/compliance/compliance-shared"
 
 // Worst-first ordering so a critical always wins the tint.
 const SEVERITY_RANK: Record<ComplianceSeverity, number> = {
@@ -141,49 +142,38 @@ export function ViolationBadge({
   )
 }
 
+/** What one object fails, asked for it alone. */
+export const objectCompliance = (type: string, id: string) => ({
+  queryKey: ["object-compliance", type, id],
+  queryFn: () =>
+    api<ObjectComplianceStatus>(`/api/compliance/objects/${type}/${id}/`),
+})
+
 /**
- * The device page's hero marker. The shared evaluation runs every rule over
- * every object in the tenant - megabytes and seconds on a big install - so a
- * single device asks for its own status (`/api/compliance/devices/<id>/`,
- * shared with its compliance page) unless a list already fetched the shared
- * evaluation, which then answers for free.
+ * The marker beside the name on an object's own page. The shared evaluation
+ * runs every rule over the whole tenant and lists only the first violations,
+ * so an object could be missing from it: a page asks for its own.
  */
-export function DeviceViolationBadge({
-  deviceId,
-  className,
+export function ObjectViolationBadge({
+  type,
+  id,
 }: {
-  deviceId: string
-  className?: string
+  type: string
+  id: string
 }) {
-  const qc = useQueryClient()
-  // Only while it is as fresh as the shared hook keeps it.
-  const state = qc.getQueryState<ComplianceEvaluation>(["compliance-evaluate"])
-  const shared =
-    state?.data &&
-    !state.isInvalidated &&
-    Date.now() - state.dataUpdatedAt < EVALUATION_STALE_MS
-      ? state.data
-      : undefined
   const own = useQuery({
-    queryKey: ["device-compliance", deviceId],
-    queryFn: () =>
-      api<DeviceComplianceStatus>(`/api/compliance/devices/${deviceId}/`),
-    enabled: !shared,
+    ...objectCompliance(type, id),
     staleTime: EVALUATION_STALE_MS,
     refetchOnWindowFocus: false,
     // A reader without compliance rights gets a 403: no marker, no retries.
     retry: false,
   })
-  const violations = shared
-    ? buildMap(shared.violations).get(deviceId)
-    : own.data?.violations
   return (
     <ViolationMarker
-      violations={violations}
-      objectId={deviceId}
-      objectType="device"
+      violations={own.data?.violations}
+      objectId={id}
+      objectType={type}
       prominent
-      className={className}
     />
   )
 }
@@ -241,6 +231,16 @@ function ViolationMarker({
           >
             {inner}
           </Link>
+        ) : objectType ? (
+          <Link
+            to="/compliance/$type/$id"
+            params={{ type: objectType, id: objectId }}
+            aria-label={label}
+            className={linkClass}
+            onClick={stop}
+          >
+            {inner}
+          </Link>
         ) : (
           <Link
             to="/compliance"
@@ -262,22 +262,13 @@ function ViolationMarker({
           {n} compliance {n === 1 ? "violation" : "violations"}
         </span>
         <span className="text-[11px] text-muted-foreground">
-          A rule you wrote isn't satisfied.
+          {n === 1 ? "Doesn't meet this rule:" : "Doesn't meet these rules:"}
         </span>
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className="mt-0.5 space-y-1">
           {violations.slice(0, 6).map((v) => (
-            <li key={v.rule_id} className="flex items-center gap-1.5">
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 shrink-0 rounded-full",
-                  v.severity === "critical"
-                    ? "bg-red-500"
-                    : v.severity === "warning"
-                      ? "bg-amber-500"
-                      : "bg-zinc-400"
-                )}
-              />
+            <li key={v.rule_id} className="flex items-center gap-2">
               {v.rule_name}
+              <SeverityBadge severity={v.severity} />
             </li>
           ))}
           {n > 6 && <li className="opacity-70">+{n - 6} more…</li>}

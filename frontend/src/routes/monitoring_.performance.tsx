@@ -1,6 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
-import { monitoringSearch, PERFORMANCE_VIEWS } from "@/lib/monitoring-nav"
+import {
+  monitoringSearch,
+  PERFORMANCE_VIEWS,
+  knownTab,
+} from "@/lib/monitoring-nav"
 import type { PerformanceView } from "@/lib/monitoring-nav"
 import { ExploreView } from "@/components/monitoring/explore-view"
 import { LatencyView } from "@/components/monitoring/latency-view"
@@ -15,7 +19,10 @@ export const Route = createFileRoute("/monitoring_/performance")({
 })
 
 function PerformancePage() {
-  const view: PerformanceView = Route.useSearch().view ?? "explore"
+  const view: PerformanceView = knownTab(
+    Route.useSearch().view,
+    PERFORMANCE_VIEWS
+  )
   const nav = useNavigate()
   return (
     <MonitoringTabs

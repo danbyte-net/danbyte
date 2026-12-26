@@ -1,4 +1,5 @@
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
+import type { ComboboxOption } from "@/components/ui/combobox"
 import { Field, type FieldProps } from "./field"
 
 type Base = Omit<FieldProps, "children">
@@ -45,7 +46,7 @@ export function FormCombobox({
     />
   )
   return (
-    <Field {...field}>
+    <Field {...field} hint={valueNote(options, value) ?? field.hint}>
       {quickAdd ? (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">{combobox}</div>

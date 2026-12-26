@@ -225,9 +225,35 @@ class PresetApiTests(Base):
         self.assertEqual(sorted(p.layouts), ["devices", "prefixes"])
         self.assertEqual(p.layouts["devices"]["pinned"], ["name"])
         self.assertEqual(
-            r.json()["tables"]["devices"], {"shown": 2, "hidden": 0, "pinned": 1}
+            r.json()["tables"]["devices"], {"shown": 2, "hidden": 0, "pinned": 1, "widths": 0}
         )
         self.assertEqual(p.tenant, self.t)
+
+    def test_widths_travel_with_a_preset_and_a_locked_default(self):
+        widths = {"name": 220}
+        UserPreference.objects.filter(user=self.admin, table_id="devices").update(
+            data={"order": [], "hidden": [], "widths": widths}
+        )
+        self._login(self.admin)
+        r = self.client.post(
+            PRESETS, {"name": "Wide", "capture": ["devices"], "everyone": True},
+            format="json",
+        )
+        self.assertEqual(r.json()["tables"]["devices"]["widths"], 1)
+        self.assertEqual(self._get(self.u1)["data"]["widths"], widths)
+
+        self._login(self.admin)
+        r = self.client.put(
+            f"{COLS}default/", {**lay("name"), "widths": widths, "forced": True},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        body = self._get(self.u1)
+        self.assertEqual((body["is_forced"], body["data"]["widths"]), (True, widths))
+        r = self.client.put(
+            COLS, {**lay("name"), "widths": {"name": 90}}, format="json"
+        )
+        self.assertEqual(r.status_code, 409)
 
     def test_creates_from_chosen_tables_and_edits(self):
         self._login(self.admin)

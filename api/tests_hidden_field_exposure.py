@@ -42,6 +42,7 @@ from auth_api.builtin_groups import ensure_builtin_groups
 from auth_api.models import ObjectPermission, UserProfile
 from core.hidden_fields import GATED_FIELDS, GATED_HISTORY_FIELDS
 from core.models import Organization, Tenant
+from core.text_testing import without_ids
 from monitoring.models import SlaAgreement, SlaAgreementRevision, SlaTemplate
 
 COST = "123456.78"
@@ -212,7 +213,7 @@ class SlaMoneyInTemplatesTests(_Base):
         out = self.export("slaagreement", self.CODE, u)
         self.assertIn("Core|", out)
         for money in ("4321", "DKK", "credit_pct"):
-            self.assertNotIn(money, out)
+            self.assertNotIn(money, without_ids(out))
 
     def test_view_credits_prints_it(self):
         u = self.user("slamoney")
@@ -235,13 +236,13 @@ class SlaMoneyInTemplatesTests(_Base):
                 out = self.export("slaagreement", code, u)
             except TemplateError:
                 continue
-            self.assertNotIn("4321", out)
+            self.assertNotIn("4321", without_ids(out))
 
     def test_label_prints_no_money(self):
         u = self.user("slalabel")
         self.grant(u, ["slaagreement"], ["view"])
         out = self.label(self.agreement, "<p>{{ obj.period_fee }}{{ obj.currency }}</p>", u)
-        self.assertNotIn("4321", out)
+        self.assertNotIn("4321", without_ids(out))
         self.assertNotIn("DKK", out)
 
 

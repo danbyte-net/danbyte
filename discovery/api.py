@@ -16,6 +16,7 @@ while Discovery is off for the active tenant (``gate.require``).
                                             address or prefix, or up to 500 at
                                             once (``change`` on each)
 ``devices|virtual-machines/<id>/packages/`` the host's inventoried packages
+                                            (its updates: ``updates_api``)
 
 Profiles are an RBAC type (``inventoryprofile``) with a ``scan`` verb that
 no built-in role holds. Runs and host results read with the profile's
@@ -30,16 +31,17 @@ import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Case, Q, When
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_field
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.bulk_delete import bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.models import (
     VRF,
@@ -56,13 +58,34 @@ from api.models import (
 from api.serializers import ObjectPermsSerializerMixin, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import StandardPagination, TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
+from core.job_switch import job_state
+from core.secret_routes import decides, decides_outpost
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
-from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredential
+from monitoring.host_key_trust import Accepters
+from monitoring.models import (
+    DeviceCredential,
+    MonitoringEngine,
+    MonitoringPolicy,
+    SharedCredential,
+)
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
+from monitoring.serializers import shared_credential_site_limit
 
-from . import gate, outposts, runner, scope, services, shared_scope
+from . import (
+    automatic,
+    follow,
+    gate,
+    host_antivirus,
+    host_updates,
+    outposts,
+    runner,
+    scope,
+    services,
+    shared_scope,
+)
 from . import nmap as nmap_engine
 from .models import (
     PROFILE_KINDS,
@@ -70,6 +93,7 @@ from .models import (
     DiscoverySettings,
     HostOsFact,
     HostPackage,
+    HostUpdate,
     InventoryHostResult,
     InventoryProfile,
     InventoryRun,
@@ -106,6 +130,16 @@ def _ref(obj, label="name") -> dict | None:
     return {"id": str(obj.pk), "name": str(getattr(obj, label))}
 
 
+def _who_can_accept(accepters, h) -> str:
+    """Names, for a host whose login stayed home for want of an accepted key;
+    as whoever reads the result may see them, and as things are now."""
+    host = h.device or h.virtual_machine
+    if host is None or not (h.status == "host_key_refused" or any(
+            "SSH host key" in str(a.get("reason") or "") for a in h.attempts or [])):
+        return ""
+    return accepters.of(host)
+
+
 def _paginate(request, qs, rows):
     pager = StandardPagination()
     page = pager.paginate_queryset(qs, request)
@@ -118,9 +152,9 @@ def run_dict(r: InventoryRun) -> dict:
         "profile": {"id": str(r.profile_id), "name": r.profile.name},
         "trigger": r.trigger,
         "kind": r.kind,
-        "started_by_name": r.started_by_name,
+        "started_by_name": people_now().stored(r.started_by_name, r.started_by_id),
         "authorisation": r.authorisation,
-        "authorised_by_name": r.authorised_by_name,
+        "authorised_by_name": people_now().stored(r.authorised_by_name),
         "engine": r.engine,
         "status": r.status,
         "created_at": r.created_at,
@@ -129,6 +163,7 @@ def run_dict(r: InventoryRun) -> dict:
         "counts": r.counts or {},
         "summary": runner.summary(r.counts or {}),
         "accept_new_host_keys": r.accept_new_host_keys,
+        "options": {k: r.options[k] for k in ("steps", "limit") if k in (r.options or {})},
         "errors": r.errors or [],
         # A run on Outposts: hosts still waiting for or with their Outpost.
         "outstanding": r.work_items.filter(status__in=outposts.OPEN).count()
@@ -156,7 +191,8 @@ def _deployment(request, tenant=None) -> dict:
             object_type="core.deploymentsettings",
             changes__has_key="discovery_enabled").order_by("-timestamp").first()
         if last is not None:
-            out["changed_by"], out["changed_at"] = last.user_name, last.timestamp
+            out["changed_by"], out["changed_at"] = people_now().stored(
+                last.user_name, last.user_id), last.timestamp
     return out
 
 
@@ -202,7 +238,7 @@ def discovery_deployment(request):
     from core.models import DeploymentSettings
 
     if not can_manage_deployment(request.user):
-        raise PermissionDenied("Deployment admin required.")
+        raise PermissionDenied("Only administrators can do this.")
     if gate.deployment_source() == "env":
         return Response({"detail": "Locked by DANBYTE_DISCOVERY_ENABLED in the server "
                                    "environment."}, status=409)
@@ -232,6 +268,12 @@ def _rematch_all() -> None:
     for tenant_id in IntegrationSettings.objects.filter(
             discovery_enabled=True).values_list("tenant_id", flat=True):
         jobs.enqueue_recompute(tenant_id)
+
+
+def _has_logins(tenant) -> bool:
+    kinds = (*scope.SSH_KINDS, scope.WINRM_KIND)
+    return SharedCredential.objects.filter(tenant=tenant, enabled=True, kind__in=kinds).exists() \
+        or DeviceCredential.objects.filter(tenant=tenant, kind__in=kinds).exists()
 
 
 def _clean_cidrs(value) -> list[str]:
@@ -271,7 +313,7 @@ def discovery_settings(request):
     nmap_state = nmap_engine.state()
     if request.method == "PATCH":
         if not admin:
-            raise PermissionDenied("Tenant admin required.")
+            raise PermissionDenied("Only tenant administrators can do this.")
         if not isinstance(request.data, dict):
             raise ValidationError({"detail": "A JSON object."})
         fields = []
@@ -297,6 +339,12 @@ def discovery_settings(request):
                 raise ValidationError({"nmap": f"nmap: {nmap_state['label']}."})
             row.nmap_enabled = on
             fields.append("nmap_enabled")
+        for name, choices in (("auto_accept", automatic.LEVELS), ("auto_map", automatic.MAPS)):
+            if name in request.data:
+                if request.data[name] not in choices:
+                    raise ValidationError({name: f"One of: {', '.join(choices)}."})
+                setattr(row, name, request.data[name])
+                fields.append(name)
         if fields:
             row.save(update_fields=[*fields, "updated_at"])
     return Response({
@@ -307,6 +355,9 @@ def discovery_settings(request):
                  "enabled": row.nmap_enabled and (nmap_state["available"]
                                                   or bool(_outposts_with_nmap(tenant))),
                  "outposts": _outposts_with_nmap(tenant)},
+        "auto_accept": row.auto_accept, "auto_map": row.auto_map,
+        # Whether a new profile has anything to sign in with.
+        "logins": _has_logins(tenant),
         "can_change": admin, "updated_at": row.updated_at})
 
 
@@ -396,15 +447,27 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     scope = serializers.SerializerMethodField()
     authorised = serializers.BooleanField(read_only=True)
     kind = serializers.ChoiceField(choices=[k for k, _l in PROFILE_KINDS], required=False)
+    #: What it does, ports first. ``kind`` is from before there could be two.
+    kinds = serializers.ListField(
+        child=serializers.ChoiceField(choices=[k for k, _l in PROFILE_KINDS]), required=False)
     ports = serializers.JSONField(required=False)
     rate_cap = serializers.SerializerMethodField()
+    authorised_by_name = serializers.SerializerMethodField()
     blocked_reason = serializers.SerializerMethodField()
+    auto_accept = serializers.ChoiceField(choices=["", *automatic.LEVELS], required=False)
+    #: What the next run accepts by itself, and what stands in the way.
+    accepts = serializers.SerializerMethodField()
+    accept_note = serializers.SerializerMethodField()
+    auto_map = serializers.ChoiceField(choices=["", *automatic.MAPS], required=False)
+    maps = serializers.SerializerMethodField()
     last_run = serializers.SerializerMethodField()
+    last_runs = serializers.SerializerMethodField()
+    next_run_at = serializers.SerializerMethodField()
 
     class Meta:
         model = InventoryProfile
         fields = [
-            "id", "numid", "name", "description", "enabled", "kind",
+            "id", "numid", "name", "description", "enabled", "kind", "kinds",
             "site_ids", "prefix_ids", "device_ids", "virtual_machine_ids",
             "region_ids", "vrf_ids", "platform_ids", "device_type_ids", "device_role_ids",
             "scope_global", "scope",
@@ -412,9 +475,11 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "interval_hours", "window_start", "window_end", "max_concurrency",
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
-            "runs_on", "outpost_id", "outpost",
+            "runs_on", "outpost_id", "outpost", "follow_neighbours",
+            "auto_accept", "accepts", "auto_map", "maps", "accept_note",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
+            "last_runs", "next_run_at",
             "created_at", "updated_at", "permissions",
         ]
         read_only_fields = ["id", "numid", "authorised_by_name", "authorised_at",
@@ -441,12 +506,21 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
         c = obj.shared_credential
         return None if c is None else {"id": str(c.pk), "name": c.name, "kind": c.kind}
 
+    def get_authorised_by_name(self, obj) -> str:
+        return people_now().stored(obj.authorised_by_name, obj.authorised_by_id)
+
     def get_rate_cap(self, obj) -> int:
         return services.rate_cap()
 
     def validate_kind(self, value):
-        if self.instance is not None and value != self.instance.kind:
-            raise ValidationError("A profile's kind does not change.")
+        if self.instance is not None and value != self.instance.kind \
+                and "kinds" not in self.initial_data:
+            raise ValidationError("Send kinds to change what a profile does.")
+        return value
+
+    def validate_kinds(self, value):
+        if not value:
+            raise ValidationError("Choose at least one.")
         return value
 
     def validate_ports(self, value):
@@ -477,12 +551,46 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     def get_blocked_reason(self, obj) -> str:
         return runner.can_run(obj)
 
+    def _tenant_levels(self, obj) -> tuple[str, str]:
+        known = self.context.setdefault("_auto_accept", {})
+        if obj.tenant_id not in known:
+            row = DiscoverySettings.for_tenant(obj.tenant)
+            known[obj.tenant_id] = (row.auto_accept, row.auto_map)
+        return known[obj.tenant_id]
+
+    def get_accepts(self, obj) -> str:
+        return automatic.level(obj, self._tenant_levels(obj)[0])
+
+    def get_maps(self, obj) -> str:
+        return automatic.map_level(obj, *self._tenant_levels(obj))
+
+    def get_accept_note(self, obj) -> str:
+        return automatic.note(obj, *self._tenant_levels(obj))
+
+    @extend_schema_field(OpenApiTypes.DATETIME)
+    def get_next_run_at(self, obj):
+        # Asked once for the whole list.
+        if "job_on" not in self.context:
+            self.context["job_on"] = job_state("inventory").on
+        return runner.next_run_at(obj) if self.context["job_on"] else None
+
+    @staticmethod
+    def _last(obj) -> list:
+        """The last run of each kind, the newest first."""
+        if not hasattr(obj, "_last_runs"):
+            obj._last_runs = sorted(
+                obj.runs.filter(kind__in=obj.kinds).order_by("kind", "-created_at")
+                .distinct("kind"), key=lambda r: r.created_at, reverse=True)
+        return [{"id": str(r.pk), "kind": r.kind, "status": r.status,
+                 "created_at": r.created_at, "finished_at": r.finished_at,
+                 "counts": r.counts or {}} for r in obj._last_runs]
+
     def get_last_run(self, obj) -> dict | None:
-        r = obj.runs.order_by("-created_at").first()
-        if r is None:
-            return None
-        return {"id": str(r.pk), "status": r.status, "created_at": r.created_at,
-                "finished_at": r.finished_at, "counts": r.counts or {}}
+        return next(iter(self._last(obj)), None)
+
+    def get_last_runs(self, obj) -> list[dict]:
+        order = obj.kinds
+        return sorted(self._last(obj), key=lambda r: order.index(r["kind"]))
 
     def validate_name(self, value):
         value = (value or "").strip()
@@ -528,8 +636,14 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
                 ids = {o.pk for o in picked}
                 if visible.filter(pk__in=ids).count() != len(ids):
                     raise ValidationError({ID_FIELDS[field]: "Not found."})
-        kind = attrs.get("kind") or (self.instance.kind if self.instance else "inventory")
-        self._check_wide_scope(attrs, tenant, user, kind)
+        if "kinds" in attrs:
+            if attrs.get("kind", attrs["kinds"][0]) not in attrs["kinds"]:
+                raise ValidationError({"kind": "Not among kinds. Send one of the two."})
+            attrs.pop("kind", None)
+            kinds = attrs["kinds"]
+        else:
+            kinds = self.instance.kinds if self.instance else [attrs.get("kind", "inventory")]
+        self._check_wide_scope(attrs, tenant, user, kinds)
         runs_on = attrs.get("runs_on") or (self.instance.runs_on if self.instance else "server")
         if runs_on == "outpost":
             outpost = attrs["outpost"] if "outpost" in attrs else (
@@ -542,8 +656,8 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
         moved = self.instance is not None and runs_on != self.instance.runs_on
         if engine == "nmap" and (self.instance is None or moved
                                  or self.instance.scan_engine != "nmap"):
-            if kind != "service_scan":
-                raise ValidationError({"scan_engine": "Only a service scan has an engine."})
+            if "service_scan" not in kinds:
+                raise ValidationError({"scan_engine": "Only a scan of ports has an engine."})
             # On the server, the server's nmap; on Outposts, theirs (a run
             # says per host when one has none).
             reason = nmap_engine.why_not(tenant) if runs_on == "server" \
@@ -561,7 +675,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
                 raise ValidationError({"shared_credential_id": "Not found."})
         return attrs
 
-    def _check_wide_scope(self, attrs, tenant, user, kind):
+    def _check_wide_scope(self, attrs, tenant, user, kinds):
         """Global is chosen on purpose, and the kinds not tied to one site are
         added only by someone who sees every host they can reach: a site
         role may add a region only when every site in it is theirs."""
@@ -572,18 +686,22 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
                 raise ValidationError({"scope_global": "Confirm scanning everything in "
                                                        "the tenant (confirm_global)."})
         added = {}
+        scans = "service_scan" in kinds
+        new_scan = scans and inst is not None and "service_scan" not in inst.kinds
         if attrs.get("scope_global") and not (inst and inst.scope_global):
             added["scope_global"] = True
         for field in WIDE_FIELDS:
             if field not in attrs:
                 continue
-            before = set(getattr(inst, field).values_list("pk", flat=True)) if inst else set()
+            # Addresses are new to a profile that starts to scan them.
+            before = set(getattr(inst, field).values_list("pk", flat=True)) \
+                if inst and not new_scan else set()
             new = [o for o in attrs[field] if o.pk not in before]
             if new:
                 added[field] = new
         if not added or user.is_superuser:
             return
-        slugs = ["device", "virtualmachine"] + (["ipaddress"] if kind == "service_scan" else [])
+        slugs = ["device", "virtualmachine"] + (["ipaddress"] if scans else [])
         if all(rbac.row_filter(user, tenant, s, "view") is True for s in slugs):
             return
         for field in added:
@@ -601,29 +719,49 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             raise ValidationError({key: "Needs access to every site."})
 
 
+def _wider(profile, before) -> bool:
+    """Whether it now does what :func:`_covers` said it didn't. Leaving a kind
+    out is no reason to sign again."""
+    if before is None:
+        return False
+    ids, kinds, scan = _covers(profile)
+    return ids != before[0] or bool(kinds - before[1]) \
+        or (scan is not None and before[2] is not None and scan != before[2])
+
+
+def _covers(profile) -> tuple:
+    """What an authorisation covers: the scope, what is done there, and for
+    ports which and how."""
+    # The engine decides what is sent to each host (built-in connects or nmap's
+    # probes), so a change of engine is a new authorisation too.
+    scan = (json.dumps(profile.ports or [], sort_keys=True), profile.scan_engine) \
+        if "service_scan" in profile.kinds else None
+    return _scope_ids(profile), frozenset(profile.kinds), scan
+
+
 def _scope_ids(profile) -> tuple:
-    """What an authorisation covers: the scope, and for a service scan the
-    ports too (a wider port list is a new authorisation)."""
+    """Which hosts, and from where."""
     ids = (*(frozenset(getattr(profile, f).values_list("pk", flat=True))
              for f in SCOPE_MEMBERS), profile.scope_global)
     # Where it runs is part of what was authorised: another vantage point
     # reaches other networks.
-    ids = (*ids, profile.runs_on, str(profile.outpost_id or ""))
-    if profile.kind == "service_scan":
-        # The engine decides what is sent to each host (built-in connects or
-        # nmap's probes), so a change of engine is a new authorisation too.
-        return (*ids, json.dumps(profile.ports or [], sort_keys=True), profile.scan_engine)
-    return ids
+    return (*ids, profile.runs_on, str(profile.outpost_id or ""))
 
 
 def _nmap_rose(profile, before: tuple | None) -> bool:
     """Whether an nmap service scan now probes harder than when it was
     authorised: a higher version intensity or a faster timing template."""
-    if before is None or profile.kind != "service_scan" or profile.scan_engine != "nmap":
+    if before is None or "service_scan" not in profile.kinds or profile.scan_engine != "nmap":
         return False
     intensity, timing = before
     return (profile.nmap_version_intensity or 0) > (intensity or 0) \
         or (profile.nmap_timing or 0) > (timing or 0)
+
+
+#: Profiles in one bulk run.
+RUN_MAX = 100
+AUTHORISED = ["authorised_by", "authorised_by_name", "authorised_at", "authorised_accept",
+              "authorised_map"]
 
 
 class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
@@ -631,7 +769,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     and who authorised it. Writing ``authorisation`` (a non-empty statement)
     records the caller and the time as the authoriser; a change to what it
     covers without one - the scope, Runs on, for a service scan the ports,
-    the engine, or a higher nmap intensity or timing - clears the
+    the engine, or a higher nmap intensity or timing, following neighbours
+    switched on, accepting more by itself, one more kind - clears the
     authorisation, and a profile without one never runs. Filters:
     ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
     ``bulk-delete`` removes profiles with their runs, as the single delete."""
@@ -642,7 +781,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         "device_types", "device_roles")
     serializer_class = InventoryProfileSerializer
     rbac_action_map = {**BulkEditMixin.rbac_action_map,
-                       "run": "scan", "hosts": "view", "host_keys": "view"}
+                       "run": "scan", "bulk_run": "scan", "hosts": "view", "host_keys": "view"}
     bulk_edit = BulkEditSpec(fields=("enabled",), tags=False)
 
     def initial(self, request, *args, **kwargs):
@@ -661,8 +800,9 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         if q:
             qs = qs.filter(Q(name__icontains=q) | Q(description__icontains=q))
         kind = (p.get("kind") or "").strip()
-        if kind:
-            qs = qs.filter(kind__in=[k for k in kind.split(",") if k])
+        if kind and self.action != "hosts":
+            kinds = [k for k in kind.split(",") if k]
+            qs = qs.filter(Q(kind__in=kinds) | Q(also_kind__in=kinds))
         policy = (p.get("policy") or "").strip()
         if policy:
             # Profiles whose own scope names what this monitoring policy is
@@ -672,44 +812,159 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             qs = qs.filter(q).distinct() if q is not None else qs.none()
         return qs.order_by("name", "pk")
 
-    def _stamp(self, profile, data, before_scope, before_nmap=None):
+    def _may_scan(self, profile) -> bool:
+        user = self.request.user
+        return user.is_superuser or rbac.can_act_on(
+            user, profile.tenant, "inventoryprofile", "scan", profile)
+
+    @staticmethod
+    def _on_schedule(profile) -> bool:
+        return bool(profile.enabled and profile.interval_hours and profile.authorised)
+
+    def _ask_to_start(self, profile, was_on: bool, signed: bool) -> None:
+        """A schedule runs with nobody's rights but its own, so what sets one
+        going takes what pressing Run now takes: ``scan``."""
+        if (signed or (self._on_schedule(profile) and not was_on)) \
+                and not self._may_scan(profile):
+            raise PermissionDenied(
+                "scan on the profile required to authorise it or to start its schedule.")
+
+    def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True,
+               was_on=False, accepted=None):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
         text = (data.get("authorisation") or "").strip() if given else profile.authorisation
-        changed_scope = (before_scope is not None and before_scope != _scope_ids(profile)) \
-            or _nmap_rose(profile, before_nmap)
+        changed_scope = _wider(profile, before_scope) \
+            or _nmap_rose(profile, before_nmap) \
+            or (profile.follow_neighbours and not followed) \
+            or (accepted is not None and accepted != (profile.auto_accept, profile.auto_map)
+                and (automatic.wider(profile) or automatic.maps_wider(profile)))
         fields = []
         if given and text:
             profile.authorised_by = user
             profile.authorised_by_name = user.get_username()[:150]
             profile.authorised_at = timezone.now()
-            fields = ["authorised_by", "authorised_by_name", "authorised_at"]
+            profile.authorised_accept = automatic.wanted(profile)
+            profile.authorised_map = automatic.wanted_map(profile)
+            profile.accept_problem = ""
+            fields = [*AUTHORISED, "accept_problem"]
         elif (given and not text) or changed_scope:
             profile.authorised_by = None
             profile.authorised_by_name = ""
             profile.authorised_at = None
-            fields = ["authorised_by", "authorised_by_name", "authorised_at"]
+            profile.authorised_accept = profile.authorised_map = "off"
+            fields = AUTHORISED
         if fields:
             profile.save(update_fields=fields)
+        self._ask_to_start(profile, was_on, signed=bool(given and text))
+
+    def _ask_where(self, profile, before) -> None:
+        """What says which hosts a kept login is sent to asks as Set login
+        does: choosing one for the profile, its hosts while it has one, and the
+        Outpost that is handed the logins (``core.secret_routes``). ``before``:
+        ``(credential, scope, where it runs)`` as they were."""
+        if "inventory" not in profile.kinds:
+            return  # a scan of ports signs in nowhere
+        pinned, runs = profile.shared_credential, (profile.runs_on, profile.outpost_id)
+        login, scope_was, ran = before
+        if runs != ran and profile.runs_on != "server":
+            decides_outpost(self.request, profile.tenant,
+                            f"have an Outpost read the hosts of {profile.name}")
+        if pinned is None:
+            beyond = False
+        elif (pinned.pk, _scope_ids(profile)) != (login, scope_was):
+            decides(self.request, f"send {pinned.name} to the hosts of {profile.name}")
+            user = self.request.user
+            beyond = user.is_superuser or (
+                rbac.can_act_on(user, profile.tenant, "sharedcredential", "change", pinned)
+                and shared_credential_site_limit(user, profile.tenant, "change") is None)
+        else:
+            return
+        if beyond != profile.login_beyond_scope:
+            profile.login_beyond_scope = beyond
+            profile.save(update_fields=["login_beyond_scope"])
+
+    @action(detail=False, methods=["post"], url_path="bulk-update")
+    def bulk_update(self, request):
+        ids = bulk_ids(request)
+        fields = request.data.get("fields")
+        if isinstance(fields, dict) and fields.get("enabled") is True:
+            for profile in self.get_queryset().filter(pk__in=ids, enabled=False):
+                was, profile.enabled = self._on_schedule(profile), True
+                self._ask_to_start(profile, was, signed=False)
+        return super().bulk_update(request)
 
     def perform_create(self, serializer):
         try:
             with transaction.atomic():
                 super().perform_create(serializer)
+                self._ask_where(serializer.instance, (None, None, ("server", None)))
                 self._stamp(serializer.instance, self.request.data, None)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
     def perform_update(self, serializer):
-        before = _scope_ids(serializer.instance)
+        before = _covers(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
+        followed = serializer.instance.follow_neighbours
+        accepted = (serializer.instance.auto_accept, serializer.instance.auto_map)
+        was_on = self._on_schedule(serializer.instance)
+        # One that starts to sign in asks as a new one does.
+        where = (serializer.instance.shared_credential_id, before[0],
+                 (serializer.instance.runs_on, serializer.instance.outpost_id)) \
+            if "inventory" in serializer.instance.kinds else (None, None, ("server", None))
         try:
             with transaction.atomic():
                 super().perform_update(serializer)
-                self._stamp(serializer.instance, self.request.data, before, nmap)
+                self._ask_where(serializer.instance, where)
+                self._stamp(serializer.instance, self.request.data, before, nmap, followed,
+                            was_on, accepted)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
+
+    def _may_log_in(self, profile) -> None:
+        """An inventory run signs in with the logins the caller may view."""
+        if "inventory" in profile.kinds and not self.request.user.is_superuser \
+                and not rbac.has_action(self.request.user, profile.tenant, "devicecredential",
+                                        "view"):
+            text = "This reads installed software, so it needs view on Device credentials."
+            if "service_scan" in profile.kinds:
+                text += " For the ports alone, use a profile with only Open ports."
+            raise PermissionDenied(text)
+
+    @extend_schema(summary="Run several profiles now", tags=["discovery"],
+                   request=OpenApiTypes.OBJECT,
+                   responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+    @action(detail=False, methods=["post"], url_path="bulk-run")
+    def bulk_run(self, request):
+        """``{ids: [...]}``, at most 100: queue a run of each, with the rights
+        and checks of ``run`` for every one. Answers ``started`` (the runs, two
+        of a profile that does both)
+        and ``refused`` (``[{id, name, reason}]``); one that cannot run holds
+        up none of the others. New host keys are never accepted here."""
+        ids = bulk_ids(request, RUN_MAX)
+        rows = {str(p.pk): p for p in self.get_queryset().filter(pk__in=ids)}
+        started, refused = [], []
+        for pk in dict.fromkeys(ids):
+            profile = rows.get(pk)
+            if profile is None:
+                refused.append({"id": pk, "name": "", "reason": "Not found."})
+                continue
+            try:
+                if not self._may_scan(profile):
+                    raise PermissionDenied("You may not run this profile.")
+                self._may_log_in(profile)
+                runs = runner.start_all(profile, user=request.user)
+            except PermissionDenied as exc:
+                refused.append({"id": pk, "name": profile.name, "reason": str(exc.detail)})
+            except runner.RunRefused as exc:
+                refused.append({"id": pk, "name": profile.name, "reason": exc.message})
+            else:
+                for r in runs:
+                    r.profile = profile
+                    started.append(run_dict(r))
+        return Response({"started": started, "refused": refused})
 
     @extend_schema(summary="Run a profile now", tags=["discovery"], request=None,
                    responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
@@ -717,20 +972,18 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     def run(self, request, pk=None):
         """Queue a run. Needs ``scan`` on the profile and ``view`` on device
         credentials: the run logs in only with credentials the caller may
-        view, to hosts they may view."""
+        view, to hosts they may view. A profile that does both gets two runs:
+        the answer is the first, and ``runs`` has them all."""
         profile = self.get_object()
         tenant = profile.tenant
-        scan = profile.kind == "service_scan"
         # A service scan sends no credential; an inventory run logs in.
-        if not scan and not request.user.is_superuser and not rbac.has_action(
-                request.user, tenant, "devicecredential", "view"):
-            raise PermissionDenied("devicecredential.view required.")
+        self._may_log_in(profile)
         data = request.data if isinstance(request.data, dict) else {}
         first_use = data.get("accept_new_host_keys", False)
         if not isinstance(first_use, bool):
             raise ValidationError({"accept_new_host_keys": "true or false."})
-        if first_use and scan:
-            raise ValidationError({"accept_new_host_keys": "A service scan logs in nowhere."})
+        if first_use and "inventory" not in profile.kinds:
+            raise ValidationError({"accept_new_host_keys": "A scan of ports logs in nowhere."})
         if first_use:
             if not gate.first_use_keys_allowed():
                 raise ValidationError({"accept_new_host_keys":
@@ -738,12 +991,17 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             if not request.user.is_superuser and not rbac.has_action(
                     request.user, tenant, "sshhostkey", "change"):
                 raise PermissionDenied("sshhostkey.change required to accept host keys.")
+            # It says yes to every new host at once, and logs in to each.
+            decides(request, "accept new host keys as they come")
         try:
-            r = runner.start(profile, user=request.user, accept_new_host_keys=first_use)
+            runs = runner.start_all(profile, user=request.user,
+                                    accept_new_host_keys=first_use)
         except runner.RunRefused as exc:
             return Response({"detail": exc.message}, status=exc.status)
-        r.profile = profile
-        return Response(run_dict(r), status=202)
+        for r in runs:
+            r.profile = profile
+        out = [run_dict(r) for r in runs]
+        return Response({**out[0], "runs": out}, status=202)
 
     @extend_schema(summary="The hosts a profile reads", tags=["discovery"],
                    responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
@@ -751,13 +1009,17 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     def hosts(self, request, pk=None):
         """The scope as it resolves now, as the caller may see it: each host,
         its address, the credential it would use, and why it would be left
-        alone. Nothing is contacted."""
+        alone. Nothing is contacted. ``kind`` picks one of the profile's: its
+        addresses for ``service_scan``, its devices and VMs for ``inventory``."""
         profile = self.get_object()
+        kind = request.query_params.get("kind") or profile.kinds[0]
+        if kind not in profile.kinds:
+            raise ValidationError({"kind": f"One of: {', '.join(profile.kinds)}."})
         user = None if request.user.is_superuser else request.user
         remote = profile.runs_on != "server"
-        if profile.kind == "service_scan":
+        if kind == "service_scan":
             targets = services.resolve(profile, user=user, outpost=remote)
-            where = outposts.preview(profile, targets) if remote else {}
+            where = outposts.preview(profile, targets, kind) if remote else {}
             rows = [{
                 "kind": t.kind or "ipaddress", "id": str(t.host.pk if t.host else t.ip.pk),
                 "name": str(t.host) if t.host is not None else t.address,
@@ -772,7 +1034,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                              "truncated": services.truncated(profile, user=user)})
         out = []
         targets = scope.resolve(profile, user=user, outpost=remote)
-        where = outposts.preview(profile, targets) if remote else {}
+        where = outposts.preview(profile, targets, kind) if remote else {}
         for t in targets:
             out.append({
                 "kind": t.kind, "id": str(t.host.pk), "name": str(t.host),
@@ -794,7 +1056,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         user = None if request.user.is_superuser else request.user
         devices, vms = scope._host_querysets(profile, user)
         rows = pending_host_keys(request, profile.tenant, devices.values("pk"),
-                                 vms.values("pk"))
+                                 vms.values("pk"),
+                                 profile)
         return Response({"results": rows, "count": len(rows)})
 
 
@@ -923,6 +1186,15 @@ def _visible_hosts_q(request, tenant, prefix="", *, addresses=False):
     return q
 
 
+def _found_q(request, tenant) -> Q:
+    """Rows of neighbours that are no device, found from a device the caller
+    may view."""
+    devices = rbac.restrict_queryset(Device.objects.filter(tenant=tenant), request.user,
+                                     tenant, "device", "view")
+    return Q(device__isnull=True, virtual_machine__isnull=True, ip_address__isnull=True,
+             found_from__in=devices.values("pk"))
+
+
 class InventoryRunViewSet(viewsets.ViewSet):
     """Runs of the profiles the caller may view, newest first. Filters:
     ``profile``, ``status``."""
@@ -934,6 +1206,8 @@ class InventoryRunViewSet(viewsets.ViewSet):
         if not request.user.is_superuser and not rbac.has_action(
                 request.user, tenant, "inventoryprofile", "view"):
             raise PermissionDenied("inventoryprofile.view required.")
+        # A run whose worker died is not shown as running.
+        follow.give_up_silent()
         return tenant, InventoryRun.objects.filter(
             tenant=tenant, profile__in=_visible_profiles(request, tenant).values("pk")
         ).select_related("profile")
@@ -986,27 +1260,55 @@ class InventoryRunViewSet(viewsets.ViewSet):
         """The hosts the run considered that the caller may view: status,
         transport, address, package counts. Filter: ``status``."""
         r = self._get(request, pk)
-        qs = InventoryHostResult.objects.filter(run=r).filter(
-            _visible_hosts_q(request, r.tenant, addresses=r.kind == "service_scan")
-        ).select_related("device", "virtual_machine")
+        visible = _visible_hosts_q(request, r.tenant, addresses=r.kind == "service_scan")
+        if r.kind == "follow" and not request.user.is_superuser:
+            visible |= _found_q(request, r.tenant)
+        qs = InventoryHostResult.objects.filter(run=r).filter(visible).select_related("device", "virtual_machine")
         status = (request.query_params.get("status") or "").strip()
         if status:
             qs = qs.filter(status__in=[s for s in status.split(",") if s])
+
+        who = Accepters(r.tenant, request.user)
 
         def rows(page):
             return [{
                 "id": str(h.pk),
                 "device": _ref(h.device), "virtual_machine": _ref(h.virtual_machine),
+                "name": h.name, "step": h.step,
                 "address": h.address, "status": h.status, "transport": h.transport,
                 "credential_source": h.credential_source, "key_first_use": h.key_first_use,
                 "attempts": h.attempts or [],
-                "message": h.message, "packages": h.packages, "added": h.added,
+                "message": h.message, "can_accept_key": _who_can_accept(who, h),
+                "packages": h.packages, "added": h.added,
                 "removed": h.removed, "updated": h.updated, "finished_at": h.finished_at,
                 "ip_address": str(h.ip_address_id) if h.ip_address_id else None,
                 "services": h.services, "connects": h.connects, "engine": h.engine,
             } for h in page]
 
-        return _paginate(request, qs.order_by("status", "address", "pk"), rows)
+        order = ("status", "address", "pk")
+        if r.kind == "follow":
+            # The way it went; the phones it left alone last.
+            qs = qs.annotate(_left=Case(When(status="not_followed", then=1), default=0))
+            order = ("_left", "step", *order)
+        return _paginate(request, qs.order_by(*order), rows)
+
+    @extend_schema(summary="Cancel a run that follows neighbours", tags=["discovery"],
+                   request=None, responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        """Stops before the next device is read. Needs ``scan`` on the run's
+        profile. 409 when the run is over, or of another kind."""
+        r = self._get(request, pk)
+        if not request.user.is_superuser and not rbac.can_act_on(
+                request.user, r.tenant, "inventoryprofile", "scan", r.profile):
+            raise PermissionDenied("scan on the profile required.")
+        if r.kind != "follow":
+            return Response({"detail": "Only following neighbours can be cancelled."},
+                            status=409)
+        if not follow.cancel(r):
+            return Response({"detail": "The run is over."}, status=409)
+        r.refresh_from_db()
+        return Response(run_dict(r))
 
     @extend_schema(summary="Host keys to review for a run's hosts", tags=["discovery"],
                    responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
@@ -1019,8 +1321,77 @@ class InventoryRunViewSet(viewsets.ViewSet):
         rows = pending_host_keys(
             request, r.tenant,
             hosts.filter(device__isnull=False).values("device_id"),
-            hosts.filter(virtual_machine__isnull=False).values("virtual_machine_id"))
+            hosts.filter(virtual_machine__isnull=False).values("virtual_machine_id"), r.profile)
         return Response({"results": rows, "count": len(rows)})
+
+
+# ─── following neighbours ────────────────────────────────────────────────────
+
+
+@extend_schema(summary="Follow neighbours from a switch", tags=["discovery"],
+               request=OpenApiTypes.OBJECT, methods=["GET", "POST"],
+               responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def discovery_follow(request):
+    """``GET``: the profiles the caller may run that allow following
+    neighbours (``follow_neighbours``), each with the reason it can't carry a run now (``""`` when it can), and the limits. ``POST {profile,
+    devices: [id] | prefix: id, steps, limit}`` queues a run (202). It needs
+    ``scan`` on the profile and *change* on the devices it starts from, as
+    Poll now does. It creates nothing: what it finds is under Neighbours."""
+    tenant = gate.require(request)
+    user = request.user
+    profiles = InventoryProfile.objects.filter(tenant=tenant)
+    if not user.is_superuser:
+        profiles = rbac.restrict_queryset(profiles, user, tenant, "inventoryprofile", "scan")
+    if request.method == "GET":
+        return Response({
+            "profiles": [{"id": str(p.pk), "name": p.name, "reason": follow.usable(p)}
+                         for p in profiles.filter(follow_neighbours=True).order_by("name")],
+            "steps": {"default": follow.STEPS_DEFAULT, "max": follow.STEPS_MAX},
+            "limit": {"default": follow.LIMIT_DEFAULT, "max": follow.LIMIT_MAX},
+        })
+    data = request.data if isinstance(request.data, dict) else {}
+    errors, options = {}, {"devices": [], "prefix": None}
+    for name, default, top in (("steps", follow.STEPS_DEFAULT, follow.STEPS_MAX),
+                               ("limit", follow.LIMIT_DEFAULT, follow.LIMIT_MAX)):
+        value = data.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
+            errors[name] = f"From 1 to {top}."
+        options[name] = value
+    profile = None
+    try:
+        profile = profiles.filter(pk=uuid.UUID(str(data.get("profile") or ""))).first()
+    except ValueError:
+        pass
+    if profile is None:
+        errors["profile"] = "Pick a profile you may run."
+    raw = data.get("devices") or []
+    prefix = data.get("prefix") or None
+    if not isinstance(raw, list) or len(raw) > follow.STARTS_MAX:
+        errors["devices"] = f"At most {follow.STARTS_MAX} devices."
+    elif bool(raw) == bool(prefix):
+        errors["devices"] = "Pick a device or a prefix to start from."
+    else:
+        try:
+            options["devices"] = sorted({str(uuid.UUID(str(i))) for i in raw})
+            options["prefix"] = str(uuid.UUID(str(prefix))) if prefix else None
+        except ValueError:
+            errors["prefix" if prefix else "devices"] = "Not a valid id."
+    if not errors:
+        found = follow.start_devices(profile, options, user)
+        if options["devices"] and len(found) != len(options["devices"]):
+            errors["devices"] = "Pick devices you may change."
+        elif not found:
+            errors["prefix"] = "No device you may change has its address in this prefix."
+    if errors:
+        raise ValidationError(errors)
+    try:
+        r = follow.start(profile, options, user=user)
+    except runner.RunRefused as exc:
+        return Response({"detail": exc.message}, status=exc.status)
+    r.profile = profile
+    return Response(run_dict(r), status=202)
 
 
 # ─── host keys to review ─────────────────────────────────────────────────────
@@ -1028,11 +1399,12 @@ class InventoryRunViewSet(viewsets.ViewSet):
 ACCEPT_MAX = 500
 
 
-def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
-    """Observed host keys not yet accepted, on the given hosts, that the
-    caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
+def pending_host_keys(request, tenant, dev_ids, vm_ids, profile=None) -> list[dict]:
+    """Observed host keys not yet accepted for where their host is reached now,
+    on the given hosts, that the caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
     the host already has an accepted key of the same type - this one
     differs, so it is never bulk-accepted."""
+    from monitoring.host_key_trust import Reach, address_of, bare
     from monitoring.models import SSHHostKey
 
     user = request.user
@@ -1040,7 +1412,9 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
         raise PermissionDenied("sshhostkey.view required.")
     host_q = Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)
     keys = SSHHostKey.objects.filter(tenant=tenant).filter(host_q).filter(
-        _visible_hosts_q(request, tenant)).select_related("device", "virtual_machine")
+        _visible_hosts_q(request, tenant)).select_related(
+        "device__primary_ip", "device__oob_ip", "virtual_machine__primary_ip",
+    ).prefetch_related("acceptances")
     if not user.is_superuser:
         keys = rbac.restrict_queryset(keys, user, tenant, "sshhostkey", "view")
         changeable = set(rbac.restrict_queryset(
@@ -1055,16 +1429,23 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
     accepted |= set(SSHHostKey.objects.filter(tenant=tenant, uploaded=True).filter(
         host_q).values_list("device_id", "virtual_machine_id", "key_type"))
     out = []
+    reach = Reach(tenant, also=(profile.shared_credential.port,) if (
+        profile and profile.login_beyond_scope and profile.shared_credential_id) else ())
     for k in keys:
-        if k.uploaded or not k.observed:
+        # One accepted for another address or port waits for a person again.
+        moved = k.uploaded and not reach.counts_here(k)
+        if (k.uploaded and not moved) or not (k.observed or moved):
             continue
-        mismatch = (k.device_id, k.virtual_machine_id, k.key_type) in accepted
         host = k.device or k.virtual_machine
-        ip = getattr(host, "primary_ip", None)
+        if moved and not address_of(host):
+            continue
+        mismatch = not moved and (k.device_id, k.virtual_machine_id, k.key_type) in accepted
         out.append({
             "id": str(k.pk),
             "device": _ref(k.device), "virtual_machine": _ref(k.virtual_machine),
-            "address": str(ip.ip_address).split("/")[0] if ip is not None else "",
+            "address": address_of(host),
+            "accepted_for": sorted({bare(p.address) for p in k.acceptances.all()
+                                    if not p.checks_only}) if moved else [],
             "key_type": k.key_type, "fingerprint": k.fingerprint_sha256,
             "first_seen": k.first_seen, "last_seen": k.last_seen,
             "mismatch": mismatch,
@@ -1087,6 +1468,7 @@ def discovery_accept_host_keys(request):
     accepted key of the same type on its host is refused, never accepted in
     bulk; ids of another tenant or out of the caller's scope count as not
     found. Each acceptance is change-logged."""
+    from monitoring.host_key_trust import accepted_already, guard
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import accept_observed
 
@@ -1106,10 +1488,17 @@ def discovery_accept_host_keys(request):
             raise PermissionDenied("sshhostkey.change required.")
         qs = rbac.restrict_queryset(qs, user, tenant, "sshhostkey", "change")
     seen = qs.count()
+    new = [k.host for k in qs.select_related("device", "virtual_machine", "ip_address")
+           if not accepted_already(k)]
+    if new:
+        guard(request, new)
     accepted, refused = [], []
     with transaction.atomic():
         for k in qs.select_for_update(of=("self",)):
             if k.uploaded:
+                # For the address its host has now.
+                accept_observed(k, by=user)
+                accepted.append(str(k.pk))
                 continue
             if SSHHostKey.objects.filter(
                     tenant=tenant, device_id=k.device_id, virtual_machine_id=k.virtual_machine_id,
@@ -1117,7 +1506,7 @@ def discovery_accept_host_keys(request):
                 refused.append({"id": str(k.pk),
                                 "reason": "Differs from the host's accepted key."})
                 continue
-            accept_observed(k)
+            accept_observed(k, by=user)
             accepted.append(str(k.pk))
     return Response({"accepted": accepted, "refused": refused,
                      "not_found": len(set(ids)) - seen})
@@ -1257,6 +1646,8 @@ def os_dict(f: HostOsFact | None) -> dict | None:
             "edition": f.edition, "display_version": f.display_version,
             "installation_type": f.installation_type, "architecture": f.architecture,
             "hotfixes": f.hotfixes or [], "features": f.features or [],
+            "windows_parts": f.windows_parts or {},
+            "antivirus": f.antivirus, "antivirus_programs": host_antivirus.as_dict(f),
             "transport": f.transport, "collected_at": f.collected_at}
 
 
@@ -1353,6 +1744,10 @@ def host_packages(request, kind: str, pk):
 
     response = _paginate(request, rows.order_by("name", "arch", "pk"), page_rows)
     response.data["os"] = os_dict(fact)
+    updates = host_updates.state(fact)
+    if updates is not None:
+        response.data["os"]["updates"] = {
+            **updates, "count": HostUpdate.objects.filter(tenant=tenant, **{kind: host}).count()}
     from .advisories import host_state
 
     # Whether the store holds advisory data for these packages yet.

@@ -246,6 +246,13 @@ MODULE_PANEL_PORTS = importlib.import_module(
 MODULE_TYPE_LOCALITY = importlib.import_module(
     "auth_api.migrations.0060_site_roles_module_type_locality"
 )
+DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
+LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
+BLUEPRINTS = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
+STATIONS = importlib.import_module("auth_api.migrations.0069_site_roles_stations")
+CABLES = importlib.import_module("auth_api.migrations.0071_site_roles_cables")
+PREFIX_ROLES = importlib.import_module("auth_api.migrations.0072_site_roles_prefix_roles")
+IO_SYSTEMS = importlib.import_module("auth_api.migrations.0073_site_roles_io_systems")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -363,12 +370,17 @@ class SiteRoleUpgradeTests(TestCase):
             | set(VULN_EXCEPTIONS.NEW_TYPES)
             | set(DEPENDENCIES.NEW_TYPES)
             | set(PATHWAYS.NEW_TYPES)
-            | set(CABLE_WAYS.NEW_TYPES),
+            | set(CABLE_WAYS.NEW_TYPES)
+            | set(DELIVERIES.NEW_TYPES)
+            | set(BLUEPRINTS.NEW_TYPES)
+            | set(STATIONS.NEW_TYPES)
+            | set(IO_SYSTEMS.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
-            | MODULE_TYPE_LOCALITY.CATALOG_TYPES,
+            | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES
+            | BLUEPRINTS.CATALOG_TYPES | PREFIX_ROLES.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -438,7 +450,8 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + ROUTING_ROWS.NEW_CATALOGS + RPKI.NEW_CATALOGS
                 + SENSITIVITY.NEW_CATALOGS + DEPENDENCIES.NEW_CATALOGS
                 + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
-                + MODULE_PANEL_PORTS.NEW_CATALOGS
+                + MODULE_PANEL_PORTS.NEW_CATALOGS + BLUEPRINTS.NEW_CATALOGS
+                + PREFIX_ROLES.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -789,6 +802,9 @@ class RoutedViewsetsRestrictTests(_RoutedViewBase):
     listed, read and deleted another site's rows."""
 
     maxDiff = None
+    #: Cut by what may be viewed; a change asks for every host the row reaches
+    #: (compliance.tests_auto_tags).
+    BY_THEIR_HOSTS = {"TagRuleViewSet"}
 
     def test_every_site_scoped_viewset_restricts_its_queryset(self):
         scoped = set(SITE_PATHS) | set(CATALOG_SITE_PATHS)
@@ -812,6 +828,8 @@ class RoutedViewsetsRestrictTests(_RoutedViewBase):
                 view = self._view(cls, action, method)
                 with mock.patch.object(rbac, "restrict_queryset", side_effect=record):
                     view.get_queryset()
+                if cls.__name__ in self.BY_THEIR_HOSTS and (slug, "view") in seen:
+                    continue
                 if (slug, verb) not in seen:
                     bypass.append(f"{cls.__module__}.{cls.__name__}.{action} ({slug})")
             checked.add(slug)
@@ -1053,6 +1071,232 @@ class SiteRoleModulePanelPortUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
             self.assertIn(slug, catalog.object_types)
         self.assertEqual(len(view.object_types), len(set(view.object_types)))
         self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleDeliveryUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0063 gives the site viewers and editors deliveries, so a site role
+    sends and confirms without being set up again."""
+
+    def test_roles_gain_deliveries(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS):
+            mod.forwards(django_apps, None)
+        # 0060 to 0062 write nothing to the roles.
+        DELIVERIES.forwards(django_apps, None)
+        DELIVERIES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("delivery", view.object_types)
+        self.assertIn("delivery", edit.object_types)
+        self.assertEqual(len(edit.object_types), len(set(edit.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+        self.assertTrue(rbac.has_action(self.user, self.tenant, "delivery", "change"))
+
+
+
+class SiteRoleBlueprintUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0066 gives the site roles blueprint deployments, and the viewers and the
+    editors' catalog view blueprints. No role gains deploy."""
+
+    def test_roles_gain_blueprints(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES):
+            mod.forwards(django_apps, None)
+        BLUEPRINTS.forwards(django_apps, None)
+        BLUEPRINTS.forwards(django_apps, None)
+        for perm in (view, edit, catalog, custom):
+            perm.refresh_from_db()
+        self.assertIn("blueprintdeployment", view.object_types)
+        self.assertIn("blueprint", view.object_types)
+        self.assertIn("blueprintdeployment", edit.object_types)
+        self.assertNotIn("blueprint", edit.object_types)
+        self.assertIn("blueprint", catalog.object_types)
+        self.assertNotIn("blueprintdeployment", catalog.object_types)
+        for perm in (view, edit, catalog):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+            self.assertNotIn("deploy", perm.actions)
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleStationUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0069 gives the site roles PLC stations, after every role migration
+    before it - blueprints included - has run."""
+
+    def test_roles_gain_stations(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS):
+            mod.forwards(django_apps, None)
+        STATIONS.forwards(django_apps, None)
+        STATIONS.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("station", view.object_types)
+        self.assertIn("station", edit.object_types)
+        for perm in (view, edit):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(BLUEPRINTS.KNOWN, STATIONS.KNOWN)
+        self.assertIn("station", STATIONS.KNOWN)
+
+
+class SiteRoleCableUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0071 gives the site roles cables, after every role migration before it
+    - stations included - has run. 0070 is not a site-role migration."""
+
+    def test_roles_gain_cables(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS, STATIONS):
+            mod.forwards(django_apps, None)
+        CABLES.forwards(django_apps, None)
+        CABLES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("cable", view.object_types)
+        self.assertIn("cable", edit.object_types)
+        for perm in (view, edit):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+        self.assertTrue(rbac.has_action(self.user, self.tenant, "cable", "add"))
+        self.assertEqual(rbac.site_scope(self.user, self.tenant, "cable", "add"),
+                         {self.site_a.pk})
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(STATIONS.KNOWN, CABLES.KNOWN)
+        self.assertIn("cable", CABLES.KNOWN)
+
+    def test_roles_made_now_hold_cables(self):
+        from auth_api.api import assemble_site_role
+
+        made = assemble_site_role(self.tenant, "editor", [self.site_a], name="N")
+        edit = next(p for p in made if p.name == "N - site edit")
+        self.assertIn("cable", edit.object_types)
+        self.assertLessEqual(set(edit.object_types), IO_SYSTEMS.KNOWN | {"site"})
+        made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
+        self.assertIn("cable", made[0].object_types)
+
+
+class SiteRolePrefixRoleUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0072 gives the site viewers and silo editors' catalog view prefix
+    roles, and an editor that already writes IP roles writes prefix roles,
+    after every role migration before it has run."""
+
+    def _chain(self):
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS, STATIONS, CABLES):
+            mod.forwards(django_apps, None)
+
+    def test_roles_gain_prefix_roles(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        self._chain()
+        PREFIX_ROLES.forwards(django_apps, None)
+        PREFIX_ROLES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("prefixrole", view.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
+        self.assertEqual("iprole" in edit.object_types, "prefixrole" in edit.object_types)
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+    def test_viewer_without_ip_roles_gains_nothing(self):
+        view = self._role("A - site view", ["view"])
+        self._chain()
+        view.refresh_from_db()
+        self.assertIn("iprole", view.object_types)
+        view.object_types = [t for t in view.object_types if t != "iprole"]
+        view.save()
+        PREFIX_ROLES.forwards(django_apps, None)
+        view.refresh_from_db()
+        self.assertNotIn("prefixrole", view.object_types)
+
+    def test_editor_that_writes_ip_roles_writes_prefix_roles(self):
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        edit.object_types = sorted({*edit.object_types, "iprole", "status"})
+        edit.save()
+        plain = self._role("C - site edit", ["view", "add", "change", "delete"])
+        plain.object_types = sorted(set(plain.object_types) - {"iprole"})
+        plain.save()
+        self._chain()
+        PREFIX_ROLES.forwards(django_apps, None)
+        edit.refresh_from_db()
+        plain.refresh_from_db()
+        self.assertIn("prefixrole", edit.object_types)
+        self.assertNotIn("prefixrole", plain.object_types)
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(CABLES.KNOWN, PREFIX_ROLES.KNOWN)
+        self.assertIn("prefixrole", PREFIX_ROLES.KNOWN)
+
+    def test_roles_made_now_hold_prefix_roles(self):
+        from auth_api.api import assemble_site_role
+
+        made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
+        self.assertIn("prefixrole", made[0].object_types)
+        made = assemble_site_role(self.tenant, "editor", [self.site_a], name="S", silo=True)
+        catalog = next(p for p in made if p.name == "S - catalog view")
+        self.assertIn("prefixrole", catalog.object_types)
+
+
+class SiteRoleIoSystemUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0073 gives the site roles I/O systems, after every role migration
+    before it - prefix roles included - has run."""
+
+    def test_roles_gain_io_systems(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "station"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS, STATIONS, CABLES, PREFIX_ROLES):
+            mod.forwards(django_apps, None)
+        IO_SYSTEMS.forwards(django_apps, None)
+        IO_SYSTEMS.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        for perm in (view, edit):
+            self.assertEqual(perm.object_types.count("iosystem"), 1)
+        self.assertEqual(custom.object_types, ["device", "station"])
+        self.assertEqual(rbac.site_scope(self.user, self.tenant, "iosystem", "change"),
+                         {self.site_a.pk})
+
+    def test_a_role_without_stations_gains_nothing(self):
+        view = self._role("A - site view", ["view"])
+        STATIONS.forwards(django_apps, None)
+        view.refresh_from_db()
+        view.object_types = sorted(set(view.object_types) - {"station"})
+        view.save()
+        IO_SYSTEMS.forwards(django_apps, None)
+        view.refresh_from_db()
+        self.assertNotIn("iosystem", view.object_types)
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(PREFIX_ROLES.KNOWN, IO_SYSTEMS.KNOWN)
+        self.assertIn("iosystem", IO_SYSTEMS.KNOWN)
 
 
 def _generic_link_models():

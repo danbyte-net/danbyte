@@ -1,3 +1,7 @@
+import {
+  ServiceSeen,
+  ServiceSoftware,
+} from "@/components/columns/service-columns"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useHiddenCustomFieldKeys } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -180,6 +184,20 @@ function ServiceDetailBody({ service: s }: { service: Service }) {
       copy: s.device?.name ?? s.virtual_machine?.name ?? "",
     },
     {
+      label: "Software",
+      value: <ServiceSoftware service={s} />,
+      copy: s.software.map((i) => `${i.name} ${i.version}`.trim()).join(", "),
+    },
+    ...(s.seen.last_seen
+      ? [
+          {
+            label: "Last seen",
+            value: <ServiceSeen seen={s.seen} />,
+            copy: s.seen.last_seen,
+          },
+        ]
+      : []),
+    {
       label: "Description",
       value: s.description || dash,
       copy: s.description,
@@ -335,7 +353,13 @@ function MonitorButton({
 }) {
   const disabled = pending || busy || !!disabledReason
   const btn = (
-    <Button variant="outline" size="sm" onClick={onClick} disabled={disabled}>
+    <Button
+      writes="POST /api/services/{}/monitor/"
+      variant="outline"
+      size="sm"
+      onClick={onClick}
+      disabled={disabled}
+    >
       <Activity className="h-3.5 w-3.5" />
       {pending ? "Monitoring…" : "Monitor"}
     </Button>

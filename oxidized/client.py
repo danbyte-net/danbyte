@@ -34,6 +34,7 @@ import json
 from urllib.parse import quote, urlencode
 
 from core.ssrf import SafeSession, SSRFError
+from core.storable import loads
 
 #: The most a single response may carry. Network configs are kilobytes, a
 #: large chassis a few megabytes; past this something is wrong, and holding
@@ -42,6 +43,10 @@ MAX_BYTES = 10 * 1024 * 1024
 
 #: Bodies Oxidized answers with 200 when there is no such node or version.
 NOT_FOUND = ("node not found", "version not found")
+
+
+#: A web page, or JSON from something else (#584).
+NOT_OXIDIZED = "The server's answer isn't from oxidized-web. Check the address."
 
 
 class OxidizedError(RuntimeError):
@@ -130,11 +135,9 @@ class OxidizedClient:
     def _json(self, path: str):
         raw = self._request("GET", path)
         try:
-            return json.loads(raw)
+            return loads(raw)
         except ValueError as exc:
-            raise OxidizedError(
-                "The URL did not return JSON - check it points at oxidized-web."
-            ) from exc
+            raise OxidizedError(NOT_OXIDIZED) from exc
 
     @staticmethod
     def _text(raw: bytes) -> str:
@@ -145,8 +148,11 @@ class OxidizedClient:
     def nodes(self) -> list[dict]:
         data = self._json("/nodes.json")
         if not isinstance(data, list):
-            raise OxidizedError("/nodes.json did not return a list.")
-        return [n for n in data if isinstance(n, dict)]
+            raise OxidizedError(NOT_OXIDIZED)
+        nodes = [n for n in data if isinstance(n, dict) and n.get("name")]
+        if data and not nodes:
+            raise OxidizedError(NOT_OXIDIZED)
+        return nodes
 
     def fetch(self, name: str, group: str = "") -> str:
         prefix = _group_path(group)
@@ -160,7 +166,7 @@ class OxidizedClient:
         full = f"{group}/{name}" if group else name
         data = self._json(f"/node/version.json?{urlencode({'node_full': full})}")
         if not isinstance(data, list):
-            raise OxidizedError("/node/version.json did not return a list.")
+            raise OxidizedError(NOT_OXIDIZED)
         # ["node not found"] is the git output not knowing the node: no
         # history, not an error worth a red banner.
         return [v for v in data if isinstance(v, dict) and v.get("oid")]

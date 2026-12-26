@@ -547,7 +547,7 @@ class MappingApiTests(ApiBase):
         self.assertEqual([p["name"] for p in r.json()["results"]], ["ubuntu"])
         r = self.client.get("/api/eol/products/", {"platform": str(self.platform.id)})
         top = r.json()["suggestions"][0]
-        self.assertEqual((top["name"], top["cycle"]), ("ubuntu", "22.04"))
+        self.assertEqual((top["name"], top["cycle"], top["clear"]), ("ubuntu", "22.04", True))
         self.assertFalse(EolMapping.objects.exists())
         r = self.client.get("/api/eol/products/endoflife_date/ubuntu/")
         self.assertEqual(len(r.json()["releases"]), 3)
@@ -561,6 +561,99 @@ class MappingApiTests(ApiBase):
         self.assertEqual([p["id"] for p in r.json()["results"]], [str(self.platform.id)])
         r = self.client.get("/api/platforms/", {"eol": "eol"})
         self.assertEqual(r.json()["results"], [])
+
+
+class ClearProductTests(ApiBase):
+    """The one product a name stands for (``eol.ClearProducts``)."""
+
+    def setUp(self):
+        super().setUp()
+        enable()
+        for name, label, aliases, cycles in (
+                ("nginx", "nginx", [], ["1.28"]),
+                ("apache-http-server", "Apache HTTP Server", ["httpd"], ["2.4"]),
+                ("api-platform", "API Platform", [], ["4"]),
+                ("postgresql", "PostgreSQL", ["postgres"], ["16"]),
+                ("ubuntu", "Ubuntu", ["ubuntu-linux"], ["24.04", "22.04"]),
+                ("windows", "Microsoft Windows", [], ["11-26h2-w"]),
+                ("windows-server", "Microsoft Windows Server", [], ["2022"]),
+                ("esxi", "VMware ESXi", [], ["8.0"]),
+                ("one", "Twin", [], ["1"]), ("two", "Twin", [], ["1"])):
+            self.product(name, label, aliases, cycles)
+
+    def product(self, name, label, aliases=(), cycles=(), **kw):
+        return EolProduct.objects.create(
+            **{"source": "endoflife_date", **kw}, name=name, label=label, aliases=list(aliases),
+            releases=[{"name": c} for c in cycles])
+
+    def test_applications(self):
+        clear = eol.ClearProducts(self.tenant.pk)
+        for name, slug, want in (
+                ("nginx", "nginx", "nginx"), ("NGINX ", "x", "nginx"),
+                ("Apache", "apache", "apache-http-server"),
+                ("Postgres", "postgres", "postgresql"),
+                ("Windows Server", "windows-server", "windows-server"),
+                ("OpenSSH server", "openssh-server", None),
+                ("Danbyte platform", "danbyte-platform", None),
+                ("Java 8", "java-8", None), ("Twin", "twin", None),
+                # Name and slug say two things.
+                ("nginx", "postgresql", None), ("", "", None)):
+            with self.subTest(name):
+                p = clear.application(name, slug)
+                self.assertEqual(p and p.name, want)
+
+    def test_a_product_of_the_tenant_beside_the_catalogs(self):
+        self.product("nginx", "nginx", tenant=self.tenant, source="custom")
+        self.product("erp", "ERP", tenant=self.tenant, source="custom")
+        mine = eol.ClearProducts(self.tenant.pk)
+        self.assertIsNone(mine.application("nginx"))
+        self.assertEqual(mine.application("ERP").source, "custom")
+        other = eol.ClearProducts(self.make_tenant("o").pk)
+        self.assertEqual(other.application("nginx").source, "endoflife_date")
+        self.assertIsNone(other.application("ERP"))
+
+    def test_platforms_need_a_clear_cycle(self):
+        clear = eol.ClearProducts(self.tenant.pk)
+        for name, want in (
+                ("Ubuntu 24.04", ("ubuntu", "24.04")), ("Ubuntu 22.04 LTS", ("ubuntu", "22.04")),
+                ("Windows Server 2022", ("windows-server", "2022")),
+                ("VMware ESXi 8.0.3", ("esxi", "8.0")),
+                ("Ubuntu", None), ("Ubuntu 23.10", None), ("Windows 11 26H2", None),
+                ("Windows 11/2022/2025", None), ("My Ubuntu 24.04", None), ("Twin 1", None),
+                ("Debian 12", None), ("24.04", None)):
+            with self.subTest(name):
+                p, cycle = clear.platform(name)
+                self.assertEqual(p and (p.name, cycle), want)
+
+    def test_off_and_the_number_of_queries(self):
+        with self.assertNumQueries(1):
+            clear = eol.ClearProducts(self.tenant.pk)
+            for n in range(50):
+                clear.application(f"nginx{n}")
+        self.assertEqual(eol.clear_product(self.tenant.pk, "nginx").name, "nginx")
+        EolSettings.objects.update(enabled=False)
+        self.assertIsNone(eol.clear_product(self.tenant.pk, "nginx"))
+
+    def test_the_suggestions_say_which_is_clear(self):
+        from api.models import Application
+
+        self.login(self.admin)
+
+        def said(**params):
+            return [(s["name"], s["clear"]) for s in self.client.get(
+                "/api/eol/products/", params).json()["suggestions"]]
+
+        def app(name):
+            return Application.objects.create(tenant=self.tenant, name=name,
+                                              slug=name.lower().replace(" ", "-"))
+
+        self.assertEqual(said(application=app("OpenSSH server").pk),
+                         [("apache-http-server", False), ("windows-server", False)])
+        # First, also where the words have nothing in common.
+        self.product("bind", "ISC")
+        self.assertEqual(said(application=app("named").pk), [("bind", True)])
+        plain = Platform.objects.create(tenant=self.tenant, name="Ubuntu", slug="plain")
+        self.assertEqual(said(platform=plain.pk)[0], ("ubuntu", False))
 
 
 # ─── device / VM lists ───────────────────────────────────────────────────────

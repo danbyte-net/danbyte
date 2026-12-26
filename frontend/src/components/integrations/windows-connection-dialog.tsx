@@ -130,7 +130,7 @@ export function WindowsConnectionDialog({
               value={host}
               onChange={setHost}
               required
-              placeholder="10.0.0.45"
+              placeholder="10.0.0.65"
               error={fieldErrors.host}
             />
             <FormText
@@ -223,6 +223,7 @@ export function WindowsConnectionDialog({
             />
           </div>
           <FormFooter
+            writes="POST /api/windows-connections/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Add server"}

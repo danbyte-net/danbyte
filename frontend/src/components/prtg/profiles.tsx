@@ -189,6 +189,7 @@ export function PrtgProfiles({
         canManage && (
           <>
             <Button
+              writes="POST /api/prtg/profiles/starter/"
               size="sm"
               variant="outline"
               disabled={starter.isPending}
@@ -248,6 +249,7 @@ export function PrtgProfiles({
         </DialogContent>
       </Dialog>
       <ConfirmDialog
+        writes="DELETE /api/prtg/profiles/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete ${deleting?.name ?? "this profile"}?`}

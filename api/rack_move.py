@@ -51,6 +51,8 @@ from .models import (
     FrontPort,
     Interface,
     InventoryItem,
+    IoDevice,
+    IoSystem,
     IPAddress,
     MACAddress,
     Module,
@@ -62,6 +64,7 @@ from .models import (
     Rack,
     RearPort,
     Site,
+    Station,
     VirtualChassis,
 )
 
@@ -103,11 +106,20 @@ DEVICE_ROWS = (
     ("routing.EIGRPInstance", "device", "EIGRP {}", "asn"),
     ("routing.LDPInstance", "device", "LDP", None),
     ("routing.VTEP", "device", "VTEP", None),
+    # A marker linked to a moving device follows it; its role may be local.
+    ("api.SiteMarker", "device", "site marker {}", "label"),
+    # A device profile on a moving device; a site's local profile stays there.
+    ("profiles.DeviceProfileAssignment", "device", "profile {}", "profile__name"),
+    # A device's exception names no platform (its check constraint); listed
+    # so a new catalog key on it can't go unchecked.
+    ("vulnerabilities.VulnerabilityException", "device", "exception {}", "cve__vuln_id"),
 )
 # How a catalog is called in a reason; any other uses its verbose name.
 CATALOG_NOUNS = {
     "devicetype": "device type", "moduletype": "module type", "status": "status", "vrf": "VRF", "iprole": "IP role",
+    "prefixrole": "prefix role",
     "manufacturer": "manufacturer", "zone": "zone", "routetarget": "route target",
+    "devicerole": "device role", "platform": "platform",
 }
 # A long list of one kind stops here and says how many more.
 PER_KIND = 25
@@ -266,8 +278,28 @@ def _check_bays(p: Plan) -> None:
 def _check_placement(p: Plan) -> None:
     """A virtual chassis whose other members stay behind. (A racked device
     is never in a DIN cabinet - ``device_rack_or_cabinet`` - and a bay child
-    in one is stopped in ``_add_children``.)"""
+    in one is stopped in ``_add_children``.) The same for an
+    I/O system and a station (#570): the controller and its devices are at
+    one site. The devices are locked, so none joins one meanwhile."""
+    from .io_systems import lock_devices
+
     ids = p.device_ids
+    lock_devices(ids)
+    for m in (IoDevice.objects.filter(Q(device__in=ids) | Q(io_system__controller__in=ids))
+              .exclude(device__in=ids, io_system__controller__in=ids)
+              .select_related("io_system", "io_system__controller", "device")
+              .order_by("io_system_id").distinct("io_system_id")):
+        dev = m.device if m.device_id in ids else m.io_system.controller
+        p.block("io_system", "{dev} is in {system} with devices outside the rack.",
+                dev=dev.name,
+                system=Ref(IoSystem, m.io_system_id, f"I/O system {m.io_system.name}",
+                           "an I/O system"))
+    from .stations import split_by
+
+    for st, dev in split_by(ids):
+        p.block("station", "{dev} is in {station} with modules outside the rack.",
+                dev=dev.name,
+                station=Ref(Station, st.pk, f"station {st.name}", "a station"))
     chassis = {d.virtual_chassis_id: d for d in p.devices if d.virtual_chassis_id}
     if not chassis:
         return

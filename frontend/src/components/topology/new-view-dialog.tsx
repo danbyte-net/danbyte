@@ -4,7 +4,8 @@ import { useMutation } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
 import type { TopologyViewSaved, TopologyViewState } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -71,7 +72,7 @@ export function NewViewDialog({
       onOpenChange(false)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       // A duplicate name is refused by the database (409) or, should the
       // serializer ever check it, as a field error.
       if (err instanceof ApiError && err.status === 409) setError(TAKEN)

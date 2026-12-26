@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Plus, X } from "lucide-react"
 
+import { KeptBy } from "@/components/kept-by"
 import { apiAll } from "@/lib/api-all"
 import type {
   ASNMini,
@@ -79,6 +80,7 @@ export function BFDProfileForm({
     endpoint: "/api/routing/bfd-profiles/",
     queryKey: "bfd-profiles",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -296,6 +298,7 @@ export function EthernetSegmentForm({
     endpoint: "/api/routing/ethernet-segments/",
     queryKey: "ethernet-segments",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -436,6 +439,7 @@ export function CommunityForm({
     endpoint: "/api/routing/communities/",
     queryKey: "communities",
     id: item?.id,
+    base: item,
     label: (v) => v.value,
     onSaved,
   })
@@ -538,6 +542,7 @@ export function RoutingKeychainForm({
     endpoint: "/api/routing/keychains/",
     queryKey: "routing-keychains",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -589,9 +594,9 @@ export function RoutingKeychainForm({
           onChange={setPsk}
           placeholder={item?.psk_set ? "Stored - type to replace" : "Not set"}
           hint={item?.psk_set ? "blank keeps the stored key" : "optional"}
-          info="The key is written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
           error={fieldErrors.psk}
         />
+        <KeptBy />
         <FormTextarea
           label="Description"
           value={description}
@@ -709,6 +714,7 @@ export function StaticRouteForm({
     endpoint: "/api/routing/static-routes/",
     queryKey: "static-routes",
     id: item?.id,
+    base: item,
     label: (v) => v.prefix,
     onSaved,
   })
@@ -1021,6 +1027,7 @@ export function PolicyRuleForm({
     endpoint: "/api/routing/ip-rules/",
     queryKey: "policy-rules",
     id: item?.id,
+    base: item,
     label: (v) => `Rule ${v.priority}`,
     onSaved,
   })
@@ -1258,6 +1265,7 @@ export function RPKICacheForm({
     endpoint: "/api/routing/rpki-caches/",
     queryKey: "rpki-caches",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -1361,9 +1369,9 @@ export function RPKICacheForm({
                 ? "Stored - paste to replace"
                 : "Not set"
             }
-            info="Written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
             error={fieldErrors.ssh_private_key}
           />
+          <KeptBy />
         </FormSection>
       )}
       <FormSection title="Details" card>
@@ -1435,6 +1443,7 @@ export function ROAForm({
     endpoint: "/api/routing/roas/",
     queryKey: "roas",
     id: item?.id,
+    base: item,
     label: (v) => `${v.prefix}-${v.max_length}`,
     onSaved,
   })

@@ -2,85 +2,11 @@
 icon: lucide/puzzle
 ---
 
-# Plugins
+# Plugins: how to write one
 
-Danbyte has a first-class plugin system: a **trusted, in-process** extension
-model. A plugin is an ordinary Python package that an
-operator installs and lists in the `PLUGINS` setting; on the next restart it is
-discovered, version-checked, and wired into RBAC, custom fields, tags,
-import/export, audit, monitoring, automation, and the UI - with **no core
-changes and no frontend rebuild**.
+A plugin is a Python package that runs inside Danbyte. It can add models, API, checks, pages and more without a change in Danbyte and without building the frontend. To install one, see [Plugins](../getting-started/plugins.md).
 
-!!! info "Trust model"
-    Plugins run in-process with full Django access, deployment-wide. Only
-    install plugins you trust - treat them like any dependency you add to the
-    environment. Each tenant can then **enable/disable** an installed plugin
-    independently.
-
-## Installing a plugin
-
-```bash
-# as the service user, in the app directory
-.venv/bin/pip install danbyte-acme-plugin      # or: pip install -e ./my-plugin
-echo 'PLUGINS=danbyte_acme_plugin' >> .env     # comma-separate multiple
-```
-
-Then apply it. Either from the UI - **Settings → Integrations → Plugins →
-Apply changes** (runs migrations and restarts Danbyte; superuser only) - or by
-hand:
-
-```bash
-.venv/bin/python manage.py migrate
-systemctl --user restart danbyte-web danbyte-workers danbyte-ws
-```
-
-Plugins live on the **Integrations** page, as cards beside the sync
-integrations - to an operator both are the same thing, something Danbyte can do
-that is off until you turn it on, so both answer "what is switched on here?" in
-one place. Each card carries the plugin's load state (`loaded` /
-`incompatible` / `error`), flags unapplied migrations, and holds the per-tenant
-switch. A broken or version-incompatible plugin is reported there and skipped -
-it never blocks boot.
-
-A plugin that ships **inside** Danbyte (`settings.BUILTIN_PLUGINS`) appears the
-same way with a **Built-in** tag: there is nothing to upload, apply or
-uninstall, only the switch.
-
-!!! note "Disable ≠ uninstall"
-    Disabling a plugin (per tenant or deployment-wide) hides its API/UI but
-    keeps its tables. To remove it, drop it from `PLUGINS`, restart, and (if you
-    want the data gone) handle its tables yourself.
-
-### Offline / airgapped install (upload an archive)
-
-For a box that can't reach PyPI, a **superuser** can upload the plugin source
-instead of `pip install`: **Settings → Integrations → Plugins → Upload
-plugin**, and pick a `.tar.gz` / `.tgz` / `.tar` / `.zip` of the plugin
-(a `git archive`, a GitHub source download, or an sdist all work). Danbyte
-extracts the package into `DANBYTE_PLUGIN_DIR` (default `plugins_local/`, a
-writable dir kept on `sys.path`) and records its module name in
-`installed.json`; on the next **Apply changes** (migrate + restart) it loads
-exactly like a `PLUGINS` entry. Uploaded plugins show an **uploaded** tag and an
-**Uninstall** action.
-
-!!! danger "Uploading a plugin runs its code"
-    An uploaded plugin executes in-process with full access on the next restart
-    - it is remote code execution by design, so upload/uninstall are
-    **superuser-only**. Extraction is hardened (path-traversal blocked, size and
-    member caps), but only upload plugins you trust. Keep `DANBYTE_PLUGIN_DIR`
-    outside the app tree in production so upgrades don't wipe uploaded plugins.
-    This path installs the plugin's *source* (no dependency resolution) - a
-    plugin needing extra PyPI packages still needs those installed separately.
-    `POST /api/plugins/upload/` (multipart `archive`) /
-    `DELETE /api/plugins/<module>/uploaded/` back the UI.
-
-### Built-in plugins
-
-Some optional features ship inside Danbyte as plugins (listed in
-`settings.BUILTIN_PLUGINS`). They pass through the same loader and appear in
-the same list with a **built-in** badge, and the per-tenant toggle works the
-same way - but there is nothing to install, apply, or uninstall. A built-in
-plugin that defaults to off stays off until an admin turns it on.
+It has full access to Django. The loader checks its version, and leaves out one that is broken, so it can't stop Danbyte from starting. An uploaded archive is unpacked into `DANBYTE_PLUGIN_DIR`, with limits for paths, size and number of files, and its module is written to `installed.json`.
 
 ## Anatomy of a plugin
 
@@ -142,14 +68,15 @@ safe. Do **all** your registrations here (or in modules it imports).
 | Custom fields | mix `core.models.CustomFieldsMixin` into the model | auto-appears in `/api/customization/meta/` |
 | Tags | mix `core.models.TaggableMixin` into the model | tag support, no extra call |
 | Object-reference target | `customization.object_registry.register_reference_model(ReferenceModel(...))` | custom fields can point at your model |
-| Audit / change log | `audit.register_audited_model("app.Model")` | create/update/delete recorded |
+| Audit / change log | `audit.register_audited_model("app.Model", bookkeeping=("last_sync_at",))` | create/update/delete recorded; `bookkeeping` names the columns the plugin writes for itself, which are [no change](../features/change-log.md#syncs-and-polls) |
 | REST API | ship `api_urls.py` | mounted at `/api/plugins/<slug>/` |
 | Automation runner | `integrations.providers.register_automation_provider(kind, runner)` | new deploy target kind |
 | Import source | `integrations.providers.register_import_source(kind, handler)` | new importer |
 | Notification channel | `integrations.providers.register_notification_channel(kind, sender)` | new alert transport |
 | Monitoring check kind | `@danbyte_checks.base.register` on a `Checker` | validates + runs via core & Outposts |
-| Secret store | `monitoring.secret_store.register_secret_store(kind, label, factory, fields=…)` | selectable under Settings → Security with its own fields |
+| Secret store | `monitoring.secret_store.register_secret_store(kind, label, factory, fields=…)` | selectable under [**Settings → Security → Secret store**](../reference/app-settings.md#security-secrets) with its own fields |
 | Nav item | `plugins.ui_registry.register_nav_item(NavItemSpec(...))` | sidebar entry (RBAC-gated) |
+| Menu section | `plugins.ui_registry.register_nav_section(NavSectionSpec(...))` | optional: where a section of your nav items sits |
 | Page (list/detail) | `plugins.ui_registry.register_page(PageSpec(...))` | server-driven page at `/p/<slug>/…` |
 | Dashboard panel | `plugins.ui_registry.register_dashboard_panel(PanelSpec(...))` | dashboard tile |
 
@@ -214,6 +141,36 @@ and optional `PanelSpec`; the generic renderer builds the standard
 `DataTable` / `DetailShell` from them, served under the reserved `/p/<slug>/…`
 route. Nav items carry an `object_type`/`perm` so they're hidden from users who
 can't view the target, exactly like core nav.
+
+#### Where a menu entry sits
+
+Nav items are grouped by their `section`. The standard menu is one list and shows
+them in order. The [side panel menu](../features/preferences.md#side-panel)
+has a bottom part, and what is set up once and rarely opened can ask to start
+there, with Governance and Admin:
+
+```python
+from plugins.ui_registry import (
+    NavItemSpec, NavSectionSpec, register_nav_item, register_nav_section,
+)
+
+# A single page, as a row of its own at the bottom.
+register_nav_item(NavItemSpec(
+    plugin="acme", title="On call", url="/p/acme/on-call", icon="phone",
+    section="Acme", object_type="oncall", bottom=True,
+))
+
+# Or the whole section, named as your items name it.
+register_nav_section(NavSectionSpec(plugin="acme", title="Acme", bottom=True))
+```
+
+`bottom` is `False` unless you set it, and takes only `True` or `False`:
+anything else stops the plugin from loading, with its name in the error. It is
+where the entry starts out - people [arrange their own
+menu](../features/preferences.md#sidebar), and that wins. The bottom
+is short: use it for one entry, not for a plugin's main pages.
+`GET /api/plugins/ui/` returns it as `bottom` on each `nav` item and, for
+sections, in `sections`.
 
 See the bundled reference plugin `danbyte_example_plugin/` - it exercises every
 capability above and is the recommended starting point.

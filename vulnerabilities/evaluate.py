@@ -27,15 +27,19 @@ packages (deb, rpm, apk) are advisories per release (``Debian:12``,
 
 Each test also reports why it could not decide, as flags the coverage report
 counts: ``version_not_understood``, ``unparsed_bounds``,
-``range_not_understood``, ``release_unknown``.
+``range_not_understood``, ``release_unknown``, ``other_build`` (every range is
+for another Windows build than the host's).
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from . import versions
 from .identifiers import DISTRO_TYPES, ecosystem_release, split_cpe
 
+#: ``openssh:9.3:p2`` is version 9.3p2.
+_PATCH_LEVEL = re.compile(r"^p\d{1,3}$", re.I)
 CONFIDENCE_ORDER = {"exact": 3, "range": 2, "partial": 1}
 
 VERSION_NOT_UNDERSTOOD = "version_not_understood"
@@ -43,7 +47,14 @@ UNPARSED_BOUNDS = "unparsed_bounds"
 RANGE_NOT_UNDERSTOOD = "range_not_understood"
 RELEASE_UNKNOWN = "release_unknown"
 #: Every flag a test can raise, in the order the coverage report lists them.
-FLAGS = (UNPARSED_BOUNDS, RANGE_NOT_UNDERSTOOD, VERSION_NOT_UNDERSTOOD, RELEASE_UNKNOWN)
+OTHER_BUILD = "other_build"
+FLAGS = (UNPARSED_BOUNDS, RANGE_NOT_UNDERSTOOD, VERSION_NOT_UNDERSTOOD, RELEASE_UNKNOWN,
+         OTHER_BUILD)
+#: A record with one of these and no match was not compared: nobody can say the
+#: host is not affected.
+NOT_COMPARED = frozenset({UNPARSED_BOUNDS, RANGE_NOT_UNDERSTOOD, OTHER_BUILD})
+#: Inside one test: some range was of the host's own build.
+_OWN_BUILD = "own_build"
 
 
 @dataclass(frozen=True)
@@ -150,7 +161,11 @@ def _in_range(target: Target, m: dict, flags: set) -> bool:
         c = versions.compare(key, bound)
         if c is None:
             # Not comparable (another IOS train): outside this range.
+            if target.scheme == "winbuild":
+                flags.add(OTHER_BUILD)
             return False
+        if target.scheme == "winbuild":
+            flags.add(_OWN_BUILD)
         if name == "versionStartIncluding" and c < 0:
             return False
         if name == "versionStartExcluding" and c <= 0:
@@ -166,7 +181,7 @@ def _exact(target: Target, version: str, update: str) -> bool:
     """A concrete CPE version (and update) against the target's version."""
     scheme = target.scheme
     any_update = update in ("*", "")
-    if scheme == "junos":
+    if scheme == "junos" or _PATCH_LEVEL.match(update):
         cpe_text = version if update in ("*", "-", "") else f"{version}{update}"
     elif update in ("*", "-", ""):
         cpe_text = version
@@ -192,7 +207,13 @@ def _version_test(target: Target, m: dict, parts: list[str], flags: set) -> str 
         return None
     if version in ("*", ""):
         return "range" if _in_range(target, m, flags) else None
-    return "exact" if _exact(target, version, update) else None
+    if _exact(target, version, update):
+        return "exact"
+    if target.scheme == "dotted" and update not in ("*", "-", "") \
+            and target.version.strip().startswith(f"{version}."):
+        # esxi 7.0 update_3c: which 7.0.x that is stands nowhere.
+        flags.add(UNPARSED_BOUNDS)
+    return None
 
 
 def _context(target: Target, part: str, vendor: str, product: str) -> bool | None:
@@ -240,6 +261,8 @@ def match_nvd(configurations, target: Target) -> tuple[str | None, set]:
         if hit is None or value is False:
             continue
         best = _best(best, "partial" if value is None else hit)
+    if _OWN_BUILD in flags:
+        flags -= {_OWN_BUILD, OTHER_BUILD}
     return best, flags
 
 

@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { toast } from "sonner"
 
 /** What an SVG's parts take from classes and the snapshot needs. */
@@ -31,7 +32,7 @@ export async function downloadPng(
     )
     const a = document.createElement("a")
     a.href = url
-    a.download = fileName
+    a.download = savedName(fileName)
     a.click()
   } catch {
     toast.error("Couldn't make the PNG")

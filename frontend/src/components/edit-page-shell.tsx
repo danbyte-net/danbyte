@@ -1,10 +1,15 @@
 import { usePageTitle } from "@/lib/page-title"
-import { Link } from "@tanstack/react-router"
+import { createContext, useContext, useEffect, useState } from "react"
+import { createPortal } from "react-dom"
+import { Link, useRouterState } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { holdObject, releaseObject } from "@/lib/edit-hold"
+import { pageObject } from "@/lib/object-routes"
 import { useRegisterPresence } from "@/lib/presence-context"
+import { EditingNotice } from "@/components/editing-notice"
 import { PlanModeBanner } from "@/components/planning/plan-mode-banner"
 
 // Shared shell for every /new and /$id/edit page. Owns the breadcrumb
@@ -26,21 +31,30 @@ export interface EditPageShellProps {
   title: React.ReactNode
   /** Optional one-line subtitle under the heading. */
   subtitle?: React.ReactNode
-  /** When both are set, announces this user as *editing* the object and shows a
-   * presence bar - so a second person opening the same form sees it. Omit on
-   * /new pages (no object id yet). */
-  presenceType?: string
-  presenceId?: string
   className?: string
   children: React.ReactNode
 }
 
-// Separate component so the hook runs unconditionally even though presence is
-// optional on the shell. Announces this user as *editing*; the "someone is
-// editing" bar surfaces in the global SiteHeader, so nothing renders here.
-function EditPresence({ type, id }: { type: string; id: string }) {
-  useRegisterPresence(type, id, "editing")
-  return null
+const AsideContext = createContext<HTMLElement | null>(null)
+
+/** Puts something of the form at the right of the page's title. */
+export function TitleAside({ children }: { children: React.ReactNode }) {
+  const aside = useContext(AsideContext)
+  return aside && createPortal(children, aside)
+}
+
+// Every `…/$id/edit` route announces this person as *editing* the object the
+// route names, so nobody has to remember to pass it.
+function useEditing(): string | null {
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const page = pageObject(pathname)
+  const id = page?.editing ? page.id : undefined
+  useRegisterPresence(page?.objectType ?? "", id, "editing")
+  useEffect(() => {
+    if (!id) return
+    return () => releaseObject(id)
+  }, [id])
+  return id ?? null
 }
 
 export function EditPageShell({
@@ -48,12 +62,16 @@ export function EditPageShell({
   crumbs,
   title,
   subtitle,
-  presenceType,
-  presenceId,
   className,
   children,
 }: EditPageShellProps) {
   usePageTitle(typeof title === "string" ? title : null)
+  const editing = useEditing()
+  const [aside, setAside] = useState<HTMLElement | null>(null)
+  // From the first key or click on, the form is theirs to finish.
+  const hold = () => {
+    if (editing) holdObject(editing)
+  }
   const last = crumbs[crumbs.length - 1]
   const lead = crumbs.slice(0, -1)
   return (
@@ -79,9 +97,6 @@ export function EditPageShell({
         <span className="text-xs font-semibold tracking-tight text-foreground">
           {last.label}
         </span>
-        {presenceType && presenceId && (
-          <EditPresence type={presenceType} id={presenceId} />
-        )}
       </header>
 
       {/* This is the scroll container: SidebarInset is `overflow-hidden`, so
@@ -98,17 +113,34 @@ export function EditPageShell({
             className
           )}
         >
-          <div className="mb-5">
-            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            {subtitle && (
-              <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
-            )}
+          <div className="@container mb-5 flex items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {title}
+                </h1>
+                {editing && <EditingNotice id={editing} />}
+              </div>
+              {subtitle && (
+                <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+              )}
+            </div>
+            <div ref={setAside} className="shrink-0 empty:hidden" />
           </div>
           {/* Every form is plan-capable, so the "this will not be written"
               notice belongs to the shell rather than to 139 route files.
               Renders nothing outside plan mode. */}
           <PlanModeBanner />
-          {children}
+          <div
+            className="contents"
+            onKeyDownCapture={hold}
+            onInputCapture={hold}
+            onPointerDownCapture={hold}
+          >
+            <AsideContext.Provider value={aside}>
+              {children}
+            </AsideContext.Provider>
+          </div>
         </div>
       </main>
     </div>

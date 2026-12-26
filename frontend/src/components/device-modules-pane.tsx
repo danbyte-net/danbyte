@@ -13,6 +13,7 @@ import {
   type Status,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -50,6 +51,7 @@ import { QueryError } from "@/components/query-error"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidatePortCounts } from "@/lib/port-utilization"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { moduleTypePicks } from "@/lib/module-suggestions"
 import {
@@ -131,6 +133,7 @@ function ModuleStatusCell({
  * module stamps its interfaces onto the device ({module} → bay position);
  * removing it takes them away again. */
 export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
+  const qc = useQueryClient()
   const { canDo } = useMe()
   const canWrite = canDo("device", "change")
   const [installBay, setInstallBay] = useState<ModuleBayRow | null>(null)
@@ -141,6 +144,24 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
     queryFn: () => apiAll<ModuleBayRow>(`/api/module-bays/?device=${deviceId}`),
   })
   const bays = q.data?.results ?? []
+  // The type the device's own ports explain: they become the module's.
+  const suggested = useMutation({
+    mutationFn: (b: ModuleBayRow) =>
+      api("/api/modules/", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: deviceId,
+          module_bay_id: b.id,
+          module_type_id: b.suggested_type!.id,
+          adopt_components: true,
+        }),
+      }),
+    onSuccess: () => {
+      toast.success("Module installed")
+      invalidateModuleCaches(qc, deviceId)
+    },
+    onError: (e) => apiErrorToast(e, "Couldn't install the module"),
+  })
 
   if (!q.isLoading && !q.isError && bays.length === 0) return null
 
@@ -185,7 +206,18 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                         {b.module.module_type.name}
                       </Link>
                     ) : (
-                      <span className="text-muted-foreground">empty</span>
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        {b.suggested_type ? (
+                          <>
+                            {b.suggested_type.name}
+                            <Badge variant="outline" className="text-[10px]">
+                              Suggested
+                            </Badge>
+                          </>
+                        ) : (
+                          "empty"
+                        )}
+                      </span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -216,13 +248,27 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                             Remove
                           </Button>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setInstallBay(b)}
-                          >
-                            Install…
-                          </Button>
+                          <span className="flex items-center gap-2">
+                            {b.suggested_type && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={suggested.isPending}
+                                onClick={() => suggested.mutate(b)}
+                              >
+                                {suggested.isPending
+                                  ? "Installing…"
+                                  : "Install"}
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant={b.suggested_type ? "ghost" : "outline"}
+                              onClick={() => setInstallBay(b)}
+                            >
+                              {b.suggested_type ? "Other…" : "Install…"}
+                            </Button>
+                          </span>
                         )}
                       </div>
                     )}
@@ -373,6 +419,7 @@ export function InstallModuleDialog({
   const [adoptable, setAdoptable] = useState<string[]>([])
   const [adopt, setAdopt] = useState(false)
   const existing = mode === "install" ? null : seated
+  useRowVersion("/api/modules/", existing)
   // A new module, or one kept in stock (docs/dcim/stock.md) - installed
   // with its serial and history.
   const [source, setSource] = useState<"new" | "stock">("new")
@@ -461,6 +508,7 @@ export function InstallModuleDialog({
           objectType: "api.module",
           endpoint: "/api/modules/",
           id: existing.id,
+          base: existing,
           payload: body,
         })
       }
@@ -638,6 +686,11 @@ export function InstallModuleDialog({
               Cancel
             </Button>
             <Button
+              writes={
+                mode === "install" && fromStock
+                  ? "POST /api/inventory-items/{}/install-module/"
+                  : undefined
+              }
               type="submit"
               disabled={
                 (fromStock ? !stockId : mode !== "edit" && !moduleTypeId) ||

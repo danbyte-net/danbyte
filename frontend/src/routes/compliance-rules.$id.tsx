@@ -26,14 +26,22 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { TagBadge } from "@/components/cells/tag-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { asksHosts } from "@/lib/filter-expr"
 import { useMe } from "@/lib/use-me"
-import { ObjectLink, RuleResult } from "@/components/columns/compliance-columns"
-import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
 import {
+  ObjectLink,
+  RuleResult,
+  isFailing,
+} from "@/components/columns/compliance-columns"
+import { RuleDialog } from "@/components/rules/rule-dialog"
+import { ConnectionResults } from "@/components/compliance/connection-results"
+import {
+  CONNECTION_CHECKS,
   OBJECT_TYPE_LABEL,
   SeverityBadge,
   ruleSummary,
@@ -79,7 +87,7 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   const { canDo } = useMe()
   const canEdit = canDo("compliancerule", "change")
   const canDelete = canDo("compliancerule", "delete")
-  const [deleting, setDeleting] = useState<ComplianceRule | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [rawTab, setTab] = useUrlTab<
     "overview" | "results" | "affected" | "journal" | "history"
   >("overview")
@@ -88,11 +96,19 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   // Fetched up front so the Results tab wears its count; the panel
   // reads the same query rather than running the engine a second time.
   const violations = useRuleViolations(r.id)
+  // A connection check is read from its last background run.
+  const connected = CONNECTION_CHECKS.has(r.check_type)
+  const hosts =
+    r.check_type === "expression" &&
+    (asksHosts(r.condition) || asksHosts(r.scope))
+  const judgedAt = connected
+    ? violations.data?.result?.checked_at
+    : violations.data?.evaluated_at
 
   return (
     <DetailShell
-      backTo="/compliance"
-      backLabel="Compliance"
+      backTo="/rules"
+      backLabel="Rules"
       title={r.name}
       presence={{ type: "compliancerule", id: r.id }}
       edit={
@@ -100,13 +116,12 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           <EditButton to="/compliance-rules/$id/edit" params={{ id: r.id }} />
         )
       }
-      remove={canDelete && <DeleteButton onClick={() => setDeleting(r)} />}
+      remove={canDelete && <DeleteButton onClick={() => setDeleting(true)} />}
       hero={
         <DetailHero
           title={r.name}
           badges={
             <>
-              <SeverityBadge severity={r.severity} />
               {violations.data ? (
                 <RuleResult
                   rule={violations.data.result ?? undefined}
@@ -115,15 +130,20 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
               ) : (
                 !r.enabled && <Badge variant="outline">Disabled</Badge>
               )}
+              <SeverityBadge
+                severity={r.severity}
+                quiet={!isFailing(violations.data?.result ?? undefined)}
+              />
             </>
           }
           subtitle={
             <span className="text-xs text-muted-foreground">
               {r.object_type_label} · {ruleSummary(r)}
-              {violations.data?.evaluated_at && (
+              {judgedAt && (
                 <>
                   {" "}
-                  · evaluated <TimeCell iso={violations.data.evaluated_at} />
+                  · {connected ? "checked" : "evaluated"}{" "}
+                  <TimeCell iso={judgedAt} />
                 </>
               )}
             </span>
@@ -145,7 +165,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <RuleOverview rule={r} error={violations.data?.result?.error} />
+        <RuleOverview
+          rule={r}
+          error={violations.data?.result?.error}
+          notChecked={violations.data?.result?.not_checked}
+        />
       </DetailTab>
       <DetailTab value="results">
         {r.remediation && (
@@ -157,13 +181,23 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        <AffectedObjects
-          violations={violations}
-          ruleId={r.id}
-          ruleName={r.name}
-          objectTypes={r.object_types.length ? r.object_types : [r.object_type]}
-          enabled={r.enabled}
-        />
+        {connected || hosts ? (
+          <ConnectionResults
+            rule={r}
+            hosts={hosts}
+            notChecked={violations.data?.result?.not_checked}
+          />
+        ) : (
+          <AffectedObjects
+            violations={violations}
+            ruleId={r.id}
+            ruleName={r.name}
+            objectTypes={
+              r.object_types.length ? r.object_types : [r.object_type]
+            }
+            enabled={r.enabled}
+          />
+        )}
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="compliance.compliancerule" objectId={r.id} />
@@ -175,10 +209,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
         />
       </DetailTab>
 
-      <DeleteRule
-        rule={deleting}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        onDeleted={() => nav({ to: "/compliance", search: { tab: "rules" } })}
+      <RuleDialog
+        what="delete"
+        target={deleting ? { name: r.name, check: r } : null}
+        onOpenChange={setDeleting}
+        onDone={() => nav({ to: "/rules" })}
       />
     </DetailShell>
   )
@@ -189,14 +224,58 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
 function RuleOverview({
   rule: r,
   error,
+  notChecked,
 }: {
   rule: ComplianceRule
   error?: string | null
+  notChecked?: string | null
 }) {
   const types = r.object_types.length ? r.object_types : [r.object_type]
   const fields = useComplianceFields(types).data?.fields ?? []
   const rule: KvRow[] = [
     { label: "Enabled", value: r.enabled ? "Yes" : "No" },
+    { label: "Blocks merging", value: r.blocks ? "Yes" : "No" },
+    ...(r.made_from
+      ? [
+          {
+            label: "Made from tag rule",
+            value: (
+              <Link
+                to="/tag-rules/$id"
+                params={{ id: r.made_from.id }}
+                className="link"
+              >
+                {r.made_from.name}
+              </Link>
+            ),
+          },
+        ]
+      : []),
+    ...(
+      [
+        ["Tag while failing", r.fail_tags, r.fail_tagged],
+        ["Tag while passing", r.pass_tags, r.pass_tagged],
+      ] as const
+    ).flatMap(([label, tags, on]) =>
+      tags?.length
+        ? [
+            {
+              label,
+              value: (
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  {tags.map((t) => (
+                    <TagBadge key={t.id} tag={t} byRule />
+                  ))}
+                  <span className="num ml-1 text-muted-foreground">
+                    on {(on ?? 0).toLocaleString()}{" "}
+                    {on === 1 ? "host" : "hosts"}
+                  </span>
+                </span>
+              ),
+            },
+          ]
+        : []
+    ),
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,
@@ -209,6 +288,7 @@ function RuleOverview({
           },
         ]
       : []),
+    ...(notChecked ? [{ label: "Not checked", value: notChecked }] : []),
   ]
 
   const appliesTo: KvRow[] = [
@@ -229,8 +309,12 @@ function RuleOverview({
     },
   ]
 
-  const check: KvRow[] =
-    r.check_type === "expression"
+  const check: KvRow[] = CONNECTION_CHECKS.has(r.check_type)
+    ? [
+        { label: "Check type", value: r.check_type_display || r.check_type },
+        { label: "Must have", value: ruleSummary({ ...r, scope: null }) },
+      ]
+    : r.check_type === "expression"
       ? [
           { label: "Check type", value: r.check_type_display || r.check_type },
           {
@@ -257,6 +341,14 @@ function RuleOverview({
         ]
 
   const record: KvRow[] = [
+    ...(r.pack
+      ? [
+          { label: "Rule pack", value: r.pack.name },
+          ...(r.pack.edited.length
+            ? [{ label: "Edited since", value: r.pack.edited.join(", ") }]
+            : []),
+        ]
+      : []),
     { label: "Created", value: <TimeCell iso={r.created_at} /> },
     { label: "Updated", value: <TimeCell iso={r.updated_at} /> },
   ]
@@ -339,6 +431,7 @@ function AffectedObjects({
   )
 
   const total = q.data?.total ?? 0
+  const notChecked = q.data?.result?.not_checked
 
   return (
     <div>
@@ -346,7 +439,7 @@ function AffectedObjects({
         <h2 className="text-[11px] font-semibold tracking-wide text-foreground uppercase">
           Violating objects
         </h2>
-        {q.data && (
+        {q.data && !notChecked && (
           <Badge variant={total > 0 ? "destructive" : "success"}>{total}</Badge>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -378,7 +471,11 @@ function AffectedObjects({
       {q.data && total === 0 && (
         <EmptyState
           title={
-            enabled ? "Nothing fails this rule." : "This rule is disabled."
+            !enabled
+              ? "This rule is disabled."
+              : notChecked
+                ? `Not checked: ${notChecked}`
+                : "Nothing fails this rule."
           }
         />
       )}

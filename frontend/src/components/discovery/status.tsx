@@ -21,6 +21,7 @@ export const RUN_STATUS_LABELS: Record<InventoryRunStatus, string> = {
   failed: "Failed",
   skipped: "Skipped",
   nothing_read: "Nothing read",
+  cancelled: "Cancelled",
 }
 
 const RUN_VARIANT: Record<InventoryRunStatus, Variant> = {
@@ -31,6 +32,7 @@ const RUN_VARIANT: Record<InventoryRunStatus, Variant> = {
   failed: "destructive",
   skipped: "secondary",
   nothing_read: "warning",
+  cancelled: "secondary",
 }
 
 export const HOST_STATUS_LABELS: Record<InventoryHostStatus | "ready", string> =
@@ -44,7 +46,7 @@ export const HOST_STATUS_LABELS: Record<InventoryHostStatus | "ready", string> =
     timeout: "Timed out",
     unsupported: "Unsupported",
     failed: "Failed",
-    no_credential: "No credential",
+    no_credential: "No login",
     no_address: "No address",
     exempt: "Exempt",
     denied: "Deny subnet",
@@ -53,6 +55,9 @@ export const HOST_STATUS_LABELS: Record<InventoryHostStatus | "ready", string> =
     no_outpost: "No Outpost",
     outpost_offline: "Outpost offline",
     outpost_unsupported: "Outpost cannot run it",
+    outside: "Outside the ranges",
+    not_followed: "Not followed",
+    limit: "Over the limit",
   }
 
 const HOST_VARIANT: Record<InventoryHostStatus | "ready", Variant> = {
@@ -74,6 +79,9 @@ const HOST_VARIANT: Record<InventoryHostStatus | "ready", Variant> = {
   no_outpost: "warning",
   outpost_offline: "warning",
   outpost_unsupported: "warning",
+  outside: "secondary",
+  not_followed: "secondary",
+  limit: "warning",
 }
 
 export const TRANSPORT_LABELS: Record<string, string> = {
@@ -121,5 +129,16 @@ export function useDiscoveryStatus(enabled = true) {
     queryFn: () => api<DiscoveryStatus>("/api/discovery/status/"),
     enabled,
     staleTime: 60_000,
+  })
+}
+
+/** A total from a paginated list, read with one row. */
+export function useCount(path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["discovery", "count", path],
+    queryFn: () => api<{ count: number }>(`${path}?page_size=1`),
+    enabled,
+    select: (d) => d.count,
+    retry: false,
   })
 }

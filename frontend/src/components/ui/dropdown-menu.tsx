@@ -2,6 +2,8 @@ import * as React from "react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { NoFieldControl } from "@/components/ui/field-control"
+import { FormLinkGate, WriteGate } from "@/components/change-sets/write-gate"
+import { opensForm } from "@/lib/change-set-request"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
@@ -71,12 +73,22 @@ function DropdownMenuItem({
   className,
   inset,
   variant = "default",
+  writes,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean
   variant?: "default" | "destructive"
+  /** The request it makes, as on a Button. */
+  writes?: string
 }) {
-  return (
+  const to =
+    props.asChild &&
+    React.isValidElement<{ to?: unknown }>(props.children) &&
+    typeof props.children.props.to === "string" &&
+    opensForm(props.children.props.to)
+      ? props.children.props.to
+      : null
+  const item = (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
@@ -87,6 +99,19 @@ function DropdownMenuItem({
       )}
       {...props}
     />
+  )
+  if (to)
+    return (
+      <FormLinkGate to={to} className="flex [&>*]:w-full">
+        {item}
+      </FormLinkGate>
+    )
+  return writes ? (
+    <WriteGate writes={writes} className="flex [&>*]:w-full">
+      {item}
+    </WriteGate>
+  ) : (
+    item
   )
 }
 

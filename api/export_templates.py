@@ -106,6 +106,8 @@ TESTS = {"ipv4": _t_ipv4, "ipv6": _t_ipv6}
 # a block list of names cannot keep up with the next accessor someone adds,
 # and one of them (DeviceCredential.resolve_secret) read the secret store
 # while the sandbox was busy blocking three other names (#216).
+#: Columns that keep a person's name as text.
+_PERSON_NAME = re.compile(r"^(user_name|author_name|actor_name|owner_name|\w+_by_name)$")
 _SAFE_MODEL_CALL = re.compile(r"^get_\w+_display$")
 
 # Rows a template never walks: accounts, groups, grants and the rest of the
@@ -177,6 +179,11 @@ MAX_SEQUENCE_ITEMS = 1_000_000
 MAX_INT_BITS = 100_000
 #: Name of the filter every ``{% for %}`` iterable is passed through.
 LOOP_FILTER = "_render_budget"
+
+
+#: The longest template text, and the most placeholders and tags in one.
+MAX_SOURCE = 1_000_000
+MAX_TAGS = 10_000
 
 
 def render_limits() -> tuple[float, int, int]:
@@ -381,8 +388,18 @@ def _guard_filter(env, fn, pre):
 
 def _template_environment_class():
     from django.db.models import Manager, Q, QuerySet
-    from jinja2 import pass_environment
+    from jinja2 import Template, TemplateSyntaxError, pass_environment
     from jinja2.sandbox import SandboxedEnvironment, SecurityError
+
+    class _Counted(Template):
+        """A template whose render counts as one in progress
+        (core.render_slots); checking its text does not."""
+
+        def render(self, *args, **kwargs):
+            from core import render_slots
+
+            render_slots.take()
+            return super().render(*args, **kwargs)
 
     class _Environment(SandboxedEnvironment):
         """The sandbox plus what a template must never reach on a model row
@@ -400,6 +417,24 @@ def _template_environment_class():
         and, with a ``user``, to the rows that user may view. A lookup or an
         ordering names one field of the row, never a path through a
         relation, so a filter cannot test a row the fence hides."""
+
+        def from_string(self, source, *args, **kwargs):
+            """Compiled, or a syntax error for one that would take Python
+            itself too far: a body of a few megabytes compiles into gigabytes,
+            and what nests by the hundred runs out of stack. On save, in the
+            editor's check and before a render alike."""
+            if isinstance(source, str) and (
+                    len(source) > MAX_SOURCE
+                    or source.count("{{") + source.count("{%") > MAX_TAGS):
+                raise TemplateSyntaxError(
+                    f"A template may be {MAX_SOURCE:,} characters long and have "
+                    f"{MAX_TAGS:,} placeholders and tags.", 1)
+            try:
+                return super().from_string(source, *args, **kwargs)
+            except RecursionError:
+                raise TemplateSyntaxError("The template is nested too deep.", 1) from None
+            except ValueError as exc:  # a number with thousands of digits
+                raise TemplateSyntaxError(str(exc), 1) from None
 
         def __init__(self, *args, tenant=None, user=None, **kwargs):
             super().__init__(*args, **kwargs)
@@ -419,6 +454,7 @@ def _template_environment_class():
             self._install_limits()
 
         # ── render limits ──────────────────────────────────────────────
+        template_class = _Counted
         intercepted_binops = frozenset({"*", "**", "+", "%"})
         code_generator_class = _guarded_code_generator()
 
@@ -635,6 +671,23 @@ def _template_environment_class():
                 return not _closed(type(value)) or meta.label_lower in _OPEN_ATTRS
             return True
 
+        def _names_seen(self, obj, attr, value) -> bool:
+            """Whether whoever the render is for may read the person this
+            attribute gives out (auth_api.people_scope)."""
+            from auth_api.people_scope import current, for_viewer
+
+            people = current() if self._gate is None else for_viewer(
+                self._gate.user, self._gate.tenant)
+            if people.everyone:
+                return True
+            for account in (obj, value):
+                meta = getattr(account, "_meta", None)
+                if getattr(meta, "label_lower", "") == "auth.user" \
+                        and not people.sees(account.pk):
+                    return False
+            return not (isinstance(value, str) and _PERSON_NAME.match(attr)
+                        and people.stored(value) != value)
+
         def is_safe_attribute(self, obj, attr, value):
             if not super().is_safe_attribute(obj, attr, value):
                 return False
@@ -653,6 +706,8 @@ def _template_environment_class():
                 if not self._row_open(obj, attr) or not self._value_open(value):
                     return False
                 if self._gate is not None and self._gate.hides(obj, attr):
+                    return False
+                if not self._names_seen(obj, attr, value):
                     return False
                 from django.core.exceptions import FieldDoesNotExist
 
@@ -769,7 +824,14 @@ def _template_environment_class():
 
         def getattr(self, obj, attribute):
             self.tick()
-            return self._fence(super().getattr(obj, attribute))
+            value = super().getattr(obj, attribute)
+            if attribute in ("custom_fields", "cf_values") and isinstance(value, dict):
+                from auth_api.people_scope import current, for_viewer
+
+                people = current() if self._gate is None else for_viewer(
+                    self._gate.user, self._gate.tenant)
+                value = people.custom_fields(value)
+            return self._fence(value)
 
         def getitem(self, obj, argument):
             self.tick()
@@ -1069,13 +1131,15 @@ def link_peer_of(iface, visible=None) -> dict | None:
             lag = peer.lag
             if lag is not None and visible is not None and lag.device_id not in visible:
                 lag = None  # a virtual-chassis aggregate on a box out of view
+            from auth_api.people_scope import current
+
             return {
                 "device": peer.device.name,
                 "interface": peer.name,
                 "description": peer.description or "",
                 "mac_address": peer.mac_address or "",
                 "mtu": peer.mtu,
-                "custom_fields": dict(peer.custom_fields or {}),
+                "custom_fields": dict(current().custom_fields(peer.custom_fields or {})),
                 "lag": (
                     {"name": lag.name, "mac_address": lag.mac_address or ""}
                     if lag is not None else None

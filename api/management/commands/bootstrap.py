@@ -23,6 +23,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils.text import slugify
 
 from api.status_registry import seed_builtin_statuses
+from audit.access import together
+from audit.context import by_the_system
 from core.models import Organization, Tenant
 
 DEFAULT_ORG_NAME = "Default Organization"
@@ -171,5 +173,6 @@ class Command(BaseCommand):
             raise CommandError(
                 "DJANGO_SUPERUSER_PASSWORD is too weak: " + " ".join(exc.messages)
             ) from exc
-        User.objects.create_superuser(username=username, email=email, password=password)
+        with together(), by_the_system("Made when the installation was set up"):
+            User.objects.create_superuser(username=username, email=email, password=password)
         self.stdout.write(self.style.SUCCESS(f"Created superuser {username!r}."))

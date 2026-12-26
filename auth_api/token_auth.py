@@ -1,13 +1,17 @@
 """API-token authentication - 'Authorization: Token <key>' for non-interactive
 callers. The token is scoped to a tenant (see ApiToken); _get_active_tenant
 reads it off request.auth. A read-only token is refused for unsafe methods
-here, before any view runs, so per-view permission classes can't widen it."""
+here, before any view runs, so per-view permission classes can't widen it. So is
+a propose-only one, for every write :mod:`planning.proposing` did not send into a
+change set."""
 from __future__ import annotations
 
 from django.utils import timezone
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework.permissions import SAFE_METHODS
+
+from .write_modes import DECIDED, FULL, PROPOSE_ONLY
 
 _LAST_USED_THROTTLE = 300  # only stamp last_used_at every N seconds
 
@@ -52,6 +56,13 @@ class ApiTokenAuthentication(BaseAuthentication):
             raise AuthenticationFailed(TENANT_UNAVAILABLE)
         if token.read_only and request.method not in SAFE_METHODS:
             raise PermissionDenied("This API token is read-only.")
+        if (
+            token.mode != FULL
+            and request.method not in SAFE_METHODS
+            and getattr(getattr(request, "_request", request), DECIDED, None) != token.pk
+        ):
+            # Propose only: planning.proposing did not see this write.
+            raise PermissionDenied(PROPOSE_ONLY)
 
         now = timezone.now()
         if (

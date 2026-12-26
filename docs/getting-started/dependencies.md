@@ -1,5 +1,5 @@
 ---
-icon: lucide/lock
+icon: lucide/package
 ---
 
 # Dependencies and the scanner gate

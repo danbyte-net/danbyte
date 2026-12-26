@@ -181,7 +181,7 @@ class _Lab(APITestCase):
 
 class StatusReadRecordTests(_Lab):
     def test_the_record_lands_on_the_row(self):
-        self.device("db-dev01", "10.0.0.41")
+        self.device("web-01", "10.0.0.61")
         self.read()
         ssl = PrtgSensor.objects.get(objid="2091")
         self.assertEqual((ssl.last_value, ssl.last_value_raw, ssl.unit), ("781 #", 781.0, "#"))
@@ -191,7 +191,7 @@ class StatusReadRecordTests(_Lab):
         self.assertIsNotNone(ssl.last_up_at)
 
     def test_a_read_keeps_the_channel_cache(self):
-        self.device("db-dev01", "10.0.0.41")
+        self.device("web-01", "10.0.0.61")
         self.read()
         PrtgSensor.objects.filter(objid="2091").update(channels={"rows": [], "fetched_at": "x"})
         self.read()
@@ -200,7 +200,7 @@ class StatusReadRecordTests(_Lab):
 
 class VmLinkingTests(_Lab):
     def test_an_assigned_address_links_the_vm(self):
-        vm = self.vm("zabbix-vm", "10.0.0.53")
+        vm = self.vm("zabbix-vm", "10.0.0.73")
         counts = self.read()
         self.assertEqual(counts["linked"], 1)
         link = PrtgDeviceLink.objects.get(virtual_machine=vm)
@@ -212,17 +212,17 @@ class VmLinkingTests(_Lab):
         self.assertEqual(link.state, "up")
 
     def test_a_primary_address_links_the_vm(self):
-        vm = self.vm("zabbix-vm", "10.0.0.53", primary_only=True)
+        vm = self.vm("zabbix-vm", "10.0.0.73", primary_only=True)
         self.read()
         self.assertTrue(PrtgDeviceLink.objects.filter(virtual_machine=vm).exists())
 
     def test_a_vm_is_not_matched_by_name_alone(self):
-        self.vm("db-zabbix")
+        self.vm("zabbix-01")
         self.read()
         self.assertFalse(PrtgDeviceLink.objects.exists())
 
     def test_a_vm_and_a_device_on_one_address_is_ambiguous_for_both(self):
-        host = self.device("host", "10.0.0.53")
+        host = self.device("host", "10.0.0.73")
         vm = self.vm("zabbix-vm")
         # The VM names the host's address as its primary - the usual way a
         # VM and its hypervisor end up on one address.
@@ -239,7 +239,7 @@ class VmLinkingTests(_Lab):
     def test_review_mode_proposes_and_apply_links_the_vm(self):
         self.conn.link_mode = PrtgConnection.LINK_REVIEW
         self.conn.save()
-        vm = self.vm("zabbix-vm", "10.0.0.53")
+        vm = self.vm("zabbix-vm", "10.0.0.73")
         self.read()
         change = PrtgChange.objects.get(kind=PrtgChange.LINK)
         self.assertEqual(change.virtual_machine_id, vm.id)
@@ -251,7 +251,7 @@ class VmLinkingTests(_Lab):
     def test_the_check_answers_for_a_vm_address(self):
         from monitoring.models import CheckState, CheckTemplate, MonitoringEngine
 
-        vm = self.vm("zabbix-vm", "10.0.0.53")
+        vm = self.vm("zabbix-vm", "10.0.0.73")
         self.read()
         self.conn.last_status_at = datetime.now(UTC)
         self.conn.save()
@@ -269,7 +269,7 @@ class VmLinkingTests(_Lab):
         self.assertEqual(out[str(state.id)].status, "up")
 
     def test_vm_states_and_device_status(self):
-        vm = self.vm("zabbix-vm", "10.0.0.53")
+        vm = self.vm("zabbix-vm", "10.0.0.73")
         self.read()
         self.login()
         states = self.client.get("/api/prtg/vm-states/").json()
@@ -281,7 +281,7 @@ class VmLinkingTests(_Lab):
 class ChannelReadTests(_Lab):
     def setUp(self):
         super().setUp()
-        self.dev = self.device("db-dev01", "10.0.0.41")
+        self.dev = self.device("web-01", "10.0.0.61")
         self.read()
         self.ssl = PrtgSensor.objects.get(objid="2091")
         self.ping = PrtgSensor.objects.get(objid="2089")
@@ -409,8 +409,8 @@ class ChannelReadTests(_Lab):
 class SensorApiTests(_Lab):
     def setUp(self):
         super().setUp()
-        self.dev = self.device("db-dev01", "10.0.0.41")
-        self.zbx = self.device("db-zabbix", "10.0.0.53", site=self.site_b)
+        self.dev = self.device("web-01", "10.0.0.61")
+        self.zbx = self.device("zabbix-01", "10.0.0.73", site=self.site_b)
         self.fake.set_status(2092, st.DOWN, "Destination unreachable")
         self.fake.set_status(2100, st.PAUSED_USER)
         self.read()
@@ -456,7 +456,7 @@ class SensorApiTests(_Lab):
         self.assertEqual(len(self._list("&probe=Local Probe")), 7)
         self.assertEqual({r["objid"] for r in self._list("&search=unreachable")}, {"2092"})
         row = next(r for r in self._list() if r["objid"] == "2091")
-        self.assertEqual(row["device"]["name"], "db-dev01")
+        self.assertEqual(row["device"]["name"], "web-01")
         self.assertTrue(row["url"].endswith("/sensor.htm?id=2091"))
 
     def test_summary_counts(self):

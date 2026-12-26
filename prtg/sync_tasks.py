@@ -1,6 +1,6 @@
 """PRTG on the shared external-monitor beat.
 
-``manage.py extmon_sync`` runs every minute (``danbyte-extmon-sync.timer``)
+``manage.py extmon_sync`` runs every minute (the scheduler's ``extmon-sync`` job)
 and enqueues the passes each connection is due for: the status read every
 ``status_interval_seconds`` (the classic API is PRTG's own web server, so not
 every minute), the maintenance reconcile on the same cadence when it is on,

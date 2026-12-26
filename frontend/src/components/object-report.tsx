@@ -25,6 +25,7 @@ import {
   Printer,
 } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { ApiError, api, apiErrorMessage } from "@/lib/api"
 import type {
   ObjectReportColumn,
@@ -40,6 +41,7 @@ import type {
   SensitivityLabelRef,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -183,6 +185,8 @@ const ORIENTATION_ITEMS: { value: Orientation; label: string }[] = [
   { value: "landscape", label: "Landscape" },
 ]
 
+/** Who the last reports were for: text, so kept for this person and tenant. */
+const PROJECT_KEY = "danbyte-report-project"
 const prefsKey = (kind: ReportKind) => `object-report:${kind}`
 
 export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
@@ -190,7 +194,8 @@ export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
     const raw = window.localStorage.getItem(prefsKey(kind))
     if (!raw) return null
     const v = JSON.parse(raw) as unknown
-    return v && typeof v === "object" ? v : null
+    if (!v || typeof v !== "object") return null
+    return { ...v, coverProject: readKept<string>(PROJECT_KEY) ?? undefined }
   } catch {
     return null
   }
@@ -198,11 +203,13 @@ export function readReportPrefs(kind: ReportKind): Partial<ReportPrefs> | null {
 
 export function writeReportPrefs(kind: ReportKind, prefs: ReportPrefs) {
   try {
+    const { coverProject, ...picks } = prefs
+    writeKept(PROJECT_KEY, coverProject || null)
     // "No grouping" is kept as "": a remembered null is from before a type
     // had a default grouping, and starts from that default.
     window.localStorage.setItem(
       prefsKey(kind),
-      JSON.stringify({ ...prefs, groupBy: prefs.groupBy ?? "" })
+      JSON.stringify({ ...picks, groupBy: prefs.groupBy ?? "" })
     )
   } catch {
     /* private window or full storage: the picks are not kept */
@@ -307,8 +314,8 @@ export function coverBackgroundItems(
     label: {
       default: "Default",
       waves: "Waves",
-      plain: "Plain colour",
-      upload: "Your upload",
+      plain: "Plain color",
+      upload: "Own image",
       none: "None",
     }[value],
   }))
@@ -981,12 +988,11 @@ function ReportForm({
                   />
                   {canManage && (
                     <Link
-                      to="/settings/tenant"
-                      hash="report-cover"
+                      {...toSetting("general.report-cover")}
                       className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       data-part="cover-settings-link"
                     >
-                      Change cover colours…
+                      Change cover colors…
                     </Link>
                   )}
                 </div>
@@ -1056,7 +1062,7 @@ export function CoverColorPicker({
       )?.key
     : null
   return (
-    <Field label="Cover colours" group>
+    <Field label="Cover colors" group>
       <div
         className="flex flex-wrap items-center gap-1.5"
         data-part="cover-colors"

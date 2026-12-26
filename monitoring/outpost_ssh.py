@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import socket
 
 from django.utils import timezone
 
@@ -26,11 +28,23 @@ OUTPOST_ONCE_CMD = "danbyte-outpost once"
 _STATUSES = {"up", "down", "degraded", "unknown"}
 
 
+#: The type and the key, wherever they stand in the line: ``ssh-keyscan`` and
+#: known_hosts put the host in front, a ``.pub`` file a comment behind.
+_HOST_KEY = re.compile(r"(?:^|\s)((?:ssh|ecdsa|sk)-[\w.@-]+\s+[A-Za-z0-9+/]+=*)(?=\s|$)")
+
+
+def _host_keys(text: str) -> list[str]:
+    lines = (line.strip() for line in (text or "").splitlines())
+    return [" ".join(hit[1].split()) for line in lines
+            if not line.startswith("#") and (hit := _HOST_KEY.search(line))]
+
+
 def _known_hosts_entry(engine) -> bytes | None:
-    """A known_hosts line pinning the engine's host key, or None for
-    trust-on-first-use. Non-standard ports use the ``[host]:port`` form."""
-    key = (engine.ssh_host_key or "").strip()
-    if not key:
+    """The known_hosts lines pinning the engine's host key, or None for
+    trust-on-first-use. Non-standard ports use the ``[host]:port`` form. Text
+    that holds no key pins nothing that could match, so it is refused."""
+    text = (engine.ssh_host_key or "").strip()
+    if not text:
         log.warning(
             "SSH outpost %s has no pinned host key - trusting on first use. "
             "Set ssh_host_key to verify the server.",
@@ -39,7 +53,7 @@ def _known_hosts_entry(engine) -> bytes | None:
         return None
     port = engine.ssh_port or 22
     host = engine.ssh_host if port == 22 else f"[{engine.ssh_host}]:{port}"
-    return f"{host} {key}\n".encode()
+    return "".join(f"{host} {key}\n" for key in _host_keys(text) or [text]).encode()
 
 
 def _connect_kwargs(engine) -> dict:
@@ -59,6 +73,24 @@ def _connect_kwargs(engine) -> dict:
     elif cred.get("password"):
         kwargs["password"] = cred["password"]
     return kwargs
+
+
+def own_address(host: str, port: int = 22) -> str:
+    """The address this server uses to reach ``host``, or "" when it can't be
+    known: in a container it isn't the one the Outpost sees. A UDP socket only
+    looks up the route, nothing is sent."""
+    from core.version import deployment_method
+
+    if not host or deployment_method() == "docker":
+        return ""
+    try:
+        family, kind, proto, _, target = socket.getaddrinfo(
+            host, port or 22, type=socket.SOCK_DGRAM)[0]
+        with socket.socket(family, kind, proto) as s:
+            s.connect(target)
+            return s.getsockname()[0]
+    except OSError:
+        return ""
 
 
 async def _ssh_run(engine, checks: list[dict]) -> dict:

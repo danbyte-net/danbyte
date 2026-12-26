@@ -55,7 +55,7 @@ def _tenant_or_403(request):
     if tenant is None:
         return None, Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 
@@ -94,7 +94,7 @@ def netbox_test(request):
     if err:
         return err
     from core.ssrf import SSRFError
-    from .management.commands.import_netbox import NetBoxClient
+    from .management.commands.import_netbox import NetBoxAnswerError, NetBoxClient
 
     data = request.data or {}
     url = (data.get("url") or "").strip()
@@ -120,7 +120,7 @@ def netbox_test(request):
 
         return Response({"ok": False, "error": public_error(
             exc, "NetBox could not be reached. The details are in the server log.",
-            expected=NETWORK_ERRORS,
+            expected=(*NETWORK_ERRORS, NetBoxAnswerError),
         )}, status=502)
     return Response({
         "ok": True,

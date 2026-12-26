@@ -89,7 +89,7 @@ function BoardPage() {
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 lg:px-6">
         <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Button variant="ghost" size="sm" asChild className="h-6 px-1">
-            <Link to="/planning">
+            <Link to="/planning/boards">
               <ChevronLeft className="h-3 w-3" /> Boards
             </Link>
           </Button>

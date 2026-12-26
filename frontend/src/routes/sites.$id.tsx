@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { SiteDirectoryGroups } from "@/components/site-access/site-directory"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { Download, Network, Plus } from "lucide-react"
+import { Download, DraftingCompass, Network, Plus } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 
 import {
@@ -28,12 +29,16 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { CaptureBlueprintDialog } from "@/components/blueprints/capture-dialog"
+import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { RECORDS } from "@/lib/tab-groups"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
 import { SiteDeleteDialog } from "@/components/site-delete-dialog"
+import { DeliveryContactsCard } from "@/components/delivery-contacts-card"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
 import { MiniMap } from "@/components/site-map/mini-map"
 import { ObjectImages } from "@/components/object-images"
@@ -48,10 +53,15 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ContactsPanel } from "@/components/contacts-panel"
 import { SiteRoleDialog } from "@/components/site-role-dialog"
+import { SiteAddSpaceDialog } from "@/components/site-add-space-dialog"
 import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
+import { SiteAddressPlan } from "@/components/site-address-plan"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { SiteCapacityTab, showCapacityTab } from "@/components/site-capacity"
+import { SiteEquipmentTab } from "@/components/site-equipment"
 import { SiteFloorPlans } from "@/components/site-floor-plans"
 import { Badge } from "@/components/ui/badge"
+import { InfoTip } from "@/components/ui/info-tip"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/sites/$id")({ component: SiteDetail })
@@ -84,6 +94,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
     | "overview"
     | "locations"
     | "devices"
+    | "equipment"
     | "racks"
     | "cabinets"
     | "capacity"
@@ -99,7 +110,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
     | "history"
   >("overview")
   const nav = useNavigate()
-  const { canDo, canManage, canDelegateSite, humanIds } = useMe()
+  const { canDo, canDoAt, canManage, canDelegateSite, humanIds } = useMe()
   // Access tab is for permission admins; a delegating site editor also sees it
   // (limited to inviting viewers, enforced server-side).
   const canDelegateHere = canDelegateSite(s.id)
@@ -107,8 +118,11 @@ function SiteDetailBody({ site: s }: { site: Site }) {
   // How full the site's racks are (#247): only where there are racks to
   // read, for those who may see them.
   const showCapacity = showCapacityTab(s, canDo("rack", "view"))
+  const showEquipment =
+    canDo("device", "view") || canDo("inventoryitem", "view")
   const showFloorPlans = canDo("floorplan", "view")
   const [deleting, setDeleting] = useState<Site | null>(null)
+  const [capturing, setCapturing] = useState(false)
   const openDelete = useCallback(() => setDeleting(s), [s])
   const closeDelete = useCallback((o: boolean) => {
     if (!o) setDeleting(null)
@@ -128,6 +142,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       }
       actions={
         <>
+          <DeployBlueprintButton siteId={s.id} variant="outline" />
           <Button variant="outline" size="sm" asChild>
             <Link to="/racks/elevations" search={{ site: s.id }}>
               Rack elevations
@@ -149,11 +164,21 @@ function SiteDetailBody({ site: s }: { site: Site }) {
           </DropdownMenuItem>
         )
       }
+      more={
+        canDo("blueprint", "add") && (
+          <DropdownMenuItem
+            writes="POST /api/blueprints/capture/"
+            onSelect={() => setCapturing(true)}
+          >
+            <DraftingCompass className="h-3.5 w-3.5" /> Save as blueprint
+          </DropdownMenuItem>
+        )
+      }
       remove={canDo("site", "delete") && <DeleteButton onClick={openDelete} />}
       hero={
         <DetailHero
           title={s.name}
-          badges={<ViolationBadge objectId={s.id} prominent />}
+          badges={<ObjectViolationBadge type="site" id={s.id} />}
           subtitle={s.location}
           tags={s.tags.length > 0 && <TagList tags={s.tags} listTo="/sites" />}
           description={s.description}
@@ -172,23 +197,63 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "locations", label: "Locations", count: s.location_count },
         { value: "devices", label: "Devices", count: s.device_count },
-        { value: "racks", label: "Racks", count: s.rack_count },
-        { value: "cabinets", label: "Cabinets", count: s.cabinet_count },
-        ...(showCapacity ? [{ value: "capacity", label: "Capacity" }] : []),
-        ...(showFloorPlans
-          ? [{ value: "floorplans", label: "Floor plans" }]
-          : []),
-        { value: "vms", label: "Virtual machines", count: s.vm_count },
         { value: "prefixes", label: "Prefixes", count: s.prefix_count },
-        { value: "vlans", label: "VLANs", count: s.vlan_count },
-        { value: "circuits", label: "Circuits", count: s.circuit_count },
-        { value: "contacts", label: "Contacts", count: s.contact_count },
+        {
+          value: "locations",
+          label: "Locations",
+          group: "Space",
+          count: s.location_count,
+        },
+        { value: "racks", label: "Racks", group: "Space", count: s.rack_count },
+        {
+          value: "cabinets",
+          label: "Cabinets",
+          group: "Space",
+          count: s.cabinet_count,
+        },
+        ...(showFloorPlans
+          ? [{ value: "floorplans", label: "Floor plans", group: "Space" }]
+          : []),
+        ...(showCapacity
+          ? [{ value: "capacity", label: "Capacity", group: "Space" }]
+          : []),
+        ...(showEquipment
+          ? [{ value: "equipment", label: "Equipment", group: "Equipment" }]
+          : []),
+        {
+          value: "vms",
+          label: "Virtual machines",
+          group: "Equipment",
+          count: s.vm_count,
+        },
+        {
+          value: "vlans",
+          label: "VLANs",
+          group: "Network",
+          count: s.vlan_count,
+        },
+        {
+          value: "circuits",
+          label: "Circuits",
+          group: "Network",
+          count: s.circuit_count,
+        },
         ...(showAccess ? [{ value: "access", label: "Access" }] : []),
-        { value: "documents", label: "Documents", count: s.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        {
+          value: "contacts",
+          label: "Contacts",
+          group: RECORDS,
+          count: s.contact_count,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: s.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}
@@ -201,7 +266,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       </DetailTab>
       <DetailTab value="devices">
         <div className="grid gap-3">
-          {canDo("device", "add") && (
+          {canDoAt("device", "add", s.id) && (
             <div className="flex justify-end">
               <Button size="sm" asChild>
                 <Link to="/devices/new" search={{ site: s.id }}>
@@ -216,6 +281,11 @@ function SiteDetailBody({ site: s }: { site: Site }) {
           />
         </div>
       </DetailTab>
+      {showEquipment && (
+        <DetailTab value="equipment">
+          <SiteEquipmentTab siteId={s.id} siteName={s.name} />
+        </DetailTab>
+      )}
       <DetailTab value="racks">
         <EmbeddedRackTable
           filter={{ site: s.id }}
@@ -277,6 +347,11 @@ function SiteDetailBody({ site: s }: { site: Site }) {
         <ChangeLogPanel objectType="api.site" objectId={s.id} />
       </DetailTab>
 
+      <CaptureBlueprintDialog
+        open={capturing}
+        onOpenChange={setCapturing}
+        siteId={s.id}
+      />
       <SiteDeleteDialog
         site={deleting}
         onOpenChange={closeDelete}
@@ -342,6 +417,7 @@ function SiteAccessPanel({
           )}
         </p>
         <Button
+          writes="POST /api/rbac/site-role/"
           size="sm"
           className="ml-auto shrink-0"
           onClick={() => setAdding(true)}
@@ -396,6 +472,8 @@ function SiteAccessPanel({
           })}
         </ul>
       )}
+
+      {!viewerOnly && <SiteDirectoryGroups siteId={siteId} />}
 
       <SiteRoleDialog
         open={adding}
@@ -488,9 +566,18 @@ function SitePrefixesTable({
   siteId: string
   siteName: string
 }) {
-  const { canDo } = useMe()
+  const { canDoAt } = useMe()
   const [assigning, setAssigning] = useState(false)
+  const [adding, setAdding] = useState(false)
+  // List, or the site's address plan (its blocks and what they are for).
+  const [view, setView] = useUrlTab<"list" | "plan">(
+    "list",
+    "view",
+    ["list", "plan"],
+    { map: "plan" }
+  )
   const q = useQuery({
+    enabled: view === "list",
     queryKey: ["site-prefixes", siteId],
     queryFn: () =>
       api<Paginated<Prefix>>(`/api/prefixes/?site=${siteId}&page_size=500`),
@@ -500,17 +587,24 @@ function SitePrefixesTable({
     []
   )
 
-  if (q.isLoading) return <Loading />
-  if (q.isError) return <QueryError error={q.error} />
   const rows = q.data?.results ?? []
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <p className="text-[11px] text-muted-foreground">
-          Prefixes assigned here are the site's <b>address scope</b> -
-          site-scoped users can only carve child prefixes within these ranges.
-        </p>
-        {canDo("prefix", "change") && (
+        <SegmentedTabs
+          label="Prefix views"
+          items={[
+            { value: "list", label: "List" },
+            { value: "plan", label: "Plan" },
+          ]}
+          value={view}
+          onValueChange={setView}
+        />
+        <InfoTip>
+          Prefixes assigned here are the site's address scope: site-scoped users
+          carve child prefixes only within these ranges.
+        </InfoTip>
+        {canDoAt("prefix", "change", siteId) && (
           <Button
             size="sm"
             variant="outline"
@@ -520,27 +614,24 @@ function SitePrefixesTable({
             <Plus className="h-3.5 w-3.5" /> Assign prefix
           </Button>
         )}
-        {canDo("prefix", "add") && (
+        {canDoAt("prefix", "add", siteId) && (
           <Button
+            writes="POST /api/rbac/site-role/"
             size="sm"
-            className={canDo("prefix", "change") ? "" : "ml-auto"}
-            asChild
+            className={canDoAt("prefix", "change", siteId) ? "" : "ml-auto"}
+            onClick={() => setAdding(true)}
           >
-            <Link
-              to="/prefixes/new"
-              search={{
-                cidr: undefined,
-                vrf: undefined,
-                site: siteId,
-                location: undefined,
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add prefix range
-            </Link>
+            <Plus className="h-3.5 w-3.5" /> Add address space
           </Button>
         )}
       </div>
-      {rows.length === 0 ? (
+      {view === "plan" ? (
+        <SiteAddressPlan siteId={siteId} />
+      ) : q.isError ? (
+        <QueryError error={q.error} />
+      ) : q.isLoading ? (
+        <Loading />
+      ) : rows.length === 0 ? (
         <EmptyState title="No prefixes yet.">
           No address ranges assigned to this site yet.
         </EmptyState>
@@ -554,6 +645,9 @@ function SitePrefixesTable({
           searchable
           searchPlaceholder="Search prefixes…"
         />
+      )}
+      {adding && (
+        <SiteAddSpaceDialog siteId={siteId} onClose={() => setAdding(false)} />
       )}
       <SiteAssignPrefixDialog
         siteId={siteId}
@@ -740,6 +834,11 @@ function SiteOverview({
         ]
       : []),
     {
+      label: "Short name",
+      value: s.code ? <span className="font-mono">{s.code}</span> : dash,
+      copy: s.code || undefined,
+    },
+    {
       label: "Address",
       value: s.location || dash,
       copy: s.location || undefined,
@@ -807,6 +906,7 @@ function SiteOverview({
           </div>
         </section>
         <KvCard title="Scope" rows={scope} />
+        <DeliveryContactsCard siteId={s.id} siteName={s.name} />
         <CustomFieldValues
           model="site"
           values={s.custom_fields}

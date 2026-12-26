@@ -10,6 +10,11 @@ import type { SimpleColumn } from "@/components/ui/simple-table"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { LifetimeBar } from "@/components/cells/lifecycle-cell"
+import {
+  FoundLink,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
+import type { FindingHost } from "@/components/discovery/host-findings"
 import { useEolSettings } from "@/components/cells/eol-cell"
 
 // The Overview's "Software" card on device and VM pages (#436): the first
@@ -46,6 +51,11 @@ export function SoftwareSummaryCard({
   const { canDo } = useMe()
   const q = useSoftwareSummary(parent)
   const eol = useEolSettings()
+  const host: FindingHost = {
+    kind: parent.kind === "device" ? "device" : "virtual_machine",
+    id: parent.id,
+  }
+  const { software: found } = useHostFindings(host)
   if (!canDo("installedsoftware", "view")) return null
 
   const rows = q.data?.results ?? []
@@ -124,7 +134,17 @@ export function SoftwareSummaryCard({
       ) : q.isError ? (
         <QueryError error={q.error} />
       ) : (
-        <p className="text-sm text-muted-foreground">No software recorded.</p>
+        <p className="text-sm text-muted-foreground">
+          No software recorded.
+          {found.length > 0 && (
+            <>
+              {" "}
+              <FoundLink host={host} tab="software">
+                {found.length} found, not accepted yet
+              </FoundLink>
+            </>
+          )}
+        </p>
       )}
     </Section>
   )

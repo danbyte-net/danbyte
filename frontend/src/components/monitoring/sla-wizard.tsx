@@ -579,6 +579,7 @@ export function SlaWizard({
           </Button>
         ) : (
           <Button
+            writes="POST /api/monitoring/sla-agreements/"
             type="button"
             disabled={create.isPending}
             onClick={() => create.mutate()}

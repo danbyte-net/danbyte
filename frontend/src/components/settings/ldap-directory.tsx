@@ -17,6 +17,7 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Spinner } from "@/components/ui/spinner"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -25,14 +26,20 @@ import {
   FormSelect,
   FormCheckbox,
   FormCombobox,
+  useFieldErrors,
 } from "@/components/forms"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
+import { useLocksLogins } from "@/components/settings/locks-logins"
+import { OwnSwitch } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
+import { SERVER_LOCKED, VERB_LOCKED, groupOption } from "@/lib/superuser-guard"
+import { LockedFields } from "@/components/locked-fields"
 
 const GROUP_TYPES: { value: LdapGroupType; label: string }[] = [
-  { value: "ad", label: "Active Directory (nested)" },
+  { value: "ad", label: "Active Directory, with nested groups" },
   { value: "group_of_names", label: "groupOfNames (OpenLDAP)" },
   { value: "posix", label: "POSIX groups" },
 ]
@@ -91,52 +98,86 @@ export function LdapDirectory({
     if (q.data) setForm(q.data)
   }, [q.data])
 
+  // Only what was changed is sent, so nobody else's change is put back.
+  const changed = Object.fromEntries(
+    Object.entries(form ?? {}).filter(
+      ([k, v]) =>
+        JSON.stringify(v) !== JSON.stringify(q.data?.[k as keyof AnyLdap])
+    )
+  )
+  const dirty = Object.keys(changed).length > 0 || !!password
+
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<AnyLdap>(endpoints.settings, {
         method: "PUT",
         body: JSON.stringify({
-          ...form,
+          ...changed,
           ...(password ? { ldap_bind_password: password } : {}),
         }),
       }),
     onSuccess: (data) => {
       setForm(data)
       setPassword("")
+      reset()
       qc.setQueryData([endpoints.cacheKey], data)
-      toast.success("Directory settings saved")
+      toast.success("Saved")
     },
-    onError: (err) => apiErrorToast(err),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
+
+  const locks = useLocksLogins(tenantMode ? "tenant" : "deployment")
 
   const test = useMutation({
     mutationFn: () => api<{ ok: boolean }>(endpoints.test, { method: "POST" }),
-    onSuccess: () => toast.success("Connected and bound successfully"),
+    onSuccess: () => toast.success("Connected"),
     onError: (err) => apiErrorToast(err),
   })
 
   if (q.isError) return <QueryError error={q.error} />
   if (!form) return <p className="text-sm text-muted-foreground">Loading…</p>
 
+  const locked = !!form.server_locked
   const set = <K extends keyof AnyLdap>(k: K, v: AnyLdap[K]) =>
     setForm({ ...form, [k]: v })
 
   return (
     <div className="max-w-2xl space-y-4">
+      {locks.dialog}
       {/* The page title already says Directory and carries the scope switch,
           so each card names its group rather than the page. */}
       <SettingsCard
-        title="Connection"
+        title="LDAP server"
+        locked={tenantMode && !form.override_ldap}
+        bar={
+          tenantMode && (
+            <OwnSwitch
+              level="tenant"
+              label="This tenant has its own LDAP server"
+              off="Off uses the LDAP server for all tenants, if there is one."
+              own={!!form.override_ldap}
+              onChange={(v) => set("override_ldap", v)}
+            />
+          )
+        }
         description={
           tenantMode
-            ? "This tenant's own directory. Logins routed here auto-provision accounts owned by this tenant and grant membership to it only."
-            : "Let users sign in with their directory credentials. First login auto-provisions a Danbyte account; group access is granted through the mappings below. Local accounts keep working either way."
+            ? "The LDAP server of this tenant. Its users get access to this tenant only."
+            : "Users sign in with their LDAP or Active Directory password. The Danbyte account is created at the first sign-in. Local accounts keep working."
         }
         footer={
           <>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            <Button
+              aria-label="Save Connection"
+              onClick={() => void locks.ask(form, () => save.mutate())}
+              disabled={!dirty || save.isPending || locks.checking}
+            >
               {save.isPending && <Spinner className="size-4" />}
-              Save connection
+              Save
             </Button>
             <Button
               variant="outline"
@@ -153,24 +194,6 @@ export function LdapDirectory({
           </>
         }
       >
-        {tenantMode && (
-          <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-card p-3 text-sm">
-            <Checkbox
-              checked={!!form.override_ldap}
-              onCheckedChange={(v) => set("override_ldap", !!v)}
-              className="mt-0.5"
-            />
-            <span className="flex flex-col">
-              <span className="font-medium">
-                Use this tenant's own directory
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                When off, logins only try the deployment directory (if any).
-              </span>
-            </span>
-          </label>
-        )}
-
         <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-card p-3 text-sm">
           <Checkbox
             checked={form.ldap_enabled}
@@ -178,46 +201,54 @@ export function LdapDirectory({
             className="mt-0.5"
           />
           <span className="flex flex-col">
-            <span className="font-medium">Enable directory authentication</span>
-            <span className="text-[11px] text-muted-foreground">
-              When off, the directory is ignored entirely.
-            </span>
+            <span className="font-medium">Allow sign-in with LDAP</span>
           </span>
         </label>
 
         <div className="grid gap-4">
-          <Field
-            label="Server URI"
-            hint="ldaps:// is encrypted; ldap:// is plaintext"
+          <LockedFields
+            locked={locked}
+            why={SERVER_LOCKED}
+            className="grid gap-4"
           >
-            <Input
-              placeholder="ldaps://dc01.acme.local"
-              value={form.ldap_server_uri}
-              onChange={(e) => set("ldap_server_uri", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <Checkbox
-                checked={form.ldap_start_tls}
-                onCheckedChange={(v) => set("ldap_start_tls", !!v)}
+            <Field
+              label="Server"
+              error={fieldErrors.ldap_server_uri}
+              hint="ldaps:// is encrypted. ldap:// is not, unless you use StartTLS."
+            >
+              <Input
+                placeholder="ldaps://dc01.acme.local"
+                value={form.ldap_server_uri}
+                onChange={(e) => set("ldap_server_uri", e.target.value)}
+                className="font-mono"
               />
-              StartTLS (for ldap://)
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <Checkbox
-                checked={form.ldap_ignore_cert}
-                onCheckedChange={(v) => set("ldap_ignore_cert", !!v)}
-              />
-              Ignore TLS certificate (lab only)
-            </label>
-          </div>
+            </Field>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs">
+                <Checkbox
+                  checked={form.ldap_start_tls}
+                  onCheckedChange={(v) => set("ldap_start_tls", !!v)}
+                />
+                Use StartTLS
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs">
+                <Checkbox
+                  checked={form.ldap_ignore_cert}
+                  onCheckedChange={(v) => set("ldap_ignore_cert", !!v)}
+                />
+                Do not check the TLS certificate{" "}
+                <InfoTip>
+                  For test systems only. Someone on the network could read the
+                  passwords.
+                </InfoTip>
+              </label>
+            </div>
+          </LockedFields>
 
           {tenantMode && (
             <Field
-              label="Login domains"
-              hint='Comma-separated. A "user@corp.com" login routes straight to this directory and stores the full user@domain username (collision-proof).'
+              label="Domains"
+              hint="Separate with commas. A user who signs in as name@corp.com is checked on this server only, and gets that full username."
             >
               <Input
                 placeholder="corp.com, acme.com"
@@ -237,8 +268,8 @@ export function LdapDirectory({
           )}
 
           <Field
-            label="Bind DN"
-            hint="Service account used to search the directory"
+            label="Account (DN)"
+            hint="The account Danbyte uses to search for users."
           >
             <Input
               placeholder="CN=danbyte,OU=Service,DC=acme,DC=local"
@@ -248,9 +279,12 @@ export function LdapDirectory({
             />
           </Field>
           <Field
-            label="Bind password"
+            label="Password of the account"
+            error={fieldErrors.ldap_bind_password}
             hint={
-              form.bind_password_set ? "Saved - leave blank to keep" : undefined
+              form.bind_password_set
+                ? "Leave empty to keep the saved value"
+                : undefined
             }
           >
             <Input
@@ -262,38 +296,47 @@ export function LdapDirectory({
             />
           </Field>
 
-          <Field label="User search base">
-            <Input
-              placeholder="OU=Users,DC=acme,DC=local"
-              value={form.ldap_user_search_base}
-              onChange={(e) => set("ldap_user_search_base", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <Field label="User search filter" hint="%(user)s is the login name">
-            <Input
-              value={form.ldap_user_search_filter}
-              onChange={(e) => set("ldap_user_search_filter", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
+          <LockedFields locked={locked} className="grid gap-4">
+            <Field
+              label="Where to search for users"
+              error={fieldErrors.ldap_user_search_base}
+            >
+              <Input
+                placeholder="OU=Users,DC=acme,DC=local"
+                value={form.ldap_user_search_base}
+                onChange={(e) => set("ldap_user_search_base", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
+            <Field
+              label="Filter for users"
+              hint="%(user)s is the name the user types."
+              error={fieldErrors.ldap_user_search_filter}
+            >
+              <Input
+                value={form.ldap_user_search_filter}
+                onChange={(e) => set("ldap_user_search_filter", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
+          </LockedFields>
 
           <div className="grid grid-cols-3 gap-3">
-            <Field label="First name attr">
+            <Field label="First name attribute">
               <Input
                 value={form.ldap_attr_first_name}
                 onChange={(e) => set("ldap_attr_first_name", e.target.value)}
                 className="font-mono"
               />
             </Field>
-            <Field label="Last name attr">
+            <Field label="Last name attribute">
               <Input
                 value={form.ldap_attr_last_name}
                 onChange={(e) => set("ldap_attr_last_name", e.target.value)}
                 className="font-mono"
               />
             </Field>
-            <Field label="Email attr">
+            <Field label="Email attribute">
               <Input
                 value={form.ldap_attr_email}
                 onChange={(e) => set("ldap_attr_email", e.target.value)}
@@ -302,18 +345,18 @@ export function LdapDirectory({
             </Field>
           </div>
 
-          <Field
-            label="Group search base"
-            hint="Where to look for groups to map"
-          >
-            <Input
-              placeholder="OU=Groups,DC=acme,DC=local"
-              value={form.ldap_group_search_base}
-              onChange={(e) => set("ldap_group_search_base", e.target.value)}
-              className="font-mono"
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <LockedFields locked={locked} className="grid gap-4">
+            <Field
+              label="Where to search for groups"
+              error={fieldErrors.ldap_group_search_base}
+            >
+              <Input
+                placeholder="OU=Groups,DC=acme,DC=local"
+                value={form.ldap_group_search_base}
+                onChange={(e) => set("ldap_group_search_base", e.target.value)}
+                className="font-mono"
+              />
+            </Field>
             <FormSelect
               label="Group type"
               value={form.ldap_group_type}
@@ -321,16 +364,20 @@ export function LdapDirectory({
                 set("ldap_group_type", (v as LdapGroupType) ?? "ad")
               }
               options={GROUP_TYPES}
+              error={fieldErrors.ldap_group_type}
             />
-            <Field label="Require group" hint="Optional - DN a user must be in">
-              <Input
-                placeholder="CN=Danbyte Users,…"
-                value={form.ldap_require_group}
-                onChange={(e) => set("ldap_require_group", e.target.value)}
-                className="font-mono"
-              />
-            </Field>
-          </div>
+          </LockedFields>
+          <Field
+            label="Only members of"
+            hint="Optional. DN of a group. Only its members can sign in."
+          >
+            <Input
+              placeholder="CN=Danbyte Users,…"
+              value={form.ldap_require_group}
+              onChange={(e) => set("ldap_require_group", e.target.value)}
+              className="font-mono"
+            />
+          </Field>
         </div>
       </SettingsCard>
 
@@ -367,22 +414,22 @@ function TestLogin({ endpoints }: { endpoints: LdapEndpoints }) {
       }),
     onSuccess: (data) => {
       setResult(data)
-      if (data.ok) toast.success(`Authenticated as ${data.username}`)
+      if (data.ok) toast.success(`Signed in as ${data.username}`)
     },
     onError: (err) => apiErrorToast(err),
   })
 
   return (
     <SettingsCard
-      title="Test a user login"
-      description="Dry-runs the real directory login and shows the full trace - use it when a user can sign in to the directory but not to Danbyte. Nothing is persisted."
+      title="Test sign-in"
+      description="Shows every step of a sign-in with LDAP. Nothing is saved."
     >
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Username">
           <Input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="sAMAccountName"
+            placeholder="jdoe"
             className="font-mono"
             autoComplete="off"
           />
@@ -405,19 +452,18 @@ function TestLogin({ endpoints }: { endpoints: LdapEndpoints }) {
           ) : (
             <Plug className="size-4" />
           )}
-          Test login
+          Test sign-in
         </Button>
       </div>
       {result && (
         <div className="space-y-2 rounded-lg border border-border bg-card p-3">
           {result.ok ? (
             <p className="text-sm text-emerald-600 dark:text-emerald-400">
-              Authenticated as{" "}
-              <span className="font-mono">{result.username}</span>
+              Signed in as <span className="font-mono">{result.username}</span>
               {result.groups && result.groups.length > 0 ? (
-                <> - mapped groups: {result.groups.join(", ")}</>
+                <>Danbyte groups: {result.groups.join(", ")}</>
               ) : (
-                <> - no Danbyte groups mapped (check the mappings below)</>
+                <>No Danbyte group. Check the group mappings below.</>
               )}
             </p>
           ) : (
@@ -450,6 +496,7 @@ function GroupMappings({
   const [cn, setCn] = useState("")
   const [groupId, setGroupId] = useState<string | null>(null)
   const [grantsSuperuser, setGrantsSuperuser] = useState(false)
+  const { canGrantSuperuser } = useMe()
   const [browsed, setBrowsed] = useState<LdapDirGroup[] | null>(null)
 
   const mappingsKey = [endpoints.cacheKey, "mappings"]
@@ -505,8 +552,8 @@ function GroupMappings({
   })
 
   const groupOptions = (groups.data?.results ?? []).map((g) => ({
+    ...groupOption(g, canGrantSuperuser),
     value: String(g.id),
-    label: g.name,
   }))
   const rows = mappings.data?.results ?? []
 
@@ -516,7 +563,7 @@ function GroupMappings({
         id: "directoryGroup",
         accessorFn: (m) => m.ldap_group_cn || m.ldap_group_dn,
         header: ({ column }) => (
-          <SortHeader column={column} label="Directory group" />
+          <SortHeader column={column} label="LDAP group" />
         ),
         cell: ({ row }) => {
           const m = row.original
@@ -574,14 +621,12 @@ function GroupMappings({
 
   return (
     <SettingsCard
-      title="Group mappings"
+      title="LDAP groups"
       description={
         <>
-          Map a directory group to a Danbyte group. On every login, members of
-          the directory group are placed in the mapped Danbyte group (and its
-          permissions). Only mapped groups grant access.
-          {tenantMode &&
-            " Tenant mappings may only target groups whose permissions are narrowed to this tenant."}
+          Members of the LDAP group get the Danbyte group at each sign-in.
+          Groups without a mapping give no access.
+          {tenantMode && " Only groups with permissions for this tenant alone."}
         </>
       }
     >
@@ -605,8 +650,8 @@ function GroupMappings({
             onClick={() => browse.mutate()}
             disabled={browse.isPending}
           >
-            {browse.isPending && <Spinner className="size-4" />}
-            Browse directory
+            {browse.isPending && <Spinner className="size-4" />} Choose from
+            LDAP
           </Button>
         </div>
 
@@ -629,7 +674,7 @@ function GroupMappings({
           </div>
         )}
 
-        <Field label="Directory group DN">
+        <Field label="LDAP group (DN)">
           <Input
             placeholder="CN=Network Admins,OU=Groups,DC=acme,DC=local"
             value={dn}
@@ -638,7 +683,7 @@ function GroupMappings({
           />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Display name (optional)">
+          <Field label="Name">
             <Input value={cn} onChange={(e) => setCn(e.target.value)} />
           </Field>
           <FormCombobox
@@ -653,10 +698,15 @@ function GroupMappings({
         </div>
         {!tenantMode && (
           <FormCheckbox
-            label="Grants superuser"
+            label="Make members superusers"
             checked={grantsSuperuser}
             onChange={setGrantsSuperuser}
-            hint="Members of this directory group become superusers at login. Never revoked by a login."
+            disabled={!canGrantSuperuser}
+            hint={
+              canGrantSuperuser
+                ? "At sign-in. Stays until you turn it off on the user."
+                : VERB_LOCKED
+            }
           />
         )}
         <div>

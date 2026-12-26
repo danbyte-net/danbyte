@@ -146,9 +146,12 @@ class Command(BaseCommand):
         )
         # The built-in Status catalog isn't auto-seeded for an ORM-created
         # tenant (only via the API), so ensure it before assigning status FKs.
+        from api.sensitivity import seed_sensitivity_labels
         from api.status_registry import resolve_status, seed_builtin_statuses
 
         seed_builtin_statuses(tenant)
+        # As for any new tenant: without them a report has no label to choose.
+        seed_sensitivity_labels(tenant)
         self.stdout.write(f"Org: {org.name}  ·  Tenant: {tenant.name}")
 
         # VRFs

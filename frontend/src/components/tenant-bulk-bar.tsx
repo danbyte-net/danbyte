@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api, type Tenant, type TenantGroup } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { BackgroundRun, Tenant, TenantGroup } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { refreshTenants } from "@/components/tenant-deleting"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Label } from "@/components/ui/label"
@@ -32,6 +34,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { apiErrorToast } from "@/lib/api-toast"
 
 // The Select primitive disallows an empty SelectItem value, so "leave
@@ -43,11 +50,41 @@ export interface TenantBulkBarProps {
   onCleared: () => void
 }
 
+/** A button that is off while the selection holds tenants it may not touch,
+ * and says which. */
+function ForAll({
+  not,
+  verb,
+  children,
+}: {
+  not: Tenant[]
+  verb: "change" | "delete"
+  children: React.ReactNode
+}) {
+  if (not.length === 0) return children
+  const names = not.slice(0, 5).map((t) => t.name)
+  if (not.length > names.length) names.push(`${not.length - names.length} more`)
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex rounded-md">
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        You don't have permission to {verb}: {names.join(", ")}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   if (selected.length === 0) return null
   const ids = selected.map((t) => t.id)
+  const notEdit = selected.filter((t) => t.permissions?.change === false)
+  const notDelete = selected.filter((t) => t.permissions?.delete === false)
   return (
     <>
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center">
@@ -56,22 +93,30 @@ export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
             {selected.length} selected
           </span>
           <span className="h-4 w-px bg-border" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="mr-1 h-3 w-3" /> Edit
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-destructive hover:text-destructive"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="mr-1 h-3 w-3" /> Delete
-          </Button>
+          <ForAll not={notEdit} verb="change">
+            <Button
+              writes="POST /api/tenants/bulk-update/"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              disabled={notEdit.length > 0}
+              onClick={() => setEditOpen(true)}
+            >
+              <Pencil className="mr-1 h-3 w-3" /> Edit
+            </Button>
+          </ForAll>
+          <ForAll not={notDelete} verb="delete">
+            <Button
+              writes="POST /api/tenants/bulk-delete/"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-destructive hover:text-destructive"
+              disabled={notDelete.length > 0}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="mr-1 h-3 w-3" /> Delete
+            </Button>
+          </ForAll>
           <Button
             size="sm"
             variant="ghost"
@@ -190,7 +235,11 @@ function BulkEditDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={nothing || m.isPending} onClick={() => m.mutate()}>
+          <Button
+            writes="POST /api/tenants/bulk-update/"
+            disabled={nothing || m.isPending}
+            onClick={() => m.mutate()}
+          >
             {m.isPending ? "Saving…" : "Apply"}
           </Button>
         </DialogFooter>
@@ -223,16 +272,24 @@ function BulkDeleteConfirm({
   )
   const m = useMutation({
     mutationFn: () =>
-      api<{ deleted: number }>("/api/tenants/bulk-delete/", {
+      api<{
+        deleted: number
+        /** The large ones, each deleted by a run of its own. */
+        runs: BackgroundRun[]
+        failed: { id: string; name: string; detail: string }[]
+      }>("/api/tenants/bulk-delete/", {
         method: "POST",
         body: JSON.stringify({ ids }),
       }),
-    onSuccess: (res) => {
-      toast.success(
-        `Deleted ${res.deleted} tenant${res.deleted === 1 ? "" : "s"}.`
-      )
-      qc.invalidateQueries({ queryKey: ["tenants"] })
-      qc.invalidateQueries({ queryKey: ["tenants-picker"] })
+    onSuccess: ({ deleted, runs, failed }) => {
+      const some = (n: number) => `${n} tenant${n === 1 ? "" : "s"}`
+      if (deleted) toast.success(`Deleted ${some(deleted)}.`)
+      if (runs.length)
+        toast.info(
+          `Deleting ${runs.length === 1 ? runs[0].title : some(runs.length)}. You get a notification.`
+        )
+      for (const f of failed) toast.error(`${f.name}: ${f.detail}`)
+      refreshTenants(qc)
       onOpenChange(false)
       onDone()
     },
@@ -268,6 +325,7 @@ function BulkDeleteConfirm({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="POST /api/tenants/bulk-delete/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

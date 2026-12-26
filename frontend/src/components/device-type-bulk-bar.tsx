@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
 import type { DeviceType } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,10 +22,10 @@ import {
   BatchFailure,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 // Types per call. The server takes 1000, but a library import is easily 800
 // types with dozens of port templates each, and one request for all of them
@@ -111,15 +110,12 @@ function BulkDeleteConfirm({
   const m = useMutation({
     mutationFn: async () =>
       sumOf(
-        await runBatches(
+        await bulkWrite(
+          "/api/device-types/bulk-delete/",
           ids,
-          TYPES_PER_CALL,
-          (part) =>
-            api<{ deleted: number }>("/api/device-types/bulk-delete/", {
-              method: "POST",
-              body: JSON.stringify({ ids: part }),
-            }),
-          setProgress
+          {},
+          setProgress,
+          TYPES_PER_CALL
         ),
         (r) => r.deleted
       ),

@@ -9,9 +9,9 @@ import { SettingsCard } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
 
 const MANAGED: Record<string, string> = {
-  ldap: "Your password is managed by your company directory.",
-  sso: "Your password is managed by your identity provider.",
-  none: "This account has no Danbyte password.",
+  ldap: "Change your password in your company's LDAP or Active Directory.",
+  sso: "Change your password at your identity provider.",
+  none: "This account has no password in Danbyte.",
 }
 
 type Errors = Partial<Record<"current" | "next" | "confirm", string>>
@@ -80,7 +80,7 @@ export function PasswordSection() {
   return (
     <SettingsCard
       title="Password"
-      description="Other sessions are signed out. API tokens keep working."
+      description="After the change you are signed out on other devices. API tokens keep working."
       onSave={save}
       dirty={!!current && !!next && !!confirm}
       saving={change.isPending}

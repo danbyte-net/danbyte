@@ -9,8 +9,7 @@ is still one this object answers on.
 """
 from __future__ import annotations
 
-from django.db.models import Count, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import Q
 
 from .models import Interface, IPAddress, VMInterface
 
@@ -36,63 +35,32 @@ _IFACES = {
 }
 
 
-def addresses_q(kind: str, obj=None, *, one: bool | None = None) -> Q:
-    """``Q`` over IPAddress for the addresses ``obj`` uses. Without ``obj`` it
-    refers to the outer row (``OuterRef``), for a per-row count subquery.
-
-    ``one`` (the default with ``obj``) reads the object's interfaces as an
-    ``IN`` list rather than a join: for one object Postgres then walks the two
-    foreign-key indexes, where the join's OR made it hash every interface in
-    the database. A list keeps the join, which is cheaper over many rows."""
-    direct, via_iface, slots = _KINDS[kind]
-    if obj is None:
-        pk = OuterRef("pk")
-        slot_refs = [OuterRef(s) for s in slots]
-    else:
-        pk = obj.pk
-        slot_refs = [getattr(obj, s) for s in slots if getattr(obj, s)]
-    if one is None:
-        one = obj is not None
-    if one:
-        fk, model, owner = _IFACES[kind]
-        # Nested one level deeper than the address filter: the outer row is
-        # two queries out.
-        inner = OuterRef(OuterRef("pk")) if obj is None else pk
-        via = Q(**{f"{fk}__in": model.objects.filter(**{owner: inner}).values("pk")})
-    else:
-        via = Q(**{via_iface: pk})
-    q = Q(**{direct: pk}) | via
-    for ref in slot_refs:
-        q |= Q(pk=ref)
-    return q
+def addresses_q(kind: str, obj) -> Q:
+    """``Q`` over IPAddress for the addresses ``obj`` uses. Its interfaces are
+    asked for first: as ids each part of the OR has an index of its own, where
+    any subquery or join inside it makes PostgreSQL read every address there
+    is, in whichever order its settings make look cheapest."""
+    direct, _via_iface, slots = _KINDS[kind]
+    fk, model, owner = _IFACES[kind]
+    ports = list(model.objects.filter(**{owner: obj.pk}).order_by().values_list("pk", flat=True))
+    held = [getattr(obj, slot) for slot in slots if getattr(obj, slot)]
+    return Q(**{direct: obj.pk}) | Q(**{f"{fk}__in": ports}) | Q(pk__in=held)
 
 
-def address_count(kind: str, *, one: bool = False):
-    """How many addresses the outer row uses, as one correlated subquery.
-    Same tenant only. ``one`` for a single-object read (see
-    :func:`addresses_q`). Not for a list: the OR defeats every index, so each
-    row reads all of the tenant's addresses - a list counts its page with
-    :func:`attach_address_counts` (#455)."""
-    return Coalesce(
-        Subquery(
-            IPAddress.objects.filter(addresses_q(kind, one=one), tenant_id=OuterRef("tenant_id"))
-            .order_by()
-            .values("tenant_id")
-            .annotate(n=Count("pk", distinct=True))
-            .values("n")
-        ),
-        0,
-    )
+def address_total(kind: str, obj) -> int:
+    """How many addresses ``obj`` uses."""
+    attach_address_counts(kind, [obj])
+    return obj.ip_count_annotated
 
 
 def attach_address_counts(kind: str, objs) -> None:
     """Set ``ip_count_annotated`` on each of ``objs`` (devices or VMs, a
-    list's page) to the number of addresses it uses - the same number as
-    :func:`address_count`, in one query for the whole page (#455).
+    list's page) to the number of addresses it uses, in one query for the
+    whole page (#455).
 
-    The per-row subquery ORs the assignment, the interface and the slots, so
-    Postgres can use no index and read every address of the tenant for each
-    row: a page cost rows x tenant addresses. Here each branch is its own
+    A subquery per row would OR the assignment, the interface and the slots, so
+    PostgreSQL could use no index and read every address of the tenant for each
+    row: a page would cost rows x tenant addresses. Here each branch is its own
     indexed lookup over the page's ids, the ``UNION`` drops an address that
     reaches the same object twice, and the pairs are counted in Python - as
     many as the page's objects use, whatever the tenant holds."""

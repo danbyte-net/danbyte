@@ -4,7 +4,7 @@
   "get_device": {
    "status": 200,
    "location": "",
-   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.41\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
+   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.61\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
   },
   "create_sensor": {
    "status": 201,
@@ -39,7 +39,7 @@
   "get_device_windows": {
    "status": 200,
    "location": "",
-   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.41\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\",\"windowsconnection\":{\"_inheritancesource\":{\"id\":\"0\",\"name\":\"Root\",\"type\":\"REFERENCED_ROOT\",\"href\":\"/api/v2/groups/0\"},\"_inherited\":false,\"_shadowed\":{\"windowsauthenticationmethod\":\"0\",\"windowslogindomain\":\"\",\"windowsloginpassword\":\"REDACTED\",\"windowsloginusername\":\"\",\"wmiauthenticationinfo\":\"[b]Important[/b]: To use \\\"Kerberos only\\\", you must enable WSMan on the probe system. You can find the setting in the \\\"WMI Protocol\\\" section on the Probe Settings for Monitoring tab in the PRTG Administration Tool.\"},\"windowsauthenticationmethod\":\"0\",\"windowslogindomain\":\"DANBYTE\",\"windowsloginpassword\":\"REDACTED\",\"windowsloginusername\":\"svc-prtg\",\"wmiauthenticationinfo\":\"[b]Important[/b]: To use \\\"Kerberos only\\\", you must enable WSMan on the probe system. You can find the setting in the \\\"WMI Protocol\\\" section on the Probe Settings for Monitoring tab in the PRTG Administration Tool.\",\"wmibackend\":\"WSMAN\"}}\n"
+   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.61\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"1\",\"name\":\"Local Probe\",\"type\":\"REFERENCED_PROBE\",\"href\":\"/api/v2/probes/1\"},\"status\":\"UP\",\"type\":\"osk.device\",\"windowsconnection\":{\"_inheritancesource\":{\"id\":\"0\",\"name\":\"Root\",\"type\":\"REFERENCED_ROOT\",\"href\":\"/api/v2/groups/0\"},\"_inherited\":false,\"_shadowed\":{\"windowsauthenticationmethod\":\"0\",\"windowslogindomain\":\"\",\"windowsloginpassword\":\"REDACTED\",\"windowsloginusername\":\"\",\"wmiauthenticationinfo\":\"[b]Important[/b]: To use \\\"Kerberos only\\\", you must enable WSMan on the probe system. You can find the setting in the \\\"WMI Protocol\\\" section on the Probe Settings for Monitoring tab in the PRTG Administration Tool.\"},\"windowsauthenticationmethod\":\"0\",\"windowslogindomain\":\"DANBYTE\",\"windowsloginpassword\":\"REDACTED\",\"windowsloginusername\":\"svc-prtg\",\"wmiauthenticationinfo\":\"[b]Important[/b]: To use \\\"Kerberos only\\\", you must enable WSMan on the probe system. You can find the setting in the \\\"WMI Protocol\\\" section on the Probe Settings for Monitoring tab in the PRTG Administration Tool.\",\"wmibackend\":\"WSMAN\"}}\n"
   },
   "move_device": {
    "status": 204,
@@ -49,7 +49,7 @@
   "get_device_moved": {
    "status": 200,
    "location": "",
-   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.41\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\",\"x\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"53\",\"name\":\"Network Infrastructure\",\"type\":\"REFERENCED_GROUP\",\"href\":\"/api/v2/groups/53\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
+   "body": "{\"basic\":{\"active\":\"1\",\"host\":\"10.0.0.61\",\"hostv6\":\"\",\"ipversion\":\"0\",\"name\":\"danbyte-probe-scratch\",\"parenttags\":[],\"priority\":\"3\",\"tags\":[\"danbyte\",\"danbyte-scratch\",\"x\"]},\"href\":\"/api/v2/devices/2101\",\"id\":\"2101\",\"kind\":\"device\",\"kind_name\":\"Device\",\"name\":\"danbyte-probe-scratch\",\"parent\":{\"id\":\"53\",\"name\":\"Network Infrastructure\",\"type\":\"REFERENCED_GROUP\",\"href\":\"/api/v2/groups/53\"},\"status\":\"UP\",\"type\":\"osk.device\"}\n"
   },
   "metascan_post": {
    "status": 201,
@@ -69,7 +69,7 @@
   "classic_duplicate_paused": {
    "status": 200,
    "location": "",
-   "body": "{\"prtg-version\":\"26.3.124.1727\",\"treesize\":1,\"devices\":[{\"objid\":2107,\"objid_raw\":2107,\"name\":\"danbyte-clone-scratch\",\"name_raw\":\"danbyte-clone-scratch\",\"host\":\"10.0.0.41\",\"host_raw\":\"10.0.0.41\",\"status\":\"Paused  (paused)\",\"status_raw\":7,\"tags\":\"danbyte danbyte-scratch x\",\"tags_raw\":\"danbyte danbyte-scratch x\"}]}"
+   "body": "{\"prtg-version\":\"26.3.124.1727\",\"treesize\":1,\"devices\":[{\"objid\":2107,\"objid_raw\":2107,\"name\":\"danbyte-clone-scratch\",\"name_raw\":\"danbyte-clone-scratch\",\"host\":\"10.0.0.61\",\"host_raw\":\"10.0.0.61\",\"status\":\"Paused  (paused)\",\"status_raw\":7,\"tags\":\"danbyte danbyte-scratch x\",\"tags_raw\":\"danbyte danbyte-scratch x\"}]}"
   },
   "classic_duplicate_sensor": {
    "status": 302,

@@ -12,6 +12,8 @@ import importlib
 
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
 from api.models import (
@@ -340,3 +342,13 @@ class AcceptanceRenderTests(_Base):
         # Every name a family uses is in the closure.
         self.assertEqual(set(block["policies"]), {"SITE-OUT", "V4-IN", "VPN-OUT"})
         self.assertEqual(set(block["prefix_lists"]), {"SITE-NETS"})
+
+
+class SessionListSpeed(_Base):
+    def test_few_joins(self):
+        """With some twenty joins PostgreSQL plans the list for seconds."""
+        self._session(remote_address="192.0.2.1")
+        with CaptureQueriesContext(connection) as seen:
+            r = self.client.get("/api/routing/bgp-sessions/")
+        self.assertEqual(r.json()["count"], 1)
+        self.assertLessEqual(max(q["sql"].count(" JOIN ") for q in seen), 10)

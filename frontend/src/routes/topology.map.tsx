@@ -29,6 +29,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { api, fetchRoutingTopology, fetchTopology } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import type {
   BulkStatusResponse,
@@ -105,6 +106,13 @@ import {
 } from "@/components/map-toolbar"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
 import { Loading } from "@/components/loading"
+import { readKept, writeKept } from "@/lib/kept-here"
+import {
+  DISPLAY_KEY,
+  MAP_KEY,
+  readDisplay,
+  useOldMap,
+} from "@/components/topology/old-map"
 import { InfoTip } from "@/components/ui/info-tip"
 import { TruncatedText } from "@/components/ui/truncated-text"
 import { FormCheckbox } from "@/components/forms"
@@ -187,7 +195,6 @@ import {
   NO_TOPO_HIDDEN,
   applyHidden,
   hiddenOnMap,
-  readTopoHidden,
   type TopoHidden,
 } from "@/components/topology/hidden"
 import { impactHighlight } from "@/components/topology/what-if"
@@ -338,9 +345,7 @@ import {
   type LevelsState,
 } from "@/components/topology/levels-param"
 import {
-  migratePositions,
   viewPositions,
-  viewZones,
   ZONE_COLORS,
   ZONE_H,
   ZONE_W,
@@ -409,9 +414,15 @@ export interface TopologySearch {
   /** The Dependencies layer (#450): device dependencies as arrowed lines
    * ("off" by default). */
   deps?: "on" | "off"
+  /** Undocumented LLDP and CDP neighbours as cards (#581, "off" by
+   * default). */
+  unknown?: "on" | "off"
   /** Diagram tab: each cluster's hosts as one card (#517, "off" by
    * default). */
   clusters?: "on" | "off"
+  /** PLC stations' modules as cards of their own (#570, "off" by default:
+   * each station is folded into its controller's card). */
+  modules?: "on" | "off"
   /** Levels organiser, encoded by `levels-param.ts`. */
   levels?: string
   /** Focused device + how many hops around it. */
@@ -444,7 +455,7 @@ const flag = (v: unknown): boolean | undefined =>
       : undefined
 
 export const Route = createFileRoute("/topology/map")({
-  component: TopologyPage,
+  component: TopologyRoute,
   validateSearch: (s: Record<string, unknown>): TopologySearch => {
     const out: TopologySearch = {}
     const tab = oneOf(s.tab, TAB_STYLES)
@@ -489,8 +500,12 @@ export const Route = createFileRoute("/topology/map")({
     if (portname) out.portname = portname
     const deps = oneOf(s.deps, DEP_MODES)
     if (deps) out.deps = deps
+    const unknown = oneOf(s.unknown, DEP_MODES)
+    if (unknown) out.unknown = unknown
     const clusters = oneOf(s.clusters, CLUSTER_MODES)
     if (clusters) out.clusters = clusters
+    const modules = oneOf(s.modules, MODULE_MODES)
+    if (modules) out.modules = modules
     const cables = oneOf(s.cables, ROUTINGS)
     if (cables) out.cables = cables
     const mode = oneOf(s.mode, DIAGRAM_MODES)
@@ -551,78 +566,9 @@ function ChipClose({ label, onClick }: { label: string; onClick: () => void }) {
   )
 }
 
-// Dragged node positions for No view (no saved view), kept in the
-// browser so a manual arrangement survives a reload. The per-style split and
-// the saved-view readers live in `view-positions.ts`.
-const POS_KEY = "danbyte-topology-positions"
-
-function readStoredPositions(style: NodeStyle): PosByStyle {
-  try {
-    const raw = localStorage.getItem(POS_KEY)
-    return raw ? migratePositions(JSON.parse(raw), style) : {}
-  } catch {
-    return {}
-  }
-}
-function writeStoredPositions(p: PosByStyle) {
-  try {
-    localStorage.setItem(POS_KEY, JSON.stringify(p))
-  } catch {
-    /* quota / private mode - non-fatal */
-  }
-}
-function clearStoredPositions() {
-  try {
-    localStorage.removeItem(POS_KEY)
-  } catch {
-    /* non-fatal */
-  }
-}
-
-// Hidden cards and zones ride with the arrangement: they are part of how the
-// No view map is shaped, and a reload that forgot them would put back cards
-// the user had just taken out.
-// Derived from the reader rather than imported: this import block already
-// carries the repo's inline-type-specifier debt and does not need two more.
-type ZonesByStyle = ReturnType<typeof viewZones>
-type Zone = NonNullable<ZonesByStyle["stencil"]>[number]
-
-const HIDDEN_KEY = "danbyte-topology-hidden"
-const ZONES_KEY = "danbyte-topology-zones"
-
-function readStoredHidden(): TopoHidden {
-  try {
-    return readTopoHidden(JSON.parse(localStorage.getItem(HIDDEN_KEY)!))
-  } catch {
-    return NO_TOPO_HIDDEN
-  }
-}
-function writeStoredHidden(h: TopoHidden) {
-  try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(h))
-  } catch {
-    /* quota / private mode - non-fatal */
-  }
-}
-function readStoredZones(): ZonesByStyle {
-  try {
-    return viewZones(JSON.parse(localStorage.getItem(ZONES_KEY)!))
-  } catch {
-    return {}
-  }
-}
-function writeStoredZones(z: ZonesByStyle) {
-  try {
-    localStorage.setItem(ZONES_KEY, JSON.stringify(z))
-  } catch {
-    /* non-fatal */
-  }
-}
-
 // Display settings (Levels order/bonds/distances, direction, colour mode,
 // edge routing) for No view - like the dragged positions above,
 // they must survive a reload. Saved views persist theirs via Save.
-const DISPLAY_KEY = "danbyte-topology-display"
 const SIDEBAR_KEY = "topology:sidebar"
 /** Whether the Diagram's device list is open, per browser. */
 const PALETTE_KEY = "topology:palette"
@@ -655,6 +601,7 @@ interface StoredDisplay {
  * ungrouped map loads the whole tenant. */
 const LARGE_TENANT = 500
 
+type Zone = NonNullable<ViewDocument["zones"]["stencil"]>[number]
 type GroupBy = "none" | "site" | "location"
 /** The page's views: the canvas styles, the VLAN-rail diagram and the
  * routing picture (its own canvas). */
@@ -697,6 +644,7 @@ const ROUTINGS = ["routed", "straight", "curved"] as const
 const LAG_MODES = ["on", "off"] as const
 const DEP_MODES = ["on", "off"] as const
 const CLUSTER_MODES = ["on", "off"] as const
+const MODULE_MODES = ["on", "off"] as const
 const GROUPS = ["none", "site", "location"] as const
 /** The Diagram tab's switches: the card mode, the line type and the labels
  * the links carry. */
@@ -747,8 +695,12 @@ type ViewFilters = Partial<
     groupBy: GroupBy
     lag: "on" | "off"
     deps: "on" | "off"
+    /** Undocumented neighbours (#581). */
+    unknown: "on" | "off"
     /** Group clusters (#517). */
     clusters: "on" | "off"
+    /** PLC station modules drawn, not folded into the controller (#570). */
+    modules: "on" | "off"
     /** What a port prints by (#541); absent is its name. */
     portName: PortNameMode
     devices: string[]
@@ -759,21 +711,6 @@ type ViewFilters = Partial<
     routing: RoutingDisplay
   }
 >
-function readStoredDisplay(): StoredDisplay {
-  try {
-    const raw = localStorage.getItem(DISPLAY_KEY)
-    return raw ? (JSON.parse(raw) as StoredDisplay) : {}
-  } catch {
-    return {}
-  }
-}
-function writeStoredDisplay(d: StoredDisplay) {
-  try {
-    localStorage.setItem(DISPLAY_KEY, JSON.stringify(d))
-  } catch {
-    /* quota / private mode - non-fatal */
-  }
-}
 
 /** The map's query, with the virtual chassis placed on a hand-picked map
  * (`chassis`, sent beside `devices`). */
@@ -792,42 +729,16 @@ const fetchView = (id: string) =>
 
 // No view's whole document, in a saved view's `state` shape, so what a
 // view saves beyond the arrangement - the Diagram's display, link and card
-// overrides, notes - survives a reload here too. The positions, zones
-// and hidden keys are still written, and read when this one is missing, for
-// one release.
-const MAP_KEY = "danbyte-topology-map"
+// overrides, notes - survives a reload here too. It has the names and notes
+// somebody typed, so it is kept for them in this tenant (lib/kept-here.ts).
+const readStoredMap = () => readDefaultMap(readKept(MAP_KEY), sanitizeViewStyle)
 
-function readStoredMap(): ViewDocument | null {
-  try {
-    return readDefaultMap(localStorage.getItem(MAP_KEY), sanitizeViewStyle)
-  } catch {
-    return null
-  }
-}
-function writeStoredMap(doc: ViewDocument) {
-  try {
-    localStorage.setItem(MAP_KEY, storedDefaultMap(doc))
-  } catch {
-    // A copy that could not be updated must not outlive the older keys.
-    try {
-      localStorage.removeItem(MAP_KEY)
-    } catch {
-      /* non-fatal */
-    }
-  }
-}
+/** No view's map as this person last left it here. */
+const defaultDocument = (): ViewDocument => readStoredMap() ?? emptyDocument()
 
-/** No view's map as this browser last left it. A legacy single-map
- * arrangement is read as the style on screen. */
-function defaultDocument(style: ViewStyle): ViewDocument {
-  return (
-    readStoredMap() ??
-    emptyDocument({
-      positions: readStoredPositions(style as NodeStyle),
-      zones: readStoredZones(),
-      hidden: readStoredHidden(),
-    })
-  )
+/** The page, once a map from before 0.22 has found whose it is. */
+function TopologyRoute() {
+  return useOldMap(sanitizeViewStyle) ? <TopologyPage /> : <Loading />
 }
 
 function TopologyPage() {
@@ -871,7 +782,7 @@ function TopologyPage() {
   const vf = (appliedView?.state.filters ?? {}) as ViewFilters
   // This browser's No view settings from its last session there (this read
   // is unchanged from before the URL work - same hydration behaviour).
-  const stored = useRef(readStoredDisplay()).current
+  const stored = useRef(readDisplay() as StoredDisplay).current
   /** The grouping this browser chose for No view, if it chose one. */
   const storedGroup =
     stored.groupBy === "none" && !stored.groupChosen
@@ -893,7 +804,8 @@ function TopologyPage() {
   const autoGroupable = bareVisit && viewId === "none"
   const deviceCount = useQuery({
     queryKey: ["topology-device-count"],
-    queryFn: () => api<Paginated<{ id: string }>>("/api/devices/?page_size=1"),
+    queryFn: () =>
+      api<Paginated<{ id: string }>>(allSites("/api/devices/?page_size=1")),
     enabled: autoGroupable && !resolving,
     staleTime: Infinity,
   })
@@ -906,13 +818,11 @@ function TopologyPage() {
   const mapSettled =
     viewSettled &&
     (!autoGroupable || deviceCount.isFetched || deviceCount.isError)
-  /** The style this browser's older, single arrangement was made on. */
-  const legacyStyle = sanitizeViewStyle(stored.viewStyle)
   // No view's Diagram display, as this browser last saved it with
   // the map, and whether the Diagram opens it arranged - the older keys'
   // arrangement too (read once - the stored map can be large).
   const [{ storedDiagram, storedArranged }] = useState(() => {
-    const m = defaultDocument(legacyStyle)
+    const m = defaultDocument()
     return {
       storedDiagram: m.filters.diagram,
       storedArranged: diagramArranged(m.positions, stored.viewStyle),
@@ -1036,12 +946,25 @@ function TopologyPage() {
     oneOf(vf.deps, DEP_MODES) ?? "off",
     DEP_MODES
   )
+  // Undocumented neighbours (#581): off by default, phones make hundreds.
+  const [unknownMode, setUnknownMode] = useUrlEnum(
+    "unknown",
+    oneOf(vf.unknown, DEP_MODES) ?? "off",
+    DEP_MODES
+  )
   // Group clusters (#517): each cluster's hosts as one card on the
   // Diagram, opened into a frame round them like a virtual chassis.
   const [clustersMode, setClustersMode] = useUrlEnum(
     "clusters",
     oneOf(vf.clusters, CLUSTER_MODES) ?? "off",
     CLUSTER_MODES
+  )
+  // PLC stations (#570): folded into their controllers' cards unless the
+  // modules are asked for.
+  const [modulesMode, setModulesMode] = useUrlEnum(
+    "modules",
+    oneOf(vf.modules, MODULE_MODES) ?? "off",
+    MODULE_MODES
   )
   const [diagramMode, setDiagramMode] = useUrlEnum<DiagramModeParam>(
     "mode",
@@ -1212,7 +1135,7 @@ function TopologyPage() {
         }),
         key: mapKey,
       }
-    return { doc: defaultDocument(legacyStyle), key: mapKey }
+    return { doc: defaultDocument(), key: mapKey }
   })
   const { dispatch: send, dirtyRef } = doc
   /** The saved view's own document is on screen, not the blank one shown
@@ -1487,7 +1410,7 @@ function TopologyPage() {
     } else if (mapKey === "custom") {
       doc.load(emptyDocument({ devices: urlDevices }), mapKey)
     } else {
-      doc.load(defaultDocument(legacyStyle), mapKey)
+      doc.load(defaultDocument(), mapKey)
     }
     loadedKey.current = key
     setLayoutTick((t) => t + 1)
@@ -1539,28 +1462,19 @@ function TopologyPage() {
   // frame between leaving a view and loading No view can never write the
   // view's arrangement into No view's storage.
   const ownDefault = doc.docKey === "default"
-  const { positions: docPositions, zones: docZones } = doc.doc
-  useEffect(() => {
-    if (!ownDefault) return
-    if (Object.keys(docPositions).length) writeStoredPositions(docPositions)
-    else clearStoredPositions()
-  }, [ownDefault, docPositions])
-  useEffect(() => {
-    if (ownDefault) writeStoredZones(docZones)
-  }, [ownDefault, docZones])
-  useEffect(() => {
-    if (ownDefault) writeStoredHidden(hidden)
-  }, [ownDefault, hidden])
   const docNow = doc.doc
   useEffect(() => {
     if (!ownDefault) return
-    writeStoredMap(
-      withDiagram
-        ? {
-            ...docNow,
-            filters: { ...docNow.filters, diagram: diagramDisplay },
-          }
-        : docNow
+    writeKept(
+      MAP_KEY,
+      storedDefaultMap(
+        withDiagram
+          ? {
+              ...docNow,
+              filters: { ...docNow.filters, diagram: diagramDisplay },
+            }
+          : docNow
+      )
     )
   }, [ownDefault, docNow, withDiagram, diagramDisplay])
   const [saveAsOpen, setSaveAsOpen] = useState(false)
@@ -1702,7 +1616,7 @@ function TopologyPage() {
   const groupPicked = urlSearch.group !== undefined || storedGroup !== undefined
   useEffect(() => {
     if (viewId !== "none" || resolving) return
-    writeStoredDisplay({
+    writeKept(DISPLAY_KEY, {
       colorMode,
       portName,
       // A photo map's own Tree is not the card map's choice.
@@ -1806,8 +1720,10 @@ function TopologyPage() {
         }
       : {}
     // Group clusters (#517): the hosts say which cluster they are in.
-    const withClusters =
-      clustersMode === "on" && !grouped ? { group_clusters: true } : {}
+    const withClusters = {
+      ...(clustersMode === "on" && !grouped ? { group_clusters: true } : {}),
+      ...(modulesMode === "on" && !grouped ? { collapse_stations: false } : {}),
+    }
     // Builder mode: exactly this set and the placed chassis' members,
     // nothing else.
     if (custom !== null)
@@ -1849,6 +1765,7 @@ function TopologyPage() {
     linkIps,
     photos,
     clustersMode,
+    modulesMode,
   ])
   /** Changes exactly when the map does - the canvas refits on a new one.
    * What the cards and links carry (`include`, the card lines) is not a
@@ -1996,6 +1913,19 @@ function TopologyPage() {
       ),
   })
 
+  const unknownOn = unknownMode === "on"
+  const unknown = useQuery({
+    queryKey: ["topology-unknown-neighbours", filters.site],
+    enabled: !canvasless && mapSettled && unknownOn,
+    queryFn: ({ signal }) =>
+      api<{ nodes: TopoNode[]; edges: TopoEdge[] }>(
+        `/api/monitoring/topology/unknown-neighbors/${
+          filters.site !== "all" ? `?site=${filters.site}` : ""
+        }`,
+        { signal }
+      ),
+  })
+
   // ── Routing tab ──
   // Its display (card mode, lines, layers on or off) is part of the view
   // document (`filters.routing`): an undo step, saved with the view. Its
@@ -2095,11 +2025,46 @@ function TopologyPage() {
     const ghostEdges = (ghosts.data?.edges ?? []).filter(between)
     const bgpEdges = (bgp.data?.edges ?? []).filter(between)
     const depEdges = depsOn ? (deps.data?.edges ?? []).filter(between) : []
+    // An undocumented neighbour comes with the switches it is seen on.
+    // One found by following hangs on another, so go on until none is left.
+    const unknownEdges: TopoEdge[] = []
+    const seen = new Set<string>()
+    let rest = unknownOn ? (unknown.data?.edges ?? []) : []
+    for (;;) {
+      const held = rest.filter(
+        (e) => present.has(e.source) || seen.has(e.source)
+      )
+      if (!held.length) break
+      unknownEdges.push(...held)
+      for (const e of held) seen.add(e.target)
+      rest = rest.filter((e) => !held.includes(e))
+    }
     return {
       ...q.data,
-      edges: [...q.data.edges, ...ghostEdges, ...bgpEdges, ...depEdges],
+      nodes: seen.size
+        ? [
+            ...q.data.nodes,
+            ...(unknown.data?.nodes ?? []).filter((n) => seen.has(n.id)),
+          ]
+        : q.data.nodes,
+      edges: [
+        ...q.data.edges,
+        ...ghostEdges,
+        ...bgpEdges,
+        ...depEdges,
+        ...unknownEdges,
+      ],
     }
-  }, [q.data, ghosts.data, bgp.data, deps.data, depsOn, resolving])
+  }, [
+    q.data,
+    ghosts.data,
+    bgp.data,
+    deps.data,
+    depsOn,
+    unknown.data,
+    unknownOn,
+    resolving,
+  ])
   // Each device's own Card | Photo, Ports | Edge and line, over the view's.
   const nodeFaces = doc.doc.nodes
   /** A device's own line (undefined: Default), one undo step. */
@@ -2393,7 +2358,9 @@ function TopologyPage() {
         groupBy,
         lag: lagMode,
         deps: depsMode,
+        unknown: unknownMode,
         clusters: clustersMode,
+        modules: modulesMode,
         portName,
         ...(withDiagram ? { diagram: diagramDisplay } : {}),
         // The Routing tab's table, the URL's.
@@ -2566,6 +2533,11 @@ function TopologyPage() {
   const [paletteKind, setPaletteKind] = useState<PaletteKind>("devices")
   const canSeeChassis = canDo("virtualchassis", "view")
   const canSeeClusters = canDo("cluster", "view")
+  // The Station modules switch only where the map has a station (#570).
+  const hasStations = useMemo(
+    () => (fullGraph?.nodes ?? []).some((n) => n.data.station),
+    [fullGraph]
+  )
   const pendingCards = useMemo(() => {
     if (!pending.size) return []
     const present = new Set((q.data?.nodes ?? []).map((n) => n.id))
@@ -3050,7 +3022,9 @@ function TopologyPage() {
         groupBy: "none",
         lag: lagMode,
         deps: depsMode,
+        unknown: unknownMode,
         clusters: clustersMode,
+        modules: modulesMode,
         portName,
         diagram: diagramDisplay,
       },
@@ -3751,11 +3725,27 @@ function TopologyPage() {
                         className="items-center pt-1"
                       />
                     )}
+                    {!grouped && (hasStations || modulesMode === "on") && (
+                      <FormCheckbox
+                        label="Station modules"
+                        checked={modulesMode === "on"}
+                        onChange={(v) => setModulesMode(v ? "on" : "off")}
+                        className="items-center pt-1"
+                      />
+                    )}
                     {canSeeDeps && !grouped && (
                       <FormCheckbox
                         label="Dependencies"
                         checked={depsMode === "on"}
                         onChange={(v) => setDepsMode(v ? "on" : "off")}
+                        className="items-center pt-1"
+                      />
+                    )}
+                    {!grouped && (
+                      <FormCheckbox
+                        label="Unknown neighbours"
+                        checked={unknownOn}
+                        onChange={(v) => setUnknownMode(v ? "on" : "off")}
                         className="items-center pt-1"
                       />
                     )}
@@ -3871,6 +3861,7 @@ function TopologyPage() {
             <BarIconButton
               label={isDefault ? "Clear default" : "Set as default"}
               disabled={setDefault.isPending || !appliedView}
+              writes="PUT /api/topology-views/default/"
               onClick={() => setDefault.mutate(isDefault ? null : viewId)}
             >
               <Star className={cn(isDefault && "fill-current")} />
@@ -3879,6 +3870,7 @@ function TopologyPage() {
           {canAddViews && (
             <BarIconButton
               label="New view"
+              writes="POST /api/topology-views/"
               onClick={() => setNewViewOpen(true)}
             >
               <FilePlus />
@@ -3893,6 +3885,7 @@ function TopologyPage() {
             <BarTip tip="Save" shortcut={`${modKey()}S`}>
               <BarButton
                 variant="default"
+                writes="PATCH /api/topology-views/{}/"
                 onClick={() => save(viewId)}
                 disabled={saveView.isPending || !docReady}
               >
@@ -3901,13 +3894,17 @@ function TopologyPage() {
             </BarTip>
           )}
           {canAddViews && (
-            <BarButton onClick={() => openSaveAs()}>
+            <BarButton
+              writes="POST /api/topology-views/"
+              onClick={() => openSaveAs()}
+            >
               <CopyPlus /> Save as…
             </BarButton>
           )}
           {viewId !== "none" && canDeleteViews && (
             <BarIconButton
               label="Delete view"
+              writes="DELETE /api/topology-views/{}/"
               destructive
               onClick={() => setConfirmDelete(true)}
             >
@@ -4294,7 +4291,14 @@ function TopologyPage() {
                 matchedIds={matchedIds}
                 impact={impact}
                 selectedEdgeId={selEdgeId}
-                onGhostEdge={setGhost}
+                onGhostEdge={(g) => {
+                  // A line to an undocumented neighbour opens its card.
+                  if (!g.neighbor) return setGhost(g)
+                  const card = graph.nodes.find((n) => n.id === g.target_node)
+                  if (!card) return
+                  clearSel()
+                  setSelNode(card.data)
+                }}
                 onBgpEdge={(d) => {
                   const id = d.sessions?.[0]
                   if (id) nav({ to: "/bgp-sessions/$id", params: { id } })
@@ -4772,6 +4776,7 @@ function TopologyPage() {
       />
 
       <ConfirmDialog
+        writes="DELETE /api/topology-views/{}/"
         open={confirmDelete}
         onOpenChange={(open) => {
           if (!deleteView.isPending) setConfirmDelete(open)

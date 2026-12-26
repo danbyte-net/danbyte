@@ -149,6 +149,7 @@ export function TunnelForm({ tunnel, onSaved, onCancel }: TunnelFormProps) {
         objectType: "api.tunnel",
         endpoint: "/api/tunnels/",
         id: isEdit ? tunnel!.id : undefined,
+        base: tunnel,
         payload,
       })
     },

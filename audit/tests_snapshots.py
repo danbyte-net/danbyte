@@ -327,15 +327,15 @@ class SummarisedJsonFieldTests(APITestCase):
         ctx = ConfigContext.objects.create(
             tenant=self.tenant, name="ntp", data={"ntp": ["10.0.0.1"]}
         )
-        ctx.data = {"ntp": ["10.0.0.2"], "dns": ["10.0.0.53"]}
+        ctx.data = {"ntp": ["10.0.0.2"], "dns": ["10.0.0.73"]}
         ctx.save()
         e = ChangeLogEntry.objects.get(object_id=str(ctx.id), action="update")
         self.assertEqual(
             e.changes["data"],
             {
                 "old": {"ntp": ["10.0.0.1"]},
-                "new": {"ntp": ["10.0.0.2"], "dns": ["10.0.0.53"]},
+                "new": {"ntp": ["10.0.0.2"], "dns": ["10.0.0.73"]},
             },
         )
         self.assertEqual(e.pre_change["data"], {"ntp": ["10.0.0.1"]})
-        self.assertEqual(e.post_change["data"]["dns"], ["10.0.0.53"])
+        self.assertEqual(e.post_change["data"]["dns"], ["10.0.0.73"])

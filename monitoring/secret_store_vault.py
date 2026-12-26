@@ -41,6 +41,21 @@ def vault_addr_problem(value: str, *, allow_http: bool) -> str:
     return ""
 
 
+#: JSON or a page from something else than Vault (#584).
+NOT_VAULT = "The server's answer isn't from Vault. Check the Vault address."
+
+
+def _data(r) -> dict:
+    """The ``data`` of a Vault answer, ``{}`` when it carries none."""
+    try:
+        body = r.json()
+    except ValueError as exc:
+        raise SecretStoreError(NOT_VAULT) from exc
+    if not isinstance(body, dict) or not isinstance(body.get("data"), dict | None):
+        raise SecretStoreError(NOT_VAULT)
+    return body.get("data") or {}
+
+
 class VaultSecretStore:
     """A :class:`monitoring.secret_store.SecretStore` backed by Vault KV v2."""
 
@@ -97,21 +112,29 @@ class VaultSecretStore:
         except requests.RequestException as exc:
             raise SecretStoreError(f"Vault unreachable: {exc}") from exc
 
+    def _said(self, r) -> str:
+        """The start of an answer, for an error people read. Something in
+        between that echoes the request must not hand out the token."""
+        return (r.text or "").replace(self.token, "•••")[:200]
+
     def put(self, tenant_id, ref: str, value: dict) -> None:
         r = self._req(
             "POST", self._url("data", tenant_id, ref), json={"data": value or {}}
         )
         if r.status_code not in (200, 204):
-            raise SecretStoreError(f"Vault write failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault write failed ({r.status_code}): {self._said(r)}")
 
     def get(self, tenant_id, ref: str) -> dict | None:
         r = self._req("GET", self._url("data", tenant_id, ref))
         if r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault read failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault read failed ({r.status_code}): {self._said(r)}")
         # KV v2 nests the value under data.data.
-        return (r.json().get("data") or {}).get("data")
+        value = _data(r).get("data")
+        if value is not None and not isinstance(value, dict):
+            raise SecretStoreError(NOT_VAULT)
+        return value
 
     def validate_external_path(self, path: str) -> None:
         """An external path may not be a tenant folder on Danbyte's mount -
@@ -147,8 +170,8 @@ class VaultSecretStore:
         if r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault read failed ({r.status_code}): {r.text[:200]}")
-        data = (r.json().get("data") or {})
+            raise SecretStoreError(f"Vault read failed ({r.status_code}): {self._said(r)}")
+        data = _data(r)
         inner = data.get("data")
         # KV v2 → {"data": {...}, "metadata": {...}}; KV v1 → the values flat.
         return inner if isinstance(inner, dict) else data
@@ -160,8 +183,11 @@ class VaultSecretStore:
         if r.status_code == 404:
             return []
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault list failed ({r.status_code}): {r.text[:200]}")
-        return list((r.json().get("data") or {}).get("keys") or [])
+            raise SecretStoreError(f"Vault list failed ({r.status_code}): {self._said(r)}")
+        keys = _data(r).get("keys")
+        if not isinstance(keys, list):
+            raise SecretStoreError(NOT_VAULT)
+        return [k for k in keys if isinstance(k, str)]
 
     def managed_refs(self, tenant_id=None) -> list[tuple[str, str]]:
         """``(tenant id, ref)`` of every secret under a managed folder of a
@@ -195,4 +221,4 @@ class VaultSecretStore:
         # gone for good, which is what deleting the request should mean.
         r = self._req("DELETE", self._url("metadata", tenant_id, ref))
         if r.status_code not in (200, 204, 404):
-            raise SecretStoreError(f"Vault delete failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault delete failed ({r.status_code}): {self._said(r)}")

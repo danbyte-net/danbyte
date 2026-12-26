@@ -82,6 +82,13 @@ def available_fields(object_type, tenant=None) -> dict | None:
     for rel in ("primary_ip", "site", "rack", "tenant", "role", "status"):
         if hasattr(model, rel):
             tokens.append(f"{name}.{rel}.{rel_attr.get(rel, 'name')}")
+    # Short names for generated text (KBH-F1-SW01): the site's or location's
+    # short name when set, else its name (``Site.short_name``).
+    if name in ("site", "location"):
+        tokens.append(f"{name}.short_name")
+    for rel in ("site", "location"):
+        if hasattr(model, rel):
+            tokens += [f"{name}.{rel}.code", f"{name}.{rel}.short_name"]
     # Custom fields: one clickable token per defined field for this type/tenant,
     # so authors don't have to know the JSON key. `custom_fields.<key>` resolves
     # via dict lookup at render time.
@@ -321,6 +328,44 @@ def _sheet_css(template, paper: str = "label") -> str:
     """
 
 
+#: Pictures from the web in one PDF: how many, how large, how long to wait.
+MAX_WEB_IMAGES = 20
+MAX_WEB_IMAGE_BYTES = 2 * 1024 * 1024
+WEB_IMAGE_TIMEOUT = 5
+
+
+def _label_fetcher():
+    """What a label may load while the PDF is made: ``data:`` pictures, and
+    pictures from the web by the rules for outgoing requests (``core.ssrf``).
+    Never a file of the server: people write the template."""
+    from core.ssrf import safe_get
+
+    from .drawing_pdf import PdfUrlFetcher, _response
+
+    class Fetcher(PdfUrlFetcher):
+        left = MAX_WEB_IMAGES
+
+        def __call__(self, url: str):
+            if url.split(":", 1)[0].lower() not in ("http", "https"):
+                return super().__call__(url)
+            if self.left <= 0:
+                raise ValueError("Too many pictures from the web.")
+            self.left -= 1
+            with safe_get(url, timeout=WEB_IMAGE_TIMEOUT, stream=True) as r:
+                r.raise_for_status()
+                mime = r.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if not mime.startswith("image/"):
+                    raise ValueError("Not a picture.")
+                body = b""
+                for chunk in r.iter_content(65536):
+                    body += chunk
+                    if len(body) > MAX_WEB_IMAGE_BYTES:
+                        raise ValueError("The picture is too large.")
+            return _response(url, body, mime)
+
+    return Fetcher(b"")
+
+
 def render_sheet_pdf(
     template, objects, *, base_url: str = "", paper: str = "label",
     tenant=None, user=None,
@@ -338,6 +383,9 @@ def render_sheet_pdf(
     """
     import weasyprint
 
+    from core import render_slots
+
+    render_slots.take()
     cells = []
     for obj in objects:
         rendered = render_label(template, obj, base_url=base_url, tenant=tenant, user=user)
@@ -345,12 +393,16 @@ def render_sheet_pdf(
         if template.qr_enabled:
             body = _inject_qr(body, rendered["qr"], template.qr_size_mm)
         cells.append(f'<div class="lbl">{body}</div>')
+    # ``<\/`` means the same in CSS, and does not end the element.
+    css = _sheet_css(template, paper).replace("</", "<\\/")
     doc = (
         "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<style>{_sheet_css(template, paper)}</style></head>"
+        f"<style>{css}</style></head>"
         f"<body>{''.join(cells)}</body></html>"
     )
-    return weasyprint.HTML(string=doc, base_url=base_url or None).write_pdf()
+    return weasyprint.HTML(
+        string=doc, base_url=base_url or None, url_fetcher=_label_fetcher()
+    ).write_pdf()
 
 
 def render_label_text(template, obj, *, base_url: str = "", tenant=None, user=None) -> str:
@@ -369,6 +421,17 @@ def render_label_text(template, obj, *, base_url: str = "", tenant=None, user=No
     text = _html.unescape(strip_tags(body))
     lines = [ln.strip() for ln in text.splitlines()]
     return "\n".join(ln for ln in lines if ln)
+
+
+def label_env(tenant=None, user=None, *, html: bool = True):
+    """The sandbox a label is checked and rendered in: the export templates'
+    own, with their limits. ``html``: the body, whose values are escaped; else
+    the QR text."""
+    from .export_templates import _template_environment_class
+
+    blocks = {"trim_blocks": True, "lstrip_blocks": True} if html else {}
+    return _register_filters(_template_environment_class()(
+        **blocks, autoescape=html, tenant=tenant, user=user))
 
 
 def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -> dict:
@@ -397,12 +460,7 @@ def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -
     # a field the API hides from ``user`` (core.hidden_fields).
     from jinja2.sandbox import SecurityError
 
-    from .export_templates import _template_environment_class
-
-    html_env = _register_filters(_template_environment_class()(
-        trim_blocks=True, lstrip_blocks=True, autoescape=True,
-        tenant=tenant, user=user,
-    ))
+    html_env = label_env(tenant, user)
     if html_env._gate is not None and html_env._gate.hides_row(obj):
         raise SecurityError("This object names a record you cannot view.")
     ctx = _context(obj, url, html_env)
@@ -423,10 +481,7 @@ def render_label(template, obj, *, base_url: str = "", tenant=None, user=None) -
         # The QR payload is a scannable string, NOT HTML - render it with
         # autoescape OFF so e.g. a name with `<`/`&` encodes verbatim in the QR
         # instead of as `&lt;`/`&amp;`.
-        qr_env = _register_filters(_template_environment_class()(
-            autoescape=False, tenant=tenant, user=user,
-        ))
-        qr = qr_env.from_string(template.qr_content).render(**ctx)
+        qr = label_env(tenant, user, html=False).from_string(template.qr_content).render(**ctx)
     else:
         # Default QR: the compact short link when the object has a numid (smaller
         # QR), else fall back to the full URL.

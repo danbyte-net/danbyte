@@ -865,8 +865,11 @@ def label(it: dict) -> str:
     if it["kind"] == "entry":
         tail = it["key"].split(":", 2)[2] if it["key"].count(":") >= 2 and \
             it["key"].startswith("entry:") else ""
-        return " ".join(w for w in (_SURFACE_WORD.get(it.get("surface") or "", "Entry"),
-                                    side if it.get("surface") == "side" else "", tail) if w)
+        word = _SURFACE_WORD.get(it.get("surface") or "", "Entry")
+        # The default entries are named after their surface: "Roof roof".
+        if tail == word.lower():
+            tail = ""
+        return " ".join(w for w in (word, side if it.get("surface") == "side" else "", tail) if w)
     if it["kind"] == "horizontal":
         u = f"U{it['u_from']}" if it.get("u_from") else ""
         return " ".join(w for w in (u, face) if w) or "Horizontal"

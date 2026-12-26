@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { type TagOption } from "@/lib/api"
+import { type Tag, type TagOption } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { Field, type FieldProps } from "./field"
@@ -12,6 +12,10 @@ export interface FormTagsProps extends Base {
   onChange: (v: number[]) => void
   /** Offer only the tenant's own tags, not deployment-global ones. */
   tenantOnly?: boolean
+  /** The object's tags as loaded: the ones a rule set stay. */
+  current?: Tag[]
+  /** Offer to make a tag of a new name. */
+  creatable?: boolean
 }
 
 // Self-contained tag picker - fetches the tag list once (cached
@@ -21,6 +25,8 @@ export function FormTags({
   value,
   onChange,
   tenantOnly,
+  current,
+  creatable,
   ...field
 }: FormTagsProps) {
   const tags = useQuery({
@@ -35,6 +41,8 @@ export function FormTags({
         options={tenantOnly ? options.filter((t) => !t.is_global) : options}
         value={value}
         onChange={onChange}
+        current={current}
+        creatable={creatable}
       />
     </Field>
   )

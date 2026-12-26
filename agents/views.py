@@ -7,7 +7,6 @@ writes are even possible.
 """
 from __future__ import annotations
 
-import json
 import logging
 import time
 from dataclasses import dataclass
@@ -23,11 +22,14 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from auth_api import write_modes
+from auth_api.people_scope import answering
 from auth_api.token_auth import ApiTokenAuthentication
 from integrations.toggles import integration_enabled
+from planning.proposing import proposer_of
 
-from . import dispatch, protocol, tools
-from .dispatch import ToolError
+from . import protocol, redact, tools
+from .dispatch import Principal, ToolError
 from .models import AgentCall, AgentSettings
 
 logger = logging.getLogger(__name__)
@@ -63,12 +65,26 @@ class Context:
     token: Any
     tenant: Any
     settings: AgentSettings
-    writes_enabled: bool
+    #: What the tools may write: ``read``, ``propose`` or ``full``.
+    mode: str
     client: str = ""
+    #: Who proposes, and the change set a person chose for it.
+    proposer: Any = None
+    into: str | None = None
+    #: One answer of a chat; empty for a token. See ``agents.rule_tools``.
+    turn: str = ""
+    #: In a chat: the person just answered a question of the assistant, and how
+    #: many live changes this answer made (``assistant.asking``).
+    answered: bool = False
+    changed: int = 0
+
+    @property
+    def writes_enabled(self) -> bool:
+        return self.mode in (write_modes.PROPOSE, write_modes.FULL)
 
     @property
     def principal(self):
-        return (self.user, self.token)
+        return Principal(self.user, self.token, self.tenant, self.mode, self.proposer, self.into)
 
     @property
     def max_rows(self) -> int:
@@ -91,55 +107,6 @@ def _rate_limited(token, messages: int = 1) -> bool:
     return count > RATE_LIMIT
 
 
-MASK = "•••"
-# A key carrying one of these holds a credential wherever it sits. "key"
-# also covers api_key, private_key and key_hash; "credential" the encrypted
-# credential blobs.
-_SECRET_WORDS = ("password", "passphrase", "secret", "token", "key", "psk", "credential")
-
-
-def _digest(arguments: dict) -> dict:
-    """Arguments as given, minus anything that smells like a credential.
-
-    Masked at every level, not only the top one: a write's values sit
-    inside ``payload``, and a refused write is logged as well (#326). A
-    key is judged by its name and by what the secret classifier says about
-    the target type, so a notification channel's ``config`` is masked
-    while a site's is kept.
-    """
-    arguments = arguments or {}
-    secret_names = dispatch.secret_field_names(
-        dispatch.model_of(str(arguments.get("type") or ""))
-    )
-    return _mask(json.loads(json.dumps(arguments, default=str)), secret_names)
-
-
-def _mask(value, secret_names: frozenset[str]):
-    if isinstance(value, dict):
-        return {
-            key: MASK if _is_secret(key, secret_names) else _mask(val, secret_names)
-            for key, val in value.items()
-        }
-    if isinstance(value, list):
-        return [_mask(v, secret_names) for v in value[:20]]
-    if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
-        # Tools also take an object sent as JSON text, so a payload can
-        # arrive as a string; mask what it holds rather than storing it raw.
-        try:
-            parsed = json.loads(value)
-        except ValueError:
-            return value
-        if isinstance(parsed, (dict, list)):
-            masked = _mask(parsed, secret_names)
-            return masked if masked != parsed else value
-    return value
-
-
-def _is_secret(key, secret_names: frozenset[str]) -> bool:
-    name = str(key).lower()
-    return name in secret_names or any(word in name for word in _SECRET_WORDS)
-
-
 def _log(ctx: Context, tool_name: str, arguments: dict, *, rows: int, ms: int,
          wrote: bool, error: str = "") -> None:
     try:
@@ -147,8 +114,8 @@ def _log(ctx: Context, tool_name: str, arguments: dict, *, rows: int, ms: int,
             tenant=ctx.tenant, user=ctx.user, token=ctx.token,
             token_name=getattr(ctx.token, "name", ""), client=ctx.client,
             tool=tool_name, object_type=str((arguments or {}).get("type") or "")[:64],
-            arguments=_digest(arguments), rows=rows, ms=ms, wrote=wrote,
-            error=error[:2000],
+            arguments=redact.digest(arguments), rows=rows, ms=ms, wrote=wrote,
+            error=redact.scrub(error, arguments)[:2000],
         )
     except Exception:  # noqa: BLE001 - the log must never break the answer
         logger.warning("could not record agent call %s", tool_name, exc_info=True)
@@ -164,7 +131,7 @@ def _handle(message: dict, ctx: Context) -> dict | None:
 
         ctx.client = str((params.get("clientInfo") or {}).get("name") or "")[:120]
         return protocol.result(request_id, protocol.initialize_result(
-            system_version().get("version", "")
+            system_version().get("version", ""), ctx.mode
         ))
     if method in ("notifications/initialized", "notifications/cancelled"):
         return None
@@ -196,7 +163,7 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
         # is exactly what an admin wants to see in the log.
         refusal = (
             "This Danbyte allows agents to read only. An administrator can turn on "
-            "writes under Settings → Integrations → Agent access."
+            "writes under Settings → Integrations → Assistant."
         )
         _log(ctx, name, arguments, rows=0, ms=0, wrote=False, error=refusal)
         return protocol.result(request_id, protocol.tool_error(refusal))
@@ -208,7 +175,8 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
 
     started = time.monotonic()
     try:
-        payload = tool.run(ctx, **arguments)
+        with answering(ctx.user, ctx.tenant):
+            payload = tool.run(ctx, **arguments)
     except ToolError as exc:
         ms = int((time.monotonic() - started) * 1000)
         _log(ctx, name, arguments, rows=0, ms=ms, wrote=False, error=str(exc))
@@ -222,8 +190,13 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
         ))
     ms = int((time.monotonic() - started) * 1000)
     rows = _rows_in(payload)
-    _log(ctx, name, arguments, rows=rows, ms=ms, wrote=tool.writes)
+    _log(ctx, name, arguments, rows=rows, ms=ms, wrote=tool.writes and not _proposed(payload))
     return protocol.result(request_id, protocol.tool_result(payload))
+
+
+def _proposed(payload) -> bool:
+    """A write that went into a change set: nothing was written live."""
+    return isinstance(payload, dict) and "proposed" in payload
 
 
 def _rows_in(payload) -> int:
@@ -240,6 +213,11 @@ def _rows_in(payload) -> int:
 
 class MCPView(APIView):
     """The whole protocol surface: one JSON-RPC exchange per request."""
+
+    #: A propose-only token may call it (planning.proposing): every tool that
+    #: writes is decided about on its own (agents.dispatch).
+    asks_for_each_tool = True
+
 
     authentication_classes = [ApiTokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -330,15 +308,20 @@ def _reject(code: int, message: str, *, status: int, headers: dict | None = None
     return Response(protocol.error(None, code, message), status=status, headers=headers)
 
 
+def agent_mode(tenant) -> str:
+    """The most an assistant may write in ``tenant``: nothing until agent
+    writes are on, then what the tenant's policy says."""
+    if not integration_enabled(tenant, "ai_writes"):
+        return write_modes.READ
+    return write_modes.cap(tenant.pk, "agent")
+
+
 def _context(request, tenant) -> Context:
     settings_row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     token = getattr(request, "auth", None)
-    writes = (
-        integration_enabled(tenant, "ai_writes")
-        and not bool(getattr(token, "read_only", False))
-    )
+    mode = write_modes.lowest(token.mode, agent_mode(tenant)) if token else write_modes.READ
     return Context(
         user=request.user, token=token, tenant=tenant, settings=settings_row,
-        writes_enabled=writes,
+        mode=mode, proposer=proposer_of(token) if token else None,
         client=str(request.headers.get("User-Agent", ""))[:120],
     )

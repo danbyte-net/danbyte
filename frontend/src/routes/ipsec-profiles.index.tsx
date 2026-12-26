@@ -5,6 +5,7 @@ import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
 
 import { type IPSecProfile } from "@/lib/api"
+import { quantumSafetyColumn } from "@/components/cells/quantum-safety-cell"
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader, selectionColumn } from "@/components/data-table"
@@ -192,6 +193,7 @@ function buildColumns({
         </span>
       ),
     },
+    quantumSafetyColumn<IPSecProfile>(),
     {
       id: "tunnels",
       accessorKey: "tunnel_count",

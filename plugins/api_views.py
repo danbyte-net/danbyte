@@ -128,7 +128,7 @@ def plugin_upload(request):
     (migrate + restart).
     """
     if not getattr(request.user, "is_superuser", False):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     upload = request.FILES.get("archive")
     if not upload:
         return Response({"detail": "No archive uploaded (field 'archive')."}, status=400)
@@ -162,7 +162,7 @@ def plugin_uninstall(request, slug: str):
     """Remove an uploaded plugin by its module name (superuser only). Takes
     effect on the next restart."""
     if not getattr(request.user, "is_superuser", False):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     from .install import uninstall
 
     if not uninstall(slug):
@@ -250,13 +250,13 @@ def plugin_config(request, slug: str):
 
     if scope == "deployment":
         if not can_manage_deployment(request.user):
-            return Response({"detail": "Deployment admin required."}, status=403)
+            return Response({"detail": "Only administrators can do this."}, status=403)
         target_tenant = None
     else:
         if tenant is None:
             return Response({"detail": "No active tenant."}, status=400)
         if not can_manage_admin(request.user, tenant):
-            return Response({"detail": "Tenant admin required."}, status=403)
+            return Response({"detail": "Only tenant administrators can do this."}, status=403)
         target_tenant = tenant
 
     PluginConfig.objects.update_or_create(
@@ -285,7 +285,7 @@ def plugins_apply(request):
     out the request.
     """
     if not getattr(request.user, "is_superuser", False):
-        return Response({"detail": "Superuser required."}, status=403)
+        return Response({"detail": "Only superusers can do this."}, status=403)
     from core.services import apply_plugins
 
     result = apply_plugins()

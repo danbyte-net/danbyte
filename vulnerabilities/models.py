@@ -21,9 +21,10 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Now
 
 from api.models import NumIdMixin
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 from monitoring.secrets import EncryptedJSONField
 
 UPDATE_SOURCES = [
@@ -72,7 +73,7 @@ def _default_notify_on() -> list[str]:
     return ["fix_first", "critical", "kev"]
 
 
-class VulnerabilitySettings(TimestampedModel):
+class VulnerabilitySettings(SettingsRow):
     """Deployment-wide vulnerability data settings (singleton, ``pk=1``).
     Off by default; nothing is fetched until a deployment admin turns it on
     and picks an update source (decision 2: ``upload`` until then)."""
@@ -126,6 +127,9 @@ class Cve(models.Model):
     #: ``CVE-2023-20198``, or an OSV id (``GHSA-…``, ``PYSEC-…``).
     vuln_id = models.CharField(max_length=64, unique=True)
     aliases = models.JSONField(default=list, blank=True, db_default=[])
+    #: Row ids of records that were merged into this one
+    #: (:mod:`vulnerabilities.record_ids`): what the change log still names.
+    former_ids = models.JSONField(default=list, blank=True, db_default=[], editable=False)
     summary = models.TextField(blank=True, default="", db_default="")
     published = models.DateTimeField(null=True, blank=True)
     #: NVD's ``lastModified`` (or OSV's ``modified`` for an OSV-only row);
@@ -179,6 +183,13 @@ class Cve(models.Model):
 
     def __str__(self) -> str:
         return self.vuln_id
+
+    @classmethod
+    def now_at(cls, pks) -> dict:
+        """``{row id that is gone: the row it was merged into}``."""
+        gone = {str(pk) for pk in pks}
+        rows = cls.objects.filter(former_ids__has_any_keys=list(gone)).only("former_ids")
+        return {old: row.pk for row in rows for old in row.former_ids if old in gone}
 
 
 class CveProduct(models.Model):
@@ -309,7 +320,13 @@ VERSION_SCHEMES = [
 ]
 MATCH_VIAS = [("platform", "Platform"), ("application", "Application"),
               ("package", "Package"), ("os_build", "OS build")]
-CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial")]
+CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial"),
+               # The version is what the program says on its port: the build
+               # may hold the fix already.
+               ("banner", "Version only")]
+#: Matches by the version of a banner alone. Known to nobody: they stand beside
+#: the open ones, out of every count, priority and score.
+VERSION_ONLY = models.Q(confidence="banner")
 PRIORITIES = [
     ("fix_first", "Fix first"),
     ("high", "High"),
@@ -349,9 +366,13 @@ class ProductMapping(NumIdMixin, TimestampedModel):
     version_scheme = models.CharField(max_length=12, choices=VERSION_SCHEMES,
                                       default="auto", db_default="auto")
     enabled = models.BooleanField(default=True, db_default=True)
+    #: How it was chosen when nobody did: "Named by the scan rule OpenSSH".
+    automatic = models.CharField(max_length=255, blank=True, default="", db_default="",
+                                 editable=False)
     #: What the last full recompute found in the records, written by UPDATE
     #: (bookkeeping, out of the change log): candidates, unparsed_bounds,
-    #: range_not_understood, version_not_understood, release_unknown.
+    #: range_not_understood, version_not_understood, release_unknown,
+    #: other_build, and not_compared: those nobody can say no about.
     coverage = models.JSONField(default=dict, blank=True, db_default={}, editable=False)
     matched_at = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -401,6 +422,11 @@ class ProductMapping(NumIdMixin, TimestampedModel):
     @property
     def product_key(self) -> tuple[str, str, str, str]:
         return (self.kind, self.part, self.vendor, self.product)
+
+    def delete(self, *args, **kwargs):
+        # What a Windows build says stays without the mapping, and isn't new.
+        self.matches.filter(via="os_build").update(mapping=None)
+        return super().delete(*args, **kwargs)
 
     @property
     def scheme(self) -> str:
@@ -594,8 +620,9 @@ class VulnerabilityMatch(models.Model):
     installed application's (``via="application"``, the install's version)
     - or through a package discovery read from the host (``via="package"``,
     ``host_package`` set and no mapping, #451 B2) - or through the host's
-    Windows build against Microsoft's fixed builds (``via="os_build"``,
-    neither a mapping nor a package; ``version`` is the host's build).
+    Windows build against Microsoft's fixed builds (``via="os_build"``;
+    ``version`` is the host's build, and the mapping is its platform's to
+    Windows, where there is one).
 
     Machine-computed and written in bulk by the recompute, never change-
     logged. A match whose version moved off the record keeps its row with
@@ -726,6 +753,8 @@ class VulnerabilityRecordStat(models.Model):
     matches = models.PositiveIntegerField()
     #: Open matches an exception covers.
     excepted = models.PositiveIntegerField()
+    #: Live matches by a banner's version alone, in none of the counts above.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: The first and the latest ``first_seen_at`` of the live matches.
     first_seen_at = models.DateTimeField(null=True, blank=True)
     last_first_seen_at = models.DateTimeField(null=True, blank=True)
@@ -787,10 +816,13 @@ class VulnerabilityHostStat(models.Model):
     virtual_machine = models.OneToOneField(
         "api.VirtualMachine", null=True, blank=True, on_delete=models.CASCADE,
         related_name="vulnerability_stat")
-    #: The worst priority rank among the live matches (0 = fix first).
+    #: The worst priority rank among the live matches (0 = fix first; one past
+    #: the last when it only has matches by version).
     rank = models.PositiveSmallIntegerField()
     #: Records with a live match on the host.
     open_records = models.PositiveIntegerField()
+    #: Records found by a banner's version alone, in none of the others.
+    version_only = models.PositiveIntegerField(default=0, db_default=0)
     #: One of them is in CISA KEV.
     kev = models.BooleanField()
     #: The top CVSS score among them.
@@ -818,6 +850,8 @@ class VulnerabilityTenantState(models.Model):
     tenant = models.OneToOneField(
         "core.Tenant", on_delete=models.CASCADE, related_name="vulnerability_state")
     evaluated_at = models.DateTimeField(null=True, blank=True)
+    #: The rules that recompute went by (``matching.RULES``).
+    rules = models.PositiveSmallIntegerField(default=0, db_default=0)
 
     def __str__(self) -> str:
         return f"Vulnerability state of {self.tenant_id}"
@@ -826,3 +860,23 @@ class VulnerabilityTenantState(models.Model):
     def evaluated(cls, tenant_id):
         return cls.objects.filter(tenant_id=tenant_id).values_list(
             "evaluated_at", flat=True).first()
+
+
+class ChangedHost(models.Model):
+    """A device or VM whose software changed and whose matches are still to be
+    looked up again (#578). Written when the change is committed, removed in the
+    transaction that did the work: a run that fails, or a job queue that is
+    away, forgets none. A host may be here twice."""
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    #: ``device`` or ``virtual_machine``; the id is plain, the host may be gone.
+    kind = models.CharField(max_length=16)
+    host_id = models.UUIDField()
+    at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        indexes = [models.Index(fields=["tenant", "id"], name="vuln_changed_host_tenant")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.host_id}"

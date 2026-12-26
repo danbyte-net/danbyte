@@ -11,13 +11,16 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, GitMerge, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
   PlanningCalendarEvent,
   PlanningCalendarTask,
 } from "@/lib/api"
+import { changeLink } from "@/components/planning/change-panel"
+import { wallStamp } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 import { layOutWeek } from "./calendar-month"
 
@@ -34,8 +37,7 @@ const parseISODay = (d: string) => new Date(`${d}T00:00:00Z`)
  *   actual hours, clipped per day for multi-day windows, side-by-side when
  *   they overlap, with a now-line on today.
  *
- * Times render exactly as the API serialises them (the same convention every
- * other calendar surface uses), so the grid never re-zones a timestamp.
+ * Times are drawn where the page's other times are: in the person's zone.
  */
 
 const HOUR_H = 44 // px per hour
@@ -56,13 +58,16 @@ interface Segment {
 /** The event's slice inside one day, in minutes since midnight. */
 function segmentFor(
   e: PlanningCalendarEvent,
-  day: string
+  day: string,
+  zone: string
 ): { startMin: number; endMin: number } | null {
-  const from = e.starts_at.slice(0, 10)
-  const rawEnd = e.ends_at ?? e.etr
-  const to = (rawEnd ?? e.starts_at).slice(0, 10)
+  const start = wallStamp(e.starts_at, zone)
+  const from = start.slice(0, 10)
+  const end = e.ends_at ?? e.etr
+  const rawEnd = end && wallStamp(end, zone)
+  const to = (rawEnd || start).slice(0, 10)
   if (day < from || day > to) return null
-  const startMin = day === from ? minutesOf(e.starts_at) : 0
+  const startMin = day === from ? minutesOf(start) : 0
   let endMin = DAY_MIN
   if (rawEnd && day === to) endMin = minutesOf(rawEnd)
   else if (!rawEnd && day === from) endMin = Math.min(startMin + 60, DAY_MIN)
@@ -71,10 +76,14 @@ function segmentFor(
 }
 
 /** Greedy side-by-side lanes for one day's overlapping segments. */
-function layOutDay(events: PlanningCalendarEvent[], day: string): Segment[] {
+function layOutDay(
+  events: PlanningCalendarEvent[],
+  day: string,
+  zone: string
+): Segment[] {
   const segs = events
     .map((event) => {
-      const s = segmentFor(event, day)
+      const s = segmentFor(event, day, zone)
       return s ? { event, ...s, lane: 0, lanes: 1 } : null
     })
     .filter((s): s is Segment => s !== null)
@@ -111,6 +120,7 @@ export function CalendarTimeGrid({
   onMoveTask?: (task: PlanningCalendarTask, day: string) => void
 }) {
   const navigate = useNavigate()
+  const { settings } = useDateFormat()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [dragTask, setDragTask] = useState<PlanningCalendarTask | null>(null)
   const sensors = useSensors(
@@ -143,9 +153,10 @@ export function CalendarTimeGrid({
     [dates, allDayTasks]
   )
   const lanes = bars.reduce((n, b) => Math.max(n, b.lane + 1), 0)
-  const events = data?.events ?? []
+  const events = [...(data?.events ?? []), ...(data?.change_sets ?? [])]
   const milestones = data?.milestones ?? []
   const changes = data?.changes ?? []
+  const deliveries = data?.deliveries ?? []
 
   const nowMin = (() => {
     const now = new Date()
@@ -251,16 +262,43 @@ export function CalendarTimeGrid({
                     ))}
                   {changes
                     .filter((c) => c.effective_date === d)
-                    .map((c) => (
+                    .map((c) =>
+                      c.task && c.board ? (
+                        <Link
+                          key={c.id}
+                          to="/planning/$boardId"
+                          params={{ boardId: c.board }}
+                          search={{ task: c.task }}
+                          className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-primary hover:bg-muted/60"
+                        >
+                          <CalendarClock className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">{c.task_title}</span>
+                        </Link>
+                      ) : (
+                        <span
+                          key={c.id}
+                          className="flex min-w-0 items-center gap-1 truncate px-1 py-0.5 text-[10px] text-primary"
+                        >
+                          <CalendarClock className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">
+                            {c.title || c.fields.join(", ")}
+                          </span>
+                        </span>
+                      )
+                    )}
+                  {deliveries
+                    .filter((x) => x.expected_on === d)
+                    .map((x) => (
                       <Link
-                        key={c.id}
-                        to="/planning/$boardId"
-                        params={{ boardId: c.board }}
-                        search={{ task: c.task }}
-                        className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-primary hover:bg-muted/60"
+                        key={x.id}
+                        to="/deliveries/$id"
+                        params={{ id: x.id }}
+                        className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted/60"
                       >
-                        <CalendarClock className="h-2.5 w-2.5 shrink-0" />
-                        <span className="truncate">{c.task_title}</span>
+                        <Truck className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">
+                          {x.title} · {x.to_name}
+                        </span>
                       </Link>
                     ))}
                 </AllDayCell>
@@ -310,7 +348,7 @@ export function CalendarTimeGrid({
             ))}
           </div>
           {days.map((d) => {
-            const segs = layOutDay(events, d)
+            const segs = layOutDay(events, d, settings.timezone)
             const isToday = d === today
             return (
               <div
@@ -426,20 +464,25 @@ function TaskBar({
 }
 
 function EventBlock({ seg }: { seg: Segment }) {
+  const { formatTime } = useDateFormat()
   const e = seg.event
   const outage = e.kind === "outage"
+  const set = e.kind === "change_set"
   const top = (seg.startMin / 60) * HOUR_H
   const height = Math.max(((seg.endMin - seg.startMin) / 60) * HOUR_H, 18)
   const width = 100 / seg.lanes
   return (
     <Link
-      to="/maintenance/$id/edit"
-      params={{ id: e.id }}
+      {...(set
+        ? changeLink(e)
+        : { to: "/maintenance/$id/edit", params: { id: e.id } })}
       className={cn(
         "absolute z-[5] overflow-hidden rounded-[4px] border px-1.5 py-0.5 text-[10.5px] leading-tight",
         outage
           ? "border-red-500/50 bg-red-500/15 hover:bg-red-500/25"
-          : "border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25"
+          : set
+            ? "border-border bg-muted hover:bg-accent"
+            : "border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25"
       )}
       style={{
         top,
@@ -447,20 +490,27 @@ function EventBlock({ seg }: { seg: Segment }) {
         left: `${seg.lane * width}%`,
         width: `calc(${width}% - 3px)`,
       }}
-      title={`${e.name} · ${e.provider_name || "Internal"} · ${e.status_name}`}
+      title={[e.name, set ? "" : e.provider_name || "Internal", e.status_name]
+        .filter(Boolean)
+        .join(" · ")}
     >
       <span className="flex items-center gap-1 font-medium">
         {outage ? (
           <Zap className="h-2.5 w-2.5 shrink-0 text-red-600 dark:text-red-400" />
+        ) : set ? (
+          <GitMerge className="h-2.5 w-2.5 shrink-0 text-primary" />
         ) : (
           <Wrench className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
-        <span className="truncate">{e.name}</span>
+        <span className="truncate">
+          {set && !e.approved && "Not approved: "}
+          {e.name}
+        </span>
       </span>
       {height > 30 && (
         <span className="num block text-muted-foreground">
-          {e.starts_at.slice(11, 16)}
-          {e.ends_at ? `–${e.ends_at.slice(11, 16)}` : ""}
+          {formatTime(e.starts_at)}
+          {e.ends_at ? `–${formatTime(e.ends_at)}` : ""}
         </span>
       )}
     </Link>

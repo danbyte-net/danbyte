@@ -2,6 +2,8 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 
 import type { TerminationKind } from "@/lib/api"
 import { safeReturnPath } from "@/lib/return-url"
+import { proposesCable } from "@/lib/cable-rights"
+import { useMe } from "@/lib/use-me"
 import { CableForm } from "@/components/cable-form"
 import { EditPageShell } from "@/components/edit-page-shell"
 
@@ -40,6 +42,8 @@ function NewCablePage() {
   const nav = useNavigate()
   const router = useRouter()
   const { a_kind, a_id, ret } = Route.useSearch()
+  const { canDo } = useMe()
+  const propose = proposesCable(canDo)
   // `?ret=` (issue #76): opened from a device tab, save/cancel go back there
   // instead of the cables list - the tab shows the new cable immediately.
   const done = (cableId?: string) => {
@@ -54,13 +58,23 @@ function NewCablePage() {
   return (
     <EditPageShell
       wide
-      crumbs={[{ label: "Cables", to: "/cables" }, { label: "Add" }]}
-      title="Add cable"
-      subtitle="A physical connection between two ports. One end can be a circuit's handoff instead of a device port."
+      crumbs={[
+        { label: "Cables", to: "/cables" },
+        { label: propose ? "Propose" : "Add" },
+      ]}
+      title={propose ? "Propose link" : "Add cable"}
+      subtitle={
+        propose
+          ? "A cable from your site to another. It is made when that site accepts."
+          : "A physical connection between two ports. One end can be a circuit's handoff instead of a device port."
+      }
     >
       <CableForm
         initialA={a_kind && a_id ? [{ kind: a_kind, id: a_id }] : undefined}
         onSaved={(c) => done(c.id)}
+        onProposed={() =>
+          ret ? done() : void nav({ to: "/planning", search: {} as never })
+        }
         onCancel={() => done()}
       />
     </EditPageShell>

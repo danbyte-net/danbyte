@@ -22,9 +22,13 @@ import socket
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 from .checkers import CheckOutcome, get_checker
+from .engine_drivers import driver_kinds
 from danbyte_checks.reverse_dns import resolve_ptrs, split_resolver
 
 from .models import CheckResult, CheckState, StateTransition
@@ -126,14 +130,41 @@ def effective_interval(state: CheckState, cfg: dict | None = None) -> int | None
     return int(overrides.get("interval_seconds", state.template.interval_seconds))
 
 
+def next_turn(state: CheckState, interval: int, started):
+    """When a check whose run was handed out at ``started`` runs again.
+
+    Every check has its own place in its interval, given by its id, so ten
+    thousand of them are spread over five minutes and stay so, whatever made
+    them run at once. It also keeps the interval what it says: counted from the
+    end of a run, a check just missed the dispatcher's minute and lost one every
+    time. After *Check now* a turn that would come right away is left out.
+
+    What an integration answers for (Zabbix, PRTG) has one place: it asks its
+    system about all of them in one go."""
+    wait = turn_in(state, interval, started)
+    if interval >= 300 and wait < interval / 4:
+        wait += interval
+    return started + timedelta(seconds=wait)
+
+
+def turn_in(state: CheckState, interval: int, now) -> float:
+    """Seconds until this check's place in the interval comes round."""
+    place = 0 if state.kind in driver_kinds() else state.pk.int % interval
+    return interval - (now.timestamp() - place) % interval
+
+
 def _resolved_from_state(state: CheckState) -> ResolvedCheck:
-    return ResolvedCheck(
+    from .host_key_trust import for_check
+
+    rc = ResolvedCheck(
         template=state.template,
         assignment=state.assignment,
         source="direct" if state.assignment and state.assignment.ip_address_id else "inherited",
         prefix=None,
         _overrides=(state.assignment.overrides if state.assignment else {}) or {},
     )
+    for_check(rc, state.target_ip)
+    return rc
 
 
 # ─── ICMP fast path ───────────────────────────────────────────────────────
@@ -212,22 +243,23 @@ def run_generic(state_ids: list[str]) -> dict:
     _mark_skipped(skipped, settings_map)
 
     if runnable:
-        outcomes = asyncio.run(_run_generic_batch(runnable))
+        # Resolved first: an SSH check asks the database for its host keys.
+        outcomes = asyncio.run(_run_generic_batch(
+            [(_resolved_from_state(s), s.target_ip.ip_address) for s in runnable]))
         _finalise(runnable, outcomes, settings_map)
     return {"checked": len(runnable), "skipped": len(skipped)}
 
 
-async def _run_generic_batch(states: list[CheckState]) -> list[CheckOutcome]:
+async def _run_generic_batch(checks: list[tuple[ResolvedCheck, str]]) -> list[CheckOutcome]:
     sem = asyncio.Semaphore(_concurrency())
 
-    async def _one(state: CheckState) -> CheckOutcome:
+    async def _one(rc: ResolvedCheck, address: str) -> CheckOutcome:
         async with sem:
-            rc = _resolved_from_state(state)
             if get_checker(rc.kind) is None:
                 return CheckOutcome.unknown(f"no checker for kind '{rc.kind}'")
-            return await run_resolved(rc, state.target_ip.ip_address)
+            return await run_resolved(rc, address)
 
-    return await asyncio.gather(*(_one(s) for s in states))
+    return await asyncio.gather(*(_one(rc, address) for rc, address in checks))
 
 
 # ─── skip handling ────────────────────────────────────────────────────────
@@ -270,11 +302,15 @@ def _heal_excluded(state_ids, now) -> set:
 
 
 def _partition_skipped(states, settings_map):
-    """Split states into (runnable, skipped) by each tenant's skip-status set."""
+    """Split states into (runnable, skipped) by each tenant's skip-status set,
+    and by device statuses that pause checks (equipment on its way)."""
+    from .exclusion import paused_ip_ids
+
+    paused = paused_ip_ids({s.target_ip_id for s in states})
     runnable, skipped = [], []
     for s in states:
         skip_ids = _cfg(settings_map, s.tenant_id)["skip_ids"]
-        if skip_ids and s.target_ip.status_id in skip_ids:
+        if (skip_ids and s.target_ip.status_id in skip_ids) or s.target_ip_id in paused:
             skipped.append(s)
         else:
             runnable.append(s)
@@ -305,10 +341,11 @@ def _mark_skipped(states, settings_map) -> None:
                     detail={"reason": "ip status in skip list"},
                 )
             )
+        started = state.in_flight_since or now
         state.in_flight = False
         state.in_flight_since = None
         interval = effective_interval(state, _cfg(settings_map, state.tenant_id))
-        state.next_run = now + timedelta(seconds=interval) if interval else None
+        state.next_run = next_turn(state, interval, started) if interval else None
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=2000)
     CheckState.objects.bulk_update(
@@ -320,6 +357,8 @@ def _mark_skipped(states, settings_map) -> None:
     # write never passes _persist, which heals everything else.
     _heal_excluded([s.id for s in states], now)
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)
@@ -413,10 +452,11 @@ def _finalise(
         if tr is not None:
             transitions.append(tr)
 
+        started = state.in_flight_since or now
         state.in_flight = False
         state.in_flight_since = None
         interval = effective_interval(state, cfg)
-        state.next_run = now + timedelta(seconds=interval) if interval else None
+        state.next_run = next_turn(state, interval, started) if interval else None
 
     kept = _persist(results, transitions, states, now, excluded=set())
     # Pairs filtered together: a state dropped on its own would shift every
@@ -441,6 +481,17 @@ STATE_FIELDS = [
     "last_recorded_at",
     "fast_window",
 ]
+
+
+def _stamp_seen(ids, now) -> None:
+    """Around a row somebody is saving, not after it: one long save would hold up
+    the checks of everything else. The next round stamps that one."""
+    from api.models import IPAddress
+
+    with transaction.atomic():
+        free = (IPAddress.objects.filter(id__in=ids).order_by()
+                .select_for_update(skip_locked=True, no_key=True, of=("self",)).values("id"))
+        IPAddress.objects.filter(id__in=free).update(last_seen=now)
 
 
 def _persist(
@@ -490,9 +541,7 @@ def _persist(
     # Stamp last_seen on every IP that was reachable this run.
     seen_ids = {s.target_ip_id for s in states if s.status in ("up", "degraded")}
     if seen_ids:
-        from api.models import IPAddress
-
-        IPAddress.objects.filter(id__in=seen_ids).update(last_seen=now)
+        _stamp_seen(seen_ids, now)
 
     # Excluded between the read above and the write: park it again, and
     # leave what it said out of alerts and the live push (the re-park
@@ -503,6 +552,8 @@ def _persist(
         states = [s for s in states if s.target_ip_id not in gone]
 
     if transitions:
+        # After the states are written: a rule reads them.
+        states_changed(transitions)
         from .alerts import process_transitions
 
         process_transitions(transitions, now)

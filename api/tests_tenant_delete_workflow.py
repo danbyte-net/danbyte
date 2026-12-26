@@ -190,3 +190,67 @@ class TenantDeleteWorkflowTests(APITestCase):
             ChangeLogEntry.objects.filter(tenant=keep).count(), before + 1,
             "an ordinary write stopped being audited",
         )
+
+
+class ParentsOfTheSameKindTests(APITestCase):
+    """A row that protects its parent of the same model: Django refuses the
+    parent even when the children are in the same delete."""
+
+    def setUp(self):
+        self.org = Organization.objects.create(name="O", slug="o")
+        self.tenant = Tenant.objects.create(org=self.org, name="Gone", slug="gone")
+        self.other = Tenant.objects.create(org=self.org, name="Kept", slug="kept")
+        self.client.force_login(User.objects.create_superuser("root", "r@a.c", "pw"))
+
+    def _guards(self):
+        return [(m, f) for m in apps.get_models(include_auto_created=True)
+                for f in m._meta.concrete_fields
+                if f.is_relation and f.related_model is m
+                and f.remote_field.on_delete in (models.PROTECT, models.RESTRICT)]
+
+    def _row(self, model, tenant, name, **more):
+        """A row with what the model can't be without. A new model that needs
+        something else fails here: add it."""
+        fields = {f.name for f in model._meta.concrete_fields}
+        values = {k: v for k, v in (("name", name), ("slug", name)) if k in fields}
+        return model._base_manager.create(tenant=tenant, **values, **more)
+
+    def _family(self, model, field, tenant):
+        """Three levels, and a second child and grandchild."""
+        top = self._row(model, tenant, "top")
+        child = self._row(model, tenant, "child", **{field.name: top})
+        self._row(model, tenant, "child-2", **{field.name: top})
+        self._row(model, tenant, "leaf", **{field.name: child})
+        self._row(model, tenant, "leaf-2", **{field.name: child})
+
+    def test_every_model_that_protects_its_parent(self):
+        guards = self._guards()
+        self.assertIn("profiles.DeviceProfile", {m._meta.label for m, _f in guards})
+        for model, field in guards:
+            self._family(model, field, self.tenant)
+            self._family(model, field, self.other)
+
+        r = self.client.delete(f"/api/tenants/{self.tenant.id}/")
+
+        self.assertEqual(r.status_code, 204, r.content)
+        for model, _field in guards:
+            with self.subTest(model=model._meta.label):
+                self.assertFalse(model._base_manager.filter(tenant_id=self.tenant.id).exists())
+                self.assertEqual(model._base_manager.filter(tenant=self.other).count(), 5)
+
+    def test_a_profile_in_use_with_a_parent(self):
+        """The device goes first, then the profile it has, then the parents."""
+        from api.models import Device
+        from profiles.models import DeviceProfile, DeviceProfileAssignment
+
+        self._family(DeviceProfile, DeviceProfile._meta.get_field("parent"), self.tenant)
+        device = Device.objects.create(tenant=self.tenant, name="d1")
+        for slug in ("leaf", "child", "top"):
+            DeviceProfileAssignment.objects.create(
+                tenant=self.tenant, device=device,
+                profile=DeviceProfile.objects.get(tenant=self.tenant, slug=slug))
+
+        r = self.client.delete(f"/api/tenants/{self.tenant.id}/")
+
+        self.assertEqual(r.status_code, 204, r.content)
+        self.assertFalse(DeviceProfile.objects.filter(tenant_id=self.tenant.id).exists())

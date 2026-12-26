@@ -12,15 +12,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Device, VirtualMachine } from "@/lib/api"
 import { deviceConnectHost, vmConnectHost } from "@/lib/connect-host"
+import { setProofAsker } from "@/lib/prove"
+import type { ProofQuestion } from "@/lib/prove"
+import { keptFor, writeKept } from "@/lib/kept-here"
 import { HostConnectMenu } from "./host-connect-menu"
 import { HostTerminalDialog } from "./host-terminal-dialog"
 
 // One Connect menu for devices and VMs: the same protocols and terminal
 // entry, filled from the host, gated on that host type's `connect` verb.
 
-const { meState, apiAllMock } = vi.hoisted(() => {
+const { meState, apiAllMock, offer } = vi.hoisted(() => {
   const grants: Record<string, string[]> = {}
-  return { meState: { grants, terminal: true }, apiAllMock: vi.fn() }
+  const logins: Record<string, unknown>[] = []
+  return {
+    meState: { grants, terminal: true },
+    apiAllMock: vi.fn(),
+    offer: { logins, best: "", may_save: true, keys_only: false },
+  }
 })
 
 vi.mock("@/lib/use-me", () => ({
@@ -31,6 +39,10 @@ vi.mock("@/lib/use-me", () => ({
   }),
 }))
 vi.mock("@/lib/api-all", () => ({ apiAll: apiAllMock }))
+vi.mock("@/lib/logins", async (orig) => ({
+  ...(await orig<object>()),
+  useLoginChoices: () => ({ data: offer, isLoading: false, isError: false }),
+}))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
   Link: ({
@@ -73,6 +85,18 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }))
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}))
+
+// Radix measures its checkbox; jsdom has nothing to measure with.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+)
+
+const RealSocket = globalThis.WebSocket
 
 const VM = {
   id: "vm1",
@@ -123,6 +147,8 @@ function openMenu() {
 beforeEach(() => {
   meState.grants = { virtualmachine: ["view", "connect"] }
   meState.terminal = true
+  offer.logins = []
+  offer.best = ""
   apiAllMock.mockReset()
   apiAllMock.mockImplementation(async (url: string) => results(url))
   try {
@@ -150,7 +176,8 @@ describe("HostConnectMenu on a VM", () => {
   })
 
   it("fills {host} from the primary IP and {username} from the credential", async () => {
-    localStorage.setItem("danbyte.connect.username.vm1", "vmadmin")
+    keptFor(1, "t")
+    writeKept("danbyte.connect.username.vm1", "vmadmin")
     wrap(<HostConnectMenu host={vmConnectHost(VM)} />)
     openMenu()
     const sub = await screen.findByText("SSH")
@@ -167,6 +194,15 @@ describe("HostConnectMenu on a VM", () => {
     expect(container.innerHTML).toBe("")
   })
 
+  it("connects with one press when there is an obvious login", async () => {
+    offer.logins = [{ choice: "device:c1", name: "ops", problem: "" }]
+    offer.best = "device:c1"
+    wrap(<HostConnectMenu host={vmConnectHost(VM)} />)
+    openMenu()
+    expect(await screen.findByText("Terminal as ops")).toBeTruthy()
+    expect(screen.getByText("Pick another login")).toBeTruthy()
+  })
+
   it("hides the terminal entry while the setting is off", async () => {
     meState.terminal = false
     wrap(<HostConnectMenu host={vmConnectHost(VM)} />)
@@ -179,7 +215,7 @@ describe("HostConnectMenu on a VM", () => {
 describe("HostConnectMenu on a device", () => {
   it("still filters on ?device= and uses the OOB IP when there is no primary", async () => {
     meState.grants = { device: ["view", "connect"] }
-    localStorage.setItem("danbyte.connect.username.dev1", "")
+    writeKept("danbyte.connect.username.dev1", "")
     wrap(<HostConnectMenu host={deviceConnectHost(DEVICE)} />)
     openMenu()
     const sub = await screen.findByText("SSH")
@@ -193,79 +229,142 @@ describe("HostConnectMenu on a device", () => {
 })
 
 describe("HostTerminalDialog on a VM", () => {
-  it("points at the VM's Credentials card when it has no SSH credential", async () => {
-    apiAllMock.mockImplementation(async () => ({ results: [] }))
+  const open = (as?: string) =>
     wrap(
       <HostTerminalDialog
         host={vmConnectHost(VM)}
         open
         onOpenChange={() => {}}
+        as={as}
       />
     )
+
+  it("asks for a typed login when none is kept", () => {
+    open()
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
-    const link = await screen.findByRole("link", { name: "Credentials card" })
-    expect(link.getAttribute("href")).toBe(
-      "/virtual-machines/vm1?tab=monitoring"
+    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe(
+      "alice"
+    )
+    // Not a password field: the browser would fill in the Danbyte password.
+    expect(screen.getByLabelText<HTMLInputElement>("Password").type).toBe(
+      "text"
     )
     expect(
-      screen.getByText(/This virtual machine has no stored SSH credential/)
+      screen.getByRole("button", { name: "Save as a personal login" })
     ).toBeTruthy()
   })
 
-  it("opens the VM socket and links the host keys on an unknown key", async () => {
+  it("shows the host key before it trusts a machine, and sends what was agreed", async () => {
     const sockets: FakeSocket[] = []
     class FakeSocket {
       static OPEN = 1
       readyState = 1
       url: string
-      sent: string[] = []
       onmessage: ((ev: { data: string }) => void) | null = null
       onclose: (() => void) | null = null
       constructor(url: string) {
         this.url = url
         sockets.push(this)
       }
-      send(d: string) {
-        this.sent.push(d)
-      }
+      send() {}
       close() {}
     }
+    offer.logins = [
+      {
+        choice: "personal:p1",
+        source: "personal",
+        name: "AD admin",
+        username: "adm-alice",
+        kind: "ssh_password",
+        port: 22,
+        problem: "",
+      },
+    ]
+    offer.best = "personal:p1"
     vi.stubGlobal("WebSocket", FakeSocket)
-    vi.stubGlobal("requestAnimationFrame", () => 0)
     try {
-      wrap(
-        <HostTerminalDialog
-          host={vmConnectHost(VM)}
-          open
-          onOpenChange={() => {}}
-        />
-      )
-      fireEvent.click(screen.getByRole("button", { name: "My login" }))
-      await waitFor(() =>
-        expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe(
-          "alice"
-        )
-      )
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }))
-      expect(sockets).toHaveLength(1)
+      // One press in the menu: no second one here.
+      open("personal:p1")
+      await waitFor(() => expect(sockets).toHaveLength(1))
       expect(sockets[0].url).toContain("/ws/ssh/vm/vm1/?")
-      expect(sockets[0].url).toContain("mode=interactive")
+      expect(sockets[0].url).toContain("login=personal%3Ap1")
+      expect(sockets[0].url).not.toContain("accept")
       sockets[0].onmessage?.({
         data: JSON.stringify({
           t: "error",
-          m: "First connection to this virtual machine.",
-          code: "hostkey_unknown",
+          m: "Send your login to this virtual machine?",
+          code: "hostkey_confirm",
+          fingerprint: "SHA256:a+b/c",
+          key_type: "ssh-ed25519",
+          address: "10.8.8.8",
+          seen: false,
+          accepted: false,
+          changed: "",
+          whole: false,
         }),
       })
-      const link = await screen.findByRole("link", { name: "SSH host keys" })
-      expect(link.getAttribute("href")).toBe(
-        "/virtual-machines/vm1?tab=certificates"
-      )
       expect(
-        screen.getByRole("button", { name: "Accept new host & retry" })
+        await screen.findByText("AD admin was never used on web1 before.")
       ).toBeTruthy()
+      expect(screen.getByText("SHA256:a+b/c")).toBeTruthy()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Accept and connect" })
+      )
+      await waitFor(() => expect(sockets).toHaveLength(2))
+      expect(sockets[1].url).toContain("accept=SHA256%3Aa%2Bb%2Fc")
+
+      // It asks who is there once, then goes on with the same answer.
+      const refuse = (n: number) =>
+        sockets[n].onmessage?.({
+          data: JSON.stringify({
+            t: "error",
+            m: "Prove it's you to use this login.",
+            code: "proof_required",
+          }),
+        })
+      const asked: ProofQuestion[] = []
+      setProofAsker((q) => asked.push(q))
+      refuse(1)
+      await waitFor(() => expect(asked).toHaveLength(1))
+      expect(asked[0].hint).toBe("You can type a login instead.")
+      asked[0].done()
+      await waitFor(() => expect(sockets).toHaveLength(3))
+      expect(sockets[2].url).toBe(sockets[1].url)
+      refuse(2)
+      expect(
+        await screen.findByText("Prove it's you to use this login.")
+      ).toBeTruthy()
+      expect(asked).toHaveLength(1)
     } finally {
-      vi.unstubAllGlobals()
+      setProofAsker(null)
+      vi.stubGlobal("WebSocket", RealSocket)
+    }
+  })
+
+  it("offers to use a login of your own here from now on", async () => {
+    const mine = {
+      choice: "personal:p1",
+      source: "personal",
+      name: "AD admin",
+      username: "adm",
+      problem: "",
+      rule: "site",
+    }
+    offer.logins = [mine]
+    offer.best = "personal:p1"
+    open()
+    const box = await screen.findByLabelText("Use this login here from now on")
+    expect(box.getAttribute("aria-checked")).toBe("false")
+    cleanup()
+    // Not when it is that one already, nor for somebody else's.
+    for (const over of [{ rule: "picked" }, { source: "shared", rule: "" }]) {
+      offer.logins = [{ ...mine, ...over }]
+      open()
+      expect(screen.getByText("Connect as")).toBeTruthy()
+      expect(
+        screen.queryByLabelText("Use this login here from now on")
+      ).toBeNull()
+      cleanup()
     }
   })
 })

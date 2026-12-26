@@ -32,6 +32,8 @@ from api.models import DeviceRole, DeviceType, Platform, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet, _get_active_tenant
 from auth_api import rbac
+from auth_api.people_scope import ANOTHER, PersonName, keep_hidden
+from auth_api.people_scope import current as people_now
 from core.hidden_fields import PermissionHiddenFieldsMixin
 
 from . import sla
@@ -197,6 +199,8 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
     member_count = serializers.IntegerField(read_only=True, default=0)
     #: The open (or rolling) period's headline, when computed.
     current = serializers.SerializerMethodField()
+    #: That stale begins to count as down here, or has: from when, and both figures.
+    stale_change = serializers.SerializerMethodField()
 
     class Meta:
         model = SlaAgreement
@@ -205,7 +209,8 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
             "for_label", "customer", "customer_detail", "customer_name",
             "target_pct", "warning_pct", "period", "timezone", "service_hours",
             "holiday_calendar", "holiday_calendar_detail", "count_degraded_as",
-            "count_stale_as", "count_unknown_as", "exclude_maintenance",
+            "count_stale_as", "stale_down_from", "stale_change", "count_unknown_as",
+            "exclude_maintenance",
             "min_outage_seconds", "aggregation", "latency_objectives", "objectives",
             "objectives_in_state", "status",
             "effective_from", "revision", "group_count", "member_count", "current",
@@ -225,7 +230,17 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
 
     def get_customer_detail(self, obj):
         c = obj.customer
-        return {"id": str(c.id), "name": c.name} if c else None
+        if c is None:
+            return None
+        if people_now().hides(c):
+            return {"id": None, "name": ANOTHER, "hidden": True}
+        return {"id": str(c.id), "name": c.name}
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if obj.customer is not None and people_now().hides(obj.customer):
+            data["customer"] = None
+        return data
 
     def get_sites_detail(self, obj):
         return [{"id": str(s.id), "name": s.name} for s in obj.sites.all()]
@@ -236,15 +251,16 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
 
     def get_template_detail(self, obj):
         from .sla_template import CREDIT_FIELDS as MONEY
-        from .sla_template import differs
+        from .sla_template import changes
 
         t = obj.template
         if t is None:
             return None
-        diff = differs(obj, t)
+        diff = changes(obj, t)
         if not _may_see_credits(self.context.get("request"), obj):
-            diff = [f for f in diff if f not in MONEY]
-        return {"id": str(t.id), "name": t.name, "differs": diff}
+            diff = [c for c in diff if c["field"] not in MONEY]
+        return {"id": str(t.id), "name": t.name,
+                "differs": [c["field"] for c in diff], "changes": diff}
 
     def get_current(self, obj):
         res = getattr(obj, "_current", None)
@@ -256,6 +272,20 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
         return {"period_key": res.period_key, "computed_at": res.computed_at,
                 "burn": obj.burn_state or None if full else None,
                 "history": getattr(obj, "_history", None) if full else None, **body}
+
+    def get_stale_change(self, obj):
+        from .sla_stale import told
+
+        res = getattr(obj, "_current", None)
+        whole = res is not None and _viewer_figures(
+            self.context.get("request"), obj, res)["limited"] is None
+        return told(obj, res, whole)
+
+    def validate_stale_down_from(self, value):
+        """The upgrade sets it. Clearing it keeps the rule the agreement has."""
+        if value is not None and value != getattr(self.instance, "stale_down_from", None):
+            raise serializers.ValidationError("It can only be cleared.")
+        return value
 
     def validate_credit_tiers(self, value):
         if not isinstance(value, list) or len(value) > 10:
@@ -436,6 +466,7 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
                 _same_tenant(tenant, notify_channels=ch)
             for site in attrs.get("sites", []):
                 _same_tenant(tenant, sites=site)
+        keep_hidden(self.instance, attrs, "customer")
         # "Provided for" needs what it names.
         kind = attrs.get("provided_for", getattr(self.instance, "provided_for", "tenant"))
         sites = attrs.get("sites")
@@ -449,6 +480,10 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
             raise ValidationError({"customer": "Pick the contact."})
         if kind == "name" and not (name or "").strip():
             raise ValidationError({"customer_name": "Give the name."})
+        if self.instance is not None and (
+                attrs.get("count_stale_as", self.instance.count_stale_as)
+                != self.instance.count_stale_as):
+            attrs["stale_down_from"] = None  # somebody chose
         target = attrs.get("target_pct", getattr(self.instance, "target_pct", None))
         warning = attrs.get("warning_pct", getattr(self.instance, "warning_pct", None))
         if warning is not None and target is not None and not target < warning <= 100:
@@ -681,7 +716,9 @@ class SlaAgreementViewSet(TenantScopedViewSet):
         if p.get("q"):
             qs = qs.filter(
                 Q(name__icontains=p["q"]) | Q(customer_name__icontains=p["q"])
-                | Q(customer__name__icontains=p["q"]) | Q(sites__name__icontains=p["q"])
+                | Q(customer__name__icontains=p["q"]) 
+                & people_now().contacts("customer__")
+                | Q(sites__name__icontains=p["q"])
             ).distinct()
         if p.get("site"):
             qs = qs.filter(sites__id__in=p["site"].split(",")).distinct()
@@ -933,7 +970,7 @@ class SlaAgreementViewSet(TenantScopedViewSet):
              "rules": r.rules if money else {k: v for k, v in r.rules.items()
                                              if k not in CREDIT_FIELDS},
              "created_at": r.created_at,
-             "created_by": getattr(r.created_by, "username", None)}
+             "created_by": people_now().username(r.created_by)}
             for r in a.revisions.select_related("created_by")
         ])
 
@@ -1280,7 +1317,7 @@ class SlaMemberViewSet(TenantScopedViewSet):
 
 
 class SlaExclusionSerializer(TenantScopedModelSerializer):
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
 
     class Meta:
         model = SlaExclusion
@@ -1498,7 +1535,8 @@ def sla_status_view(request):
       agreement's current period (read from the stored result, never
       recomputed here), and ``lowest``, the strictest of them;
     * ``availability`` - plain availability over ``frame`` from the rollups,
-      every check on the object's addresses, SLA or not;
+      every check on the object's addresses, SLA or not. ``availability: false``
+      in the body leaves it out, which is much faster;
     * ``measured`` (``vc`` only) - the member and primary address that stand
       for the stack in an agreement.
 
@@ -1555,7 +1593,9 @@ def sla_status_view(request):
             out[vc]["measured"] = measured
 
     win = frame_window(frame, sla.agreement_tz_for_tenant(tenant))
-    if field is None:
+    if request.data.get("availability") is False:
+        got = {}  # adds up every check of a month, and a page has no use for it
+    elif field is None:
         got = _circuit_sums(win, tenant, keep, sums)
     else:
         got = sums(

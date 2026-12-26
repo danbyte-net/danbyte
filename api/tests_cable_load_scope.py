@@ -161,13 +161,13 @@ class SiteMapLoadTests(_Counted):
         edges = self._get("connections", "connections")
         self.assertEqual([e["kind"] for e in edges], ["cable"])
         self.assertEqual(edges[0]["meta"]["cables"][0]["id"], str(cab.id))
-        self.assertEqual(self.loaded, [2], "only cables with an end at a placed site")
+        self.assertEqual(self.loaded, [1], "only the cables between two sites")
         self.loaded.clear()
         lines = self._get("cables", "cables")
         self.assertEqual({row["id"] for row in lines}, {str(cab.id), str(cab2.id)})
         self.assertEqual(self.loaded, [2])
 
-    def test_capacity_keeps_the_whole_tenant_walk(self):
+    def test_capacity_loads_only_the_cables_it_counts(self):
         s1 = Site.objects.create(
             tenant=self.tenant, name="A", latitude="55.0", longitude="12.0")
         s2 = Site.objects.create(
@@ -181,4 +181,4 @@ class SiteMapLoadTests(_Counted):
         r = self.client.get("/api/site-map/connections/?include=capacity")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(len(r.json()["connections"]), 1)
-        self.assertEqual(self.loaded, [11])
+        self.assertEqual(self.loaded, [1])

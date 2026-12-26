@@ -17,6 +17,7 @@ import {
   WIDGET_KEYS,
   payloadKeys,
 } from "@/components/dashboard/catalog"
+import type { HomeDashboard } from "@/lib/api"
 import { Route as HomeRoute } from "./index"
 
 // The grid measures its container; jsdom has no layout, so give it a width
@@ -85,6 +86,9 @@ const page = (results: unknown[] = []) => ({
   results,
 })
 
+let home: HomeDashboard = { id: null }
+let prefs: Record<string, unknown> = {}
+
 /** What the server answers, by path. Anything unlisted is an empty page. */
 function body(path: string): unknown {
   const [p] = path.split("?")
@@ -96,8 +100,23 @@ function body(path: string): unknown {
       perms: [],
       permissions: {},
     }
-  if (p === "/api/me/prefs/") return { values: {}, defaults: {}, user_set: [] }
-  if (p === "/api/dashboards/home/") return { id: null }
+  if (p === "/api/me/prefs/")
+    return { values: prefs, defaults: {}, user_set: Object.keys(prefs) }
+  if (p === "/api/dashboards/home/") return home
+  if (p === "/api/dashboards/b1/")
+    return {
+      id: "b1",
+      name: "NOC",
+      description: "",
+      owner_name: "alice",
+      mine: false,
+      visibility: "tenant",
+      groups: [],
+      layout: { v: 2, items: [] },
+      scope: {},
+      frame: "7d",
+      refresh_seconds: 0,
+    }
   if (p === "/api/prefs/dashboard/")
     // The built-in layout plus the widgets the owner runs: the status
     // history watching three addresses.
@@ -164,6 +183,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
 })
 
 beforeEach(() => {
+  home = { id: null }
+  prefs = {}
+  sessionStorage.clear()
   fetchMock.mockClear()
   vi.stubGlobal("fetch", fetchMock)
 })
@@ -180,6 +202,11 @@ function renderHome() {
       path: "/",
       component: HomeRoute.options.component,
       validateSearch: HomeRoute.options.validateSearch,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/devices",
+      component: () => <p>Devices page</p>,
     }),
   ])
   const router = createRouter({
@@ -225,6 +252,31 @@ describe("the home dashboard", () => {
     expect(urls.some((u) => u.startsWith("/api/dashboards/?"))).toBe(false)
     expect(urls).toContain("/api/floor-plans/?page_size=1")
     expect(urls).not.toContain("/api/floor-plans/?page_size=100")
+    // No sites widget placed: the Sites overview is not computed.
+    expect(urls.some((u) => u.startsWith("/api/sites/overview/"))).toBe(false)
+  })
+})
+
+describe("the dashboard a group starts on", () => {
+  it("opens at / for a member without a choice of their own", async () => {
+    home = { id: "b1", source: "group" }
+    renderHome()
+    await screen.findByRole("button", { name: /NOC/ })
+  })
+
+  it("comes after the member's own landing page", async () => {
+    home = { id: "b1", source: "group" }
+    prefs = { landing_page: "/devices" }
+    renderHome()
+    await screen.findByText("Devices page")
+  })
+
+  it("but a dashboard they picked comes before it", async () => {
+    home = { id: "b1", source: "own" }
+    prefs = { landing_page: "/devices" }
+    renderHome()
+    await screen.findByRole("button", { name: /NOC/ })
+    expect(screen.queryByText("Devices page")).toBeNull()
   })
 })
 

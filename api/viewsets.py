@@ -6,12 +6,14 @@ the old Django UI used) so a user can never see another tenant's data.
 from __future__ import annotations
 
 import re
+import time
 import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models.functions import Coalesce
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
+from django.utils.html import escape
 from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -32,16 +34,23 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
+from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
+from auth_api.people_scope import current as people_now
+from core import numbers, tenant_lock
+from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
 from core.tags import TAGS, tags_of
 from customization.models import CustomField, CustomFieldGroup
+from danbyte_checks import patterns
 from routing.models import RoutingKeychain
 from .catalog_slug import check_name_and_slug
+from .catalog_copies import COPY_ACTIONS, LocalCopyMixin
 from .bulk_delete import MAX_IDS, SafeBulkDeleteMixin, bulk_ids
 from .bulk_edit import BulkEditMixin, BulkEditSpec
 from .text_versions import TemplateCheckMixin, TextVersionsMixin
+from .type_copy_views import COPY_RBAC_ACTIONS, DeviceTypeCopyMixin, ModuleTypeCopyMixin
 # Re-exported: these lived here before api.bulk_update.
 from .bulk_update import (  # noqa: F401
     BulkUpdateMixin,
@@ -49,9 +58,11 @@ from .bulk_update import (  # noqa: F401
     _bulk_status_offered,
 )
 from .bulk_validation import clean_bulk_updates
-from . import listed
+from . import key_exchange, listed
 from .list_table import TableListMixin
+from .site_equipment import SiteEquipmentMixin
 from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
+from .edit_version import EditVersionMixin, versioned_bulk
 from .filters import apply_tag_filter
 from .floor_plan_from_map import FromMapRequestSerializer
 from .natural import natural, natural_key
@@ -92,6 +103,7 @@ from .port_state import (
     interface_state,
     snmp_observed,
 )
+from .module_fit import align_ports
 from .models import (
     _TEMPLATE_MARKER_KIND,
     normalise_ip_term,
@@ -113,7 +125,8 @@ from .models import (
     FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker,
     FrontPort, FrontPortTemplate,
     InterfaceTemplate, DeviceTypeService,
-    InstalledSoftware, IPAddress, IPRange, IPRole, Status, Interface, MACAddress, Manufacturer,
+    InstalledSoftware, IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress,
+    Manufacturer,
     DeviceBay, DeviceBayTemplate, InventoryItem, InventoryItemTemplate,
     TopologyView,
     Module,
@@ -133,7 +146,7 @@ from .models import (
     DeviceRole, Platform, PlatformGroup, Rack, RackRole, RackType, RackTypeAccessory, RIR, RouteTarget, Service, ServiceTemplate, Site, VirtualDisk, VirtualMachine, VirtualSwitch, VMInterface, VLAN, VLANGroup, VRF, Zone,
     WirelessLAN, WirelessLANGroup,
     Tunnel, TunnelGroup, TunnelTermination, IPSecProfile,
-    L2VPN, L2VPNTermination, VirtualChassis,
+    L2VPN, L2VPNTermination, Station, VirtualChassis,
     Region, Location, LocationType, Room, ConfigBundle, ConfigContext, ExportTemplate,
     LabelTemplate,
     Document, DocumentCategory,
@@ -165,6 +178,7 @@ from .serializers import (
     L2VPNTerminationSerializer,
     TenantGroupSerializer,
     VirtualChassisSerializer,
+    StationSerializer,
     ProviderSerializer,
     ProviderMiniSerializer,
     ProviderNetworkSerializer,
@@ -307,6 +321,8 @@ from .serializers import (
     IPAddressSerializer,
     IPRolePickerSerializer,
     IPRoleSerializer,
+    PrefixRolePickerSerializer,
+    PrefixRoleSerializer,
     ZonePickerSerializer,
     ZoneSerializer,
     StatusPickerSerializer,
@@ -359,7 +375,7 @@ def _marker_updates(fields: dict, keys: tuple[str, ...]) -> dict:
             try:
                 validate_hex_color(color)
             except DjangoValidationError:
-                raise ValidationError({"color": "A colour like #10b981."}) from None
+                raise ValidationError({"color": "A color like #10b981."}) from None
         out["color"] = color
     if "icon" in keys and "icon" in fields:
         icon = (fields["icon"] or "").strip()
@@ -371,7 +387,6 @@ def _marker_updates(fields: dict, keys: tuple[str, ...]) -> dict:
 
 # Bulk rename patterns: longest accepted, and the per-name match deadline.
 _RENAME_PATTERN_MAX = 256
-_RENAME_MATCH_TIMEOUT = 0.2
 
 
 _count_of = detail_counts.count_of
@@ -510,6 +525,7 @@ from .views import (
     _get_active_tenant,
     _next_available_ips,
     _space_map_next_row,
+    _space_map_plain,
     _subnet_details,
     reparent_ips_out_of_batch,
 )
@@ -545,7 +561,8 @@ SOFTWARE_VERSION_PARAMETERS = [
         name="software_version_source",
         type=OpenApiTypes.STR,
         location=OpenApiParameter.QUERY,
-        enum=["manual", "snmp", "virtualization", "oxidized", "discovery", "import", "none"],
+        enum=["manual", "snmp", "virtualization", "oxidized", "discovery", "catalyst",
+              "import", "none"],
         description="Where the software version came from; `none` for no source.",
     ),
 ]
@@ -599,7 +616,7 @@ class TenantScopedReadViewSet(RBACViewSetMixin, viewsets.ReadOnlyModelViewSet):
         return restrict_for_view(self, qs)
 
 
-class TenantScopedViewSet(RBACViewSetMixin, viewsets.ModelViewSet):
+class TenantScopedViewSet(EditVersionMixin, RBACViewSetMixin, viewsets.ModelViewSet):
     """Read+write base.
 
     Same tenant filter on the queryset as the read-only base, plus a
@@ -650,6 +667,34 @@ class TenantScopedViewSet(RBACViewSetMixin, viewsets.ModelViewSet):
         kwargs = {self.tenant_field: tenant} if self.tenant_field else {}
         kwargs.update(self._site_default_kwargs(serializer))
         serializer.save(**kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        """With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use)."""
+        response = super().retrieve(request, *args, **kwargs)
+        self._add_local_elsewhere(request, response)
+        return response
+
+    def _add_local_elsewhere(self, request, response) -> None:
+        from . import local_use
+
+        model = self.queryset.model
+        pk = response.data.get("id") if isinstance(response.data, dict) else None
+        tenant = _get_active_tenant(request)
+        if pk is None or local_use.uses_of(model) is None or not local_use.applies(tenant):
+            return
+        fks = [f for f, _cat in local_use.uses_of(model).fks]
+        obj = model._default_manager.select_related(*fks).filter(pk=pk).first()
+        found = local_use.held(obj, request.user, tenant) if obj is not None else {}
+        if found:
+            response.data["local_elsewhere"] = found
+
+    def _check_bulk_local(self, rows, updates, add_tag_ids=()) -> None:
+        """A bulk edit keeps each row to entries its site may use, as the
+        single edit does. ``rows`` as they are before the write."""
+        from .local_use import check_bulk
+
+        check_bulk(rows, updates, self.request, add_tag_ids=add_tag_ids)
 
     def _site_default_kwargs(self, serializer, field_name="site") -> dict:
         """Under enhanced site separation, default a *missing* direct ``site``
@@ -756,6 +801,20 @@ class TenantScopedViewSet(RBACViewSetMixin, viewsets.ModelViewSet):
             )
 
 
+def usable_at_filter(request, qs):
+    """``?usable_at=<site id>``: the entries a row at that site may use -
+    global ones and that site's local ones. What a form's picker offers for
+    an object at a site; a filter, never wider than the reader's grants."""
+    raw = request.query_params.get("usable_at") if request is not None else None
+    if not raw:
+        return qs
+    try:
+        site_pk = uuid.UUID(str(raw))
+    except ValueError:
+        raise ValidationError({"usable_at": "A site id."}) from None
+    return qs.filter(Q(owning_site__isnull=True) | Q(owning_site_id=site_pk))
+
+
 class CatalogLocalityMixin:
     """Local/global behavior for catalog viewsets (enhanced site separation).
 
@@ -771,7 +830,7 @@ class CatalogLocalityMixin:
     def get_queryset(self):
         # Every row names its owning site; join it rather than fetch it per
         # row of a site-local catalog (#444).
-        return super().get_queryset().select_related("owning_site")
+        return usable_at_filter(self.request, super().get_queryset().select_related("owning_site"))
 
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
@@ -817,30 +876,79 @@ class CatalogLocalityMixin:
         self._require_unscoped_change(request)
         obj = self.get_object()
         self._guard_locality_change(obj)
+        self._refuse_wrong_names(obj, None)
+        self.check_locality_change(obj, None)
         obj.owning_site = None
         obj.save()
         return Response(self.get_serializer(obj).data)
 
+    def _refuse_wrong_names(self, obj, site) -> None:
+        """An entry goes where what it names itself is usable: a platform
+        made global can't keep a manufacturer local to one site."""
+        from . import local_use
+
+        tenant = _get_active_tenant(self.request)
+        if local_use.applies(tenant):
+            said = local_use.names_elsewhere(obj, site, self.request.user, tenant)
+            if said:
+                raise ValidationError({"site_id": said})
+
+    @extend_schema(
+        parameters=[OpenApiParameter("site", OpenApiTypes.UUID, required=True)],
+        responses=OpenApiTypes.OBJECT,
+        summary="Who uses this entry at other sites than one",
+    )
+    @action(detail=True, methods=["get"], url_path="used-elsewhere")
+    def used_elsewhere(self, request, pk=None):
+        """What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more."""
+        from . import local_use
+
+        obj = self.get_object()
+        site = self._site_of_entry(obj, request.query_params.get("site"), "site")
+        return Response(local_use.used_elsewhere(
+            obj, site, request.user, _get_active_tenant(request)))
+
+    def _site_of_entry(self, obj, site_id, key):
+        """A site of the entry's own tenant, or a field error."""
+        tenant = _get_active_tenant(self.request)
+        try:
+            site = Site.objects.filter(
+                pk=site_id, tenant=tenant, tenant_id=getattr(obj, "tenant_id", None)
+            ).first()
+        except (ValueError, DjangoValidationError):
+            site = None
+        if site is None:
+            raise ValidationError({key: "Not a site of this entry's tenant."})
+        return site
+
+    def check_locality_change(self, obj, site) -> None:
+        """Hook run before promote (``site`` None) or assign-site moves
+        ``obj``: raise ``ValidationError`` to refuse, or adjust ``obj``.
+        Default: nothing."""
+
     @action(detail=True, methods=["post"], url_path="assign-site")
     def assign_site(self, request, pk=None):
         """Re-home a catalog entry to a site (global → local, or move). The
-        site must be one of the entry's own tenant."""
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``)."""
+        from . import local_use
+
         self._require_unscoped_change(request)
         obj = self.get_object()
         self._guard_locality_change(obj)
         site_id = (request.data or {}).get("site_id")
-        site = None
-        if site_id:
-            tenant = _get_active_tenant(request)
-            owner = getattr(obj, "tenant_id", None)
-            try:
-                site = Site.objects.filter(
-                    pk=site_id, tenant=tenant, tenant_id=owner
-                ).first()
-            except (ValueError, DjangoValidationError):
-                site = None
-            if site is None:
-                raise ValidationError({"site_id": "Not a site of this entry's tenant."})
+        site = self._site_of_entry(obj, site_id, "site_id") if site_id else None
+        tenant = _get_active_tenant(request)
+        if site is not None and local_use.applies(tenant):
+            used = local_use.used_elsewhere(obj, site, request.user, tenant)
+            said = local_use.elsewhere_message(obj, used)
+            if said:
+                return Response({"site_id": [said], "used_elsewhere": used},
+                                status=drf_status.HTTP_400_BAD_REQUEST)
+        self._refuse_wrong_names(obj, site)
+        self.check_locality_change(obj, site)
         obj.owning_site = site
         obj.save()
         return Response(self.get_serializer(obj).data)
@@ -891,12 +999,8 @@ class ComponentBulkMixin(BulkUpdateMixin):
     def _rename_fn(self, request):
         """Build a name→name transform from {find, replace, use_regex}.
 
-        A user pattern runs under a deadline: ``(a+)+$`` against one
-        thirty-character name held a worker for twenty seconds, so the
-        pattern is bounded in length and every match is cut off after a
-        fraction of a second (#202)."""
-        import regex
-
+        A user pattern is bounded in length and runs under a deadline
+        (:mod:`danbyte_checks.patterns`, #202)."""
         find = request.data.get("find") or ""
         replace = request.data.get("replace")
         replace = "" if replace is None else str(replace)
@@ -907,17 +1011,17 @@ class ComponentBulkMixin(BulkUpdateMixin):
             if len(find) > _RENAME_PATTERN_MAX:
                 raise ValidationError({"find": f"Pattern longer than {_RENAME_PATTERN_MAX} characters."})
             try:
-                pat = regex.compile(find)
-            except regex.error as e:
+                pat = patterns.compile(find)
+            except patterns.PatternError as e:
                 raise ValidationError({"find": f"Invalid regex: {e}"})
 
             def sub(s: str) -> str:
                 try:
-                    return pat.sub(replace, s, timeout=_RENAME_MATCH_TIMEOUT)
-                except TimeoutError:
-                    raise ValidationError(
-                        {"find": "This pattern takes too long to match; simplify it."}
-                    ) from None
+                    return pat.sub(replace, s)
+                except patterns.SlowPattern as e:
+                    raise ValidationError({"find": str(e)}) from None
+                except patterns.PatternError as e:
+                    raise ValidationError({"replace": f"Invalid replacement: {e}"}) from None
 
             return sub, replace, use_regex
         return (lambda s: s.replace(find, replace)), replace, use_regex
@@ -1192,9 +1296,44 @@ def _tag_params_filter(qs, params):
     return qs
 
 
+def _uuid_list(raw: str, name: str) -> list:
+    """A comma-separated list of ids, or a 400 on ``name``."""
+    try:
+        return [uuid.UUID(v.strip()) for v in raw.split(",") if v.strip()]
+    except ValueError:
+        raise ValidationError({name: "Comma-separated ids."}) from None
+
+
+def _bulk_check_prefix_roles(qs, updates) -> None:
+    """A bulk edit leaves every prefix with a global role or one local to
+    its own site, as the single edit does (``Prefix.clean``). A location
+    fixes its prefix's site, so a new site that contradicts it is refused."""
+    from .models import prefix_role_error
+
+    rows = list(qs.values_list("cidr", "site_id", "location__site_id", "role_id"))
+    role_ids = {updates["role_id"]} if "role_id" in updates else {r[3] for r in rows}
+    roles = {str(r.pk): r for r in PrefixRole.objects.filter(pk__in=[r for r in role_ids if r])}
+    for cidr, site_id, location_site, role_id in rows:
+        site_id = str(updates.get("site_id", site_id) or "")
+        if "site_id" in updates and location_site and str(location_site) != site_id:
+            raise ValidationError({"site_id": f"{cidr}: its location is at another site."})
+        role = roles.get(str(updates.get("role_id", role_id)))
+        if role is None or role.owning_site_id is None:
+            continue
+        # A location moved since the prefix was saved: both sites must fit.
+        if {site_id, str(location_site or site_id)} != {str(role.owning_site_id)}:
+            key = "role_id" if "role_id" in updates else "site_id"
+            raise ValidationError({key: f"{cidr}: {prefix_role_error(role, role.tenant_id, None)}"})
+
+
+def _role_mini(role) -> dict:
+    return {"id": str(role.pk), "name": role.name, "color": role.color}
+
+
 class PrefixViewSet(
     TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
 ):
+    working_site_actions = ("tree",)
     # Mirrors what this viewset's own bulk_update action already accepts, so
     # api.editable_fields can describe prefixes without a second list. The
     # bespoke action stays the enforcer; a test asserts the two agree.
@@ -1202,10 +1341,11 @@ class PrefixViewSet(
     editable_bool_fields = ("auto_gateway",)
     editable_fk_fields = {
         "status_id": Status, "vrf_id": VRF, "site_id": Site, "vlan_id": VLAN,
+        "role_id": PrefixRole,
     }
     queryset = (
         Prefix.objects
-        .select_related("site", "vlan__zone", "vrf", "location")
+        .select_related("site", "vlan__zone", "vrf", "location", "role")
         .prefetch_related(TAGS)
         .all()
     )
@@ -1214,12 +1354,12 @@ class PrefixViewSet(
     table_spec = list_specs.PREFIX_TABLE
     rbac_action_map = {
         "bulk_delete": "delete", **object_report.RBAC_ACTIONS,
-        **PrefixSpaceMixin.space_rbac_actions, "tree": "view",
+        **PrefixSpaceMixin.space_rbac_actions, "tree": "view", "site_plan": "view",
     }
     # Clone carries the routing/classification context; the CIDR is the unique
     # identifier and is left blank for the user to fill.
     clone_fields = (
-        "status", "site", "vlan", "vrf", "location", "description",
+        "status", "site", "vlan", "vrf", "location", "role", "description",
         "auto_discover", "auto_assign_site", "auto_gateway", "monitoring_engine",
     )
 
@@ -1246,6 +1386,33 @@ class PrefixViewSet(
         if p.get("q") is not None and p.get("q").strip():
             return Response(prefix_tree.search(qs, p))
         return Response(prefix_tree.children(qs, p))
+
+    @action(detail=False, methods=["get"], url_path="site-plan")
+    def site_plan(self, request):
+        """A site's address plan (api.address_plan): its top-level blocks,
+        their direct children and the unsplit space between them, over the
+        prefixes the reader may view."""
+        from auth_api import rbac
+
+        from .address_plan import SitePlan
+
+        tenant = self._tenant_or_403()
+        raw = request.query_params.get("site")
+        if not raw:
+            raise ValidationError({"site": "Required."})
+        try:
+            site = Site.objects.filter(pk=raw, tenant=tenant).first()
+        except (ValueError, DjangoValidationError):
+            site = None
+        qs = TenantScopedViewSet.get_queryset(self)
+        # Named only to someone who may view the site or a prefix at it.
+        if site is None or not (
+            rbac.restrict_queryset(Site.objects.filter(pk=site.pk), request.user, tenant,
+                                   "site", "view").exists()
+            or qs.filter(site=site).exists()
+        ):
+            raise NotFound("No such site.")
+        return Response(SitePlan(request, tenant, qs, site).build())
 
     @action(detail=True, methods=["get"], url_path="delete-impact")
     def delete_impact(self, request, pk=None):
@@ -1274,8 +1441,10 @@ class PrefixViewSet(
         """Move this prefix, everything inside it and the references to it
         into ``new_prefix`` (same family and length, same VRF). ``dry_run``
         (default true) returns the preview; false applies it in one
-        transaction. See api/renumber.py for what moves."""
+        transaction. With ``background`` a large one becomes a background run
+        (``202``). See api/renumber.py for what moves."""
         from . import renumber as rn
+        from . import renumber_runs
 
         prefix = self.get_object()
         body = request.data or {}
@@ -1287,12 +1456,9 @@ class PrefixViewSet(
         tenant = self._tenant_or_403()
         try:
             if dry_run:
-                plan = rn.build_plan(prefix, body.get("new_prefix"),
-                                     viewer=rn.Viewer(request.user, tenant))
-                blocked = rn.blockers(plan, request.user, tenant)
-                if blocked:
-                    raise rn.RenumberError(
-                        "You can't change " + "; ".join(blocked) + ".", status=403)
+                plan = rn.checked_plan(prefix, body.get("new_prefix"), request.user, tenant)
+            elif run := renumber_runs.hand_over(request, prefix, body, tenant):
+                return run
             else:
                 plan = rn.apply_plan(prefix, body.get("new_prefix"), request.user, tenant)
         except rn.RenumberError as exc:
@@ -1332,14 +1498,13 @@ class PrefixViewSet(
         """A manual create takes the allocation lock (lock_holders) on the
         prefixes holding the new CIDR before it is validated, so it cannot
         race allocate, plan or another create into the same block."""
-        import ipaddress
         import uuid
 
-        from .prefix_space_views import lock_holders
+        from .prefix_space_views import lock_holders, parse_cidr
 
         body = request.data if isinstance(request.data, dict) else {}
+        net = parse_cidr(body.get("cidr"))
         try:
-            net = ipaddress.ip_network(str(body.get("cidr") or "").strip(), strict=False)
             raw_vrf = body.get("vrf_id")
             vrf_id = uuid.UUID(str(raw_vrf)) if raw_vrf else None
         except (TypeError, ValueError):
@@ -1422,8 +1587,6 @@ class PrefixViewSet(
         # that overlaps NOTHING - a "dark"/non-routed subnet (e.g. a private
         # 192.168.x). What it must never do is overlap a prefix belonging to
         # the shared (site-less) space or another site.
-        import ipaddress
-
         from auth_api import rbac
 
         user = getattr(self.request, "user", None)
@@ -1437,24 +1600,21 @@ class PrefixViewSet(
         p = Prefix.objects.filter(pk=pk).first() if pk else None
         if p is None:
             return
-        try:
-            net = ipaddress.ip_network(p.cidr, strict=False)
-        except ValueError:
-            return  # serializer validation owns malformed CIDRs
-        others = (
+        from django.db.models import BooleanField
+        from django.db.models.expressions import RawSQL
+
+        # Carving inside our own sites' space is allowed.
+        other = (
             Prefix.objects.filter(tenant=tenant, vrf_id=p.vrf_id)
+            .filter(Q(site__isnull=True) | ~Q(site_id__in=sites))
             .exclude(pk=p.pk)
-            .values_list("cidr", "site_id")
+            .annotate(_over=RawSQL('"api_prefix"."cidr"::inet && %s::inet', (p.cidr,),
+                                   output_field=BooleanField()))
+            .filter(_over=True)
+            .values_list("cidr", "site_id").first()
         )
-        for cidr, other_site in others:
-            try:
-                on = ipaddress.ip_network(cidr, strict=False)
-            except (ValueError, TypeError):
-                continue
-            if net.version != on.version or not net.overlaps(on):
-                continue
-            if other_site in sites:
-                continue  # carving inside our own site's space → allowed
+        if other:
+            cidr, other_site = other
             where = "another site" if other_site else "the shared space"
             raise PermissionDenied(
                 f"Site-scoped access: {p.cidr} overlaps {cidr}, which belongs "
@@ -1508,6 +1668,14 @@ class PrefixViewSet(
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(cidr__icontains=search) | qs.filter(description__icontains=search) | qs.filter(cf_text_q(qs.model, search))
+        # ``role`` (comma-separated ids) and ``role__isnull``: the address
+        # plan's labels.
+        role = self.request.query_params.get("role")
+        if role:
+            qs = qs.filter(role_id__in=_uuid_list(role, "role"))
+        role_null = (self.request.query_params.get("role__isnull") or "").lower()
+        if role_null in ("true", "1", "false", "0"):
+            qs = qs.filter(role__isnull=role_null in ("true", "1"))
         # Quick filters used by detail-page panes.
         for key, field in (
             ("vlan", "vlan_id"), ("vrf", "vrf_id"),
@@ -1648,10 +1816,19 @@ class PrefixViewSet(
         from auth_api import rbac
 
         from . import prefix_space as fs
+        from .address_plan import is_reserved
 
         child_nets = []
         hidden_nets = set()
         cidr_to_pk: dict[str, str] = {}
+        # The role and description of the visible prefixes that carry a role.
+        labelled: dict[str, dict] = {}
+        label_nets: dict = {}
+        reserved_nets = set()
+        container_nets = set()
+        plain_names: dict[str, str] = {}
+        plain: list[dict] = []
+        roles: dict[str, dict] = {}
         context = None
         zoomed = map_net != net
         # Every prefix inside this one takes space, as in the list's free
@@ -1664,7 +1841,10 @@ class PrefixViewSet(
             rbac.restrict_queryset(inside, request.user, prefix.tenant, "prefix", "view")
             .values_list("pk", flat=True)
         )
-        for sib in inside.only("id", "cidr"):
+        for sib in inside.select_related("role", "status").only(
+            "id", "cidr", "description", "role__id", "role__name", "role__color",
+            "status__slug",
+        ):
             sn = sib.network
             if sn is None:
                 continue
@@ -1679,14 +1859,35 @@ class PrefixViewSet(
                         hidden_nets.add(half)
                 elif sn.subnet_of(map_net):
                     child_nets.append(sn)
+                    if is_reserved(sib.status):
+                        reserved_nets.add(sn)
+                    if fs.is_container(sib):
+                        container_nets.add(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
+                        if not sib.role_id:
+                            if sib.description:
+                                plain_names[str(sn)] = sib.description
+                            if sn != map_net:
+                                plain.append({
+                                    "id": str(sib.id), "cidr": str(sn),
+                                    "description": sib.description[:120],
+                                })
+                        if sib.role_id:
+                            role_id = str(sib.role_id)
+                            label_nets[sn] = (str(sib.id), role_id)
+                            roles[role_id] = _role_mini(sib.role)
+                            labelled[str(sib.id)] = {
+                                "cidr": str(sn), "role": role_id,
+                                "description": sib.description,
+                            }
                     else:
                         hidden_nets.add(sn)
                 if seen and zoomed and map_net.subnet_of(sn) and (
                     context is None or sn.prefixlen > context[0]
                 ):
-                    context = (sn.prefixlen, str(sib.id), str(sn))
+                    context = (sn.prefixlen, str(sib.id), str(sn),
+                               _role_mini(sib.role) if sib.role_id else None, sib.status)
             except (TypeError, ValueError):
                 continue
         # The depth preference trims the overview. Once a zoom has gone past
@@ -1698,10 +1899,14 @@ class PrefixViewSet(
                 max_v4 = max_v6 = None
 
         hidden_nets -= {n for n in child_nets if str(n) in cidr_to_pk}
+        # The view's free space is in a Reserved prefix: held for later.
+        held = is_reserved(context[4] if context else prefix.status)
+        facts: dict[str, dict] = {}
         rows = _build_space_map(
             map_net, child_nets=child_nets, tenant=prefix.tenant,
             vrf=prefix.vrf, max_v4=max_v4, max_v6=max_v6, deeper=deeper,
-            hidden=hidden_nets,
+            hidden=hidden_nets, labels=label_nets, label_facts=facts,
+            reserved=reserved_nets, held=held, containers=container_nets,
         )
         # Stamp prefix_id onto every "used" cell so the React map can link
         # the right cell to the right detail page.
@@ -1709,12 +1914,25 @@ class PrefixViewSet(
             for cell in row["cells"]:
                 if cell["used"] and cell["overlap_with"]:
                     cell["prefix_id"] = cidr_to_pk.get(cell["overlap_with"][0])
+                    # A prefix without a role goes by its description.
+                    if cell["exact"] and cell["cidr"] in plain_names:
+                        cell["name"] = plain_names[cell["cidr"]][:120]
         return Response({
             "supported": True,
             "root": str(map_net),
             "context": (
-                {"id": context[1], "cidr": context[2]} if context else None
+                {"id": context[1], "cidr": context[2], "role": context[3]}
+                if context else None
             ),
+            "reserved": held,
+            # The roles the map refers to by id, and the largest labelled
+            # prefixes: what each is for and what is in it.
+            "roles": roles,
+            "labels": {k: {**labelled[k], **v} for k, v in facts.items()},
+            "labels_more": len(labelled) - len(facts),
+            # The prefixes without a role, named beside the labels: all of them
+            # while they are few, else only those in no other prefix here.
+            "plain": _space_map_plain(plain, label_nets, len(facts)),
             **_details(),
             "rows": rows,
             # The row a deeper=+1 request would add, or None.
@@ -1921,6 +2139,7 @@ class PrefixViewSet(
 
     # ── Bulk patch ──────────────────────────────────────────────────────
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids: [...], fields: {status_id, vrf_id, site_id, vlan_id,
         description, auto_gateway}} → 200.
@@ -1937,7 +2156,8 @@ class PrefixViewSet(
 
         updates = _bulk_field_updates(
             fields,
-            ("status_id", "vrf_id", "site_id", "vlan_id", "description", "auto_gateway"),
+            ("status_id", "vrf_id", "site_id", "vlan_id", "role_id", "description",
+             "auto_gateway"),
         )
         if "auto_gateway" in updates and not isinstance(updates["auto_gateway"], bool):
             raise ValidationError({"auto_gateway": "Must be true or false."})
@@ -1951,7 +2171,7 @@ class PrefixViewSet(
         tenant = _get_active_tenant(self.request)
         for key, model in (
             ("status_id", Status), ("vrf_id", VRF),
-            ("site_id", Site), ("vlan_id", VLAN),
+            ("site_id", Site), ("vlan_id", VLAN), ("role_id", PrefixRole),
         ):
             val = fields.get(key)
             if val and not model.objects.filter(pk=val, tenant=tenant).exists():
@@ -1959,6 +2179,8 @@ class PrefixViewSet(
         _bulk_status_offered(fields.get("status_id"), Prefix)
 
         qs = self.get_queryset().filter(pk__in=ids)
+        if "role_id" in updates or "site_id" in updates:
+            _bulk_check_prefix_roles(qs, updates)
 
         with transaction.atomic():
             if "vrf_id" in updates:
@@ -1969,6 +2191,7 @@ class PrefixViewSet(
                 lock_holders(getattr(tenant, "pk", None), updates["vrf_id"],
                              *qs.values_list("cidr", flat=True))
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if "vrf_id" in updates:
                 # The addresses and ranges denormalise the VRF and only
@@ -2018,7 +2241,9 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         .all()
     )
     serializer_class = IPAddressSerializer
-    rbac_action_map = {"bulk_delete": "delete", **object_report.RBAC_ACTIONS}
+    rbac_action_map = {
+        "bulk_delete": "delete", "set_gateway": "change", **object_report.RBAC_ACTIONS,
+    }
     # The address itself + its device/interface assignment are identity; a clone
     # keeps the classification and lands unassigned at a fresh address.
     clone_fields = (
@@ -2030,7 +2255,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         """Tenant/RBAC-scoped, with optional server-side narrowing so the
         IP-assign picker scales to very large address spaces (filter, don't
         ship millions of rows): ``?search=`` (address or DNS), ``?prefix=``,
-        ``?vrf=``, ``?site=``, ``?assigned_interface=``, ``?assigned_vm=``,
+        ``?vrf=``, ``?site=``, ``?assigned_interface=``, ``?assigned_vm=``, ``?unassigned=1``,
         ``?monitoring_excluded=true|false``.
 
         A paged list leaves the DHCP flags off and attaches them to the
@@ -2112,6 +2337,13 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
             qs = qs.filter(assigned_interface_id=iface)
         if vm := p.get("assigned_vm"):
             qs = qs.filter(assigned_vm_id=vm)
+        # The assign picker's "Hide assigned": only addresses on no device,
+        # interface, VM or VM interface.
+        if p.get("unassigned") in ("1", "true"):
+            qs = qs.filter(
+                assigned_device__isnull=True, assigned_interface__isnull=True,
+                assigned_vm__isnull=True, assigned_vm_interface__isnull=True,
+            )
         # Everything a device / VM uses - assigned to it, to one of its
         # interfaces, or in its primary/OOB/secondary slot (api/ip_usage.py).
         for param, kind, model in (
@@ -2182,6 +2414,27 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
     def report_job_file(self, request, token=None):
         return object_report.job_file(request, object_report.IP, token)
 
+    @action(detail=True, methods=["post"], url_path="set-gateway")
+    def set_gateway(self, request, pk=None):
+        """Make this address the gateway of its prefix. Needs the right to
+        change both. An address without a role gets the gateway role, and the
+        one that had it loses it."""
+        from auth_api import rbac
+
+        from .gateway import changeable_addresses, set_gateway
+
+        ip = self.get_object()
+        tenant = _get_active_tenant(request)
+        if ip.prefix_id is None:
+            raise ValidationError({"detail": "This address is in no prefix."})
+        if not rbac.can_act_on(request.user, tenant, "prefix", "change", ip.prefix):
+            raise PermissionDenied("You may not change this address's prefix.")
+        with transaction.atomic():
+            set_gateway(ip, changeable_addresses(request.user, tenant))
+            response = Response(self.get_serializer(ip).data)
+            self._assert_write_in_site_scope(response, "change")
+        return response
+
     @action(detail=False, methods=["post"], url_path="bulk-delete")
     def bulk_delete(self, request):
         ids = bulk_ids(request)
@@ -2196,6 +2449,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids, fields:{status_id, role_id, add_tag_ids, remove_tag_ids}}."""
         ids = bulk_ids(request)
@@ -2221,6 +2475,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(_rows, updates)
@@ -2355,11 +2610,11 @@ class RouteTargetViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
 
-class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
+class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet):
     queryset = Site.objects.prefetch_related(TAGS, "vrfs").all().order_by(NATURAL_NAME)
     serializer_class = SiteSerializer
     pagination_class = StandardPagination
-    rbac_action_map = {"bulk_delete": "delete"}
+    rbac_action_map = {"bulk_delete": "delete", **SiteEquipmentMixin.equipment_rbac}
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and self.request.query_params.get("picker") == "1":
@@ -2391,6 +2646,7 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         if search:
             qs = (
                 qs.filter(name__icontains=search)
+                | qs.filter(code__icontains=search)
                 | qs.filter(location__icontains=search)
                 | qs.filter(description__icontains=search)
             ) | qs.filter(cf_text_q(qs.model, search))
@@ -2429,6 +2685,33 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         from .site_capacity import site_capacity
 
         return Response(site_capacity(request, self.get_object()))
+
+    @extend_schema(
+        summary="Every site with its risk and what it holds",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "One row per site the caller may view, worst `risk` first. A number "
+                "is null where the caller may not view what it counts. `linked` "
+                "names the numbers the matching filtered list shows too."
+            ),
+        ),
+        parameters=[
+            OpenApiParameter("site", OpenApiTypes.STR, OpenApiParameter.QUERY,
+                             description="Only these sites: comma-separated ids."),
+            OpenApiParameter("region", OpenApiTypes.STR, OpenApiParameter.QUERY,
+                             description="Only the sites of these regions and their "
+                                         "sub-regions: comma-separated ids."),
+        ],
+    )
+    @action(detail=False, methods=["get"], url_path="overview")
+    def overview(self, request):
+        """The Sites page's Overview (docs/features/site-overview.md), in a
+        fixed number of queries (api.site_overview)."""
+        from .site_overview import site_overview
+
+        return Response(site_overview(request, self._tenant_or_403()))
 
     @action(detail=False, methods=["get"], url_path="geocode")
     def geocode(self, request):
@@ -2477,6 +2760,7 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = bulk_ids(request)
         fields = request.data.get("fields") or {}
@@ -2491,6 +2775,7 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             updated_count = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(_rows, updates)
@@ -2571,6 +2856,7 @@ class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantSco
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = bulk_ids(request)
         fields = request.data.get("fields") or {}
@@ -2601,6 +2887,7 @@ class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantSco
 
         with transaction.atomic():
             _rows = list(qs)
+            self._check_bulk_local(_rows, updates, fields.get("add_tag_ids"))
             # The edit form's group range and VID namespace rules (#176).
             check_vlan_moves(_rows, updates, group, tenant)
             updated_count = qs.update(**updates) if updates else qs.count()
@@ -2678,6 +2965,14 @@ class TagViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     def perform_destroy(self, instance):
         self._guard_legacy(instance)
         instance.delete()
+
+    @action(detail=True, methods=["get"], url_path="uses")
+    def uses(self, request, pk=None):
+        """What the tag decides besides being shown, as numbers: ``{results: [{key,
+        label, count, door}]}``. ``door``: it gives access, so no rule may set it."""
+        from compliance.tag_uses import uses_of
+
+        return Response({"results": uses_of(self.get_object())})
 
     @action(detail=False, methods=["get"], url_path="duplicates")
     def duplicates(self, request):
@@ -2913,7 +3208,7 @@ class CustomFieldGroupViewSet(CatalogLocalityMixin, TenantScopedViewSet):
 # later pass. The /switch/ action flips the session's active tenant.
 
 
-class TenantGroupViewSet(viewsets.ModelViewSet):
+class TenantGroupViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Org-scoped tenant grouping tree. Visible to any authenticated member
     (groups are navigation metadata); writes ride the same surface that
     manages tenants themselves."""
@@ -2971,23 +3266,38 @@ class TenantGroupViewSet(viewsets.ModelViewSet):
         serializer.save(org=org)
 
 
-class TenantViewSet(viewsets.ModelViewSet):
+NO_QUEUE_TO_DELETE = ("The job queue can't be reached, and this tenant is too large to delete "
+                      "without it. Nothing was deleted. Try again in a minute.")
+#: A bulk delete goes on with runs after this long.
+TENANTS_AT_ONCE_SECONDS = 10
+
+
+class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Tenants. Reads + ``switch``/``active`` stay open to every member (the
     tenant switcher must work for users with no explicit tenant grant), but
     WRITES are RBAC-gated on the registered ``tenant`` type - without this,
     any member of a tenant could DELETE it (single or bulk) or mint new ones,
     since the base permission is only ``IsAuthenticated``.
+
+    A tenant that exists is written with the rights the person has in *that*
+    tenant, whichever one they work in (``rbac.writable_tenants``). A new one
+    has none yet: ``add`` is asked where they are, and only a grant without a
+    limit to tenants gives it.
     """
 
     permission_classes = [permissions.IsAuthenticated]
     pagination_class = StandardPagination
     queryset = Tenant.objects.select_related("group").order_by(NATURAL_NAME)
     serializer_class = TenantSerializer
-    rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change"}
+    rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change", "picture": "change"}
+    #: What asks for the right on each tenant it writes. Anything else that
+    #: writes needs it in the active tenant as well.
+    asks_per_tenant = ("update", "partial_update", "destroy", "picture",
+                       "bulk_update", "bulk_delete")
 
     def get_permissions(self):
         perms = super().get_permissions()
-        if getattr(self, "action", None) in ("switch", "active"):
+        if getattr(self, "action", None) in ("switch", "active", *self.asks_per_tenant):
             return perms
         if self.request and self.request.method in permissions.SAFE_METHODS:
             return perms
@@ -3009,10 +3319,12 @@ class TenantViewSet(viewsets.ModelViewSet):
         user = getattr(self.request, "user", None)
         tenants = ()
         if not (user and user.is_superuser):
-            from auth_api.permissions import user_tenants
+            from auth_api.permissions import user_tenants_listed
 
-            tenants = list(user_tenants(user))
+            tenants = list(user_tenants_listed(user))
             qs = qs.filter(pk__in=[t.pk for t in tenants])
+        if self.get_serializer_class() is TenantPickerSerializer:
+            qs = qs.filter(deleting_at=None)  # not to be chosen
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(name__icontains=search) | qs.filter(slug__icontains=search) | qs.filter(cf_text_q(qs.model, search))
@@ -3027,6 +3339,53 @@ class TenantViewSet(viewsets.ModelViewSet):
                 )
             })
         return qs
+
+    def _refused(self, tenants) -> list:
+        """Those of ``tenants`` that this request may not write."""
+        from auth_api import rbac
+        from auth_api.drf import _action_for
+
+        allowed = rbac.writable_tenants(
+            self.request.user, tenants, _action_for(self, self.request), self.request.auth)
+        return [t for t in tenants if t.pk not in allowed]
+
+    def _why(self, refused) -> str:
+        from auth_api.drf import _action_for
+
+        action, token = _action_for(self, self.request), self.request.auth
+        names = ", ".join(t.name for t in refused[:10])
+        if len(refused) > 10:
+            names += f" and {len(refused) - 10} more"
+        if token is not None and any(t.pk != token.tenant_id for t in refused):
+            return (f"This API token is for the tenant {token.tenant.name}. "
+                    f"It can't {action} {names}.")
+        which = "the tenant" if len(refused) == 1 else "these tenants:"
+        return f"You don't have permission to {action} {which} {names}."
+
+    def create(self, request, *args, **kwargs):
+        with transaction.atomic():
+            response = super().create(request, *args, **kwargs)
+            self._still_allowed(Tenant.objects.filter(pk=response.data["id"]), "add")
+        return response
+
+    def update(self, request, *args, **kwargs):
+        with transaction.atomic():
+            response = super().update(request, *args, **kwargs)
+            self._still_allowed(Tenant.objects.filter(pk=response.data["id"]), "change")
+        return response
+
+    def _still_allowed(self, rows, action) -> None:
+        """As for every other type: nobody saves a row that their permission,
+        limited by a condition, doesn't cover afterwards."""
+        from auth_api import rbac
+
+        rows = list(rows)
+        allowed = rbac.writable_tenants(self.request.user, rows, action)
+        out = [t.name for t in rows if t.pk not in allowed]
+        if out:
+            raise PermissionDenied(
+                f"With these values, your permission does not cover {', '.join(out)}. "
+                "Nothing was saved.")
 
     def perform_create(self, serializer):
         # Stamp the first (and only) Organization onto every new tenant so
@@ -3073,7 +3432,31 @@ class TenantViewSet(viewsets.ModelViewSet):
         if not tenant.is_active:
             raise ValidationError({"detail": f"Tenant '{tenant.name}' is inactive."})
         request.session["current_tenant_id"] = str(tenant.id)
+        working_site.clear(request)  # a site belongs to one tenant
         return Response({"id": str(tenant.id), "name": tenant.name})
+
+    @action(detail=True, methods=["post", "delete"], url_path="picture",
+            parser_classes=[MultiPartParser, FormParser])
+    def picture(self, request, pk=None):
+        """POST a ``file`` to set the tenant's picture, DELETE to remove it.
+        Superusers only: everybody in the tenant sees it."""
+        from core import pictures
+
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only a superuser can change a tenant's picture.")
+        tenant = self.get_object()
+        if request.method == "POST":
+            upload = request.FILES.get("file")
+            if upload is None:
+                raise ValidationError({"file": "Choose a picture."})
+            try:
+                content, ground = pictures.fitted(upload)
+            except DjangoValidationError as exc:
+                raise ValidationError({"file": exc.messages}) from exc
+            pictures.replace(tenant, "picture", content, picture_ground=ground)
+        elif tenant.picture:
+            pictures.replace(tenant, "picture", None, picture_ground="")
+        return Response(TenantPickerSerializer(tenant).data)
 
     @action(detail=False, methods=["get"], url_path="active")
     def active(self, request):
@@ -3086,33 +3469,113 @@ class TenantViewSet(viewsets.ModelViewSet):
             return Response({"id": None})
         return Response(TenantPickerSerializer(tenant).data)
 
+    def get_object(self):
+        tenant = super().get_object()
+        if self.request.method not in permissions.SAFE_METHODS and self.action != "switch":
+            refused = self._refused([tenant])
+            if refused:
+                raise PermissionDenied(self._why(refused))
+        if tenant.deleting_at and self.action in (
+                "update", "partial_update", "switch", "picture"):
+            raise tenant_lock.BeingDeleted(tenant)
+        return tenant
+
+    @extend_schema(
+        summary="Delete a tenant and everything in it",
+        description="A large one is deleted by a background run: 202 with ``run``, whose "
+                    "``url`` says how far it is. Nobody can work in the tenant meanwhile. "
+                    "All of it goes or nothing does.",
+        responses={
+            204: OpenApiResponse(description="Deleted."),
+            202: OpenApiResponse(OpenApiTypes.OBJECT, description="``run``: it is being deleted."),
+        })
     def destroy(self, request, *args, **kwargs):
         # A tenant's own catalogs (Status/VRF/Site/DeviceRole/…) PROTECT it, so a
         # plain delete always 409s once the tenant has data. This is the
         # deliberate teardown - the UI's type-the-name confirm is the guard.
-        from core.tenant_delete import force_delete_tenant
+        from api.io_views import KEY_REUSED
+        from jobs.runs import KeyReused, QueueDown
+        from jobs.runs_api import run_json
 
         tenant = self.get_object()
-        log_bulk_delete([tenant])
-        force_delete_tenant(tenant)
-        return Response(status=drf_status.HTTP_204_NO_CONTENT)
+        try:
+            run = self._delete(request, tenant)
+        except QueueDown:
+            return Response({"detail": NO_QUEUE_TO_DELETE}, status=503)
+        except KeyReused:
+            return Response({"detail": KEY_REUSED}, status=409)
+        if run is None:
+            return Response(status=drf_status.HTTP_204_NO_CONTENT)
+        return Response({"run": run_json(run, request)}, status=drf_status.HTTP_202_ACCEPTED)
 
+    def _delete(self, request, tenant, now=True):
+        """Delete a small tenant (None), or start the run that does it. Asked
+        again meanwhile: the run that is going on."""
+        from core import tenant_delete_run as big
+        from core.tenant_delete import force_delete_tenant, rows_of
+        from jobs.runs_api import visible
+
+        if not tenant.deleting_at:
+            if now and rows_of(tenant, big.LARGE + 1) <= big.LARGE:
+                with transaction.atomic():
+                    log_bulk_delete([tenant])
+                    force_delete_tenant(tenant)
+                return None
+            return big.start(request, tenant)
+        run = big.run_of(tenant)
+        if run is None or not visible(request).filter(pk=run.pk).exists():
+            raise tenant_lock.BeingDeleted(tenant)
+        return run
+
+    @extend_schema(
+        summary="Delete tenants and everything in them",
+        description="``deleted`` counts those that are gone, ``runs`` are the background runs of "
+                    "the large ones, one each, and ``failed`` says what was not deleted and why.",
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["post"], url_path="bulk-delete")
     def bulk_delete(self, request):
-        """POST {ids:[...]} → force-delete each tenant and everything it owns."""
-        from core.tenant_delete import force_delete_tenant
+        """POST {ids:[...]} → delete each tenant and everything it owns. Each
+        on its own: one that can't be deleted does not keep the others."""
+        from jobs.runs import KeyReused, QueueDown
+        from jobs.runs_api import run_json
 
         ids = bulk_ids(request)
         rows = list(self.get_queryset().filter(pk__in=ids))
-        log_bulk_delete(rows)  # log intent before the rows (and their data) vanish
-        deleted = 0
-        with transaction.atomic():
-            for tenant in rows:
-                force_delete_tenant(tenant)
-                deleted += 1
-        return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
+        refused = self._refused(rows)
+        if rows and len(refused) == len(rows):
+            raise PermissionDenied(f"{self._why(refused)} Nothing was deleted.")
+        # The one they are in last.
+        here = _get_active_tenant(request)
+        rows.sort(key=lambda t: here is not None and t.pk == here.pk)
+        end = time.monotonic() + TENANTS_AT_ONCE_SECONDS
+        deleted, started, failed = 0, [], []
+        for tenant in rows:
+            if tenant in refused:
+                failed.append({"id": str(tenant.pk), "name": tenant.name,
+                               "detail": self._why([tenant])})
+                continue
+            try:
+                run = self._delete(request, tenant, now=time.monotonic() < end)
+            except QueueDown:
+                why = NO_QUEUE_TO_DELETE
+            except KeyReused:
+                why = "This Idempotency-Key was already used."
+            except tenant_lock.BeingDeleted:
+                why = "It is already being deleted."
+            except (ProtectedError, DatabaseError) as exc:
+                why = public_error(exc, fallback="It could not be deleted. The details are in "
+                                                 "the server log.")
+            else:
+                if run is None:
+                    deleted += 1
+                else:
+                    started.append(run_json(run, request))
+                continue
+            failed.append({"id": str(tenant.pk), "name": tenant.name, "detail": why})
+        return Response({"deleted": deleted, "runs": started, "failed": failed})
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids:[...], fields:{group_id?, is_active?}} → 200.
 
@@ -3139,7 +3602,14 @@ class TenantViewSet(viewsets.ModelViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
-            updated = qs.update(**updates)
+            refused = self._refused(rows)
+            if refused:
+                raise PermissionDenied(f"{self._why(refused)} Nothing was changed.")
+            for tenant in rows:
+                if tenant.deleting_at:
+                    raise tenant_lock.BeingDeleted(tenant)
+            updated = qs.filter(deleting_at=None).update(**updates)
+            self._still_allowed(Tenant.objects.filter(pk__in=[t.pk for t in rows]), "change")
             log_bulk_update(rows, updates)
         return Response({"updated": updated}, status=drf_status.HTTP_200_OK)
 
@@ -3255,6 +3725,38 @@ class IPRoleViewSet(_IpCatalogViewSet):
             ).update(is_gateway=False)
 
 
+class PrefixRoleViewSet(_IpCatalogViewSet):
+    """What a site's address blocks are for (docs/features/prefix-crud.md). Global
+    or local to a site; a prefix carries a global role or one of its own
+    site's."""
+
+    queryset = PrefixRole.objects.all().order_by("weight", NATURAL_NAME)
+    serializer_class = PrefixRoleSerializer
+    picker_serializer_class = PrefixRolePickerSerializer
+    usage_relation = "prefixes"
+
+    # ``?usable_at=<site>`` (CatalogLocalityMixin): what a prefix at that
+    # site may carry - the prefix form's picker.
+
+    def perform_update(self, serializer):
+        obj = serializer.instance
+        site = serializer.validated_data.get("owning_site", obj.owning_site)
+        if "owning_site" in serializer.validated_data and site is not None:
+            self.check_locality_change(obj, site)
+        super().perform_update(serializer)
+
+    def check_locality_change(self, obj, site) -> None:
+        """A role local to a site labels only that site's prefixes: moving
+        it to a site is refused while prefixes elsewhere carry it."""
+        if site is None:
+            return
+        elsewhere = Prefix.objects.filter(role=obj).exclude(site_id=site.pk).count()
+        if elsewhere:
+            raise ValidationError({"site_id": (
+                f"{elsewhere} prefix{'es' if elsewhere != 1 else ''} at other sites "
+                f"carry {obj.name}.")})
+
+
 class ZoneViewSet(_IpCatalogViewSet):
     """Security zones (zone-based firewalling). Zero pre-filled - users
     define their own zone catalog; VLANs link to zones via ``VLAN.zone``."""
@@ -3323,7 +3825,8 @@ def _check_unique_name(model, serializer, tenant, noun):
         raise ValidationError({"name": f"A {noun} with this name already exists."})
 
 
-class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSet):
+class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixin,
+                        TenantScopedViewSet):
     queryset = (
         DeviceType.objects.select_related("manufacturer", "platform").prefetch_related(TAGS).all().order_by(NATURAL_NAME)
     )
@@ -3355,6 +3858,7 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         "reimport_images": "change",
         "import_yaml": "view",
         "import_folder": "view",
+        **COPY_RBAC_ACTIONS,
     }
 
     @action(detail=True, methods=["get"], url_path="library-export")
@@ -3418,23 +3922,9 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         types (and any manufacturers minted along the way) are LOCAL to their
         site - the raw import path skips the post-save guard, so resolve the
         one editable site here (or fail if their scope spans several)."""
-        from core.effective_settings import separation_enabled
+        from .devicetype_import import import_owning_site
 
-        if request.user.is_superuser or not separation_enabled(tenant):
-            return None
-        from auth_api import rbac
-
-        editable = rbac.editable_sites(request.user, tenant)
-        if not isinstance(editable, set):
-            return None
-        if len(editable) != 1:
-            raise PermissionDenied(
-                "Site-scoped import needs exactly one editable site - yours "
-                "spans several, so imported types have no home."
-            )
-        return Site.objects.filter(
-            tenant=tenant, pk=next(iter(editable))
-        ).first()
+        return import_owning_site(request.user, tenant)
 
     def _run_dict(self, run):
         return {
@@ -3547,6 +4037,12 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         device-types dir, capped for this synchronous path). Returns one report
         per file; content problems never abort the batch.
         """
+        from core import safe_yaml
+
+        with safe_yaml.together():
+            return self._import_yaml(request)
+
+    def _import_yaml(self, request):
         from core.ssrf import SSRFError, safe_get
 
         from .devicetype_import import (
@@ -3787,6 +4283,15 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
             elif imagery == "faceplate":
                 # A drawn faceplate, not a photo - what the port map renders.
                 qs = qs.exclude(faceplate=None).exclude(faceplate={})
+            # Types that mount on a DIN rail of this profile: a station's
+            # "Add module" offers the ones its rail takes (#570).
+            profile = self.request.query_params.get("din_profile")
+            if profile:
+                from .model_pack import DIN_PROFILES
+
+                if profile not in DIN_PROFILES:
+                    raise ValidationError({"din_profile": f"One of {', '.join(DIN_PROFILES)}."})
+                qs = qs.filter(din_profiles__contains=[profile])
         return qs.annotate(device_count_annotated=_visible_n(self, "device"))
 
     def perform_create(self, serializer):
@@ -4142,9 +4647,7 @@ def _device_rows(*, one: bool = False, counts: bool = False):
     """The device viewset's base queryset.
 
     ``one`` reads a single device - the detail read and every one-device
-    route under it (its tabs' endpoints, a write): the address count by index
-    rather than by join (see api.ip_usage), which otherwise hashed every
-    interface in the database for each of them, and no ordering. ``counts``
+    route under it (its tabs' endpoints, a write), without an order. ``counts``
     adds the stack and every tab count (api.detail_counts), so the device
     page's payload is one query plus its prefetches, not two dozen COUNTs."""
     from profiles.models import DeviceProfileAssignment
@@ -4170,7 +4673,7 @@ def _device_rows(*, one: bool = False, counts: bool = False):
         # without their bodies - a page is up to 10,000 rows and the row only
         # shows the name.
         .prefetch_related(
-            TAGS, "secondary_ip", "oob_ip", "cabinet", "din_rail", "room",
+            TAGS, "secondary_ip", "oob_ip", "cabinet", "din_rail", "room", "station",
             # Device profiles, in order, for the Profiles column and card -
             # a plain list on a list page (#483), a manager on one device
             # (its write responses must read it fresh).
@@ -4205,12 +4708,6 @@ def _device_rows(*, one: bool = False, counts: bool = False):
             install_count_annotated=_count_of(InstalledSoftware, "device"),
         )
     )
-    if one:
-        # Every address the device uses, not only those assigned to it, by
-        # index for one device. A list counts its page in one query instead
-        # (api.ip_usage.attach_address_counts): as a subquery per row it read
-        # every address of the tenant for each row (#455).
-        qs = qs.annotate(ip_count_annotated=ip_usage.address_count("device", one=True))
     if counts:
         # The backing VM (an intended router VM) rides the same row: a reverse
         # one-to-one join instead of a query of its own.
@@ -4269,6 +4766,8 @@ class DeviceViewSet(
     TableListMixin, PrtgCleanupDeleteMixin, FieldWriteAllowList, CloneableMixin,
     ImageAttachmentMixin, DeviceDependencyActionsMixin, TenantScopedViewSet,
 ):
+    # Reads of the collection beside the list (auth_api.working_site).
+    working_site_actions = ("coverage_summary", "port_utilization_rollup")
     queryset = _device_rows()
     detail_queryset = _device_rows(one=True, counts=True)
     one_queryset = _device_rows(one=True)
@@ -4327,8 +4826,9 @@ class DeviceViewSet(
     editable_str_fields = (
         "description", "comments", "serial_number", "asset_tag", "airflow",
         "cooling_method",
-        "software_version",
+        "software_version", "order_ref",
     )
+    editable_date_fields = ("expected_on",)
     editable_fk_fields = {
         "status_id": Status, "role_id": DeviceRole, "platform_id": Platform,
         "site_id": Site, "location_id": Location, "room_id": Room, "rack_id": Rack,
@@ -5251,7 +5751,8 @@ class DeviceViewSet(
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = (qs.filter(name__icontains=s) | qs.filter(serial_number__icontains=s)
-                      | qs.filter(asset_tag__icontains=s) | qs.filter(description__icontains=s)) | qs.filter(cf_text_q(qs.model, s))
+                      | qs.filter(asset_tag__icontains=s) | qs.filter(order_ref__icontains=s)
+                      | qs.filter(description__icontains=s)) | qs.filter(cf_text_q(qs.model, s))
             # The with_vc picker reads each device's chassis - pull it in one join.
             if self.request.query_params.get("with_vc") == "1":
                 qs = qs.select_related("virtual_chassis")
@@ -5310,7 +5811,7 @@ class DeviceViewSet(
                 else:
                     qs = qs.filter(rack_id__in=racks)
             for key, field in (("cabinet", "cabinet_id"), ("din_rail", "din_rail_id"),
-                               ("room", "room_id")):
+                               ("room", "room_id"), ("station", "station_id")):
                 v = _uuid_param(self.request.query_params, key)
                 if v:
                     qs = qs.filter(**{field: v})
@@ -5330,7 +5831,8 @@ class DeviceViewSet(
             virt_source = self.request.query_params.get("virt_source")
             if virt_source:
                 qs = qs.filter(
-                    Q(virtual_machines__virt_guests__source_id=virt_source)
+                    Q(virt_guests__source_id=virt_source)
+                    | Q(virtual_machines__virt_guests__source_id=virt_source)
                     | Q(
                         cluster__virtual_machines__virt_guests__source_id=(
                             virt_source
@@ -5352,9 +5854,12 @@ class DeviceViewSet(
             qs = _apply_custom_field_scope(self.request, qs, "device")
             # Vulnerabilities (#451): ?vuln_priority= / ?vuln_kev= /
             # ?cve_severity=, and the table's column.
+            from discovery import host_updates
             from vulnerabilities import host_columns
 
             qs = host_columns.apply_filters(qs, self.request, "device")
+            # ?os_updated_older_than=<days>, and the day of the newest update.
+            qs = host_updates.for_list(qs, self.request)
             if self.is_table_view():
                 qs = host_columns.annotate(qs, self.request, "device")
             if self.is_table_view() or self.action == "retrieve":
@@ -5499,51 +6004,54 @@ class DeviceViewSet(
 
         failed: list[dict] = []
         created: list[Device] = []
-        with transaction.atomic():
-            for n in names:
-                ser = self.get_serializer(data={**body, "name": n})
-                if not ser.is_valid():
-                    failed.append({"name": n, "errors": ser.errors})
-                    continue
-                try:
-                    with transaction.atomic():
-                        self.perform_create(ser)
-                        device = ser.instance
-                        self._assert_write_in_site_scope(
-                            Response({"id": device.pk}), "add")
-                        if groups:
-                            before = set(InstalledSoftware.objects.filter(device=device)
-                                         .values_list("pk", flat=True))
-                            out = app_sync.set_host_groups(groups, device=device)
-                            _require_in_scope(
-                                request, ApplicationGroupAssignment,
-                                ApplicationGroupAssignment.objects.filter(
-                                    device=device, group_id__in=out["assigned"],
-                                ).values_list("pk", flat=True),
-                                "applicationgroupassignment", "add")
-                            made = set(InstalledSoftware.objects.filter(device=device)
-                                       .values_list("pk", flat=True))
-                            _require_in_scope(request, InstalledSoftware, made - before,
-                                              "installedsoftware", "add")
-                        if profiles:
-                            for p in profiles:
-                                profile_engine.check_applies(p, device)
-                                needs = [("device", "view"), *profile_engine
-                                         .required_permissions(p, device, "assign")]
-                                missing = profile_engine.missing_permissions(
-                                    request.user, tenant, needs, device)
-                                if missing:
-                                    raise PermissionDenied(profile_engine.missing_text(missing))
-                            profile_engine.set_host_profiles(profiles, device, user=request.user)
-                except profile_engine.ProfileError as exc:
-                    failed.append({"name": n, "errors": {"profile_ids": [str(exc)]}})
-                    continue
-                except ValidationError as exc:
-                    failed.append({"name": n, "errors": exc.detail})
-                    continue
-                created.append(device)
-            if failed:
-                transaction.set_rollback(True)
+        # The numbers beforehand: others go on creating devices meanwhile.
+        with numbers.reserved(tenant.pk, {"api.device": len(names)}) as block:
+            with transaction.atomic():
+                for n in names:
+                    ser = self.get_serializer(data={**body, "name": n})
+                    if not ser.is_valid():
+                        failed.append({"name": n, "errors": ser.errors})
+                        continue
+                    try:
+                        with transaction.atomic():
+                            self.perform_create(ser)
+                            device = ser.instance
+                            self._assert_write_in_site_scope(
+                                Response({"id": device.pk}), "add")
+                            if groups:
+                                before = set(InstalledSoftware.objects.filter(device=device)
+                                             .values_list("pk", flat=True))
+                                out = app_sync.set_host_groups(groups, device=device)
+                                _require_in_scope(
+                                    request, ApplicationGroupAssignment,
+                                    ApplicationGroupAssignment.objects.filter(
+                                        device=device, group_id__in=out["assigned"],
+                                    ).values_list("pk", flat=True),
+                                    "applicationgroupassignment", "add")
+                                made = set(InstalledSoftware.objects.filter(device=device)
+                                           .values_list("pk", flat=True))
+                                _require_in_scope(request, InstalledSoftware, made - before,
+                                                  "installedsoftware", "add")
+                            if profiles:
+                                for p in profiles:
+                                    profile_engine.check_applies(p, device)
+                                    needs = [("device", "view"), *profile_engine
+                                             .required_permissions(p, device, "assign")]
+                                    missing = profile_engine.missing_permissions(
+                                        request.user, tenant, needs, device)
+                                    if missing:
+                                        raise PermissionDenied(profile_engine.missing_text(missing))
+                                profile_engine.set_host_profiles(profiles, device, user=request.user)
+                    except profile_engine.ProfileError as exc:
+                        failed.append({"name": n, "errors": {"profile_ids": [str(exc)]}})
+                        continue
+                    except ValidationError as exc:
+                        failed.append({"name": n, "errors": exc.detail})
+                        continue
+                    created.append(device)
+                if failed:
+                    transaction.set_rollback(True)
+            block.saved = not failed
         if failed:
             first = failed[0]
             errs = first["errors"] if isinstance(first["errors"], dict) else {
@@ -6364,9 +6872,12 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
         pk = (response.data or {}).get("id") if hasattr(response, "data") else None
         cable = Cable.objects.filter(pk=pk, tenant=tenant).first() if pk else None
         if not can_act_on_cable(self.request.user, tenant, action, cable):
-            raise PermissionDenied(
-                "Your cable permission does not cover every termination site."
-            )
+            # The code lets the cable form offer Propose link for this
+            # refusal only, not for any other 403.
+            raise PermissionDenied({
+                "detail": "Your cable permission does not cover every termination site.",
+                "code": "cable_other_site",
+            })
 
     @action(detail=False, methods=["post"], url_path="bulk-create")
     def bulk_create(self, request):
@@ -6735,19 +7246,19 @@ class _DevicePortViewSet(NameRangeCreateMixin, ComponentBulkMixin, TenantScopedV
 
 @extend_schema_view(
     list=extend_schema(
-        summary="Read the tenant's fibre colour palette (singleton)",
+        summary="Read the tenant's fibre color palette (singleton)",
         responses=FiberSettingsSerializer,
         tags=["fiber"],
     ),
     create=extend_schema(
-        summary="Save an edited fibre colour palette",
+        summary="Save an edited fibre color palette",
         request=FiberSettingsSerializer,
         responses=FiberSettingsSerializer,
         tags=["fiber"],
     ),
 )
 class FiberSettingsViewSet(viewsets.ViewSet):
-    """The tenant's fibre colour palette - a singleton. GET reads it (creating
+    """The tenant's fibre color palette - a singleton. GET reads it (creating
     the TIA-598-C default on first access); POST saves an edited palette."""
 
     permission_classes = [permissions.IsAuthenticated]
@@ -7089,14 +7600,15 @@ class InventoryItemViewSet(InventoryMoveMixin, _DevicePortViewSet):
     # one item at a time (it is unique per interface).
     bulk_str_fields = (
         "description", "part_id", "serial_number", "asset_tag",
-        "kind", "media", "speed", "standard", "connector",
+        "kind", "media", "speed", "standard", "connector", "order_ref",
     )
+    bulk_date_fields = ("expected_on",)
     bulk_int_fields = ("capacity_bytes", "wavelength_nm", "reach_m")
     bulk_fk_fields = {"status_id": Status}
 
     # ``picker=1`` from the transceiver picker: the full row is light enough.
     extra_query_params = ("picker",)
-    search_extra = ("serial_number", "part_id", "asset_tag")
+    search_extra = ("serial_number", "part_id", "asset_tag", "order_ref")
 
     def get_queryset(self):
         # ``kind=transceiver`` and ``in_port=false``: the set-transceiver
@@ -7329,7 +7841,7 @@ class TopologyViewViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return Response({"id": str(view.pk) if view else None})
 
 
-class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+class ModuleTypeViewSet(ModuleTypeCopyMixin, CatalogLocalityMixin, TenantScopedViewSet):
     """Module types - local or global under enhanced site separation, as
     device types are (#559, CatalogLocalityMixin)."""
 
@@ -7339,6 +7851,7 @@ class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     )
     serializer_class = ModuleTypeSerializer
     pagination_class = StandardPagination
+    rbac_action_map = dict(COPY_RBAC_ACTIONS)
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -7562,6 +8075,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         # Stamp the module's interfaces and power ports onto the host device;
         # with adopt_components, take over same-named components it has.
         adopt = self._flag("adopt_components")
+        if adopt:
+            align_ports(serializer.instance)  # Te1/1/1 is TenGigabitEthernet1/1/1
         self._install_report = self._install(
             lambda m: install_module_report(m, adopt=adopt), serializer.instance
         )
@@ -8227,10 +8742,6 @@ class VirtualMachineViewSet(
             )
         elif self.is_table_view():
             qs = self.table_include_needs(qs)
-        if one:
-            # Every address the VM uses, for its IPs tab (api/ip_usage.py), by
-            # index. A list counts its page in one query instead (#455).
-            qs = qs.annotate(ip_count_annotated=ip_usage.address_count("vm", one=True))
         if self.action == "retrieve":
             qs = qs.annotate(**detail_counts.vm_annotations())
         if self.request:
@@ -8287,9 +8798,12 @@ class VirtualMachineViewSet(
             # ?software_version= / ?software_version_source= (#451).
             qs = software_versions.apply_list_filters(qs, self.request)
             # Vulnerabilities (#451), as on the device list.
+            from discovery import host_updates
             from vulnerabilities import host_columns
 
             qs = host_columns.apply_filters(qs, self.request, "virtual_machine")
+            # ?os_updated_older_than=<days>, and the day of the newest update.
+            qs = host_updates.for_list(qs, self.request)
             if self.is_table_view():
                 qs = host_columns.annotate(qs, self.request, "virtual_machine")
             if self.is_table_view() or self.action == "retrieve":
@@ -8566,6 +9080,30 @@ class CabinetTypeViewSet(TenantScopedViewSet):
         return TenantScopedViewSet.destroy(self, request, *args, **kwargs)
 
 
+def _models_answer(request, devices):
+    """``{devices: {id: model}}``: the uploaded 3D model of each of
+    ``devices`` the caller may view, under the scene's rules
+    (api.scene_geo) - a cabinet's insides and a station's modules."""
+    from auth_api import rbac
+
+    from .model_3d import effective, installed_parts
+
+    tenant = _get_active_tenant(request)
+    rows = list(
+        rbac.restrict_queryset(
+            devices.filter(tenant=tenant), request.user, tenant, "device", "view",
+        ).select_related("device_type")
+    )
+    installed_parts(rows, request.user, tenant)
+    types = scene_geo.viewable_type_ids(request.user, tenant, rows)
+    out = {}
+    for d in rows:
+        model = effective(d, type_viewable=d.device_type_id in types, generate=False)
+        if model:
+            out[str(d.id)] = model
+    return Response({"devices": out})
+
+
 class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
     """DIN-rail enclosures at a site (#277)."""
 
@@ -8689,28 +9227,8 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         at its type's URL only when the caller may view the type (the scene's
         rule, api.scene_geo). Never a generated model: a DIN device with no
         upload keeps its photo box."""
-        from auth_api import rbac
-
-        from .model_3d import effective, installed_parts
-
         cabinet = self.get_object()
-        tenant = _get_active_tenant(request)
-        devices = list(
-            rbac.restrict_queryset(
-                Device.objects.filter(tenant=tenant, cabinet=cabinet),
-                request.user, tenant, "device", "view",
-            ).select_related("device_type")
-        )
-        installed_parts(devices, request.user, tenant)
-        types = scene_geo.viewable_type_ids(request.user, tenant, devices)
-        out = {}
-        for d in devices:
-            model = effective(
-                d, type_viewable=d.device_type_id in types, generate=False
-            )
-            if model:
-                out[str(d.id)] = model
-        return Response({"devices": out})
+        return _models_answer(request, Device.objects.filter(cabinet=cabinet))
 
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
@@ -9302,16 +9820,23 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
 
 # ─── Device roles + platforms ────────────────────────────────────────────────
-class DeviceRoleViewSet(TenantScopedViewSet):
+class DeviceRoleViewSet(LocalCopyMixin, CatalogLocalityMixin, TenantScopedViewSet):
+    """Device roles - global, or local to a site under enhanced site
+    separation (CatalogLocalityMixin); a global role is copied to a site with
+    ``copy`` (api.catalog_copies)."""
+
     queryset = DeviceRole.objects.all().order_by(NATURAL_NAME)
     serializer_class = DeviceRoleSerializer
     pagination_class = StandardPagination
+    rbac_action_map = {**COPY_ACTIONS}
+    copy_fields = ("color", "icon", "has_fov", "is_patch_panel", "topology_photo_size",
+                   "config_template", "description")
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
                 self.request.query_params.get("picker") == "1":
-            from .serializers import DeviceRoleMiniSerializer
-            return DeviceRoleMiniSerializer
+            from .serializers import DeviceRolePickerSerializer
+            return DeviceRolePickerSerializer
         return DeviceRoleSerializer
 
     def get_queryset(self):
@@ -9334,7 +9859,8 @@ class DeviceRoleViewSet(TenantScopedViewSet):
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
         self._slug(serializer, tenant)
-        serializer.save(tenant=tenant)
+        serializer.save(
+            tenant=tenant, **self._site_default_kwargs(serializer, field_name="owning_site"))
 
     def perform_update(self, serializer):
         self._slug(serializer, self._tenant_or_403())
@@ -9460,14 +9986,16 @@ class ServiceViewSet(TenantScopedViewSet):
     def get_queryset(self):
         qs = (
             super().get_queryset()
-            .select_related("device", "virtual_machine", "ip_address")
-            .prefetch_related(TAGS, "check_assignments")
+            .select_related("tenant", "device__primary_ip", "virtual_machine__primary_ip",
+                            "ip_address")
+            .prefetch_related(TAGS, "check_assignments", "software__application")
         )
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
-            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id")):
+            for key, field in (("device", "device_id"), ("vm", "virtual_machine_id"),
+                               ("ip_address", "ip_address_id")):
                 v = self.request.query_params.get(key)
                 if v:
                     qs = qs.filter(**{field: v})
@@ -9834,6 +10362,9 @@ class SecretPSKViewSetMixin:
         return serializer.validated_data.pop("psk", "")
 
     def _apply_psk(self, obj, value) -> None:
+        self._apply_key(obj, value, "psk", self.psk_field)
+
+    def _apply_key(self, obj, value, name, field) -> None:
         """None clears; a value stores; blank leaves the stored key alone."""
         from monitoring.secret_store import SecretStoreError
 
@@ -9841,12 +10372,12 @@ class SecretPSKViewSetMixin:
             return
         try:
             if value is None:
-                obj.clear_psk()
+                getattr(obj, f"clear_{name}")()
             else:
-                obj.store_psk(value)
+                getattr(obj, f"store_{name}")(value)
         except SecretStoreError as exc:
-            raise ValidationError({self.psk_field: str(exc)}) from exc
-        obj.save(update_fields=["psk_secret_path", "psk_secret_provider"])
+            raise ValidationError({field: str(exc)}) from exc
+        obj.save(update_fields=[f"{name}_secret_path", f"{name}_secret_provider"])
 
     def perform_create(self, serializer):
         from django.db import transaction
@@ -9868,39 +10399,31 @@ class SecretPSKViewSetMixin:
     def reveal_psk(self, request, pk=None):
         """Return the PSK. Requires the ``reveal`` verb (type and row gates),
         is audited, and fails closed when no secret store is enabled."""
+        return self._reveal_key("psk", self.psk_field)
+
+    def _reveal_key(self, name, field):
+        from auth_api.prove import require_reader
         from monitoring.secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_reader(self.request)
         obj = self.get_object()
         try:
-            psk = obj.resolve_psk()
+            value = getattr(obj, f"resolve_{name}")()
         except (SecretStoreDisabled, SecretStoreError) as exc:
             raise ValidationError({"detail": str(exc)}) from exc
-        self._audit_reveal(obj)
-        return Response({"psk": psk})
+        self._audit_reveal(obj, field)
+        return Response({name: value})
 
-    def _audit_reveal(self, obj):
+    def _audit_reveal(self, obj, field=None):
         """Revealing writes no model change, so nothing else would log it -
         same trail the device-credential reveal leaves."""
-        from audit.context import current_request_id, current_via
-        from audit.models import ChangeAction, ChangeLogEntry
-        from audit.site_capture import entry_site_id
+        from audit import events
+        from audit.models import ChangeAction
+        from auth_api.prove import reader
 
-        u = getattr(self.request, "user", None)
-        authed = bool(u and u.is_authenticated)
-        ChangeLogEntry.objects.create(
-            tenant_id=getattr(obj, "tenant_id", None),
-            user=u if authed else None,
-            user_name=(u.get_username() if authed else ""),
-            action=ChangeAction.REVEAL,
-            object_type=obj._meta.label_lower,
-            object_label=self.psk_object_label or obj._meta.verbose_name.title(),
-            object_id=str(obj.pk),
-            object_repr=str(obj),
-            object_site_id=entry_site_id(obj),
-            changes={"revealed": self.psk_field},
-            request_id=current_request_id(),
-            via=current_via() or "system",
-        )
+        events.record(obj, ChangeAction.REVEAL,
+                      {"revealed": field or self.psk_field, **reader(self.request)},
+                      user=self.request.user, label=self.psk_object_label)
 
 
 # ─── FHRP groups ─────────────────────────────────────────────────────────────
@@ -10068,7 +10591,7 @@ class ContactViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("group")
+            .select_related("group", "user__profile")
             .prefetch_related(TAGS)
         )
         if self.request:
@@ -10097,7 +10620,7 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("contact", "role")
+            .select_related("contact__user__profile", "role")
         )
         if self.request:
             ot = self.request.query_params.get("object_type")
@@ -10157,13 +10680,48 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
             raise NotFound("Not found.")
 
+    def _contact_for_person(self, serializer):
+        """Swap a ``user_id`` for that person's linked contact, made or
+        reused here so attaching a person is one request. The person must be
+        an active member of this tenant, the caller may pick people as
+        ``/api/people/`` allows, and making a contact needs the right to add
+        one. Runs inside the create/update transaction, so a refused
+        assignment leaves no contact behind."""
+        uid = serializer.validated_data.pop("user_id", None)
+        if uid is None:
+            return
+        from auth_api import rbac
+        from auth_api.people_api import may_pick_people, named_members
+
+        from .contact_people import contact_for_user
+
+        tenant = self._tenant_or_403()
+        if not may_pick_people(self.request.user, tenant):
+            raise PermissionDenied("You can't pick people in this tenant.")
+        # Members only, whoever asks: a superuser's people picker lists every
+        # account, but a contact belongs to this tenant.
+        person = named_members(tenant, self.request.user).filter(pk=uid).first()
+        if person is None:
+            raise ValidationError({"user_id": "Not a member of this tenant."})
+        from .models import Contact
+
+        if not Contact.objects.filter(tenant=tenant, user=person).exists() and \
+                not rbac.has_action(self.request.user, tenant, "contact", "add"):
+            raise PermissionDenied(
+                "This person has no contact yet, and you can't add contacts."
+            )
+        contact, _ = contact_for_user(tenant, person)
+        serializer.validated_data["contact"] = contact
+
     def perform_create(self, serializer):
         self._check_target(serializer)
+        self._contact_for_person(serializer)
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
         self._check_current_target(serializer.instance)
         self._check_target(serializer)
+        self._contact_for_person(serializer)
         super().perform_update(serializer)
 
     def perform_destroy(self, instance):
@@ -10187,7 +10745,9 @@ class ProviderViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     def get_queryset(self):
         # Two reverse joins in one query - distinct on each, or every circuit
         # would be counted once per network and vice versa.
-        qs = super().get_queryset().prefetch_related(TAGS).annotate(
+        qs = super().get_queryset().select_related(
+            "account_manager__user__profile"
+        ).prefetch_related(TAGS).annotate(
             circuit_count_annotated=_visible_n(self, "circuits"),
             network_count_annotated=_visible_n(self, "networks"),
         )
@@ -10544,7 +11104,7 @@ class PowerFeedViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedView
     queryset = PowerFeed.objects.all().order_by(NATURAL_NAME)
     serializer_class = PowerFeedSerializer
     pagination_class = StandardPagination
-    bulk_str_fields = ("type", "supply", "phase")
+    bulk_str_fields = ("type", "supply", "phase", "side")
     bulk_int_fields = ("voltage", "amperage", "max_utilization")
     bulk_fk_fields = {"status_id": Status, "power_panel_id": PowerPanel, "rack_id": Rack}
     bulk_tags = True
@@ -10585,6 +11145,7 @@ class PowerFeedViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedView
                 ("power_panel", "power_panel_id"),
                 ("rack", "rack_id"),
                 ("status", "status"),
+                ("side", "side"),
             ):
                 val = self.request.query_params.get(param)
                 if val:
@@ -10954,11 +11515,18 @@ class TunnelGroupViewSet(TenantScopedViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
-class IPSecProfileViewSet(SecretPSKViewSetMixin, TenantScopedViewSet):
-    """Crypto profiles. The pre-shared key (#168) is write-only and lives in
-    the secret store; the mixin moves it and reveals it under audit."""
+class IPSecProfileViewSet(
+    NamesUnknownFieldsMixin, SecretPSKViewSetMixin, TenantScopedViewSet
+):
+    """Crypto profiles. The pre-shared key (#168) and the post-quantum one
+    (#583) are write-only and live in the secret store; the mixin moves them
+    and reveals them under audit."""
 
     psk_object_label = "IPsec profile"
+    rbac_action_map = {
+        **SecretPSKViewSetMixin.rbac_action_map,
+        "reveal_ppk": "reveal", "key_exchanges": "view",
+    }
     queryset = IPSecProfile.objects.all().order_by(NATURAL_NAME)
     serializer_class = IPSecProfileSerializer
     pagination_class = StandardPagination
@@ -10989,6 +11557,46 @@ class IPSecProfileViewSet(SecretPSKViewSetMixin, TenantScopedViewSet):
                 status=drf_status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        value = serializer.validated_data.pop("ppk", "")
+        with transaction.atomic():
+            super().perform_create(serializer)
+            self._apply_key(serializer.instance, value, "ppk", "ppk")
+
+    def perform_update(self, serializer):
+        value = serializer.validated_data.pop("ppk", "")
+        with transaction.atomic():
+            super().perform_update(serializer)
+            self._apply_key(serializer.instance, value, "ppk", "ppk")
+
+    @extend_schema(request=None, responses={200: inline_serializer(
+        "IPSecProfilePPK", {"ppk": serializers.CharField()})})
+    @action(detail=True, methods=["post"], url_path="reveal-ppk")
+    def reveal_ppk(self, request, pk=None):
+        """Return the post-quantum pre-shared key, under the same rules as
+        the PSK: the ``reveal`` verb, an audit entry, a configured store."""
+        return self._reveal_key("ppk", "ppk")
+
+    @extend_schema(responses={200: inline_serializer(
+        "KeyExchangeMethod", {
+            "number": serializers.IntegerField(),
+            "name": serializers.CharField(),
+            "label": serializers.CharField(),
+            "judgement": serializers.ChoiceField(
+                choices=["weak", "fine", "quantum_safe"]),
+            "additional": serializers.CharField(
+                help_text="Its name in additional_key_exchanges; empty when it can't go there."),
+        }, many=True)}, filters=False)
+    @action(detail=False, methods=["get"], url_path="key-exchanges", pagination_class=None)
+    def key_exchanges(self, request):
+        """The key exchange groups a profile can name, from the one list in
+        ``api.key_exchange``."""
+        return Response([
+            {"number": m.number, "name": m.name, "label": m.label,
+             "judgement": m.judgement, "additional": m.key}
+            for m in key_exchange.METHODS
+        ])
 
 
 class TunnelViewSet(TenantScopedViewSet):
@@ -11036,6 +11644,16 @@ class TunnelViewSet(TenantScopedViewSet):
                 val = self.request.query_params.get(param)
                 if val:
                     qs = qs.filter(**{field: val})
+            safety = self.request.query_params.get("quantum_safety", "")
+            wanted = {v.strip() for v in safety.split(",") if v.strip()}
+            if wanted:
+                offered = [*key_exchange.LABELS, key_exchange.NOT_SAFE]
+                if not wanted <= set(offered):
+                    raise ValidationError({"quantum_safety": f"Use one of {', '.join(offered)}."})
+                qs = key_exchange.filter_tunnels(
+                    qs, wanted,
+                    IPSecProfile.objects.filter(tenant=_get_active_tenant(self.request)),
+                )
             device = self.request.query_params.get("device")
             if device:
                 qs = qs.filter(
@@ -11258,6 +11876,7 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return {"member devices": n} if n else {}
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Domain, description and tags of several stacks at once (#252);
         name and master stay single-edit."""
@@ -11275,6 +11894,7 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
+            self._check_bulk_local(rows, updates, fields.get("add_tag_ids"))
             updated = qs.update(**updates) if updates else qs.count()
             if updates:
                 log_bulk_update(rows, updates)
@@ -11300,6 +11920,258 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         # As perform_destroy, for every stack's members in one update.
         released = {"virtual_chassis_id": None, "vc_position": None, "vc_priority": None}
         members = Device.objects.filter(virtual_chassis__in=rows)
+        log_bulk_update(list(members), released)
+        members.update(**released)
+        self.delete_together(rows)
+
+
+# ─── PLC stations (#570) ─────────────────────────────────────────────────────
+class StationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
+    """PLC stations: a controller and its modules in slot order.
+
+    Membership is the Device rows' (``station_id`` + ``station_slot`` on a
+    device write). The actions here move several members at once - renumber,
+    match the rail, rearrange the rail, add a new module - and need change on
+    the station and on every device they touch (add, for a new module)."""
+
+    rbac_action_map = {
+        "bulk_delete": "delete",
+        "reorder": "change", "match_rail": "change", "rearrange_rail": "change",
+        "add_module": "change",
+    }
+    queryset = (
+        Station.objects
+        .select_related("controller", "site")
+        .prefetch_related(TAGS)
+        .order_by(NATURAL_NAME)
+    )
+    serializer_class = StationSerializer
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        from .topology_views import _uuid_param
+
+        qs = super().get_queryset().annotate(
+            member_n=Count("members", distinct=True))
+        if self.action != "list":
+            qs = qs.prefetch_related(Prefetch(
+                "members",
+                queryset=Device.objects.select_related(
+                    "device_type", "role", "status", "din_rail", "cabinet", "site",
+                ).order_by("station_slot", "name"),
+            ))
+        if self.request:
+            params = self.request.query_params
+            search = params.get("search", "").strip()
+            if search:
+                from .visible_ips import visible_devices
+
+                named = visible_devices(self.request).filter(name__icontains=search)
+                qs = qs.filter(
+                    Q(name__icontains=search) | Q(description__icontains=search)
+                    | Q(controller__in=named) | cf_text_q(qs.model, search)
+                )
+            for param, field in (("site", "site_id"),
+                                 ("controller", "controller_id")):
+                value = _uuid_param(params, param)
+                if value:
+                    qs = qs.filter(**{field: value})
+        return qs
+
+    # ── who may move the devices ────────────────────────────────────────
+    def _devices_editable(self, devices, action="change"):
+        """Refuse unless the caller may ``action`` every one of ``devices``."""
+        from auth_api import rbac
+
+        user = self.request.user
+        if user.is_superuser:
+            return
+        tenant = _get_active_tenant(self.request)
+        ids = {d.pk for d in devices}
+        if not ids:
+            return
+        allowed = rbac.restrict_queryset(
+            Device.objects.filter(tenant=tenant, pk__in=ids), user, tenant, "device", action)
+        if allowed.count() != len(ids):
+            raise PermissionDenied(f"device.{action} required on every module it moves.")
+
+    def perform_create(self, serializer):
+        controller = serializer.validated_data.get("controller")
+        if controller is not None:
+            self._devices_editable([controller])
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        controller = serializer.validated_data.get("controller")
+        if controller is not None and controller.pk != serializer.instance.controller_id:
+            self._devices_editable([controller])
+        elif "controller_slot" in serializer.validated_data and serializer.instance.controller:
+            self._devices_editable([serializer.instance.controller])
+        super().perform_update(serializer)
+
+    def _fresh(self, station):
+        return Response(self.get_serializer(self.get_queryset().get(pk=station.pk)).data)
+
+    @extend_schema(
+        summary="The 3D models of a station's modules, as the 3D room draws them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`devices`: the 3D model drawn for each module the caller may view, "
+                "by device id - the shape `/api/cabinets/{id}/models/` answers. A "
+                "module without an uploaded model is left out."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="models")
+    @revision_scope.scoped
+    def device_models(self, request, pk=None):
+        """The models the station draws by itself in 3D, in a cabinet or not:
+        the cabinet's rules, over the station's modules."""
+        station = self.get_object()
+        return _models_answer(request, Device.objects.filter(station=station))
+
+    @action(detail=True, methods=["post"], url_path="reorder")
+    def reorder(self, request, pk=None):
+        """``{"order": [device ids]}``: the members left to right. They keep
+        the station's slot numbers, gaps included, handed out in this order."""
+        from . import stations
+
+        station = self.get_object()
+        if not isinstance(request.data, dict):
+            raise ValidationError({"order": "List every member of the station once."})
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            stations.reorder(station, request.data.get("order"))
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="match-rail")
+    def match_rail(self, request, pk=None):
+        """Renumber the slots from the members' order on their rail."""
+        from . import stations
+
+        station = self.get_object()
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            stations.match_rail(station)
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="rearrange-rail")
+    def rearrange_rail(self, request, pk=None):
+        """Move the members along their rail into slot order, side by side
+        from where the leftmost sits; checked against the rest of the rail
+        as the cabinet's Arrange checks it."""
+        from . import din, stations
+
+        station = self.get_object()
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            cabinet, placements = stations.rail_placements(station)
+            try:
+                din.arrange(cabinet, placements)
+            except ValidationError as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                first = next((m for row in detail.get("placements") or []
+                              if isinstance(row, dict)
+                              for msgs in row.values() for m in msgs), None)
+                raise ValidationError({"detail": (
+                    f"The modules don't fit in slot order: {first}" if first
+                    else "The modules don't fit in slot order.")}) from exc
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="add-module")
+    def add_module(self, request, pk=None):
+        """Create a device in the next free slot (or ``slot``): ``{device_type_id,
+        name, role_id?, status_id?, slot?}``. It takes the controller's site,
+        location and cabinet, and when the members hang on one rail it goes
+        on it, right of the last module. Answers ``{device, placed, note}``."""
+        from auth_api import rbac
+
+        from . import stations
+
+        station = self.get_object()
+        tenant = _get_active_tenant(request)
+        if not request.user.is_superuser and not rbac.has_action(
+                request.user, tenant, "device", "add"):
+            raise PermissionDenied("device.add required.")
+        data = request.data if isinstance(request.data, dict) else {}
+        controller = station.controller
+        if controller is None:
+            raise ValidationError({"detail": "Give the station a controller first."})
+        with transaction.atomic():
+            locked = Station.objects.select_for_update().get(pk=station.pk)
+            rows = stations.members(locked)
+            name = data.get("name")
+            if isinstance(name, str) and Device.objects.filter(
+                    tenant=tenant, name=name.strip()).exists():
+                raise ValidationError({"name": [f"A device is called {name.strip()} already."]})
+            payload = {
+                "name": name,
+                "device_type_id": data.get("device_type_id"),
+                "role_id": data.get("role_id"),
+                "station_id": str(station.pk),
+                "station_slot": data.get("slot"),
+                "site_id": str(controller.site_id) if controller.site_id else None,
+                "location_id": str(controller.location_id) if controller.location_id else None,
+            }
+            if data.get("status_id"):
+                payload["status_id"] = data["status_id"]
+            payload = {k: v for k, v in payload.items()
+                       if v is not None or k in ("site_id",)}
+            state = stations.layout(rows)
+            note = ""
+            rail = None
+            if state["rail"] is not None:
+                rail = next(d.din_rail for d in rows if d.din_rail_id)
+                end = max(d.din_offset_mm + ((d.device_type.width_mm if d.device_type else None)
+                                             or 0) for d in rows if d.din_rail_id)
+                payload.update({"cabinet_id": str(rail.cabinet_id),
+                                "din_rail_id": str(rail.pk), "din_offset_mm": str(end)})
+            ser = DeviceSerializer(data=payload, context=self.get_serializer_context())
+            ser.is_valid(raise_exception=False)
+            if ser.errors and rail is not None and set(ser.errors) & {
+                    "din_offset_mm", "din_rail_id"}:
+                # No room right of the last module: made in its slot, off
+                # the rail, and the answer says so.
+                note = next(iter(ser.errors.get("din_offset_mm")
+                                 or ser.errors.get("din_rail_id")))
+                for k in ("din_rail_id", "din_offset_mm"):
+                    payload.pop(k, None)
+                ser = DeviceSerializer(data=payload, context=self.get_serializer_context())
+                ser.is_valid(raise_exception=False)
+            if ser.errors:
+                raise ValidationError(ser.errors)
+            device = ser.save(tenant=tenant)
+            if not request.user.is_superuser and not rbac.restrict_queryset(
+                    Device.objects.filter(pk=device.pk), request.user, tenant,
+                    "device", "add").exists():
+                raise PermissionDenied("You may not add devices at this site.")
+        return Response(
+            {"device": {"id": str(device.pk), "name": device.name,
+                        "slot": device.station_slot},
+             "placed": device.din_rail_id is not None, "note": note},
+            status=drf_status.HTTP_201_CREATED,
+        )
+
+    def bulk_released(self, obj):
+        n = obj.members.count()
+        return {"module devices": n} if n else {}
+
+    def perform_destroy(self, instance):
+        # Deleting a station releases its modules: they carry on as plain
+        # devices, slot cleared, each release in that device's change log.
+        released = {"station_id": None, "station_slot": None}
+        log_bulk_update(list(instance.members.all()), released)
+        instance.members.update(**released)
+        super().perform_destroy(instance)
+
+    def bulk_destroy(self, rows):
+        released = {"station_id": None, "station_slot": None}
+        members = Device.objects.filter(station__in=rows)
         log_bulk_update(list(members), released)
         members.update(**released)
         self.delete_together(rows)
@@ -11387,6 +12259,7 @@ class RegionViewSet(TenantScopedViewSet):
         })
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Bulk parent assignment (issue: build the tree without opening N
         edit forms). {ids: [...], fields: {parent_id: <id|null>}} - the one
@@ -11479,6 +12352,7 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return Response(area_plan_region(self, request, "location", self.get_object()))
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Colour and icon for many locations at once (#183):
         ``{ids: [...], fields: {color?, icon?}}``."""
@@ -11496,6 +12370,7 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         qs = self.get_queryset().filter(pk__in=ids)
         with transaction.atomic():
             rows = list(qs)
+            self._check_bulk_local(rows, updates, fields.get("add_tag_ids"))
             updated = qs.update(**updates)
             log_bulk_update(rows, updates)
             self._assert_bulk_write_in_site_scope(rows)
@@ -11521,7 +12396,10 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
-                qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
+                qs = (
+                    qs.filter(name__icontains=s) | qs.filter(code__icontains=s)
+                    | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
+                )
             for param, field in (("site", "site_id"), ("parent", "parent_id"),
                                  ("status", "status")):
                 val = self.request.query_params.get(param)
@@ -11994,14 +12872,20 @@ class ExportTemplateViewSet(
 
 
 class LabelTemplateViewSet(
-    TextVersionsMixin, TemplateCheckMixin, BulkEditMixin, TenantScopedViewSet
+    LocalCopyMixin, CatalogLocalityMixin, TextVersionsMixin, TemplateCheckMixin,
+    BulkEditMixin, TenantScopedViewSet,
 ):
     """Printable per-object label templates (Jinja2 HTML + QR, sized in mm).
 
     CRUD, plus ``fields`` (token reference for the editor), ``preview`` (render an
     unsaved draft against a sample object), and ``render`` (render the saved
     template against a set of objects for the print sheet). All rendering is
-    tenant-scoped and sandboxed.
+    tenant-scoped and sandboxed, and runs as the person who prints: a
+    template never reads more than its reader may view.
+
+    Global, or local to a site under enhanced site separation
+    (CatalogLocalityMixin, ``copy`` in api.catalog_copies). The default flag
+    is per scope: a site's local default and the global one.
     """
 
     queryset = LabelTemplate.objects.all().order_by(NATURAL_NAME)
@@ -12011,13 +12895,76 @@ class LabelTemplateViewSet(
     bulk_edit = BulkEditSpec(fields=("qr_enabled", "description"), tags=False)
     versions_field = "template_html"
     check_field = "template_html"
-    rbac_action_map = {**BulkEditMixin.rbac_action_map, "validate_template": "view"}
+    rbac_action_map = {**BulkEditMixin.rbac_action_map, "validate_template": "view",
+                       **COPY_ACTIONS}
+    copy_fields = ("object_type", "description", "width_mm", "height_mm", "margin_mm",
+                   "template_html", "css", "qr_enabled", "qr_content", "qr_size_mm")
+
+    def perform_create(self, serializer):
+        tenant = self._tenant_or_403()
+        extra = self._site_default_kwargs(serializer, field_name="owning_site")
+        self._check_targets(serializer, tenant, extra)
+        serializer.save(tenant=tenant, **extra)
+
+    def perform_update(self, serializer):
+        self._check_targets(serializer, self._tenant_or_403(), {})
+        serializer.save()
+
+    @staticmethod
+    def _check_targets(serializer, tenant, extra) -> None:
+        """Under site separation a template's device types and roles are
+        usable where it is: global ones, or its own site's."""
+        from core.effective_settings import separation_enabled
+
+        from .catalog_copies import usable_at
+
+        if not separation_enabled(tenant):
+            return
+        data, inst = serializer.validated_data, serializer.instance
+        site = extra.get("owning_site", data.get(
+            "owning_site", inst.owning_site if inst is not None else None))
+        site_pk = getattr(site, "pk", None)
+        errors = {}
+        for key, field in (("device_types", "device_type_ids"), ("roles", "role_ids")):
+            rows = data.get(key)
+            if rows is None:
+                rows = list(getattr(inst, key).all()) if inst is not None else []
+            bad = sorted(str(r) for r in rows if not usable_at(r, site_pk))
+            if bad:
+                errors[field] = f"Local to another site: {', '.join(bad)}."
+        if errors:
+            raise ValidationError(errors)
+
+    def check_locality_change(self, obj, site) -> None:
+        from core.effective_settings import separation_enabled
+
+        from .catalog_copies import usable_at
+
+        site_pk = getattr(site, "pk", None)
+        if separation_enabled(obj.tenant):
+            bad = sorted(str(r) for r in [*obj.device_types.all(), *obj.roles.all()]
+                         if not usable_at(r, site_pk))
+            if bad:
+                raise ValidationError(
+                    {"site_id": f"Targets local to another site: {', '.join(bad)}."})
+        # A default belongs to its scope: moving it would replace the new
+        # scope's default without anyone choosing that.
+        obj.is_default = False
+
+    def copy_related(self, origin, copy, site) -> None:
+        from .catalog_copies import usable_at
+
+        copy.device_types.set([d for d in origin.device_types.all() if usable_at(d, site.pk)])
+        copy.roles.set([r for r in origin.roles.all() if usable_at(r, site.pk)])
+        if self.request.user.is_authenticated:
+            copy.created_by = self.request.user
+            copy.save(update_fields=["created_by"])
 
     def check_environment(self):
         # The environment LabelTemplateSerializer checks a body with.
-        from jinja2.sandbox import SandboxedEnvironment
+        from .label_templates import label_env
 
-        return SandboxedEnvironment(autoescape=True)
+        return label_env()
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -12159,7 +13106,7 @@ class LabelTemplateViewSet(
                     tmpl, obj, base_url=base, tenant=tenant, user=request.user
                 )
             except TemplateError as exc:
-                rendered = {"html": f"<pre>{exc}</pre>", "qr": ""}
+                rendered = {"html": f"<pre>{escape(str(exc))}</pre>", "qr": ""}
             out.append({"id": str(obj.pk), **rendered})
         return Response({"labels": out})
 
@@ -12300,10 +13247,9 @@ def resolve_shortlink(request):
     into a tenant/object they can't see. Anything unresolvable is a 404, leaking
     nothing. Returns ``{object_type, id, tenant, switched}``.
     """
-    from core.models import Tenant
-
     from auth_api import rbac
     from auth_api.object_types import model_for
+    from auth_api.permissions import user_tenants
 
     otype = (request.query_params.get("type") or "").strip()
     numid = (request.query_params.get("numid") or "").strip()
@@ -12318,7 +13264,9 @@ def resolve_shortlink(request):
     # The named tenant (compact links always carry it); fall back to the active
     # tenant for a bare link.
     if tslug:
-        tenant = Tenant.objects.filter(slug=tslug, is_active=True).first()
+        tenant = user_tenants(request.user).filter(slug=tslug).first()
+        if tenant and request.auth is not None and request.auth.tenant_id != tenant.pk:
+            tenant = None  # a token reads its own tenant only
     else:
         tenant = _get_active_tenant(request)
     if tenant is None:
@@ -12335,6 +13283,8 @@ def resolve_shortlink(request):
     # Point the session at the label's tenant so the SPA opens the object in the
     # right context (only reached once the user has proven view access above).
     switched = request.session.get("current_tenant_id") != str(tenant.id)
+    if tenant != _get_active_tenant(request):
+        working_site.clear(request)  # a site belongs to one tenant
     request.session["current_tenant_id"] = str(tenant.id)
     return Response(
         {
@@ -12483,8 +13433,12 @@ class DocumentViewSet(TenantScopedViewSet):
 
     def perform_destroy(self, instance):
         self._check_target(instance)
-        # Remove the stored file, then the row (mirrors ImageAttachment).
-        if instance.file:
+        # Remove the stored file, then the row (mirrors ImageAttachment). A
+        # local copy of a type carries its origin's documents by the same file.
+        from .type_copies import document_file_shared
+
+        if instance.file and not document_file_shared(instance.file.name,
+                                                      exclude_pk=instance.pk):
             instance.file.delete(save=False)
         instance.delete()
 
@@ -17280,7 +18234,8 @@ class PortReservationViewSet(TenantScopedViewSet):
             qs = qs.filter(**{f"{kind}__isnull": False})
         claimed_by = self.request.query_params.get("claimed_by")
         if claimed_by:
-            qs = qs.filter(claimed_by__username=claimed_by)
+            qs = qs.filter(claimed_by__username=claimed_by).filter(
+                people_now().q("claimed_by"))
         return qs
 
     def perform_create(self, serializer):

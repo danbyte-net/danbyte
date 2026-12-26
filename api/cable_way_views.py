@@ -75,9 +75,9 @@ class CableWaySerializer(serializers.ModelSerializer):
         if inst is not None:
             for f, src in (("cable_id", "cable"), ("rack_id", "rack")):
                 if src in attrs and attrs[src] != getattr(inst, src):
-                    raise ValidationError({f: "Can't be changed; delete the way and add another."})
+                    raise ValidationError({f: "Can't be changed; delete the route and add another."})
         elif CableWay.objects.filter(cable=cable, rack=rack).exists():
-            raise ValidationError({"rack_id": "The cable has a way in this rack; edit it."})
+            raise ValidationError({"rack_id": "The cable has a route in this rack; edit it."})
         if not restrict_cables(Cable.objects.filter(pk=cable.pk, tenant=tenant),
                                request.user, tenant, "view").exists():
             raise ValidationError({"cable_id": "Not found."})
@@ -106,7 +106,7 @@ class CableWaySerializer(serializers.ModelSerializer):
         if len(hops) > HOPS_MAX:
             raise ValidationError({"hops": f"At most {HOPS_MAX} hops."})
         if not hops:
-            raise ValidationError({"hops": "Give at least one pathway, or dismiss the way."})
+            raise ValidationError({"hops": "Give at least one pathway, or dismiss the route."})
         keyed = []
         for i, h in enumerate(hops):
             it = ctx.item(h.get("pathway_id"), h.get("key"))
@@ -255,7 +255,7 @@ class CableWayViewSet(TenantScopedViewSet):
                 if not rbac.restrict_queryset(
                         CableWay.objects.filter(pk=existing.pk), request.user,
                         self._tenant_or_403(), "cableway", "change").exists():
-                    raise NotFound("No such way.")
+                    raise NotFound("No such route.")
             if state == "dismissed":
                 doc = {"hops": [], "exit": ""}
             else:

@@ -429,6 +429,7 @@ export function RefreshMacsButton({
   const { refresh, pending } = useMacRefresh(deviceId)
   return (
     <Button
+      writes="POST /api/monitoring/devices/{}/mac-refresh/"
       size="sm"
       variant="outline"
       disabled={pending}

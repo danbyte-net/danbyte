@@ -34,7 +34,7 @@ import { Badge } from "@/components/ui/badge"
 import { StatusBadge } from "@/components/status-badge"
 import { QueryError } from "@/components/query-error"
 import { EmbeddedStaticRouteTable } from "@/components/embedded-tables"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { TagList } from "@/components/cells/tag-list"
 import { VrfCell } from "@/components/cells/vrf-cell"
@@ -50,6 +50,7 @@ import {
 } from "@/lib/space-map"
 import { PrefixIpsTable } from "@/components/prefix-ips-table"
 import { PrefixMonitoring } from "@/components/monitoring/prefix-monitoring"
+import { PrefixMonitoringGlance } from "@/components/monitoring/prefix-glance"
 import {
   DnsRecordsTable,
   useDnsEnabled,
@@ -69,15 +70,14 @@ import { IpRailToggles } from "@/components/ip-rail-toggles"
 import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { PrefixRenumberDialog } from "@/components/prefix-renumber-dialog"
 import { PrefixPlanDialog } from "@/components/prefix-plan-dialog"
-import {
-  AutoDiscoverButton,
-  PrefixScanGroup,
-} from "@/components/monitoring/auto-discover-button"
+import { PrefixScanGroup } from "@/components/monitoring/auto-discover-button"
+import { AutoDiscoverButton } from "@/components/monitoring/auto-discover-toggle"
 import { PrefixBulkBar } from "@/components/prefix-bulk-bar"
 import { IpDeleteDialog } from "@/components/ip-delete-dialog"
 import { IpPoolDialog } from "@/components/ip-pool-dialog"
 import { IpBulkBar } from "@/components/ip-bulk-bar"
 import { DataTable } from "@/components/data-table"
+import { isReserved } from "@/lib/site-plan"
 import { useMe, objCan } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { VlanBadge } from "@/components/cells/vlan-badge"
@@ -88,6 +88,7 @@ import {
   MenuLink,
 } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import {
   Table,
   TableBody,
@@ -97,15 +98,13 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ScrollFrame } from "@/components/table-scroll"
-import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
 import { Loading } from "@/components/loading"
 import { EmptyState } from "@/components/empty-state"
-import { NarrowRailSheet } from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import {
   RailModeSwitch,
   TreeOrFilterRail,
-  narrowTreeRail,
   usePrefixTreeRail,
   type PrefixTreeRail,
 } from "@/components/prefix-tree-rail"
@@ -145,7 +144,8 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
   const canAddPrefix = canDo("prefix", "add")
   // Children only where the server would accept them: not under shared or
   // another site's space for a site-limited creator.
-  const canAddChild = canAddPrefix && objCan(p, "add_child", true)
+  const mayAddInside = canAddPrefix && objCan(p, "add_child", true)
+  const canAddChild = mayAddInside && !isReserved(p.status)
   const canDeletePrefix = objCan(p, "delete", canDo("prefix", "delete"))
   const canAddIp = canDo("ipaddress", "add")
   const [tab, setTab] = useUrlTab<
@@ -314,8 +314,9 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
                 search={{
                   cidr: undefined,
                   vrf: p.vrf?.id,
-                  site: undefined,
+                  site: p.site?.id,
                   location: undefined,
+                  ...(p.role ? { role: p.role.id } : {}),
                 }}
                 icon={<Plus className="h-3.5 w-3.5" />}
               >
@@ -323,18 +324,27 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
               </MenuLink>
             )}
             {canAddIp && canShowAvailable && (
-              <DropdownMenuItem onSelect={() => setShowPool(true)}>
+              <DropdownMenuItem
+                writes="POST /api/prefixes/{}/populate/"
+                onSelect={() => setShowPool(true)}
+              >
                 <Layers className="h-3.5 w-3.5" /> Add pool
               </DropdownMenuItem>
             )}
             {canAddChild &&
               (p.has_descendants || p.status?.slug === "container") && (
-                <DropdownMenuItem onSelect={() => setShowPlan(true)}>
+                <DropdownMenuItem
+                  writes="POST /api/prefixes/{}/plan/"
+                  onSelect={() => setShowPlan(true)}
+                >
                   <LayoutList className="h-3.5 w-3.5" /> Plan subnets…
                 </DropdownMenuItem>
               )}
             {canEditPrefix && (
-              <DropdownMenuItem onSelect={() => setShowRenumber(true)}>
+              <DropdownMenuItem
+                writes="POST /api/prefixes/{}/renumber/"
+                onSelect={() => setShowRenumber(true)}
+              >
                 <ArrowRightLeft className="h-3.5 w-3.5" /> Renumber…
               </DropdownMenuItem>
             )}
@@ -362,9 +372,15 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
           mono
           badges={
             <>
-              <ViolationBadge objectId={p.id} prominent />
+              <ObjectViolationBadge type="prefix" id={p.id} />
               <VrfCell vrf={p.vrf} showRd />
               <StatusBadge status={p.status} />
+              {p.role && (
+                <ColorBadge
+                  name={p.role.name}
+                  color={p.role.color || undefined}
+                />
+              )}
               {/* The VLAN's security zone - network context worth surfacing
                   at the same glance level as status/tags. */}
               {p.vlan?.zone && (
@@ -403,9 +419,14 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
         ...(canDo("applicationflow", "view")
           ? [{ value: "flows", label: "Flows" }]
           : []),
-        { value: "documents", label: "Documents", count: p.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: p.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}
@@ -450,20 +471,11 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
       </DetailTab>
 
       <DetailTab value="map">
-        <MapPane prefix={p} canAddPrefix={canAddChild} canAddIp={canAddIp} />
+        <MapPane prefix={p} canAddPrefix={mayAddInside} canAddIp={canAddIp} />
       </DetailTab>
 
       <DetailTab value="monitoring">
-        <div className="mb-6">
-          <ObjectSlaPanel objectType="api.prefix" objectId={p.id} />
-        </div>
-        <PrefixMonitoring
-          prefix={{
-            id: p.id,
-            cidr: p.cidr,
-            auto_discover: p.auto_discover,
-          }}
-        />
+        <PrefixMonitoring prefix={{ id: p.id, cidr: p.cidr }} />
       </DetailTab>
 
       <DetailTab value="dns">
@@ -569,31 +581,21 @@ function showsAvailable(p: Prefix): boolean {
   )
 }
 
-/** The IPs tab's rail props: the Filters / Tree switch over its filter
- * rail, the tree in its place in Tree mode, and the narrow window's sheet. */
+/** The IPs tab's rail props: the Filters / Tree switch heading its filter
+ * rail, and the tree in its place in Tree mode. */
 function ipTreeRail(tree: PrefixTreeRail, toggles: ReactNode) {
   return {
-    railExtras: (
-      <>
-        <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />
-        {toggles}
-      </>
-    ),
-    renderRail: (rail: ReactNode, active: number) => (
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+    railExtras: toggles,
+    renderRail: (rail: ReactNode, active: number, onClear: () => void) => (
       <TreeOrFilterRail
         rail={tree}
         filterRail={rail}
         activeFilters={active}
+        onClear={onClear}
         treeExtras={toggles}
       />
     ),
-    narrowRail: (rail: ReactNode, active: number) =>
-      narrowTreeRail({
-        rail: tree,
-        filterRail: rail,
-        activeFilters: active,
-        treeExtras: toggles,
-      }),
   }
 }
 
@@ -629,6 +631,14 @@ function PrefixOverview({
       : []),
     { label: "Family", value: `IPv${p.family ?? "-"}` },
     { label: "Site", value: <SiteCell site={p.site} /> },
+    {
+      label: "Role",
+      value: p.role ? (
+        <ColorBadge name={p.role.name} color={p.role.color || undefined} />
+      ) : (
+        dash
+      ),
+    },
   ]
 
   const alloc = p.allocation
@@ -651,7 +661,7 @@ function PrefixOverview({
           } satisfies KvRow,
         ]
       : []),
-    { label: "Utilisation", value: <UtilPct pct={p.utilisation_pct} /> },
+    { label: "Utilization", value: <UtilPct pct={p.utilisation_pct} /> },
     {
       label: "Used",
       value: (
@@ -695,6 +705,9 @@ function PrefixOverview({
     <div className="grid gap-6 lg:grid-cols-2">
       <KvCard title="Details" rows={details} />
       <KvCard title="Addressing" rows={addressing} />
+      <div className="empty:hidden lg:col-span-2">
+        <PrefixMonitoringGlance prefixId={p.id} />
+      </div>
       {cfRows.length > 0 && <KvCard title="Custom fields" rows={cfRows} />}
     </div>
   )
@@ -1051,64 +1064,63 @@ function ChildPrefixesPane({
       }),
     [includeCols, cfDefs]
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
   const tagSelection = selectedValues("tags")
 
   // Shared factory - a child-prefix row reads exactly like /prefixes,
   // including the depth chevrons and the always-visible row actions.
-  const columns = useMemo<ColumnDef<NestedPrefix>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<NestedPrefix>[]>(
     () =>
-      wireFacetColumns(
-        buildPrefixColumns<NestedPrefix>({
-          selection: true,
-          nested: true,
-          include: [...includeCols],
-          cfDefs,
-          tagFilter: {
-            activeSlugs: tagSelection,
-            onToggle: (slug) => toggleValue("tags", slug),
-          },
-          actions: {
-            onEdit,
-            onDelete,
-            canEdit: (p) => objCan(p, "change", canEdit),
-            canDelete: (p) => objCan(p, "delete", canDelete),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [
-      onEdit,
-      onDelete,
-      canEdit,
-      canDelete,
-      includeCols,
-      cfDefs,
-      tagSelection,
-      selectedValues,
-      toggleValue,
-    ]
+      buildPrefixColumns<NestedPrefix>({
+        selection: true,
+        nested: true,
+        include: [...includeCols],
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+        actions: {
+          onEdit,
+          onDelete,
+          canEdit: (p) => objCan(p, "change", canEdit),
+          canDelete: (p) => objCan(p, "delete", canDelete),
+        },
+      }),
+    [onEdit, onDelete, canEdit, canDelete, includeCols, cfDefs, tagSelection]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
-  const narrow = narrowTreeRail({
-    rail: tree,
-    filterRail: rail,
-    activeFilters: activeCount,
-  })
+  const panel = (
+    <TreeOrFilterRail
+      rail={tree}
+      filterRail={rail}
+      activeFilters={activeCount}
+      onClear={() => restore(null)}
+    />
+  )
   return (
-    <>
-      <TreeOrFilterRail
-        rail={tree}
-        filterRail={rail}
-        activeFilters={activeCount}
-      />
+    <FilterPanelScope rail={panel}>
+      {panel}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-          <NarrowRailSheet rail={narrow} className="h-7" />
+        <div
+          data-list-tools
+          className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3"
+        >
+          <FiltersButton className="h-7" />
           <span className="num text-[11px] text-muted-foreground">
             {filteredRows.length} row{filteredRows.length === 1 ? "" : "s"}
           </span>
@@ -1133,6 +1145,6 @@ function ChildPrefixesPane({
           )}
         </div>
       </div>
-    </>
+    </FilterPanelScope>
   )
 }

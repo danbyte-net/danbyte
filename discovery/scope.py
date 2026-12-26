@@ -67,7 +67,7 @@ KIND_TRANSPORT = {k: t for t, k in TRANSPORT_KINDS}
 TRANSPORT_LABELS = {"ssh_key": "SSH key", "ssh_password": "SSH password",
                     "winrm": "WinRM HTTPS"}
 OUTPOST_NO_WINRM = "Outposts read over SSH only"
-NO_USER_NAME = "The credential has no user name."
+NO_USER_NAME = "The login has no username."
 LINK_LOCAL = "Link-local (cloud metadata) addresses are never discovered."
 #: Never a Discovery target, whatever the target policy or its allowlist
 #: says: the cloud metadata endpoint lives here.
@@ -213,6 +213,11 @@ def _known_hosts(address: str, keys) -> bytes | None:
     return known_hosts_lines(address, keys)
 
 
+OUTSIDE = "No login for this host: the profile's own doesn't cover it."
+#: On a host's result; who can accept it is added for whoever reads it.
+MOVED = "The SSH host key was accepted for another address or port"
+
+
 def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Target]:
     """Every host in ``profile``'s scope as a :class:`Target`, skipped ones
     with their reason. At most :data:`MAX_HOSTS` (the rest are dropped and
@@ -225,6 +230,7 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
     from api.models import Prefix
     from danbyte_checks import netguard
     from monitoring.credentials import MAX_TRIES, CredentialResolver
+    from monitoring.host_key_trust import accepted_at
     from monitoring.models import MonitoringDenySubnet, SSHHostKey
 
     from .models import DiscoverySettings
@@ -251,15 +257,15 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
     dev_ids = [h.pk for k, h in hosts if k == "device"]
     vm_ids = [h.pk for k, h in hosts if k == "virtual_machine"]
     resolver = CredentialResolver(tenant, kinds=kinds, user=user,
-                                  pinned=profile.shared_credential)
+                                  pinned=profile.shared_credential,
+                                  pinned_anywhere=profile.login_beyond_scope)
     resolver.load_hosts(hosts[:MAX_HOSTS])
-    keys: dict = {}
-    for dev, vm, key_type, blob in SSHHostKey.objects.filter(
-            tenant=tenant, uploaded=True).filter(
-            Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)).values_list(
-            "device_id", "virtual_machine_id", "key_type", "public_key"):
-        k = ("device", dev) if dev else ("virtual_machine", vm)
-        keys.setdefault(k, []).append((key_type, blob))
+    # Accepted keys count at the address and port they were accepted for.
+    keys = accepted_at(tenant, dev_ids, vm_ids)
+    declared = {("device", dev) if dev else ("virtual_machine", vm)
+                for dev, vm in SSHHostKey.objects.filter(tenant=tenant, uploaded=True).filter(
+                    Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)).values_list(
+                    "device_id", "virtual_machine_id")}
 
     out: list[Target] = []
     for kind, host in hosts[:MAX_HOSTS]:
@@ -305,27 +311,33 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
         skipped += [{"transport": KIND_TRANSPORT[x.kind], "outcome": "skipped",
                      "reason": NO_USER_NAME} for x in nameless[:MAX_TRIES]]
         have = {KIND_TRANSPORT.get(x.kind) for x in [*logins, *nameless]}
-        skipped += [{"transport": tr, "outcome": "skipped", "reason": "No credential"}
+        skipped += [{"transport": tr, "outcome": "skipped", "reason": "No login"}
                     for tr in on if tr not in have]
         t.extra["server_name"] = (getattr(ip, "dns_name", "") or "").strip()
         if not logins:
             t.skip, t.message = "no_credential", NO_USER_NAME if nameless else \
-                "No login for this host on a transport that is on."
+                (OUTSIDE if profile.shared_credential_id and not profile.login_beyond_scope
+                 else "No login for this host on a transport that is on.")
             t.extra["skipped"] = skipped
             continue
-        accepted = keys.get((kind, host.pk)) or []
-        ssh_ports = sorted({x.credential.port or 22 for x in logins if x.kind in SSH_KINDS})
-        t.known_hosts = _known_hosts(t.address, [(a, b, port) for a, b in accepted
-                                                 for port in ssh_ports])
-        if ssh_ports and t.known_hosts is None:
+        accepted = [(key.key_type, key.public_key, port)
+                    for where, port, key in keys.get((kind, host.pk), ()) if where == t.address]
+        ssh_ports = {x.credential.port or 22 for x in logins if x.kind in SSH_KINDS}
+        t.known_hosts = _known_hosts(t.address, [a for a in accepted if a[2] in ssh_ports])
+        # A login on a port nobody accepted the key for stays home.
+        open_ports = {a[2] for a in accepted}
+        rest = [x for x in logins
+                if x.kind not in SSH_KINDS or (x.credential.port or 22) in open_ports]
+        if len(rest) < len(logins):
             t.extra["no_key"] = True
-            rest = [x for x in logins if x.kind not in SSH_KINDS]
+            # Then it isn't a first key: a person has to look at it.
+            t.extra["declared"] = (kind, host.pk) in declared
+            why = MOVED if t.extra["declared"] else "No accepted SSH host key"
             skipped += [{"transport": KIND_TRANSPORT[x.kind], "outcome": "skipped",
-                         "reason": "No accepted SSH host key"}
-                        for x in logins if x.kind in SSH_KINDS]
+                         "reason": why} for x in logins if x not in rest]
             if not rest:
                 t.logins, t.credential = logins, logins[0].credential
-                t.skip, t.message = "host_key_refused", "No accepted SSH host key."
+                t.skip, t.message = "host_key_refused", f"{why}."
                 t.extra["skipped"] = skipped
                 continue
             logins = rest

@@ -11,6 +11,8 @@ import {
   type VLANOption,
   type VMInterface,
 } from "@/lib/api"
+import { patchVersioned, useRowVersion } from "@/lib/edit-conflict"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   Dialog,
@@ -54,6 +56,8 @@ export function L2vpnTerminationDialog({
   const [vmId, setVmId] = useState<string | null>(null)
   const [vmInterfaceId, setVmInterfaceId] = useState<string | null>(null)
 
+  useRowVersion("/api/l2vpn-terminations/", open ? termination : null)
+
   // Reset the form every time the dialog opens - blank for create, prefilled
   // from the row being edited.
   useEffect(() => {
@@ -70,7 +74,7 @@ export function L2vpnTerminationDialog({
 
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     enabled: open && kind === "vlan",
     staleTime: 10 * 60_000,
   })
@@ -114,10 +118,11 @@ export function L2vpnTerminationDialog({
         vm_interface_id: kind === "vm" ? vmInterfaceId : null,
       }
       return termination
-        ? api<L2VPNTermination>(`/api/l2vpn-terminations/${termination.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          })
+        ? patchVersioned<L2VPNTermination>(
+            `/api/l2vpn-terminations/${termination.id}/`,
+            payload,
+            termination
+          )
         : api<L2VPNTermination>("/api/l2vpn-terminations/", {
             method: "POST",
             body: JSON.stringify(payload),
@@ -207,6 +212,7 @@ export function L2vpnTerminationDialog({
           {kind === "device" && (
             <div className="grid grid-cols-2 gap-3">
               <DevicePicker
+                allSites
                 value={deviceId}
                 onChange={(v) => {
                   setDeviceId(v)

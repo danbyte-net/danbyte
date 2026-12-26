@@ -41,6 +41,7 @@ from fnmatch import fnmatchcase
 from django.db import transaction
 from django.utils import timezone
 
+from auth_api.people_scope import current as people_now
 from monitoring.external.policy import device_matches
 from monitoring.policy_scopes import filters_pass, hardware_names
 
@@ -55,6 +56,7 @@ from .models import (
     PrtgSensorOverride,
     PrtgSensorProfile,
 )
+from .objects import one_line
 
 log = logging.getLogger("prtg.provision")
 
@@ -114,7 +116,7 @@ TEXT = {
     "group_gone": "The PRTG group {path} is gone. Pick another on the matching policy "
                   "or under Register all on the connection.",
     "no_snmp": "No SNMP profile applies to {label}. Set one on its {tab} tab.",
-    "no_windows": "Danbyte holds no Windows login for {label}. Add one on its Access tab.",
+    "no_windows": "Danbyte holds no Windows login for {label}. Add one on its Logins tab.",
     "no_windows_vm": "Danbyte holds no Windows logins for VMs yet, so WMI sensors on "
                      "{label} cannot be set up.",
     "no_address": "It has no address PRTG can poll. Set a primary address, or the "
@@ -132,7 +134,7 @@ TEXT = {
                            "the device for {label} on the profile.",
     "no_credential": "{label} is set on the {where} by the profile, but Danbyte has no "
                      "{label} credential to send. Pick one on the profile, or add one on "
-                     "the object's Access tab.",
+                     "the object's Logins tab.",
     "empty_group": "Danbyte made this group and nothing goes in it any more.",
 }
 _TEXT_ONLY = ("status", "label", "tab", "where")
@@ -666,7 +668,7 @@ def override_detail(o) -> dict | None:
     """An override as the coverage row shows it."""
     if o is None:
         return None
-    by = o.created_by.get_username() if o.created_by_id and o.created_by else ""
+    by = people_now().username(o.created_by) or ""
     return {"enabled": o.enabled, "by": by, "at": o.updated_at, "note": o.note}
 
 
@@ -718,7 +720,7 @@ def credential_issues(obj, tenant, sensors: list[dict]) -> tuple[list, list]:
             creds.append(snmp)
         else:
             missing.append(issue("no_snmp", label=_label(obj),
-                                 tab="SNMP" if vm else "Access", object=_target(obj)))
+                                 tab="SNMP" if vm else "Logins", object=_target(obj)))
     if sk.WINDOWS in needs:
         win = windows_credentials(obj)
         if win:
@@ -742,7 +744,7 @@ _TRAFFIC_NAME = re.compile(r"^\s*\(\d+\)\s*|\s+traffic\s*$", re.I)
 
 
 def _sensor_iface_name(sensor) -> str:
-    return _TRAFFIC_NAME.sub("", sensor.name or "").strip().lower()
+    return _TRAFFIC_NAME.sub("", one_line(sensor.name)).strip().lower()
 
 
 def find_sensor(inst: dict, sensors: list, claimed: set):
@@ -1979,7 +1981,7 @@ def _last_apply(conn, obj, link) -> dict | None:
     """What Danbyte last wrote to PRTG for this object: the link's record,
     or a pending create's last attempt."""
     if link is not None and link.last_apply:
-        return link.last_apply
+        return people_now().data(link.last_apply)
     change = PrtgChange.objects.filter(
         connection=conn, kind=PrtgChange.CREATE_DEVICE, **_parent(obj)
     ).first()
@@ -1991,7 +1993,7 @@ def _last_apply(conn, obj, link) -> dict | None:
     last = entries[-1]
     return {"at": last.get("at"), "kind": change.kind, "ok": last.get("ok"),
             "detail": last.get("detail"), "result": (change.detail or {}).get("result") or {},
-            "by": last.get("by")}
+            "by": people_now().stored(last.get("by"))}
 
 
 # ── the starter profile ─────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from core.hidden_fields import PermissionHiddenFieldsMixin
+from core.stored_secret import require_again
 from scripting.models import Script
 
 from .models import DeviceConfigSnapshot, DeviceConfigState, Webhook
@@ -62,6 +63,18 @@ class WebhookSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Pick at least one object type.")
         return value
 
+    def validate(self, attrs):
+        # The signing secret never travels, only a signature made with it.
+        # The headers do. ``null`` clears them, blank keeps them.
+        headers = attrs.get("additional_headers", "")
+        require_again(
+            "additional_headers", self.instance, attrs,
+            given=headers is None or headers,
+            stored=self.instance and self.instance.additional_headers,
+            urls=("payload_url",), checks=("ssl_verification",),
+        )
+        return attrs
+
     def update(self, instance, validated):
         # A blank secret on update leaves the stored one untouched.
         if validated.get("secret", None) == "":
@@ -76,7 +89,7 @@ class WebhookSerializer(serializers.ModelSerializer):
     class Meta:
         model = Webhook
         fields = ["id", "name", "enabled", "object_types", "on_create",
-                  "on_update", "on_delete", "payload_url", "http_method",
+                  "on_update", "on_delete", "on_import", "payload_url", "http_method",
                   "http_content_type", "secret", "secret_set",
                   "additional_headers", "additional_headers_set",
                   "additional_header_names", "ssl_verification",
@@ -91,7 +104,7 @@ class WebhookViewSet(BulkEditMixin, TenantScopedViewSet):
     # The URL, the secret and the headers belong to one webhook: not bulk
     # edits, and never read back.
     bulk_edit = BulkEditSpec(
-        fields=("enabled", "on_create", "on_update", "on_delete"), tags=False
+        fields=("enabled", "on_create", "on_update", "on_delete", "on_import"), tags=False
     )
 
     def get_queryset(self):
@@ -180,6 +193,13 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"base_url": ["This field is required."]})
             if "script" in attrs or (inst is not None and inst.script_id):
                 attrs["script"] = None  # only a script target names a script
+            if kind != "webhook":
+                # A webhook's token only signs; every other kind sends it.
+                require_again(
+                    "token", inst, attrs, given=attrs.get("token"),
+                    stored=inst and inst.token,
+                    urls=("base_url",), address=("kind",), checks=("ssl_verify",),
+                )
         return attrs
 
     def _tenant(self):
@@ -202,7 +222,7 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "kind", "kind_display", "enabled", "base_url",
                   "script", "script_name",
                   "job_template_id", "token", "token_set", "ssl_verify",
-                  "extra_vars", "auto_on_change", "object_types",
+                  "extra_vars", "auto_on_change", "drift_check", "object_types",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "kind_display", "token_set", "script_name",
                             "created_at", "updated_at"]
@@ -211,7 +231,8 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
 class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):
     queryset = AutomationTarget.objects.all().order_by("name")
     serializer_class = AutomationTargetSerializer
-    # The endpoint and the token belong to one target: not bulk edits.
+    # The endpoint and the token belong to one target: not bulk edits. Nor is
+    # ``drift_check``: each job has to be looked at before it runs on a schedule.
     bulk_edit = BulkEditSpec(fields=("enabled", "auto_on_change"), tags=False)
 
     def get_queryset(self):

@@ -28,9 +28,14 @@ WORK=""
 ERR=""
 
 esc() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\010\013\014\016-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# A download counts for the first part of the bar (core/upgrade_download.py):
+# the steps after it share the rest, so the bar never goes back.
+PCT_BASE=$(printf '%s' "${DANBYTE_UPGRADE_PCT_BASE:-0}" | tr -cd 0-9)
+[ "${PCT_BASE:-0}" -le 90 ] || PCT_BASE=0
+pct() { echo $(( ${PCT_BASE:-0} + $1 * (100 - ${PCT_BASE:-0}) / 100 )); }
 status() {  # <state> <step> <pct> [retryable]
   printf '{"state":"%s","step":"%s","pct":%s,"version_to":"%s","version_from":"%s","error":"%s","stage_api":1,"kind":"bundle","trigger":"%s","attempt":%s,"retryable":%s,"started_at":%s}\n' \
-    "$1" "$2" "$3" "$(esc "$TARGET")" "$(esc "$FROM")" "$(esc "$ERR")" "$(esc "$TRIGGER")" \
+    "$1" "$2" "$(pct "$3")" "$(esc "$TARGET")" "$(esc "$FROM")" "$(esc "$ERR")" "$(esc "$TRIGGER")" \
     "$(printf '%s' "${DANBYTE_UPGRADE_ATTEMPT:-1}" | tr -cd 0-9)" "${4:-false}" \
     "$(printf '%s' "${DANBYTE_UPGRADE_STARTED_AT:-$(date +%s)}" | tr -cd '0-9.')" >"$STATUS_FILE.tmp" \
     && mv -f "$STATUS_FILE.tmp" "$STATUS_FILE"

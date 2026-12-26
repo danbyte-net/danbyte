@@ -121,6 +121,24 @@ class PlanTests(SimpleTestCase):
         self.assertNotIn("danbyte-digest.timer", wanted)       # the admin's choice
         self.assertNotIn("danbyte-backend.service", wanted)    # never beside gunicorn
 
+    def test_a_retired_timer_is_stopped_but_never_started_again(self):
+        """danbyte-scheduler runs its job now; starting it again would run the
+        job twice."""
+        b = self.bridge({"danbyte-dispatch.timer": _props(), "danbyte-digest.timer": _props(),
+                         "danbyte-scheduler.service": _props()})
+        b.retired_timers = lambda: ["danbyte-dispatch.timer"]
+        timers, work, web, wanted = b.plan()
+        self.assertIn("danbyte-dispatch.timer", timers)
+        self.assertNotIn("danbyte-dispatch.timer", wanted)
+        self.assertIn("danbyte-digest.timer", wanted)
+        self.assertEqual(work, ["danbyte-scheduler.service"])
+        self.assertIn("danbyte-scheduler.service", wanted)
+
+    def test_the_makefile_lists_the_retired_timers(self):
+        retired = LegacyBridge(stdout=io.StringIO()).retired_timers()
+        self.assertIn("danbyte-dispatch.timer", retired)
+        self.assertNotIn("danbyte-backups.timer", retired)
+
     def test_never_stops_the_unit_it_runs_inside(self):
         base = "/user.slice/user-1000.slice/user@1000.service/app.slice"
         units = {"danbyte-web.service": _props(cgroup=f"{base}/danbyte-web.service"),

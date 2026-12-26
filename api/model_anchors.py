@@ -47,6 +47,11 @@ image's ``image_ports`` (``opening`` / ``opening_extent``) - reads them
 from here: one reader of the extras. A port without them has no ``s`` and
 falls back to the standard size for its type.
 
+``danbyte_outline`` (spec 1.17) is the opening's real shape when it is no
+rectangle, such as an RJ45 with its latch notch: ``[x1, y1, x2, y2, …]`` in
+metres from the empty. It is kept as ``o`` in shares of the width and the
+height, so whatever scales those scales it too.
+
 A port, LED or port cover inside an ``empty:`` cover also records
 ``"cover": <bay>``:
 it shows only while that cover does. An LED's ``box`` is its meshes'
@@ -71,6 +76,8 @@ EMPTY_MODES = ("filler", "hole", "nothing")
 LED_MATERIAL = "LED"
 #: The largest port opening (m) the size extras may name - a typo guard.
 MAX_OPENING_M = 0.5
+#: The corners an outline may have.
+OUTLINE_CORNERS = (3, 24)
 #: Warnings listed in an upload's answer at most; the rest are counted.
 MAX_WARNINGS = 40
 
@@ -312,6 +319,26 @@ def _extra(extras: dict, key: str):
     return float(v)
 
 
+def _outline(extras: dict, w: float, h: float) -> list[float] | None:
+    """The ``danbyte_outline`` extra in shares of the opening's size,
+    counter-clockwise, or None when it is no shape."""
+    raw = extras.get("danbyte_outline")
+    if not isinstance(raw, list) or len(raw) % 2 or not (
+            OUTLINE_CORNERS[0] <= len(raw) // 2 <= OUTLINE_CORNERS[1]):
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           or abs(v) > MAX_OPENING_M for v in raw):
+        return None
+    points = [(raw[i] / w, raw[i + 1] / h) for i in range(0, len(raw), 2)]
+    area = sum(a[0] * b[1] - b[0] * a[1]
+               for a, b in zip(points, points[1:] + points[:1], strict=True))
+    if abs(area) < 1e-3:
+        return None
+    if area < 0:
+        points.reverse()
+    return [round(v, 4) for p in points for v in p]
+
+
 def _opening(node: dict, m) -> dict | None:
     """A port empty's opening from its ``danbyte_w`` / ``danbyte_h`` /
     ``danbyte_r`` extras, in model units: ``{"s": [w, h], "r": r, "u":
@@ -337,6 +364,9 @@ def _opening(node: dict, m) -> dict | None:
            "u": [round(x, 5) for x in unit(wx)]}
     if r is not None and r > 0:
         out["r"] = round(min(r, w / 2, h / 2) * min(sw, sh), 7)
+    o = _outline(extras, w, h)
+    if o:
+        out["o"] = o
     return out
 
 
@@ -431,48 +461,52 @@ def scan(doc: dict) -> tuple[dict, list[str]]:
 
 
 #: The printable field on a module's face Danbyte prints the bay's label
-#: in (docs/dcim/model-packs.md#bay-labels).
+#: in (docs/dcim/model-packs/format.md#bay-labels).
 LABEL_BAY = "label:bay"
+#: Where Danbyte prints the serial number, on a device's or a module's
+#: sticker (docs/dcim/model-packs/format.md#serial-labels).
+LABEL_SERIAL = "label:serial"
+LABELS = (LABEL_BAY, LABEL_SERIAL)
 #: The largest printable field (m) the size extras may name - a typo guard.
 MAX_LABEL_M = 0.5
 
 
 def label_findings(doc: dict, kind: str) -> list[tuple[str, str]]:
-    """``(level, message)`` for a model's ``label:`` nodes: ``label:bay`` an
-    empty (no mesh on it or under it) with positive ``danbyte_w`` /
-    ``danbyte_h`` extras, once, on a module type's model. ``kind`` is
-    ``module-type`` or ``device-type``. Only nodes in the default scene
-    count."""
+    """``(level, message)`` for a model's ``label:`` nodes: ``label:bay`` and
+    ``label:serial``, each an empty (no mesh on it or under it) with positive
+    ``danbyte_w`` / ``danbyte_h`` extras, once; ``label:bay`` on a module
+    type's model. ``kind`` is ``module-type`` or ``device-type``. Only nodes
+    in the default scene count."""
     nodes = doc.get("nodes") if isinstance(doc.get("nodes"), list) else []
     out: list[tuple[str, str]] = []
-    seen = False
+    seen: set[str] = set()
     for i in sorted(_world(doc)):
         name = nodes[i].get("name")
         if not isinstance(name, str) or not name.startswith("label:"):
             continue
-        if name != LABEL_BAY:
-            out.append(("warning", f"“{name}” is not a label Danbyte prints ({LABEL_BAY}); "
-                                   "it is ignored."))
+        if name not in LABELS:
+            out.append(("warning", f"“{name}” is not a label Danbyte prints "
+                                   f"({', '.join(LABELS)}); it is ignored."))
             continue
-        if seen:
-            out.append(("warning", f"“{LABEL_BAY}” is in the model twice; the first one "
+        if name in seen:
+            out.append(("warning", f"“{name}” is in the model twice; the first one "
                                    "counts."))
             continue
-        seen = True
-        if kind != "module-type":
+        seen.add(name)
+        if name == LABEL_BAY and kind != "module-type":
             out.append(("warning", f"“{LABEL_BAY}” on a device type: Danbyte prints bay "
                                    "labels on installed modules only."))
         if any(isinstance(nodes[n].get("mesh"), int) for n in _subtree(doc, i)):
-            out.append(("error", f"“{LABEL_BAY}” has a mesh; it must be an empty."))
+            out.append(("error", f"“{name}” has a mesh; it must be an empty."))
         extras = nodes[i].get("extras")
         extras = extras if isinstance(extras, dict) else {}
         for key in ("danbyte_w", "danbyte_h"):
             v = _extra(extras, key)
             if v is None:
-                out.append(("error", f"“{LABEL_BAY}” has no {key} (the printable size in "
+                out.append(("error", f"“{name}” has no {key} (the printable size in "
                                       "metres)."))
             elif not 0 < v <= MAX_LABEL_M:
-                out.append(("error", f"“{LABEL_BAY}” {key} {v:g} is not a size between 0 "
+                out.append(("error", f"“{name}” {key} {v:g} is not a size between 0 "
                                       f"and {MAX_LABEL_M:g} m."))
     return out
 
@@ -678,7 +712,7 @@ def _port_points(anchors):
     for name, a in (ports.items() if isinstance(ports, dict) else ()):
         if isinstance(a, dict):
             yield (str(name), _vec(a.get("p"), 3, (0.0, 0.0, 0.0)),
-                   _vec(a.get("n"), 3, (0.0, 0.0, 1.0)), opening(a))
+                   _vec(a.get("n"), 3, (0.0, 0.0, 1.0)), opening(a), a.get("o"))
 
 
 def posed_opening(m, op):
@@ -704,9 +738,9 @@ def port_doc(owner, parts, rename=None) -> dict | None:
     box = anchors.get("box")
     if not (isinstance(box, list) and len(box) == 2):
         return None
-    points: list[tuple[str, list, list, tuple | None]] = []
-    for name, p, n, op in _port_points(anchors):
-        points.append((rename(name) if rename is not None else name, p, n, op))
+    points: list[tuple[str, list, list, tuple | None, list | None]] = []
+    for name, p, n, op, o in _port_points(anchors):
+        points.append((rename(name) if rename is not None else name, p, n, op, o))
     # A renamer may answer (kind, name); a bare name is an interface.
     bays = anchors.get("bays") or {}
     for bay_name, render, mod in parts:
@@ -714,9 +748,9 @@ def port_doc(owner, parts, rename=None) -> dict | None:
         if not isinstance(bay, dict):
             continue
         m = unflat(bay.get("m"))
-        for name, p, n, op in _port_points(mod):
+        for name, p, n, op, o in _port_points(mod):
             points.append((render(name), apply_point(m, p), apply_dir(m, n),
-                           posed_opening(m, op)))
+                           posed_opening(m, op), o))
     if not points:
         return None
     r = _upright(owner.model_3d_up or "y", owner.model_3d_front or "+z")
@@ -729,7 +763,7 @@ def port_doc(owner, parts, rename=None) -> dict | None:
         return None
     longest = max(size)
     ports, seen = [], set()
-    for named, p, n, op in points:
+    for named, p, n, op, o in points:
         kind, name = named if isinstance(named, tuple) else ("interface", named)
         if not name or len(name) > 64 or name in seen:
             continue
@@ -749,5 +783,7 @@ def port_doc(owner, parts, rename=None) -> dict | None:
             entry["u"] = [round(x, 5) for x in unit(apply_dir(r, u))]
             if rad > 0:
                 entry["r"] = round(rad / longest, 6)
+            if o:
+                entry["o"] = o
         ports.append(entry)
     return {"bounds": [round(s, 6) for s in size], "ports": ports}

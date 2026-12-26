@@ -12,6 +12,15 @@ export interface PluginNavItem {
   section: string
   object_type: string | null
   perm: string | null
+  /** Starts out as its own row at the bottom of the menu (#589). */
+  bottom?: boolean
+}
+
+export interface PluginNavSection {
+  plugin: string
+  title: string
+  /** The whole section starts out at the bottom. */
+  bottom?: boolean
 }
 
 export interface PluginColumn {
@@ -45,6 +54,8 @@ export interface PluginPanel {
 
 export interface PluginUi {
   nav: PluginNavItem[]
+  /** Absent from a server older than #589. */
+  sections?: PluginNavSection[]
   pages: PluginPage[]
   panels: PluginPanel[]
 }

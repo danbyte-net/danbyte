@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router"
 import { Pencil, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api, type Site } from "@/lib/api"
+import { type Site } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -18,6 +18,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { invalidateSiteViews } from "@/lib/site-cache"
 
 export interface SiteBulkBarProps {
@@ -89,11 +91,12 @@ function BulkDeleteConfirm({
 }) {
   const qc = useQueryClient()
   const m = useMutation({
-    mutationFn: () =>
-      api<{ deleted: number }>("/api/sites/bulk-delete/", {
-        method: "POST",
-        body: JSON.stringify({ ids }),
-      }),
+    mutationFn: async () => ({
+      deleted: sumOf(
+        await bulkWrite("/api/sites/bulk-delete/", ids),
+        (r) => r.deleted
+      ),
+    }),
     onSuccess: (res) => {
       toast.success(
         `Deleted ${res.deleted} site${res.deleted === 1 ? "" : "s"}.`

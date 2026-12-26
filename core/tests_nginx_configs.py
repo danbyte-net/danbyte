@@ -309,7 +309,7 @@ class ConfigTextTests(SimpleTestCase):
         for path in ("login", "mfa/verify", "mfa/resend", "password-reset",
                      "password-reset/confirm", "set-password"):
             self.assertRegex(f"/api/auth/{path}/", pattern)
-        for path in ("/api/auth/sso/okta/callback/", "/api/auth/sso/okta/acs/",
+        for path in ("/api/auth/sso/okta/callback/", "/api/auth/sso/okta/acs/", "/api/auth/sso/okta/finish/",
                      "/api/auth/login/x/", "/api/auth/logout/", "/api/auth/password/change/"):
             self.assertNotRegex(path, pattern)
         self.assertRegex(text, r"location\s+=\s+/api/csp-report/\s*\{")

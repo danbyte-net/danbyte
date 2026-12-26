@@ -13,12 +13,15 @@ every tenant with Discovery on, and the releases they are installed on.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import quote
 
 from django.db import transaction
 from django.utils import timezone
 
+from danbyte_checks.inventory_windows import product_label
+from danbyte_checks.windows_facts import version_in_name
 from vulnerabilities.identifiers import (
     DEBIAN_CODENAMES,
     distro_release,
@@ -27,6 +30,7 @@ from vulnerabilities.identifiers import (
 )
 from vulnerabilities.msrc_products import normalise_arch, resolve_fact
 
+from . import host_antivirus, host_updates, package_names
 from .models import HostOsFact, HostPackage
 
 CHUNK = 2000
@@ -108,6 +112,9 @@ def rows_for(packages, os_facts: dict, manager: str) -> dict[tuple, dict]:
     distro = _distro_qualifier(namespace, ecosystem, os_facts)
     out = {}
     for p in packages:
+        if ptype == "generic" and (real := version_in_name(p.name)) and real != p.version:
+            # An Outpost from before 0.22 sends the installer's own number.
+            p = replace(p, version=real)
         name = p.name.lower() if ptype != "rpm" else p.name
         src = (p.source_name or p.name)
         if ptype == "deb":
@@ -147,6 +154,18 @@ _OS_COMPARED = ("os_id", "version_id", "build", "ubr", "edition", "display_versi
                 "pretty_name", "installation_type", "architecture")
 
 
+def _name(os_facts: dict, win: dict) -> str:
+    """What the host is called. Worked out for Windows here too: an older Outpost
+    sends the name in the registry, which is Windows 10 on Windows 11."""
+    name = os_facts.get("pretty_name", "")
+    if os_facts.get("id") != "windows":
+        return name
+    return product_label(name, build=str(win.get("build") or ""),
+                         edition=str(win.get("edition") or ""),
+                         display_version=str(win.get("display_version") or ""),
+                         installation_type=str(win.get("installation_type") or ""))
+
+
 def store(tenant, host, run, result, now=None, transport="") -> dict:
     """Replace ``host``'s packages with ``result`` (a successful
     :class:`danbyte_checks.inventory.InventoryResult`) and record its OS
@@ -165,7 +184,7 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 "id_like": result.os.get("id_like") or [],
                 "version_id": result.os.get("version_id", "")[:32],
                 "codename": result.os.get("version_codename", "")[:32],
-                "pretty_name": result.os.get("pretty_name", "")[:128],
+                "pretty_name": _name(result.os, win)[:128],
                 "ecosystem": ecosystem, "package_manager": result.manager,
                 "build": str(win.get("build") or "")[:16], "ubr": win.get("ubr"),
                 "edition": str(win.get("edition") or "")[:64],
@@ -174,6 +193,8 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
                 "architecture": normalise_arch(str(win.get("architecture") or "")),
                 "hotfixes": list(win.get("hotfixes") or []),
                 "features": list(win.get("features") or []),
+                "feature_ids": win.get("feature_ids"),
+                "windows_parts": dict(win.get("parts") or {}),
                 "transport": transport[:16], "collected_at": now, "run": run}
         if fact is None:
             fact = HostOsFact.objects.create(**on_host, **fields)
@@ -181,6 +202,8 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
             for k, v in fields.items():
                 setattr(fact, k, v)
             fact.save()
+        host_updates.store(fact, result.os, now)
+        host_antivirus.store(fact, result.os, now)
         # A new Windows build (or edition, release) re-matches the host
         # against Microsoft's fixed builds even when no package moved.
         os_moved = before != tuple(getattr(fact, f) for f in _OS_COMPARED)
@@ -213,6 +236,8 @@ def store(tenant, host, run, result, now=None, transport="") -> dict:
         # Everything still there was seen now.
         HostPackage.objects.filter(**on_host, removed_at__isnull=True).update(
             last_seen=now, run=run)
+    if new or back:
+        package_names.add(tenant, wanted)
     updated = len(changed) - back
     windows = resolve_fact(fact).keys if fact.os_id == "windows" else ()
     from .models import MATCHED_TYPES
@@ -278,9 +303,12 @@ def _current(tenant_ids=None):
 def tracked_keys():
     """``products.register_provider`` hook: every package inventoried in a
     tenant with Discovery on, as the OSV key its advisories carry. One
-    query; no tenant data leaves the deployment beyond the package names."""
+    query; no tenant data leaves the deployment beyond the package names.
+    And the packages a banner named (``banner_builds``)."""
+    from .banner_builds import tracked
+
     return {("purl", "", t, name) for t, name in
-            _current().values_list("purl_type", "match_name").distinct()}
+            _current().values_list("purl_type", "match_name").distinct()} | set(tracked())
 
 
 def tracked_releases() -> dict:
@@ -290,4 +318,8 @@ def tracked_releases() -> dict:
     for t, name, eco in _current().values_list(
             "purl_type", "match_name", "ecosystem").distinct():
         out[("purl", "", t, name)].add(ecosystem_release(eco) if eco else None)
+    from .banner_builds import tracked
+
+    for key, releases in tracked().items():
+        out[key] |= releases
     return dict(out)

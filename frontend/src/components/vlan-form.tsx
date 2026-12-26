@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -94,6 +95,7 @@ export function VlanForm({
   }, [vlan, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit || !!clone)
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId
@@ -159,6 +161,7 @@ export function VlanForm({
         objectType: "api.vlan",
         endpoint: "/api/vlans/",
         id: isEdit ? vlan!.id : undefined,
+        base: vlan,
         payload,
       })
     },
@@ -230,7 +233,7 @@ export function VlanForm({
 
         <FormColor
           label="Color"
-          hint="Colours the VLAN's badge and topology rail"
+          hint="Colors the VLAN's badge and topology rail"
           value={color}
           onChange={setColor}
           error={fieldErrors.color}

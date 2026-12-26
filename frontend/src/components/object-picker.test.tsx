@@ -75,6 +75,8 @@ describe("ObjectPicker server search", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]).toContain("page_size=50")
     expect(calls[0]).not.toContain("page_size=1000")
+    // No working site: the request is what it always was.
+    expect(calls[0]).not.toContain("working_site")
   })
 
   it("searches the server for what is typed", async () => {
@@ -96,5 +98,56 @@ describe("ObjectPicker server search", () => {
     renderPicker("d7")
     expect(await screen.findByText("picked-before")).toBeTruthy()
     expect(apiMock.mock.calls.map((c) => c[0])).toEqual(["/api/devices/d7/"])
+  })
+
+  describe("with a working site", () => {
+    const atSite = (allSites?: boolean) => {
+      const qc = new QueryClient()
+      qc.setQueryData(["working-site"], {
+        site: { id: "a", name: "Aarhus" },
+        locked: false,
+        count: 2,
+        sites: [],
+        types: ["device"],
+      })
+      render(
+        <QueryClientProvider client={qc}>
+          <DevicePicker value={null} onChange={() => {}} allSites={allSites} />
+        </QueryClientProvider>
+      )
+      fireEvent.click(screen.getByRole("combobox"))
+    }
+
+    it("offers the site's objects", async () => {
+      atSite()
+      await screen.findByText("sw-001")
+      expect(apiMock.mock.calls[0][0]).toContain("working_site=current")
+    })
+
+    it("offers every site's for a far end", async () => {
+      atSite(true)
+      await screen.findByText("sw-001")
+      expect(apiMock.mock.calls[0][0]).toContain("working_site=all")
+    })
+
+    it("widens one picker to every site in a click, and back", async () => {
+      atSite()
+      await screen.findByText("sw-001")
+      fireEvent.click(screen.getByRole("button", { name: "Show all sites" }))
+      await screen.findByRole("button", { name: "Only Aarhus" })
+      expect(
+        apiMock.mock.calls.some((c) =>
+          String(c[0]).includes("working_site=all")
+        )
+      ).toBe(true)
+    })
+
+    it("has nothing to widen for a far end", async () => {
+      atSite(true)
+      await screen.findByText("sw-001")
+      expect(
+        screen.queryByRole("button", { name: "Show all sites" })
+      ).toBeNull()
+    })
   })
 })

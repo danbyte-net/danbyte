@@ -1,7 +1,7 @@
 """Browser mode (#451): an admin's browser fetches, the server validates.
 
 The Danbyte server stays offline. A deployment admin opens Settings →
-Vulnerability data → Sync now from this browser; the page asks for a plan,
+Vulnerabilities & lifecycle → Vulnerability data → Sync now from this browser; the page asks for a plan,
 fetches NVD, FIRST EPSS and OSV itself (each answers cross-origin) and posts
 every answer here **verbatim**. Nothing the browser computed is trusted: each
 page goes through the same streaming parsers and store as an upload and a
@@ -32,6 +32,8 @@ from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+
+from auth_api.people_scope import current as people_now
 
 from . import fetch, imports, products, sources, store
 from .identifiers import cpe_product, is_vuln_id
@@ -165,7 +167,7 @@ def start(user) -> SyncRun:
         if current.via == "browser" and current.started_by_id == user.pk:
             return current
         if current.via == "browser":
-            who = current.started_by.get_username() if current.started_by_id else "Another admin"
+            who = people_now().username(current.started_by) or "Another admin"
             raise Refused(f"{who} is syncing from their browser. A run with nothing posted "
                           "for 30 minutes is released.", 409)
         raise Refused("An update is already running.", 409)

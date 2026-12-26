@@ -1,6 +1,9 @@
 """Service monitoring - the `monitored` flag, device-type materialisation, and
 check reconciliation. See docs/architecture/service-monitoring.md."""
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from api.models import (
@@ -14,7 +17,7 @@ from api.models import (
 )
 from api.tests import status_for
 from core.models import Organization, Tenant
-from monitoring.models import CheckAssignment
+from monitoring.models import CheckAssignment, CheckState
 from monitoring.service_checks import sync_service_checks
 
 
@@ -155,6 +158,58 @@ class ServiceMonitoringTests(APITestCase):
         )
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(CheckAssignment.objects.filter(service=svc).count(), 1)
+
+
+class ServiceStateTests(ServiceMonitoringTests):
+    """What a service's checks found, in the list of services."""
+
+    def said(self, dev):
+        return {s["name"]: s["check_state"] for s in self.client.get(
+            f"/api/services/?device={dev.pk}").json()["results"]}
+
+    def service(self, dev, name, *ports, **kw):
+        svc = Service.objects.create(tenant=self.tenant, device=dev, name=name, protocol="tcp",
+                                     ports=list(ports), monitored=True, **kw)
+        sync_service_checks(svc)
+        return svc
+
+    def test_the_worst_port_and_each_port(self):
+        dev, ip = self._device_with_ip()
+        self.service(dev, "web", 443, 80)
+        self.service(dev, "ssh", 22)
+        Service.objects.create(tenant=self.tenant, device=dev, name="off", ports=[25])
+        CheckState.objects.filter(target_ip=ip).update(status="up", last_latency_ms=1.5)
+        CheckState.objects.filter(target_ip=ip, template__slug="tcp-443").update(status="down")
+        said = self.said(dev)
+        self.assertIsNone(said["off"])
+        self.assertEqual(said["ssh"]["status"], "up")
+        self.assertEqual(said["web"]["status"], "down")
+        self.assertEqual([(p["port"], p["status"]) for p in said["web"]["ports"]],
+                         [(80, "up"), (443, "down")])
+        CheckState.objects.filter(target_ip=ip, template__slug="tcp-22").update(
+            flapping_since=timezone.now())
+        self.assertEqual(self.said(dev)["ssh"]["status"], "flapping")
+        IPAddress.objects.filter(pk=ip.pk).update(monitoring_excluded=True)
+        self.assertEqual(self.said(dev)["web"]["status"], "excluded")
+
+    def test_a_check_somebody_else_made_counts(self):
+        dev, ip = self._device_with_ip()
+        self.service(dev, "ssh", 22)
+        CheckAssignment.objects.update(service=None)
+        CheckState.objects.update(status="up")
+        self.assertEqual(self.said(dev)["ssh"]["status"], "up")
+
+    def test_as_many_queries_for_many_services(self):
+        dev, _ = self._device_with_ip()
+        self.service(dev, "a", 1)
+        self.said(dev)
+        with CaptureQueriesContext(connection) as one:
+            self.said(dev)
+        for n in range(2, 8):
+            self.service(dev, f"s{n}", n)
+        with CaptureQueriesContext(connection) as many:
+            self.said(dev)
+        self.assertEqual(len(one), len(many))
 
 
 class MixedProtocolServiceTests(ServiceMonitoringTests):

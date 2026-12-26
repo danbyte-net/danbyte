@@ -45,6 +45,7 @@ describe("service scan columns", () => {
       "host",
       "port",
       "kind",
+      "platform",
       "confidence",
       "source",
       "evidence",
@@ -58,10 +59,15 @@ describe("service scan columns", () => {
     expect(Object.values(FINDING_KIND_LABELS)).toEqual([
       "Add service",
       "Add software",
+      "Link to service",
       "Map to CPE",
       "Set platform",
       "Add application",
       "Link packages",
+      "Set software version",
+      "Set serial number",
+      "Set DNS name",
+      "Set end-of-life product",
     ])
   })
 })

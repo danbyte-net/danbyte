@@ -536,7 +536,7 @@ class GssTsigPublisher(_DynamicDnsPublisher):
     negotiates a Kerberos context (dnspython's :class:`dns.tsig.GSSTSigAdapter`)
     from a service-account **keytab** and signs the update with the negotiated
     key. Config on ``dns_settings``: server (the AD DNS FQDN), zone, plus
-    ``client_principal`` (e.g. ``svc-dns@DANBYTE.LAN``), ``keytab`` (path on the
+    ``client_principal`` (e.g. ``svc-dns@EXAMPLE.COM``), ``keytab`` (path on the
     Danbyte host), and optional ``spn`` (default ``DNS@<server>``). Requires the
     ``gssapi`` package (lazy-imported) and a Kerberos realm config.
 

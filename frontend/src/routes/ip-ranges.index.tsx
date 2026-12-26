@@ -16,6 +16,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { numidColumn } from "@/components/cells/numid"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -158,7 +159,13 @@ function IpRangesPage() {
       title="IP ranges"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets(
+            [statusFilter, setStatusFilter],
+            [vrfFilter, setVrfFilter],
+            [tagFilter, setTagFilter]
+          )}
+        >
           <FacetGroup
             label="Status"
             options={facets.status}

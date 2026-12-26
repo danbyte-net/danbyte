@@ -181,6 +181,7 @@ export function TemplateEditor({
           )}
 
           <FormFooter
+            writes="POST /api/monitoring/templates/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Create"}

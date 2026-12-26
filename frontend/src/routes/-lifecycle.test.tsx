@@ -327,7 +327,9 @@ describe("the Lifecycle page", () => {
     mount("/lifecycle")
     await screen.findByText("No end dates yet.")
     expect(
-      screen.getByText("Settings → General → End-of-life data")
+      screen.getByText(
+        "Settings → Vulnerabilities & lifecycle → End-of-life data"
+      )
     ).toBeTruthy()
   })
 
@@ -363,7 +365,9 @@ describe("the Versions view", () => {
   it("sends its filters to the server", async () => {
     mount("/lifecycle?view=versions&site=s1")
     await screen.findByText("17.9.4a")
-    expect(apiMock).toHaveBeenCalledWith("/api/lifecycle/versions/?site=s1")
+    expect(apiMock).toHaveBeenCalledWith(
+      "/api/lifecycle/versions/?site=s1&working_site=current"
+    )
     const href = decodeURIComponent(
       screen.getByRole("link", { name: "3" }).getAttribute("href") ?? ""
     )

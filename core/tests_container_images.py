@@ -6,6 +6,7 @@ BuildKit itself from mirror.gcr.io. An unqualified image name (``postgres:17``)
 means Docker Hub, so every image reference must name its registry.
 """
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -235,6 +236,29 @@ class RegistryOverrideTests(SimpleTestCase):
                 ghcr[name]["image"],
                 f"ghcr.io/danbyte-net/{self.TARGET_IMAGE[target]}:${{DANBYTE_IMAGE_TAG:-latest}}",
                 name)
+
+    def test_only_a_final_release_moves_latest(self):
+        """Who names no tag gets ``latest`` at the next pull: never a test release."""
+        workflow = yaml.safe_load(
+            (ROOT / ".github" / "workflows" / "container.yml").read_text())
+        step = next(s for s in workflow["jobs"]["build"]["steps"] if s.get("id") == "meta")
+        for event, tag, moves in (
+                ("push", "v0.22.0", True), ("push", "v0.22.0-dev5", False),
+                ("push", "v0.22.0-rc1", False), ("workflow_dispatch", "v0.22.0", False)):
+            script = step["run"]
+            for name, value in (
+                    ("github.repository_owner", "Danbyte-Net"),
+                    ("github.event.inputs.tag || github.ref_name", tag),
+                    ("matrix.image", "danbyte-app"), ("github.event_name", event)):
+                script = script.replace("${{ " + name + " }}", value)
+            self.assertNotIn("${{", script)
+            script = script.replace('>> "$GITHUB_OUTPUT"', "")
+            out = subprocess.run(["bash", "-ec", script], capture_output=True, text=True,
+                                 check=True).stdout
+            base = "ghcr.io/danbyte-net/danbyte-app"
+            self.assertEqual(
+                out.strip(),
+                f"tags={base}:{tag[1:]}" + f",{base}:latest" * moves, (event, tag))
 
     def test_the_workflow_pushes_those_images(self):
         workflow = (ROOT / ".github" / "workflows" / "container.yml").read_text()

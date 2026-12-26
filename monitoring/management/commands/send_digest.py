@@ -1,6 +1,6 @@
 """Send scheduled email digests.
 
-Run daily by a systemd timer (see services/danbyte-digest.timer); each active
+Run daily by the scheduler (job ``digest``, core/schedule.py); each active
 tenant is gated by its own effective config (daily, or weekly on the configured
 weekday) and last-sent date. Use --tenant/--force to send one now (for testing).
 
@@ -30,7 +30,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **opts):
-        with record_run("digest", "Email digest") as run:
+        with record_run("digest", "Summary email") as run:
             from core.models import Tenant
             from monitoring.digest import run_scheduled_digests, send_tenant_digest
 

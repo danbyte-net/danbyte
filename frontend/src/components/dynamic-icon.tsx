@@ -1,5 +1,6 @@
 import { Square, icons } from "lucide-react"
 
+import { RENAMED_ICONS } from "@/lib/lucide-renamed"
 import { cn } from "@/lib/utils"
 
 // Lucide exports its full icon map keyed by PascalCase component name.
@@ -14,6 +15,7 @@ function pascalToKebab(name: string): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .replace(/([A-Za-z])(\d)/g, "$1-$2")
     .toLowerCase()
+    .replace(/(\d)x-(\d)/g, "$1x$2") // grid-3x3, not grid-3x-3
 }
 
 const byKebab = new Map<string, LucideComponent>()
@@ -23,6 +25,12 @@ for (const [pascal, component] of Object.entries(icons)) {
 
 /** All valid icon names (kebab-case), sorted - the icon picker's corpus. */
 export const ICON_NAMES: string[] = [...byKebab.keys()].sort()
+
+// After the list above: an old name still draws its icon, but isn't offered.
+for (const [old, now] of Object.entries(RENAMED_ICONS)) {
+  const component = byKebab.get(now)
+  if (component && !byKebab.has(old)) byKebab.set(old, component)
+}
 
 export function isValidIconName(name: string): boolean {
   return byKebab.has(name)

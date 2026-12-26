@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { ExternalLink, MapPin } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
 
 export interface ChatCardFact {
@@ -23,6 +24,17 @@ export interface ChatCardData {
   facts: ChatCardFact[]
   created?: boolean
   updated?: boolean
+  /** Went into a change set instead of live. */
+  proposed?: "create" | "update" | "delete" | null
+  change_set?: { id: string; name: string } | null
+  /** A rule that isn't saved yet: `url` opens it in its form. */
+  draft?: string
+}
+
+const PROPOSED = {
+  create: "proposed",
+  update: "change proposed",
+  delete: "delete proposed",
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -37,6 +49,8 @@ const TYPE_LABEL: Record<string, string> = {
   circuit: "Circuit",
   vlan: "VLAN",
   devicetype: "Device type",
+  compliancerule: "Compliance rule",
+  tagrule: "Automatic tag",
 }
 
 /** The object an answer is about, rendered rather than described: a picture
@@ -51,23 +65,27 @@ export function ChatCard({ card }: { card: ChatCardData }) {
             <Badge variant="secondary">
               {TYPE_LABEL[card.type] ?? card.type}
             </Badge>
+            {card.draft && <Badge variant="outline">not saved</Badge>}
             {card.created && <Badge variant="success">created</Badge>}
             {card.updated && !card.created && (
               <Badge variant="warning">updated</Badge>
+            )}
+            {card.proposed && (
+              <Badge variant="info">{PROPOSED[card.proposed]}</Badge>
             )}
             {card.status && (
               <ColorBadge name={card.status.name} color={card.status.color} />
             )}
           </div>
           <div className="mt-1 flex items-center gap-1.5">
-            {card.url ? (
+            {card.url && !card.draft ? (
               <Link to={card.url} className="link text-[13px] font-medium">
                 {card.title}
               </Link>
             ) : (
               <span className="text-[13px] font-medium">{card.title}</span>
             )}
-            {card.url && (
+            {card.url && !card.draft && (
               <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground" />
             )}
           </div>
@@ -92,6 +110,32 @@ export function ChatCard({ card }: { card: ChatCardData }) {
             <FactRow key={fact.label} fact={fact} />
           ))}
         </dl>
+      )}
+
+      {card.draft && card.url && (
+        <div className="border-t border-border px-3 py-2">
+          <Button variant="outline" size="xs" asChild>
+            <Link
+              to={card.url.split("?")[0]}
+              search={{ draft: card.draft } as never}
+            >
+              Open in the form
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {card.change_set && (
+        <div className="flex items-center gap-1.5 border-t border-border px-3 py-2 text-[12px]">
+          <span className="text-muted-foreground">For review in</span>
+          <Link
+            to="/change-sets/$id"
+            params={{ id: card.change_set.id }}
+            className="link min-w-0 truncate font-medium"
+          >
+            {card.change_set.name}
+          </Link>
+        </div>
       )}
 
       {placed && (

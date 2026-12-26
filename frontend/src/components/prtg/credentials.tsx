@@ -409,6 +409,7 @@ export function PrtgCredentials({
         </DialogContent>
       </Dialog>
       <ConfirmDialog
+        writes="DELETE /api/prtg/credentials/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete ${deleting?.name ?? "this credential"}?`}

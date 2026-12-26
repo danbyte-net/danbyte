@@ -26,13 +26,14 @@ import {
 } from "@/components/forms"
 import { apiErrorToast } from "@/lib/api-toast"
 import { usePeople } from "@/lib/people"
+import { UserAvatar } from "@/components/user-avatar"
 
 type SiteRole = "editor" | "viewer"
 
 const ROLE_BLURB: Record<SiteRole, string> = {
   editor:
-    "Edit everything in the chosen site(s) - devices, prefixes, IPs, racks… - and read everything elsewhere. The “local IT” recipe.",
-  viewer: "Read-only access to the chosen site(s). Nothing outside them.",
+    "Change everything at the chosen sites, and see everything at the others.",
+  viewer: "See everything at the chosen sites, and nothing at the others.",
 }
 
 /**
@@ -88,8 +89,22 @@ export function SiteRoleDialog({
     sitesQuery.data?.results ?? []
   ).map((s) => ({ value: s.id, label: s.name }))
   const userOptions: CheckOption<number>[] = (
-    (viewerOnly ? peopleQuery.data?.results : usersQuery.data?.results) ?? []
-  ).map((u) => ({ value: u.id, label: u.username }))
+    viewerOnly
+      ? (peopleQuery.data?.results ?? []).map((p) => ({
+          id: p.id,
+          name: p.display_name || p.username,
+          avatar: p.avatar,
+        }))
+      : (usersQuery.data?.results ?? []).map((u) => ({
+          id: u.id,
+          name: `${u.first_name} ${u.last_name}`.trim() || u.username,
+          avatar: u.avatar,
+        }))
+  ).map((u) => ({
+    value: u.id,
+    label: u.name,
+    icon: <UserAvatar name={u.name} avatar={u.avatar} id={u.id} size="xs" />,
+  }))
   const groupOptions: CheckOption<number>[] = (
     groupsQuery.data?.results ?? []
   ).map((g) => ({ value: g.id, label: g.name }))
@@ -144,8 +159,8 @@ export function SiteRoleDialog({
           </DialogTitle>
           <DialogDescription>
             {viewerOnly
-              ? "Give a member of this tenant read-only access to this site."
-              : "Grant a user or group scoped access to one or more sites without hand-building permissions."}
+              ? "A member of this tenant sees this site and changes nothing."
+              : "Give users or groups rights at one or more sites."}
           </DialogDescription>
         </DialogHeader>
 
@@ -182,23 +197,20 @@ export function SiteRoleDialog({
           )}
 
           <FormText
-            label="Label (optional)"
+            label="Name"
             value={name}
             onChange={setName}
-            placeholder="Defaults to the site name(s)"
+            placeholder="The names of the sites"
           />
 
           {lockedSiteId ? (
-            <Field label="Site" hint="This role is scoped to this site">
+            <Field label="Site" hint="This site only">
               <span className="inline-flex rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                 {lockedSiteName ?? lockedSiteId}
               </span>
             </Field>
           ) : (
-            <Field
-              label="Sites"
-              hint="Which site(s) this role is scoped to (required)"
-            >
+            <Field label="Sites" required>
               <CheckList
                 options={siteOptions}
                 value={siteIds}
@@ -211,7 +223,7 @@ export function SiteRoleDialog({
           )}
 
           <div className={viewerOnly ? "grid gap-4" : "grid grid-cols-2 gap-4"}>
-            <Field label="Users" hint="Direct grants">
+            <Field label="Users" hint="They get this role">
               <CheckList
                 options={userOptions}
                 value={userIds}
@@ -239,7 +251,11 @@ export function SiteRoleDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button
+              writes="POST /api/rbac/site-role/"
+              type="submit"
+              disabled={!canSubmit}
+            >
               {mutation.isPending ? "Creating…" : "Create site role"}
             </Button>
           </DialogFooter>

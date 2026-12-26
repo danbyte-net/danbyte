@@ -112,6 +112,7 @@ export function VcAddMemberDialog({
           className="grid gap-4"
         >
           <DevicePicker
+            allSites
             value={deviceId}
             onChange={setDeviceId}
             excludeIds={memberIds}

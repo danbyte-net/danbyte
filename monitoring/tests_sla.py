@@ -130,16 +130,16 @@ class FigureTests(_Base):
         self.assertEqual(f["down_s"], DAY)
         self.assertEqual(f["state"], "breached")
 
-    def test_stale_is_not_measured_by_default(self):
+    def test_stale_is_down_unless_the_contract_says_otherwise(self):
         dev, ip = self.device("leaf1", 1)
         self.member(dev)
         self.tr(ip, self.ping, SEP + timedelta(days=5), "stale")
         f = self.compute()["figures"]
-        self.assertEqual(f["availability"], 100.0)
-        self.assertEqual(f["coverage"], 50.0)
-        self.agreement.count_stale_as = "down"
+        self.assertEqual((f["availability"], f["coverage"]), (50.0, 100.0))
+        self.agreement.count_stale_as = "unmeasured"
         self.agreement.save()
-        self.assertEqual(self.compute()["figures"]["availability"], 50.0)
+        f = self.compute()["figures"]
+        self.assertEqual((f["availability"], f["coverage"]), (100.0, 50.0))
 
     def test_grace_forgives_blips(self):
         dev, ip = self.device("leaf1", 1)
@@ -327,6 +327,8 @@ class PeriodTests(_Base):
         dev, ip = self.device("leaf1", 1)
         self.member(dev)
         self.tr(ip, self.ping, SEP + timedelta(days=5), "stale")
+        self.agreement.count_stale_as = "unmeasured"
+        self.agreement.save()
         SlaAgreementRevision.objects.create(
             agreement=self.agreement, number=1, rules=self.agreement.rules()
         )

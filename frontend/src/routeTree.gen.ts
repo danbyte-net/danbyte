@@ -32,6 +32,7 @@ import { Route as ComplianceRouteImport } from './routes/compliance'
 import { Route as ConfigBundlesRouteImport } from './routes/config-bundles'
 import { Route as ConfigContextsRouteImport } from './routes/config-contexts'
 import { Route as ConfigDriftRouteImport } from './routes/config-drift'
+import { Route as ConfirmedRouteImport } from './routes/confirmed'
 import { Route as ContactGroupsRouteImport } from './routes/contact-groups'
 import { Route as ContactRolesRouteImport } from './routes/contact-roles'
 import { Route as ContactsRouteImport } from './routes/contacts'
@@ -39,8 +40,11 @@ import { Route as CoolingFeedsRouteImport } from './routes/cooling-feeds'
 import { Route as CoolingSourcesRouteImport } from './routes/cooling-sources'
 import { Route as CustomFieldGroupsRouteImport } from './routes/custom-field-groups'
 import { Route as CustomFieldsRouteImport } from './routes/custom-fields'
+import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DependencyMediaRouteImport } from './routes/dependency-media'
 import { Route as DeployRunsRouteImport } from './routes/deploy-runs'
+import { Route as DeviceAccessRouteImport } from './routes/device-access'
+import { Route as DeviceLibraryRouteImport } from './routes/device-library'
 import { Route as DeviceTypesRouteImport } from './routes/device-types'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DiscoveryRouteImport } from './routes/discovery'
@@ -56,6 +60,7 @@ import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as InterfacesRouteImport } from './routes/interfaces'
 import { Route as InventoryRouteImport } from './routes/inventory'
+import { Route as IoSystemsRouteImport } from './routes/io-systems'
 import { Route as IpRangesRouteImport } from './routes/ip-ranges'
 import { Route as IpRolesRouteImport } from './routes/ip-roles'
 import { Route as IpStatusesRouteImport } from './routes/ip-statuses'
@@ -70,6 +75,7 @@ import { Route as ManufacturersRouteImport } from './routes/manufacturers'
 import { Route as ModuleTypesRouteImport } from './routes/module-types'
 import { Route as MonitoringRouteImport } from './routes/monitoring'
 import { Route as MonitoringEnginesRouteImport } from './routes/monitoring-engines'
+import { Route as NeighboursRouteImport } from './routes/neighbours'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OspfAreasRouteImport } from './routes/ospf-areas'
 import { Route as PermissionsRouteImport } from './routes/permissions'
@@ -79,7 +85,9 @@ import { Route as PolicyRulesRouteImport } from './routes/policy-rules'
 import { Route as PortUtilizationRouteImport } from './routes/port-utilization'
 import { Route as PowerFeedsRouteImport } from './routes/power-feeds'
 import { Route as PowerPanelsRouteImport } from './routes/power-panels'
+import { Route as PreferencesRouteImport } from './routes/preferences'
 import { Route as PrefixListsRouteImport } from './routes/prefix-lists'
+import { Route as PrefixRolesRouteImport } from './routes/prefix-roles'
 import { Route as PrefixesRouteImport } from './routes/prefixes'
 import { Route as ProviderNetworksRouteImport } from './routes/provider-networks'
 import { Route as ProvidersRouteImport } from './routes/providers'
@@ -92,6 +100,7 @@ import { Route as RouteTargetsRouteImport } from './routes/route-targets'
 import { Route as RoutingKeychainsRouteImport } from './routes/routing-keychains'
 import { Route as RoutingPoliciesRouteImport } from './routes/routing-policies'
 import { Route as RpkiCachesRouteImport } from './routes/rpki-caches'
+import { Route as RulesRouteImport } from './routes/rules'
 import { Route as SavedFiltersRouteImport } from './routes/saved-filters'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SensitivityLabelsRouteImport } from './routes/sensitivity-labels'
@@ -100,6 +109,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SiteMapRouteImport } from './routes/site-map'
 import { Route as SitesRouteImport } from './routes/sites'
 import { Route as StaticRoutesRouteImport } from './routes/static-routes'
+import { Route as StationsRouteImport } from './routes/stations'
 import { Route as StatusesRouteImport } from './routes/statuses'
 import { Route as SupportContractsRouteImport } from './routes/support-contracts'
 import { Route as TagsRouteImport } from './routes/tags'
@@ -151,6 +161,11 @@ import { Route as BgpPeerGroupsNewRouteImport } from './routes/bgp-peer-groups.n
 import { Route as BgpSessionsIndexRouteImport } from './routes/bgp-sessions.index'
 import { Route as BgpSessionsIdRouteImport } from './routes/bgp-sessions.$id'
 import { Route as BgpSessionsNewRouteImport } from './routes/bgp-sessions.new'
+import { Route as BlueprintDeploymentsIndexRouteImport } from './routes/blueprint-deployments.index'
+import { Route as BlueprintDeploymentsIdRouteImport } from './routes/blueprint-deployments.$id'
+import { Route as BlueprintsIndexRouteImport } from './routes/blueprints.index'
+import { Route as BlueprintsIdRouteImport } from './routes/blueprints.$id'
+import { Route as BlueprintsNewRouteImport } from './routes/blueprints.new'
 import { Route as CabinetRolesIndexRouteImport } from './routes/cabinet-roles.index'
 import { Route as CabinetRolesIdRouteImport } from './routes/cabinet-roles.$id'
 import { Route as CabinetRolesNewRouteImport } from './routes/cabinet-roles.new'
@@ -163,12 +178,16 @@ import { Route as CabinetsNewRouteImport } from './routes/cabinets.new'
 import { Route as CablesIndexRouteImport } from './routes/cables.index'
 import { Route as CablesIdRouteImport } from './routes/cables.$id'
 import { Route as CablesNewRouteImport } from './routes/cables.new'
+import { Route as CatalystIndexRouteImport } from './routes/catalyst.index'
+import { Route as CatalystIdRouteImport } from './routes/catalyst.$id'
 import { Route as CertificateIssuersIndexRouteImport } from './routes/certificate-issuers.index'
 import { Route as CertificateRequestsIndexRouteImport } from './routes/certificate-requests.index'
 import { Route as CertificateRequestsIdRouteImport } from './routes/certificate-requests.$id'
 import { Route as CertificatesIndexRouteImport } from './routes/certificates.index'
 import { Route as CertificatesIdRouteImport } from './routes/certificates.$id'
 import { Route as ChangeLogIdRouteImport } from './routes/change-log_.$id'
+import { Route as ChangeSetsIndexRouteImport } from './routes/change-sets.index'
+import { Route as ChangeSetsIdRouteImport } from './routes/change-sets.$id'
 import { Route as ChannelsNewRouteImport } from './routes/channels.new'
 import { Route as CircuitTypesIndexRouteImport } from './routes/circuit-types.index'
 import { Route as CircuitTypesIdRouteImport } from './routes/circuit-types.$id'
@@ -222,10 +241,14 @@ import { Route as CustomFieldsIdRouteImport } from './routes/custom-fields.$id'
 import { Route as CustomFieldsNewRouteImport } from './routes/custom-fields.new'
 import { Route as DashboardsIndexRouteImport } from './routes/dashboards.index'
 import { Route as DashboardsIdRouteImport } from './routes/dashboards.$id'
+import { Route as DeliveriesIndexRouteImport } from './routes/deliveries.index'
+import { Route as DeliveriesIdRouteImport } from './routes/deliveries.$id'
 import { Route as DependencyMediaIndexRouteImport } from './routes/dependency-media.index'
 import { Route as DependencyMediaIdRouteImport } from './routes/dependency-media.$id'
 import { Route as DependencyMediaNewRouteImport } from './routes/dependency-media.new'
+import { Route as DeviceAccessIdRouteImport } from './routes/device-access_.$id'
 import { Route as DeviceDependenciesIndexRouteImport } from './routes/device-dependencies.index'
+import { Route as DeviceLibraryBrowseRouteImport } from './routes/device-library_.browse'
 import { Route as DeviceProfilesIndexRouteImport } from './routes/device-profiles.index'
 import { Route as DeviceProfilesIdRouteImport } from './routes/device-profiles.$id'
 import { Route as DeviceProfilesNewRouteImport } from './routes/device-profiles.new'
@@ -277,6 +300,7 @@ import { Route as InterfacesIndexRouteImport } from './routes/interfaces.index'
 import { Route as InterfacesIdRouteImport } from './routes/interfaces.$id'
 import { Route as InterfacesBulkRouteImport } from './routes/interfaces.bulk'
 import { Route as InterfacesNewRouteImport } from './routes/interfaces.new'
+import { Route as IoSystemsIdRouteImport } from './routes/io-systems.$id'
 import { Route as IpRangesIndexRouteImport } from './routes/ip-ranges.index'
 import { Route as IpRangesIdRouteImport } from './routes/ip-ranges.$id'
 import { Route as IpRangesNewRouteImport } from './routes/ip-ranges.new'
@@ -316,6 +340,7 @@ import { Route as ModuleTypesNewRouteImport } from './routes/module-types.new'
 import { Route as MonitoringPerformanceRouteImport } from './routes/monitoring_.performance'
 import { Route as MonitoringPoliciesRouteImport } from './routes/monitoring_.policies'
 import { Route as MonitoringSettingsRouteImport } from './routes/monitoring_.settings'
+import { Route as MonitoringSnmpRouteImport } from './routes/monitoring_.snmp'
 import { Route as NatRulesIndexRouteImport } from './routes/nat-rules.index'
 import { Route as NatRulesIdRouteImport } from './routes/nat-rules.$id'
 import { Route as OspfAreasIndexRouteImport } from './routes/ospf-areas.index'
@@ -323,6 +348,7 @@ import { Route as OspfAreasIdRouteImport } from './routes/ospf-areas.$id'
 import { Route as OspfAreasNewRouteImport } from './routes/ospf-areas.new'
 import { Route as OspfInstancesIndexRouteImport } from './routes/ospf-instances.index'
 import { Route as OxidizedIndexRouteImport } from './routes/oxidized.index'
+import { Route as PeopleIdRouteImport } from './routes/people.$id'
 import { Route as PermissionsIndexRouteImport } from './routes/permissions.index'
 import { Route as PermissionsNewRouteImport } from './routes/permissions.new'
 import { Route as PipelinesIndexRouteImport } from './routes/pipelines.index'
@@ -330,6 +356,7 @@ import { Route as PipelinesIdRouteImport } from './routes/pipelines.$id'
 import { Route as PipelinesNewRouteImport } from './routes/pipelines.new'
 import { Route as PlanningIndexRouteImport } from './routes/planning.index'
 import { Route as PlanningBoardIdRouteImport } from './routes/planning.$boardId'
+import { Route as PlanningBoardsRouteImport } from './routes/planning.boards'
 import { Route as PlanningCalendarRouteImport } from './routes/planning.calendar'
 import { Route as PlatformGroupsIndexRouteImport } from './routes/platform-groups.index'
 import { Route as PlatformGroupsIdRouteImport } from './routes/platform-groups.$id'
@@ -352,10 +379,14 @@ import { Route as PowerPanelsNewRouteImport } from './routes/power-panels.new'
 import { Route as PrefixListsIndexRouteImport } from './routes/prefix-lists.index'
 import { Route as PrefixListsIdRouteImport } from './routes/prefix-lists.$id'
 import { Route as PrefixListsNewRouteImport } from './routes/prefix-lists.new'
+import { Route as PrefixRolesIndexRouteImport } from './routes/prefix-roles.index'
+import { Route as PrefixRolesIdRouteImport } from './routes/prefix-roles.$id'
+import { Route as PrefixRolesNewRouteImport } from './routes/prefix-roles.new'
 import { Route as PrefixesIndexRouteImport } from './routes/prefixes.index'
 import { Route as PrefixesIdRouteImport } from './routes/prefixes.$id'
 import { Route as PrefixesBulkEditRouteImport } from './routes/prefixes.bulk-edit'
 import { Route as PrefixesNewRouteImport } from './routes/prefixes.new'
+import { Route as ProgramsNameRouteImport } from './routes/programs.$name'
 import { Route as ProviderNetworksIndexRouteImport } from './routes/provider-networks.index'
 import { Route as ProviderNetworksIdRouteImport } from './routes/provider-networks.$id'
 import { Route as ProviderNetworksNewRouteImport } from './routes/provider-networks.new'
@@ -406,34 +437,44 @@ import { Route as SensitivityLabelsNewRouteImport } from './routes/sensitivity-l
 import { Route as ServiceTemplatesIndexRouteImport } from './routes/service-templates.index'
 import { Route as ServiceTemplatesIdRouteImport } from './routes/service-templates.$id'
 import { Route as ServiceTemplatesNewRouteImport } from './routes/service-templates.new'
+import { Route as ServicenowIndexRouteImport } from './routes/servicenow.index'
+import { Route as ServicenowIdRouteImport } from './routes/servicenow.$id'
 import { Route as ServicesIndexRouteImport } from './routes/services.index'
 import { Route as ServicesIdRouteImport } from './routes/services.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsAdminRouteImport } from './routes/settings.admin'
 import { Route as SettingsBackupsRouteImport } from './routes/settings.backups'
+import { Route as SettingsChangesRouteImport } from './routes/settings.changes'
 import { Route as SettingsComponentsRouteImport } from './routes/settings.components'
 import { Route as SettingsConnectRouteImport } from './routes/settings.connect'
 import { Route as SettingsCredentialsRouteImport } from './routes/settings.credentials'
 import { Route as SettingsDeviceFieldsRouteImport } from './routes/settings.device-fields'
 import { Route as SettingsDeviceLibraryRouteImport } from './routes/settings.device-library'
+import { Route as SettingsDevicesRouteImport } from './routes/settings.devices'
 import { Route as SettingsDirectoryRouteImport } from './routes/settings.directory'
 import { Route as SettingsEmailRouteImport } from './routes/settings.email'
 import { Route as SettingsFloorplanRouteImport } from './routes/settings.floorplan'
+import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
 import { Route as SettingsLdapRouteImport } from './routes/settings.ldap'
+import { Route as SettingsLifecycleRouteImport } from './routes/settings.lifecycle'
 import { Route as SettingsMapsRouteImport } from './routes/settings.maps'
 import { Route as SettingsMonitoringRouteImport } from './routes/settings.monitoring'
 import { Route as SettingsMonitoringDefaultsRouteImport } from './routes/settings.monitoring-defaults'
+import { Route as SettingsNetworkRouteImport } from './routes/settings.network'
+import { Route as SettingsPeopleRouteImport } from './routes/settings.people'
 import { Route as SettingsPluginsRouteImport } from './routes/settings.plugins'
 import { Route as SettingsPreferencesRouteImport } from './routes/settings.preferences'
 import { Route as SettingsSecurityRouteImport } from './routes/settings.security'
 import { Route as SettingsSeparationRouteImport } from './routes/settings.separation'
+import { Route as SettingsSignInRouteImport } from './routes/settings.sign-in'
 import { Route as SettingsSiteRouteImport } from './routes/settings.site'
 import { Route as SettingsSitesRouteImport } from './routes/settings.sites'
 import { Route as SettingsSnmpRouteImport } from './routes/settings.snmp'
 import { Route as SettingsSnmpSensorsRouteImport } from './routes/settings.snmp-sensors'
 import { Route as SettingsSsoRouteImport } from './routes/settings.sso'
 import { Route as SettingsTableDefaultsRouteImport } from './routes/settings.table-defaults'
+import { Route as SettingsTablesRouteImport } from './routes/settings.tables'
 import { Route as SettingsTenantRouteImport } from './routes/settings.tenant'
 import { Route as SettingsTenantEmailRouteImport } from './routes/settings.tenant-email'
 import { Route as SettingsTenantLdapRouteImport } from './routes/settings.tenant-ldap'
@@ -447,12 +488,18 @@ import { Route as SitesNewRouteImport } from './routes/sites.new'
 import { Route as StaticRoutesIndexRouteImport } from './routes/static-routes.index'
 import { Route as StaticRoutesIdRouteImport } from './routes/static-routes.$id'
 import { Route as StaticRoutesNewRouteImport } from './routes/static-routes.new'
+import { Route as StationsIndexRouteImport } from './routes/stations.index'
+import { Route as StationsIdRouteImport } from './routes/stations.$id'
+import { Route as StationsNewRouteImport } from './routes/stations.new'
 import { Route as StatusesIndexRouteImport } from './routes/statuses.index'
 import { Route as StatusesIdRouteImport } from './routes/statuses.$id'
 import { Route as StatusesNewRouteImport } from './routes/statuses.new'
 import { Route as SupportContractsIndexRouteImport } from './routes/support-contracts.index'
 import { Route as SupportContractsIdRouteImport } from './routes/support-contracts.$id'
 import { Route as SupportContractsNewRouteImport } from './routes/support-contracts.new'
+import { Route as TagRulesIdRouteImport } from './routes/tag-rules.$id'
+import { Route as TagRulesNewRouteImport } from './routes/tag-rules.new'
+import { Route as TagRulesReadyMadeRouteImport } from './routes/tag-rules.ready-made'
 import { Route as TagsIndexRouteImport } from './routes/tags.index'
 import { Route as TagsIdRouteImport } from './routes/tags.$id'
 import { Route as TagsNewRouteImport } from './routes/tags.new'
@@ -502,6 +549,8 @@ import { Route as WebhooksIndexRouteImport } from './routes/webhooks.index'
 import { Route as WebhooksNewRouteImport } from './routes/webhooks.new'
 import { Route as WindowsServersIndexRouteImport } from './routes/windows-servers.index'
 import { Route as WindowsServersIdRouteImport } from './routes/windows-servers.$id'
+import { Route as WindowsUpdatesIndexRouteImport } from './routes/windows-updates.index'
+import { Route as WindowsUpdatesUpdateRouteImport } from './routes/windows-updates.$update'
 import { Route as WirelessLanGroupsIndexRouteImport } from './routes/wireless-lan-groups.index'
 import { Route as WirelessLanGroupsIdRouteImport } from './routes/wireless-lan-groups.$id'
 import { Route as WirelessLanGroupsNewRouteImport } from './routes/wireless-lan-groups.new'
@@ -523,6 +572,7 @@ import { Route as AutomationTargetsIdEditRouteImport } from './routes/automation
 import { Route as BfdProfilesIdEditRouteImport } from './routes/bfd-profiles.$id_.edit'
 import { Route as BgpPeerGroupsIdEditRouteImport } from './routes/bgp-peer-groups.$id_.edit'
 import { Route as BgpSessionsIdEditRouteImport } from './routes/bgp-sessions.$id_.edit'
+import { Route as BlueprintsIdEditRouteImport } from './routes/blueprints.$id_.edit'
 import { Route as CabinetRolesIdEditRouteImport } from './routes/cabinet-roles.$id_.edit'
 import { Route as CabinetTypesIdEditRouteImport } from './routes/cabinet-types.$id_.edit'
 import { Route as CabinetsIdEditRouteImport } from './routes/cabinets.$id_.edit'
@@ -536,6 +586,7 @@ import { Route as ClustersIdEditRouteImport } from './routes/clusters.$id_.edit'
 import { Route as CommunitiesIdEditRouteImport } from './routes/communities.$id_.edit'
 import { Route as CommunityListsIdEditRouteImport } from './routes/community-lists.$id_.edit'
 import { Route as ComplianceRulesIdEditRouteImport } from './routes/compliance-rules.$id_.edit'
+import { Route as ComplianceTypeIdRouteImport } from './routes/compliance_.$type.$id'
 import { Route as ConfigBundlesIdEditRouteImport } from './routes/config-bundles.$id_.edit'
 import { Route as ConfigContextsIdEditRouteImport } from './routes/config-contexts.$id_.edit'
 import { Route as ContactGroupsIdEditRouteImport } from './routes/contact-groups.$id_.edit'
@@ -546,6 +597,7 @@ import { Route as CoolingSourcesIdEditRouteImport } from './routes/cooling-sourc
 import { Route as CustomFieldGroupsIdEditRouteImport } from './routes/custom-field-groups.$id_.edit'
 import { Route as CustomFieldsIdEditRouteImport } from './routes/custom-fields.$id_.edit'
 import { Route as DependencyMediaIdEditRouteImport } from './routes/dependency-media.$id_.edit'
+import { Route as DeviceLibraryPacksIdRouteImport } from './routes/device-library_.packs.$id'
 import { Route as DeviceProfilesIdEditRouteImport } from './routes/device-profiles.$id_.edit'
 import { Route as DeviceRolesIdEditRouteImport } from './routes/device-roles.$id_.edit'
 import { Route as DeviceTypesIdEditRouteImport } from './routes/device-types.$id_.edit'
@@ -559,7 +611,9 @@ import { Route as FhrpGroupsIdEditRouteImport } from './routes/fhrp-groups.$id_.
 import { Route as FloorTileTypesIdEditRouteImport } from './routes/floor-tile-types.$id_.edit'
 import { Route as FloorplansStacksIdRouteImport } from './routes/floorplans.stacks.$id'
 import { Route as GroupsIdEditRouteImport } from './routes/groups.$id_.edit'
+import { Route as ImportRunsRunIdRouteImport } from './routes/import.runs.$runId'
 import { Route as InterfacesIdEditRouteImport } from './routes/interfaces.$id_.edit'
+import { Route as IoSystemsIdEditRouteImport } from './routes/io-systems.$id_.edit'
 import { Route as IpRangesIdEditRouteImport } from './routes/ip-ranges.$id_.edit'
 import { Route as IpRolesIdEditRouteImport } from './routes/ip-roles.$id_.edit'
 import { Route as IpsIdEditRouteImport } from './routes/ips.$id_.edit'
@@ -587,6 +641,7 @@ import { Route as PolicyRulesIdEditRouteImport } from './routes/policy-rules.$id
 import { Route as PowerFeedsIdEditRouteImport } from './routes/power-feeds.$id_.edit'
 import { Route as PowerPanelsIdEditRouteImport } from './routes/power-panels.$id_.edit'
 import { Route as PrefixListsIdEditRouteImport } from './routes/prefix-lists.$id_.edit'
+import { Route as PrefixRolesIdEditRouteImport } from './routes/prefix-roles.$id_.edit'
 import { Route as PrefixesIdEditRouteImport } from './routes/prefixes.$id_.edit'
 import { Route as ProviderNetworksIdEditRouteImport } from './routes/provider-networks.$id_.edit'
 import { Route as ProvidersIdEditRouteImport } from './routes/providers.$id_.edit'
@@ -609,8 +664,10 @@ import { Route as SettingsVulnerabilitiesSyncRouteImport } from './routes/settin
 import { Route as SilencesIdEditRouteImport } from './routes/silences.$id_.edit'
 import { Route as SitesIdEditRouteImport } from './routes/sites.$id_.edit'
 import { Route as StaticRoutesIdEditRouteImport } from './routes/static-routes.$id_.edit'
+import { Route as StationsIdEditRouteImport } from './routes/stations.$id_.edit'
 import { Route as StatusesIdEditRouteImport } from './routes/statuses.$id_.edit'
 import { Route as SupportContractsIdEditRouteImport } from './routes/support-contracts.$id_.edit'
+import { Route as TagRulesIdEditRouteImport } from './routes/tag-rules.$id_.edit'
 import { Route as TagsIdEditRouteImport } from './routes/tags.$id_.edit'
 import { Route as TenantsIdEditRouteImport } from './routes/tenants.$id_.edit'
 import { Route as TunnelGroupsIdEditRouteImport } from './routes/tunnel-groups.$id_.edit'
@@ -750,6 +807,11 @@ const ConfigDriftRoute = ConfigDriftRouteImport.update({
   path: '/config-drift',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConfirmedRoute = ConfirmedRouteImport.update({
+  id: '/confirmed',
+  path: '/confirmed',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ContactGroupsRoute = ContactGroupsRouteImport.update({
   id: '/contact-groups',
   path: '/contact-groups',
@@ -785,6 +847,11 @@ const CustomFieldsRoute = CustomFieldsRouteImport.update({
   path: '/custom-fields',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeliveriesRoute = DeliveriesRouteImport.update({
+  id: '/deliveries',
+  path: '/deliveries',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DependencyMediaRoute = DependencyMediaRouteImport.update({
   id: '/dependency-media',
   path: '/dependency-media',
@@ -793,6 +860,16 @@ const DependencyMediaRoute = DependencyMediaRouteImport.update({
 const DeployRunsRoute = DeployRunsRouteImport.update({
   id: '/deploy-runs',
   path: '/deploy-runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceAccessRoute = DeviceAccessRouteImport.update({
+  id: '/device-access',
+  path: '/device-access',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceLibraryRoute = DeviceLibraryRouteImport.update({
+  id: '/device-library',
+  path: '/device-library',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceTypesRoute = DeviceTypesRouteImport.update({
@@ -870,6 +947,11 @@ const InventoryRoute = InventoryRouteImport.update({
   path: '/inventory',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IoSystemsRoute = IoSystemsRouteImport.update({
+  id: '/io-systems',
+  path: '/io-systems',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IpRangesRoute = IpRangesRouteImport.update({
   id: '/ip-ranges',
   path: '/ip-ranges',
@@ -940,6 +1022,11 @@ const MonitoringEnginesRoute = MonitoringEnginesRouteImport.update({
   path: '/monitoring-engines',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NeighboursRoute = NeighboursRouteImport.update({
+  id: '/neighbours',
+  path: '/neighbours',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
@@ -985,9 +1072,19 @@ const PowerPanelsRoute = PowerPanelsRouteImport.update({
   path: '/power-panels',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PreferencesRoute = PreferencesRouteImport.update({
+  id: '/preferences',
+  path: '/preferences',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrefixListsRoute = PrefixListsRouteImport.update({
   id: '/prefix-lists',
   path: '/prefix-lists',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrefixRolesRoute = PrefixRolesRouteImport.update({
+  id: '/prefix-roles',
+  path: '/prefix-roles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrefixesRoute = PrefixesRouteImport.update({
@@ -1050,6 +1147,11 @@ const RpkiCachesRoute = RpkiCachesRouteImport.update({
   path: '/rpki-caches',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RulesRoute = RulesRouteImport.update({
+  id: '/rules',
+  path: '/rules',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SavedFiltersRoute = SavedFiltersRouteImport.update({
   id: '/saved-filters',
   path: '/saved-filters',
@@ -1088,6 +1190,11 @@ const SitesRoute = SitesRouteImport.update({
 const StaticRoutesRoute = StaticRoutesRouteImport.update({
   id: '/static-routes',
   path: '/static-routes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StationsRoute = StationsRouteImport.update({
+  id: '/stations',
+  path: '/stations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatusesRoute = StatusesRouteImport.update({
@@ -1345,6 +1452,32 @@ const BgpSessionsNewRoute = BgpSessionsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => BgpSessionsRoute,
 } as any)
+const BlueprintDeploymentsIndexRoute =
+  BlueprintDeploymentsIndexRouteImport.update({
+    id: '/blueprint-deployments/',
+    path: '/blueprint-deployments/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const BlueprintDeploymentsIdRoute = BlueprintDeploymentsIdRouteImport.update({
+  id: '/blueprint-deployments/$id',
+  path: '/blueprint-deployments/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsIndexRoute = BlueprintsIndexRouteImport.update({
+  id: '/blueprints/',
+  path: '/blueprints/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsIdRoute = BlueprintsIdRouteImport.update({
+  id: '/blueprints/$id',
+  path: '/blueprints/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsNewRoute = BlueprintsNewRouteImport.update({
+  id: '/blueprints/new',
+  path: '/blueprints/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CabinetRolesIndexRoute = CabinetRolesIndexRouteImport.update({
   id: '/cabinet-roles/',
   path: '/cabinet-roles/',
@@ -1405,6 +1538,16 @@ const CablesNewRoute = CablesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => CablesRoute,
 } as any)
+const CatalystIndexRoute = CatalystIndexRouteImport.update({
+  id: '/catalyst/',
+  path: '/catalyst/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CatalystIdRoute = CatalystIdRouteImport.update({
+  id: '/catalyst/$id',
+  path: '/catalyst/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CertificateIssuersIndexRoute = CertificateIssuersIndexRouteImport.update({
   id: '/certificate-issuers/',
   path: '/certificate-issuers/',
@@ -1434,6 +1577,16 @@ const CertificatesIdRoute = CertificatesIdRouteImport.update({
 const ChangeLogIdRoute = ChangeLogIdRouteImport.update({
   id: '/change-log_/$id',
   path: '/change-log/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangeSetsIndexRoute = ChangeSetsIndexRouteImport.update({
+  id: '/change-sets/',
+  path: '/change-sets/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangeSetsIdRoute = ChangeSetsIdRouteImport.update({
+  id: '/change-sets/$id',
+  path: '/change-sets/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChannelsNewRoute = ChannelsNewRouteImport.update({
@@ -1701,6 +1854,16 @@ const DashboardsIdRoute = DashboardsIdRouteImport.update({
   path: '/dashboards/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeliveriesIndexRoute = DeliveriesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DeliveriesRoute,
+} as any)
+const DeliveriesIdRoute = DeliveriesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => DeliveriesRoute,
+} as any)
 const DependencyMediaIndexRoute = DependencyMediaIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -1716,9 +1879,19 @@ const DependencyMediaNewRoute = DependencyMediaNewRouteImport.update({
   path: '/new',
   getParentRoute: () => DependencyMediaRoute,
 } as any)
+const DeviceAccessIdRoute = DeviceAccessIdRouteImport.update({
+  id: '/device-access_/$id',
+  path: '/device-access/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DeviceDependenciesIndexRoute = DeviceDependenciesIndexRouteImport.update({
   id: '/device-dependencies/',
   path: '/device-dependencies/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceLibraryBrowseRoute = DeviceLibraryBrowseRouteImport.update({
+  id: '/device-library_/browse',
+  path: '/device-library/browse',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceProfilesIndexRoute = DeviceProfilesIndexRouteImport.update({
@@ -1976,6 +2149,11 @@ const InterfacesNewRoute = InterfacesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => InterfacesRoute,
 } as any)
+const IoSystemsIdRoute = IoSystemsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => IoSystemsRoute,
+} as any)
 const IpRangesIndexRoute = IpRangesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -2171,6 +2349,11 @@ const MonitoringSettingsRoute = MonitoringSettingsRouteImport.update({
   path: '/monitoring/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MonitoringSnmpRoute = MonitoringSnmpRouteImport.update({
+  id: '/monitoring_/snmp',
+  path: '/monitoring/snmp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NatRulesIndexRoute = NatRulesIndexRouteImport.update({
   id: '/nat-rules/',
   path: '/nat-rules/',
@@ -2206,6 +2389,11 @@ const OxidizedIndexRoute = OxidizedIndexRouteImport.update({
   path: '/oxidized/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PeopleIdRoute = PeopleIdRouteImport.update({
+  id: '/people/$id',
+  path: '/people/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PermissionsIndexRoute = PermissionsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -2239,6 +2427,11 @@ const PlanningIndexRoute = PlanningIndexRouteImport.update({
 const PlanningBoardIdRoute = PlanningBoardIdRouteImport.update({
   id: '/planning/$boardId',
   path: '/planning/$boardId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlanningBoardsRoute = PlanningBoardsRouteImport.update({
+  id: '/planning/boards',
+  path: '/planning/boards',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlanningCalendarRoute = PlanningCalendarRouteImport.update({
@@ -2351,6 +2544,21 @@ const PrefixListsNewRoute = PrefixListsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => PrefixListsRoute,
 } as any)
+const PrefixRolesIndexRoute = PrefixRolesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
+const PrefixRolesIdRoute = PrefixRolesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
+const PrefixRolesNewRoute = PrefixRolesNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
 const PrefixesIndexRoute = PrefixesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -2370,6 +2578,11 @@ const PrefixesNewRoute = PrefixesNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => PrefixesRoute,
+} as any)
+const ProgramsNameRoute = ProgramsNameRouteImport.update({
+  id: '/programs/$name',
+  path: '/programs/$name',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProviderNetworksIndexRoute = ProviderNetworksIndexRouteImport.update({
   id: '/',
@@ -2621,6 +2834,16 @@ const ServiceTemplatesNewRoute = ServiceTemplatesNewRouteImport.update({
   path: '/service-templates/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServicenowIndexRoute = ServicenowIndexRouteImport.update({
+  id: '/servicenow/',
+  path: '/servicenow/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServicenowIdRoute = ServicenowIdRouteImport.update({
+  id: '/servicenow/$id',
+  path: '/servicenow/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ServicesIndexRoute = ServicesIndexRouteImport.update({
   id: '/services/',
   path: '/services/',
@@ -2644,6 +2867,11 @@ const SettingsAdminRoute = SettingsAdminRouteImport.update({
 const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   id: '/backups',
   path: '/backups',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsChangesRoute = SettingsChangesRouteImport.update({
+  id: '/changes',
+  path: '/changes',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsComponentsRoute = SettingsComponentsRouteImport.update({
@@ -2671,6 +2899,11 @@ const SettingsDeviceLibraryRoute = SettingsDeviceLibraryRouteImport.update({
   path: '/device-library',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsDevicesRoute = SettingsDevicesRouteImport.update({
+  id: '/devices',
+  path: '/devices',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsDirectoryRoute = SettingsDirectoryRouteImport.update({
   id: '/directory',
   path: '/directory',
@@ -2686,6 +2919,11 @@ const SettingsFloorplanRoute = SettingsFloorplanRouteImport.update({
   path: '/floorplan',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/general',
+  path: '/general',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -2694,6 +2932,11 @@ const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
 const SettingsLdapRoute = SettingsLdapRouteImport.update({
   id: '/ldap',
   path: '/ldap',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsLifecycleRoute = SettingsLifecycleRouteImport.update({
+  id: '/lifecycle',
+  path: '/lifecycle',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsMapsRoute = SettingsMapsRouteImport.update({
@@ -2712,6 +2955,16 @@ const SettingsMonitoringDefaultsRoute =
     path: '/monitoring-defaults',
     getParentRoute: () => SettingsRoute,
   } as any)
+const SettingsNetworkRoute = SettingsNetworkRouteImport.update({
+  id: '/network',
+  path: '/network',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPeopleRoute = SettingsPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsPluginsRoute = SettingsPluginsRouteImport.update({
   id: '/plugins',
   path: '/plugins',
@@ -2730,6 +2983,11 @@ const SettingsSecurityRoute = SettingsSecurityRouteImport.update({
 const SettingsSeparationRoute = SettingsSeparationRouteImport.update({
   id: '/separation',
   path: '/separation',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSignInRoute = SettingsSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsSiteRoute = SettingsSiteRouteImport.update({
@@ -2760,6 +3018,11 @@ const SettingsSsoRoute = SettingsSsoRouteImport.update({
 const SettingsTableDefaultsRoute = SettingsTableDefaultsRouteImport.update({
   id: '/table-defaults',
   path: '/table-defaults',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsTablesRoute = SettingsTablesRouteImport.update({
+  id: '/tables',
+  path: '/tables',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsTenantRoute = SettingsTenantRouteImport.update({
@@ -2827,6 +3090,21 @@ const StaticRoutesNewRoute = StaticRoutesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => StaticRoutesRoute,
 } as any)
+const StationsIndexRoute = StationsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => StationsRoute,
+} as any)
+const StationsIdRoute = StationsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => StationsRoute,
+} as any)
+const StationsNewRoute = StationsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => StationsRoute,
+} as any)
 const StatusesIndexRoute = StatusesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -2856,6 +3134,21 @@ const SupportContractsNewRoute = SupportContractsNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => SupportContractsRoute,
+} as any)
+const TagRulesIdRoute = TagRulesIdRouteImport.update({
+  id: '/tag-rules/$id',
+  path: '/tag-rules/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TagRulesNewRoute = TagRulesNewRouteImport.update({
+  id: '/tag-rules/new',
+  path: '/tag-rules/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TagRulesReadyMadeRoute = TagRulesReadyMadeRouteImport.update({
+  id: '/tag-rules/ready-made',
+  path: '/tag-rules/ready-made',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const TagsIndexRoute = TagsIndexRouteImport.update({
   id: '/',
@@ -3103,6 +3396,16 @@ const WindowsServersIdRoute = WindowsServersIdRouteImport.update({
   path: '/windows-servers/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WindowsUpdatesIndexRoute = WindowsUpdatesIndexRouteImport.update({
+  id: '/windows-updates/',
+  path: '/windows-updates/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WindowsUpdatesUpdateRoute = WindowsUpdatesUpdateRouteImport.update({
+  id: '/windows-updates/$update',
+  path: '/windows-updates/$update',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WirelessLanGroupsIndexRoute = WirelessLanGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3208,6 +3511,11 @@ const BgpSessionsIdEditRoute = BgpSessionsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => BgpSessionsRoute,
 } as any)
+const BlueprintsIdEditRoute = BlueprintsIdEditRouteImport.update({
+  id: '/blueprints/$id_/edit',
+  path: '/blueprints/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CabinetRolesIdEditRoute = CabinetRolesIdEditRouteImport.update({
   id: '/cabinet-roles/$id_/edit',
   path: '/cabinet-roles/$id/edit',
@@ -3273,6 +3581,11 @@ const ComplianceRulesIdEditRoute = ComplianceRulesIdEditRouteImport.update({
   path: '/compliance-rules/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ComplianceTypeIdRoute = ComplianceTypeIdRouteImport.update({
+  id: '/compliance_/$type/$id',
+  path: '/compliance/$type/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConfigBundlesIdEditRoute = ConfigBundlesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3322,6 +3635,11 @@ const DependencyMediaIdEditRoute = DependencyMediaIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
   getParentRoute: () => DependencyMediaRoute,
+} as any)
+const DeviceLibraryPacksIdRoute = DeviceLibraryPacksIdRouteImport.update({
+  id: '/device-library_/packs/$id',
+  path: '/device-library/packs/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceProfilesIdEditRoute = DeviceProfilesIdEditRouteImport.update({
   id: '/device-profiles/$id_/edit',
@@ -3388,10 +3706,20 @@ const GroupsIdEditRoute = GroupsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => GroupsRoute,
 } as any)
+const ImportRunsRunIdRoute = ImportRunsRunIdRouteImport.update({
+  id: '/runs/$runId',
+  path: '/runs/$runId',
+  getParentRoute: () => ImportRoute,
+} as any)
 const InterfacesIdEditRoute = InterfacesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
   getParentRoute: () => InterfacesRoute,
+} as any)
+const IoSystemsIdEditRoute = IoSystemsIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => IoSystemsRoute,
 } as any)
 const IpRangesIdEditRoute = IpRangesIdEditRouteImport.update({
   id: '/$id_/edit',
@@ -3528,6 +3856,11 @@ const PrefixListsIdEditRoute = PrefixListsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => PrefixListsRoute,
 } as any)
+const PrefixRolesIdEditRoute = PrefixRolesIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
 const PrefixesIdEditRoute = PrefixesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3640,6 +3973,11 @@ const StaticRoutesIdEditRoute = StaticRoutesIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => StaticRoutesRoute,
 } as any)
+const StationsIdEditRoute = StationsIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => StationsRoute,
+} as any)
 const StatusesIdEditRoute = StatusesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3649,6 +3987,11 @@ const SupportContractsIdEditRoute = SupportContractsIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
   getParentRoute: () => SupportContractsRoute,
+} as any)
+const TagRulesIdEditRoute = TagRulesIdEditRouteImport.update({
+  id: '/tag-rules/$id_/edit',
+  path: '/tag-rules/$id/edit',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const TagsIdEditRoute = TagsIdEditRouteImport.update({
   id: '/$id_/edit',
@@ -3796,6 +4139,7 @@ export interface FileRoutesByFullPath {
   '/config-bundles': typeof ConfigBundlesRouteWithChildren
   '/config-contexts': typeof ConfigContextsRouteWithChildren
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/contact-groups': typeof ContactGroupsRouteWithChildren
   '/contact-roles': typeof ContactRolesRouteWithChildren
   '/contacts': typeof ContactsRouteWithChildren
@@ -3803,8 +4147,11 @@ export interface FileRoutesByFullPath {
   '/cooling-sources': typeof CoolingSourcesRouteWithChildren
   '/custom-field-groups': typeof CustomFieldGroupsRouteWithChildren
   '/custom-fields': typeof CustomFieldsRouteWithChildren
+  '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
   '/devices': typeof DevicesRouteWithChildren
   '/discovery': typeof DiscoveryRouteWithChildren
@@ -3820,6 +4167,7 @@ export interface FileRoutesByFullPath {
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -3834,6 +4182,7 @@ export interface FileRoutesByFullPath {
   '/module-types': typeof ModuleTypesRouteWithChildren
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/ospf-areas': typeof OspfAreasRouteWithChildren
   '/permissions': typeof PermissionsRouteWithChildren
@@ -3843,7 +4192,9 @@ export interface FileRoutesByFullPath {
   '/port-utilization': typeof PortUtilizationRoute
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
+  '/preferences': typeof PreferencesRoute
   '/prefix-lists': typeof PrefixListsRouteWithChildren
+  '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
   '/provider-networks': typeof ProviderNetworksRouteWithChildren
   '/providers': typeof ProvidersRouteWithChildren
@@ -3856,6 +4207,7 @@ export interface FileRoutesByFullPath {
   '/routing-keychains': typeof RoutingKeychainsRouteWithChildren
   '/routing-policies': typeof RoutingPoliciesRouteWithChildren
   '/rpki-caches': typeof RpkiCachesRouteWithChildren
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/sensitivity-labels': typeof SensitivityLabelsRouteWithChildren
@@ -3864,6 +4216,7 @@ export interface FileRoutesByFullPath {
   '/site-map': typeof SiteMapRoute
   '/sites': typeof SitesRouteWithChildren
   '/static-routes': typeof StaticRoutesRouteWithChildren
+  '/stations': typeof StationsRouteWithChildren
   '/statuses': typeof StatusesRouteWithChildren
   '/support-contracts': typeof SupportContractsRouteWithChildren
   '/tags': typeof TagsRouteWithChildren
@@ -3904,6 +4257,9 @@ export interface FileRoutesByFullPath {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -3912,9 +4268,11 @@ export interface FileRoutesByFullPath {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -3951,8 +4309,11 @@ export interface FileRoutesByFullPath {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access/$id': typeof DeviceAccessIdRoute
+  '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -3984,6 +4345,7 @@ export interface FileRoutesByFullPath {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -4009,13 +4371,16 @@ export interface FileRoutesByFullPath {
   '/monitoring/performance': typeof MonitoringPerformanceRoute
   '/monitoring/policies': typeof MonitoringPoliciesRoute
   '/monitoring/settings': typeof MonitoringSettingsRoute
+  '/monitoring/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -4030,9 +4395,12 @@ export interface FileRoutesByFullPath {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -4066,32 +4434,41 @@ export interface FileRoutesByFullPath {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -4103,10 +4480,15 @@ export interface FileRoutesByFullPath {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -4136,6 +4518,7 @@ export interface FileRoutesByFullPath {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -4153,13 +4536,17 @@ export interface FileRoutesByFullPath {
   '/bgp-instances/': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups/': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints/': typeof BlueprintsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
   '/cables/': typeof CablesIndexRoute
+  '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
   '/certificate-requests/': typeof CertificateRequestsIndexRoute
   '/certificates/': typeof CertificatesIndexRoute
+  '/change-sets/': typeof ChangeSetsIndexRoute
   '/circuit-types/': typeof CircuitTypesIndexRoute
   '/circuits/': typeof CircuitsIndexRoute
   '/cluster-groups/': typeof ClusterGroupsIndexRoute
@@ -4177,6 +4564,7 @@ export interface FileRoutesByFullPath {
   '/custom-field-groups/': typeof CustomFieldGroupsIndexRoute
   '/custom-fields/': typeof CustomFieldsIndexRoute
   '/dashboards/': typeof DashboardsIndexRoute
+  '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
@@ -4228,6 +4616,7 @@ export interface FileRoutesByFullPath {
   '/power-feeds/': typeof PowerFeedsIndexRoute
   '/power-panels/': typeof PowerPanelsIndexRoute
   '/prefix-lists/': typeof PrefixListsIndexRoute
+  '/prefix-roles/': typeof PrefixRolesIndexRoute
   '/prefixes/': typeof PrefixesIndexRoute
   '/provider-networks/': typeof ProviderNetworksIndexRoute
   '/providers/': typeof ProvidersIndexRoute
@@ -4246,10 +4635,12 @@ export interface FileRoutesByFullPath {
   '/scripts/': typeof ScriptsIndexRoute
   '/sensitivity-labels/': typeof SensitivityLabelsIndexRoute
   '/service-templates/': typeof ServiceTemplatesIndexRoute
+  '/servicenow/': typeof ServicenowIndexRoute
   '/services/': typeof ServicesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
   '/static-routes/': typeof StaticRoutesIndexRoute
+  '/stations/': typeof StationsIndexRoute
   '/statuses/': typeof StatusesIndexRoute
   '/support-contracts/': typeof SupportContractsIndexRoute
   '/tags/': typeof TagsIndexRoute
@@ -4272,6 +4663,7 @@ export interface FileRoutesByFullPath {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -4287,6 +4679,7 @@ export interface FileRoutesByFullPath {
   '/bfd-profiles/$id/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -4300,6 +4693,7 @@ export interface FileRoutesByFullPath {
   '/communities/$id/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id/edit': typeof ContactGroupsIdEditRoute
@@ -4310,6 +4704,7 @@ export interface FileRoutesByFullPath {
   '/custom-field-groups/$id/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id/edit': typeof DependencyMediaIdEditRoute
+  '/device-library/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id/edit': typeof DeviceTypesIdEditRoute
@@ -4323,7 +4718,9 @@ export interface FileRoutesByFullPath {
   '/floor-tile-types/$id/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id/edit': typeof IpRolesIdEditRoute
   '/ips/$id/edit': typeof IpsIdEditRoute
@@ -4349,6 +4746,7 @@ export interface FileRoutesByFullPath {
   '/power-feeds/$id/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id/edit': typeof ProvidersIdEditRoute
@@ -4371,8 +4769,10 @@ export interface FileRoutesByFullPath {
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
   '/static-routes/$id/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
@@ -4408,19 +4808,26 @@ export interface FileRoutesByTo {
   '/change-log': typeof ChangeLogRoute
   '/compliance': typeof ComplianceRoute
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/fiber': typeof FiberRoute
   '/fiber-cables': typeof FiberCablesRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
   '/lifecycle': typeof LifecycleRoute
   '/login': typeof LoginRoute
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/port-utilization': typeof PortUtilizationRoute
+  '/preferences': typeof PreferencesRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/set-password': typeof SetPasswordRoute
@@ -4449,6 +4856,9 @@ export interface FileRoutesByTo {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -4457,9 +4867,11 @@ export interface FileRoutesByTo {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -4496,8 +4908,11 @@ export interface FileRoutesByTo {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access/$id': typeof DeviceAccessIdRoute
+  '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -4529,6 +4944,7 @@ export interface FileRoutesByTo {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -4554,13 +4970,16 @@ export interface FileRoutesByTo {
   '/monitoring/performance': typeof MonitoringPerformanceRoute
   '/monitoring/policies': typeof MonitoringPoliciesRoute
   '/monitoring/settings': typeof MonitoringSettingsRoute
+  '/monitoring/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -4575,9 +4994,12 @@ export interface FileRoutesByTo {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -4611,32 +5033,41 @@ export interface FileRoutesByTo {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -4648,10 +5079,15 @@ export interface FileRoutesByTo {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -4681,6 +5117,7 @@ export interface FileRoutesByTo {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -4698,13 +5135,17 @@ export interface FileRoutesByTo {
   '/bgp-instances': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints': typeof BlueprintsIndexRoute
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
   '/cables': typeof CablesIndexRoute
+  '/catalyst': typeof CatalystIndexRoute
   '/certificate-issuers': typeof CertificateIssuersIndexRoute
   '/certificate-requests': typeof CertificateRequestsIndexRoute
   '/certificates': typeof CertificatesIndexRoute
+  '/change-sets': typeof ChangeSetsIndexRoute
   '/circuit-types': typeof CircuitTypesIndexRoute
   '/circuits': typeof CircuitsIndexRoute
   '/cluster-groups': typeof ClusterGroupsIndexRoute
@@ -4722,6 +5163,7 @@ export interface FileRoutesByTo {
   '/custom-field-groups': typeof CustomFieldGroupsIndexRoute
   '/custom-fields': typeof CustomFieldsIndexRoute
   '/dashboards': typeof DashboardsIndexRoute
+  '/deliveries': typeof DeliveriesIndexRoute
   '/dependency-media': typeof DependencyMediaIndexRoute
   '/device-dependencies': typeof DeviceDependenciesIndexRoute
   '/device-profiles': typeof DeviceProfilesIndexRoute
@@ -4773,6 +5215,7 @@ export interface FileRoutesByTo {
   '/power-feeds': typeof PowerFeedsIndexRoute
   '/power-panels': typeof PowerPanelsIndexRoute
   '/prefix-lists': typeof PrefixListsIndexRoute
+  '/prefix-roles': typeof PrefixRolesIndexRoute
   '/prefixes': typeof PrefixesIndexRoute
   '/provider-networks': typeof ProviderNetworksIndexRoute
   '/providers': typeof ProvidersIndexRoute
@@ -4791,10 +5234,12 @@ export interface FileRoutesByTo {
   '/scripts': typeof ScriptsIndexRoute
   '/sensitivity-labels': typeof SensitivityLabelsIndexRoute
   '/service-templates': typeof ServiceTemplatesIndexRoute
+  '/servicenow': typeof ServicenowIndexRoute
   '/services': typeof ServicesIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/sites': typeof SitesIndexRoute
   '/static-routes': typeof StaticRoutesIndexRoute
+  '/stations': typeof StationsIndexRoute
   '/statuses': typeof StatusesIndexRoute
   '/support-contracts': typeof SupportContractsIndexRoute
   '/tags': typeof TagsIndexRoute
@@ -4817,6 +5262,7 @@ export interface FileRoutesByTo {
   '/watched-endpoints': typeof WatchedEndpointsIndexRoute
   '/webhooks': typeof WebhooksIndexRoute
   '/windows-servers': typeof WindowsServersIndexRoute
+  '/windows-updates': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans': typeof WirelessLansIndexRoute
   '/zabbix': typeof ZabbixIndexRoute
@@ -4832,6 +5278,7 @@ export interface FileRoutesByTo {
   '/bfd-profiles/$id/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -4845,6 +5292,7 @@ export interface FileRoutesByTo {
   '/communities/$id/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id/edit': typeof ContactGroupsIdEditRoute
@@ -4855,6 +5303,7 @@ export interface FileRoutesByTo {
   '/custom-field-groups/$id/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id/edit': typeof DependencyMediaIdEditRoute
+  '/device-library/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id/edit': typeof DeviceTypesIdEditRoute
@@ -4868,7 +5317,9 @@ export interface FileRoutesByTo {
   '/floor-tile-types/$id/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id/edit': typeof IpRolesIdEditRoute
   '/ips/$id/edit': typeof IpsIdEditRoute
@@ -4894,6 +5345,7 @@ export interface FileRoutesByTo {
   '/power-feeds/$id/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id/edit': typeof ProvidersIdEditRoute
@@ -4916,8 +5368,10 @@ export interface FileRoutesByTo {
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
   '/static-routes/$id/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
@@ -4969,6 +5423,7 @@ export interface FileRoutesById {
   '/config-bundles': typeof ConfigBundlesRouteWithChildren
   '/config-contexts': typeof ConfigContextsRouteWithChildren
   '/config-drift': typeof ConfigDriftRoute
+  '/confirmed': typeof ConfirmedRoute
   '/contact-groups': typeof ContactGroupsRouteWithChildren
   '/contact-roles': typeof ContactRolesRouteWithChildren
   '/contacts': typeof ContactsRouteWithChildren
@@ -4976,8 +5431,11 @@ export interface FileRoutesById {
   '/cooling-sources': typeof CoolingSourcesRouteWithChildren
   '/custom-field-groups': typeof CustomFieldGroupsRouteWithChildren
   '/custom-fields': typeof CustomFieldsRouteWithChildren
+  '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
+  '/device-access': typeof DeviceAccessRoute
+  '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
   '/devices': typeof DevicesRouteWithChildren
   '/discovery': typeof DiscoveryRouteWithChildren
@@ -4993,6 +5451,7 @@ export interface FileRoutesById {
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -5007,6 +5466,7 @@ export interface FileRoutesById {
   '/module-types': typeof ModuleTypesRouteWithChildren
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/ospf-areas': typeof OspfAreasRouteWithChildren
   '/permissions': typeof PermissionsRouteWithChildren
@@ -5016,7 +5476,9 @@ export interface FileRoutesById {
   '/port-utilization': typeof PortUtilizationRoute
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
+  '/preferences': typeof PreferencesRoute
   '/prefix-lists': typeof PrefixListsRouteWithChildren
+  '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
   '/provider-networks': typeof ProviderNetworksRouteWithChildren
   '/providers': typeof ProvidersRouteWithChildren
@@ -5029,6 +5491,7 @@ export interface FileRoutesById {
   '/routing-keychains': typeof RoutingKeychainsRouteWithChildren
   '/routing-policies': typeof RoutingPoliciesRouteWithChildren
   '/rpki-caches': typeof RpkiCachesRouteWithChildren
+  '/rules': typeof RulesRoute
   '/saved-filters': typeof SavedFiltersRoute
   '/search': typeof SearchRoute
   '/sensitivity-labels': typeof SensitivityLabelsRouteWithChildren
@@ -5037,6 +5500,7 @@ export interface FileRoutesById {
   '/site-map': typeof SiteMapRoute
   '/sites': typeof SitesRouteWithChildren
   '/static-routes': typeof StaticRoutesRouteWithChildren
+  '/stations': typeof StationsRouteWithChildren
   '/statuses': typeof StatusesRouteWithChildren
   '/support-contracts': typeof SupportContractsRouteWithChildren
   '/tags': typeof TagsRouteWithChildren
@@ -5077,6 +5541,9 @@ export interface FileRoutesById {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -5085,9 +5552,11 @@ export interface FileRoutesById {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log_/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -5124,8 +5593,11 @@ export interface FileRoutesById {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/device-access_/$id': typeof DeviceAccessIdRoute
+  '/device-library_/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
   '/device-profiles/new': typeof DeviceProfilesNewRoute
   '/device-roles/$id': typeof DeviceRolesIdRoute
@@ -5157,6 +5629,7 @@ export interface FileRoutesById {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -5182,13 +5655,16 @@ export interface FileRoutesById {
   '/monitoring_/performance': typeof MonitoringPerformanceRoute
   '/monitoring_/policies': typeof MonitoringPoliciesRoute
   '/monitoring_/settings': typeof MonitoringSettingsRoute
+  '/monitoring_/snmp': typeof MonitoringSnmpRoute
   '/nat-rules/$id': typeof NatRulesIdRoute
   '/ospf-areas/$id': typeof OspfAreasIdRoute
   '/ospf-areas/new': typeof OspfAreasNewRoute
+  '/people/$id': typeof PeopleIdRoute
   '/permissions/new': typeof PermissionsNewRoute
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -5203,9 +5679,12 @@ export interface FileRoutesById {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
+  '/programs/$name': typeof ProgramsNameRoute
   '/provider-networks/$id': typeof ProviderNetworksIdRoute
   '/provider-networks/new': typeof ProviderNetworksNewRoute
   '/providers/$id': typeof ProvidersIdRoute
@@ -5239,32 +5718,41 @@ export interface FileRoutesById {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/changes': typeof SettingsChangesRoute
   '/settings/components': typeof SettingsComponentsRoute
   '/settings/connect': typeof SettingsConnectRoute
   '/settings/credentials': typeof SettingsCredentialsRoute
   '/settings/device-fields': typeof SettingsDeviceFieldsRoute
   '/settings/device-library': typeof SettingsDeviceLibraryRoute
+  '/settings/devices': typeof SettingsDevicesRoute
   '/settings/directory': typeof SettingsDirectoryRoute
   '/settings/email': typeof SettingsEmailRoute
   '/settings/floorplan': typeof SettingsFloorplanRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/ldap': typeof SettingsLdapRoute
+  '/settings/lifecycle': typeof SettingsLifecycleRoute
   '/settings/maps': typeof SettingsMapsRoute
   '/settings/monitoring': typeof SettingsMonitoringRoute
   '/settings/monitoring-defaults': typeof SettingsMonitoringDefaultsRoute
+  '/settings/network': typeof SettingsNetworkRoute
+  '/settings/people': typeof SettingsPeopleRoute
   '/settings/plugins': typeof SettingsPluginsRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
   '/settings/security': typeof SettingsSecurityRoute
   '/settings/separation': typeof SettingsSeparationRoute
+  '/settings/sign-in': typeof SettingsSignInRoute
   '/settings/site': typeof SettingsSiteRoute
   '/settings/sites': typeof SettingsSitesRoute
   '/settings/snmp': typeof SettingsSnmpRoute
   '/settings/snmp-sensors': typeof SettingsSnmpSensorsRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/settings/table-defaults': typeof SettingsTableDefaultsRoute
+  '/settings/tables': typeof SettingsTablesRoute
   '/settings/tenant': typeof SettingsTenantRoute
   '/settings/tenant-email': typeof SettingsTenantEmailRoute
   '/settings/tenant-ldap': typeof SettingsTenantLdapRoute
@@ -5276,10 +5764,15 @@ export interface FileRoutesById {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
   '/support-contracts/new': typeof SupportContractsNewRoute
+  '/tag-rules/$id': typeof TagRulesIdRoute
+  '/tag-rules/new': typeof TagRulesNewRoute
+  '/tag-rules/ready-made': typeof TagRulesReadyMadeRoute
   '/tags/$id': typeof TagsIdRoute
   '/tags/new': typeof TagsNewRoute
   '/tenants/$id': typeof TenantsIdRoute
@@ -5309,6 +5802,7 @@ export interface FileRoutesById {
   '/vulnerabilities/$id': typeof VulnerabilitiesIdRoute
   '/webhooks/new': typeof WebhooksNewRoute
   '/windows-servers/$id': typeof WindowsServersIdRoute
+  '/windows-updates/$update': typeof WindowsUpdatesUpdateRoute
   '/wireless-lan-groups/$id': typeof WirelessLanGroupsIdRoute
   '/wireless-lan-groups/new': typeof WirelessLanGroupsNewRoute
   '/wireless-lans/$id': typeof WirelessLansIdRoute
@@ -5326,13 +5820,17 @@ export interface FileRoutesById {
   '/bgp-instances/': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups/': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints/': typeof BlueprintsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
   '/cables/': typeof CablesIndexRoute
+  '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
   '/certificate-requests/': typeof CertificateRequestsIndexRoute
   '/certificates/': typeof CertificatesIndexRoute
+  '/change-sets/': typeof ChangeSetsIndexRoute
   '/circuit-types/': typeof CircuitTypesIndexRoute
   '/circuits/': typeof CircuitsIndexRoute
   '/cluster-groups/': typeof ClusterGroupsIndexRoute
@@ -5350,6 +5848,7 @@ export interface FileRoutesById {
   '/custom-field-groups/': typeof CustomFieldGroupsIndexRoute
   '/custom-fields/': typeof CustomFieldsIndexRoute
   '/dashboards/': typeof DashboardsIndexRoute
+  '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
@@ -5401,6 +5900,7 @@ export interface FileRoutesById {
   '/power-feeds/': typeof PowerFeedsIndexRoute
   '/power-panels/': typeof PowerPanelsIndexRoute
   '/prefix-lists/': typeof PrefixListsIndexRoute
+  '/prefix-roles/': typeof PrefixRolesIndexRoute
   '/prefixes/': typeof PrefixesIndexRoute
   '/provider-networks/': typeof ProviderNetworksIndexRoute
   '/providers/': typeof ProvidersIndexRoute
@@ -5419,10 +5919,12 @@ export interface FileRoutesById {
   '/scripts/': typeof ScriptsIndexRoute
   '/sensitivity-labels/': typeof SensitivityLabelsIndexRoute
   '/service-templates/': typeof ServiceTemplatesIndexRoute
+  '/servicenow/': typeof ServicenowIndexRoute
   '/services/': typeof ServicesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
   '/static-routes/': typeof StaticRoutesIndexRoute
+  '/stations/': typeof StationsIndexRoute
   '/statuses/': typeof StatusesIndexRoute
   '/support-contracts/': typeof SupportContractsIndexRoute
   '/tags/': typeof TagsIndexRoute
@@ -5445,6 +5947,7 @@ export interface FileRoutesById {
   '/watched-endpoints/': typeof WatchedEndpointsIndexRoute
   '/webhooks/': typeof WebhooksIndexRoute
   '/windows-servers/': typeof WindowsServersIndexRoute
+  '/windows-updates/': typeof WindowsUpdatesIndexRoute
   '/wireless-lan-groups/': typeof WirelessLanGroupsIndexRoute
   '/wireless-lans/': typeof WirelessLansIndexRoute
   '/zabbix/': typeof ZabbixIndexRoute
@@ -5460,6 +5963,7 @@ export interface FileRoutesById {
   '/bfd-profiles/$id_/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id_/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id_/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id_/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id_/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id_/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id_/edit': typeof CabinetsIdEditRoute
@@ -5473,6 +5977,7 @@ export interface FileRoutesById {
   '/communities/$id_/edit': typeof CommunitiesIdEditRoute
   '/community-lists/$id_/edit': typeof CommunityListsIdEditRoute
   '/compliance-rules/$id_/edit': typeof ComplianceRulesIdEditRoute
+  '/compliance_/$type/$id': typeof ComplianceTypeIdRoute
   '/config-bundles/$id_/edit': typeof ConfigBundlesIdEditRoute
   '/config-contexts/$id_/edit': typeof ConfigContextsIdEditRoute
   '/contact-groups/$id_/edit': typeof ContactGroupsIdEditRoute
@@ -5483,6 +5988,7 @@ export interface FileRoutesById {
   '/custom-field-groups/$id_/edit': typeof CustomFieldGroupsIdEditRoute
   '/custom-fields/$id_/edit': typeof CustomFieldsIdEditRoute
   '/dependency-media/$id_/edit': typeof DependencyMediaIdEditRoute
+  '/device-library_/packs/$id': typeof DeviceLibraryPacksIdRoute
   '/device-profiles/$id_/edit': typeof DeviceProfilesIdEditRoute
   '/device-roles/$id_/edit': typeof DeviceRolesIdEditRoute
   '/device-types/$id_/edit': typeof DeviceTypesIdEditRoute
@@ -5496,7 +6002,9 @@ export interface FileRoutesById {
   '/floor-tile-types/$id_/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id_/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id_/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id_/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id_/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id_/edit': typeof IpRolesIdEditRoute
   '/ips/$id_/edit': typeof IpsIdEditRoute
@@ -5522,6 +6030,7 @@ export interface FileRoutesById {
   '/power-feeds/$id_/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id_/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id_/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id_/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id_/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id_/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id_/edit': typeof ProvidersIdEditRoute
@@ -5544,8 +6053,10 @@ export interface FileRoutesById {
   '/silences/$id_/edit': typeof SilencesIdEditRoute
   '/sites/$id_/edit': typeof SitesIdEditRoute
   '/static-routes/$id_/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id_/edit': typeof StationsIdEditRoute
   '/statuses/$id_/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id_/edit': typeof SupportContractsIdEditRoute
+  '/tag-rules/$id_/edit': typeof TagRulesIdEditRoute
   '/tags/$id_/edit': typeof TagsIdEditRoute
   '/tenants/$id_/edit': typeof TenantsIdEditRoute
   '/tunnel-groups/$id_/edit': typeof TunnelGroupsIdEditRoute
@@ -5598,6 +6109,7 @@ export interface FileRouteTypes {
     | '/config-bundles'
     | '/config-contexts'
     | '/config-drift'
+    | '/confirmed'
     | '/contact-groups'
     | '/contact-roles'
     | '/contacts'
@@ -5605,8 +6117,11 @@ export interface FileRouteTypes {
     | '/cooling-sources'
     | '/custom-field-groups'
     | '/custom-fields'
+    | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/device-types'
     | '/devices'
     | '/discovery'
@@ -5622,6 +6137,7 @@ export interface FileRouteTypes {
     | '/import'
     | '/interfaces'
     | '/inventory'
+    | '/io-systems'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -5636,6 +6152,7 @@ export interface FileRouteTypes {
     | '/module-types'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/ospf-areas'
     | '/permissions'
@@ -5645,7 +6162,9 @@ export interface FileRouteTypes {
     | '/port-utilization'
     | '/power-feeds'
     | '/power-panels'
+    | '/preferences'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -5658,6 +6177,7 @@ export interface FileRouteTypes {
     | '/routing-keychains'
     | '/routing-policies'
     | '/rpki-caches'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/sensitivity-labels'
@@ -5666,6 +6186,7 @@ export interface FileRouteTypes {
     | '/site-map'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -5706,6 +6227,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -5714,9 +6238,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -5753,8 +6279,11 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access/$id'
+    | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -5786,6 +6315,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -5811,13 +6341,16 @@ export interface FileRouteTypes {
     | '/monitoring/performance'
     | '/monitoring/policies'
     | '/monitoring/settings'
+    | '/monitoring/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -5832,9 +6365,12 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -5868,32 +6404,41 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -5905,10 +6450,15 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -5938,6 +6488,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -5955,13 +6506,17 @@ export interface FileRouteTypes {
     | '/bgp-instances/'
     | '/bgp-peer-groups/'
     | '/bgp-sessions/'
+    | '/blueprint-deployments/'
+    | '/blueprints/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
     | '/cables/'
+    | '/catalyst/'
     | '/certificate-issuers/'
     | '/certificate-requests/'
     | '/certificates/'
+    | '/change-sets/'
     | '/circuit-types/'
     | '/circuits/'
     | '/cluster-groups/'
@@ -5979,6 +6534,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/'
     | '/custom-fields/'
     | '/dashboards/'
+    | '/deliveries/'
     | '/dependency-media/'
     | '/device-dependencies/'
     | '/device-profiles/'
@@ -6030,6 +6586,7 @@ export interface FileRouteTypes {
     | '/power-feeds/'
     | '/power-panels/'
     | '/prefix-lists/'
+    | '/prefix-roles/'
     | '/prefixes/'
     | '/provider-networks/'
     | '/providers/'
@@ -6048,10 +6605,12 @@ export interface FileRouteTypes {
     | '/scripts/'
     | '/sensitivity-labels/'
     | '/service-templates/'
+    | '/servicenow/'
     | '/services/'
     | '/settings/'
     | '/sites/'
     | '/static-routes/'
+    | '/stations/'
     | '/statuses/'
     | '/support-contracts/'
     | '/tags/'
@@ -6074,6 +6633,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -6089,6 +6649,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id/edit'
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
+    | '/blueprints/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -6102,6 +6663,7 @@ export interface FileRouteTypes {
     | '/communities/$id/edit'
     | '/community-lists/$id/edit'
     | '/compliance-rules/$id/edit'
+    | '/compliance/$type/$id'
     | '/config-bundles/$id/edit'
     | '/config-contexts/$id/edit'
     | '/contact-groups/$id/edit'
@@ -6112,6 +6674,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id/edit'
     | '/custom-fields/$id/edit'
     | '/dependency-media/$id/edit'
+    | '/device-library/packs/$id'
     | '/device-profiles/$id/edit'
     | '/device-roles/$id/edit'
     | '/device-types/$id/edit'
@@ -6125,7 +6688,9 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id/edit'
+    | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
     | '/ip-roles/$id/edit'
     | '/ips/$id/edit'
@@ -6151,6 +6716,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id/edit'
     | '/power-panels/$id/edit'
     | '/prefix-lists/$id/edit'
+    | '/prefix-roles/$id/edit'
     | '/prefixes/$id/edit'
     | '/provider-networks/$id/edit'
     | '/providers/$id/edit'
@@ -6173,8 +6739,10 @@ export interface FileRouteTypes {
     | '/silences/$id/edit'
     | '/sites/$id/edit'
     | '/static-routes/$id/edit'
+    | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
+    | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
     | '/tunnel-groups/$id/edit'
@@ -6210,19 +6778,26 @@ export interface FileRouteTypes {
     | '/change-log'
     | '/compliance'
     | '/config-drift'
+    | '/confirmed'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/fiber'
     | '/fiber-cables'
     | '/forgot-password'
     | '/inventory'
+    | '/io-systems'
     | '/ip-statuses'
     | '/lifecycle'
     | '/login'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/port-utilization'
+    | '/preferences'
     | '/reset-password'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/set-password'
@@ -6251,6 +6826,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -6259,9 +6837,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -6298,8 +6878,11 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access/$id'
+    | '/device-library/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -6331,6 +6914,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -6356,13 +6940,16 @@ export interface FileRouteTypes {
     | '/monitoring/performance'
     | '/monitoring/policies'
     | '/monitoring/settings'
+    | '/monitoring/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -6377,9 +6964,12 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -6413,32 +7003,41 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -6450,10 +7049,15 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -6483,6 +7087,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -6500,13 +7105,17 @@ export interface FileRouteTypes {
     | '/bgp-instances'
     | '/bgp-peer-groups'
     | '/bgp-sessions'
+    | '/blueprint-deployments'
+    | '/blueprints'
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
     | '/cables'
+    | '/catalyst'
     | '/certificate-issuers'
     | '/certificate-requests'
     | '/certificates'
+    | '/change-sets'
     | '/circuit-types'
     | '/circuits'
     | '/cluster-groups'
@@ -6524,6 +7133,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups'
     | '/custom-fields'
     | '/dashboards'
+    | '/deliveries'
     | '/dependency-media'
     | '/device-dependencies'
     | '/device-profiles'
@@ -6575,6 +7185,7 @@ export interface FileRouteTypes {
     | '/power-feeds'
     | '/power-panels'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -6593,10 +7204,12 @@ export interface FileRouteTypes {
     | '/scripts'
     | '/sensitivity-labels'
     | '/service-templates'
+    | '/servicenow'
     | '/services'
     | '/settings'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -6619,6 +7232,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints'
     | '/webhooks'
     | '/windows-servers'
+    | '/windows-updates'
     | '/wireless-lan-groups'
     | '/wireless-lans'
     | '/zabbix'
@@ -6634,6 +7248,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id/edit'
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
+    | '/blueprints/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -6647,6 +7262,7 @@ export interface FileRouteTypes {
     | '/communities/$id/edit'
     | '/community-lists/$id/edit'
     | '/compliance-rules/$id/edit'
+    | '/compliance/$type/$id'
     | '/config-bundles/$id/edit'
     | '/config-contexts/$id/edit'
     | '/contact-groups/$id/edit'
@@ -6657,6 +7273,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id/edit'
     | '/custom-fields/$id/edit'
     | '/dependency-media/$id/edit'
+    | '/device-library/packs/$id'
     | '/device-profiles/$id/edit'
     | '/device-roles/$id/edit'
     | '/device-types/$id/edit'
@@ -6670,7 +7287,9 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id/edit'
+    | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
     | '/ip-roles/$id/edit'
     | '/ips/$id/edit'
@@ -6696,6 +7315,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id/edit'
     | '/power-panels/$id/edit'
     | '/prefix-lists/$id/edit'
+    | '/prefix-roles/$id/edit'
     | '/prefixes/$id/edit'
     | '/provider-networks/$id/edit'
     | '/providers/$id/edit'
@@ -6718,8 +7338,10 @@ export interface FileRouteTypes {
     | '/silences/$id/edit'
     | '/sites/$id/edit'
     | '/static-routes/$id/edit'
+    | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
+    | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
     | '/tunnel-groups/$id/edit'
@@ -6770,6 +7392,7 @@ export interface FileRouteTypes {
     | '/config-bundles'
     | '/config-contexts'
     | '/config-drift'
+    | '/confirmed'
     | '/contact-groups'
     | '/contact-roles'
     | '/contacts'
@@ -6777,8 +7400,11 @@ export interface FileRouteTypes {
     | '/cooling-sources'
     | '/custom-field-groups'
     | '/custom-fields'
+    | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
+    | '/device-access'
+    | '/device-library'
     | '/device-types'
     | '/devices'
     | '/discovery'
@@ -6794,6 +7420,7 @@ export interface FileRouteTypes {
     | '/import'
     | '/interfaces'
     | '/inventory'
+    | '/io-systems'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -6808,6 +7435,7 @@ export interface FileRouteTypes {
     | '/module-types'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/ospf-areas'
     | '/permissions'
@@ -6817,7 +7445,9 @@ export interface FileRouteTypes {
     | '/port-utilization'
     | '/power-feeds'
     | '/power-panels'
+    | '/preferences'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -6830,6 +7460,7 @@ export interface FileRouteTypes {
     | '/routing-keychains'
     | '/routing-policies'
     | '/rpki-caches'
+    | '/rules'
     | '/saved-filters'
     | '/search'
     | '/sensitivity-labels'
@@ -6838,6 +7469,7 @@ export interface FileRouteTypes {
     | '/site-map'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -6878,6 +7510,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -6886,9 +7521,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log_/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -6925,8 +7562,11 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/device-access_/$id'
+    | '/device-library_/browse'
     | '/device-profiles/$id'
     | '/device-profiles/new'
     | '/device-roles/$id'
@@ -6958,6 +7598,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -6983,13 +7624,16 @@ export interface FileRouteTypes {
     | '/monitoring_/performance'
     | '/monitoring_/policies'
     | '/monitoring_/settings'
+    | '/monitoring_/snmp'
     | '/nat-rules/$id'
     | '/ospf-areas/$id'
     | '/ospf-areas/new'
+    | '/people/$id'
     | '/permissions/new'
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -7004,9 +7648,12 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
+    | '/programs/$name'
     | '/provider-networks/$id'
     | '/provider-networks/new'
     | '/providers/$id'
@@ -7040,32 +7687,41 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
+    | '/settings/changes'
     | '/settings/components'
     | '/settings/connect'
     | '/settings/credentials'
     | '/settings/device-fields'
     | '/settings/device-library'
+    | '/settings/devices'
     | '/settings/directory'
     | '/settings/email'
     | '/settings/floorplan'
+    | '/settings/general'
     | '/settings/integrations'
     | '/settings/ldap'
+    | '/settings/lifecycle'
     | '/settings/maps'
     | '/settings/monitoring'
     | '/settings/monitoring-defaults'
+    | '/settings/network'
+    | '/settings/people'
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/security'
     | '/settings/separation'
+    | '/settings/sign-in'
     | '/settings/site'
     | '/settings/sites'
     | '/settings/snmp'
     | '/settings/snmp-sensors'
     | '/settings/sso'
     | '/settings/table-defaults'
+    | '/settings/tables'
     | '/settings/tenant'
     | '/settings/tenant-email'
     | '/settings/tenant-ldap'
@@ -7077,10 +7733,15 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
     | '/support-contracts/new'
+    | '/tag-rules/$id'
+    | '/tag-rules/new'
+    | '/tag-rules/ready-made'
     | '/tags/$id'
     | '/tags/new'
     | '/tenants/$id'
@@ -7110,6 +7771,7 @@ export interface FileRouteTypes {
     | '/vulnerabilities/$id'
     | '/webhooks/new'
     | '/windows-servers/$id'
+    | '/windows-updates/$update'
     | '/wireless-lan-groups/$id'
     | '/wireless-lan-groups/new'
     | '/wireless-lans/$id'
@@ -7127,13 +7789,17 @@ export interface FileRouteTypes {
     | '/bgp-instances/'
     | '/bgp-peer-groups/'
     | '/bgp-sessions/'
+    | '/blueprint-deployments/'
+    | '/blueprints/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
     | '/cables/'
+    | '/catalyst/'
     | '/certificate-issuers/'
     | '/certificate-requests/'
     | '/certificates/'
+    | '/change-sets/'
     | '/circuit-types/'
     | '/circuits/'
     | '/cluster-groups/'
@@ -7151,6 +7817,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/'
     | '/custom-fields/'
     | '/dashboards/'
+    | '/deliveries/'
     | '/dependency-media/'
     | '/device-dependencies/'
     | '/device-profiles/'
@@ -7202,6 +7869,7 @@ export interface FileRouteTypes {
     | '/power-feeds/'
     | '/power-panels/'
     | '/prefix-lists/'
+    | '/prefix-roles/'
     | '/prefixes/'
     | '/provider-networks/'
     | '/providers/'
@@ -7220,10 +7888,12 @@ export interface FileRouteTypes {
     | '/scripts/'
     | '/sensitivity-labels/'
     | '/service-templates/'
+    | '/servicenow/'
     | '/services/'
     | '/settings/'
     | '/sites/'
     | '/static-routes/'
+    | '/stations/'
     | '/statuses/'
     | '/support-contracts/'
     | '/tags/'
@@ -7246,6 +7916,7 @@ export interface FileRouteTypes {
     | '/watched-endpoints/'
     | '/webhooks/'
     | '/windows-servers/'
+    | '/windows-updates/'
     | '/wireless-lan-groups/'
     | '/wireless-lans/'
     | '/zabbix/'
@@ -7261,6 +7932,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id_/edit'
     | '/bgp-peer-groups/$id_/edit'
     | '/bgp-sessions/$id_/edit'
+    | '/blueprints/$id_/edit'
     | '/cabinet-roles/$id_/edit'
     | '/cabinet-types/$id_/edit'
     | '/cabinets/$id_/edit'
@@ -7274,6 +7946,7 @@ export interface FileRouteTypes {
     | '/communities/$id_/edit'
     | '/community-lists/$id_/edit'
     | '/compliance-rules/$id_/edit'
+    | '/compliance_/$type/$id'
     | '/config-bundles/$id_/edit'
     | '/config-contexts/$id_/edit'
     | '/contact-groups/$id_/edit'
@@ -7284,6 +7957,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/$id_/edit'
     | '/custom-fields/$id_/edit'
     | '/dependency-media/$id_/edit'
+    | '/device-library_/packs/$id'
     | '/device-profiles/$id_/edit'
     | '/device-roles/$id_/edit'
     | '/device-types/$id_/edit'
@@ -7297,7 +7971,9 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id_/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id_/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id_/edit'
+    | '/io-systems/$id_/edit'
     | '/ip-ranges/$id_/edit'
     | '/ip-roles/$id_/edit'
     | '/ips/$id_/edit'
@@ -7323,6 +7999,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id_/edit'
     | '/power-panels/$id_/edit'
     | '/prefix-lists/$id_/edit'
+    | '/prefix-roles/$id_/edit'
     | '/prefixes/$id_/edit'
     | '/provider-networks/$id_/edit'
     | '/providers/$id_/edit'
@@ -7345,8 +8022,10 @@ export interface FileRouteTypes {
     | '/silences/$id_/edit'
     | '/sites/$id_/edit'
     | '/static-routes/$id_/edit'
+    | '/stations/$id_/edit'
     | '/statuses/$id_/edit'
     | '/support-contracts/$id_/edit'
+    | '/tag-rules/$id_/edit'
     | '/tags/$id_/edit'
     | '/tenants/$id_/edit'
     | '/tunnel-groups/$id_/edit'
@@ -7398,6 +8077,7 @@ export interface RootRouteChildren {
   ConfigBundlesRoute: typeof ConfigBundlesRouteWithChildren
   ConfigContextsRoute: typeof ConfigContextsRouteWithChildren
   ConfigDriftRoute: typeof ConfigDriftRoute
+  ConfirmedRoute: typeof ConfirmedRoute
   ContactGroupsRoute: typeof ContactGroupsRouteWithChildren
   ContactRolesRoute: typeof ContactRolesRouteWithChildren
   ContactsRoute: typeof ContactsRouteWithChildren
@@ -7405,8 +8085,11 @@ export interface RootRouteChildren {
   CoolingSourcesRoute: typeof CoolingSourcesRouteWithChildren
   CustomFieldGroupsRoute: typeof CustomFieldGroupsRouteWithChildren
   CustomFieldsRoute: typeof CustomFieldsRouteWithChildren
+  DeliveriesRoute: typeof DeliveriesRouteWithChildren
   DependencyMediaRoute: typeof DependencyMediaRouteWithChildren
   DeployRunsRoute: typeof DeployRunsRoute
+  DeviceAccessRoute: typeof DeviceAccessRoute
+  DeviceLibraryRoute: typeof DeviceLibraryRoute
   DeviceTypesRoute: typeof DeviceTypesRouteWithChildren
   DevicesRoute: typeof DevicesRouteWithChildren
   DiscoveryRoute: typeof DiscoveryRouteWithChildren
@@ -7422,6 +8105,7 @@ export interface RootRouteChildren {
   ImportRoute: typeof ImportRouteWithChildren
   InterfacesRoute: typeof InterfacesRouteWithChildren
   InventoryRoute: typeof InventoryRoute
+  IoSystemsRoute: typeof IoSystemsRouteWithChildren
   IpRangesRoute: typeof IpRangesRouteWithChildren
   IpRolesRoute: typeof IpRolesRouteWithChildren
   IpStatusesRoute: typeof IpStatusesRoute
@@ -7436,6 +8120,7 @@ export interface RootRouteChildren {
   ModuleTypesRoute: typeof ModuleTypesRouteWithChildren
   MonitoringRoute: typeof MonitoringRoute
   MonitoringEnginesRoute: typeof MonitoringEnginesRoute
+  NeighboursRoute: typeof NeighboursRoute
   NotificationsRoute: typeof NotificationsRoute
   OspfAreasRoute: typeof OspfAreasRouteWithChildren
   PermissionsRoute: typeof PermissionsRouteWithChildren
@@ -7445,7 +8130,9 @@ export interface RootRouteChildren {
   PortUtilizationRoute: typeof PortUtilizationRoute
   PowerFeedsRoute: typeof PowerFeedsRouteWithChildren
   PowerPanelsRoute: typeof PowerPanelsRouteWithChildren
+  PreferencesRoute: typeof PreferencesRoute
   PrefixListsRoute: typeof PrefixListsRouteWithChildren
+  PrefixRolesRoute: typeof PrefixRolesRouteWithChildren
   PrefixesRoute: typeof PrefixesRouteWithChildren
   ProviderNetworksRoute: typeof ProviderNetworksRouteWithChildren
   ProvidersRoute: typeof ProvidersRouteWithChildren
@@ -7458,6 +8145,7 @@ export interface RootRouteChildren {
   RoutingKeychainsRoute: typeof RoutingKeychainsRouteWithChildren
   RoutingPoliciesRoute: typeof RoutingPoliciesRouteWithChildren
   RpkiCachesRoute: typeof RpkiCachesRouteWithChildren
+  RulesRoute: typeof RulesRoute
   SavedFiltersRoute: typeof SavedFiltersRoute
   SearchRoute: typeof SearchRoute
   SensitivityLabelsRoute: typeof SensitivityLabelsRouteWithChildren
@@ -7466,6 +8154,7 @@ export interface RootRouteChildren {
   SiteMapRoute: typeof SiteMapRoute
   SitesRoute: typeof SitesRouteWithChildren
   StaticRoutesRoute: typeof StaticRoutesRouteWithChildren
+  StationsRoute: typeof StationsRouteWithChildren
   StatusesRoute: typeof StatusesRouteWithChildren
   SupportContractsRoute: typeof SupportContractsRouteWithChildren
   TagsRoute: typeof TagsRouteWithChildren
@@ -7489,15 +8178,20 @@ export interface RootRouteChildren {
   ApplicationsIdRoute: typeof ApplicationsIdRoute
   ApplicationsNewRoute: typeof ApplicationsNewRoute
   AuditLogIdRoute: typeof AuditLogIdRoute
+  BlueprintDeploymentsIdRoute: typeof BlueprintDeploymentsIdRoute
+  BlueprintsIdRoute: typeof BlueprintsIdRoute
+  BlueprintsNewRoute: typeof BlueprintsNewRoute
   CabinetRolesIdRoute: typeof CabinetRolesIdRoute
   CabinetRolesNewRoute: typeof CabinetRolesNewRoute
   CabinetTypesIdRoute: typeof CabinetTypesIdRoute
   CabinetTypesNewRoute: typeof CabinetTypesNewRoute
   CabinetsIdRoute: typeof CabinetsIdRoute
   CabinetsNewRoute: typeof CabinetsNewRoute
+  CatalystIdRoute: typeof CatalystIdRoute
   CertificateRequestsIdRoute: typeof CertificateRequestsIdRoute
   CertificatesIdRoute: typeof CertificatesIdRoute
   ChangeLogIdRoute: typeof ChangeLogIdRoute
+  ChangeSetsIdRoute: typeof ChangeSetsIdRoute
   ChannelsNewRoute: typeof ChannelsNewRoute
   ClusterGroupsIdRoute: typeof ClusterGroupsIdRoute
   ClusterGroupsNewRoute: typeof ClusterGroupsNewRoute
@@ -7508,6 +8202,8 @@ export interface RootRouteChildren {
   ComplianceRulesIdRoute: typeof ComplianceRulesIdRoute
   ComplianceRulesNewRoute: typeof ComplianceRulesNewRoute
   DashboardsIdRoute: typeof DashboardsIdRoute
+  DeviceAccessIdRoute: typeof DeviceAccessIdRoute
+  DeviceLibraryBrowseRoute: typeof DeviceLibraryBrowseRoute
   DeviceProfilesIdRoute: typeof DeviceProfilesIdRoute
   DeviceProfilesNewRoute: typeof DeviceProfilesNewRoute
   DeviceRolesIdRoute: typeof DeviceRolesIdRoute
@@ -7525,13 +8221,17 @@ export interface RootRouteChildren {
   MonitoringPerformanceRoute: typeof MonitoringPerformanceRoute
   MonitoringPoliciesRoute: typeof MonitoringPoliciesRoute
   MonitoringSettingsRoute: typeof MonitoringSettingsRoute
+  MonitoringSnmpRoute: typeof MonitoringSnmpRoute
   NatRulesIdRoute: typeof NatRulesIdRoute
+  PeopleIdRoute: typeof PeopleIdRoute
   PlanningBoardIdRoute: typeof PlanningBoardIdRoute
+  PlanningBoardsRoute: typeof PlanningBoardsRoute
   PlanningCalendarRoute: typeof PlanningCalendarRoute
   PlatformGroupsIdRoute: typeof PlatformGroupsIdRoute
   PlatformGroupsNewRoute: typeof PlatformGroupsNewRoute
   PlatformsIdRoute: typeof PlatformsIdRoute
   PlatformsNewRoute: typeof PlatformsNewRoute
+  ProgramsNameRoute: typeof ProgramsNameRoute
   RackRolesIdRoute: typeof RackRolesIdRoute
   RackRolesNewRoute: typeof RackRolesNewRoute
   RacksIdRoute: typeof RacksIdRoute
@@ -7543,8 +8243,12 @@ export interface RootRouteChildren {
   ScriptsIdRoute: typeof ScriptsIdRoute
   ServiceTemplatesIdRoute: typeof ServiceTemplatesIdRoute
   ServiceTemplatesNewRoute: typeof ServiceTemplatesNewRoute
+  ServicenowIdRoute: typeof ServicenowIdRoute
   ServicesIdRoute: typeof ServicesIdRoute
   SilencesNewRoute: typeof SilencesNewRoute
+  TagRulesIdRoute: typeof TagRulesIdRoute
+  TagRulesNewRoute: typeof TagRulesNewRoute
+  TagRulesReadyMadeRoute: typeof TagRulesReadyMadeRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
   VirtualMachinesNewRoute: typeof VirtualMachinesNewRoute
   VirtualSwitchesIdRoute: typeof VirtualSwitchesIdRoute
@@ -7553,15 +8257,20 @@ export interface RootRouteChildren {
   VmGroupsNewRoute: typeof VmGroupsNewRoute
   VulnerabilitiesIdRoute: typeof VulnerabilitiesIdRoute
   WindowsServersIdRoute: typeof WindowsServersIdRoute
+  WindowsUpdatesUpdateRoute: typeof WindowsUpdatesUpdateRoute
   ApplicationGroupsIndexRoute: typeof ApplicationGroupsIndexRoute
   ApplicationsIndexRoute: typeof ApplicationsIndexRoute
   BgpInstancesIndexRoute: typeof BgpInstancesIndexRoute
+  BlueprintDeploymentsIndexRoute: typeof BlueprintDeploymentsIndexRoute
+  BlueprintsIndexRoute: typeof BlueprintsIndexRoute
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
+  CatalystIndexRoute: typeof CatalystIndexRoute
   CertificateIssuersIndexRoute: typeof CertificateIssuersIndexRoute
   CertificateRequestsIndexRoute: typeof CertificateRequestsIndexRoute
   CertificatesIndexRoute: typeof CertificatesIndexRoute
+  ChangeSetsIndexRoute: typeof ChangeSetsIndexRoute
   ClusterGroupsIndexRoute: typeof ClusterGroupsIndexRoute
   ClusterTypesIndexRoute: typeof ClusterTypesIndexRoute
   ClustersIndexRoute: typeof ClustersIndexRoute
@@ -7594,6 +8303,7 @@ export interface RootRouteChildren {
   RoomsIndexRoute: typeof RoomsIndexRoute
   ScriptsIndexRoute: typeof ScriptsIndexRoute
   ServiceTemplatesIndexRoute: typeof ServiceTemplatesIndexRoute
+  ServicenowIndexRoute: typeof ServicenowIndexRoute
   ServicesIndexRoute: typeof ServicesIndexRoute
   VirtualMachinesIndexRoute: typeof VirtualMachinesIndexRoute
   VirtualSwitchesIndexRoute: typeof VirtualSwitchesIndexRoute
@@ -7604,10 +8314,12 @@ export interface RootRouteChildren {
   VulnerabilitiesIndexRoute: typeof VulnerabilitiesIndexRoute
   WatchedEndpointsIndexRoute: typeof WatchedEndpointsIndexRoute
   WindowsServersIndexRoute: typeof WindowsServersIndexRoute
+  WindowsUpdatesIndexRoute: typeof WindowsUpdatesIndexRoute
   ZabbixIndexRoute: typeof ZabbixIndexRoute
   AlertRulesIdEditRoute: typeof AlertRulesIdEditRoute
   ApplicationGroupsIdEditRoute: typeof ApplicationGroupsIdEditRoute
   ApplicationsIdEditRoute: typeof ApplicationsIdEditRoute
+  BlueprintsIdEditRoute: typeof BlueprintsIdEditRoute
   CabinetRolesIdEditRoute: typeof CabinetRolesIdEditRoute
   CabinetTypesIdEditRoute: typeof CabinetTypesIdEditRoute
   CabinetsIdEditRoute: typeof CabinetsIdEditRoute
@@ -7616,6 +8328,8 @@ export interface RootRouteChildren {
   ClusterTypesIdEditRoute: typeof ClusterTypesIdEditRoute
   ClustersIdEditRoute: typeof ClustersIdEditRoute
   ComplianceRulesIdEditRoute: typeof ComplianceRulesIdEditRoute
+  ComplianceTypeIdRoute: typeof ComplianceTypeIdRoute
+  DeviceLibraryPacksIdRoute: typeof DeviceLibraryPacksIdRoute
   DeviceProfilesIdEditRoute: typeof DeviceProfilesIdEditRoute
   DeviceRolesIdEditRoute: typeof DeviceRolesIdEditRoute
   EolProductsIdEditRoute: typeof EolProductsIdEditRoute
@@ -7633,6 +8347,7 @@ export interface RootRouteChildren {
   ScriptsRunsRunIdRoute: typeof ScriptsRunsRunIdRoute
   ServiceTemplatesIdEditRoute: typeof ServiceTemplatesIdEditRoute
   SilencesIdEditRoute: typeof SilencesIdEditRoute
+  TagRulesIdEditRoute: typeof TagRulesIdEditRoute
   VirtualMachinesIdEditRoute: typeof VirtualMachinesIdEditRoute
   VmGroupsIdEditRoute: typeof VmGroupsIdEditRoute
   VulnerabilitiesExceptionsIdRoute: typeof VulnerabilitiesExceptionsIdRoute
@@ -7809,6 +8524,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigDriftRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/confirmed': {
+      id: '/confirmed'
+      path: '/confirmed'
+      fullPath: '/confirmed'
+      preLoaderRoute: typeof ConfirmedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/contact-groups': {
       id: '/contact-groups'
       path: '/contact-groups'
@@ -7858,6 +8580,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CustomFieldsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/deliveries': {
+      id: '/deliveries'
+      path: '/deliveries'
+      fullPath: '/deliveries'
+      preLoaderRoute: typeof DeliveriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dependency-media': {
       id: '/dependency-media'
       path: '/dependency-media'
@@ -7870,6 +8599,20 @@ declare module '@tanstack/react-router' {
       path: '/deploy-runs'
       fullPath: '/deploy-runs'
       preLoaderRoute: typeof DeployRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-access': {
+      id: '/device-access'
+      path: '/device-access'
+      fullPath: '/device-access'
+      preLoaderRoute: typeof DeviceAccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-library': {
+      id: '/device-library'
+      path: '/device-library'
+      fullPath: '/device-library'
+      preLoaderRoute: typeof DeviceLibraryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/device-types': {
@@ -7977,6 +8720,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InventoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/io-systems': {
+      id: '/io-systems'
+      path: '/io-systems'
+      fullPath: '/io-systems'
+      preLoaderRoute: typeof IoSystemsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ip-ranges': {
       id: '/ip-ranges'
       path: '/ip-ranges'
@@ -8075,6 +8825,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MonitoringEnginesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/neighbours': {
+      id: '/neighbours'
+      path: '/neighbours'
+      fullPath: '/neighbours'
+      preLoaderRoute: typeof NeighboursRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/notifications': {
       id: '/notifications'
       path: '/notifications'
@@ -8138,11 +8895,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PowerPanelsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/preferences': {
+      id: '/preferences'
+      path: '/preferences'
+      fullPath: '/preferences'
+      preLoaderRoute: typeof PreferencesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/prefix-lists': {
       id: '/prefix-lists'
       path: '/prefix-lists'
       fullPath: '/prefix-lists'
       preLoaderRoute: typeof PrefixListsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prefix-roles': {
+      id: '/prefix-roles'
+      path: '/prefix-roles'
+      fullPath: '/prefix-roles'
+      preLoaderRoute: typeof PrefixRolesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prefixes': {
@@ -8229,6 +9000,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RpkiCachesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rules': {
+      id: '/rules'
+      path: '/rules'
+      fullPath: '/rules'
+      preLoaderRoute: typeof RulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/saved-filters': {
       id: '/saved-filters'
       path: '/saved-filters'
@@ -8283,6 +9061,13 @@ declare module '@tanstack/react-router' {
       path: '/static-routes'
       fullPath: '/static-routes'
       preLoaderRoute: typeof StaticRoutesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stations': {
+      id: '/stations'
+      path: '/stations'
+      fullPath: '/stations'
+      preLoaderRoute: typeof StationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/statuses': {
@@ -8642,6 +9427,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BgpSessionsNewRouteImport
       parentRoute: typeof BgpSessionsRoute
     }
+    '/blueprint-deployments/': {
+      id: '/blueprint-deployments/'
+      path: '/blueprint-deployments'
+      fullPath: '/blueprint-deployments/'
+      preLoaderRoute: typeof BlueprintDeploymentsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprint-deployments/$id': {
+      id: '/blueprint-deployments/$id'
+      path: '/blueprint-deployments/$id'
+      fullPath: '/blueprint-deployments/$id'
+      preLoaderRoute: typeof BlueprintDeploymentsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/': {
+      id: '/blueprints/'
+      path: '/blueprints'
+      fullPath: '/blueprints/'
+      preLoaderRoute: typeof BlueprintsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/$id': {
+      id: '/blueprints/$id'
+      path: '/blueprints/$id'
+      fullPath: '/blueprints/$id'
+      preLoaderRoute: typeof BlueprintsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/new': {
+      id: '/blueprints/new'
+      path: '/blueprints/new'
+      fullPath: '/blueprints/new'
+      preLoaderRoute: typeof BlueprintsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cabinet-roles/': {
       id: '/cabinet-roles/'
       path: '/cabinet-roles'
@@ -8726,6 +9546,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CablesNewRouteImport
       parentRoute: typeof CablesRoute
     }
+    '/catalyst/': {
+      id: '/catalyst/'
+      path: '/catalyst'
+      fullPath: '/catalyst/'
+      preLoaderRoute: typeof CatalystIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/catalyst/$id': {
+      id: '/catalyst/$id'
+      path: '/catalyst/$id'
+      fullPath: '/catalyst/$id'
+      preLoaderRoute: typeof CatalystIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/certificate-issuers/': {
       id: '/certificate-issuers/'
       path: '/certificate-issuers'
@@ -8766,6 +9600,20 @@ declare module '@tanstack/react-router' {
       path: '/change-log/$id'
       fullPath: '/change-log/$id'
       preLoaderRoute: typeof ChangeLogIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/change-sets/': {
+      id: '/change-sets/'
+      path: '/change-sets'
+      fullPath: '/change-sets/'
+      preLoaderRoute: typeof ChangeSetsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/change-sets/$id': {
+      id: '/change-sets/$id'
+      path: '/change-sets/$id'
+      fullPath: '/change-sets/$id'
+      preLoaderRoute: typeof ChangeSetsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/channels/new': {
@@ -9139,6 +9987,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/deliveries/': {
+      id: '/deliveries/'
+      path: '/'
+      fullPath: '/deliveries/'
+      preLoaderRoute: typeof DeliveriesIndexRouteImport
+      parentRoute: typeof DeliveriesRoute
+    }
+    '/deliveries/$id': {
+      id: '/deliveries/$id'
+      path: '/$id'
+      fullPath: '/deliveries/$id'
+      preLoaderRoute: typeof DeliveriesIdRouteImport
+      parentRoute: typeof DeliveriesRoute
+    }
     '/dependency-media/': {
       id: '/dependency-media/'
       path: '/'
@@ -9160,11 +10022,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DependencyMediaNewRouteImport
       parentRoute: typeof DependencyMediaRoute
     }
+    '/device-access_/$id': {
+      id: '/device-access_/$id'
+      path: '/device-access/$id'
+      fullPath: '/device-access/$id'
+      preLoaderRoute: typeof DeviceAccessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/device-dependencies/': {
       id: '/device-dependencies/'
       path: '/device-dependencies'
       fullPath: '/device-dependencies/'
       preLoaderRoute: typeof DeviceDependenciesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-library_/browse': {
+      id: '/device-library_/browse'
+      path: '/device-library/browse'
+      fullPath: '/device-library/browse'
+      preLoaderRoute: typeof DeviceLibraryBrowseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/device-profiles/': {
@@ -9524,6 +10400,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InterfacesNewRouteImport
       parentRoute: typeof InterfacesRoute
     }
+    '/io-systems/$id': {
+      id: '/io-systems/$id'
+      path: '/$id'
+      fullPath: '/io-systems/$id'
+      preLoaderRoute: typeof IoSystemsIdRouteImport
+      parentRoute: typeof IoSystemsRoute
+    }
     '/ip-ranges/': {
       id: '/ip-ranges/'
       path: '/'
@@ -9797,6 +10680,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MonitoringSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/monitoring_/snmp': {
+      id: '/monitoring_/snmp'
+      path: '/monitoring/snmp'
+      fullPath: '/monitoring/snmp'
+      preLoaderRoute: typeof MonitoringSnmpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/nat-rules/': {
       id: '/nat-rules/'
       path: '/nat-rules'
@@ -9846,6 +10736,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OxidizedIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/people/$id': {
+      id: '/people/$id'
+      path: '/people/$id'
+      fullPath: '/people/$id'
+      preLoaderRoute: typeof PeopleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/permissions/': {
       id: '/permissions/'
       path: '/'
@@ -9893,6 +10790,13 @@ declare module '@tanstack/react-router' {
       path: '/planning/$boardId'
       fullPath: '/planning/$boardId'
       preLoaderRoute: typeof PlanningBoardIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/planning/boards': {
+      id: '/planning/boards'
+      path: '/planning/boards'
+      fullPath: '/planning/boards'
+      preLoaderRoute: typeof PlanningBoardsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/planning/calendar': {
@@ -10049,6 +10953,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrefixListsNewRouteImport
       parentRoute: typeof PrefixListsRoute
     }
+    '/prefix-roles/': {
+      id: '/prefix-roles/'
+      path: '/'
+      fullPath: '/prefix-roles/'
+      preLoaderRoute: typeof PrefixRolesIndexRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
+    '/prefix-roles/$id': {
+      id: '/prefix-roles/$id'
+      path: '/$id'
+      fullPath: '/prefix-roles/$id'
+      preLoaderRoute: typeof PrefixRolesIdRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
+    '/prefix-roles/new': {
+      id: '/prefix-roles/new'
+      path: '/new'
+      fullPath: '/prefix-roles/new'
+      preLoaderRoute: typeof PrefixRolesNewRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
     '/prefixes/': {
       id: '/prefixes/'
       path: '/'
@@ -10076,6 +11001,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/prefixes/new'
       preLoaderRoute: typeof PrefixesNewRouteImport
       parentRoute: typeof PrefixesRoute
+    }
+    '/programs/$name': {
+      id: '/programs/$name'
+      path: '/programs/$name'
+      fullPath: '/programs/$name'
+      preLoaderRoute: typeof ProgramsNameRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/provider-networks/': {
       id: '/provider-networks/'
@@ -10427,6 +11359,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ServiceTemplatesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/servicenow/': {
+      id: '/servicenow/'
+      path: '/servicenow'
+      fullPath: '/servicenow/'
+      preLoaderRoute: typeof ServicenowIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/servicenow/$id': {
+      id: '/servicenow/$id'
+      path: '/servicenow/$id'
+      fullPath: '/servicenow/$id'
+      preLoaderRoute: typeof ServicenowIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/services/': {
       id: '/services/'
       path: '/services'
@@ -10460,6 +11406,13 @@ declare module '@tanstack/react-router' {
       path: '/backups'
       fullPath: '/settings/backups'
       preLoaderRoute: typeof SettingsBackupsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/changes': {
+      id: '/settings/changes'
+      path: '/changes'
+      fullPath: '/settings/changes'
+      preLoaderRoute: typeof SettingsChangesRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/components': {
@@ -10497,6 +11450,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDeviceLibraryRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/devices': {
+      id: '/settings/devices'
+      path: '/devices'
+      fullPath: '/settings/devices'
+      preLoaderRoute: typeof SettingsDevicesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/directory': {
       id: '/settings/directory'
       path: '/directory'
@@ -10518,6 +11478,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsFloorplanRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/integrations'
@@ -10530,6 +11497,13 @@ declare module '@tanstack/react-router' {
       path: '/ldap'
       fullPath: '/settings/ldap'
       preLoaderRoute: typeof SettingsLdapRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/lifecycle': {
+      id: '/settings/lifecycle'
+      path: '/lifecycle'
+      fullPath: '/settings/lifecycle'
+      preLoaderRoute: typeof SettingsLifecycleRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/maps': {
@@ -10551,6 +11525,20 @@ declare module '@tanstack/react-router' {
       path: '/monitoring-defaults'
       fullPath: '/settings/monitoring-defaults'
       preLoaderRoute: typeof SettingsMonitoringDefaultsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/network': {
+      id: '/settings/network'
+      path: '/network'
+      fullPath: '/settings/network'
+      preLoaderRoute: typeof SettingsNetworkRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/people': {
+      id: '/settings/people'
+      path: '/people'
+      fullPath: '/settings/people'
+      preLoaderRoute: typeof SettingsPeopleRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/plugins': {
@@ -10579,6 +11567,13 @@ declare module '@tanstack/react-router' {
       path: '/separation'
       fullPath: '/settings/separation'
       preLoaderRoute: typeof SettingsSeparationRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/sign-in': {
+      id: '/settings/sign-in'
+      path: '/sign-in'
+      fullPath: '/settings/sign-in'
+      preLoaderRoute: typeof SettingsSignInRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/site': {
@@ -10621,6 +11616,13 @@ declare module '@tanstack/react-router' {
       path: '/table-defaults'
       fullPath: '/settings/table-defaults'
       preLoaderRoute: typeof SettingsTableDefaultsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/tables': {
+      id: '/settings/tables'
+      path: '/tables'
+      fullPath: '/settings/tables'
+      preLoaderRoute: typeof SettingsTablesRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/tenant': {
@@ -10714,6 +11716,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaticRoutesNewRouteImport
       parentRoute: typeof StaticRoutesRoute
     }
+    '/stations/': {
+      id: '/stations/'
+      path: '/'
+      fullPath: '/stations/'
+      preLoaderRoute: typeof StationsIndexRouteImport
+      parentRoute: typeof StationsRoute
+    }
+    '/stations/$id': {
+      id: '/stations/$id'
+      path: '/$id'
+      fullPath: '/stations/$id'
+      preLoaderRoute: typeof StationsIdRouteImport
+      parentRoute: typeof StationsRoute
+    }
+    '/stations/new': {
+      id: '/stations/new'
+      path: '/new'
+      fullPath: '/stations/new'
+      preLoaderRoute: typeof StationsNewRouteImport
+      parentRoute: typeof StationsRoute
+    }
     '/statuses/': {
       id: '/statuses/'
       path: '/'
@@ -10755,6 +11778,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/support-contracts/new'
       preLoaderRoute: typeof SupportContractsNewRouteImport
       parentRoute: typeof SupportContractsRoute
+    }
+    '/tag-rules/$id': {
+      id: '/tag-rules/$id'
+      path: '/tag-rules/$id'
+      fullPath: '/tag-rules/$id'
+      preLoaderRoute: typeof TagRulesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tag-rules/new': {
+      id: '/tag-rules/new'
+      path: '/tag-rules/new'
+      fullPath: '/tag-rules/new'
+      preLoaderRoute: typeof TagRulesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tag-rules/ready-made': {
+      id: '/tag-rules/ready-made'
+      path: '/tag-rules/ready-made'
+      fullPath: '/tag-rules/ready-made'
+      preLoaderRoute: typeof TagRulesReadyMadeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/tags/': {
       id: '/tags/'
@@ -11099,6 +12143,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WindowsServersIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/windows-updates/': {
+      id: '/windows-updates/'
+      path: '/windows-updates'
+      fullPath: '/windows-updates/'
+      preLoaderRoute: typeof WindowsUpdatesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/windows-updates/$update': {
+      id: '/windows-updates/$update'
+      path: '/windows-updates/$update'
+      fullPath: '/windows-updates/$update'
+      preLoaderRoute: typeof WindowsUpdatesUpdateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wireless-lan-groups/': {
       id: '/wireless-lan-groups/'
       path: '/'
@@ -11246,6 +12304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BgpSessionsIdEditRouteImport
       parentRoute: typeof BgpSessionsRoute
     }
+    '/blueprints/$id_/edit': {
+      id: '/blueprints/$id_/edit'
+      path: '/blueprints/$id/edit'
+      fullPath: '/blueprints/$id/edit'
+      preLoaderRoute: typeof BlueprintsIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cabinet-roles/$id_/edit': {
       id: '/cabinet-roles/$id_/edit'
       path: '/cabinet-roles/$id/edit'
@@ -11337,6 +12402,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ComplianceRulesIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compliance_/$type/$id': {
+      id: '/compliance_/$type/$id'
+      path: '/compliance/$type/$id'
+      fullPath: '/compliance/$type/$id'
+      preLoaderRoute: typeof ComplianceTypeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/config-bundles/$id_/edit': {
       id: '/config-bundles/$id_/edit'
       path: '/$id/edit'
@@ -11406,6 +12478,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dependency-media/$id/edit'
       preLoaderRoute: typeof DependencyMediaIdEditRouteImport
       parentRoute: typeof DependencyMediaRoute
+    }
+    '/device-library_/packs/$id': {
+      id: '/device-library_/packs/$id'
+      path: '/device-library/packs/$id'
+      fullPath: '/device-library/packs/$id'
+      preLoaderRoute: typeof DeviceLibraryPacksIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/device-profiles/$id_/edit': {
       id: '/device-profiles/$id_/edit'
@@ -11498,12 +12577,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GroupsIdEditRouteImport
       parentRoute: typeof GroupsRoute
     }
+    '/import/runs/$runId': {
+      id: '/import/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/import/runs/$runId'
+      preLoaderRoute: typeof ImportRunsRunIdRouteImport
+      parentRoute: typeof ImportRoute
+    }
     '/interfaces/$id_/edit': {
       id: '/interfaces/$id_/edit'
       path: '/$id/edit'
       fullPath: '/interfaces/$id/edit'
       preLoaderRoute: typeof InterfacesIdEditRouteImport
       parentRoute: typeof InterfacesRoute
+    }
+    '/io-systems/$id_/edit': {
+      id: '/io-systems/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/io-systems/$id/edit'
+      preLoaderRoute: typeof IoSystemsIdEditRouteImport
+      parentRoute: typeof IoSystemsRoute
     }
     '/ip-ranges/$id_/edit': {
       id: '/ip-ranges/$id_/edit'
@@ -11694,6 +12787,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrefixListsIdEditRouteImport
       parentRoute: typeof PrefixListsRoute
     }
+    '/prefix-roles/$id_/edit': {
+      id: '/prefix-roles/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/prefix-roles/$id/edit'
+      preLoaderRoute: typeof PrefixRolesIdEditRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
     '/prefixes/$id_/edit': {
       id: '/prefixes/$id_/edit'
       path: '/$id/edit'
@@ -11848,6 +12948,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaticRoutesIdEditRouteImport
       parentRoute: typeof StaticRoutesRoute
     }
+    '/stations/$id_/edit': {
+      id: '/stations/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/stations/$id/edit'
+      preLoaderRoute: typeof StationsIdEditRouteImport
+      parentRoute: typeof StationsRoute
+    }
     '/statuses/$id_/edit': {
       id: '/statuses/$id_/edit'
       path: '/$id/edit'
@@ -11861,6 +12968,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/support-contracts/$id/edit'
       preLoaderRoute: typeof SupportContractsIdEditRouteImport
       parentRoute: typeof SupportContractsRoute
+    }
+    '/tag-rules/$id_/edit': {
+      id: '/tag-rules/$id_/edit'
+      path: '/tag-rules/$id/edit'
+      fullPath: '/tag-rules/$id/edit'
+      preLoaderRoute: typeof TagRulesIdEditRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/tags/$id_/edit': {
       id: '/tags/$id_/edit'
@@ -12419,6 +13533,20 @@ const CustomFieldsRouteWithChildren = CustomFieldsRoute._addFileChildren(
   CustomFieldsRouteChildren,
 )
 
+interface DeliveriesRouteChildren {
+  DeliveriesIdRoute: typeof DeliveriesIdRoute
+  DeliveriesIndexRoute: typeof DeliveriesIndexRoute
+}
+
+const DeliveriesRouteChildren: DeliveriesRouteChildren = {
+  DeliveriesIdRoute: DeliveriesIdRoute,
+  DeliveriesIndexRoute: DeliveriesIndexRoute,
+}
+
+const DeliveriesRouteWithChildren = DeliveriesRoute._addFileChildren(
+  DeliveriesRouteChildren,
+)
+
 interface DependencyMediaRouteChildren {
   DependencyMediaIdRoute: typeof DependencyMediaIdRoute
   DependencyMediaNewRoute: typeof DependencyMediaNewRoute
@@ -12601,11 +13729,13 @@ const GroupsRouteWithChildren =
 interface ImportRouteChildren {
   ImportNetboxRoute: typeof ImportNetboxRoute
   ImportIndexRoute: typeof ImportIndexRoute
+  ImportRunsRunIdRoute: typeof ImportRunsRunIdRoute
 }
 
 const ImportRouteChildren: ImportRouteChildren = {
   ImportNetboxRoute: ImportNetboxRoute,
   ImportIndexRoute: ImportIndexRoute,
+  ImportRunsRunIdRoute: ImportRunsRunIdRoute,
 }
 
 const ImportRouteWithChildren =
@@ -12629,6 +13759,20 @@ const InterfacesRouteChildren: InterfacesRouteChildren = {
 
 const InterfacesRouteWithChildren = InterfacesRoute._addFileChildren(
   InterfacesRouteChildren,
+)
+
+interface IoSystemsRouteChildren {
+  IoSystemsIdRoute: typeof IoSystemsIdRoute
+  IoSystemsIdEditRoute: typeof IoSystemsIdEditRoute
+}
+
+const IoSystemsRouteChildren: IoSystemsRouteChildren = {
+  IoSystemsIdRoute: IoSystemsIdRoute,
+  IoSystemsIdEditRoute: IoSystemsIdEditRoute,
+}
+
+const IoSystemsRouteWithChildren = IoSystemsRoute._addFileChildren(
+  IoSystemsRouteChildren,
 )
 
 interface IpRangesRouteChildren {
@@ -12927,6 +14071,24 @@ const PrefixListsRouteWithChildren = PrefixListsRoute._addFileChildren(
   PrefixListsRouteChildren,
 )
 
+interface PrefixRolesRouteChildren {
+  PrefixRolesIdRoute: typeof PrefixRolesIdRoute
+  PrefixRolesNewRoute: typeof PrefixRolesNewRoute
+  PrefixRolesIndexRoute: typeof PrefixRolesIndexRoute
+  PrefixRolesIdEditRoute: typeof PrefixRolesIdEditRoute
+}
+
+const PrefixRolesRouteChildren: PrefixRolesRouteChildren = {
+  PrefixRolesIdRoute: PrefixRolesIdRoute,
+  PrefixRolesNewRoute: PrefixRolesNewRoute,
+  PrefixRolesIndexRoute: PrefixRolesIndexRoute,
+  PrefixRolesIdEditRoute: PrefixRolesIdEditRoute,
+}
+
+const PrefixRolesRouteWithChildren = PrefixRolesRoute._addFileChildren(
+  PrefixRolesRouteChildren,
+)
+
 interface PrefixesRouteChildren {
   PrefixesIdRoute: typeof PrefixesIdRoute
   PrefixesBulkEditRoute: typeof PrefixesBulkEditRoute
@@ -13140,29 +14302,37 @@ const SensitivityLabelsRouteWithChildren =
 interface SettingsRouteChildren {
   SettingsAdminRoute: typeof SettingsAdminRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsChangesRoute: typeof SettingsChangesRoute
   SettingsComponentsRoute: typeof SettingsComponentsRoute
   SettingsConnectRoute: typeof SettingsConnectRoute
   SettingsCredentialsRoute: typeof SettingsCredentialsRoute
   SettingsDeviceFieldsRoute: typeof SettingsDeviceFieldsRoute
   SettingsDeviceLibraryRoute: typeof SettingsDeviceLibraryRoute
+  SettingsDevicesRoute: typeof SettingsDevicesRoute
   SettingsDirectoryRoute: typeof SettingsDirectoryRoute
   SettingsEmailRoute: typeof SettingsEmailRoute
   SettingsFloorplanRoute: typeof SettingsFloorplanRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsLdapRoute: typeof SettingsLdapRoute
+  SettingsLifecycleRoute: typeof SettingsLifecycleRoute
   SettingsMapsRoute: typeof SettingsMapsRoute
   SettingsMonitoringRoute: typeof SettingsMonitoringRoute
   SettingsMonitoringDefaultsRoute: typeof SettingsMonitoringDefaultsRoute
+  SettingsNetworkRoute: typeof SettingsNetworkRoute
+  SettingsPeopleRoute: typeof SettingsPeopleRoute
   SettingsPluginsRoute: typeof SettingsPluginsRoute
   SettingsPreferencesRoute: typeof SettingsPreferencesRoute
   SettingsSecurityRoute: typeof SettingsSecurityRoute
   SettingsSeparationRoute: typeof SettingsSeparationRoute
+  SettingsSignInRoute: typeof SettingsSignInRoute
   SettingsSiteRoute: typeof SettingsSiteRoute
   SettingsSitesRoute: typeof SettingsSitesRoute
   SettingsSnmpRoute: typeof SettingsSnmpRoute
   SettingsSnmpSensorsRoute: typeof SettingsSnmpSensorsRoute
   SettingsSsoRoute: typeof SettingsSsoRoute
   SettingsTableDefaultsRoute: typeof SettingsTableDefaultsRoute
+  SettingsTablesRoute: typeof SettingsTablesRoute
   SettingsTenantRoute: typeof SettingsTenantRoute
   SettingsTenantEmailRoute: typeof SettingsTenantEmailRoute
   SettingsTenantLdapRoute: typeof SettingsTenantLdapRoute
@@ -13177,29 +14347,37 @@ interface SettingsRouteChildren {
 const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsAdminRoute: SettingsAdminRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsChangesRoute: SettingsChangesRoute,
   SettingsComponentsRoute: SettingsComponentsRoute,
   SettingsConnectRoute: SettingsConnectRoute,
   SettingsCredentialsRoute: SettingsCredentialsRoute,
   SettingsDeviceFieldsRoute: SettingsDeviceFieldsRoute,
   SettingsDeviceLibraryRoute: SettingsDeviceLibraryRoute,
+  SettingsDevicesRoute: SettingsDevicesRoute,
   SettingsDirectoryRoute: SettingsDirectoryRoute,
   SettingsEmailRoute: SettingsEmailRoute,
   SettingsFloorplanRoute: SettingsFloorplanRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsLdapRoute: SettingsLdapRoute,
+  SettingsLifecycleRoute: SettingsLifecycleRoute,
   SettingsMapsRoute: SettingsMapsRoute,
   SettingsMonitoringRoute: SettingsMonitoringRoute,
   SettingsMonitoringDefaultsRoute: SettingsMonitoringDefaultsRoute,
+  SettingsNetworkRoute: SettingsNetworkRoute,
+  SettingsPeopleRoute: SettingsPeopleRoute,
   SettingsPluginsRoute: SettingsPluginsRoute,
   SettingsPreferencesRoute: SettingsPreferencesRoute,
   SettingsSecurityRoute: SettingsSecurityRoute,
   SettingsSeparationRoute: SettingsSeparationRoute,
+  SettingsSignInRoute: SettingsSignInRoute,
   SettingsSiteRoute: SettingsSiteRoute,
   SettingsSitesRoute: SettingsSitesRoute,
   SettingsSnmpRoute: SettingsSnmpRoute,
   SettingsSnmpSensorsRoute: SettingsSnmpSensorsRoute,
   SettingsSsoRoute: SettingsSsoRoute,
   SettingsTableDefaultsRoute: SettingsTableDefaultsRoute,
+  SettingsTablesRoute: SettingsTablesRoute,
   SettingsTenantRoute: SettingsTenantRoute,
   SettingsTenantEmailRoute: SettingsTenantEmailRoute,
   SettingsTenantLdapRoute: SettingsTenantLdapRoute,
@@ -13249,6 +14427,24 @@ const StaticRoutesRouteChildren: StaticRoutesRouteChildren = {
 
 const StaticRoutesRouteWithChildren = StaticRoutesRoute._addFileChildren(
   StaticRoutesRouteChildren,
+)
+
+interface StationsRouteChildren {
+  StationsIdRoute: typeof StationsIdRoute
+  StationsNewRoute: typeof StationsNewRoute
+  StationsIndexRoute: typeof StationsIndexRoute
+  StationsIdEditRoute: typeof StationsIdEditRoute
+}
+
+const StationsRouteChildren: StationsRouteChildren = {
+  StationsIdRoute: StationsIdRoute,
+  StationsNewRoute: StationsNewRoute,
+  StationsIndexRoute: StationsIndexRoute,
+  StationsIdEditRoute: StationsIdEditRoute,
+}
+
+const StationsRouteWithChildren = StationsRoute._addFileChildren(
+  StationsRouteChildren,
 )
 
 interface StatusesRouteChildren {
@@ -13545,6 +14741,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfigBundlesRoute: ConfigBundlesRouteWithChildren,
   ConfigContextsRoute: ConfigContextsRouteWithChildren,
   ConfigDriftRoute: ConfigDriftRoute,
+  ConfirmedRoute: ConfirmedRoute,
   ContactGroupsRoute: ContactGroupsRouteWithChildren,
   ContactRolesRoute: ContactRolesRouteWithChildren,
   ContactsRoute: ContactsRouteWithChildren,
@@ -13552,8 +14749,11 @@ const rootRouteChildren: RootRouteChildren = {
   CoolingSourcesRoute: CoolingSourcesRouteWithChildren,
   CustomFieldGroupsRoute: CustomFieldGroupsRouteWithChildren,
   CustomFieldsRoute: CustomFieldsRouteWithChildren,
+  DeliveriesRoute: DeliveriesRouteWithChildren,
   DependencyMediaRoute: DependencyMediaRouteWithChildren,
   DeployRunsRoute: DeployRunsRoute,
+  DeviceAccessRoute: DeviceAccessRoute,
+  DeviceLibraryRoute: DeviceLibraryRoute,
   DeviceTypesRoute: DeviceTypesRouteWithChildren,
   DevicesRoute: DevicesRouteWithChildren,
   DiscoveryRoute: DiscoveryRouteWithChildren,
@@ -13569,6 +14769,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImportRoute: ImportRouteWithChildren,
   InterfacesRoute: InterfacesRouteWithChildren,
   InventoryRoute: InventoryRoute,
+  IoSystemsRoute: IoSystemsRouteWithChildren,
   IpRangesRoute: IpRangesRouteWithChildren,
   IpRolesRoute: IpRolesRouteWithChildren,
   IpStatusesRoute: IpStatusesRoute,
@@ -13583,6 +14784,7 @@ const rootRouteChildren: RootRouteChildren = {
   ModuleTypesRoute: ModuleTypesRouteWithChildren,
   MonitoringRoute: MonitoringRoute,
   MonitoringEnginesRoute: MonitoringEnginesRoute,
+  NeighboursRoute: NeighboursRoute,
   NotificationsRoute: NotificationsRoute,
   OspfAreasRoute: OspfAreasRouteWithChildren,
   PermissionsRoute: PermissionsRouteWithChildren,
@@ -13592,7 +14794,9 @@ const rootRouteChildren: RootRouteChildren = {
   PortUtilizationRoute: PortUtilizationRoute,
   PowerFeedsRoute: PowerFeedsRouteWithChildren,
   PowerPanelsRoute: PowerPanelsRouteWithChildren,
+  PreferencesRoute: PreferencesRoute,
   PrefixListsRoute: PrefixListsRouteWithChildren,
+  PrefixRolesRoute: PrefixRolesRouteWithChildren,
   PrefixesRoute: PrefixesRouteWithChildren,
   ProviderNetworksRoute: ProviderNetworksRouteWithChildren,
   ProvidersRoute: ProvidersRouteWithChildren,
@@ -13605,6 +14809,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoutingKeychainsRoute: RoutingKeychainsRouteWithChildren,
   RoutingPoliciesRoute: RoutingPoliciesRouteWithChildren,
   RpkiCachesRoute: RpkiCachesRouteWithChildren,
+  RulesRoute: RulesRoute,
   SavedFiltersRoute: SavedFiltersRoute,
   SearchRoute: SearchRoute,
   SensitivityLabelsRoute: SensitivityLabelsRouteWithChildren,
@@ -13613,6 +14818,7 @@ const rootRouteChildren: RootRouteChildren = {
   SiteMapRoute: SiteMapRoute,
   SitesRoute: SitesRouteWithChildren,
   StaticRoutesRoute: StaticRoutesRouteWithChildren,
+  StationsRoute: StationsRouteWithChildren,
   StatusesRoute: StatusesRouteWithChildren,
   SupportContractsRoute: SupportContractsRouteWithChildren,
   TagsRoute: TagsRouteWithChildren,
@@ -13636,15 +14842,20 @@ const rootRouteChildren: RootRouteChildren = {
   ApplicationsIdRoute: ApplicationsIdRoute,
   ApplicationsNewRoute: ApplicationsNewRoute,
   AuditLogIdRoute: AuditLogIdRoute,
+  BlueprintDeploymentsIdRoute: BlueprintDeploymentsIdRoute,
+  BlueprintsIdRoute: BlueprintsIdRoute,
+  BlueprintsNewRoute: BlueprintsNewRoute,
   CabinetRolesIdRoute: CabinetRolesIdRoute,
   CabinetRolesNewRoute: CabinetRolesNewRoute,
   CabinetTypesIdRoute: CabinetTypesIdRoute,
   CabinetTypesNewRoute: CabinetTypesNewRoute,
   CabinetsIdRoute: CabinetsIdRoute,
   CabinetsNewRoute: CabinetsNewRoute,
+  CatalystIdRoute: CatalystIdRoute,
   CertificateRequestsIdRoute: CertificateRequestsIdRoute,
   CertificatesIdRoute: CertificatesIdRoute,
   ChangeLogIdRoute: ChangeLogIdRoute,
+  ChangeSetsIdRoute: ChangeSetsIdRoute,
   ChannelsNewRoute: ChannelsNewRoute,
   ClusterGroupsIdRoute: ClusterGroupsIdRoute,
   ClusterGroupsNewRoute: ClusterGroupsNewRoute,
@@ -13655,6 +14866,8 @@ const rootRouteChildren: RootRouteChildren = {
   ComplianceRulesIdRoute: ComplianceRulesIdRoute,
   ComplianceRulesNewRoute: ComplianceRulesNewRoute,
   DashboardsIdRoute: DashboardsIdRoute,
+  DeviceAccessIdRoute: DeviceAccessIdRoute,
+  DeviceLibraryBrowseRoute: DeviceLibraryBrowseRoute,
   DeviceProfilesIdRoute: DeviceProfilesIdRoute,
   DeviceProfilesNewRoute: DeviceProfilesNewRoute,
   DeviceRolesIdRoute: DeviceRolesIdRoute,
@@ -13672,13 +14885,17 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoringPerformanceRoute: MonitoringPerformanceRoute,
   MonitoringPoliciesRoute: MonitoringPoliciesRoute,
   MonitoringSettingsRoute: MonitoringSettingsRoute,
+  MonitoringSnmpRoute: MonitoringSnmpRoute,
   NatRulesIdRoute: NatRulesIdRoute,
+  PeopleIdRoute: PeopleIdRoute,
   PlanningBoardIdRoute: PlanningBoardIdRoute,
+  PlanningBoardsRoute: PlanningBoardsRoute,
   PlanningCalendarRoute: PlanningCalendarRoute,
   PlatformGroupsIdRoute: PlatformGroupsIdRoute,
   PlatformGroupsNewRoute: PlatformGroupsNewRoute,
   PlatformsIdRoute: PlatformsIdRoute,
   PlatformsNewRoute: PlatformsNewRoute,
+  ProgramsNameRoute: ProgramsNameRoute,
   RackRolesIdRoute: RackRolesIdRoute,
   RackRolesNewRoute: RackRolesNewRoute,
   RacksIdRoute: RacksIdRoute,
@@ -13690,8 +14907,12 @@ const rootRouteChildren: RootRouteChildren = {
   ScriptsIdRoute: ScriptsIdRoute,
   ServiceTemplatesIdRoute: ServiceTemplatesIdRoute,
   ServiceTemplatesNewRoute: ServiceTemplatesNewRoute,
+  ServicenowIdRoute: ServicenowIdRoute,
   ServicesIdRoute: ServicesIdRoute,
   SilencesNewRoute: SilencesNewRoute,
+  TagRulesIdRoute: TagRulesIdRoute,
+  TagRulesNewRoute: TagRulesNewRoute,
+  TagRulesReadyMadeRoute: TagRulesReadyMadeRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
   VirtualMachinesNewRoute: VirtualMachinesNewRoute,
   VirtualSwitchesIdRoute: VirtualSwitchesIdRoute,
@@ -13700,15 +14921,20 @@ const rootRouteChildren: RootRouteChildren = {
   VmGroupsNewRoute: VmGroupsNewRoute,
   VulnerabilitiesIdRoute: VulnerabilitiesIdRoute,
   WindowsServersIdRoute: WindowsServersIdRoute,
+  WindowsUpdatesUpdateRoute: WindowsUpdatesUpdateRoute,
   ApplicationGroupsIndexRoute: ApplicationGroupsIndexRoute,
   ApplicationsIndexRoute: ApplicationsIndexRoute,
   BgpInstancesIndexRoute: BgpInstancesIndexRoute,
+  BlueprintDeploymentsIndexRoute: BlueprintDeploymentsIndexRoute,
+  BlueprintsIndexRoute: BlueprintsIndexRoute,
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
+  CatalystIndexRoute: CatalystIndexRoute,
   CertificateIssuersIndexRoute: CertificateIssuersIndexRoute,
   CertificateRequestsIndexRoute: CertificateRequestsIndexRoute,
   CertificatesIndexRoute: CertificatesIndexRoute,
+  ChangeSetsIndexRoute: ChangeSetsIndexRoute,
   ClusterGroupsIndexRoute: ClusterGroupsIndexRoute,
   ClusterTypesIndexRoute: ClusterTypesIndexRoute,
   ClustersIndexRoute: ClustersIndexRoute,
@@ -13741,6 +14967,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoomsIndexRoute: RoomsIndexRoute,
   ScriptsIndexRoute: ScriptsIndexRoute,
   ServiceTemplatesIndexRoute: ServiceTemplatesIndexRoute,
+  ServicenowIndexRoute: ServicenowIndexRoute,
   ServicesIndexRoute: ServicesIndexRoute,
   VirtualMachinesIndexRoute: VirtualMachinesIndexRoute,
   VirtualSwitchesIndexRoute: VirtualSwitchesIndexRoute,
@@ -13751,10 +14978,12 @@ const rootRouteChildren: RootRouteChildren = {
   VulnerabilitiesIndexRoute: VulnerabilitiesIndexRoute,
   WatchedEndpointsIndexRoute: WatchedEndpointsIndexRoute,
   WindowsServersIndexRoute: WindowsServersIndexRoute,
+  WindowsUpdatesIndexRoute: WindowsUpdatesIndexRoute,
   ZabbixIndexRoute: ZabbixIndexRoute,
   AlertRulesIdEditRoute: AlertRulesIdEditRoute,
   ApplicationGroupsIdEditRoute: ApplicationGroupsIdEditRoute,
   ApplicationsIdEditRoute: ApplicationsIdEditRoute,
+  BlueprintsIdEditRoute: BlueprintsIdEditRoute,
   CabinetRolesIdEditRoute: CabinetRolesIdEditRoute,
   CabinetTypesIdEditRoute: CabinetTypesIdEditRoute,
   CabinetsIdEditRoute: CabinetsIdEditRoute,
@@ -13763,6 +14992,8 @@ const rootRouteChildren: RootRouteChildren = {
   ClusterTypesIdEditRoute: ClusterTypesIdEditRoute,
   ClustersIdEditRoute: ClustersIdEditRoute,
   ComplianceRulesIdEditRoute: ComplianceRulesIdEditRoute,
+  ComplianceTypeIdRoute: ComplianceTypeIdRoute,
+  DeviceLibraryPacksIdRoute: DeviceLibraryPacksIdRoute,
   DeviceProfilesIdEditRoute: DeviceProfilesIdEditRoute,
   DeviceRolesIdEditRoute: DeviceRolesIdEditRoute,
   EolProductsIdEditRoute: EolProductsIdEditRoute,
@@ -13780,6 +15011,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScriptsRunsRunIdRoute: ScriptsRunsRunIdRoute,
   ServiceTemplatesIdEditRoute: ServiceTemplatesIdEditRoute,
   SilencesIdEditRoute: SilencesIdEditRoute,
+  TagRulesIdEditRoute: TagRulesIdEditRoute,
   VirtualMachinesIdEditRoute: VirtualMachinesIdEditRoute,
   VmGroupsIdEditRoute: VmGroupsIdEditRoute,
   VulnerabilitiesExceptionsIdRoute: VulnerabilitiesExceptionsIdRoute,

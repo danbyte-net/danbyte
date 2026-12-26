@@ -14,12 +14,17 @@ serializer the single authority on what a valid write is.
 """
 from __future__ import annotations
 
+import json
 import re
 
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from rest_framework.exceptions import ValidationError
 
 from api.editable_fields import field_for, serializer_for
+from api.field_labels import label_for_field, label_for_name
+from auth_api.people_scope import as_stored
+from core.secret_fields import is_secret_field
 
 # Sentinel: the object has no such attribute (so we cannot diff that key).
 _ABSENT = object()
@@ -109,9 +114,8 @@ def _label_of(model, key: str) -> str:
         return spec.label
     field = _model_field(model, key)
     if field is None:
-        return key.replace("_", " ").capitalize()
-    verbose = str(getattr(field, "verbose_name", "") or field.name)
-    return verbose[:1].upper() + verbose[1:]
+        return label_for_name(key)
+    return label_for_field(model._meta.label_lower, field)
 
 
 def current_write_value(obj, key: str):
@@ -150,6 +154,11 @@ def _normalise(value):
     return str(value)
 
 
+def json_safe(value):
+    """``value`` as a JSON column stores it: dates, decimals and ids as text."""
+    return json.loads(json.dumps(value, cls=DjangoJSONEncoder))
+
+
 def validate_payload(model, payload: dict, instance=None, *, request=None) -> dict:
     """Run the payload through the target's serializer and return it unchanged
     on success. Raises the serializer's own ``ValidationError`` otherwise, so a
@@ -177,9 +186,32 @@ def validate_payload(model, payload: dict, instance=None, *, request=None) -> di
 # serializers use it for every `*_id` input alias (``tag_ids``, ``device_id``),
 # so keying off it stripped real fields and made every FK edit a no-op.
 _SECRET_KEY = re.compile(
-    r"(?:^|_)(password|passwd|secret|token|passphrase|credential|private_key)(?:$|_|s$)",
+    r"(?:^|_)(password|passwd|secret|token|passphrase|credential|private_key|psk|ppk|auth_key)(?:$|_|s$)",
     re.IGNORECASE,
 )
+
+
+#: What a plan shows for a secret it doesn't hold.
+LEFT_OUT = "Left out, type it again"
+
+
+def left_out_rows(model, payload: dict, kept: dict) -> list[dict]:
+    """``display`` rows for the filled secrets :func:`strip_secrets` dropped,
+    so a plan says what applying it will not do."""
+    return [
+        {"field": k, "label": _label_of(model, k), "from": "", "to": LEFT_OUT,
+         "left_out": True}
+        for k, v in payload.items() if k not in kept and v not in (None, "")
+    ]
+
+
+def _is_secret_key(model, name: str) -> bool:
+    """A credential by its name, or by what the classifier says of its field
+    (a webhook's extra headers)."""
+    if _SECRET_KEY.search(name):
+        return True
+    field = _model_field(model, name)
+    return field is not None and is_secret_field(model, field)
 
 
 def strip_secrets(model, payload: dict) -> dict:
@@ -187,7 +219,7 @@ def strip_secrets(model, payload: dict) -> dict:
 
     A plan is *stored* and readable by everyone who can see the task, so a payload
     may never carry a secret: ``password`` on a user, a webhook signing key. Both
-    conditions must hold - the name looks like a credential **and** the serializer
+    conditions must hold - the field is a credential **and** the serializer
     is write-only for it, i.e. the API itself refuses to read it back. A readable
     field can be diffed and shown, so it is not one of these.
 
@@ -204,7 +236,7 @@ def strip_secrets(model, payload: dict) -> dict:
     secret = {
         name
         for name, field in fields.items()
-        if getattr(field, "write_only", False) and _SECRET_KEY.search(name)
+        if getattr(field, "write_only", False) and _is_secret_key(model, name)
     }
     return {k: v for k, v in payload.items() if k not in secret}
 
@@ -217,6 +249,7 @@ def diff_update(obj, payload: dict) -> tuple[dict, dict, list[dict]]:
     a write key with no readable counterpart would otherwise always look changed.
     """
     model = type(obj)
+    payload = as_stored(obj, payload)
     changed: dict = {}
     before: dict = {}
     display: list[dict] = []
@@ -227,7 +260,7 @@ def diff_update(obj, payload: dict) -> tuple[dict, dict, list[dict]]:
         if _normalise(live) == _normalise(new):
             continue
         changed[key] = new
-        before[key] = live if not isinstance(live, (list, tuple)) else list(live)
+        before[key] = json_safe(live)
         display.append({
             "field": key,
             "label": _label_of(model, key),

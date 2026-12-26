@@ -13,6 +13,8 @@ from scripting.tokens import purge_expired
 
 class Command(BaseCommand):
     help = "Run scheduled scripts that are due, then prune old runs."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("scripts", "Scheduled scripts") as run:

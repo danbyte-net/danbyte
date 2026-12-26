@@ -1,6 +1,6 @@
 """Fold check history into the hourly and daily rollups.
 
-Run every 5 minutes by danbyte-rollups.timer: it rewrites the open hour and
+Run every 5 minutes by the scheduler's rollups job: it rewrites the open hour and
 day and closes the ones that just ended. ``--backfill N`` rebuilds N days
 from the history still on disk - daily from transitions (kept a year),
 latency only as far back as raw results (kept 30 days).
@@ -18,6 +18,8 @@ from monitoring import rollups
 
 class Command(BaseCommand):
     help = "Roll check history into hourly and daily rollups."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument(

@@ -14,6 +14,8 @@ from monitoring.outpost_ssh import drive_ssh_outposts
 
 class Command(BaseCommand):
     help = "Drive SSH-transport Outposts: claim due checks, run them over SSH, ingest."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("outposts", "Drive Outposts") as run:

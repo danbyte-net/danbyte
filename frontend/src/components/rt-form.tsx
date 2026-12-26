@@ -56,6 +56,7 @@ export function RtForm({ rt, onSaved, onCancel }: RtFormProps) {
         objectType: "api.routetarget",
         endpoint: "/api/route-targets/",
         id: isEdit ? rt!.id : undefined,
+        base: rt,
         payload,
       })
     },

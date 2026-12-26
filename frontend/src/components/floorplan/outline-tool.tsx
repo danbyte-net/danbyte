@@ -477,7 +477,7 @@ export function OutlinePreview({ od }: { od: OutlineDetect }) {
 }
 
 const MODE_LABEL: Record<OutlineMode, string> = {
-  colour: "Colour",
+  colour: "Color",
   room: "Fill room",
   cad: "CAD shape",
 }

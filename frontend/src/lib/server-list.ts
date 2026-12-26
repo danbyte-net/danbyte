@@ -62,6 +62,10 @@ export interface ServerListOpts<T> {
    * filter in the URL waits for the pinned view and opens with it (#523).
    * Returns `savedViews` for `ListPageShell`. */
   savedViews?: string
+  /** The endpoint takes no advanced filter: the rail leaves it off. */
+  noExpression?: boolean
+  /** Replaces the rail's "Filters" heading (a Filters / Tree switch). */
+  railHead?: React.ReactNode
   /** Controls the rail shows under its facets (a page's own toggle). */
   railExtras?: React.ReactNode
   /** Custom fields the rail facets, by key: their `cf_<key>` facets are
@@ -124,6 +128,8 @@ export function useServerList<T extends { id: string }>(
     const out: Record<string, string> = {}
     for (const [k, v] of Object.entries(opts.params ?? {}))
       if (v !== undefined && v !== "") out[k] = v
+    // Still the list, whatever its page adds: keep the working site's rows.
+    if (Object.keys(out).length) out.working_site = "current"
     return out
   }, [JSON.stringify(opts.params ?? {})])
 
@@ -136,7 +142,9 @@ export function useServerList<T extends { id: string }>(
     extra: opts.extraFacets,
     params: opts.facetParams,
     counts: counts?.facets,
+    railHead: opts.railHead,
     railExtras: opts.railExtras,
+    noExpression: opts.noExpression,
   })
 
   // Search, the rail and the fixed params: what the rows answer to.
@@ -327,6 +335,7 @@ export function useServerList<T extends { id: string }>(
     },
     onAutoFieldsChange,
     exportAll,
+    refreshing: query.isPlaceholderData,
   }
 
   return {

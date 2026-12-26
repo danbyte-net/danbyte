@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     "drf_spectacular_sidecar",  # local Swagger UI / ReDoc assets (airgapped-safe)
     "django_filters",
     "corsheaders",
+    # Before django_rq: its rqworker-pool command takes django-rq's place.
+    "jobs.apps.JobsConfig",
     "django_rq",
     "taggit",
     # Local apps
@@ -79,6 +81,8 @@ INSTALLED_APPS = [
     "search.apps.SearchConfig",
     "monitoring.apps.MonitoringConfig",
     "planning.apps.PlanningConfig",
+    "deliveries.apps.DeliveriesConfig",
+    "blueprints.apps.BlueprintsConfig",
     "backups.apps.BackupsConfig",
     "scripting.apps.ScriptingConfig",
     "agents.apps.AgentsConfig",
@@ -97,6 +101,15 @@ INSTALLED_APPS = [
 # settings overrides (keyed by plugin slug).
 PLUGINS = [p for p in os.getenv("PLUGINS", "").split(",") if p.strip()]
 PLUGINS_CONFIG: dict = {}
+
+# Periodic jobs the scheduler (manage.py run_scheduler) leaves alone, by short
+# name ("dispatch", "digest") - the switch a job's own systemd timer used to be.
+# An upgrade that retires a timer an admin had switched off adds it here.
+SCHEDULER_OFF = frozenset(
+    n.strip().removeprefix("danbyte-")
+    for n in os.getenv("DANBYTE_SCHEDULER_OFF", "").replace(",", " ").split()
+    if n.strip()
+)
 
 # Offline / airgapped installs: uploaded plugin archives are extracted here (a
 # writable dir on the import path), and their module names recorded in
@@ -185,6 +198,10 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "auth_api.rbac.RequestCacheMiddleware",
+    "core.middleware.PatternBudgetMiddleware",
+    "core.middleware.RenderSlotMiddleware",
+    # When a person last used the app, at most once a minute each.
+    "auth_api.last_seen.LastSeenMiddleware",
     # Signed-in /api/ responses are `private, no-store` unless the view chose
     # its own Cache-Control (#491). After auth, so it sees request.user.
     "core.middleware.ApiNoStoreMiddleware",
@@ -200,6 +217,16 @@ MIDDLEWARE = [
     # A list says which query parameters it ignored, or answers 400 in strict
     # mode (core/query_params.py).
     "core.middleware.UnknownQueryParamsMiddleware",
+    # A read that asks for live data plus a change set gets exactly that.
+    "planning.viewing.ViewMiddleware",
+    # A write by a token that may only propose goes into a change set of its own,
+    # or is refused. Before the next one: it decides which set.
+    "planning.proposing.ProposeMiddleware",
+    # A write made while working in a change set goes into the set, never live.
+    "planning.collecting.CollectMiddleware",
+    # Whoever is in a tenant that is being deleted is told so, by views that
+    # are not the REST framework's too.
+    "core.tenant_lock.TenantLockMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -226,6 +253,16 @@ TEMPLATES = [
     },
 ]
 
+# Taken out of the environment: a command this process starts (an upgrade, a
+# migration) is no web request, and would inherit it.
+WSGI_SERVER = os.environ.pop("DANBYTE_WSGI_SERVER", "") == "1"
+
+# How many seconds a web request waits for a row somebody else is saving before
+# it says so (core/db_session.py, api/exception_handler.py): a few requests
+# waiting for one long save would hold every web worker, and the whole site with
+# them. Workers, commands and daphne wait as long as it takes. 0: so does the web.
+DB_LOCK_TIMEOUT = max(0, int(os.getenv("DB_LOCK_TIMEOUT", "10")))
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -243,11 +280,16 @@ DATABASES = {
         # runserver, workers and commands keep 0 (a connection per request).
         "CONN_MAX_AGE": (
             int(os.getenv("DB_CONN_MAX_AGE", "60"))
-            if os.getenv("DANBYTE_WSGI_SERVER") == "1"
+            if WSGI_SERVER
             else 0
         ),
         "OPTIONS": {
             "connect_timeout": 10,
+            # A review undoes itself for a person's save before a job's
+            # (core/trial.py), so it has to know which connection is whose.
+            "application_name": (
+                "danbyte-web" if WSGI_SERVER else "danbyte"
+            ),
             # JIT off for Danbyte's sessions (#443): its queries are short OLTP
             # queries, but a list with many correlated count subqueries crosses
             # jit_above_cost and Postgres spent seconds compiling it on every
@@ -304,6 +346,9 @@ RQ_QUEUES = {
     # so they never hold up vulnerability recomputes (#451 decision 8).
     "discovery": DANBYTE_REDIS.rq(_RQ_DB, "6h"),
 }
+
+# Not run for a tenant that is being deleted (jobs/gate.py).
+RQ = {"JOB_CLASS": "jobs.gate.Job"}
 
 # List pagination (#447). A list request without ?page_size= gets API_PAGE_SIZE
 # rows: serializing 10,000 rows held a sync gunicorn worker for seconds, and a
@@ -524,7 +569,7 @@ CORS_ALLOWED_ORIGINS = os.getenv(
     "CORS_ALLOWED_ORIGINS", "http://localhost:3000"
 ).split(",")
 # Readable by a cross-origin client: the unknown-parameter notice on lists.
-CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "Warning"]
+CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "X-Danbyte-Unknown-Fields", "Warning"]
 # CSRF trusted origins. In DEBUG, allow any RFC1918 host on port 3000
 # (matches the Vite dev server reachable from phones / other LAN boxes).
 # Django's CSRF_TRUSTED_ORIGINS doesn't support wildcards on the host
@@ -769,6 +814,11 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 TEMPLATE_RENDER_SECONDS = float(os.getenv("DANBYTE_TEMPLATE_RENDER_SECONDS", "30"))
 TEMPLATE_RENDER_MAX_CHARS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_CHARS", str(32 * 1024 * 1024)))
 TEMPLATE_RENDER_MAX_ITERATIONS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS", "10000000"))
+# How many requests that render a template or a PDF one person, and one tenant,
+# may have in progress; the next answers 429 with Retry-After (#608,
+# core/render_slots.py). Never as many as there are web workers.
+RENDER_CONCURRENCY = max(1, int(os.getenv("DANBYTE_RENDER_CONCURRENCY", "2")))
+RENDER_TENANT_CONCURRENCY = max(1, int(os.getenv("DANBYTE_RENDER_TENANT_CONCURRENCY", "3")))
 
 # The largest 3D model (binary glTF) a device type or device takes, in bytes
 # (api.model_3d). 25 MB by default.
@@ -904,6 +954,13 @@ except ValueError:
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("DANBYTE_DISCOVERY_SCAN_MAX_RATE must be a number.") from None
+# The SSH terminal in the browser (monitoring.ssh_terminal_consumer). It is a
+# stored setting, off by default. False here forbids it for everybody, whatever
+# is stored; so does a value that is neither yes nor no (logged at start).
+from danbyte.env_switch import allowed as _allowed  # noqa: E402
+
+TERMINAL_ALLOWED, TERMINAL_ALLOWED_UNDERSTOOD = _allowed(
+    os.environ.get("DANBYTE_TERMINAL_ALLOWED"))
 # nmap for service scans (#451 B4): never installed or bundled by Danbyte.
 # NMAP_BINARY is the absolute path of one the admin installed; unset, `nmap`
 # is looked up on the service user's PATH. DANBYTE_DISCOVERY_NMAP_ALLOWED=

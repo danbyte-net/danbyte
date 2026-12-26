@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { WithFound } from "@/components/discovery/found-value"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import { LifecycleBar, hasLifetime } from "@/components/cells/lifecycle-cell"
 import {
@@ -24,6 +25,7 @@ import { TagList } from "@/components/cells/tag-list"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import {
   Tooltip,
   TooltipContent,
@@ -35,6 +37,7 @@ import { VmDeleteDialog } from "@/components/vm-delete-dialog"
 import { Badge } from "@/components/ui/badge"
 import { DriftDot } from "@/components/monitoring/device-drift-badge"
 import { StatusBadge } from "@/components/status-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import { PowerBadge } from "@/components/cells/power-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
@@ -48,10 +51,16 @@ import { VmTopologyCard } from "@/components/vm-topology-card"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { ConfigContextPanel } from "@/components/config-context-panel"
 import { VmConfigBackups } from "@/components/oxidized/device-config-backups"
+import {
+  FindingsNotice,
+  HostFindings,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
 import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
+import { MonitoredAddressSection } from "@/components/monitoring/monitored-addresses"
 import {
   MonitoringBar,
   MonitoringHeaderBadge,
@@ -90,10 +99,17 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
+import { OsUpdated, UpdatesTab } from "@/components/discovery/updates-tab"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
+import {
+  ProviderFactsCard,
+  useProviderFacts,
+} from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { vmConnectHost } from "@/lib/connect-host"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
+
+const OMIT_DEVICE = ["device" as const]
 
 export const Route = createFileRoute("/virtual-machines/$id")({
   component: VmDetail,
@@ -166,6 +182,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
     | "certificates"
     | "config"
     | "packages"
+    | "updates"
     | "vulnerabilities"
     | "documents"
     | "journal"
@@ -174,6 +191,11 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
   const vuln = useVulnSettings()
   const drift = useVmDrift(vm.id, vm.drift_count > 0)
   const pkgs = usePackagesTab("virtual_machine", vm.id)
+  const found = useHostFindings({ kind: "virtual_machine", id: vm.id })
+  // Where the provider says SSH listens, unless it is the usual port.
+  const rentedPort = useProviderFacts({ virtual_machine: vm.id }).data?.facts
+    .port
+  const sshPort = rentedPort === 22 ? undefined : rentedPort
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<VirtualMachine | null>(null)
   const openDelete = useCallback(() => setDeleting(vm), [vm])
@@ -225,7 +247,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       exports={<SpecSheetMenuItems kind="vm" id={vm.id} />}
       actions={
         <>
-          <HostConnectMenu host={vmConnectHost(vm)} />
+          <HostConnectMenu host={{ ...vmConnectHost(vm), sshPort }} />
           {vm.intended && canDo("virtualmachine", "provision") && (
             <VmProvisionButton vm={vm} />
           )}
@@ -238,7 +260,8 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           badges={
             <>
               <StatusBadge status={vm.status} />
-              <PowerBadge state={vm.power_state} />
+              <PowerBadge state={vm.power_state} status={vm.status} />
+              <ObjectViolationBadge type="virtualmachine" id={vm.id} />
               {vm.intended && (
                 <Badge variant="outline" className="gap-1 text-[10px]">
                   <Target className="h-3 w-3" />
@@ -309,70 +332,104 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         { value: "ips", label: "IPs", count: vm.ip_count },
         {
           value: "components",
+          label: "Components",
           // Same amber dot devices use for component drift - this is the same
           // question ("does what we hold match the real thing?"), so it should
           // look the same.
-          label: (
-            <>
-              Components
-              {vm.drift_count > 0 && <DriftDot />}
-            </>
-          ),
+          marker: vm.drift_count > 0 && <DriftDot />,
           count: vm.interface_count,
         },
-        { value: "services", label: "Services", count: vm.service_count },
-        {
-          value: "software",
-          label: "Software",
-          // The Overview card's query is live after an edit on the tab; the
-          // payload's figure stands in until it lands.
-          count: software.data?.count ?? vm.install_count,
-        },
-        ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
-          : []),
-        {
-          value: "routing",
-          label: "Routing",
-          count: vm.routing_count || undefined,
-        },
-        { value: "monitoring", label: "Monitoring" },
+        { value: "monitoring", label: "Checks", group: "Monitoring" },
         ...(hasPrtg
           ? [
               {
                 value: "sensors",
                 label: "Sensors",
+                group: "Monitoring",
                 count: linkedSensorCount(prtgLinks.data) || undefined,
               },
             ]
           : []),
-        { value: "snmp", label: "SNMP" },
+        { value: "snmp", label: "SNMP", group: "Monitoring" },
         {
-          value: "certificates",
-          label: "Certificates",
-          count: vm.certificate_count,
+          value: "services",
+          label: "Services",
+          group: "Monitoring",
+          count: vm.service_count || undefined,
+          found: found.services.length,
         },
-        { value: "config", label: "Config" },
+        {
+          value: "routing",
+          label: "Routing",
+          group: "Connections",
+          count: vm.routing_count || undefined,
+        },
+        ...(canDo("applicationflow", "view")
+          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          : []),
+        {
+          value: "software",
+          label: "Installed",
+          group: "Software",
+          // The Overview card's query is live after an edit on the tab; the
+          // payload's figure stands in until it lands.
+          count: (software.data?.count ?? vm.install_count) || undefined,
+          found: found.software.length,
+        },
         ...(pkgs.show
-          ? [{ value: "packages", label: "Packages", count: pkgs.count }]
+          ? [
+              {
+                value: "packages",
+                label: "Packages",
+                group: "Software",
+                count: pkgs.count,
+              },
+            ]
+          : []),
+        ...(pkgs.updates.show
+          ? [
+              {
+                value: "updates",
+                label: "Updates",
+                group: "Software",
+                count: pkgs.updates.count,
+              },
+            ]
           : []),
         ...(vuln.enabled
           ? [
               {
                 value: "vulnerabilities",
                 label: "Vulnerabilities",
+                group: "Software",
                 count: vm.vulnerability_summary?.open || undefined,
               },
             ]
           : []),
-        { value: "documents", label: "Documents", count: vm.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        { value: "config", label: "Config", group: "Software" },
+        { value: "access", label: "Logins", group: "Access" },
+        {
+          value: "certificates",
+          label: "Certificates",
+          group: "Access",
+          count: vm.certificate_count,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: vm.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        <div className="mb-6 empty:hidden">
+          <FindingsNotice host={{ kind: "virtual_machine", id: vm.id }} />
+        </div>
         <VmOverview vm={vm} onTab={setTab} />
       </DetailTab>
       <DetailTab value="ips">
@@ -399,6 +456,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       <DetailTab value="routing">
         <RoutingPanel owner={{ kind: "vm", id: vm.id, name: vm.name }} />
       </DetailTab>
+      <DetailTab value="access">
+        <DeviceCredentialsCard host={{ ...vmConnectHost(vm), sshPort }} />
+      </DetailTab>
       <DetailTab value="config">
         <div className="space-y-6">
           <VmConfigBackups vmId={vm.id} />
@@ -406,17 +466,28 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         </div>
       </DetailTab>
       <DetailTab value="services">
-        <ServicesPane parent={{ kind: "vm", id: vm.id }} />
+        <div className="space-y-6">
+          <ServicesPane parent={{ kind: "vm", id: vm.id }} />
+          <HostFindings findings={found.services} />
+        </div>
       </DetailTab>
       <DetailTab value="software">
-        <InstalledSoftwarePane parent={{ kind: "vm", id: vm.id }} />
+        <div className="space-y-6">
+          <InstalledSoftwarePane parent={{ kind: "vm", id: vm.id }} />
+          <HostFindings findings={found.software} />
+        </div>
       </DetailTab>
       <DetailTab value="flows">
         <ApplicationFlowPane scope={{ kind: "vm", id: vm.id }} />
       </DetailTab>
       <DetailTab value="monitoring">
-        <div className="mb-6">
-          <ObjectSlaPanel objectType="api.virtualmachine" objectId={vm.id} />
+        <div className="mb-6 empty:hidden">
+          <MonitoredAddressSection
+            scope={{ virtual_machine: vm.id }}
+            omit={OMIT_DEVICE}
+            atLeast={2}
+            empty=""
+          />
         </div>
         {vm.primary_ip ? (
           <IpMonitoring
@@ -424,6 +495,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               id: vm.primary_ip.id,
               ip_address: vm.primary_ip.ip_address,
             }}
+            named
             state={search.state}
             onState={setStateFilter}
           />
@@ -440,9 +512,6 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           </p>
         )}
         <div className="mt-6 empty:hidden">
-          <DeviceCredentialsCard deviceId={vm.id} hostField="virtual_machine" />
-        </div>
-        <div className="mt-6 empty:hidden">
           <PrtgMonitoringRow
             parent={{ virtual_machine: vm.id }}
             prtgSync={vm.prtg_sync}
@@ -457,6 +526,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               </Link>
             )}
           />
+        </div>
+        <div className="mt-6">
+          <ObjectSlaPanel objectType="api.virtualmachine" objectId={vm.id} />
         </div>
       </DetailTab>
       <DetailTab value="sensors">
@@ -480,6 +552,11 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       {pkgs.show && (
         <DetailTab value="packages">
           <PackagesTab kind="virtual_machine" id={vm.id} />
+        </DetailTab>
+      )}
+      {pkgs.updates.show && (
+        <DetailTab value="updates">
+          <UpdatesTab kind="virtual_machine" id={vm.id} />
         </DetailTab>
       )}
       {vuln.enabled && (
@@ -515,6 +592,10 @@ function VmOverview({
   vm: VirtualMachine
   onTab: (tab: "ips") => void
 }) {
+  const { overview: found } = useHostFindings({
+    kind: "virtual_machine",
+    id: vm.id,
+  })
   const { humanIds } = useMe()
   const vmRows: KvRow[] = [
     ...(humanIds && vm.numid != null
@@ -536,7 +617,7 @@ function VmOverview({
             label: "Power",
             value: (
               <span className="flex items-center gap-2">
-                <PowerBadge state={vm.power_state} />
+                <PowerBadge state={vm.power_state} status={vm.status} />
                 {vm.power_state_at && (
                   <span className="text-xs text-muted-foreground">
                     as of <TimeCell iso={vm.power_state_at} />
@@ -574,17 +655,29 @@ function VmOverview({
     {
       label: "Platform",
       value: (
-        <span className="inline-flex items-center gap-2">
-          <PlatformCell platform={vm.platform} />
-          <SoftwareVersionText
-            version={vm.software_version}
-            target={vm.platform?.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={vm.software_version_source}
-            seenAt={vm.software_version_seen_at}
-          />
-        </span>
+        <WithFound
+          findings={found}
+          place="platform"
+          empty={
+            !vm.platform &&
+            !vm.software_version &&
+            !found.some((f) => f.place === "software_version")
+          }
+        >
+          <WithFound findings={found} place="software_version">
+            <span className="inline-flex items-center gap-2">
+              <PlatformCell platform={vm.platform} />
+              <SoftwareVersionText
+                version={vm.software_version}
+                target={vm.platform?.target_version}
+              />
+              <SoftwareVersionSourceText
+                source={vm.software_version_source}
+                seenAt={vm.software_version_seen_at}
+              />
+            </span>
+          </WithFound>
+        </WithFound>
       ),
     },
     // The platform's effective dates: entered, else its end-of-life mapping.
@@ -593,6 +686,14 @@ function VmOverview({
           {
             label: "OS support",
             value: <LifecycleBar item={vm.platform} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(vm.os_updated_on
+      ? [
+          {
+            label: "OS last updated",
+            value: <OsUpdated day={vm.os_updated_on} />,
           } satisfies KvRow,
         ]
       : []),
@@ -692,7 +793,11 @@ function VmOverview({
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={vm.primary_ip?.dns_name} />,
+      value: (
+        <WithFound findings={found} place="dns_name" empty>
+          <DnsNameLink name={vm.primary_ip?.dns_name} />
+        </WithFound>
+      ),
       copy: vm.primary_ip?.dns_name || undefined,
     },
     {
@@ -738,6 +843,7 @@ function VmOverview({
         <div className="min-w-0 space-y-6">
           <KvCard title="Virtual machine" rows={vmRows} />
           <KvCard title="Placement" rows={placementRows} />
+          <ProviderFactsCard target={{ virtual_machine: vm.id }} />
         </div>
         <div className="min-w-0 space-y-6">
           {/* All clear: one line beside the first card. */}

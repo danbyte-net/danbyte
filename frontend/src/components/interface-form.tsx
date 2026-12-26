@@ -12,6 +12,7 @@ import {
   type TagOption,
   type VLANOption,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { FormColor } from "@/components/forms/color"
 import {
@@ -27,6 +28,7 @@ import {
   FormText,
   useFieldErrors,
 } from "@/components/forms"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -77,6 +79,7 @@ export function InterfaceForm({
       apiAll<Status>("/api/statuses/?available_to=interface&picker=1"),
     staleTime: 5 * 60_000,
   })
+  useRowVersion("/api/interfaces/", iface)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
   const choices = useDcimChoices()
@@ -279,7 +282,7 @@ export function InterfaceForm({
     }))
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const taggedRows = useMemo(() => {
@@ -377,6 +380,7 @@ export function InterfaceForm({
           objectType: "api.interface",
           endpoint: "/api/interfaces/",
           id: iface!.id,
+          base: iface,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "eth[0-3]" adds four ports. For a
@@ -566,7 +570,7 @@ export function InterfaceForm({
             />
             <div className="grid gap-3 @md:grid-cols-2">
               <FormColor
-                label="Label colour"
+                label="Label color"
                 hint="Blank uses the deployment's"
                 value={labelColor}
                 onChange={setLabelColor}
@@ -724,7 +728,7 @@ export function InterfaceForm({
               )}
               <FormCheckbox
                 label="EVPN MH uplink"
-                hint="evpn mh uplink - fabric-facing on a multihomed leaf"
+                info="Turn on for a port to the fabric, on a leaf that shares its servers with another leaf (EVPN multihoming). A routing template can then write evpn mh uplink on it."
                 checked={evpnUplink}
                 onChange={setEvpnUplink}
               />

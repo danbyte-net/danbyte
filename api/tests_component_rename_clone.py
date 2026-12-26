@@ -148,7 +148,7 @@ class RenamePatternBoundsTests(APITestCase):
     def test_a_timed_out_match_is_a_field_error(self):
         from unittest.mock import patch
 
-        with patch("api.viewsets._RENAME_MATCH_TIMEOUT", 1e-9):
+        with patch("danbyte_checks.patterns.EACH", 1e-9):
             r = self._rename("(a|aa)+b?c?(a|aa)+$")
         self.assertIn(r.status_code, (200, 400), r.content)
         if r.status_code == 400:

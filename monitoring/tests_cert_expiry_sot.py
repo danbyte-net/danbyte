@@ -24,6 +24,7 @@ from core.models import Organization, Tenant
 from .cert_expiry import SOT_DEDUP_PREFIX, evaluate_sot_expiry, sot_dedup_key
 from .models import (
     Alert, AlertSeverity, AlertStatus, Certificate, CertificateAssignment,
+    CertificateBinding,
 )
 
 
@@ -136,10 +137,19 @@ class SotExpiryTests(TestCase):
     # ─── The observed path owns observed certs; no double-alert ──────────
 
     def test_observed_cert_is_left_to_the_endpoint_sweep(self):
-        # uploaded AND observed → the binding sweep covers it; SoT skips it.
-        self._assign(self._cert(3, seed="d", observed=True))
-        self.assertEqual(evaluate_sot_expiry()["checked"], 0)
-        self.assertEqual(self.alerts(), [])
+        # An address serves it now → the binding sweep covers it; SoT skips it.
+        cert, now = self._cert(3, seed="d", observed=True), timezone.now()
+        self._assign(cert)
+        binding = CertificateBinding.objects.create(
+            tenant=self.tenant, certificate=cert, target_ip=self.ip, port=443,
+            endpoint_key="k", first_seen=now, last_seen=now)
+        evaluate_sot_expiry()
+        self.assertEqual(len(self.alerts()), 0)
+        # Seen once, and not for long now: nobody else would say it.
+        binding.last_seen = now - dt.timedelta(days=30)
+        binding.save()
+        evaluate_sot_expiry()
+        self.assertEqual(len(self.alerts()), 1)
 
     # ─── Resolution: renewal / unassign clears the alert ─────────────────
 

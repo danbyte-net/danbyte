@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api, type Prefix } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,8 +62,7 @@ export function PrefixDeleteDialog({
       api<void>(`/api/prefixes/${prefix!.id}/`, { method: "DELETE" }),
     onSuccess: () => {
       toast.success(`Deleted ${prefix!.cidr}`)
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc, { gone: true })
       onOpenChange(false)
       onDeleted?.()
     },

@@ -140,6 +140,7 @@ export function ChannelsList() {
           onDelete={canDelete ? () => setDeleting(row.original) : undefined}
           extra={
             <Button
+              writes="POST /api/monitoring/channels/{}/test/"
               variant="ghost"
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -230,6 +231,7 @@ function DeleteChannel({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/channels/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

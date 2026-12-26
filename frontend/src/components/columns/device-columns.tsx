@@ -31,6 +31,7 @@ import {
   type PlannedTargetRow,
 } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
+import { OnTheWayMarker } from "@/components/delivery-bits"
 import { numidColumn } from "@/components/cells/numid"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { NamedIcon } from "@/components/dynamic-icon"
@@ -44,11 +45,13 @@ import {
   softwareVersionColumn,
 } from "@/components/cells/software-version-cell"
 import { eolColumn } from "@/components/cells/eol-cell"
+import { expectedOnColumn } from "@/components/cells/expected-on"
 import {
   vulnHostColumn,
   vulnKevColumn,
   vulnScoreColumn,
 } from "@/components/columns/vulnerability-columns"
+import { osUpdatedColumn } from "@/components/columns/update-columns"
 import { coverageColumn } from "@/components/cells/coverage-cell"
 import { cabinetColumn } from "@/components/cells/cabinet-cell"
 import { coolingMethodColumn } from "@/components/cells/cooling-cell"
@@ -86,9 +89,13 @@ export type DeviceColumnId =
   | "site"
   | "rack"
   | "cabinet"
+  | "station"
+  | "station_slot"
   | "serial"
   | "software_version"
   | "software_target"
+  | "expected_on"
+  | "os_updated"
   | "vulnerabilities"
   | "vuln_kev"
   | "vuln_score"
@@ -121,9 +128,13 @@ const CANONICAL_ORDER: DeviceColumnId[] = [
   "site",
   "rack",
   "cabinet",
+  "station",
+  "station_slot",
   "serial",
   "software_version",
   "software_target",
+  "expected_on",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "vuln_score",
@@ -177,6 +188,8 @@ export interface DeviceColumnOpts<T extends Device = Device> {
   /** Vulnerabilities and its KEV facet column (#451) - pass
    * `useVulnSettings().enabled`; the server fills them on table rows. */
   vulns?: boolean
+  /** Discovery is on: the OS last updated column, hidden until ticked. */
+  updates?: boolean
   /** Wire tag chips to a page-level tag filter (defaults to inert). */
   tagFilter?: { activeSlugs: Set<string>; onToggle: (slug: string) => void }
   /** Trailing RowActions column. */
@@ -218,6 +231,7 @@ export function buildDeviceColumns<T extends Device = Device>(
   }
   if (!opts.portUtil) omit.add("ports")
   if (!opts.eol) omit.add("eol")
+  if (!opts.updates) omit.add("os_updated")
   if (!opts.vulns) {
     omit.add("vulnerabilities")
     omit.add("vuln_kev")
@@ -270,7 +284,7 @@ export function buildDeviceColumns<T extends Device = Device>(
               map={opts.violations === true ? undefined : opts.violations}
             />
           )}
-          {/* Drift beside compliance: a rule you wrote failing and the device
+          {/* Drift beside compliance: a compliance rule failing and the device
               reporting something else are different problems, and the list was
               only ever showing the first. Distinct glyph, distinct tooltip. */}
           {opts.drift && (
@@ -283,6 +297,7 @@ export function buildDeviceColumns<T extends Device = Device>(
               map={opts.planned}
             />
           )}
+          <OnTheWayMarker deviceId={row.original.id} />
         </span>
       ),
     }),
@@ -360,6 +375,8 @@ export function buildDeviceColumns<T extends Device = Device>(
     }),
     eol: () => eolColumn<T>({ get: (r) => r.platform?.eol }),
     // Open vulnerability records (#451), annotated on the table row.
+    os_updated: () =>
+      osUpdatedColumn<T>({ get: (r) => r.os_updated_on, hidden: true }),
     vulnerabilities: () => vulnHostColumn<T>((r) => r.vulnerabilities),
     vuln_kev: () => vulnKevColumn<T>((r) => r.vulnerabilities),
     // The top open score, coloured by its severity (#451).
@@ -444,10 +461,53 @@ export function buildDeviceColumns<T extends Device = Device>(
     rack: () => placement(rackColumn<T>({ get: (r) => r.rack }), "Rack"),
     cabinet: () =>
       placement(cabinetColumn<T>({ get: (r) => r.cabinet }), "Cabinet"),
+    // Its PLC station and slot (#570), offered hidden like the placement.
+    station: () => ({
+      id: "station",
+      accessorFn: (r) => r.station?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Station" />,
+      cell: ({ row }) =>
+        row.original.station ? (
+          <Link
+            to="/stations/$id"
+            params={{ id: row.original.station.id }}
+            className="link"
+          >
+            {row.original.station.name}
+          </Link>
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Station",
+        defaultHidden: true,
+        facet: {
+          kind: "enum",
+          label: "Station",
+          get: (r: T) => r.station?.id ?? "__none__",
+          formatValue: (_v, sample) => ({
+            label: sample.station?.name ?? "No station",
+          }),
+        },
+        export: { value: (r) => r.station?.name ?? "" },
+      },
+    }),
+    station_slot: () => ({
+      id: "station_slot",
+      accessorFn: (r) => r.station_slot ?? null,
+      header: ({ column }) => <SortHeader column={column} label="Slot" />,
+      cell: ({ row }) =>
+        row.original.station_slot != null ? (
+          <span className="num">{row.original.station_slot}</span>
+        ) : (
+          dash
+        ),
+      meta: { label: "Slot", defaultHidden: true },
+    }),
     serial: () => ({
       id: "serial",
       accessorKey: "serial_number",
-      header: "Serial",
+      header: ({ column }) => <SortHeader column={column} label="Serial" />,
       cell: ({ row }) =>
         row.original.serial_number ? (
           <span className="font-mono text-xs">
@@ -464,6 +524,7 @@ export function buildDeviceColumns<T extends Device = Device>(
         target: (r) => (r.platform ?? r.effective_platform)?.target_version,
         version: (r) => r.software_version,
       }),
+    expected_on: () => expectedOnColumn<T>(),
     ports: () => ({
       id: "ports",
       accessorFn: (d) => opts.portUtil?.get(d.id) ?? -1,
@@ -471,11 +532,21 @@ export function buildDeviceColumns<T extends Device = Device>(
       cell: ({ row }) => (
         <UtilCell pct={opts.portUtil?.get(row.original.id) ?? null} />
       ),
+      meta: {
+        facet: {
+          kind: "range",
+          label: "Ports used",
+          unit: "%",
+          get: (r: T) => opts.portUtil?.get(r.id) ?? null,
+          min: 0,
+          max: 100,
+        },
+      },
     }),
     ips: () => ({
       id: "ips",
       accessorKey: "ip_count",
-      header: "IPs",
+      header: ({ column }) => <SortHeader column={column} label="IPs" />,
       cell: ({ row }) => (
         <Link
           to="/devices/$id"

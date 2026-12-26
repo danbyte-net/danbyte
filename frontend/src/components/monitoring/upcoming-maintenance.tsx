@@ -5,6 +5,7 @@ import { Wrench, Zap } from "lucide-react"
 import { type MaintenanceEvent } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useDateFormat } from "@/lib/datetime"
+import { repeatText } from "@/lib/zones"
 import { StatusBadge } from "@/components/status-badge"
 
 /**
@@ -20,7 +21,7 @@ export function UpcomingMaintenancePanel({
   objectType: string
   objectId: string
 }) {
-  const { formatDateTime } = useDateFormat()
+  const { formatSpan } = useDateFormat()
   const q = useQuery({
     queryKey: ["maintenance-events", "for", objectType, objectId],
     queryFn: () =>
@@ -54,12 +55,7 @@ export function UpcomingMaintenancePanel({
             </Link>
             <StatusBadge status={e.status} />
             <span className="num text-[11px] whitespace-nowrap text-muted-foreground">
-              {e.recurrence_summary || (
-                <>
-                  {formatDateTime(e.starts_at)}
-                  {e.ends_at ? ` → ${formatDateTime(e.ends_at)}` : ""}
-                </>
-              )}
+              {repeatText(e) || formatSpan(e.starts_at, e.ends_at)}
             </span>
           </li>
         ))}

@@ -21,11 +21,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { CardDocs } from "@/components/settings/card-docs"
 import { cardAnchor } from "@/components/settings/settings-card"
-import {
-  ToggleCard,
-  ToggleCardGrid,
-} from "@/components/settings/toggle-card"
+import { ToggleCard, ToggleCardGrid } from "@/components/settings/toggle-card"
 
 /**
  * Installed plugins, as switchable cards on the Integrations page.
@@ -80,7 +78,7 @@ export function PluginsSection() {
 
   const apply = useMutation({
     mutationFn: () => api("/api/plugins/apply/", { method: "POST" }),
-    onSuccess: () => toast.success("Applying - Danbyte will restart shortly."),
+    onSuccess: () => toast.success("Danbyte restarts now"),
     onError: (e) => apiErrorToast(e),
   })
 
@@ -89,7 +87,7 @@ export function PluginsSection() {
       api(`/api/plugins/${module}/uploaded/`, { method: "DELETE" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["plugins-list"] })
-      toast.success("Removed - Apply changes to finish.")
+      toast.success("Removed. Press Apply changes to finish.")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -107,16 +105,18 @@ export function PluginsSection() {
       // Not a SettingsCard - it holds a grid of them - but it still owns the
       // anchor a settings-search result links to.
       id={cardAnchor("Plugins")}
-      className="flex scroll-mt-6 flex-col gap-3 border-t border-border pt-5"
+      className="flex scroll-mt-6 flex-col gap-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Plugins</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            Plugins
+            <CardDocs title="Plugins" />
+          </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Installed as Python packages, or uploaded as a .tar.gz / .zip
-            archive for an offline install - which runs its code on restart, so
-            it is superuser only. Built-in ones ship with Danbyte: nothing to
-            install, only a switch.
+            Install a plugin as a Python package or upload it as .tar.gz or
+            .zip. An uploaded plugin runs its own code on the server, so only
+            superusers can upload.
           </p>
         </div>
         {me.is_superuser && <UploadPlugin qc={qc} />}
@@ -126,14 +126,14 @@ export function PluginsSection() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           <span>
             {list.data.has_pending_migrations
-              ? "Plugin changes are pending (database migrations + restart)."
-              : "An uploaded plugin needs a restart to load."}
+              ? "Plugin changes are not active yet."
+              : "The uploaded plugin is not active yet."}
           </span>
           <ConfirmButton
             label="Apply changes"
             pendingLabel="Applying…"
             title="Apply plugin changes?"
-            body="This runs database migrations and restarts Danbyte. Active users will briefly lose connectivity."
+            body="Updates the database and restarts Danbyte. Danbyte is not available for a short time."
             onConfirm={() => apply.mutate()}
             disabled={apply.isPending}
           />
@@ -203,7 +203,7 @@ function PluginCard({
           {plugin.uploaded && <Badge variant="secondary">Uploaded</Badge>}
           {plugin.unapplied_migrations.length > 0 && (
             <Badge variant="warning">
-              {plugin.unapplied_migrations.length} migration
+              {plugin.unapplied_migrations.length} database{" "}
               {plugin.unapplied_migrations.length === 1 ? "" : "s"}
             </Badge>
           )}
@@ -212,10 +212,10 @@ function PluginCard({
       action={
         canManage && plugin.uploaded ? (
           <ConfirmButton
-            label="Uninstall"
-            pendingLabel="Removing…"
-            title={`Uninstall ${plugin.name}?`}
-            body="Removes the uploaded plugin files and manifest entry. Takes effect after Apply changes (restart)."
+            label="Delete"
+            pendingLabel="Deleting…"
+            title={`Delete ${plugin.name}?`}
+            body="The files of the plugin are deleted when you apply the changes."
             onConfirm={onUninstall}
             disabled={busy}
             destructive
@@ -240,7 +240,7 @@ function UploadPlugin({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     },
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ["plugins-list"] })
-      toast.success(`Installed '${d.installed}'. Apply changes to activate.`)
+      toast.success(`${d.installed} uploaded. Press Apply changes to use it.`)
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -259,6 +259,7 @@ function UploadPlugin({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
         }}
       />
       <Button
+        writes="POST /api/plugins/upload/"
         variant="outline"
         size="sm"
         disabled={upload.isPending}
@@ -298,6 +299,7 @@ export function ConfirmButton({
     <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button
+          writes="POST /api/plugins/apply/"
           size="sm"
           variant={destructive ? "ghost" : "outline"}
           className={destructive ? "text-destructive" : undefined}

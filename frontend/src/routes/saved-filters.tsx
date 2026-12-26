@@ -21,6 +21,7 @@ import { DataTable, SortHeader } from "@/components/data-table"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -184,6 +185,11 @@ const LISTS: Record<
     label: "Tunnel groups",
     to: "/tunnel-groups",
     api: "/api/tunnel-groups/",
+  },
+  station: {
+    label: "Stations",
+    to: "/stations",
+    api: "/api/stations/",
   },
   virtualchassis: {
     label: "Virtual chassis",
@@ -370,7 +376,9 @@ function SavedFiltersPage() {
       title="Saved filters"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets([listFilter, setListFilter], [whoFilter, setWhoFilter])}
+        >
           <FacetGroup
             label="List"
             options={listFacets}

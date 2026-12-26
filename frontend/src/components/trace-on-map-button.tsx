@@ -188,6 +188,7 @@ export function AutoRouteButton({ cableId }: { cableId: string }) {
   if (!planId || !canDo("cable", "change")) return null
   return (
     <Button
+      writes="POST /api/cables/{}/auto-route/"
       variant="outline"
       size="sm"
       disabled={route.isPending}

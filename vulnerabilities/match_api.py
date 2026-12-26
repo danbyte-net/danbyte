@@ -41,14 +41,16 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
+from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
-from . import list_api, versions
+from . import comparison, list_api, versions
 from . import priority as prio
 from .identifiers import CPE_PARTS, purl_key, split_cpe
 from .models import (
     PRODUCT_KINDS,
+    VERSION_ONLY,
     VERSION_SCHEMES,
     Cve,
     CveProduct,
@@ -135,10 +137,28 @@ def visible_matches(request, tenant):
     ).filter(Q(installed_software__isnull=True) | Q(installed_software_id__in=installs))
     # An inventoried package is software on the host: its matches read with
     # installed-software view, as a host's package list does (#451 B2). So
-    # do the OS-build matches, from the same inventory read.
+    # do the OS-build matches, from the same inventory read, unless the platform
+    # is mapped: then its version says as much.
     if not rbac.has_action(request.user, tenant, "installedsoftware", "view"):
-        qs = qs.filter(host_package__isnull=True).exclude(via="os_build")
+        qs = qs.filter(host_package__isnull=True).exclude(
+            via="os_build", mapping__isnull=True)
     return qs
+
+
+def at_working_site(request, qs):
+    """The match lists, their rails and the summary at the working site (a
+    display filter on rows :func:`visible_matches` already cut). A host's,
+    a record's and a product's own matches stay whole."""
+    from api.models import Device, VirtualMachine
+
+    site = working_site.active_site(request)
+    if site is None:
+        return qs
+    devices = working_site.narrow_to(
+        Device.objects.filter(tenant=site.tenant), site, "device")
+    vms = working_site.narrow_to(
+        VirtualMachine.objects.filter(tenant=site.tenant), site, "virtualmachine")
+    return qs.filter(Q(device__in=devices) | Q(virtual_machine__in=vms))
 
 
 def visible_mappings(request, tenant, action: str = "view"):
@@ -221,10 +241,13 @@ class _Counted:
 
 
 def _paginate(request, qs, rows):
+    from api.pagination import by_cursor
     from api.viewsets import StandardPagination
 
     pager = StandardPagination()
-    if isinstance(qs, _Counted):
+    if isinstance(qs, _Counted) and by_cursor(request):
+        page = pager.paginate_queryset(qs.qs, request)
+    elif isinstance(qs, _Counted):
         page = _counted_page(pager, request, qs)
     else:
         page = pager.paginate_queryset(qs, request)
@@ -296,6 +319,7 @@ def mapping_dict(m: ProductMapping) -> dict:
         "version_scheme": m.version_scheme,
         "scheme": m.scheme,
         "enabled": m.enabled,
+        "automatic": m.automatic,
         "coverage": m.coverage,
         "matched_at": m.matched_at,
         "created_at": m.created_at,
@@ -312,7 +336,7 @@ def exception_brief(e) -> dict | None:
         "status": e.status,
         "scope": e.scope,
         "expires_on": e.expires_on,
-        "owner_name": e.owner_name,
+        "owner_name": people_now().stored(e.owner_name, e.owner_id),
     }
 
 
@@ -400,6 +424,8 @@ def _filter_matches(request, qs, *, status_default="open", excepted=True,
         q = excepted_q(excepted_mode(request, excepted_default))
         if q is not None:
             qs = qs.filter(q)
+        if not list_api.confidence_picked(request):
+            qs = qs.exclude(VERSION_ONLY)
     status = (request.query_params.get("status") or status_default).strip().lower()
     if status == "open":
         qs = qs.filter(resolved_at__isnull=True)
@@ -417,7 +443,7 @@ def _filter_matches(request, qs, *, status_default="open", excepted=True,
     if sites is not None:
         qs = qs.filter(Q(device__site_id__in=sites) | Q(virtual_machine__site_id__in=sites))
     for name, field, allowed in (
-            ("confidence", "confidence", ("exact", "range", "partial")),
+            ("confidence", "confidence", ("exact", "range", "partial", "banner")),
             ("via", "via", ("platform", "application", "package", "os_build"))):
         vals = _values(request, name)
         if vals:
@@ -717,6 +743,8 @@ class ProductMappingViewSet(viewsets.ViewSet):
             m.kind, m.part, m.vendor, m.product = kind, part, vendor[:128], product[:255]
         m.version_scheme = _scheme(data, m.version_scheme)
         m.enabled = _enabled(data, m.enabled)
+        # From here on somebody's own choice.
+        m.automatic = ""
         self._save(m)
         return Response(mapping_dict(m))
 
@@ -737,7 +765,8 @@ class VulnerabilityMatchViewSet(viewsets.ViewSet):
     ``platform``, ``application``, ``mapping``, ``site``, ``cve``,
     ``priority``, ``confidence``, ``via``, ``severity``, ``kev``,
     ``epss_min``, ``q``, ``excepted`` (``false`` by default: matches an
-    exception covers are left out; ``true``, ``all``). Worst priority first."""
+    exception covers are left out; ``true``, ``all``). Matches by a banner's
+    version alone are left out unless ``confidence`` is given. Worst priority first."""
 
     permission_classes = [IsAuthenticated]
 
@@ -746,7 +775,7 @@ class VulnerabilityMatchViewSet(viewsets.ViewSet):
         (or, with ``every``, the caller) decides on excepted matches; an
         explicit ``excepted`` parameter still works as on every list."""
         explicit = "excepted" in request.query_params
-        qs = _filter_matches(request, visible_matches(request, tenant),
+        qs = _filter_matches(request, at_working_site(request, visible_matches(request, tenant)),
                              excepted=explicit and not every)
         return list_api.search(request, qs)
 
@@ -866,7 +895,7 @@ class VulnerabilityViewSet(viewsets.ViewSet):
         (or, with ``every``, the caller) decides on excepted matches; an
         explicit ``excepted`` parameter still works as on every list."""
         explicit = "excepted" in request.query_params
-        qs = _filter_matches(request, visible_matches(request, tenant),
+        qs = _filter_matches(request, at_working_site(request, visible_matches(request, tenant)),
                              excepted=explicit and not every)
         return list_api.search(request, qs)
 
@@ -892,6 +921,7 @@ class VulnerabilityViewSet(viewsets.ViewSet):
             installs=Count("installed_software_id", distinct=True, filter=live),
             matches=Count("id", filter=live),
             excepted_n=Count("id", filter=Q(excepted__isnull=False)),
+            version_only_n=Count("id", filter=Q(excepted__isnull=True) & VERSION_ONLY),
             worst=Min("rank", filter=live),
             first_seen_at=Min("first_seen_at", filter=live),
             score=Min("cve__cvss_score"),
@@ -908,6 +938,7 @@ class VulnerabilityViewSet(viewsets.ViewSet):
                 "installs": g["installs"],
                 "matches": g["matches"],
                 "excepted": g["excepted_n"],
+                "version_only": g["version_only_n"],
                 "first_seen_at": g["first_seen_at"],
             } for g in page if g["cve_id"] in cves]
 
@@ -945,10 +976,11 @@ class VulnerabilityViewSet(viewsets.ViewSet):
         if excepted_q(mode) is not None:
             affected = affected.filter(excepted_q(mode))
         affected = _match_rows(affected).order_by("device__name", "virtual_machine__name")
-        total = affected.count()
+        by_version = affected.filter(VERSION_ONLY).count()
         out = cve_detail(c, policy)
-        out["affected_count"] = total
+        out["affected_count"] = affected.count() - by_version
         out["excepted_count"] = excepted_count
+        out["version_only_count"] = by_version
         out["affected"] = match_dicts(tenant, affected[:AFFECTED_MAX])
         return Response(out)
 
@@ -974,7 +1006,25 @@ def object_vulnerabilities(request, kind: str, pk):
         raise NotFound("Not found.")
     qs = _filter_matches(request, visible_matches(request, tenant).filter(**{field: obj.pk}))
     qs = _match_rows(qs).order_by("rank", _SCORE_DESC, "cve__vuln_id", "id")
-    return _paginate(request, qs, lambda page: match_dicts(tenant, page))
+    resp = _paginate(request, qs, lambda page: match_dicts(tenant, page))
+    if kind in ("device", "virtual_machine"):
+        resp.data["advisories_missing"] = _advisories_missing(request, tenant, kind, obj)
+    resp.data.update(comparison.of_object(request, tenant, kind, obj))
+    return resp
+
+
+def _advisories_missing(request, tenant, kind: str, host) -> list[str]:
+    """The distributions a banner on ``host`` names whose advisories are not
+    stored: what they fixed can't be told apart yet."""
+    from api.models import InstalledSoftware
+
+    keys = {purl_key(p) for p in _restricted(
+        InstalledSoftware, request, tenant, "installedsoftware").filter(
+        version_source="banner", purl__startswith="pkg:deb/", **{kind: host}).values_list(
+        "purl", flat=True)} - {None}
+    return sorted({product.partition("/")[0].capitalize() for ptype, product in keys
+                   if not CveProduct.objects.filter(kind="purl", vendor=ptype,
+                                                    product=product).exists()})
 
 
 def _object_view(kind: str):
@@ -1036,7 +1086,7 @@ def vulnerability_policy(request):
     if request.method == "GET":
         return Response(policy_dict(policy, can_change=admin))
     if not admin:
-        raise PermissionDenied("Tenant admin required.")
+        raise PermissionDenied("Only tenant administrators can do this.")
     data = _mutation(request)
     errors = {}
     for f, (lo, hi, places) in _POLICY_DECIMALS.items():
@@ -1076,15 +1126,17 @@ def vulnerability_summary(request):
     """Open matches the caller may see that no exception covers: records
     per priority, KEV and critical records, records new this week, and the
     devices and VMs affected; plus how many matches (``excepted``) and
-    records (``excepted_records``) exceptions cover."""
+    records (``excepted_records``) exceptions cover, and how many a banner's
+    version alone suggests (``version_only``, ``version_only_records``)."""
     from . import stat_lists
 
     tenant = _tenant(request)
-    if sees_all(request, tenant):
+    if sees_all(request, tenant) and working_site.active_site(request) is None:
         # The per-record counts (#520).
         return Response(stat_lists.summary(tenant))
-    every = visible_matches(request, tenant).filter(resolved_at__isnull=True)
-    qs = every.filter(excepted__isnull=True)
+    every = at_working_site(
+        request, visible_matches(request, tenant)).filter(resolved_at__isnull=True)
+    qs = every.filter(excepted__isnull=True).exclude(VERSION_ONLY)
     by_priority = dict(qs.values_list("priority").annotate(n=Count("cve_id", distinct=True)))
     week = list_api.first_seen_q("7d")
     totals = qs.aggregate(
@@ -1100,7 +1152,11 @@ def vulnerability_summary(request):
     )
     ex = every.filter(excepted__isnull=False).aggregate(
         n=Count("id"), records=Count("cve_id", distinct=True))
+    by_version = every.filter(VERSION_ONLY, excepted__isnull=True).aggregate(
+        n=Count("id"), records=Count("cve_id", distinct=True))
     return Response({**totals, "excepted": ex["n"], "excepted_records": ex["records"],
+                     "version_only": by_version["n"],
+                     "version_only_records": by_version["records"],
                      "by_priority": {k: by_priority.get(k, 0) for k in prio.LEVELS}})
 
 
@@ -1138,7 +1194,10 @@ def vulnerability_coverage(request):
     ``device_type``, ``application``): the objects it tests, how many
     matched, how many have no version or one its scheme cannot read; and
     from the last recompute, the records it could not decide (bounds that do
-    not parse, ranges in an ecosystem without an ordering)."""
+    not parse, ranges in an ecosystem without an ordering). ``not_compared``
+    says how many of its records could not be compared and why, null when
+    all were. With ``platform``, ``windows`` has its hosts that are matched by
+    their Windows build, which needs no mapping."""
     tenant = _tenant(request)
     qs = visible_mappings(request, tenant).select_related(
         "platform", "device_type", "application")
@@ -1165,5 +1224,10 @@ def vulnerability_coverage(request):
             "blank_version": blank,
             "version_not_understood": unread,
             "records": m.coverage or {},
+            "not_compared": comparison.not_compared(m),
         })
-    return Response({"results": out})
+    body = {"results": out}
+    platforms = _uuids(request, "platform")
+    if platforms:
+        body["windows"] = comparison.by_build(request, tenant, platforms)
+    return Response(body)

@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type {
+  AcceptedFinding,
   DiscoveryFinding,
   FindingEvidence,
   FindingKind,
@@ -49,10 +50,15 @@ export const SOURCE_LABELS: Record<ObservedService["source"], string> = {
 export const FINDING_KIND_LABELS: Record<FindingKind, string> = {
   service: "Add service",
   software: "Add software",
+  join: "Link to service",
   cpe: "Map to CPE",
   platform: "Set platform",
   application: "Add application",
   link: "Link packages",
+  version: "Set software version",
+  serial: "Set serial number",
+  dns_name: "Set DNS name",
+  eol: "Set end-of-life product",
 }
 
 /** From the package inventory, not a service scan (#451). */
@@ -60,7 +66,42 @@ const INVENTORY_KINDS = new Set<FindingKind>([
   "platform",
   "application",
   "link",
+  "version",
+  "serial",
+  "dns_name",
 ])
+
+/** Shown with packages instead of an open port. */
+function fromInventory(f: DiscoveryFinding): boolean {
+  return INVENTORY_KINDS.has(f.kind) || (f.kind === "eol" && !f.evidence.length)
+}
+
+/** Where a finding comes from, for the Source column and its filter. */
+function findingSource(f: DiscoveryFinding): string {
+  if (f.outpost) return "outpost"
+  return fromInventory(f) ? "inventory" : (f.evidence.at(0)?.source ?? "")
+}
+
+function sourceLabel(source: string): string {
+  if (source === "outpost") return "Outpost"
+  if (source === "inventory") return "Installed software"
+  return labelOf(SOURCE_LABELS, source)
+}
+
+function findingLastSeen(f: DiscoveryFinding): string {
+  return (
+    f.outpost?.last_seen ??
+    f.os?.collected_at ??
+    f.evidence.reduce((m, e) => (e.last_seen > m ? e.last_seen : m), "")
+  )
+}
+
+const HOST_KIND_LABELS = {
+  device: "Device",
+  virtual_machine: "VM",
+  ip_address: "Address without device or VM",
+  several: "Several hosts",
+}
 
 function labelOf<T extends string>(labels: Record<T, string>, v: string) {
   return Object.hasOwn(labels, v) ? labels[v as T] : v
@@ -96,7 +137,30 @@ function Host({
   return dash
 }
 
-const confidenceFacet = <T extends { confidence: ServiceConfidence }>() => ({
+function HostLink({ host }: { host: NonNullable<DiscoveryFinding["host"]> }) {
+  if (host.kind === "ip_address")
+    return (
+      <Link
+        to="/ips/$id"
+        params={{ id: host.id }}
+        className="link font-mono text-xs"
+      >
+        {host.name}
+      </Link>
+    )
+  return (
+    <span className="text-xs">
+      <Host
+        device={host.kind === "device" ? host : null}
+        vm={host.kind === "virtual_machine" ? host : null}
+      />
+    </span>
+  )
+}
+
+const confidenceFacet = <
+  T extends { confidence: ServiceConfidence | "" },
+>() => ({
   kind: "enum" as const,
   label: "Confidence",
   get: (r: T) => r.confidence,
@@ -255,7 +319,16 @@ export function buildObservedServiceColumns(): ColumnDef<
 
 function proposalText(f: DiscoveryFinding): string {
   const p = f.proposal
+  if (p.value !== undefined) return p.value
   if (f.kind === "service") return p.name ?? ""
+  if (f.kind === "eol") {
+    const app = p.application?.name ?? ""
+    const label = p.product?.label ?? ""
+    // nginx for nginx says nothing more.
+    return app.toLowerCase() === label.toLowerCase()
+      ? label
+      : `${app}: ${label}`
+  }
   if (f.kind === "platform")
     return [
       p.platform?.name ?? p.platform_name,
@@ -265,6 +338,8 @@ function proposalText(f: DiscoveryFinding): string {
       .join(" ")
   if (f.kind === "application" || f.kind === "link")
     return p.application?.name ?? p.application_name ?? ""
+  if (f.kind === "join")
+    return `${[p.application?.name, p.version].filter(Boolean).join(" ")} to ${p.name}`
   if (f.kind === "software")
     return [p.application?.name ?? p.application_name, p.version]
       .filter(Boolean)
@@ -279,11 +354,22 @@ function evidenceText(e: FindingEvidence): string {
 /** An inventory finding's evidence: the OS the read found, or the
  * packages; the hosts with them in the hover text. */
 function inventoryEvidence(f: DiscoveryFinding): [string, string] {
+  if (f.outpost) {
+    const { address, hostname } = f.outpost
+    const from = `Calls from ${address}`
+    return [from, hostname ? `${from}, its own name is ${hostname}` : from]
+  }
   if (f.kind === "platform") {
     const os = f.os
     const text = os ? os.pretty_name || `${os.os_id} ${os.version_id}` : ""
-    const from = `Platform now: ${f.proposal.current?.name ?? "none"}`
+    const now = f.proposal.current
+    const from = `Platform now: ${(typeof now === "object" && now?.name) || "none"}`
     return [text, text ? `${text} · ${from}` : from]
+  }
+  if (f.proposal.value !== undefined) {
+    const from = (f.proposal.sources ?? []).map((s) => s.label).join(", ")
+    const now = `Recorded: ${String(f.proposal.current ?? "") || "none"}`
+    return [from, `${from} · ${now}`]
   }
   const pkgs = f.packages ?? []
   const names = [...new Set(pkgs.map((e) => e.package))].join(", ")
@@ -305,11 +391,113 @@ function inventoryNote(f: DiscoveryFinding): string {
   return ""
 }
 
+/** Accepted findings: what, where, and who or which profile accepted it. */
+export function buildAcceptedColumns(): ColumnDef<AcceptedFinding, unknown>[] {
+  return [
+    selectionColumn<AcceptedFinding>(),
+    {
+      id: "host",
+      accessorFn: (r) => r.host?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Host" />,
+      cell: ({ row }) =>
+        row.original.host ? <HostLink host={row.original.host} /> : dash,
+      meta: { label: "Host" },
+    },
+    {
+      id: "title",
+      accessorKey: "title",
+      header: ({ column }) => <SortHeader column={column} label="Accepted" />,
+      cell: ({ row }) => (
+        <TruncatedText className="text-sm">{row.original.title}</TruncatedText>
+      ),
+      meta: {
+        label: "Accepted",
+        facet: {
+          kind: "enum",
+          label: "Proposal",
+          get: (r: AcceptedFinding) => r.kind,
+          formatValue: (v) => ({ label: labelOf(FINDING_KIND_LABELS, v) }),
+        },
+      },
+    },
+    {
+      id: "confidence",
+      accessorKey: "confidence",
+      header: ({ column }) => <SortHeader column={column} label="Confidence" />,
+      cell: ({ row }) =>
+        row.original.confidence ? (
+          <ConfidenceBadge value={row.original.confidence} />
+        ) : (
+          dash
+        ),
+      meta: { label: "Confidence", facet: confidenceFacet<AcceptedFinding>() },
+    },
+    {
+      id: "by",
+      accessorFn: (r) => (r.automatic ? r.profile : r.accepted_by),
+      header: ({ column }) => (
+        <SortHeader column={column} label="Accepted by" />
+      ),
+      cell: ({ row }) =>
+        row.original.automatic ? (
+          <span className="flex flex-col text-xs leading-tight whitespace-nowrap">
+            {row.original.profile}
+            <span className="text-muted-foreground">Automatically</span>
+          </span>
+        ) : (
+          <span className="text-xs whitespace-nowrap">
+            {row.original.accepted_by || dash}
+          </span>
+        ),
+      meta: {
+        label: "Accepted by",
+        facet: {
+          kind: "enum",
+          label: "Accepted by",
+          get: (r: AcceptedFinding) =>
+            r.automatic ? `Profile ${r.profile}` : r.accepted_by || "Unknown",
+          formatValue: (v) => ({ label: v }),
+        },
+      },
+    },
+    {
+      id: "accepted_at",
+      accessorKey: "accepted_at",
+      header: ({ column }) => <SortHeader column={column} label="When" />,
+      cell: ({ row }) => <TimeCell iso={row.original.accepted_at} />,
+      meta: { label: "When" },
+    },
+  ]
+}
+
+/** What to know before accepting. */
+function findingNote(f: DiscoveryFinding): string {
+  return loginNote(f)
+}
+
+/** The shared logins that start to cover the host with a platform. */
+export function loginNote(f: DiscoveryFinding): string {
+  if (!f.logins?.length) return ""
+  const names = f.logins.filter(Boolean)
+  return names.length
+    ? `Danbyte will then sign in to this host with ${names.join(", ")}`
+    : "A shared login will then be used for this host"
+}
+
 /** The review queue, read left to right: where, which port, what is
  * proposed, how sure, from what, the evidence (the elastic column), when.
  * Actions stay pinned at the right edge. */
 export function buildFindingColumns(
-  opts: { actions?: (f: DiscoveryFinding) => React.ReactNode } = {}
+  opts: {
+    actions?: (f: DiscoveryFinding) => React.ReactNode
+    /** Why a finding was not accepted, by its id. */
+    reasons?: ReadonlyMap<string, string>
+    /** Drop columns: a host's own page leaves `host` out. */
+    omit?: string[]
+    /** The page asks about shared logins when accepting (`LoginQuestion`):
+     * the rows leave them out. */
+    asksLogins?: boolean
+  } = {}
 ): ColumnDef<DiscoveryFinding, unknown>[] {
   const cols: ColumnDef<DiscoveryFinding, unknown>[] = [
     selectionColumn<DiscoveryFinding>(),
@@ -322,14 +510,22 @@ export function buildFindingColumns(
         const first = f.evidence.at(0)
         return (
           <span className="flex max-w-[8rem] flex-col text-xs leading-tight whitespace-nowrap">
-            {f.host ? (
+            {f.host?.kind === "ip_address" ? (
+              <Link
+                to="/ips/$id"
+                params={{ id: f.host.id }}
+                className="link font-mono"
+              >
+                {f.host.name}
+              </Link>
+            ) : f.host ? (
               <TruncatedText title={f.host.name}>
                 <Host
                   device={f.host.kind === "device" ? f.host : null}
                   vm={f.host.kind === "virtual_machine" ? f.host : null}
                 />
               </TruncatedText>
-            ) : INVENTORY_KINDS.has(f.kind) ? (
+            ) : f.proposal.hosts !== undefined ? (
               <span className="num">
                 {f.proposal.hosts ?? 0}{" "}
                 {f.proposal.hosts === 1 ? "host" : "hosts"}
@@ -337,15 +533,28 @@ export function buildFindingColumns(
             ) : f.evidence.length > 1 ? (
               <span className="num">{f.evidence.length} hosts</span>
             ) : null}
-            {first && (f.host || f.evidence.length === 1) && (
-              <span className="font-mono text-muted-foreground">
-                {first.address}
-              </span>
+            {f.host?.kind === "ip_address" ? (
+              <span className="text-muted-foreground">No device or VM</span>
+            ) : (
+              first &&
+              (f.host || f.evidence.length === 1) && (
+                <span className="font-mono text-muted-foreground">
+                  {first.address}
+                </span>
+              )
             )}
           </span>
         )
       },
-      meta: { label: "Host" },
+      meta: {
+        label: "Host",
+        facet: {
+          kind: "enum",
+          label: "Found on",
+          get: (f: DiscoveryFinding) => f.host?.kind ?? "several",
+          formatValue: (v) => ({ label: labelOf(HOST_KIND_LABELS, v) }),
+        },
+      },
     },
     {
       id: "port",
@@ -375,6 +584,7 @@ export function buildFindingColumns(
       cell: ({ row }) => {
         const f = row.original
         const p = f.proposal
+        const note = opts.asksLogins && f.logins?.length ? "" : findingNote(f)
         const what =
           f.kind === "cpe" && p.application
             ? `${proposalText(f)} for ${p.application.name}`
@@ -391,12 +601,22 @@ export function buildFindingColumns(
                 {labelOf(FINDING_KIND_LABELS, f.kind) +
                   (f.kind === "software" && !p.application
                     ? " · new application"
-                    : INVENTORY_KINDS.has(f.kind)
+                    : fromInventory(f)
                       ? inventoryNote(f)
                       : "")}
               </TruncatedText>
               {f.ignored && <Badge variant="secondary">Ignored</Badge>}
             </span>
+            {note && (
+              <span className="text-xs whitespace-normal text-amber-600 dark:text-amber-400">
+                {note}
+              </span>
+            )}
+            {opts.reasons?.has(f.id) && (
+              <span className="text-xs whitespace-normal text-destructive">
+                {opts.reasons.get(f.id)}
+              </span>
+            )}
           </span>
         )
       },
@@ -407,6 +627,27 @@ export function buildFindingColumns(
           label: "Proposal",
           get: (f: DiscoveryFinding) => f.kind,
           formatValue: (v) => ({ label: labelOf(FINDING_KIND_LABELS, v) }),
+        },
+      },
+    },
+    // To take all hosts of one release at once. `?platform=<id>` links here.
+    {
+      id: "platform",
+      accessorFn: (f) => (f.kind === "platform" ? proposalText(f) : ""),
+      header: ({ column }) => <SortHeader column={column} label="Platform" />,
+      cell: ({ row }) =>
+        row.original.kind === "platform" ? proposalText(row.original) : dash,
+      meta: {
+        label: "Platform",
+        defaultHidden: true,
+        facet: {
+          kind: "enum",
+          label: "Platform",
+          get: (f: DiscoveryFinding) =>
+            f.kind === "platform"
+              ? (f.proposal.platform?.id ?? f.proposal.platform_name ?? null)
+              : null,
+          formatValue: (v, f) => ({ label: proposalText(f) || v }),
         },
       },
     },
@@ -422,22 +663,13 @@ export function buildFindingColumns(
     },
     {
       id: "source",
-      accessorFn: (f) =>
-        INVENTORY_KINDS.has(f.kind)
-          ? "inventory"
-          : (f.evidence.at(0)?.source ?? ""),
+      accessorFn: findingSource,
       header: "Source",
       enableSorting: false,
       cell: ({ row }) => {
-        if (INVENTORY_KINDS.has(row.original.kind))
-          return (
-            <span className="text-xs whitespace-nowrap">Package inventory</span>
-          )
-        const src = row.original.evidence.at(0)?.source
+        const src = findingSource(row.original)
         return src ? (
-          <span className="text-xs whitespace-nowrap">
-            {labelOf(SOURCE_LABELS, src)}
-          </span>
+          <span className="text-xs whitespace-nowrap">{sourceLabel(src)}</span>
         ) : (
           dash
         )
@@ -447,23 +679,15 @@ export function buildFindingColumns(
         facet: {
           kind: "enum",
           label: "Source",
-          get: (f: DiscoveryFinding) =>
-            INVENTORY_KINDS.has(f.kind)
-              ? "inventory"
-              : (f.evidence.at(0)?.source ?? ""),
-          formatValue: (v) => ({
-            label:
-              v === "inventory"
-                ? "Package inventory"
-                : labelOf(SOURCE_LABELS, v),
-          }),
+          get: findingSource,
+          formatValue: (v) => ({ label: sourceLabel(v) }),
         },
       },
     },
     {
       id: "evidence",
       accessorFn: (f) => {
-        if (INVENTORY_KINDS.has(f.kind)) return inventoryEvidence(f)[0]
+        if (f.outpost || fromInventory(f)) return inventoryEvidence(f)[0]
         const first = f.evidence.at(0)
         return first ? evidenceText(first) : ""
       },
@@ -471,7 +695,7 @@ export function buildFindingColumns(
       enableSorting: false,
       cell: ({ row }) => {
         const ev = row.original.evidence
-        if (INVENTORY_KINDS.has(row.original.kind)) {
+        if (row.original.outpost || fromInventory(row.original)) {
           const [text, full] = inventoryEvidence(row.original)
           if (!text) return dash
           return (
@@ -513,17 +737,10 @@ export function buildFindingColumns(
     },
     {
       id: "last_seen",
-      accessorFn: (f) =>
-        f.os?.collected_at ??
-        f.evidence.reduce((m, e) => (e.last_seen > m ? e.last_seen : m), ""),
+      accessorFn: findingLastSeen,
       header: ({ column }) => <SortHeader column={column} label="Last seen" />,
       cell: ({ row }) => {
-        const last =
-          row.original.os?.collected_at ??
-          row.original.evidence.reduce(
-            (m, e) => (e.last_seen > m ? e.last_seen : m),
-            ""
-          )
+        const last = findingLastSeen(row.original)
         return last ? <TimeCell iso={last} /> : dash
       },
       meta: { label: "Last seen" },
@@ -539,5 +756,5 @@ export function buildFindingColumns(
       meta: { label: "Actions" },
     })
   }
-  return cols
+  return cols.filter((c) => !opts.omit?.includes(c.id ?? ""))
 }

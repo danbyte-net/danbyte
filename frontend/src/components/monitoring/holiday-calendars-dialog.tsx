@@ -204,6 +204,7 @@ function Calendars({
         </div>
       )}
       <ConfirmDialog
+        writes="DELETE /api/monitoring/holiday-calendars/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete ${deleting?.name ?? ""}?`}

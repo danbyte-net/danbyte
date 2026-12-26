@@ -1,3 +1,4 @@
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import { useMemo, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -57,6 +58,7 @@ function DnsZonesPage() {
   // sync. With no managed zones every cell would be empty, so the column
   // itself is dropped rather than left as a sliver.
   const hasManaged = rows.some((z) => z.managed)
+  const onServer = useOnServer("dns")
   const columns = useMemo(
     () =>
       buildDnsZoneColumns<DnsZone>({
@@ -67,10 +69,11 @@ function DnsZonesPage() {
                 onDelete: (z) => del.mutate(z),
                 canDelete: (z) => z.managed,
                 deleteLabel: "Delete zone",
+                outside: (r) => onServer(r.connection),
               }
             : undefined,
       }),
-    [selectable, canDelete, hasManaged, del]
+    [selectable, canDelete, hasManaged, del, onServer]
   )
 
   const { rail, filtered } = useFacetRail(rows, [

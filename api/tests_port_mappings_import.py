@@ -17,7 +17,9 @@ from .devicetype_import import import_devicetype_yaml, with_port_mappings
 from .models import DeviceType
 from .tests_model_pack_update import _Base
 
-PANDUIT = "/home/crosk/device-library/device-types/Panduit/DP485E88TGY.yaml"
+#: Set DEVICE_LIBRARY to a checkout of the device library to try a real file.
+PANDUIT = os.path.join(
+    os.environ.get("DEVICE_LIBRARY", ""), "device-types/Panduit/DP485E88TGY.yaml")
 
 
 def panel(form: str, n: int = 3) -> dict:

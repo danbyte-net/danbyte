@@ -40,6 +40,12 @@ from rest_framework.response import Response
 
 MAX_IDS = 1000
 
+#: Goes with a machine, a site or a type and is nobody's business but one
+#: person's: which login of theirs they use there. Not counted, or the count would tell of it.
+SOMEBODYS_OWN = {"monitoring.trustedhost", "monitoring.loginchoice", "monitoring.loginpick",
+                 *(f"monitoring.personallogin_default_{of}"
+                   for of in ("sites", "roles", "device_types", "tags"))}
+
 
 def bulk_ids(request, limit: int | None = None) -> list[str]:
     """The ``ids`` of a bulk call's JSON object: a non-empty list of ids, at
@@ -215,10 +221,14 @@ class SafeBulkDeleteMixin:
         cascade = Counter()
         n_rows = len(rows) - len(reasons)
         for m, instances in collector.data.items():
+            if m._meta.label_lower in SOMEBODYS_OWN:
+                continue
             n = len(instances) - (n_rows if m is model else 0)
             if n > 0:
                 cascade[plural_label(m)] += n
         for qs in collector.fast_deletes:
+            if qs.model._meta.label_lower in SOMEBODYS_OWN:
+                continue
             n = qs.count()
             if n:
                 cascade[plural_label(qs.model)] += n

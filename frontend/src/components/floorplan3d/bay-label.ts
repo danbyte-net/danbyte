@@ -12,9 +12,16 @@ import * as THREE from "three"
  * One texture and material per distinct text and ink, shared by every
  * module that prints it and never freed (a page holds a few hundred bay
  * labels at most); one plane geometry for all of them.
+ *
+ * A `label:serial` empty is the same for the serial number on a sticker,
+ * on a chassis or a module (printSerial). It reads as the sticker around it
+ * does: from the field's left edge and never turned. Every device has its
+ * own numbers, so those materials belong to the copy and go with it
+ * (disposeSerials).
  */
 
 export const LABEL_BAY = "label:bay"
+export const LABEL_SERIAL = "label:serial"
 /** The largest field (m) the extras may name - the checker's typo guard. */
 export const MAX_LABEL_M = 0.5
 /** How far the print stands off the face (m): over a field modelled flush. */
@@ -34,13 +41,19 @@ const fieldSize = (v: unknown): number | null =>
     ? v
     : null
 
-/** A part's `label:bay` field - the first one, if its extras give a usable
- * size (the loader keeps a node's glTF extras in `userData`). */
-export function findLabelField(part: THREE.Object3D): LabelField | null {
+/** A part's field called `name` - the first one, if its extras give a
+ * usable size (the loader keeps a node's glTF extras in `userData`). The
+ * modules posed in a chassis have fields of their own and are left out. */
+export function findLabelField(
+  part: THREE.Object3D,
+  name: string = LABEL_BAY
+): LabelField | null {
   const found: THREE.Object3D[] = []
-  part.traverse((o) => {
-    if (o.userData.gltfName === LABEL_BAY) found.push(o)
-  })
+  const look = (o: THREE.Object3D) => {
+    if (o.userData.gltfName === name) found.push(o)
+    for (const c of o.children) if (!c.userData.danbyteBay) look(c)
+  }
+  look(part)
   if (found.length === 0) return null
   const node = found[0]
   const w = fieldSize(node.userData.danbyte_w)
@@ -125,12 +138,16 @@ export function labelLook(text: string, ink: string): LabelLook | null {
   const key = `${ink}\u0001${text}`
   const had = looks.get(key)
   if (had !== undefined) return had
+  const look = makeLook(text, ink)
+  if (look) look.material.userData.danbyteShared = true
+  looks.set(key, look)
+  return look
+}
+
+function makeLook(text: string, ink: string): LabelLook | null {
   const canvas = newCanvas()
   const ctx = canvas?.getContext("2d") ?? null
-  if (!canvas || !ctx) {
-    looks.set(key, null)
-    return null
-  }
+  if (!canvas || !ctx) return null
   ctx.font = FONT
   const tw = Math.max(ctx.measureText(text).width, FONT_PX * 0.3)
   const W = Math.ceil(tw + FONT_PX * 0.25)
@@ -154,10 +171,7 @@ export function labelLook(text: string, ink: string): LabelLook | null {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   })
-  material.userData.danbyteShared = true
-  const look = { material, aspect: W / H }
-  looks.set(key, look)
-  return look
+  return { material, aspect: W / H }
 }
 
 const PLANE = new THREE.PlaneGeometry(1, 1)
@@ -283,7 +297,57 @@ export function printBayLabel(
   return mesh
 }
 
-/** Whether `o` is a printed bay label (no shadow of its own). */
+/** The most of a serial number that is printed; more is unreadable. */
+const MAX_SERIAL = 40
+
+/**
+ * Print a serial number in `part`'s own `label:serial` field: as large as
+ * fits, from the field's left edge. Returns the print, or null when there
+ * is no number, no usable field or no 2D canvas.
+ */
+export function printSerial(
+  part: THREE.Object3D,
+  serial: string | null | undefined
+): THREE.Mesh | null {
+  const text = serial?.trim().slice(0, MAX_SERIAL)
+  const field = text ? findLabelField(part, LABEL_SERIAL) : null
+  const parent = field?.node.parent
+  if (!text || !field || !parent) return null
+  const under = surfaceUnder(part, field.node)
+  const look = makeLook(text, under ? inkOn(under) : INK_DARK)
+  if (!look) return null
+  // Read up close, and only a few of them: soft edges instead of a cut-out.
+  look.material.alphaTest = 0
+  look.material.transparent = true
+  look.material.depthWrite = false
+  const size = fitLabel(field.w, field.h, look.aspect, 0)
+  const mesh = new THREE.Mesh(PLANE, look.material)
+  mesh.position.copy(field.node.position)
+  mesh.quaternion.copy(field.node.quaternion)
+  mesh.translateX((size.w - field.w) / 2)
+  mesh.translateZ(LABEL_LIFT_M)
+  mesh.scale.set(size.w, size.h, 1)
+  mesh.name = "serial-label"
+  mesh.userData = { danbyteLabel: text, danbyteSerial: true }
+  mesh.castShadow = false
+  mesh.receiveShadow = true
+  mesh.raycast = () => {}
+  parent.add(mesh)
+  mesh.updateMatrixWorld(true)
+  return mesh
+}
+
+/** Free the serial numbers printed in an assembled model. */
+export function disposeSerials(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.userData.danbyteSerial) return
+    const m = o.material as THREE.MeshStandardMaterial
+    m.map?.dispose()
+    m.dispose()
+  })
+}
+
+/** Whether `o` is a printed label (no shadow of its own). */
 export const isBayLabel = (o: THREE.Object3D): boolean =>
   typeof o.userData.danbyteLabel === "string"
 

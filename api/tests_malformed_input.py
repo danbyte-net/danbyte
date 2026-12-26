@@ -38,6 +38,13 @@ from .models import (
 User = get_user_model()
 
 # Bodies a JSON client can send that are valid JSON but not an object.
+#: Objects whose values are of a kind, or hold a character, nobody expects.
+ODD_BODIES = (
+    '{"name": "a\\u0000b", "slug": "x\\u0000", "description": "\\u0000", "label": "\\u0000"}',
+    '{"ids": [{"a": 1}], "name": {"a": [1]}, "object_type": {"x": 1}, "object_id": [2],'
+    ' "set": [3], "fields": 5, "query": 7, "value": {}, "data": [9], "config": 3}',
+)
+
 NON_OBJECT_BODIES = ('"x"', '[{"a": 1}]', "null")
 
 # Query parameters the API parses as numbers, ids or flags somewhere; each
@@ -62,7 +69,11 @@ SKIP_ROUTES = ("api/schema/", "api/docs/", "api/docs/redoc/")
 
 #: Reads that fetch from another host and answer 502 when it can't be
 #: reached, which is every time here: outbound connections are stubbed.
-GATEWAY_READS = ("/api/model-packs/library/",)
+GATEWAY_READS = (
+    "/api/model-packs/library/",
+    "/api/model-packs/library/types/",
+    "/api/model-packs/library/types/facets/",
+)
 
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
@@ -229,6 +240,15 @@ class MalformedInputSweep(APITestCase):
         self.assertGreater(len(calls), 1000)
         self.assertEqual(self._sweep(calls), [])
 
+    def test_odd_values_never_500(self):
+        calls = []
+        for route, url in self._urls():
+            for body in ODD_BODIES:
+                calls.append(("post", url, {"data": body, "content_type": "application/json"}))
+                if "<" in route:
+                    calls.append(("patch", url, {"data": body, "content_type": "application/json"}))
+        self.assertEqual(self._sweep(calls), [])
+
     def test_garbage_query_params_never_500(self):
         garbage = "&".join(f"{k}=abc" for k in GARBAGE_PARAMS)
         nul = "&".join(f"{k}=%00" for k in NUL_PARAMS)
@@ -293,6 +313,14 @@ class NonObjectBodyAnswers(APITestCase):
             with self.subTest(path=path):
                 r = self.client.get(path)
                 self.assertEqual(r.status_code, 400, r.content)
+
+    def test_number_out_of_range(self):
+        r = self.client.get("/api/agent/calls/?offset=99999999999999999999")
+        self.assertEqual(r.status_code, 400, r.content)
+
+    def test_mac_filters_without_a_tenant(self):
+        self.client.force_login(User.objects.create_user("nobody", password="x"))
+        self.assertLess(self.client.get("/api/macs/facets/").status_code, 500)
 
     def test_non_numeric_limit(self):
         for path in ("/api/agent/calls/?limit=abc", "/api/agent/calls/?offset=x"):

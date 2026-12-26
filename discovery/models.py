@@ -19,10 +19,11 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 
 from api.models import NumIdMixin
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 
 RUN_STATUSES = [
     ("queued", "Queued"),
@@ -34,10 +35,17 @@ RUN_STATUSES = [
     #: Every host was left alone before a login (no credential, no accepted
     #: host key, exempt, …): nothing failed, nothing was read.
     ("nothing_read", "Nothing read"),
+    ("cancelled", "Cancelled"),
 ]
 RUN_TRIGGERS = [("manual", "Run now"), ("schedule", "Schedule")]
 #: What a profile does: read packages over SSH/WinRM, or scan TCP ports.
-PROFILE_KINDS = [("inventory", "Package inventory"), ("service_scan", "Service scan")]
+PROFILE_KINDS = [("inventory", "Installed software"), ("service_scan", "Open ports")]
+#: The order a profile with both runs them in: a login that fails comes last.
+KIND_ORDER = ("service_scan", "inventory")
+#: A run can also follow neighbours (``discovery.follow``): started by hand
+#: from a device or a prefix, into the ranges a profile was authorised for.
+FOLLOW = "follow"
+RUN_KINDS = [*PROFILE_KINDS, (FOLLOW, "Follow neighbours")]
 #: Service-scan connections per second, per profile; the deployment cap
 #: ``DANBYTE_DISCOVERY_SCAN_MAX_RATE`` is the ceiling.
 SCAN_RATE_DEFAULT = 20
@@ -64,6 +72,10 @@ HOST_STATUSES = [
     ("no_outpost", "No Outpost"),
     ("outpost_offline", "Outpost offline"),
     ("outpost_unsupported", "Outpost cannot run it"),
+    # Following neighbours.
+    ("outside", "Outside the ranges"),
+    ("not_followed", "Not followed"),
+    ("limit", "Over the limit"),
 ]
 #: Host results that say an Outpost was the reason, not the host.
 OUTPOST_STATUSES = ("no_outpost", "outpost_offline", "outpost_unsupported")
@@ -87,7 +99,12 @@ PACKAGE_TYPES = [("deb", "deb"), ("rpm", "rpm"), ("apk", "apk"), ("generic", "ge
 MATCHED_TYPES = ("deb", "rpm", "apk")
 
 
-class DiscoverySettings(TimestampedModel):
+AUTO_ACCEPT = [("off", "Off"), ("high", "High"), ("medium", "High and medium"),
+               ("all", "All")]
+AUTO_MAP = [("off", "Off"), ("named", "When the source names it"), ("name", "Also by name")]
+
+
+class DiscoverySettings(SettingsRow):
     """A tenant's discovery settings beyond the on/off switch, which is the
     Discovery integration toggle (``IntegrationSettings.discovery_enabled``).
     Created on first read with the column defaults. Audited."""
@@ -110,6 +127,13 @@ class DiscoverySettings(TimestampedModel):
     #: binary and the deployment allows it (``discovery.nmap``). Off by
     #: default.
     nmap_enabled = models.BooleanField(default=False, db_default=False)
+    #: Which findings profiles accept by themselves (``discovery.automatic``),
+    #: for profiles without a setting of their own.
+    auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
+                                   db_default="off")
+    #: Which of the software they accept they map to its product by themselves.
+    auto_map = models.CharField(max_length=8, choices=AUTO_MAP, default="named",
+                                db_default="named")
 
     class Meta:
         verbose_name = "discovery settings"
@@ -179,10 +203,16 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     shared_credential = models.ForeignKey(
         "monitoring.SharedCredential", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+")
-    #: ``inventory`` (packages) or ``service_scan`` (TCP ports). Fixed once
-    #: created.
+    #: Whether that credential also goes to hosts outside its own scope: only
+    #: when whoever chose it, or the hosts, could have widened that scope.
+    login_beyond_scope = models.BooleanField(default=False, db_default=False, editable=False)
+    #: ``inventory`` (packages, logs in) or ``service_scan`` (TCP ports, no
+    #: login). One that does both has the other in ``also_kind``: a worker of
+    #: before 0.22 then still does the first. Read ``kinds``.
     kind = models.CharField(max_length=16, choices=PROFILE_KINDS, default="inventory",
                             db_default="inventory")
+    also_kind = models.CharField(max_length=16, choices=PROFILE_KINDS, blank=True, default="",
+                                 db_default="")
     #: Service scan: ports and ``"a-b"`` ranges; empty = the default list
     #: (``danbyte_checks.service_scan.DEFAULT_PORTS``). At most 1,024 ports.
     ports = models.JSONField(default=list, blank=True, db_default=[])
@@ -205,6 +235,24 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
                                db_default="server")
     outpost = models.ForeignKey("monitoring.MonitoringEngine", on_delete=models.SET_NULL,
                                 null=True, blank=True, related_name="+")
+    #: Whether neighbours may be followed into this profile's ranges
+    #: (``discovery.follow``). Part of what the authorisation covers:
+    #: switching it on asks for a new one.
+    follow_neighbours = models.BooleanField(default=False, db_default=False)
+    #: Which findings it accepts by itself; blank = the tenant's setting.
+    auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, blank=True, default="",
+                                   db_default="")
+    #: Which software it maps to its product; blank = the tenant's setting.
+    auto_map = models.CharField(max_length=8, choices=AUTO_MAP, blank=True, default="",
+                                db_default="")
+    authorised_map = models.CharField(max_length=8, choices=AUTO_MAP, default="off",
+                                      db_default="off", editable=False)
+    #: What the authorisation covers: a wider setting waits for a new one.
+    authorised_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, default="off",
+                                         db_default="off", editable=False)
+    #: Why the last run could not accept, by UPDATE (out of the change log).
+    accept_problem = models.CharField(max_length=300, blank=True, default="", db_default="",
+                                      editable=False)
     #: Bookkeeping, by UPDATE (out of the change log).
     last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -217,6 +265,18 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def kinds(self) -> list[str]:
+        """What it does, in the order it runs."""
+        return [k for k in KIND_ORDER if k in (self.kind, self.also_kind)]
+
+    @kinds.setter
+    def kinds(self, value) -> None:
+        want = [k for k in KIND_ORDER if k in value]
+        if self.kind not in want or self._state.adding:
+            self.kind = want[0]
+        self.also_kind = next((k for k in want if k != self.kind), "")
 
     @property
     def authorised(self) -> bool:
@@ -235,9 +295,11 @@ class InventoryRun(TimestampedModel):
                                 related_name="runs")
     trigger = models.CharField(max_length=10, choices=RUN_TRIGGERS, default="manual",
                                db_default="manual")
-    #: The profile's kind when the run was queued.
-    kind = models.CharField(max_length=16, choices=PROFILE_KINDS, default="inventory",
+    #: The profile's kind when the run was queued, or ``follow``.
+    kind = models.CharField(max_length=16, choices=RUN_KINDS, default="inventory",
                             db_default="inventory")
+    #: ``follow``: ``{devices: [id], prefix: id | null, steps, limit}``.
+    options = models.JSONField(default=dict, blank=True, db_default={})
     started_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+")
@@ -286,6 +348,13 @@ class InventoryHostResult(models.Model):
     #: Service scan: the address scanned (an address need not have a host).
     ip_address = models.ForeignKey("api.IPAddress", on_delete=models.CASCADE, null=True,
                                    blank=True, related_name="+")
+    #: ``follow``: the documented device the way to this one started from,
+    #: which decides who may see a row that is no device yet, what the
+    #: neighbour is called, and how many steps away it is.
+    found_from = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                                   blank=True, related_name="+")
+    name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    step = models.PositiveSmallIntegerField(null=True, blank=True)
     address = models.CharField(max_length=64, blank=True, default="", db_default="")
     status = models.CharField(max_length=20, choices=HOST_STATUSES)
     #: Which transport read it; blank when nothing was contacted.
@@ -321,9 +390,18 @@ class InventoryHostResult(models.Model):
                 condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
                            | models.Q(device__isnull=True, virtual_machine__isnull=False)
                            | models.Q(device__isnull=True, virtual_machine__isnull=True,
-                                      ip_address__isnull=False)),
+                                      ip_address__isnull=False)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=True,
+                                      found_from__isnull=False)),
                 name="disc_hostresult_one_host"),
         ]
+
+
+ANTIVIRUS = [
+    ("found", "Found"),
+    ("none", "None found"),
+    ("unknown", "Could not look"),
+]
 
 
 class HostOsFact(models.Model):
@@ -355,6 +433,20 @@ class HostOsFact(models.Model):
     display_version = models.CharField(max_length=16, blank=True, default="", db_default="")
     hotfixes = models.JSONField(default=list, blank=True, db_default=[])
     features = models.JSONField(default=list, blank=True, db_default=[])
+    #: Their numbers, in the same order (``Win32_ServerFeature.ID``): the names are in
+    #: the language of the host. Null when they are not known: refused, or read before
+    #: 0.22. Empty when there are none.
+    feature_ids = models.JSONField(null=True, blank=True, default=None)
+    #: Windows: of the hotfixes, features, architecture and programs, whether each
+    #: was read, and where: ``{"hotfixes": {"state": "refused", "source": "", "error":
+    #: "0x80041003"}}`` (``danbyte_checks.inventory_windows.PART_STATES``). Empty for
+    #: a read from before this was asked: an empty list then says nothing.
+    windows_parts = models.JSONField(default=dict, blank=True, db_default={})
+    #: The day of the newest update on the host, and when its updates were last
+    #: read (``discovery.host_updates``). Empty when nobody knows. For every OS:
+    #: only Windows fills them so far.
+    last_updated_on = models.DateField(null=True, blank=True)
+    updates_read_at = models.DateTimeField(null=True, blank=True)
     #: Windows: the registry's ``InstallationType`` as the host wrote it
     #: (``Server`` is Desktop Experience, ``Server Core``, ``Client``) and
     #: the OS architecture in the product table's spelling (``x64``,
@@ -362,6 +454,11 @@ class HostOsFact(models.Model):
     installation_type = models.CharField(max_length=32, blank=True, default="",
                                          db_default="")
     architecture = models.CharField(max_length=8, blank=True, default="", db_default="")
+    #: Windows: whether the last read found an antivirus (:data:`ANTIVIRUS`,
+    #: ``danbyte_checks.windows_facts.summary``). "none" and "unknown" are answers of
+    #: their own; blank is a read that didn't ask.
+    antivirus = models.CharField(max_length=8, blank=True, default="", db_default="",
+                                 choices=ANTIVIRUS)
     #: How it was read (an InventoryHostResult transport).
     transport = models.CharField(max_length=16, blank=True, default="", db_default="")
     collected_at = models.DateTimeField()
@@ -375,6 +472,94 @@ class HostOsFact(models.Model):
                            | models.Q(device__isnull=True, virtual_machine__isnull=False)),
                 name="disc_osfact_one_host"),
         ]
+        indexes = [models.Index(fields=["tenant", "last_updated_on"],
+                                name="disc_osfact_updated")]
+
+
+ANTIVIRUS_STATES = [("on", "On"), ("off", "Off"), ("passive", "Passive")]
+
+
+class HostAntivirus(models.Model):
+    """One antivirus program on a Windows device or VM, as the last read found it
+    (``discovery.host_antivirus``). Machine data, never change-logged. That there is
+    none, or that nobody could look, is on ``HostOsFact.antivirus``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                               blank=True, related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    name = models.CharField(max_length=128)
+    #: Part of Windows (Defender): being there says nothing about being on.
+    builtin = models.BooleanField(default=False, db_default=False)
+    #: Blank: not known.
+    state = models.CharField(max_length=8, blank=True, default="", db_default="",
+                             choices=ANTIVIRUS_STATES)
+    #: When its signatures were last updated; None when not known.
+    signatures_at = models.DateTimeField(null=True, blank=True)
+    #: Where each value was read: ``{"name": "registry", "state": "process",
+    #: "signatures": "cim"}``.
+    sources = models.JSONField(default=dict, blank=True, db_default={})
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_hostav_one_host"),
+            models.UniqueConstraint(fields=["device", "virtual_machine", "name"],
+                                    name="uniq_disc_hostav", nulls_distinct=False),
+        ]
+        indexes = [models.Index(fields=["tenant", "name"], name="disc_hostav_name")]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+READING_FIELDS = [
+    ("platform", "Platform"),
+    ("software_version", "Software version"),
+    ("serial_number", "Serial number"),
+    ("dns_name", "DNS name"),
+]
+
+
+class HostReading(models.Model):
+    """What one source last read for one field of a host, and whether it
+    differed from what is recorded (``discovery.readings``). Machine data,
+    never change-logged."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    field = models.CharField(max_length=20, choices=READING_FIELDS)
+    #: ``discovery``, ``snmp``, ``zabbix`` … (``discovery.readings.SOURCES``).
+    source = models.CharField(max_length=20)
+    #: For a platform the name of the release: ``Windows 11 26H2``.
+    value = models.CharField(max_length=255, blank=True, default="", db_default="")
+    differs = models.BooleanField(default=False, db_default=False)
+    #: The record it was compared with: a platform's id, else the text.
+    recorded = models.CharField(max_length=255, blank=True, default="", db_default="")
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_reading_one_host"),
+            models.UniqueConstraint(fields=["device", "field", "source"],
+                                    name="uniq_disc_reading_device"),
+            models.UniqueConstraint(fields=["virtual_machine", "field", "source"],
+                                    name="uniq_disc_reading_vm"),
+        ]
+        indexes = [models.Index(fields=["tenant", "field", "differs"],
+                                name="disc_reading_open")]
 
 
 class HostPackage(models.Model):
@@ -436,10 +621,73 @@ class HostPackage(models.Model):
             models.Index(fields=["tenant", "purl_type", "match_name"], name="disc_pkg_tenant"),
             models.Index(fields=["removed_at"], name="disc_pkg_removed",
                          condition=models.Q(removed_at__isnull=False)),
+            models.Index(fields=["tenant", "name"], name="disc_pkg_name",
+                         condition=models.Q(removed_at__isnull=True)),
         ]
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}"
+
+
+class PackageName(models.Model):
+    """One name some host of the tenant has as a :class:`HostPackage`: what the
+    search looks in, thousands of names instead of a million rows
+    (``discovery.package_names`` keeps it). It is a list of where to look, never
+    an answer: a name counts only when a host the asker may view has it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=128)
+    #: ``api.search_index.fold`` of the name.
+    folded = models.TextField()
+    #: A Windows program, not a package of a Linux distribution.
+    windows = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["tenant", "name"],
+                                               name="uniq_disc_package_name")]
+        indexes = [GinIndex(fields=["folded"], name="disc_package_name_trgm",
+                            opclasses=["gin_trgm_ops"])]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class HostUpdate(models.Model):
+    """One installed update of one device or VM (``discovery.host_updates``).
+    Written with the read, never change-logged. Rows of their own, not the JSON
+    the read left: "who has KB5044281" is asked of every host at once.
+
+    ``kb`` or ``build`` is filled: a cumulative update read from the registry
+    names its build and no KB."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                               blank=True, related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name="+")
+    #: ``KB5044281``.
+    kb = models.CharField(max_length=16, blank=True, default="", db_default="")
+    #: ``26100.2033``.
+    build = models.CharField(max_length=16, blank=True, default="", db_default="")
+    #: As Windows says it: ``Security Update``, ``Update``, ``Hotfix``.
+    kind = models.CharField(max_length=64, blank=True, default="", db_default="")
+    installed_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=False)),
+                name="disc_hostupdate_one_host"),
+            models.UniqueConstraint(fields=["device", "virtual_machine", "kb", "build"],
+                                    name="uniq_disc_hostupdate", nulls_distinct=False),
+        ]
+        indexes = [models.Index(fields=["tenant", "kb", "build"], name="disc_hostupdate_kb")]
+
+    def __str__(self) -> str:
+        return self.kb or f"Cumulative update {self.build}"
 
 
 SERVICE_SOURCES = [
@@ -525,6 +773,7 @@ class ObservedService(models.Model):
 FINDING_KINDS = [
     ("service", "Add service"),
     ("software", "Add installed software"),
+    ("join", "Link software to its service"),
     ("cpe", "Map product to CPE"),
 ]
 
@@ -597,12 +846,18 @@ INVENTORY_FINDING_KINDS = [
     ("platform", "Set platform"),
     ("application", "Add application"),
     ("link", "Link package names"),
+    ("version", "Set software version"),
+    ("serial", "Set serial number"),
+    ("dns_name", "Set DNS name"),
+    ("eol", "Set end-of-life product"),
 ]
 
 
 class InventoryFindingDecision(models.Model):
     """An Ignore of a finding the package inventory raised (``platform``,
-    ``application``, ``link``; ``discovery.inventory_findings``). ``key`` is
+    ``application``, ``link``; ``discovery.inventory_findings``), of an
+    end-of-life product (``discovery.eol_findings``) or of an Outpost
+    (``software``; ``discovery.outpost_findings``). ``key`` is
     the finding id; the finding stays hidden while its ``evidence`` (the OS
     and release read, the host's platform) is the same. Queue state, not
     change-logged."""
@@ -610,7 +865,8 @@ class InventoryFindingDecision(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
     key = models.CharField(max_length=200)
-    kind = models.CharField(max_length=12, choices=INVENTORY_FINDING_KINDS)
+    kind = models.CharField(max_length=12, choices=[
+        *INVENTORY_FINDING_KINDS, ("software", "Add installed software")])
     evidence = models.CharField(max_length=400, blank=True, default="", db_default="")
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                    null=True, blank=True, related_name="+")
@@ -622,3 +878,52 @@ class InventoryFindingDecision(models.Model):
             models.UniqueConstraint(fields=["tenant", "key"],
                                     name="uniq_disc_inventory_decision"),
         ]
+
+
+class AcceptedFinding(models.Model):
+    """A finding that was accepted: what it made, so that it can be taken back.
+    Queue state, not change-logged; the objects it made are."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    #: The finding's id (``service:<observation>``, ``application:nginx`` …).
+    finding = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12,
+                            choices=[*FINDING_KINDS, *INVENTORY_FINDING_KINDS])
+    title = models.CharField(max_length=255, blank=True, default="", db_default="")
+    confidence = models.CharField(max_length=8, choices=CONFIDENCES, blank=True, default="",
+                                  db_default="")
+    device = models.ForeignKey("api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey("api.VirtualMachine", on_delete=models.SET_NULL,
+                                        null=True, blank=True, related_name="+")
+    #: For a service on an address without a device or VM.
+    ip_address = models.ForeignKey("api.IPAddress", on_delete=models.SET_NULL, null=True,
+                                   blank=True, related_name="+")
+    #: ``[{type, id, name, at}]`` in the order they were made; ``at`` is their
+    #: ``updated_at`` then, which tells whether someone changed them since.
+    made = models.JSONField(default=list, blank=True, db_default=[])
+    #: What a changed field held before (a host's platform).
+    was = models.JSONField(default=dict, blank=True, db_default={})
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    accepted_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    #: Accepted without a person, by this profile's run; ``accepted_by`` is
+    #: then the user who authorised it.
+    automatic = models.BooleanField(default=False, db_default=False)
+    profile = models.ForeignKey(InventoryProfile, on_delete=models.SET_NULL, null=True,
+                                blank=True, related_name="+")
+    profile_name = models.CharField(max_length=120, blank=True, default="", db_default="")
+    run = models.ForeignKey(InventoryRun, on_delete=models.SET_NULL, null=True, blank=True,
+                            related_name="+")
+    accepted_at = models.DateTimeField()
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["-accepted_at"]
+        indexes = [models.Index(fields=["tenant", "-accepted_at"], name="disc_accepted_when"),
+                   models.Index(fields=["tenant", "finding"], name="disc_accepted_finding")]
+
+    def __str__(self) -> str:
+        return self.title or self.finding

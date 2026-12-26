@@ -71,6 +71,7 @@ FIXED_LATER = {
     ("api.0306_module_bay_label", "modulebaytemplate", "label"),  # 0307
     ("core.0072_deploymentsettings_whats_new", "deploymentsettings",
      "version_first_seen"),  # 0074
+    ("core.0075_delivery_settings", "sitesettings", "delivery_mailbox"),  # 0076
 }
 
 

@@ -29,7 +29,8 @@ import {
 export interface PendingMark {
   label: string
   to: string
-  taskId: string
+  /** Null for a change planned without a task. */
+  taskId: string | null
   taskTitle: string
   boardId: string
   due: string | null
@@ -74,7 +75,7 @@ export function PendingFieldsProvider({
           to: d.to,
           taskId: c.task,
           taskTitle: "",
-          boardId: boardHint ?? "",
+          boardId: c.board ?? boardHint ?? "",
           due: c.effective_date,
         })
       }
@@ -140,7 +141,7 @@ function MarkBody({
           {mark.due ? ` · ${formatDate(mark.due)}` : ""}
         </p>
         <p>Editing this now may be overwritten when the plan is applied.</p>
-        {mark.boardId && (
+        {mark.boardId && mark.taskId && (
           <Link
             to="/planning/$boardId"
             params={{ boardId: mark.boardId }}

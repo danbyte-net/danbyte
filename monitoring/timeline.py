@@ -6,10 +6,10 @@ runs over a window - the same integration :mod:`uptime` does to add up
 availability, kept in one place so a strip drawn on a page and a percentage
 printed beside it can never disagree.
 
-Three queries for any number of checks: one for the status each was in as
-the window opened, one for every change inside it, and one for the addresses
-whose window is cut (an availability reset, an exclusion - see
-:mod:`monitoring.counting`). PostgreSQL's ``DISTINCT ON`` does the first; this
+Four queries for any number of checks: one for the status each was in as
+the window opened, one for every change inside it, one for the time nobody
+could look (:mod:`monitoring.gaps`), and one for the addresses whose window is
+cut (an availability reset, an exclusion - see :mod:`monitoring.counting`). PostgreSQL's ``DISTINCT ON`` does the first; this
 is a Postgres-only application.
 """
 from __future__ import annotations
@@ -80,6 +80,9 @@ def segments_for_pairs(tenant_id, pairs, since, until, *, counted: bool = True,
         if until > cursor:
             segs.append({"start": cursor, "end": until, "status": status})
         out[key] = segs
+    from .gaps import lay_over
+
+    lay_over(tenant_id, out, since, until)
     if counted:
         from .counting import clip, cuts
 
@@ -122,8 +125,10 @@ def merge_worst(segment_lists) -> list[dict]:
                 and out[-1].get("note") == note):
             out[-1]["end"] = end
         else:
+            why = next((seg["why"] for s in lists for seg in s if seg.get("why")
+                        and seg["start"] <= start and seg["end"] >= end), None) if note else None
             out.append({"start": start, "end": end, "status": status,
-                        **({"note": note} if note else {})})
+                        **({"note": note} if note else {}), **({"why": why} if why else {})})
     return out
 
 
@@ -135,6 +140,7 @@ def integrate(segments, *, up, down) -> dict:
     it starts afresh: a host that was already down at the cut is not a new
     incident (the rollups treat a window's opening the same way)."""
     from .counting import NOT_COUNTED
+    from .gaps import AWAY
 
     up_s = down_s = excluded = 0.0
     incidents = 0
@@ -144,6 +150,10 @@ def integrate(segments, *, up, down) -> dict:
         if seg.get("note") == NOT_COUNTED:
             excluded += length
             prev = None
+            continue
+        if seg.get("note") == AWAY:
+            # Down before and after it is one outage, not two.
+            excluded += length
             continue
         status = seg["status"]
         if status in up:

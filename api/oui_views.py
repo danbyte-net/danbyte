@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from auth_api import rbac
 from auth_api.permissions import can_manage_deployment
 
+from .edit_version import EditVersionMixin
 from .models import OuiImport, OuiPrefix
 from .oui import OuiError, next_free_mac, parse_prefix
 from .parsers import ObjectJSONParser
@@ -51,7 +52,7 @@ def _run_dict(run: OuiImport) -> dict:
 @permission_classes([IsAuthenticated])
 def oui_status(request):
     if not can_manage_deployment(request.user):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     last = OuiImport.objects.order_by("-created_at").first()
     return Response(
         {
@@ -75,7 +76,7 @@ def oui_import(request):
     ``oui36.csv``. Deployment-admin only: the registry is shared by every
     tenant. One run at a time."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     if OuiImport.objects.filter(status__in=["queued", "running"]).exists():
         return Response({"detail": "An OUI import is already running."}, status=409)
     from .oui_tasks import enqueue_oui_import
@@ -107,7 +108,7 @@ def oui_import(request):
 @permission_classes([IsAuthenticated])
 def oui_import_run(request, run_id):
     if not can_manage_deployment(request.user):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     run = OuiImport.objects.filter(pk=run_id).first()
     if run is None:
         return Response({"detail": "Not found."}, status=404)
@@ -134,7 +135,7 @@ class OuiRangeSerializer(serializers.ModelSerializer):
         return data
 
 
-class OuiRangeViewSet(viewsets.ModelViewSet):
+class OuiRangeViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """A tenant's custom OUI ranges. Gated on the ``macaddress`` object type:
     a range only ever annotates MACs, so the MAC permissions govern it."""
 

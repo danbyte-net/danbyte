@@ -46,13 +46,18 @@ def facts_from_host(host: dict) -> dict:
 
 def record(conn, device, host, now=None) -> None:
     """Store what this host says about the device. Never touches the device."""
+    from core.host_reads import report
+
     now = now or timezone.now()
+    data = facts_from_host(host)
+    if str(host.get("status")) != "1":
+        report(device, "zabbix", now, serial_number=data.get("serial"))
     ZabbixHostFacts.objects.update_or_create(
         connection=conn,
         device=device,
         defaults={
             "tenant": conn.tenant,
-            "data": facts_from_host(host),
+            "data": data,
             "polled_at": now,
             # Zabbix's own switch: a host somebody disabled is not being
             # watched, so what it last said is not an observation of now.
@@ -72,14 +77,17 @@ def observed_state(device, tenant):
     switch off stops the opinions, it does not leave the last ones standing
     forever.
     """
-    return (
-        ZabbixHostFacts.objects.filter(
-            device=device, tenant=tenant, connection__read_inventory=True,
-            connection__enabled=True,
-        )
-        .order_by("-polled_at")
-        .first()
-    )
+    return observed_states([device], tenant).get(device.pk)
+
+
+def observed_states(devices, tenant) -> dict:
+    """:func:`observed_state` for many devices, by device id."""
+    out: dict = {}
+    for row in ZabbixHostFacts.objects.filter(
+            device__in=devices, tenant=tenant, connection__read_inventory=True,
+            connection__enabled=True).order_by("-polled_at"):
+        out.setdefault(row.device_id, row)
+    return out
 
 
 #: How many open problems a row keeps by name. The count is exact; the list

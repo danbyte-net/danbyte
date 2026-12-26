@@ -35,7 +35,7 @@ export function CableAdd({
     (c) => !excludeIds.includes(c.id)
   )
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen} modal>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" className="w-full justify-start">
           <Plus className="h-3.5 w-3.5" /> Add cable

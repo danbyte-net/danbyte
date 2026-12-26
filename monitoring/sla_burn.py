@@ -13,7 +13,7 @@ minutes after the outage ends instead of hours.
 1 h and 5 min, 6 over 6 h and 30 min - page on 2 % of a 30-day budget gone in
 an hour and ticket on 5 % in six hours.
 
-Run every minute by ``manage.py sla_burn`` (danbyte-sla-burn.timer). Each
+Run every minute by ``manage.py sla_burn`` (the scheduler's sla-burn job). Each
 rule notifies once as it starts firing and once as it resolves; a rule that
 flaps back within ``REFIRE_AFTER`` of its last message fires silently.
 """
@@ -24,6 +24,8 @@ import math
 from datetime import datetime, timedelta
 
 from django.utils import timezone
+
+from core.tenant_lock import leave_out
 
 log = logging.getLogger("monitoring.sla")
 
@@ -79,6 +81,20 @@ def burn_over(agreement, minutes: int, now: datetime, rules: dict) -> float | No
     return round((100 - av) / allowed, 2)
 
 
+def still_down(agreement, minutes: int, now, rules: dict) -> bool:
+    """Whether a member is down over the short window, however long already, or
+    nobody could look: neither is a recovery."""
+    from . import sla
+    from .sla_stale import new_rules
+
+    data = sla.compute(agreement, now - timedelta(minutes=minutes), now,
+                       rules=new_rules(rules), now=now)
+    availability = data["figures"].get("availability")
+    if availability is None:
+        return data["away"]
+    return data["stale"] and availability < 100
+
+
 def _fmt_burn(b) -> str:
     return "-" if b is None else "∞" if b >= 1e9 else f"{b:g}x"
 
@@ -122,6 +138,10 @@ def evaluate(agreement, now: datetime | None = None, *, send: bool = True) -> di
         hot = (long_b is not None and short_b is not None
                and long_b >= rule["burn"] and short_b >= rule["burn"])
         prev = before.get(name) or {}
+        if not hot and prev.get("firing") and still_down(agreement, rule["short_min"], now, rules):
+            # A rule that leaves out what is down for long, or an Outpost that is
+            # away, must not call the end while a member may still be down.
+            hot = True
         entry = {
             "long": _json_burn(long_b), "short": _json_burn(short_b), "at": now.isoformat(),
             "long_min": rule["long_min"], "short_min": rule["short_min"],
@@ -159,6 +179,28 @@ def _json_burn(b):
     return None if b is None else 1e9 if b == float("inf") else b
 
 
+def burn_about(agreement, rule, entry, text: str, since, event: str):
+    """What a mail about a fast-spent budget shows besides the sentence."""
+    from datetime import datetime
+
+    from .notify import About
+
+    def when(clock):
+        try:
+            return clock.at(datetime.fromisoformat(since))
+        except (TypeError, ValueError):
+            return ""
+
+    return About(
+        lead=text,
+        facts=[("Agreement", agreement.name),
+               (f"Last {_fmt_window(rule['long_min'])}", _fmt_burn(entry["long"])),
+               (f"Last {_fmt_window(rule['short_min'])}", _fmt_burn(entry["short"])),
+               ("Told at", f"{rule['burn']:g}x"),
+               ("Since" if event == "firing" else "It began", when)],
+        path=f"/monitoring/sla/{agreement.pk}", action="Open the agreement", kicker="SLA")
+
+
 def _send(agreement, rule, entry, prev, event, channels, now) -> None:
     from .notify import notify_plain
 
@@ -186,7 +228,7 @@ def _send(agreement, rule, entry, prev, event, channels, now) -> None:
             "burn": {"long": entry["long"], "short": entry["short"],
                      "long_min": rule["long_min"], "short_min": rule["short_min"],
                      "threshold": rule["burn"]},
-        })
+        }, about=burn_about(agreement, rule, entry, text, since, event))
 
 
 def run(now=None) -> dict:
@@ -195,7 +237,8 @@ def run(now=None) -> dict:
 
     now = now or timezone.now()
     n = failed = 0
-    for agreement in SlaAgreement.objects.filter(status="active").select_related("tenant"):
+    for agreement in leave_out(
+            SlaAgreement.objects.filter(status="active")).select_related("tenant"):
         if not any(r.get("on") for r in agreement.burn_alerts or []):
             if agreement.burn_state:
                 SlaAgreement.objects.filter(pk=agreement.pk).update(burn_state={})

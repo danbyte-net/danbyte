@@ -26,6 +26,7 @@ import {
   TopologyPhotoSizeSelect,
 } from "@/components/topology-photo-size-select"
 import { useSaveObject } from "@/lib/save-object"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 
 export interface DeviceRoleFormProps {
   role?: DeviceRole
@@ -60,6 +61,7 @@ export function DeviceRoleForm({
     role?.config_template?.id ?? null
   )
   const [description, setDescription] = useState(role?.description ?? "")
+  const scope = useScopeState(isEdit)
   const [isPatchPanel, setIsPatchPanel] = useState(
     role?.is_patch_panel ?? false
   )
@@ -117,11 +119,13 @@ export function DeviceRoleForm({
         description: description.trim(),
         custom_fields: customFields,
         tag_ids: tagIds,
+        ...scope.payload,
       }
       return saveObject<DeviceRole>({
         objectType: "api.devicerole",
         endpoint: "/api/device-roles/",
         id: isEdit ? role!.id : undefined,
+        base: role,
         payload,
       })
     },
@@ -170,6 +174,13 @@ export function DeviceRoleForm({
             error={fieldErrors.slug}
           />
         </div>
+        {scope.show && (
+          <ScopeField
+            value={scope.scope}
+            onChange={scope.setScope}
+            error={fieldErrors.owning_site_id}
+          />
+        )}
         <FormCombobox
           label="Config template"
           hint="optional"

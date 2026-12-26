@@ -1,3 +1,4 @@
+import { reloadsWithTerminals } from "@/lib/terminal-sessions"
 import { useEffect } from "react"
 import { toast } from "sonner"
 
@@ -40,7 +41,13 @@ export function UpdatePrompt() {
           toast("Danbyte was updated", {
             id: "build-update",
             duration: Infinity,
-            action: { label: "Reload", onClick: () => location.reload() },
+            action: {
+              label: "Reload",
+              onClick: () => {
+                reloadsWithTerminals()
+                location.reload()
+              },
+            },
           })
         }
       } catch {

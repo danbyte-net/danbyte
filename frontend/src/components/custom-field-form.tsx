@@ -152,6 +152,7 @@ export function CustomFieldForm({
         objectType: "customization.customfield",
         endpoint: "/api/custom-fields/",
         id: isEdit ? field!.id : undefined,
+        base: field,
         payload,
       })
     },
@@ -377,7 +378,6 @@ function ScopeRule({
   )
 }
 
-
 /** The same boxed pair for the comma-separated rules, so every rule in the
  * Scope section reads as one unit instead of six loose inputs. */
 function ScopeTextRule({
@@ -419,7 +419,6 @@ function ScopeTextRule({
     </div>
   )
 }
-
 
 function ScopeRulesEditor({
   value,

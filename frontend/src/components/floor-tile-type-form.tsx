@@ -13,6 +13,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface FloorTileTypeFormProps {
@@ -29,6 +30,7 @@ export function FloorTileTypeForm({
   const isEdit = !!tileType
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(tileType)
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(tileType?.name ?? "")
@@ -62,6 +64,7 @@ export function FloorTileTypeForm({
         objectType: "api.floortiletype",
         endpoint: "/api/floor-tile-types/",
         id: isEdit ? tileType!.id : undefined,
+        base: opened,
         payload,
       })
     },

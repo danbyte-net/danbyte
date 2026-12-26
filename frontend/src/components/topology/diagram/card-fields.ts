@@ -255,6 +255,13 @@ function bareKeys(
  * A patch panel has nothing to monitor, so it keeps no room for that
  * pill. An empty list is the name alone.
  */
+/** "Line-2-PLC · 6 modules" on a controller its station was folded into. */
+export function stationLine(data: NodeData): string {
+  const n = data.station?.module_count
+  if (!data.station || !n) return ""
+  return `${data.station.name} · ${n} module${n === 1 ? "" : "s"}`
+}
+
 export function cardContent(
   data: NodeData,
   opts: CardContentOptions = {}
@@ -271,6 +278,11 @@ export function cardContent(
     lines.push({ key, label: cardFieldLabel(key, cfLabels), text })
     if (lines.length === CARD_MAX_LINES) break
   }
+  // A PLC station folded into its controller (#570) says so on the card,
+  // whatever lines the view picked.
+  const folded = stationLine(data)
+  if (folded && lines.length < CARD_MAX_LINES)
+    lines.push({ key: "station", label: "Station", text: folded })
 
   const wording = (s: "down" | "degraded") =>
     opts.checkLabels?.[s] || CHECK_PILL[s] || s

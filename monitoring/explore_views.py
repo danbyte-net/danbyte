@@ -17,7 +17,7 @@ from .figures import figures, series, sums, window_from_params
 from .history import apply_target_filters
 from .models import CheckState
 from .rollups import DEFAULT_FLOOR_MS, _spike_rules, baselines
-from .views import CHECK_ROW_RELATED, _scope_ip_keyed, check_row
+from .views import CHECK_ROW_RELATED, _at_working_site, _scope_ip_keyed, check_row
 
 _WINDOW_PARAMS = [
     OpenApiParameter("days", OpenApiTypes.INT, OpenApiParameter.QUERY,
@@ -31,7 +31,8 @@ def _narrower(request, tenant, params):
     """Tenant, the caller's site scope, then the shared target filters - for
     CheckState and both rollup tables alike (they share the field names)."""
     def narrow(qs):
-        qs = _scope_ip_keyed(request, tenant, qs.filter(tenant=tenant))
+        qs = _at_working_site(
+            request, _scope_ip_keyed(request, tenant, qs.filter(tenant=tenant)))
         filtered = apply_target_filters(qs, params)
         if params.get("tag"):
             # The tag filter joins a many-to-many and de-duplicates; summing

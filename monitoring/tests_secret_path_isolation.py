@@ -25,6 +25,7 @@ from urllib3.util.url import _remove_path_dot_segments
 
 from api.models import Device, WirelessLAN
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import DeviceCredential, StoredSecret
@@ -131,6 +132,8 @@ class _TwoTenants:
 
 class VaultTenantIsolationApiTests(_TwoTenants, APITestCase):
     """The report's reproduction, end to end, against the fake Vault."""
+
+    client_class = ProvedClient
 
     def setUp(self):
         self._tenants()

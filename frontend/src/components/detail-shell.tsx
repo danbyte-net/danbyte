@@ -6,12 +6,13 @@ import {
   useSearch,
   type LinkProps,
 } from "@tanstack/react-router"
-import { CalendarClock, ChevronLeft, ChevronRight, Pin } from "lucide-react"
+import { CalendarClock, ChevronLeft, ChevronRight, House } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { GroupedTabs } from "@/components/grouped-tabs"
 import { useDetailIO } from "@/components/detail-actions"
 import { ExportMenu, MoreMenu } from "@/components/action-ribbon"
 import {
@@ -20,14 +21,17 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
+import { ChangeSetMark } from "@/components/change-sets/change-set-mark"
+import { ObjectSiteNote } from "@/components/object-site-note"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
+import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
+import { PartOfDeployment } from "@/components/blueprints/deployment-state"
 import {
-  ObjectOverdueWarning,
-  ObjectTasksPanel,
-  useCanViewTasks,
-  useObjectTasks,
-} from "@/components/planning/object-tasks"
-import { objectForPath } from "@/lib/object-routes"
+  ObjectPlanningPanel,
+  useCanViewPlanning,
+  useObjectPlannedCount,
+} from "@/components/planning/object-planning"
+import { objectForPath, pageObject } from "@/lib/object-routes"
 import { useRouterState } from "@tanstack/react-router"
 import { useDefaultTabPref } from "@/lib/use-url-tab"
 import {
@@ -68,10 +72,16 @@ import {
 
 export interface DetailTabItem {
   value: string
-  /** Node, not string: a tab may carry a marker (e.g. a drift dot) beside its
-   * name without every caller reaching into SegmentedTabs. */
   label: React.ReactNode
   count?: number
+  /** What a scan found here and nobody accepted yet: "2 · 5 found". */
+  found?: number
+  /** A small mark after the label (a drift dot). */
+  marker?: ReactNode
+  /** The group whose menu holds this tab (#586), for a page with more tabs
+   * than fit a row. Tabs that name none stay on the bar. A page where no tab
+   * names a group has the plain strip. */
+  group?: string
 }
 
 /** Route-derived planned-change pill: every object detail page announces open
@@ -91,28 +101,36 @@ function PlannedForRoute() {
 }
 
 /** The tab value DetailShell adds on object pages. */
+export const PLANNING_TAB = "planning"
+/** The tab's earlier name: `?tab=tasks` links keep working. */
 export const TASKS_TAB = "tasks"
 
-/** Insert the Tasks tab before Journal / Change log, which always stay
+/** Insert the Planning tab before Journal / Change log, which always stay
  * last, or at the end on a page that has neither. */
-export function withTasksTab(
+export function withPlanningTab(
   tabs: DetailTabItem[],
   count: number | undefined
 ): DetailTabItem[] {
-  if (tabs.some((t) => t.value === TASKS_TAB)) return tabs
-  const item: DetailTabItem = { value: TASKS_TAB, label: "Tasks", count }
+  if (tabs.some((t) => t.value === PLANNING_TAB)) return tabs
   const at = tabs.findIndex(
     (t) => t.value === "journal" || t.value === "history"
   )
+  const item: DetailTabItem = {
+    value: PLANNING_TAB,
+    label: "Planning",
+    count,
+    ...(tabs[at]?.group ? { group: tabs[at].group } : {}),
+  }
   return at === -1
     ? [...tabs, item]
     : [...tabs.slice(0, at), item, ...tabs.slice(at)]
 }
 
-/** Route-derived planning for an object page: the Tasks tab (open-task count
- * on the tab) and the assignee-only overdue warning. Owns `?tab=tasks` itself,
- * so a page's own tab allow-list never has to learn about it - any other tab
- * click goes to the page's handler, which rewrites `?tab=` as usual. */
+/** Route-derived planning for an object page: the Planning tab (open count
+ * on the tab) and the assignee-only overdue warning. Owns `?tab=planning`
+ * (and the old `?tab=tasks`) itself, so a page's own tab allow-list never has
+ * to learn about it - any other tab click goes to the page's handler, which
+ * rewrites `?tab=` as usual. */
 function useObjectPlanning(
   tabs: DetailTabItem[],
   tab: string,
@@ -122,26 +140,27 @@ function useObjectPlanning(
   const search = useSearch({ strict: false })
   const navigate = useNavigate()
   const target = objectForPath(pathname)
-  const canView = useCanViewTasks()
-  const open = useObjectTasks(target?.objectType ?? "", target?.id ?? "", {
-    open: true,
-    enabled: canView && !!target,
-  })
+  const canView = useCanViewPlanning()
+  const count = useObjectPlannedCount(
+    target?.objectType ?? "",
+    target?.id ?? "",
+    canView && !!target
+  )
   if (!canView || !target) {
     return { target: null, tabs, tab, onTabChange }
   }
-  const count = open.data?.count
+  const asked = search.tab === PLANNING_TAB || search.tab === TASKS_TAB
   return {
     target,
-    tabs: withTasksTab(tabs, count ? count : undefined),
-    tab: search.tab === TASKS_TAB ? TASKS_TAB : tab,
+    tabs: withPlanningTab(tabs, count ? count : undefined),
+    tab: asked ? PLANNING_TAB : tab,
     onTabChange: (v: string) => {
-      if (v !== TASKS_TAB) return onTabChange(v)
+      if (v !== PLANNING_TAB) return onTabChange(v)
       void navigate({
         to: ".",
         search: (prev: Record<string, unknown>) => ({
           ...prev,
-          tab: TASKS_TAB,
+          tab: PLANNING_TAB,
         }),
       })
     },
@@ -180,7 +199,8 @@ export function DetailShell({
   crumbs?: ReactNode
   /** Current-page name shown in the breadcrumb (wrap in a span for mono, etc). */
   title: ReactNode
-  /** Registers "viewing" presence - every detail page should pass this. */
+  /** Registers "viewing" presence on a page `lib/object-routes.ts` doesn't
+   * list; the others are recognised by their route. */
   presence?: { type: string; id: string }
   /** The action ribbon (#507), laid out in this order - see
    * `components/action-ribbon.tsx`. Creation buttons (Add IP, Add device):
@@ -210,8 +230,16 @@ export function DetailShell({
   const io = useDetailIO()
   const plan = usePlanFromObject()
   const planning = useObjectPlanning(tabs, tab, onTabChange)
-  // Safe when presence is omitted - the hook no-ops on an undefined id.
-  useRegisterPresence(presence?.type ?? "", presence?.id, "viewing")
+  const grouped = planning.tabs.some((t) => t.group)
+  // The route says what the page is about, the same way its edit page does;
+  // `presence` is for a page the route table doesn't know.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const shown = pageObject(pathname)
+  useRegisterPresence(
+    shown?.objectType ?? presence?.type ?? "",
+    shown?.id ?? presence?.id,
+    "viewing"
+  )
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
@@ -235,9 +263,12 @@ export function DetailShell({
           <span className="min-w-0 shrink! truncate font-semibold tracking-tight text-foreground">
             {title}
           </span>
+          <ObjectSiteNote />
+          <PartOfDeployment />
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
           <PlannedForRoute />
+          <ChangeSetMark />
           {actions}
           {(exports || io.available) && (
             <ExportMenu>
@@ -247,22 +278,18 @@ export function DetailShell({
             </ExportMenu>
           )}
           {/* Plan a change is route-derived: it joins the menu on a detail
-              page whose type can be planned, and its picker hangs off the
-              menu's button. */}
-          {(more || plan.available) &&
-            plan.popover(
-              <span className="inline-flex">
-                <MoreMenu>
-                  {more}
-                  {more && plan.available && <DropdownMenuSeparator />}
-                  {plan.available && (
-                    <DropdownMenuItem onSelect={plan.start}>
-                      <CalendarClock className="h-3.5 w-3.5" /> Plan a change
-                    </DropdownMenuItem>
-                  )}
-                </MoreMenu>
-              </span>
-            )}
+              page whose type can be planned. */}
+          {(more || plan.available) && (
+            <MoreMenu>
+              {more}
+              {more && plan.available && <DropdownMenuSeparator />}
+              {plan.available && (
+                <DropdownMenuItem onSelect={plan.start}>
+                  <CalendarClock className="h-3.5 w-3.5" /> Plan a change
+                </DropdownMenuItem>
+              )}
+            </MoreMenu>
+          )}
           {add}
           {edit}
           {remove}
@@ -287,25 +314,34 @@ export function DetailShell({
         onValueChange={planning.onTabChange}
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
       >
-        {/* The tabs wrap rather than scroll, so a narrow window still shows
-            Journal and Change log instead of hiding them past the edge. */}
+        {/* Grouped tabs stay on one row. Plain ones wrap rather than scroll,
+            so a narrow window still shows Journal and Change log instead of
+            hiding them past the edge. */}
         <div className="flex min-h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4 py-1 lg:px-6">
-          <SegmentedTabs
-            value={planning.tab}
-            onValueChange={planning.onTabChange}
-            items={planning.tabs}
-            wrap
-          />
-          {/* Tasks is the shell's tab, outside a page's own allow-list, so
-              it can't be a page's pinned default. */}
-          {planning.tab !== TASKS_TAB && (
-            <DefaultTabPin current={planning.tab} />
+          {grouped ? (
+            <GroupedTabs
+              value={planning.tab}
+              onValueChange={planning.onTabChange}
+              items={planning.tabs}
+            />
+          ) : (
+            <SegmentedTabs
+              value={planning.tab}
+              onValueChange={planning.onTabChange}
+              items={planning.tabs}
+              wrap
+            />
+          )}
+          {/* Planning is the shell's tab, outside a page's own allow-list,
+              so it can't be a page's pinned default. */}
+          {planning.tab !== PLANNING_TAB && (
+            <DefaultTabButton current={planning.tab} />
           )}
         </div>
         {children}
         {planning.target && (
-          <DetailTab value={TASKS_TAB}>
-            <ObjectTasksPanel
+          <DetailTab value={PLANNING_TAB}>
+            <ObjectPlanningPanel
               objectType={planning.target.objectType}
               objectId={planning.target.id}
             />
@@ -492,10 +528,10 @@ export function DetailStat({
   )
 }
 
-/** Pin/unpin the current tab as the default starting tab for this page type
+/** Mark the current tab as the one to open on for this page type
  * (#5). Stored per-user in localStorage keyed by the route pattern, and read by
  * `useUrlTab` when a page is opened without an explicit `?tab=`. */
-function DefaultTabPin({ current }: { current: string }) {
+function DefaultTabButton({ current }: { current: string }) {
   const { pinned, setPinned } = useDefaultTabPref()
   const isPinned = pinned === current
   return (
@@ -508,19 +544,15 @@ function DefaultTabPin({ current }: { current: string }) {
             "ml-auto shrink-0 self-center",
             isPinned ? "text-foreground" : "text-muted-foreground/60"
           )}
-          aria-label={
-            isPinned ? "Unpin this default tab" : "Make this the default tab"
-          }
+          aria-label="Set as default tab"
           aria-pressed={isPinned}
           onClick={() => setPinned(isPinned ? null : current)}
         >
-          <Pin className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
+          <House className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent variant="panel">
-        {isPinned
-          ? "This tab opens by default - click to unpin"
-          : "Open this tab by default on this kind of page"}
+        {isPinned ? "Default tab" : "Set as default tab"}
       </TooltipContent>
     </Tooltip>
   )

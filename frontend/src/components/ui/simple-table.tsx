@@ -11,6 +11,7 @@ import {
 import { ScrollFrame } from "@/components/table-scroll"
 import { ChevronRight } from "lucide-react"
 
+import { useSetMarks } from "@/lib/change-set"
 import { cn } from "@/lib/utils"
 
 export interface SimpleColumn<T> {
@@ -40,6 +41,8 @@ export function SimpleTable<T>({
   getRowKey,
   empty = "No results.",
   renderExpanded,
+  canExpand,
+  rowProps,
 }: {
   columns: SimpleColumn<T>[]
   data: T[]
@@ -48,8 +51,13 @@ export function SimpleTable<T>({
   /** Rows open: a chevron column appears, and the row's own content is
    * rendered under it when opened. One row open at a time. */
   renderExpanded?: (row: T, index: number) => React.ReactNode
+  /** Which rows have something to open; all of them by default. */
+  canExpand?: (row: T) => boolean
+  /** Extra attributes of a row, e.g. a `data-` key. */
+  rowProps?: (row: T) => Record<`data-${string}`, string>
 }) {
   const [open, setOpen] = React.useState<React.Key | null>(null)
+  const setMark = useSetMarks()
   const span = columns.length + (renderExpanded ? 1 : 0)
   return (
     <ScrollFrame className="rounded-lg border border-border">
@@ -76,25 +84,34 @@ export function SimpleTable<T>({
           {data.length ? (
             data.map((row, i) => {
               const key = getRowKey(row, i)
-              const isOpen = renderExpanded !== undefined && open === key
+              const opens = renderExpanded && (canExpand?.(row) ?? true)
+              const isOpen = opens && open === key
               return (
                 <React.Fragment key={key}>
                   <TableRow
-                    className={renderExpanded ? "cursor-pointer" : undefined}
+                    data-set-mark={setMark(
+                      (row as { id?: unknown } | null)?.id
+                    )}
+                    {...rowProps?.(row)}
+                    className={cn(
+                      opens && "cursor-pointer",
+                      // Marked from outside, e.g. by the bar above a table.
+                      "data-hot:bg-muted/50"
+                    )}
                     onClick={
-                      renderExpanded
-                        ? () => setOpen(isOpen ? null : key)
-                        : undefined
+                      opens ? () => setOpen(isOpen ? null : key) : undefined
                     }
                   >
                     {renderExpanded && (
                       <TableCell className="w-8 py-2 pr-0">
-                        <ChevronRight
-                          className={cn(
-                            "h-3.5 w-3.5 text-muted-foreground transition-transform",
-                            isOpen && "rotate-90"
-                          )}
-                        />
+                        {opens && (
+                          <ChevronRight
+                            className={cn(
+                              "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                              isOpen && "rotate-90"
+                            )}
+                          />
+                        )}
                       </TableCell>
                     )}
                     {columns.map((c) => (

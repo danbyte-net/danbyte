@@ -1,6 +1,8 @@
 import { useDerivedStackLinks } from "@/components/stack-link-row"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { EAR_POSITION_LABELS } from "@/lib/rack-mount"
+import { ExpectedOn } from "@/components/cells/expected-on"
+import { WithFound } from "@/components/discovery/found-value"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import {
   SoftwareVersionSourceText,
@@ -8,6 +10,10 @@ import {
 } from "@/components/cells/software-version-cell"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useUrlSubTab, useUrlTab } from "@/lib/use-url-tab"
+import {
+  FollowDialog,
+  useCanFollow,
+} from "@/components/discovery/follow-dialog"
 import { ShowOnFloorPlan } from "@/components/show-on-floor-plan"
 import { HScroll } from "@/components/table-scroll"
 import { PrintLabelMenuItem } from "@/components/print-label-button"
@@ -15,19 +21,31 @@ import { SpecSheetMenuItems } from "@/components/spec-sheet-button"
 import { useObjectReportItem } from "@/components/object-report"
 import { ShowOnSiteMap } from "@/components/show-on-site-map"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, Plus, RefreshCw, Cable as CableIcon } from "lucide-react"
+import {
+  ChevronDown,
+  CircuitBoard,
+  Plus,
+  RefreshCw,
+  Truck,
+  Waypoints,
+  Cable as CableIcon,
+} from "lucide-react"
+import { DeviceOnTheWay, useOnTheWay } from "@/components/delivery-bits"
+import { SendToSiteDialog } from "@/components/send-to-site-dialog"
 import { useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import type { ColumnDef } from "@tanstack/react-table"
 import { toast } from "sonner"
 
 import { api, DEFAULT_DEVICE_FIELD_VISIBILITY } from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
 import { PROFILE_LABELS, fmtMm } from "@/lib/din-geometry"
 import type {
   Device,
   Model3DEffective,
   DeviceType,
   DeviceFieldVisibility,
+  IoDevice,
   Interface,
   Rack,
   SnmpDriftItem,
@@ -39,6 +57,7 @@ import { ObjectImages } from "@/components/object-images"
 import { DeviceTypeImagePortsPane } from "@/components/device-type-image-ports-pane"
 import { ObjectDocuments } from "@/components/object-documents"
 import { Badge } from "@/components/ui/badge"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -92,6 +111,7 @@ import {
   CloneMenuItem,
 } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import { Section } from "@/components/ui/section"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { CustomFieldValues } from "@/components/custom-field-display"
@@ -104,7 +124,7 @@ import { DeviceLocateButton } from "@/components/device-locate"
 import { DeviceSyncTypeDialog } from "@/components/device-sync-type-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
-import { DeviceViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import {
   DeviceDriftBadge,
   DriftDot,
@@ -168,6 +188,8 @@ import {
   nestInterfaces,
   type NestedInterface,
 } from "@/components/columns/interface-columns"
+import { useCatalystDeviceRows } from "@/components/catalyst/device-row"
+import { useServiceNowDeviceRows } from "@/components/servicenow/device-row"
 import { Loading } from "@/components/loading"
 import { apiErrorToast } from "@/lib/api-toast"
 import { listRowFromCache } from "@/lib/list-row-cache"
@@ -195,6 +217,11 @@ import {
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
 import { DeviceStoredConfigs } from "@/components/device-stored-configs"
+import {
+  FindingsNotice,
+  HostFindings,
+  useHostFindings,
+} from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
@@ -209,8 +236,12 @@ import { AssignIpDialog } from "@/components/assign-ip-dialog"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import type { AssignIpTarget } from "@/components/assign-ip-dialog"
 import { useMe, objCan } from "@/lib/use-me"
+import { ioDeviceText } from "@/lib/io-systems"
+import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
+import { canStartCable } from "@/lib/cable-rights"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import { Switch } from "@/components/ui/switch"
+import { ProviderFactsCard } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { deviceConnectHost } from "@/lib/connect-host"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
@@ -233,12 +264,14 @@ import {
   PackagesTab,
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
+import { OsUpdated, UpdatesTab } from "@/components/discovery/updates-tab"
 
 const DEVICE_TABS = [
   "overview",
   "ips",
   "components",
   "photo-ports",
+  "io-systems",
   "monitoring",
   "sensors",
   "snmp",
@@ -253,6 +286,7 @@ const DEVICE_TABS = [
   "config",
   "documents",
   "packages",
+  "updates",
   "vulnerabilities",
   "journal",
   "history",
@@ -292,6 +326,7 @@ export const Route = createFileRoute("/devices/$id")({
     cabled?: CableState
     sensor?: string
     state?: string
+    send?: boolean
   } & ReturnType<typeof vulnTabSearch> => ({
     // The Vulnerabilities tab's filters.
     ...vulnTabSearch(s),
@@ -314,6 +349,8 @@ export const Route = createFileRoute("/devices/$id")({
     // The monitoring bar's filter: `problem` or one state, on the
     // Monitoring tab's addresses and the Sensors tab's cards.
     ...(typeof s.state === "string" && s.state ? { state: s.state } : {}),
+    // Add device's "Send to another site": the dialog opens on arrival.
+    ...(s.send === true || s.send === "true" ? { send: true } : {}),
   }),
   component: DeviceDetail,
 })
@@ -351,6 +388,32 @@ function Body({ device: d }: { device: Device }) {
   const canDelete = objCan(d, "delete", canDo("device", "delete"))
   const [deleting, setDeleting] = useState<Device | null>(null)
   const [syncingType, setSyncingType] = useState(false)
+  const mayFollow = useCanFollow()
+  const canFollow = mayFollow && canEdit
+  const [following, setFollowing] = useState(false)
+  // The I/O systems it controls (#570). With none the tab shows only once
+  // opened from the menu, which is where the first one is added.
+  const canViewIo = canDo("iosystem", "view")
+  const ioSystems = useIoSystems({ controller: d.id }, canViewIo)
+  const ioCount = ioSystems.data?.count ?? 0
+  const canAddIo =
+    canViewIo && canDo("iosystem", "add") && ioSystems.isSuccess && !ioCount
+  const canSend = canDo("delivery", "add") && !!d.site
+  // On its way already: the menu opens that delivery instead.
+  const onTheWay = useOnTheWay("device", d.id, canSend)
+  const search = Route.useSearch()
+  const sendParam = search.send
+  const [sending, setSendingState] = useState(!!sendParam && canSend)
+  const setSending = (open: boolean) => {
+    setSendingState(open)
+    if (!open && sendParam)
+      nav({
+        to: "/devices/$id",
+        params: { id: d.id },
+        search: { ...search, send: undefined },
+        replace: true,
+      })
+  }
   const report = useObjectReportItem("device", d.id, d.name)
   // The hook reads `?tab=` itself; seeding the *default* from the URL made
   // re-clicking the active tab clear the param and bounce you to Overview.
@@ -373,6 +436,7 @@ function Body({ device: d }: { device: Device }) {
   // The Overview's Software card query, live after an edit on the tab; the
   // payload's figure stands in until it lands.
   const software = useSoftwareSummary({ kind: "device", id: d.id })
+  const found = useHostFindings({ kind: "device", id: d.id })
   const goBack = useCallback(() => nav({ to: "/devices" }), [nav])
   // PRTG's sensors get a tab once PRTG has a device for this one; the links
   // come back empty while the integration is off.
@@ -381,7 +445,6 @@ function Body({ device: d }: { device: Device }) {
   // excluded, or what is missing.
   const prtgOn = usePrtgEnabled()
   const hasPrtg = (prtgLinks.data ?? []).length > 0 || prtgOn
-  const search = Route.useSearch()
   const openSensor = search.sensor
   const selectSensor = useCallback(
     (sensor: string | null) =>
@@ -445,20 +508,69 @@ function Body({ device: d }: { device: Device }) {
             ids={[d.id]}
             deviceTypeId={d.device_type?.id}
             roleId={d.role?.id}
+            siteId={d.site?.id}
           />
         </>
       }
       more={
-        (canDo("device", "add") || (canEdit && d.device_type)) && (
+        (canDo("device", "add") ||
+          (canEdit && d.device_type) ||
+          canSend ||
+          canFollow ||
+          canAddIo) && (
           <>
+            {canFollow && (
+              <DropdownMenuItem
+                writes="POST /api/discovery/follow/"
+                onSelect={() => setFollowing(true)}
+              >
+                <Waypoints className="h-3.5 w-3.5" /> Follow neighbours
+              </DropdownMenuItem>
+            )}
+            {canAddIo && (
+              <DropdownMenuItem onSelect={() => setTab("io-systems")}>
+                <CircuitBoard className="h-3.5 w-3.5" /> I/O systems
+              </DropdownMenuItem>
+            )}
+            {canSend &&
+              (onTheWay ? (
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void nav({
+                      to: "/deliveries/$id",
+                      params: { id: onTheWay.id },
+                    })
+                  }
+                >
+                  <Truck className="h-3.5 w-3.5" /> Open delivery
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  writes="POST /api/deliveries/send/"
+                  onSelect={() => setSending(true)}
+                >
+                  <Truck className="h-3.5 w-3.5" /> Send to site
+                </DropdownMenuItem>
+              ))}
             {canDo("device", "add") && (
               <CloneMenuItem to="/devices/new" search={{ clone: d.id }} />
             )}
             {canEdit && d.device_type && (
               // Re-applies the device type's component templates.
-              <DropdownMenuItem onSelect={() => setSyncingType(true)}>
-                <RefreshCw className="h-3.5 w-3.5" /> Sync from type
-              </DropdownMenuItem>
+              <OutsideSet
+                what="A sync from the type"
+                className="block [&>*]:w-full"
+              >
+                {(blocked) => (
+                  <DropdownMenuItem
+                    writes="POST /api/devices/{}/sync-from-type/"
+                    disabled={blocked}
+                    onSelect={() => setSyncingType(true)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Sync from type
+                  </DropdownMenuItem>
+                )}
+              </OutsideSet>
             )}
           </>
         )
@@ -471,7 +583,7 @@ function Body({ device: d }: { device: Device }) {
           mono
           badges={
             <>
-              <DeviceViolationBadge deviceId={d.id} />
+              <ObjectViolationBadge type="device" id={d.id} />
               <DeviceDriftBadge deviceId={d.id} prominent />
               {/* The planned-change pill renders in the DetailShell header,
                   route-derived - same as every other detail page. */}
@@ -481,6 +593,7 @@ function Body({ device: d }: { device: Device }) {
             <>
               <StatusBadge status={d.status} />
               <MonitoringHeaderBadge target={{ device: d.id }} />
+              <DeviceOnTheWay deviceId={d.id} />
               <HostVulnBadge
                 summary={d.vulnerability_summary}
                 kind="device"
@@ -498,6 +611,15 @@ function Body({ device: d }: { device: Device }) {
                   </Link>
                 </Badge>
               )}
+              {d.station && (
+                <Badge variant="secondary" asChild>
+                  <Link to="/stations/$id" params={{ id: d.station.id }}>
+                    {d.station.is_controller
+                      ? `Controller of ${d.station.name}`
+                      : `Slot ${d.station.slot} of ${d.station.name}`}
+                  </Link>
+                </Badge>
+              )}
             </>
           }
           tags={
@@ -511,12 +633,9 @@ function Body({ device: d }: { device: Device }) {
         { value: "ips", label: "IPs", count: d.ip_count },
         {
           value: "components",
-          label: (
-            <>
-              Components
-              {hasComponentDrift(deviceDrift) && <DriftDot />}
-            </>
-          ),
+          label: "Components",
+          group: "Components",
+          marker: hasComponentDrift(deviceDrift) && <DriftDot />,
           count:
             (d.interface_count || 0) +
               (d.hardware_count || 0) +
@@ -528,82 +647,128 @@ function Body({ device: d }: { device: Device }) {
         },
         // Only when the type has a rack-face photo to place markers on.
         ...(d.device_type?.front_image || d.device_type?.rear_image
-          ? [{ value: "photo-ports", label: "Photo ports" }]
+          ? [
+              {
+                value: "photo-ports",
+                label: "Photo ports",
+                group: "Components",
+              },
+            ]
           : []),
-        { value: "monitoring", label: "Monitoring" },
+        // The values stay as they were, so every ?tab= link keeps landing;
+        // a label that said the same as its group says what the tab holds.
+        { value: "monitoring", label: "Checks", group: "Monitoring" },
         ...(hasPrtg
           ? [
               {
                 value: "sensors",
                 label: "Sensors",
+                group: "Monitoring",
                 count: linkedSensorCount(prtgLinks.data) || undefined,
               },
             ]
           : []),
-        // The value stays "snmp" so every ?tab=snmp link keeps landing here;
-        // the label says what the tab holds now that checks have their own.
         {
           value: "snmp",
-          label: (
-            <>
-              SNMP
-              {deviceDrift.length > 0 && <DriftDot />}
-            </>
-          ),
+          label: "SNMP",
+          group: "Monitoring",
+          marker: deviceDrift.length > 0 && <DriftDot />,
         },
         {
           value: "services",
           label: "Services",
+          group: "Monitoring",
           count: d.service_count || undefined,
+          found: found.services.length,
         },
-        ...(canDo("devicedependency", "view")
-          ? [{ value: "dependencies", label: "Dependencies" }]
-          : []),
-        {
-          value: "software",
-          label: "Software",
-          count: (software.data?.count ?? d.install_count) || undefined,
-        },
-        ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
-          : []),
         {
           value: "routing",
           label: "Routing",
+          group: "Connections",
           count: d.routing_count || undefined,
         },
+        ...(canDo("devicedependency", "view")
+          ? [
+              {
+                value: "dependencies",
+                label: "Dependencies",
+                group: "Connections",
+              },
+            ]
+          : []),
+        ...(canDo("applicationflow", "view")
+          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          : []),
+        ...(canViewIo && (ioCount > 0 || tab === "io-systems")
+          ? [
+              {
+                value: "io-systems",
+                label: "I/O systems",
+                group: "Connections",
+                count: ioCount || undefined,
+              },
+            ]
+          : []),
         {
-          value: "certificates",
-          label: "Certificates & keys",
-          count: d.certificate_count || undefined,
-        },
-        {
-          value: "contacts",
-          label: "Contacts",
-          count: d.contact_count || undefined,
-        },
-        { value: "access", label: "Access" },
-        { value: "config", label: "Config" },
-        {
-          value: "documents",
-          label: "Documents",
-          // Images sit at the top of this tab.
-          count: (d.image_count || 0) + (d.document_count || 0) || undefined,
+          value: "software",
+          label: "Installed",
+          group: "Software",
+          count: (software.data?.count ?? d.install_count) || undefined,
+          found: found.software.length,
         },
         ...(pkgs.show
-          ? [{ value: "packages", label: "Packages", count: pkgs.count }]
+          ? [
+              {
+                value: "packages",
+                label: "Packages",
+                group: "Software",
+                count: pkgs.count,
+              },
+            ]
+          : []),
+        ...(pkgs.updates.show
+          ? [
+              {
+                value: "updates",
+                label: "Updates",
+                group: "Software",
+                count: pkgs.updates.count,
+              },
+            ]
           : []),
         ...(vuln.enabled
           ? [
               {
                 value: "vulnerabilities",
                 label: "Vulnerabilities",
+                group: "Software",
                 count: d.vulnerability_summary?.open || undefined,
               },
             ]
           : []),
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        { value: "config", label: "Config", group: "Software" },
+        { value: "access", label: "Logins", group: "Access" },
+        {
+          value: "certificates",
+          label: "Certificates & keys",
+          group: "Access",
+          count: d.certificate_count || undefined,
+        },
+        {
+          value: "contacts",
+          label: "Contacts",
+          group: RECORDS,
+          count: d.contact_count || undefined,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          // Images sit at the top of this tab.
+          count: (d.image_count || 0) + (d.document_count || 0) || undefined,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as DeviceTab)}
@@ -611,6 +776,9 @@ function Body({ device: d }: { device: Device }) {
       <DetailTab value="overview">
         <div className="mb-6 empty:hidden">
           <UpcomingMaintenancePanel objectType="device" objectId={d.id} />
+        </div>
+        <div className="mb-6 empty:hidden">
+          <FindingsNotice host={{ kind: "device", id: d.id }} />
         </div>
         {/* Marks any attribute a task plans to change, so the Overview says
             "this value might change soon" where the value actually is. */}
@@ -620,13 +788,8 @@ function Body({ device: d }: { device: Device }) {
       </DetailTab>
       <DetailTab value="monitoring">
         <div className="space-y-6">
+          <DeviceChecksPanel deviceId={d.id} prtgSync={d.prtg_sync} />
           <ObjectSlaPanel objectType="api.device" objectId={d.id} />
-          <DeviceChecksPanel
-            deviceId={d.id}
-            prtgSync={d.prtg_sync}
-            state={search.state}
-            onState={setStateFilter}
-          />
         </div>
       </DetailTab>
       <DetailTab value="sensors">
@@ -663,7 +826,7 @@ function Body({ device: d }: { device: Device }) {
       </DetailTab>
       <DetailTab value="access">
         <div className="space-y-6">
-          <DeviceCredentialsCard deviceId={d.id} />
+          <DeviceCredentialsCard host={deviceConnectHost(d)} />
         </div>
       </DetailTab>
       <DetailTab value="config">
@@ -715,17 +878,32 @@ function Body({ device: d }: { device: Device }) {
       <DetailTab value="photo-ports">
         <DevicePhotoPortsTab device={d} />
       </DetailTab>
+      {canViewIo && (
+        <DetailTab value="io-systems">
+          <IoSystemsPane
+            scope={{ controller: d.id }}
+            controllerId={d.id}
+            siteId={d.site?.id}
+          />
+        </DetailTab>
+      )}
       <DetailTab value="services">
-        <ServicesPane
-          parent={{ kind: "device", id: d.id }}
-          parentHasPrimaryIp={!!d.primary_ip}
-        />
+        <div className="space-y-6">
+          <ServicesPane
+            parent={{ kind: "device", id: d.id }}
+            parentHasPrimaryIp={!!d.primary_ip}
+          />
+          <HostFindings findings={found.services} />
+        </div>
       </DetailTab>
       <DetailTab value="dependencies">
         <DeviceDependenciesTab device={{ id: d.id, name: d.name }} />
       </DetailTab>
       <DetailTab value="software">
-        <InstalledSoftwarePane parent={{ kind: "device", id: d.id }} />
+        <div className="space-y-6">
+          <InstalledSoftwarePane parent={{ kind: "device", id: d.id }} />
+          <HostFindings findings={found.software} />
+        </div>
       </DetailTab>
       <DetailTab value="flows">
         <ApplicationFlowPane scope={{ kind: "device", id: d.id }} />
@@ -765,6 +943,11 @@ function Body({ device: d }: { device: Device }) {
           <PackagesTab kind="device" id={d.id} />
         </DetailTab>
       )}
+      {pkgs.updates.show && (
+        <DetailTab value="updates">
+          <UpdatesTab kind="device" id={d.id} />
+        </DetailTab>
+      )}
       {vuln.enabled && (
         <DetailTab value="vulnerabilities">
           <VulnerabilitiesTab kind="device" id={d.id} />
@@ -796,6 +979,19 @@ function Body({ device: d }: { device: Device }) {
         />
       )}
       {report.dialog}
+      {following && (
+        <FollowDialog
+          device={{ id: d.id, name: d.name }}
+          onClose={() => setFollowing(false)}
+        />
+      )}
+      {sending && (
+        <SendToSiteDialog
+          rows={[{ id: d.id, kind: "device", name: d.name }]}
+          fromSiteId={d.site?.id}
+          onClose={() => setSending(false)}
+        />
+      )}
     </DetailShell>
   )
 }
@@ -984,7 +1180,13 @@ function DeviceOverview({
   onTab: (tab: "ips" | "components" | "routing") => void
 }) {
   const { humanIds, canDo } = useMe()
+  const { overview: found } = useHostFindings({ kind: "device", id: d.id })
   const nav = useNavigate({ from: "/devices/$id" })
+  const ioMemberships = useQuery({
+    queryKey: ["io-devices", "device", d.id],
+    queryFn: () => apiAll<IoDevice>(`/api/io-devices/?device=${d.id}`),
+    enabled: canDo("iosystem", "view"),
+  })
   // Hovered utilization-card state - lights matching ports on the panel.
   const [portGlow, setPortGlow] = useState<CableState | null>(null)
   const openPorts = (state: CableState | null, kind: PortKind) => {
@@ -1044,43 +1246,60 @@ function DeviceOverview({
     },
     {
       label: "Platform",
-      value: d.platform ? (
-        <span className="inline-flex items-center gap-2">
-          <PlatformCell platform={d.platform} />
-          <LifecycleFlag state={d.platform.lifecycle_state} />
-          <SoftwareVersionText
-            version={d.software_version}
-            target={d.platform.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : d.effective_platform ? (
-        // No platform of its own - inherited from the device type.
-        <span className="inline-flex items-center gap-2">
-          {d.effective_platform.name}
-          <span className="text-[11px] text-muted-foreground">(from type)</span>
-          <SoftwareVersionText
-            version={d.software_version}
-            target={d.effective_platform.target_version}
-          />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : d.software_version ? (
-        <span className="inline-flex items-center gap-2">
-          <SoftwareVersionText version={d.software_version} />
-          <SoftwareVersionSourceText
-            source={d.software_version_source}
-            seenAt={d.software_version_seen_at}
-          />
-        </span>
-      ) : (
-        dash
+      value: (
+        <WithFound
+          findings={found}
+          place="platform"
+          empty={
+            !d.platform &&
+            !d.effective_platform &&
+            !d.software_version &&
+            !found.some((f) => f.place === "software_version")
+          }
+        >
+          <WithFound findings={found} place="software_version">
+            {d.platform ? (
+              <span className="inline-flex items-center gap-2">
+                <PlatformCell platform={d.platform} />
+                <LifecycleFlag state={d.platform.lifecycle_state} />
+                <SoftwareVersionText
+                  version={d.software_version}
+                  target={d.platform.target_version}
+                />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : d.effective_platform ? (
+              // No platform of its own - inherited from the device type.
+              <span className="inline-flex items-center gap-2">
+                {d.effective_platform.name}
+                <span className="text-[11px] text-muted-foreground">
+                  (from type)
+                </span>
+                <SoftwareVersionText
+                  version={d.software_version}
+                  target={d.effective_platform.target_version}
+                />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : d.software_version ? (
+              <span className="inline-flex items-center gap-2">
+                <SoftwareVersionText version={d.software_version} />
+                <SoftwareVersionSourceText
+                  source={d.software_version_source}
+                  seenAt={d.software_version_seen_at}
+                />
+              </span>
+            ) : (
+              dash
+            )}
+          </WithFound>
+        </WithFound>
       ),
     },
     // Its effective dates: entered, else the end-of-life mapping (#436).
@@ -1089,6 +1308,14 @@ function DeviceOverview({
           {
             label: "OS support",
             value: <LifecycleBar item={d.platform} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(d.os_updated_on
+      ? [
+          {
+            label: "OS last updated",
+            value: <OsUpdated day={d.os_updated_on} />,
           } satisfies KvRow,
         ]
       : []),
@@ -1173,7 +1400,15 @@ function DeviceOverview({
     },
     {
       label: "Serial number",
-      value: mono(d.serial_number),
+      value: (
+        <WithFound
+          findings={found}
+          place="serial_number"
+          empty={!d.serial_number}
+        >
+          {mono(d.serial_number)}
+        </WithFound>
+      ),
       copy: d.serial_number || undefined,
     },
     {
@@ -1189,6 +1424,24 @@ function DeviceOverview({
         dash
       ),
     },
+    // What is on its way; blank on most devices, so shown only when set.
+    ...(d.expected_on || d.arrival
+      ? [
+          {
+            label: "Expected on",
+            value: <ExpectedOn date={d.expected_on} arrival={d.arrival} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(d.order_ref
+      ? [
+          {
+            label: "Order reference",
+            value: mono(d.order_ref),
+            copy: d.order_ref,
+          } satisfies KvRow,
+        ]
+      : []),
     { label: "Height", value: <span className="num">{d.u_height} U</span> },
     // The body size, W × H × D: its own, else its type's - what floor
     // plans and the 3D room size it by.
@@ -1261,6 +1514,82 @@ function DeviceOverview({
         ]
       : []),
   ]
+  // A station's module, or a DIN device that could head one (#570).
+  const stationRows: KvRow[] | null = d.station
+    ? [
+        {
+          label: "Station",
+          value: (
+            <Link
+              to="/stations/$id"
+              params={{ id: d.station.id }}
+              className="link"
+            >
+              {d.station.name}
+            </Link>
+          ),
+        },
+        { label: "Slot", value: <span className="num">{d.station.slot}</span> },
+        {
+          label: "Role",
+          value: d.station.is_controller ? "Controller" : "Module",
+        },
+      ]
+    : d.din_rail && canDo("station", "add")
+      ? [
+          {
+            label: "Station",
+            value: (
+              <Link
+                to="/stations/new"
+                search={{ controller: d.id }}
+                className="link"
+              >
+                New station
+              </Link>
+            ),
+          },
+        ]
+      : null
+  // The I/O systems it is a device in (#570), each a link to its
+  // controller's tab.
+  const io = ioMemberships.data?.results ?? []
+  const ioRows: KvRow[] = [
+    {
+      label: "I/O device",
+      value: (
+        <div className="grid gap-1">
+          {io.map((m) => (
+            <span key={m.id} className="inline-flex items-baseline gap-2">
+              {m.io_system.controller ? (
+                <Link
+                  to="/devices/$id"
+                  params={{ id: m.io_system.controller.id }}
+                  search={{ tab: "io-systems" }}
+                  className="link whitespace-nowrap"
+                >
+                  {ioDeviceText(m)}
+                </Link>
+              ) : (
+                <Link
+                  to="/io-systems/$id"
+                  params={{ id: m.io_system.id }}
+                  className="link whitespace-nowrap"
+                >
+                  {ioDeviceText(m)}
+                </Link>
+              )}
+              {m.device_name && (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {m.device_name}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+  ]
   const locationRows: KvRow[] = [
     {
       label: "Site",
@@ -1311,7 +1640,11 @@ function DeviceOverview({
         ]
       : []),
   ]
+  const serviceNowRows = useServiceNowDeviceRows(d.id)
+  const catalystRows = useCatalystDeviceRows(d.id)
   const managementRows: KvRow[] = [
+    ...serviceNowRows,
+    ...catalystRows,
     // The visibility flag declutters tenants that don't use clusters - but a
     // SET cluster is real information and always shows (#54): standing on an
     // ESXi host's page you must be able to see and reach its cluster.
@@ -1398,7 +1731,11 @@ function DeviceOverview({
     },
     {
       label: "DNS name",
-      value: <DnsNameLink name={d.primary_ip?.dns_name} />,
+      value: (
+        <WithFound findings={found} place="dns_name" empty>
+          <DnsNameLink name={d.primary_ip?.dns_name} />
+        </WithFound>
+      ),
       copy: d.primary_ip?.dns_name || undefined,
     },
     {
@@ -1483,6 +1820,7 @@ function DeviceOverview({
       <KvCard title="Device" rows={deviceRows} />
       <KvCard title="Management" rows={managementRows} />
       <KvCard title="Hardware" rows={hardwareRows} />
+      <ProviderFactsCard target={{ device: d.id }} />
       <DeviceCoverageCard
         deviceId={d.id}
         expected={(d.coverage?.contracts ?? 0) > 0}
@@ -1491,6 +1829,8 @@ function DeviceOverview({
       <DeviceProfilesCard host={{ kind: "device", id: d.id }} />
       {(d.cooling_count ?? 0) > 0 && <DeviceCoolingPathCard deviceId={d.id} />}
       <KvCard title="Location" rows={locationRows} />
+      {stationRows && <KvCard title="Station" rows={stationRows} />}
+      {io.length > 0 && <KvCard title="I/O" rows={ioRows} />}
       <Model3DCard
         kind="devices"
         id={d.id}
@@ -1867,6 +2207,7 @@ function DeviceFrontPanel({
               sizeMm: dt,
               deviceId,
               deviceName: device.name,
+              serial: device.serial_number,
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
             }}
@@ -1958,7 +2299,7 @@ function DeviceInterfacesPane({
 }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
-  const canConnect = canDo("cable", "add")
+  const canConnect = canStartCable(canDo)
   const canChangeCable = canDo("cable", "change")
   const canDeleteCable = canDo("cable", "delete")
   const canReserve = canDo("portreservation", "add")
@@ -2160,6 +2501,7 @@ function DeviceInterfacesPane({
             )}
             {canSync && (
               <Button
+                writes="POST /api/monitoring/devices/{}/snmp/sync/"
                 size="sm"
                 variant="outline"
                 disabled={sync.isPending}

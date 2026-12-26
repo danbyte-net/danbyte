@@ -1,29 +1,22 @@
 import {
   Bell,
-  Box,
   CalendarClock,
-  Cable,
   Columns3,
   Database,
-  FileCode,
   Gauge,
-  Grid2x2,
+  GitPullRequest,
   KeyRound,
-  LayoutGrid,
   Mail,
-  Map,
+  Network,
   Plug,
-  Puzzle,
-  Radio,
   Server,
-  Share2,
   Shield,
   SlidersHorizontal,
-  SplitSquareHorizontal,
   UserCog,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
+import { cardAnchor } from "./card-anchor"
 import catalog from "./settings-catalog.json"
 
 /**
@@ -61,12 +54,10 @@ export interface SettingsPage {
   /** One line, shown under the label on the hub tile. */
   description: string
   to: string
-  group: SettingsGroupKey
-  /** Every scope this page can edit. Visibility is "you hold at least one". */
+  /** None for Preferences: a page of its own, not in this menu. */
+  group?: SettingsGroupKey
+  /** The levels its cards have, together: who holds one sees the page. */
   scopes: SettingsScope[]
-  /** The scope the page opens on - the one you most likely came for, which
-   * is not always the widest one you can manage. */
-  defaultScope?: SettingsScope
   /** Extra words search should match, beyond label and description. */
   keywords: string[]
   icon: LucideIcon
@@ -89,36 +80,71 @@ export interface SettingsCardEntry {
   description: string
   /** Catalog key of the page it lives on. */
   page: string
+  /** The tab it is under, on a page that has tabs. */
+  tab?: string
+  /** The levels it can be set at, widest first. */
+  scopes: SettingsScope[]
+  /** Whom it is for, where that is not who may change it: the layout presets
+   * are a tenant's, and an administrator of all tenants makes them. */
+  level?: SettingsScope
+  /** Only a superuser may change it. */
+  who?: "superuser"
+  /** What the docs say about it, beyond the list of settings
+   * (`docs/reference/app-settings.md`), which has every card. */
+  docs?: string
+  /** Words people use for it that are not on the card. */
   keywords: string[]
+  /** Its fields, by their labels. */
+  fields?: string[]
+  /** A page of its own behind the settings page. */
+  to?: string
+  /** Addresses it had, which still lead to it. */
+  was?: string[]
 }
 
-/** Page key → its icon. A page with no entry falls back to a neutral one,
- * so adding a row to the JSON never breaks the build. */
+/** What people look for in Settings and is in the menu instead. */
+export interface SettingsElsewhere {
+  key: string
+  label: string
+  description: string
+  /** Its page, and the tab there. */
+  to?: string
+  tab?: string
+  /** Or the window it is, from the user menu. */
+  opens?: "whats-new" | "getting-started"
+  keywords: string[]
+  /** "admin", "nobody" in particular, or the object type one must be allowed
+   * to view. */
+  needs: string | string[]
+  /** Addresses it had as a settings card. */
+  was?: string[]
+}
+
+/** The levels a person holds (`useSettingsScopes`). */
+export interface HeldScopes {
+  user: boolean
+  site: boolean
+  tenant: boolean
+  deployment: boolean
+  superuser?: boolean
+}
+
+/** Page key → its icon, on the overview. */
 const ICONS: Record<string, LucideIcon> = {
-  directory: Server,
-  sso: KeyRound,
-  security: Shield,
-  separation: SplitSquareHorizontal,
+  general: SlidersHorizontal,
   email: Mail,
+  tables: Columns3,
+  devices: Server,
+  "sign-in": KeyRound,
+  security: Shield,
+  people: UserCog,
+  changes: GitPullRequest,
   monitoring: Gauge,
+  lifecycle: CalendarClock,
   integrations: Plug,
-  "device-fields": SlidersHorizontal,
-  "table-layouts": Columns3,
-  "component-details": Grid2x2,
-  // The Maps menu's icons, so a page reads the same in both places.
-  floorplans: LayoutGrid,
-  topology: Share2,
-  maps: Map,
-  "snmp-profiles": Radio,
-  "snmp-sensors": Cable,
-  "device-library": Box,
-  "connect-protocols": Plug,
-  credentials: KeyRound,
-  branding: Puzzle,
-  "tenant-policy": CalendarClock,
+  network: Network,
   updates: Bell,
   backups: Database,
-  plugins: FileCode,
   preferences: UserCog,
 }
 
@@ -129,16 +155,17 @@ export const SETTINGS_PAGES: SettingsPage[] = catalog.pages.map((page) => ({
   icon: ICONS[page.key] ?? SlidersHorizontal,
 }))
 
-export const SETTINGS_CARDS: SettingsCardEntry[] = catalog.cards
+export const SETTINGS_CARDS = catalog.cards as SettingsCardEntry[]
 
-/** What a person can reach, given the tiers they hold. */
-export function visiblePages(held: {
-  user: boolean
-  site: boolean
-  tenant: boolean
-  deployment: boolean
-}): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => p.scopes.some((s) => held[s]))
+export const SETTINGS_ELSEWHERE = catalog.elsewhere as SettingsElsewhere[]
+
+/** The pages of the Settings menu for somebody who holds these levels. */
+export function visiblePages(held: HeldScopes): SettingsPage[] {
+  return SETTINGS_PAGES.filter(
+    (p) =>
+      p.group &&
+      SETTINGS_CARDS.some((c) => c.page === p.key && seesCard(c, held))
+  )
 }
 
 /** The pages of each group that survive the gate, in catalog order. */
@@ -149,26 +176,17 @@ export function groupedPages(pages: SettingsPage[]) {
   })).filter((g) => g.pages.length > 0)
 }
 
-/**
- * Which scope a page should open on, given the scopes this person holds.
- *
- * Its declared `defaultScope` when they hold it - Monitoring opens on the
- * tenant settings people actually adjust, not on the two deployment
- * schedules - otherwise the first scope they do hold, in catalog order.
- */
-export function openingScope<T extends SettingsScope>(
-  key: string,
-  allowed: readonly T[]
-): T | undefined {
-  const wanted = SETTINGS_PAGES.find((p) => p.key === key)?.defaultScope
-  const preferred = allowed.find((s) => s === wanted)
-  return preferred ?? allowed[0]
-}
-
-/** Cards on the pages this person can reach. */
-export function visibleCards(pages: SettingsPage[]): SettingsCardEntry[] {
-  const keys = new Set(pages.map((p) => p.key))
-  return SETTINGS_CARDS.filter((c) => keys.has(c.page))
+/** Where *Settings* goes: the general page of the widest level held. A site's
+ * own IT lands on Email, the one page a site has; everybody else on their
+ * preferences. */
+export function settingsDoor(held: HeldScopes): SettingsPage {
+  const key =
+    held.deployment || held.tenant
+      ? "general"
+      : held.site
+        ? "email"
+        : "preferences"
+  return SETTINGS_PAGES.find((p) => p.key === key)!
 }
 
 /** The page a card lives on. */
@@ -176,57 +194,236 @@ export function pageOf(card: SettingsCardEntry): SettingsPage | undefined {
   return SETTINGS_PAGES.find((p) => p.key === card.page)
 }
 
-/**
- * Every word has to land somewhere, so "email tenant" narrows rather than
- * widening the way an any-word match would.
- */
-function everyWordHits(parts: string[], haystack: string[]): boolean {
-  const text = haystack.join(" ").toLowerCase()
-  return parts.every((w) => text.includes(w))
+/** Whether somebody who holds these levels may change a card. */
+export const seesCard = (card: SettingsCardEntry, held: HeldScopes) =>
+  levelsOf(card, held).length > 0
+
+/** The tab of a page that a card is under, by the anchor links name it with. */
+export function tabOfCard(page: string, hash: string): string | undefined {
+  return SETTINGS_CARDS.find(
+    (c) => c.page === page && cardAnchor(c.label) === hash
+  )?.tab
 }
+
+/** The levels a card is shown at to somebody who holds these. */
+function levelsOf(card: SettingsCardEntry, held: HeldScopes): SettingsScope[] {
+  if (card.who === "superuser" && !held.superuser) return []
+  return card.scopes.filter((s) => held[s])
+}
+
+export interface SettingsTarget {
+  to: string
+  hash?: string
+  search?: { scope?: SettingsScope; tab?: string }
+}
+
+const targetOf = (
+  card: SettingsCardEntry,
+  page: SettingsPage,
+  level?: SettingsScope
+): SettingsTarget =>
+  card.to
+    ? { to: card.to }
+    : {
+        to: page.to,
+        hash: cardAnchor(card.label),
+        ...(level ? { search: { scope: level } } : {}),
+      }
+
+/**
+ * The link to a card, by its key: `<Link {...toSetting("lifecycle.eol")}>`.
+ * By the key and not by its address, so a card that moves takes every link
+ * along. A card opens on the level that counts; `level` asks for another.
+ */
+export function toSetting(key: string, level?: SettingsScope): SettingsTarget {
+  const card = SETTINGS_CARDS.find((c) => c.key === key)
+  const page = card && pageOf(card)
+  if (!card || !page) throw new Error(`No setting ${key}`)
+  return targetOf(card, page, level)
+}
+
+/** Where the card is that an address of before led to. */
+export function movedTo(
+  pathname: string,
+  hash: string
+): SettingsTarget | undefined {
+  const address = `${pathname}#${hash}`
+  const card = SETTINGS_CARDS.find((c) => c.was?.includes(address))
+  const page = card && pageOf(card)
+  if (page) return targetOf(card, page)
+  const left = SETTINGS_ELSEWHERE.find((e) => e.was?.includes(address))
+  return left?.to ? elsewhereTarget(left.to, left.tab) : undefined
+}
+
+/** The window an old address of a card stands for. */
+export function opensAt(
+  pathname: string,
+  hash: string
+): SettingsElsewhere["opens"] {
+  return SETTINGS_ELSEWHERE.find((e) => e.was?.includes(`${pathname}#${hash}`))
+    ?.opens
+}
+
+const elsewhereTarget = (to: string, tab?: string): SettingsTarget => ({
+  to,
+  ...(tab ? { search: { tab } } : {}),
+})
+
+/* ── search ──────────────────────────────────────────────────────────────
+ *
+ * `agents/settings_catalog.py` ranks by the same rules for the assistant;
+ * change both.
+ */
+
+/** Words that say nothing in "where do I change the logo". */
+const NOISE = new Set(
+  (
+    "the a an is are do does how where what can set change turn for of to in " +
+    "on my our we i it this that and with settings setting danbyte not"
+  ).split(" ")
+)
+
+const split = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
 
 function words(query: string): string[] {
-  const needle = query.trim().toLowerCase()
-  return needle ? needle.split(/\s+/) : []
+  const all = split(query)
+  const telling = all.filter((w) => !NOISE.has(w))
+  return telling.length ? telling : all
 }
 
-/** The pages a query keeps, in catalog order. An empty query keeps all. */
-export function matchPages(
-  pages: SettingsPage[],
-  query: string
-): SettingsPage[] {
-  const parts = words(query)
-  if (!parts.length) return pages
-  return pages.filter((page) =>
-    everyWordHits(parts, [
-      page.label,
-      page.description,
-      page.group,
-      ...page.keywords,
-      ...page.scopes,
-    ])
+interface Findable {
+  label: string
+  description: string
+  keywords: readonly string[]
+  fields?: readonly string[]
+}
+
+/** Every whole word of the catalog. */
+let vocabulary: Set<string> | null = null
+function known(word: string): boolean {
+  vocabulary ??= new Set(
+    [...SETTINGS_CARDS, ...SETTINGS_PAGES, ...SETTINGS_ELSEWHERE].flatMap((e) =>
+      [e.label, ...e.keywords].flatMap(split)
+    )
   )
+  return vocabulary.has(word)
+}
+
+/** A word being typed finds the longer one ("cert", certificate). One that is
+ * whole already does not ("logo", logout), its own forms apart. */
+function begins(word: string, typed: string): boolean {
+  if (!word.startsWith(typed)) return false
+  return !known(typed) || /^(s|es|ed|ing)$/.test(word.slice(typed.length))
+}
+
+/** How well a query fits; 0 is not at all. Every word has to be in the entry,
+ * and one in its name counts for more than one behind it. */
+export function scoreOf(entry: Findable, query: string): number {
+  const parts = words(query)
+  if (!parts.length) return 0
+  const behind = [...entry.keywords, ...(entry.fields ?? [])]
+  const levels: [string[], number][] = [
+    [split(entry.label), 30],
+    [behind.flatMap(split), 12],
+    [split(entry.description), 4],
+  ]
+  let score = 0
+  for (const part of parts) {
+    let best = 0
+    for (const [has, worth] of levels) {
+      if (has.includes(part)) best = Math.max(best, worth + 6)
+      else if (has.some((w) => begins(w, part))) best = Math.max(best, worth)
+    }
+    if (!best) return 0
+    score += best
+  }
+  score /= parts.length
+  const asked = parts.join(" ")
+  const same = (text: string) => words(text).join(" ") === asked
+  if (same(entry.label)) score += 60
+  else if (behind.some(same)) score += 24
+  return score
+}
+
+export interface SettingsHit {
+  key: string
+  label: string
+  description: string
+  /** The page a card is on; for a page, what it is about. */
+  where: string
+  /** Where it is; absent for a window. */
+  target?: SettingsTarget
+  opens?: SettingsElsewhere["opens"]
 }
 
 /**
- * Individual settings a query matches, so "session timeout" answers with the
- * card rather than leaving someone to guess it lives under Security.
+ * What a query finds, best first: cards, pages, and what lives in the menu
+ * instead. Needs two characters: one letter matches most of the catalog.
  *
- * Needs two characters: one letter matches most of the catalog and the
- * result is noise, not an answer.
+ * `views` says whether an object type may be viewed, for the menu entries.
  */
-export function matchCards(
-  pages: SettingsPage[],
-  query: string
-): { card: SettingsCardEntry; page: SettingsPage }[] {
-  const parts = words(query)
+export function searchSettings(
+  held: HeldScopes,
+  query: string,
+  views: (objectType: string) => boolean = () => false
+): SettingsHit[] {
   if (query.trim().length < 2) return []
-  return visibleCards(pages)
-    .filter((card) =>
-      everyWordHits(parts, [card.label, card.description, ...card.keywords])
-    )
-    .flatMap((card) => {
-      const page = pageOf(card)
-      return page ? [{ card, page }] : []
-    })
+  const found: { score: number; hit: SettingsHit }[] = []
+  for (const card of SETTINGS_CARDS) {
+    const page = pageOf(card)
+    const levels = levelsOf(card, held)
+    if (!page || !levels.length) continue
+    const score = scoreOf(card, query)
+    if (score)
+      found.push({
+        // A card is a closer answer than the page it is on.
+        score: score + 2,
+        hit: {
+          key: card.key,
+          label: card.label,
+          description: card.description,
+          where: page.label,
+          target: targetOf(card, page),
+        },
+      })
+  }
+  for (const page of SETTINGS_PAGES) {
+    if (!page.scopes.some((s) => held[s])) continue
+    const score = scoreOf(page, query)
+    if (score)
+      found.push({
+        score,
+        hit: {
+          key: page.key,
+          label: page.label,
+          description: page.description,
+          where: page.description,
+          target: { to: page.to },
+        },
+      })
+  }
+  for (const e of SETTINGS_ELSEWHERE) {
+    const may = [e.needs]
+      .flat()
+      .every((n) => n === "nobody" || (n === "admin" ? held.tenant : views(n)))
+    if (!may) continue
+    const score = scoreOf(e, query)
+    if (score)
+      found.push({
+        score,
+        hit: {
+          key: e.key,
+          label: e.label,
+          description: e.description,
+          where: e.description,
+          target: e.to ? elsewhereTarget(e.to, e.tab) : undefined,
+          opens: e.opens,
+        },
+      })
+  }
+  return found.sort((a, b) => b.score - a.score).map((f) => f.hit)
 }

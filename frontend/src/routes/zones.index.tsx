@@ -14,6 +14,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { LocalityBadge } from "@/components/locality-badge"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -73,7 +74,7 @@ function ZonesPage() {
       title="Zones"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail {...facetSets([scopeFilter, setScopeFilter])}>
           <FacetGroup
             label="Scope"
             options={facets}

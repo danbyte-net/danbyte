@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "ports": [
+    {"port": 443, "protocol": "tcp", "name": "Danbyte", "who": "allow", "since": "0.1.0"},
+    {"port": 80, "protocol": "tcp", "name": "Danbyte, sends on to 443", "who": "allow", "since": "0.1.0"}
+  ]
+}

@@ -1,0 +1,129 @@
+---
+icon: lucide/container
+---
+
+# Racks and cabinets: how it works
+
+How [racks](../dcim/racks.md) and [cabinets](../dcim/cabinets.md) are built, with the numbers and the reasons. For developers of Danbyte. Names in parentheses are modules, in `api/` unless another place is given.
+
+## Placing devices
+
+`rack_units.py` has the rules. They are checked on every write: the form, the API, dragging and imports.
+
+- Placing, changing the rack's units and changing the size of a device type all lock the rack. Two at the same time can't both pass.
+- A record from before a rule can still be read and edited. The rule applies when the place, site or location itself changes. `manage.py check_dcim_integrity` lists such records.
+- A device without a type counts as full depth, because that is how it is drawn.
+- A vertical PDU without a face is drawn on both sides. Its side isn't known, and showing one would claim something.
+- Accessories are made when a rack is added and never again. A sync copies sizes and adds what is missing, but never deletes a PDU: it is real and probably has cables. It also leaves the device's ports alone, because only the device's
+  own sync knows what cables depend on them.
+
+A rack with devices can't change site by an ordinary edit. `rack_move.py` first makes a plan of all that is tied to the old site, and refuses with the whole list. The names of things that the user may not see are left out.
+
+## Capacity {#capacity}
+
+`capacity.py` is the only place that works out the figures. The rack's page, the floor plan, the racks list and the site all read from it, so that they show the same.
+
+### Power
+
+Supply is volts × amperes × the feed's highest use in percent, and × √3 for three phases. Only primary feeds count.
+
+Without a feed, the PDUs count by the maximum draw of their inlets:
+
+- Two inlets on one PDU feed the same outlets, so the smaller one counts. Only when the outlets name different inlets are they added, because each inlet then has its own outlets.
+- Several PDUs are split in an A and a B side, as evenly as possible, and the smaller side counts. Each side must carry the rack alone. A pair of 3.7 kW and 7.4 kW is 3.7 kW.
+
+A power budget wins over both. It is a limit of the cooling or of a contract, whatever the feeds could give.
+
+A device with outlets doesn't count as a load. Its draw is that of the devices behind it, and would be counted twice.
+
+The number of queries for a page of racks doesn't grow with what is in them. The list works out power, cooling and ports only for the racks on the page, so it can't sort by them.
+
+## The drawing {#elevation}
+
+- The size of a rack's front is that of its rails, 10, 19, 21 or 23 inches, and a unit is 44.45 mm high. Photos aren't stretched.
+- The ports of all devices come in one call (`port-state/`), and each device type is loaded once. SNMP is only asked for devices that a poll may have seen, and not at all under **Names**.
+- A full-depth device without a picture of its rear is striped and never empty, because the space is taken.
+- PNG and SVG are made in the browser from the data and not from the screen. The PDF is laid out by the server from the browser's SVG (`elevation_pdf.py`, `drawing_pdf.py`), with the same protection as
+  [the topology's](topology.md#export). **Render** has no vector drawing, so paper uses the photos.
+
+## The rack in 3D {#the-rack-in-3d}
+
+It is the rack from the [3D room](floor-plans.md#the-3d-room), alone.
+
+`rack_look.py` works out the look for each field: the rack's own, else its type's, else the default. An empty field in a rack follows the type also later. A rack can't say "no kit" against its type, because empty already
+means the type's.
+
+- Front devices stand on the front rail and rear devices on the rear rail. A 2-post frame has one rail in the middle for both.
+- Doors are opened in the browser only and never stored.
+- Blanking panels are only drawn. They aren't devices, so they can't change a figure. Two free units together get one panel of two units when the pack has one.
+- A kit is assembled from named parts to each rack's own size. Frames and doors keep the thickness of their parts and only the space between grows.
+
+## Pathways {#pathways}
+
+`rack_pathways.py`. The list is worked out each time from the kit or frame, then the type, then the rack. A row in the database exists only for what somebody changed, or what something points at. A new version of a kit then reaches every rack that
+didn't change that part.
+
+- A row with a `key` lies over the inherited pathway. Its empty fields inherit.
+- What a kit no longer has stays in the list while the rack has changes on it. The user decides whether to delete them.
+- A cabinet's kit has its front managers and rear corner channels from the start. Other frames have one for each side: rear, else full depth, else front. The rest are additions, and are hidden.
+- The fill limit is 40 % of the cross-section, as in TIA-569.
+- A kit's manager stands as far from the nearest side, front or rear as in the kit's own rack. It then looks right in a wider or deeper rack.
+
+## Ways of cables {#cable-ways}
+
+`cable_way_engine.py` works out a proposal. It has no Django in it and always gives the same answer for the same rack.
+
+1. For each end, the unit is the middle of the device. The face and the side come from the port's mark on the photo. Without a mark, the face is a guess from the kind of port: power and rear ports at the rear, the others at the front.
+2. All ways that serve the ports get penalties, and the lowest wins. Then the shortest, then the key's name.
+3. Up to three others are offered.
+
+| Compromise | Penalty |
+|---|---:|
+| Leaves by the roof when the route is under the floor, or the other way | 6 |
+| No vertical manager reaches the port | 5 |
+| Manager on the other side | 4 |
+| Crosses from front to rear | 3 |
+| Leaves by a side panel | 2 |
+| Uses a full-depth manager | 1 |
+
+- A horizontal manager serves ports at most one unit from it.
+- A power cord to a vertical PDU goes to the PDU's channel.
+- The [route in the room](floor-plans.md) chooses the way out. A tray above half the rack's height means the roof, and below it the floor.
+
+`cable_ways.py` stores them. Every hop also gets a row for its pathway, so that it points at something that stays. A manual way is never replaced. When a device moves, an automatic way is worked out again and a manual one is marked out of date.
+
+### Length
+
+Cables run square: across, back and up. A way's length is the sum of these.
+
+```
+length = route in the room + changes of level
+       + way A + from entry A to the first tray
+       + way B + from the last tray to entry B
+       + 2 × service loop, then the extra length, rounded up
+```
+
+An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 mm above the floor, unless the kit says otherwise.
+
+### In 3D
+
+- A cable starts at the end of its plug and runs below the row of ports, so that it doesn't cover them. Cables in one manager have fixed lanes one diameter apart.
+- Without a diameter, Cat6 is 6.1 mm, fibre 3 mm, a DAC 4.5 mm and a power cord 8 mm (`floorplan3d/way-geometry.ts`).
+- From far away, the cables of a manager are one bundle.
+- A cable you follow is never thinner than about 6 pixels, and is drawn without shadow. Behind other equipment it shows faintly, so that you see that it is behind.
+
+## Cabinets {#cabinets}
+
+`din.py`. A cabinet is a model of its own and not a rack of another height, because its places are millimetres on a rail and not units.
+
+- A rail is placed by its left end and its middle line, in tenths of a millimetre from the top left corner of the plate. Its profile gives the height it takes. The heights of the Siemens rails are from their data sheets.
+- Rails are written as one set with their cabinet and are one entry in its change log. Two rails can then change places in one save.
+- An arrangement is also checked as a whole, so that devices can change places. At most 500 at a time.
+- Placing a device, making a rail shorter and changing the size of a type lock the rail. The second of two at the same time is checked against the first.
+- A sync never deletes a rail, and leaves one alone that its devices would no longer fit on.
+- In 3D a rail is 7.5 mm deep for TS 35, 5.5 for TS 15, 15 for G 32 and 16 for the S7 rails. A device without a depth is drawn 90 mm deep. Models that Danbyte makes aren't drawn in a cabinet.
+- On a floor plan, a cabinet without an outer size is the plate plus 50 mm, and 200 mm deep.
+
+## Tests
+
+`api/tests_rack_*.py`, `api/tests_racktype_import.py`, `api/tests_elevation_pdf.py` and `api/tests_cable_ways.py`. For cabinets, `api/tests_cabinets.py` and `api/tests_din_*.py`.

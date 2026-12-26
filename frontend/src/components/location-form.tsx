@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { apiAll } from "@/lib/api-all"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import type {
   Location,
   LocationTypeRef,
@@ -94,6 +95,7 @@ export function LocationForm({
   }, [location, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   // The type picker shows each type as its colour badge.
   const types = useQuery({
     queryKey: ["location-types-picker"],
@@ -141,6 +143,7 @@ export function LocationForm({
         objectType: "api.location",
         endpoint: "/api/locations/",
         id: isEdit ? location.id : undefined,
+        base: location,
         payload,
       })
       await bindingDrafts.commit()
@@ -173,7 +176,7 @@ export function LocationForm({
       <FormColumns>
         <FormColumn>
           <FormSection title="Location" card>
-            <div className="grid gap-3 @md:grid-cols-[1fr_8rem]">
+            <div className="grid gap-3 @md:grid-cols-[1fr_11rem]">
               <FormText
                 label="Name"
                 required
@@ -183,11 +186,12 @@ export function LocationForm({
                 error={fieldErrors.name}
               />
               <FormText
-                label="Code"
+                label="Short name"
                 hint="optional"
+                info="Used in place of the name where names are generated, such as blueprint device names and labels."
                 value={code}
                 onChange={setCode}
-                placeholder="A1"
+                placeholder="F1"
                 error={fieldErrors.code}
               />
             </div>
@@ -307,7 +311,7 @@ export function LocationForm({
                 />
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[11px] tracking-[0.08em] text-zinc-500 uppercase">
-                    SNMP credentials
+                    SNMP profile
                   </span>
                   <SnmpBindingControl
                     scope="location"

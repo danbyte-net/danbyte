@@ -104,14 +104,14 @@ describe("CalloutEditor", () => {
     )
     // A block is never offered.
     expect(
-      screen.queryByRole("button", { name: "Add Monitoring to the callout" })
+      screen.queryByRole("button", { name: "Add Monitoring to the label" })
     ).toBeNull()
     fireEvent.click(
-      screen.getByRole("button", { name: "Add Serial to the callout" })
+      screen.getByRole("button", { name: "Add Serial to the label" })
     )
     expect(onValue).toHaveBeenLastCalledWith(["status", "serial_number"])
     fireEvent.click(
-      await screen.findByRole("button", { name: "Add Owner to the callout" })
+      await screen.findByRole("button", { name: "Add Owner to the label" })
     )
     expect(onValue).toHaveBeenLastCalledWith([
       "status",
@@ -119,9 +119,9 @@ describe("CalloutEditor", () => {
       "cf:owner",
     ])
     // Full: nothing more to add.
-    expect(
-      screen.queryAllByRole("button", { name: /to the callout$/ })
-    ).toEqual([])
+    expect(screen.queryAllByRole("button", { name: /to the label$/ })).toEqual(
+      []
+    )
     fireEvent.click(screen.getByRole("button", { name: "Move Owner up" }))
     expect(onValue).toHaveBeenLastCalledWith([
       "status",
@@ -129,7 +129,7 @@ describe("CalloutEditor", () => {
       "serial_number",
     ])
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove Status from the callout" })
+      screen.getByRole("button", { name: "Remove Status from the label" })
     )
     expect(onValue).toHaveBeenLastCalledWith(["cf:owner", "serial_number"])
   })

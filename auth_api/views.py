@@ -166,8 +166,12 @@ def me_json(request):
     an anonymous visitor - the React login page calls this on mount, so the
     follow-up ``POST /api/auth/login/`` has a token to send.
     """
+    from core import scheduler_watch
+
     from .password_api import password_source, reset_available
 
+    # The app asks this by itself, whoever is at it.
+    scheduler_watch.glance()
     user = request.user
     if not user.is_authenticated:
         # Branding rides on the anonymous answer - the login page shows the
@@ -184,6 +188,7 @@ def me_json(request):
             # loses a non-443 port behind nginx (#557).
             "favicon_url": ds.favicon.url if ds.favicon else None,
             "login_logo_url": ds.login_logo.url if ds.login_logo else None,
+            "default_theme": ds.default_theme,
             # The login page needs this before anyone signs in; it reveals
             # only "this install prefers SSO", which the provider list at
             # /api/auth/sso/providers/ says anyway.
@@ -197,13 +202,17 @@ def me_json(request):
         capacity_thresholds,
         effective_separation,
         effective_sharing,
-        effective_ui,
+        human_ids_enabled,
+        one_timezone,
     )
-    from core.models import DeploymentSettings, TenantSettings
+    from core.models import DeploymentSettings, Tenant, TenantSettings
+    from .avatars import avatar_for
+    from .people_pages import opens_pages
     from .permissions import can_manage_deployment
     from .rbac import editable_sites, effective_actions
-    from .user_prefs import datetime_prefs
+    from .user_prefs import datetime_prefs, note_browser_timezone
 
+    note_browser_timezone(request)
     perms = user_perms(user)  # legacy flat slugs (kept for back-compat)
     tenant = _get_active_tenant(request)
     # New fine-grained map: {object_type_slug: [actions]} in the active tenant.
@@ -218,9 +227,11 @@ def me_json(request):
 
     # Sharing & delegation / UI policy - per-tenant override or deployment
     # default (core.effective_settings). deployment_name stays global.
+    from monitoring.models import CheckState
+    from monitoring.secret_store import where_kept
+
     ds = DeploymentSettings.load()
     sharing = effective_sharing(tenant)
-    ui = effective_ui(tenant)
     delegation_on = sharing.allow_site_editor_delegation
     # The sites this user may WRITE in: None = all (admins, unscoped editors),
     # a set = site-scoped local IT. Computed once - the delegation flags and
@@ -235,7 +246,10 @@ def me_json(request):
 
     return JsonResponse({
         "is_authenticated": True,
+        "id": user.pk,
         "username": user.get_username(),
+        "display_name": user.get_full_name() or user.get_username(),
+        "avatar": avatar_for(user),
         "email": user.email,
         "is_staff": user.is_staff,
         "is_superuser": user.is_superuser,
@@ -243,6 +257,9 @@ def me_json(request):
         "permissions": permissions,
         "can_manage_users": can_manage_users,
         "can_manage_deployment": can_manage_deployment(user),
+        # With one tenant there is nothing to tell apart: settings leave out
+        # whom they are for. Said to nobody else.
+        **({"one_tenant": Tenant.objects.count() < 2} if can_manage_users else {}),
         "can_grant_superuser": can_grant_superuser(user),
         # Where the password lives; only "local" may change it here (#492).
         "password_source": password_source(user),
@@ -259,8 +276,9 @@ def me_json(request):
         "favicon_url": ds.favicon.url if ds.favicon else None,
         # Custom login-page logo; null = the bundled Danbyte logo.
         "login_logo_url": ds.login_logo.url if ds.login_logo else None,
+        "default_theme": ds.default_theme,
         # Whether the SPA should surface per-tenant human-readable numbers (numid).
-        "human_ids_enabled": ui.human_ids_enabled,
+        "human_ids_enabled": human_ids_enabled(tenant),
         # Faceplates light up ports that are only marked connected.
         "faceplate_mark_connected_lit": ds.faceplate_mark_connected_lit,
         # Rendered faceplates print the interface prefix before each port group.
@@ -272,7 +290,11 @@ def me_json(request):
         # Whether the in-browser SSH terminal is enabled deployment-wide. The SPA
         # only offers the terminal when this is on; the WS consumer re-checks it
         # (and the connect verb) server-side regardless.
-        "ssh_terminal_enabled": ds.ssh_terminal_enabled,
+        "ssh_terminal_enabled": ds.terminal_on,
+        # Whether anything is monitored here: without it no page asks.
+        "monitoring_used": CheckState.objects.filter(tenant=tenant).exists(),
+        # Where a password typed into a form is kept (components/kept-by.tsx).
+        "secret_store": where_kept(),
         # First-run wizard: dismissed once per tenant (read-only here, no row
         # created - the /api/onboarding/ endpoint owns the write).
         "onboarding_dismissed": bool(
@@ -296,19 +318,33 @@ def me_json(request):
         ),
         # Per-site settings: the allow switch + which sites this user may
         # manage settings for ("all" | [ids]; [] = the section stays hidden).
+        # Whether a name leads to the person's page for this user.
+        "people_pages": opens_pages(user, tenant),
         "site_settings_enabled": bool(separation.allow_site_settings),
         "settings_sites": _settings_sites_payload(request.user, tenant),
         # Resolved date/time display settings (user override → tenant default
         # → deployment default) - the SPA's single read point for formatting.
-        "datetime": datetime_prefs(user, tenant),
+        # ``one_timezone``: everybody has the same zone here, not their own.
+        "datetime": {**datetime_prefs(user, tenant), "one_timezone": one_timezone(tenant)},
         # Rack capacity levels (tenant setting): percentages above which
         # space, power and port fill turn amber and red.
         "capacity_thresholds": capacity_thresholds(tenant),
+        # The tenant they are in is being deleted: they are in none, and are
+        # told so (core/tenant_lock.py).
+        "tenant_deleting": _being_deleted(request) if tenant is None else None,
         "active_tenant": (
             {"id": str(tenant.id), "name": tenant.name, "slug": tenant.slug}
             if tenant is not None else None
         ),
     })
+
+
+def _being_deleted(request) -> dict | None:
+    from .permissions import chosen_tenant
+
+    tenant = chosen_tenant(request.user, request.session)
+    return ({"id": str(tenant.id), "name": tenant.name}
+            if tenant is not None and tenant.deleting_at else None)
 
 
 @require_http_methods(["GET", "PUT"])
@@ -361,6 +397,20 @@ def me_prefs(request):
                      + ", ".join(sorted(allowed))},
                     status=400,
                 )
+        # Only on or off (None = the tenant's); the client hides a panel by it.
+        for key in ("show_filters", "float_filters"):
+            if body.get(key) is not None and not isinstance(body[key], bool):
+                return JsonResponse(
+                    {"error": f"{key} must be true or false."}, status=400
+                )
+        if body.get("menu_style") not in (None, "standard", "side"):
+            return JsonResponse(
+                {"error": "menu_style must be standard or side."}, status=400
+            )
+        if body.get("menu_spacing") not in (None, "comfortable", "compact"):
+            return JsonResponse(
+                {"error": "menu_spacing must be comfortable or compact."}, status=400
+            )
         # The sidebar layout is a structured value - store only its cleaned
         # form (#285). None resets it to the tenant default.
         if body.get("sidebar") is not None:
@@ -368,6 +418,13 @@ def me_prefs(request):
 
             try:
                 body["sidebar"] = clean_layout(body["sidebar"])
+            except ValueError as e:
+                return JsonResponse({"error": str(e)}, status=400)
+        if body.get("tab_pins") is not None:
+            from .tab_pins import clean_tab_pins
+
+            try:
+                body["tab_pins"] = clean_tab_pins(body["tab_pins"])
             except ValueError as e:
                 return JsonResponse({"error": str(e)}, status=400)
         for k, v in body.items():
@@ -378,7 +435,7 @@ def me_prefs(request):
     user_blob = getattr(request.user.profile, "prefs", {}) or {}
     return JsonResponse({
         "values": values,
-        "defaults": user_prefs.DEFAULTS,
+        "defaults": user_prefs.defaults(),
         "user_set": list(user_blob.keys()),
     })
 

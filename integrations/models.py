@@ -13,7 +13,7 @@ from django.db import models
 
 from api.models import NumIdMixin
 from api.vrf_placement import PINNED, VRF_MODE_CHOICES
-from core.models import TimestampedModel
+from core.models import SettingsRow, TimestampedModel
 from monitoring.secrets import EncryptedJSONField
 
 
@@ -38,6 +38,8 @@ class Webhook(TimestampedModel):
     on_create = models.BooleanField(default=True)
     on_update = models.BooleanField(default=True)
     on_delete = models.BooleanField(default=False)
+    # One message when an import is through, beside those per object.
+    on_import = models.BooleanField(default=False, db_default=False)
 
     payload_url = models.URLField(max_length=512)
     http_method = models.CharField(
@@ -72,7 +74,7 @@ class Webhook(TimestampedModel):
 
     def matches(self, slug: str, event: str) -> bool:
         """Does this webhook fire for ``slug`` on ``event`` (created/updated/
-        deleted)?"""
+        deleted/import_finished)?"""
         if not self.enabled:
             return False
         types = self.object_types or []
@@ -82,6 +84,7 @@ class Webhook(TimestampedModel):
             "created": self.on_create,
             "updated": self.on_update,
             "deleted": self.on_delete,
+            "import_finished": self.on_import,
         }.get(event, False)
 
 
@@ -134,6 +137,14 @@ class AutomationTarget(TimestampedModel):
     )
     # Optional opt-in: auto-dispatch when a matching object changes (P2.5).
     auto_on_change = models.BooleanField(default=False)
+    #: The scheduled drift check (integrations.dispatch_drift) starts this target
+    #: for every device. Only for a job that reads and reports: one that writes
+    #: configuration would write it to all of them at each run.
+    drift_check = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Use for scheduled drift checks. Only for jobs that check and "
+                  "never change a device.",
+    )
     object_types = models.JSONField(
         default=list,
         help_text="Object-type slugs this target can deploy (default: device).",
@@ -597,7 +608,7 @@ class NetBoxImportRun(TimestampedModel):
 # ─── External system connections (Windows DHCP/DNS + virtualization) ─────────
 
 
-class IntegrationSettings(TimestampedModel):
+class IntegrationSettings(SettingsRow):
     """Per-tenant master toggles for the external-sync integrations.
 
     Everything ships OFF: no nav, no endpoints, no scheduled jobs until the
@@ -618,6 +629,7 @@ class IntegrationSettings(TimestampedModel):
     virt_proxmox_enabled = models.BooleanField(default=False)
     virt_vcenter_enabled = models.BooleanField(default=False)
     virt_vcloud_enabled = models.BooleanField(default=False, db_default=False)
+    virt_datalix_enabled = models.BooleanField(default=False, db_default=False)
     # Agent access (MCP): an assistant reaching this tenant's data with the
     # permissions of the API token it authenticates with. Writes need the
     # second switch as well, so reading can be on with nothing changeable.
@@ -641,6 +653,12 @@ class IntegrationSettings(TimestampedModel):
     #: admin turns it on, and only effective while the deployment switch
     #: ``DANBYTE_DISCOVERY_ENABLED`` is on too (``discovery.gate``).
     discovery_enabled = models.BooleanField(default=False, db_default=False)
+    #: Read inventory from a ServiceNow instance. Off until an admin turns it
+    #: on; Danbyte never writes to ServiceNow.
+    servicenow_enabled = models.BooleanField(default=False, db_default=False)
+    #: Read devices from a Cisco Catalyst Center. Off until an admin turns it
+    #: on; Danbyte never writes to the controller.
+    catalyst_enabled = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         verbose_name_plural = "integration settings"
@@ -708,7 +726,7 @@ class WindowsServerConnection(AddressPlacementMixin, TimestampedModel):
     live on the same box). The password is Fernet-encrypted at rest and
     write-only through the API. Outbound connects go through the same
     deployment SSRF allowlist as the NetBox importer - an internal host must
-    be allow-listed under Settings → Deployment before Danbyte will talk to it.
+    be allow-listed under Settings → Network before Danbyte will talk to it.
     """
 
     AUTH_CHOICES = [("ntlm", "NTLM"), ("kerberos", "Kerberos")]
@@ -755,14 +773,15 @@ class VirtualizationSource(AddressPlacementMixin, TimestampedModel):
 
     ``kind`` picks the client. Credentials are kind-shaped - Proxmox:
     ``{"token_id": "user@realm!name", "secret": "..."}``; vCenter and Cloud
-    Director: ``{"username": ..., "password": ...}`` - and write-only through
-    the API.
+    Director: ``{"username": ..., "password": ...}``; Datalix, whose host is
+    fixed: ``{"secret": ...}`` - and write-only through the API.
     """
 
     KIND_CHOICES = [
         ("proxmox", "Proxmox VE"),
         ("vcenter", "VMware vCenter"),
         ("vcloud", "VMware Cloud Director"),
+        ("datalix", "Datalix"),
     ]
 
     #: How discovered changes reach the inventory. ``auto`` mirrors the
@@ -792,6 +811,22 @@ class VirtualizationSource(AddressPlacementMixin, TimestampedModel):
     sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
     poll_interval_minutes = models.PositiveIntegerField(default=10)
     enabled = models.BooleanField(default=True)
+    #: Where a guest goes when no placement rule matches. Blank falls back to
+    #: a site named after its datacenter or cluster.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: Datalix: the services of the account as last listed, with what was said
+    #: about each: ``[{id, name, product, kind, expires, gone, chosen}]``.
+    #: ``chosen`` is null until somebody decides. Only chosen ones are read.
+    services = models.JSONField(default=list, blank=True, db_default=[])
+    #: Datalix: the shape of the last answers, without their values.
+    diagnostics = models.JSONField(default=dict, blank=True, db_default={})
+    #: Places no rule and no site answers to, as the last pass saw them:
+    #: ``[{scope, name, count}]``. The page asks where each one is.
+    unplaced = models.JSONField(default=list, blank=True, db_default=[])
+    #: What the last good pass counted.
+    last_sync_counts = models.JSONField(default=dict, blank=True, db_default={})
 
     # Granular sync scope (under the tenant's virtualization master toggle).
     #: Per-disk inventory (VirtualDisk rows) in addition to aggregate disk_gb.
@@ -1243,7 +1278,8 @@ class VirtGuest(TimestampedModel):
     already had are adopted and never deleted by sync.
     """
 
-    KIND_CHOICES = [("qemu", "QEMU"), ("lxc", "LXC"), ("vmware", "VMware VM")]
+    KIND_CHOICES = [("qemu", "QEMU"), ("lxc", "LXC"), ("vmware", "VMware VM"),
+                    ("dedi", "Dedicated server")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     source = models.ForeignKey(
@@ -1265,8 +1301,19 @@ class VirtGuest(TimestampedModel):
         related_name="virt_guests",
     )
     created_vm = models.BooleanField(default=False)
+    #: A dedicated server is a device, not a VM. Never deleted by sync.
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="virt_guests",
+    )
     power_state = models.CharField(max_length=16, blank=True, default="")
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    #: Where it sits, by every name a placement rule may use, as last read:
+    #: :meth:`integrations.placement.PlacementPath.stored`.
+    place = models.JSONField(default=dict, blank=True, db_default={})
+    #: What the provider's own page says about a rented server, for the VM's or
+    #: device's *At Datalix* card. Not in the change log: it is their record.
+    facts = models.JSONField(default=dict, blank=True, db_default={})
     #: First pass that did not see this guest. Cleared the moment it comes
     #: back, so a hypervisor blip does not eat into the prune delay.
     missing_since = models.DateTimeField(null=True, blank=True)
@@ -1314,6 +1361,11 @@ class VirtChange(TimestampedModel):
         ("removed_guest", "VM removed from hypervisor"),
         ("iface_extra", "Interface not on hypervisor"),
         ("iface_change", "Interface fields differ"),
+        # A provider's dedicated servers and the networks it assigns (Datalix).
+        ("new_device", "New server"),
+        ("match_device", "Which device is it?"),
+        ("new_prefix", "New network"),
+        ("gone", "No longer at the provider"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1326,6 +1378,10 @@ class VirtChange(TimestampedModel):
     kind = models.CharField(max_length=16, choices=KIND_CHOICES)
     vm = models.ForeignKey(
         "api.VirtualMachine", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="virt_changes",
+    )
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="virt_changes",
     )
     # For new_guest: the proposed VM attributes. For spec_change:
@@ -1563,3 +1619,776 @@ class DnsRecord(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.name} {self.record_type} {self.data}"
+
+
+class ServiceNowConnection(AddressPlacementMixin, TimestampedModel):
+    """A ServiceNow instance Danbyte reads from. Never written to.
+
+    ``instance`` is the bare host name (``dev12345.service-now.com``); the
+    scheme is always https. Credentials depend on ``auth_kind`` - OAuth:
+    ``{"client_id": ..., "client_secret": ...}``, basic: ``{"username": ...,
+    "password": ...}`` - and are write-only through the API.
+    """
+
+    AUTH_CHOICES = [
+        ("oauth", "OAuth client credentials"),
+        ("basic", "Username and password"),
+    ]
+    #: The same three modes as :class:`VirtualizationSource`.
+    MODE_CHOICES = [
+        ("review", "Review"),
+        ("auto", "Automatic"),
+        ("manual", "Manual"),
+    ]
+    #: ``partial``: signed in, but some tables could not be read.
+    TEST_CHOICES = [
+        ("ok", "OK"),
+        ("partial", "Partial"),
+        ("failed", "Failed"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_connections"
+    )
+    name = models.CharField(max_length=200)
+    instance = models.CharField(max_length=253)
+    auth_kind = models.CharField(max_length=8, choices=AUTH_CHOICES, default="oauth")
+    credentials = EncryptedJSONField(default=dict, blank=True)
+    verify_ssl = models.BooleanField(default=True)
+    sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
+    enabled = models.BooleanField(default=True)
+
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    last_test_status = models.CharField(
+        max_length=8, choices=TEST_CHOICES, blank=True, default=""
+    )
+    last_test_error = models.TextField(blank=True, default="")
+    #: One entry per table the last test tried (``servicenow_client.TableCheck``).
+    last_test_tables = models.JSONField(default=list, blank=True)
+
+    # ── import (integrations.servicenow_sync) ────────────────────────
+    vrf_mode = models.CharField(
+        max_length=8, choices=VRF_MODE_CHOICES, default=PINNED, db_default=PINNED,
+        help_text="Whether to look outside the chosen VRF for a record's address.",
+    )
+    last_sync_skipped = models.JSONField(default=list, blank=True, db_default=[])
+    #: When the guided setup was finished; nothing is imported before that.
+    setup_at = models.DateTimeField(null=True, blank=True)
+    #: The CI tables to read: ``[{"table", "label", "role"}]``; ``role`` is the
+    #: id of the role new devices of that table get, or None.
+    import_tables = models.JSONField(default=list, blank=True, db_default=[])
+    #: The hardware asset model categories to read from ``alm_hardware``:
+    #: ``[{"sys_id", "name", "ci_class"}]``. Empty: assets are not read.
+    import_assets = models.JSONField(default=list, blank=True, db_default=[])
+    poll_interval_minutes = models.PositiveIntegerField(default=60, db_default=60)
+    #: Days a record may be missing before that is raised for review.
+    grace_days = models.PositiveSmallIntegerField(default=7, db_default=7)
+
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_sync_status = models.CharField(
+        max_length=8, choices=[("ok", "OK"), ("failed", "Failed")],
+        blank=True, default="", db_default="",
+    )
+    last_sync_error = models.TextField(blank=True, default="", db_default="")
+    #: ``{"full", "complete", "read", "hidden", "new", "link", ...}`` of the
+    #: last run that ended without an error.
+    last_sync_counts = models.JSONField(default=dict, blank=True, db_default={})
+    #: Models no device type matches: ``[{"manufacturer", "model", "count"}]``,
+    #: from the last full pass.
+    unmatched_models = models.JSONField(default=list, blank=True, db_default=[])
+    #: Start of the last full pass that ended without an error. Null: the next
+    #: run is a first one - it reads everything and only proposes.
+    last_full_at = models.DateTimeField(null=True, blank=True)
+    #: Start of the last pass of either kind that ended without an error.
+    synced_through = models.DateTimeField(null=True, blank=True)
+    #: Set while a run is queued or going, cleared when it ends.
+    queued_at = models.DateTimeField(null=True, blank=True)
+    #: Not before this: ServiceNow's request limit was reached, or the setup
+    #: was saved without a run.
+    retry_at = models.DateTimeField(null=True, blank=True)
+    #: Whether the last setup save asked for a run. A run the save stopped
+    #: starts again under the new setup only then.
+    setup_sync = models.BooleanField(default=True, db_default=True)
+    #: Custom fields the last setup made, ``[{id, name}]``: the next run's
+    #: record lists them, then this is cleared.
+    setup_made = models.JSONField(default=list, blank=True, db_default=[])
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"], name="uniq_servicenow_tenant_name"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ServiceNowLocationMap(TimestampedModel):
+    """A ServiceNow location that is a site. Records in it, or in a location
+    below it, are at that site.
+
+    ``create`` without a ``site``: the operator asked for a site to be made
+    from it, and that is waiting in the review list.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_locations"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="location_maps"
+    )
+    sys_id = models.CharField(max_length=32)
+    name = models.CharField(max_length=255)
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    create = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_location"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ServiceNowFieldMap(TimestampedModel):
+    """Who is right about one device field when both sides have a value.
+    A field without a row keeps Danbyte's value."""
+
+    KEEP = "danbyte"
+    TAKE = "servicenow"
+    MERGE = "merge"
+    RULE_CHOICES = [
+        (KEEP, "Keep Danbyte"),
+        (TAKE, "Use ServiceNow"),
+        (MERGE, "Merge"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_fields"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="field_maps"
+    )
+    #: A key of ``servicenow_fields.FIELDS``.
+    field = models.CharField(max_length=64)
+    rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=KEEP)
+
+    class Meta:
+        ordering = ["field"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "field"], name="uniq_servicenow_field"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.field}: {self.get_rule_display()}"
+
+
+class ServiceNowColumnMap(TimestampedModel):
+    """A ServiceNow column brought over into a device custom field, or into
+    a tag when ``custom_field`` is null.
+
+    ``rule`` says who is right when both sides have a value, as for the
+    device fields. ``new_choices`` are values a run met that are no choice
+    of the field yet: the Fields step proposes them. ``tag_prefix`` goes in
+    front of a tag's name.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_columns"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="column_maps"
+    )
+    column = models.CharField(max_length=160)
+    #: ServiceNow's label of the column.
+    label = models.CharField(max_length=128, blank=True, default="")
+    custom_field = models.ForeignKey(
+        "customization.CustomField", on_delete=models.CASCADE, related_name="+",
+        null=True, blank=True,
+    )
+    rule = models.CharField(
+        max_length=10, choices=ServiceNowFieldMap.RULE_CHOICES,
+        default=ServiceNowFieldMap.KEEP,
+    )
+    new_choices = models.JSONField(default=list, blank=True)
+    tag_prefix = models.CharField(max_length=40, blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["column"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "column"], name="uniq_servicenow_column"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "custom_field"], name="uniq_servicenow_column_field"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.label or self.column
+
+
+class ServiceNowLink(TimestampedModel):
+    """Which device a ServiceNow record is.
+
+    ``device`` is null once the device was deleted in Danbyte: the record is
+    then proposed as new, but never added again by itself.
+    """
+
+    MATCH_CHOICES = [
+        ("serial", "Serial number"),
+        ("asset_tag", "Asset tag"),
+        ("name", "Name and site"),
+        ("manual", "Chosen"),
+        ("created", "Created"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_links"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="links"
+    )
+    sys_id = models.CharField(max_length=32)
+    #: The chosen table the record was read through.
+    table = models.CharField(max_length=80)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_links",
+    )
+    matched_by = models.CharField(
+        max_length=10, choices=MATCH_CHOICES, blank=True, default=""
+    )
+    #: ``{field: ServiceNow's value}`` where Danbyte's value was chosen. The
+    #: difference stays quiet until ServiceNow's value is another one.
+    kept = models.JSONField(default=dict, blank=True)
+    #: ``{column: tag name}``: the tag each tag column last put on the device.
+    #: Only those are ever swapped; tags added by hand stay.
+    tags = models.JSONField(default=dict, blank=True, db_default={})
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_link_record"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_servicenow_link_device",
+                condition=models.Q(device__isnull=False),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name or self.sys_id
+
+
+class ServiceNowAsset(TimestampedModel):
+    """Which device or stock item a ServiceNow hardware asset is.
+
+    Apart from :class:`ServiceNowLink`, because an asset and its CI are two
+    records of one device. ``state`` is the asset state last applied. Both
+    sides null: what it stood for was deleted in Danbyte, and the asset is
+    never added again by itself.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_assets"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="assets"
+    )
+    sys_id = models.CharField(max_length=32)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_assets",
+    )
+    item = models.ForeignKey(
+        "api.InventoryItem", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_assets",
+    )
+    state = models.CharField(max_length=16, blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_asset_record"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_servicenow_asset_device",
+                condition=models.Q(device__isnull=False),
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "item"], name="uniq_servicenow_asset_item",
+                condition=models.Q(item__isnull=False),
+            ),
+        ]
+
+    #: The table every asset is read from; a missing one is queued with it.
+    table = "alm_hardware"
+
+    def __str__(self) -> str:
+        return self.name or self.sys_id
+
+
+class ServiceNowChange(TimestampedModel):
+    """One proposal for one ServiceNow record, waiting for a person. Accepting
+    it deletes it; a pass drops it when it no longer holds."""
+
+    SITE = "site"
+    NEW = "new"
+    LINK = "link"
+    UPDATE = "update"
+    AMBIGUOUS = "ambiguous"
+    MISSING = "missing"
+    KIND_CHOICES = [
+        (SITE, "New site"),
+        (NEW, "New device"),
+        (LINK, "Matched"),
+        (UPDATE, "Changed"),
+        (AMBIGUOUS, "Unclear match"),
+        (MISSING, "Missing"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_changes"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="changes"
+    )
+    sys_id = models.CharField(max_length=32)
+    table = models.CharField(max_length=80)
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="servicenow_changes",
+    )
+    #: Where a new device would go. Also what scopes the row by site.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: See ``servicenow_plan`` for what each kind holds.
+    detail = models.JSONField(default=dict, blank=True)
+    #: Digest of the ServiceNow values the proposal rests on.
+    fingerprint = models.CharField(max_length=64, blank=True, default="")
+    #: A person has to choose something first; bulk accept skips it.
+    needs_choice = models.BooleanField(default=False)
+    #: Raised by a first run: Automatic leaves it for a person.
+    held = models.BooleanField(default=False)
+    ignored = models.BooleanField(default=False)
+    #: Why the last attempt to accept it failed.
+    error = models.TextField(blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_change_record"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["connection", "ignored", "kind", "name"],
+                         name="servicenow_change_queue"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()}: {self.name}"
+
+
+class ServiceNowRun(TimestampedModel):
+    """One run of one connection, kept as a short record: when, how it
+    ended, what it counted and made, and what it could not match. Written by
+    the run itself; a log, not an edit, so it stays out of the change log.
+    The newest :data:`servicenow_runs.KEEP` per connection are kept."""
+
+    RUNNING = "running"
+    OK = "ok"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    STATE_CHOICES = [
+        (RUNNING, "Running"),
+        (OK, "OK"),
+        (FAILED, "Failed"),
+        (STOPPED, "Stopped"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_runs"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="runs"
+    )
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(
+        max_length=8, choices=STATE_CHOICES, default=RUNNING, db_default=RUNNING)
+    full = models.BooleanField(default=False, db_default=False)
+    #: Devices the run made (Automatic mode), records it applied to devices,
+    #: records it skipped, and proposals open when it ended.
+    created = models.PositiveIntegerField(default=0, db_default=0)
+    updated = models.PositiveIntegerField(default=0, db_default=0)
+    skipped = models.PositiveIntegerField(default=0, db_default=0)
+    waiting = models.PositiveIntegerField(default=0, db_default=0)
+    #: ``{"sites": [{id, name}], "custom_fields": [...], "tags": [...]}``, capped.
+    made = models.JSONField(default=dict, blank=True, db_default={})
+    #: ``[{sys_id, name, table, reason}]``: records it could not match, capped.
+    unmatched = models.JSONField(default=list, blank=True, db_default=[])
+    error = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [
+            models.Index(fields=["connection", "-started_at"], name="servicenow_run_recent"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.connection_id} {self.started_at:%Y-%m-%d %H:%M} {self.state}"
+
+
+# ─── Cisco Catalyst Center ───────────────────────────────────────────────────
+
+
+class CatalystConnection(AddressPlacementMixin, TimestampedModel):
+    """A Cisco Catalyst Center (DNA Center) Danbyte reads from. Never written to.
+
+    ``address`` is a host or IP, with a port when it is not 443; the scheme is
+    always https. ``credentials`` holds ``{"username", "password"}`` and is
+    write-only through the API.
+    """
+
+    MODE_CHOICES = ServiceNowConnection.MODE_CHOICES
+    TEST_CHOICES = ServiceNowConnection.TEST_CHOICES
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_connections"
+    )
+    name = models.CharField(max_length=200)
+    address = models.CharField(max_length=260)
+    credentials = EncryptedJSONField(default=dict, blank=True)
+    verify_ssl = models.BooleanField(default=True)
+    sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
+    enabled = models.BooleanField(default=True)
+
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    last_test_status = models.CharField(
+        max_length=8, choices=TEST_CHOICES, blank=True, default="")
+    last_test_error = models.TextField(blank=True, default="")
+    #: One entry per kind of data the last test tried (``catalyst_client.Check``).
+    last_test_checks = models.JSONField(default=list, blank=True)
+    #: The controller's release, as it last said it.
+    version = models.CharField(max_length=64, blank=True, default="")
+
+    # ── import (integrations.catalyst_sync) ──────────────────────────
+    #: When the setup was finished; nothing is imported before that.
+    setup_at = models.DateTimeField(null=True, blank=True)
+    #: The kinds of device to read, ``[{"key", "role"}]`` (``catalyst_fields.GROUPS``);
+    #: ``role`` is the id of the role new devices of that kind get, or None.
+    groups = models.JSONField(default=list, blank=True)
+    read_interfaces = models.BooleanField(default=True)
+    read_modules = models.BooleanField(default=True, db_default=True)
+    #: What a person last chose per device model on an accept:
+    #: ``{device type id: {bay: module type id, or "" for empty}}``.
+    module_choices = models.JSONField(default=dict, blank=True, db_default={})
+    poll_interval_minutes = models.PositiveIntegerField(default=360)
+    #: Days a device may be missing before that is raised for review.
+    grace_days = models.PositiveSmallIntegerField(default=7)
+
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_sync_status = models.CharField(
+        max_length=8, choices=[("ok", "OK"), ("failed", "Failed")], blank=True, default="")
+    last_sync_error = models.TextField(blank=True, default="")
+    last_sync_counts = models.JSONField(default=dict, blank=True)
+    #: Models no device type matches, and parts no module type matches:
+    #: ``[{"kind": "device" or "module", "manufacturer", "model", "count"}]``.
+    unmatched_models = models.JSONField(default=list, blank=True)
+    #: End of the last run without an error. Null: the next one is a first
+    #: run, and what it proposes waits for a person in every mode.
+    last_full_at = models.DateTimeField(null=True, blank=True)
+    #: Set while a run is queued or going, cleared when it ends.
+    queued_at = models.DateTimeField(null=True, blank=True)
+    #: Not before this: the controller's request limit was reached.
+    retry_at = models.DateTimeField(null=True, blank=True)
+    #: Where an unfinished run stands (``catalyst_sync.Progress``); the pages
+    #: it read are :class:`CatalystPage` rows. Empty between runs.
+    progress = models.JSONField(default=dict, blank=True)
+    #: ``{"test", "preview", "run"}``: the calls made and the shape of the
+    #: answers (``catalyst_diagnostics``). No value from the controller.
+    diagnostics = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_catalyst_tenant_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CatalystSiteMap(TimestampedModel):
+    """An area or building of the controller that is a site. Devices in it, or
+    on a floor below it, are at that site. ``create`` without a ``site``: the
+    new site waits in the review list. A building with no row is left out."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_sites")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="site_maps")
+    ext_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255)
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    create = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "ext_id"], name="uniq_catalyst_site")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CatalystFieldMap(TimestampedModel):
+    """Who is right about one device field when both sides have a value. A
+    field without a row follows ``catalyst_fields.FIELDS``."""
+
+    KEEP = "danbyte"
+    TAKE = "catalyst"
+    ASK = "ask"
+    RULE_CHOICES = [(KEEP, "Danbyte"), (TAKE, "Catalyst Center"), (ASK, "Ask")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_fields")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="field_maps")
+    field = models.CharField(max_length=64)
+    rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=KEEP)
+
+    class Meta:
+        ordering = ["field"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "field"], name="uniq_catalyst_field")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.field}: {self.get_rule_display()}"
+
+
+class CatalystLink(TimestampedModel):
+    """Which device a controller record is. One per piece of hardware: each
+    member of a stack has its own.
+
+    ``key`` is the serial number when there is one, so a renamed or re-added
+    device is still the same; ``ext_id`` is the controller's own id, which
+    finds a device whose hardware was replaced. ``device`` is null once it was
+    deleted in Danbyte: then it is proposed again, but never added by itself.
+    """
+
+    MATCH_CHOICES = [
+        ("serial", "Serial number"),
+        ("address", "Management address"),
+        ("name", "Name and site"),
+        ("manual", "Chosen"),
+        ("created", "Created"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_links")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="links")
+    key = models.CharField(max_length=300)
+    ext_id = models.CharField(max_length=64, blank=True, default="")
+    #: Its number in a stack; 0 for a device on its own.
+    member = models.PositiveSmallIntegerField(default=0)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="catalyst_links")
+    matched_by = models.CharField(
+        max_length=10, choices=MATCH_CHOICES, blank=True, default="")
+    #: ``{field: the controller's value}`` where Danbyte's value was chosen:
+    #: quiet until the controller says something else. ``bays_left`` holds the
+    #: module bays a person left empty, with what was offered for them.
+    kept = models.JSONField(default=dict, blank=True)
+    #: Whether the controller reached it when it was last seen: ``yes``,
+    #: ``no``, or "" when it did not say.
+    reachable = models.CharField(max_length=3, blank=True, default="", db_default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "key"], name="uniq_catalyst_link_key"),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_catalyst_link_device",
+                condition=models.Q(device__isnull=False)),
+        ]
+        indexes = [models.Index(fields=["connection", "ext_id"], name="catalyst_link_ext")]
+
+    def __str__(self) -> str:
+        return self.name or self.key
+
+
+class CatalystChange(TimestampedModel):
+    """One proposal for one controller record, waiting for a person. Accepting
+    it deletes it; a run drops it when it no longer holds."""
+
+    SITE = "site"
+    NEW = "new"
+    LINK = "link"
+    UPDATE = "update"
+    AMBIGUOUS = "ambiguous"
+    MISSING = "missing"
+    KIND_CHOICES = ServiceNowChange.KIND_CHOICES
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_changes")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="changes")
+    #: The link's key; ``site:<id>`` for a new site.
+    key = models.CharField(max_length=300)
+    ext_id = models.CharField(max_length=64, blank=True, default="")
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="catalyst_changes")
+    #: Where a new device would go. Also what scopes the row by site.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    #: See ``catalyst_plan`` for what each kind holds.
+    detail = models.JSONField(default=dict, blank=True)
+    #: Digest of the controller's values the proposal rests on.
+    fingerprint = models.CharField(max_length=64, blank=True, default="")
+    #: A person has to choose something first; bulk accept skips it.
+    needs_choice = models.BooleanField(default=False)
+    #: Raised by a first run: Automatic leaves it for a person.
+    held = models.BooleanField(default=False)
+    ignored = models.BooleanField(default=False)
+    #: Why the last attempt to accept it failed.
+    error = models.TextField(blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "key"], name="uniq_catalyst_change_key")
+        ]
+        indexes = [
+            models.Index(fields=["connection", "ignored", "kind", "name"],
+                         name="catalyst_change_queue"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()}: {self.name}"
+
+
+class CatalystPage(models.Model):
+    """One page an unfinished run has read, cleaned: a run that stopped goes
+    on after it. Deleted when the run ends."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="pages")
+    step = models.CharField(max_length=16)
+    number = models.PositiveIntegerField()
+    rows = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "step", "number"], name="uniq_catalyst_page")
+        ]
+
+
+class CatalystParts(models.Model):
+    """The modules, power supplies and fans of one controller record, as last
+    read. Kept between runs, because reading them takes a call per device."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="parts")
+    ext_id = models.CharField(max_length=64)
+    #: Digest of the serial numbers, models and line cards it had then.
+    mark = models.CharField(max_length=64)
+    read_at = models.DateTimeField()
+    #: ``[{"p": part number, "s": serial, "n": name, "k": kind}]``.
+    rows = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["ext_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "ext_id"], name="uniq_catalyst_parts")
+        ]
+
+
+class CatalystRun(TimestampedModel):
+    """One run of one connection, kept as a short record. A log, not an edit,
+    so it stays out of the change log."""
+
+    RUNNING = "running"
+    OK = "ok"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    #: The request limit or the time ran out: the next run goes on from there.
+    PAUSED = "paused"
+    STATE_CHOICES = [
+        (RUNNING, "Running"), (OK, "OK"), (FAILED, "Failed"), (STOPPED, "Stopped"),
+        (PAUSED, "Paused"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_runs")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="runs")
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(max_length=8, choices=STATE_CHOICES, default=RUNNING)
+    #: What it counted; ``applied`` holds what Automatic accepted.
+    counts = models.JSONField(default=dict, blank=True)
+    #: ``[{"name", "reason"}]``: records it skipped or could not match, capped.
+    problems = models.JSONField(default=list, blank=True)
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["connection", "-started_at"], name="catalyst_run_recent")]
+
+    def __str__(self) -> str:
+        return f"{self.connection_id} {self.started_at:%Y-%m-%d %H:%M} {self.state}"

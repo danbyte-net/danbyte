@@ -32,12 +32,11 @@ import { DataTable } from "@/components/data-table"
 import { buildPrefixColumns } from "@/components/columns/prefix-columns"
 import { buildIpColumns } from "@/components/columns/ip-columns"
 import { Loading } from "@/components/loading"
-import { NarrowRailSheet } from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import {
   RailModeSwitch,
   TreeOrFilterRail,
   WithinChip,
-  narrowTreeRail,
   usePrefixTreeRail,
 } from "@/components/prefix-tree-rail"
 import type { PrefixTreeRail } from "@/components/prefix-tree-rail"
@@ -46,7 +45,7 @@ import { buildVlanColumns } from "@/components/columns/vlan-columns"
 import { EmptyState } from "@/components/empty-state"
 import { QueryError } from "@/components/query-error"
 import { VrfDeleteDialog } from "@/components/vrf-delete-dialog"
-import { ViolationBadge } from "@/components/compliance/violation-badge"
+import { ObjectViolationBadge } from "@/components/compliance/violation-badge"
 import {
   EmbeddedBGPSessionTable,
   EmbeddedStaticRouteTable,
@@ -134,7 +133,7 @@ function VrfDetailBody({ vrf: v }: { vrf: VRF }) {
                   RD {v.rd}
                 </span>
               )}
-              <ViolationBadge objectId={v.id} prominent />
+              <ObjectViolationBadge type="vrf" id={v.id} />
             </>
           }
           tags={v.tags.length > 0 && <TagList tags={v.tags} listTo="/vrfs" />}
@@ -248,7 +247,6 @@ function VrfOverview({ vrf: v, humanIds }: { vrf: VRF; humanIds: boolean }) {
     },
     { label: "Prefixes", value: <span className="num">{v.prefix_count}</span> },
     { label: "IPs", value: <span className="num">{v.ip_count}</span> },
-    { label: "Enforce unique", value: v.enforce_unique ? "Yes" : "No" },
   ]
   const routeTargets: KvRow[] = [
     { label: "Import targets", value: rtValue(v.import_targets) },
@@ -304,26 +302,34 @@ function TreeTab({
   tree,
   filterRail,
   activeFilters,
+  onClear,
   count,
   children,
 }: {
   tree: PrefixTreeRail
   filterRail: ReactNode
   activeFilters: number
+  onClear: () => void
   count: ReactNode
   children: ReactNode
 }) {
-  const narrow = narrowTreeRail({ rail: tree, filterRail, activeFilters })
+  const panel = (
+    <TreeOrFilterRail
+      rail={tree}
+      filterRail={filterRail}
+      activeFilters={activeFilters}
+      onClear={onClear}
+    />
+  )
   return (
-    <>
-      <TreeOrFilterRail
-        rail={tree}
-        filterRail={filterRail}
-        activeFilters={activeFilters}
-      />
+    <FilterPanelScope rail={panel}>
+      {panel}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-          <NarrowRailSheet rail={narrow} className="h-7" />
+        <div
+          data-list-tools
+          className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3"
+        >
+          <FiltersButton className="h-7" />
           <span className="num text-[11px] whitespace-nowrap text-muted-foreground">
             {count}
           </span>
@@ -333,7 +339,7 @@ function TreeTab({
           {children}
         </div>
       </div>
-    </>
+    </FilterPanelScope>
   )
 }
 
@@ -375,26 +381,33 @@ function VrfPrefixesPane({
     () => buildPrefixColumns<Prefix>({ omit: ["vrf"], cfDefs }),
     [cfDefs]
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
   const tagSelection = selectedValues("tags")
-  const columns = useMemo<ColumnDef<Prefix>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Prefix>[]>(
     () =>
-      wireFacetColumns(
-        buildPrefixColumns<Prefix>({
-          omit: ["vrf"],
-          cfDefs,
-          tagFilter: {
-            activeSlugs: tagSelection,
-            onToggle: (slug) => toggleValue("tags", slug),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [cfDefs, tagSelection, selectedValues, toggleValue]
+      buildPrefixColumns<Prefix>({
+        omit: ["vrf"],
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+      }),
+    [cfDefs, tagSelection]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (
@@ -402,6 +415,7 @@ function VrfPrefixesPane({
       tree={tree}
       filterRail={rail}
       activeFilters={activeCount}
+      onClear={() => restore(null)}
       count={rowCount(filteredRows.length, q.data)}
     >
       {q.isLoading ? (
@@ -438,21 +452,28 @@ function VrfIpsPane({ vrfId, tree }: { vrfId: string; tree: PrefixTreeRail }) {
     () => buildIpColumns<IPAddress>(),
     []
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
-  const columns = useMemo<ColumnDef<IPAddress>[]>(
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<IPAddress>[]>(
     () =>
-      wireFacetColumns(
-        buildIpColumns<IPAddress>({
-          include: ["ip", "status", "dhcp", "dns", "assigned"],
-          copyButton: true,
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [selectedValues, toggleValue]
+      buildIpColumns<IPAddress>({
+        include: ["ip", "status", "dhcp", "dns", "assigned"],
+        copyButton: true,
+      }),
+    []
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (
@@ -460,6 +481,7 @@ function VrfIpsPane({ vrfId, tree }: { vrfId: string; tree: PrefixTreeRail }) {
       tree={tree}
       filterRail={rail}
       activeFilters={activeCount}
+      onClear={() => restore(null)}
       count={rowCount(filteredRows.length, q.data)}
     >
       {q.isLoading ? (

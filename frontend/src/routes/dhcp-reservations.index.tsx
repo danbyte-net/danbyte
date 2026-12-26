@@ -1,3 +1,4 @@
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import { useMemo, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -10,6 +11,7 @@ import {
   type DhcpScope,
   type Paginated,
 } from "@/lib/api"
+import { allSites, atWorkingSite } from "@/lib/use-working-site"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
@@ -51,7 +53,8 @@ function DhcpReservationsPage() {
 
   const scopesQ = useQuery({
     queryKey: ["dhcp-scopes", "picker"],
-    queryFn: () => api<Paginated<DhcpScope>>("/api/dhcp-scopes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<DhcpScope>>(allSites("/api/dhcp-scopes/?page_size=500")),
     enabled: canAdd || canChange,
   })
   const del = useMutation({
@@ -70,13 +73,14 @@ function DhcpReservationsPage() {
       const p = new URLSearchParams({ search: q })
       if (scope) p.set("scope", scope)
       return api<Paginated<DhcpReservation>>(
-        `/api/dhcp-reservations/?${p}&page_size=500`
+        atWorkingSite(`/api/dhcp-reservations/?${p}&page_size=500`)
       )
     },
   })
   const rows = query.data?.results ?? []
   const scopeLabel = scope ? rows[0]?.scope_display : undefined
 
+  const onServer = useOnServer("dhcp")
   const columns = useMemo(
     () =>
       buildDhcpReservationColumns<DhcpReservation>({
@@ -86,6 +90,7 @@ function DhcpReservationsPage() {
             ? {
                 onEdit: canChange ? setEditing : undefined,
                 onDelete: canDelete ? (r) => del.mutate(r) : undefined,
+                outside: (r) => onServer(r.connection),
                 deleteLabel: "Delete reservation",
               }
             : undefined,

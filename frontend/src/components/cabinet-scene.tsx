@@ -68,9 +68,15 @@ type Picked = {
 export default function CabinetScene({
   cabinet,
   lead,
+  only,
+  doorless = false,
 }: {
   cabinet: Cabinet
   lead?: ReactNode
+  /** Draw only these devices - a PLC station's modules (#570). */
+  only?: ReadonlySet<string>
+  /** No door: a station's 3D view shows its modules as they hang. */
+  doorless?: boolean
 }) {
   const supported = useMemo(webglSupported, [])
   const quality = useMemo(storedRenderQuality, [])
@@ -152,16 +158,18 @@ export default function CabinetScene({
         {lead}
         {supported && (
           <>
-            <BarButton
-              onClick={() => {
-                // A shut door hides what was picked inside: let go of it.
-                if (doorOpen) setPicked(null)
-                setDoorOpen(!doorOpen)
-              }}
-            >
-              {doorOpen ? <DoorClosed /> : <DoorOpen />}
-              {doorOpen ? "Close door" : "Open door"}
-            </BarButton>
+            {!doorless && (
+              <BarButton
+                onClick={() => {
+                  // A shut door hides what was picked inside: let go of it.
+                  if (doorOpen) setPicked(null)
+                  setDoorOpen(!doorOpen)
+                }}
+              >
+                {doorOpen ? <DoorClosed /> : <DoorOpen />}
+                {doorOpen ? "Close door" : "Open door"}
+              </BarButton>
+            )}
             <div className="flex items-center gap-1">
               <BarButton onClick={() => look("front")}>Front</BarButton>
               <BarButton onClick={() => look("rear")}>Rear</BarButton>
@@ -205,7 +213,9 @@ export default function CabinetScene({
                 tile={tile}
                 selected={false}
                 nameplate={false}
-                doorOpen={doorOpen}
+                doorOpen={doorOpen || doorless}
+                doorless={doorless}
+                only={only}
                 selectedDeviceId={picked?.deviceId ?? null}
                 selectedPort={
                   picked?.port

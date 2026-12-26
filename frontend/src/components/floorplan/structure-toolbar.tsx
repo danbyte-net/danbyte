@@ -1,4 +1,4 @@
-import { DoorOpen, FlipHorizontal2, Merge, Trash2 } from "lucide-react"
+import { DoorOpen, FlipVertical2, Merge, Trash2 } from "lucide-react"
 
 import { BarIconButton } from "@/components/map-toolbar"
 
@@ -56,7 +56,7 @@ export function StructureToolbar({
           tipSide="top"
           onClick={() => onFlipDoor(door)}
         >
-          <FlipHorizontal2 />
+          <FlipVertical2 />
         </BarIconButton>
       )}
       {row.part === "wall" && door === null && (

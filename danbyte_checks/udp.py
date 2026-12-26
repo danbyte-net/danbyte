@@ -16,10 +16,10 @@ On Linux a connected UDP socket surfaces the ICMP unreachable as
 from __future__ import annotations
 
 import asyncio
-import re
 import socket
 import time
 
+from . import patterns
 from .base import CheckConfigError, CheckOutcome, register, require_port
 
 
@@ -31,10 +31,8 @@ class UdpChecker:
         require_port(params)
         expect = params.get("expect")
         if expect is not None:
-            try:
-                re.compile(expect)
-            except re.error as e:
-                raise CheckConfigError(f"'expect' is not a valid regex: {e}") from None
+            if problem := patterns.check(expect):
+                raise CheckConfigError(f"'expect': {problem}")
 
     async def run(
         self, target: str, params: dict, secret_params: dict, timeout_ms: int
@@ -64,7 +62,7 @@ class UdpChecker:
                 )
             latency = (time.monotonic() - started) * 1000
             banner = raw.decode("utf-8", "replace")
-            if expect is not None and not re.search(expect, banner):
+            if expect is not None and not patterns.compile(expect).search(banner):
                 return CheckOutcome(
                     "degraded", latency, {"port": port, "reply": banner[:200], "expected": expect}
                 )
@@ -72,7 +70,7 @@ class UdpChecker:
         except ConnectionRefusedError:
             # ICMP port-unreachable came back → genuinely closed.
             return CheckOutcome("down", None, {"port": port, "error": "port unreachable"})
-        except OSError as e:
+        except (OSError, patterns.PatternError) as e:
             return CheckOutcome.unknown(f"udp error: {e}", port=port)
         finally:
             sock.close()

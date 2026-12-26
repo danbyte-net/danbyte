@@ -1,14 +1,48 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { Eye, KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
+import type { SharedCredential, SharedLoginReason } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import type { ConnectHost } from "@/lib/connect-host"
+import {
+  myLoginsQuery,
+  pickHere,
+  refreshLogins,
+  useLoginsHere,
+} from "@/lib/logins"
+import type { LoginChoice, LoginsHere, MyLogin } from "@/lib/logins"
+import { ProofCancelled, proven } from "@/lib/prove"
+import { EmptyState } from "@/components/empty-state"
+import { HostTerminal } from "@/components/host-connect-menu"
+import { Loading } from "@/components/loading"
+import { whyHere } from "@/components/logins/why-here"
+import { MyLoginDialog } from "@/components/logins/my-login-dialog"
+import {
+  SetLoginDialog,
+  sharedLoginMoved,
+  stopUsing,
+  useCanSetLogin,
+} from "@/components/logins/set-login"
+import { QueryError } from "@/components/query-error"
+import { SimpleTable } from "@/components/ui/simple-table"
+import type { SimpleColumn } from "@/components/ui/simple-table"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { KeptBy } from "@/components/kept-by"
 import { useMe } from "@/lib/use-me"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
+import { RevealSecret, secretParts } from "@/components/reveal-secret"
 import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
@@ -68,116 +102,407 @@ const KIND_LABEL: Record<string, string> = Object.fromEntries(
   KINDS.map((k) => [k.value, k.label])
 )
 
-/** The device's login credentials - each references a secret Danbyte stores in
- * the configured secret manager (managed) or an external path the operator keeps
- * themselves. Secrets are never shown in the list; the Reveal action (gated on
- * the reveal verb) fetches one on demand. */
-export function DeviceCredentialsCard({
-  deviceId,
-  hostField = "device",
-}: {
-  /** The host's id: a device's, or a VM's with `hostField="virtual_machine"`. */
-  deviceId: string
-  hostField?: "device" | "virtual_machine"
-}) {
+/** One login on the tab, whoever's it is. */
+interface Row {
+  id: string
+  /** What the terminal is asked for; "" when it can't be used there. */
+  choice: string
+  name: string
+  kind: string
+  username: string
+  port: number | null
+  problem?: string
+  credential?: DeviceCredential
+  shared?: boolean
+  /** A shared one: what brings it here. */
+  here?: SharedLoginReason[]
+  rule?: LoginChoice["rule"]
+}
+
+const SHOWN = 5
+
+const WHY: Record<Exclude<LoginsHere["why"], "">, string> = {
+  picked: "picked for it",
+  last: "used last",
+  tag: "by tag",
+  device_type: "by device type",
+  role: "by role",
+  site: "by site",
+  only: "the only one",
+}
+
+/** What Connect offers and the lists don't say: a login one may use and not
+ * look up in the list it is from. */
+function withOffered(
+  rows: Row[],
+  here: LoginsHere | undefined,
+  source: LoginChoice["source"]
+): Row[] {
+  const known = new Set(rows.map((r) => r.id))
+  return [
+    ...rows,
+    ...(here?.logins ?? [])
+      .filter((l) => l.source === source)
+      .map((l) => ({
+        id: l.choice.slice(source.length + 1),
+        choice: l.choice,
+        name: l.name,
+        kind: l.kind,
+        username: l.username,
+        port: l.port === 22 ? null : l.port,
+        problem: l.problem,
+        rule: l.rule,
+      }))
+      .filter((r) => !known.has(r.id)),
+  ]
+}
+
+/** A host's Logins tab: the ones kept on it, the shared ones that cover it,
+ * and the reader's own. What each secret is, is never in a list; *Reveal*
+ * (its own right) fetches one. */
+export function DeviceCredentialsCard({ host }: { host: ConnectHost }) {
   const { canDo } = useMe()
   const canView = canDo("devicecredential", "view")
   const canAdd = canDo("devicecredential", "add")
   const canChange = canDo("devicecredential", "change")
   const canDelete = canDo("devicecredential", "delete")
   const canReveal = canDo("devicecredential", "reveal")
+  const seesShared = canDo("sharedcredential", "view")
+  const hostField = host.kind === "device" ? "device" : "virtual_machine"
 
   const [editing, setEditing] = useState<DeviceCredential | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<DeviceCredential | null>(null)
+  const [giving, setGiving] = useState(false)
+  const [mine, setMine] = useState<MyLogin | "new" | null>(null)
+  const [all, setAll] = useState(false)
+  const [as, setAs] = useState<string | null>(null)
 
   const q = useQuery({
-    queryKey: ["device-credentials", deviceId],
+    queryKey: ["device-credentials", host.id],
     queryFn: () =>
       apiAll<DeviceCredential>(
-        `/api/monitoring/device-credentials/?${hostField}=${deviceId}`
+        `/api/monitoring/device-credentials/?${hostField}=${host.id}`
       ),
     enabled: canView,
   })
+  const sharedQ = useQuery({
+    queryKey: ["shared-credentials", "covering", host.id],
+    queryFn: () =>
+      apiAll<SharedCredential>(
+        `/api/monitoring/shared-credentials/?${hostField}=${host.id}`
+      ),
+    enabled: seesShared,
+  })
+  const hereQ = useLoginsHere(host)
+  const here = hereQ.data
 
-  if (!canView) return null
-  const rows = q.data?.results ?? []
+  const qc = useQueryClient()
+  const pick = useMutation({
+    mutationFn: (id: string | null) => pickHere(qc, host, id),
+    onError: (err) => apiErrorToast(err),
+  })
+  const canSet = useCanSetLogin(host.kind)
+  const mayGive = canSet && !!here?.may_give
+  const stop = useMutation({
+    mutationFn: (r: Row) => stopUsing(host.kind, host.id, r.id),
+    onSuccess: (_, r) => {
+      const others = r.here?.filter((w) => w.by !== "host") ?? []
+      toast.success(
+        others.length
+          ? `${r.name} is still used here. ${whyHere(others, "")}.`
+          : `${r.name} is no longer used here`
+      )
+    },
+    onError: (err) => apiErrorToast(err),
+    onSettled: () => sharedLoginMoved(qc),
+  })
+  // The whole login, as it is now: the tab has only what Connect shows.
+  const edit = useMutation({
+    mutationFn: (_id: string) =>
+      qc.fetchQuery({ ...myLoginsQuery, staleTime: 0 }),
+    onSuccess: (d, id) => setMine(d.logins.find((l) => l.id === id) ?? null),
+    onError: (err) => apiErrorToast(err),
+  })
+
+  // The lists one may not read are not asked for here, but the Connect menu
+  // shares their place in the cache and may have been refused one.
+  const asked = [
+    hereQ,
+    ...(canView ? [q] : []),
+    ...(seesShared ? [sharedQ] : []),
+  ]
+  if (asked.some((x) => x.isLoading)) return <Loading />
+  const failed = asked.find((x) => x.error)?.error
+  if (failed) return <QueryError error={failed} />
+
+  const offered = new Set(here?.logins.map((l) => l.choice))
+  const kept = withOffered(
+    (q.data?.results ?? []).map((c) => ({
+      ...c,
+      choice: offered.has(`device:${c.id}`) ? `device:${c.id}` : "",
+      problem: undefined,
+      credential: c,
+    })),
+    here,
+    "device"
+  )
+  const shared = withOffered(
+    (sharedQ.data?.results ?? []).map((c) => ({
+      id: c.id,
+      choice: offered.has(`shared:${c.id}`) ? `shared:${c.id}` : "",
+      name: c.name,
+      kind: c.kind,
+      username: c.username,
+      port: c.port,
+      shared: true,
+      here: c.why ?? [],
+    })),
+    here,
+    "shared"
+  )
+  const first = (r: Row) => (r.choice === here?.best ? 0 : r.rule ? 1 : 2)
+  const own = withOffered([], here, "personal").sort(
+    (a, b) => first(a) - first(b)
+  )
+  const ownShown = all ? own : own.slice(0, SHOWN)
+  const noun = host.kind === "device" ? "device" : "virtual machine"
+
+  const columns = (buttons: (r: Row) => ReactNode): SimpleColumn<Row>[] => [
+    {
+      id: "name",
+      header: "Name",
+      flex: true,
+      cell: (r) => (
+        <span className="block min-w-0">
+          <span className="inline-flex max-w-full items-center gap-1.5">
+            {r.shared ? (
+              <Link
+                to="/device-access/$id"
+                params={{ id: r.id }}
+                className="link truncate"
+              >
+                {r.name}
+              </Link>
+            ) : (
+              <span className="truncate font-medium">{r.name}</span>
+            )}
+            {r.credential && !r.credential.secret_managed && (
+              <Badge variant="secondary">external</Badge>
+            )}
+            {r.problem && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span>
+                    <Badge variant="warning">Can't be used</Badge>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{r.problem}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
+          {!!r.here?.length && (
+            <span className="block text-xs whitespace-normal text-muted-foreground">
+              {whyHere(r.here, noun)}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "username",
+      header: "User name",
+      className: "w-48 min-w-48 max-w-48 truncate",
+      cell: (r) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {r.username || "-"}
+          {r.username && r.port ? `:${r.port}` : ""}
+        </span>
+      ),
+    },
+    {
+      id: "kind",
+      header: "Kind",
+      className: "w-36 min-w-36",
+      cell: (r) => (
+        <span className="text-xs">{KIND_LABEL[r.kind] ?? r.kind}</span>
+      ),
+    },
+    {
+      id: "connect",
+      header: "In Connect",
+      className: "w-48 min-w-48",
+      cell: (r) =>
+        r.choice && r.choice === here?.best && here.why ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Badge variant="info">First</Badge>
+            <span className="text-xs text-muted-foreground">
+              {WHY[here.why]}
+            </span>
+          </span>
+        ) : null,
+    },
+    {
+      id: "actions",
+      header: "",
+      align: "right",
+      className: "w-64 min-w-64",
+      cell: (r) => (
+        <div className="flex h-7 items-center justify-end gap-1">
+          {buttons(r)}
+          {here?.may_connect && r.choice && !r.problem && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => setAs(r.choice)}
+            >
+              Connect
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ]
 
   return (
-    <div className="rounded-lg border border-border">
-      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-        <KeyRound className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-semibold">Credentials</h3>
-        <Badge variant="secondary">{rows.length}</Badge>
-        {canAdd && (
-          <Button size="sm" className="ml-auto" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Add credential
-          </Button>
-        )}
-      </div>
-      {q.isLoading ? (
-        <p className="p-4 text-sm text-muted-foreground">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">
-          No credentials yet. Add one so this device can be reached from Connect
-          or the SSH terminal.
-        </p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {rows.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{c.name}</span>
-                  <Badge variant="outline" className="text-[10px]">
-                    {KIND_LABEL[c.kind] ?? c.kind}
-                  </Badge>
-                  {!c.secret_managed && (
-                    <Badge variant="secondary" className="text-[10px]">
-                      external
-                    </Badge>
-                  )}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {c.username || "-"}
-                  {c.port ? `:${c.port}` : ""}
-                </div>
-              </div>
-              <div className="ml-auto flex items-center gap-1">
-                {canReveal && c.secret_set && <RevealButton id={c.id} />}
-                {canChange && (
-                  <IconTip label="Edit">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8"
-                      onClick={() => setEditing(c)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                  </IconTip>
-                )}
-                {canDelete && (
-                  <IconTip label="Delete">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => setDeleting(c)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </IconTip>
-                )}
-              </div>
-            </li>
+    <div className="space-y-6">
+      {(canView || kept.length > 0) && (
+        <Kind
+          title={`This ${noun}`}
+          line="Logins of this host only. Everyone who may connect can use them."
+          rows={kept}
+          columns={columns((r) => (
+            <CredentialButtons
+              credential={r.credential}
+              canReveal={canReveal}
+              onEdit={canChange ? setEditing : undefined}
+              onDelete={canDelete ? setDeleting : undefined}
+            />
           ))}
-        </ul>
+          action={
+            canAdd && (
+              <OutsideGate type="monitoring.devicecredential">
+                <Button
+                  writes="POST /api/monitoring/device-credentials/"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add login
+                </Button>
+              </OutsideGate>
+            )
+          }
+        />
+      )}
+      {(seesShared || shared.length > 0) && (
+        <Kind
+          title="Shared"
+          line="One login for many hosts."
+          empty="None is used here yet."
+          rows={shared}
+          columns={columns((r) =>
+            mayGive && r.here?.some((w) => w.by === "host") ? (
+              <Button
+                writes="POST /api/monitoring/shared-credentials/{}/hosts/"
+                size="sm"
+                variant="ghost"
+                className="h-7 text-muted-foreground"
+                disabled={stop.isPending}
+                onClick={() => stop.mutate(r)}
+              >
+                Stop using here
+              </Button>
+            ) : null
+          )}
+          action={
+            mayGive && (
+              <Button
+                writes="POST /api/monitoring/shared-credentials/{}/hosts/"
+                size="sm"
+                variant="outline"
+                onClick={() => setGiving(true)}
+              >
+                <Plus className="h-3.5 w-3.5" /> Use a shared login
+              </Button>
+            )
+          }
+        />
+      )}
+      {here?.own && (
+        <Kind
+          title="Yours"
+          line="Only you see and use these."
+          rows={ownShown}
+          columns={columns((r) => (
+            <>
+              {r.rule === "picked" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-muted-foreground"
+                  disabled={pick.isPending}
+                  onClick={() => pick.mutate(null)}
+                >
+                  Stop using here
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7"
+                  disabled={pick.isPending}
+                  onClick={() => pick.mutate(r.id)}
+                >
+                  Use here
+                </Button>
+              )}
+              <IconTip label="Edit">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  disabled={edit.isPending}
+                  onClick={() => edit.mutate(r.id)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Button>
+              </IconTip>
+            </>
+          ))}
+          action={
+            here.may_save && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setMine("new")}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add login
+              </Button>
+            )
+          }
+          footer={
+            own.length > SHOWN && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs text-muted-foreground"
+                onClick={() => setAll(!all)}
+              >
+                {all ? "Show fewer" : `Show all ${own.length}`}
+              </Button>
+            )
+          }
+        />
+      )}
+      {!canView && !seesShared && !here?.own && !here?.logins.length && (
+        <EmptyState title="No logins you can use here" />
       )}
 
       {(adding || editing) && (
         <CredentialForm
-          deviceId={deviceId}
+          deviceId={host.id}
           hostField={hostField}
           credential={editing}
           onClose={() => {
@@ -186,57 +511,133 @@ export function DeviceCredentialsCard({
           }}
         />
       )}
+      {giving && (
+        <SetLoginDialog
+          kind={host.kind}
+          ids={[host.id]}
+          name={host.name}
+          except={shared
+            .filter((r) => r.here?.some((w) => w.by === "host"))
+            .map((r) => r.id)}
+          onClose={() => setGiving(false)}
+        />
+      )}
       <DeleteDialog credential={deleting} onClose={() => setDeleting(null)} />
+      {mine && (
+        <MyLoginDialog
+          login={mine === "new" ? null : mine}
+          machine={host}
+          keysOnly={here?.keys_only}
+          onClose={() => setMine(null)}
+        />
+      )}
+      {here?.may_connect && (
+        <HostTerminal
+          host={host}
+          open={!!as}
+          onOpenChange={(open) => !open && setAs(null)}
+          as={as ?? undefined}
+        />
+      )}
     </div>
   )
 }
 
-function RevealButton({ id }: { id: string }) {
-  const [value, setValue] = useState<Record<string, unknown> | null>(null)
-  const reveal = useMutation({
-    mutationFn: () =>
-      api<{ secret: Record<string, unknown> }>(
-        `/api/monitoring/device-credentials/${id}/reveal/`,
-        { method: "POST" }
-      ),
-    onSuccess: (r) => setValue(r.secret),
-    onError: (e) => apiErrorToast(e, "Couldn't reveal the secret"),
-  })
+/** One of the three kinds: whose they are in a line, then its rows. */
+function Kind({
+  title,
+  line,
+  empty = "None yet.",
+  rows,
+  columns,
+  action,
+  footer,
+}: {
+  title: string
+  line: string
+  empty?: string
+  rows: Row[]
+  columns: SimpleColumn<Row>[]
+  action?: ReactNode
+  footer?: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="space-y-2">
+      <div className="flex min-h-8 items-center gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <span className="text-xs text-muted-foreground">
+          {line}
+          {rows.length === 0 && ` ${empty}`}
+        </span>
+        <span className="ml-auto">{action}</span>
+      </div>
+      {rows.length > 0 && (
+        <SimpleTable columns={columns} data={rows} getRowKey={(r) => r.id} />
+      )}
+      {footer}
+    </section>
+  )
+}
+
+function CredentialButtons({
+  credential: c,
+  canReveal,
+  onEdit,
+  onDelete,
+}: {
+  credential?: DeviceCredential
+  canReveal: boolean
+  onEdit?: (c: DeviceCredential) => void
+  onDelete?: (c: DeviceCredential) => void
+}) {
+  if (!c) return null
   return (
     <>
-      <Button
-        size="icon"
-        variant="ghost"
-        className="h-8 w-8"
-        title="Reveal secret"
-        onClick={() => reveal.mutate()}
-      >
-        <Eye className="h-3.5 w-3.5" />
-      </Button>
-      <AlertDialog
-        open={value != null}
-        onOpenChange={(o) => !o && setValue(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revealed secret</AlertDialogTitle>
-            <AlertDialogDescription>
-              This disclosure is recorded in the change log.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <pre
-            tabIndex={0}
-            className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs"
-          >
-            {value ? JSON.stringify(value, null, 2) : ""}
-          </pre>
-          <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setValue(null)}>
-              Close
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {canReveal && c.secret_set && (
+        <RevealSecret
+          title={c.name}
+          objectType="monitoring.devicecredential"
+          writes="POST /api/monitoring/device-credentials/{}/reveal/"
+          load={async () =>
+            secretParts(
+              (
+                await api<{ secret: Record<string, unknown> }>(
+                  `/api/monitoring/device-credentials/${c.id}/reveal/`,
+                  { method: "POST" }
+                )
+              ).secret
+            )
+          }
+        />
+      )}
+      {onEdit && (
+        <IconTip label="Edit">
+          <OutsideGate type="monitoring.devicecredential">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              onClick={() => onEdit(c)}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </OutsideGate>
+        </IconTip>
+      )}
+      {onDelete && (
+        <IconTip label="Delete">
+          <OutsideGate type="monitoring.devicecredential">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              onClick={() => onDelete(c)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </OutsideGate>
+        </IconTip>
+      )}
     </>
   )
 }
@@ -255,12 +656,9 @@ function CredentialForm({
   const isEdit = !!credential
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
-  // An external path is read with the deployment's one store token, so only a
-  // deployment admin may set or change one; the server enforces it. Others
-  // still see an existing external credential's path, read-only, and may turn
-  // it into a managed one.
+  // Only a deployment administrator points one at an external path; for
+  // everybody else the line under the fields says where it is kept.
   const { canManageDeployment: canExternal } = useMe()
-  const showSourceToggle = canExternal || (isEdit && !credential.secret_managed)
 
   const [name, setName] = useState("")
   const [kind, setKind] = useState<DeviceCredential["kind"]>("ssh_password")
@@ -316,37 +714,36 @@ function CredentialForm({
       }
       const base = "/api/monitoring/device-credentials/"
       return isEdit
-        ? api(`${base}${credential.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          })
+        ? // Sending a kept secret somewhere else asks who is there.
+          proven(() =>
+            api(`${base}${credential.id}/`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          )
         : api(base, { method: "POST", body: JSON.stringify(payload) })
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["device-credentials", deviceId] })
+      refreshLogins(qc)
       toast.success(isEdit ? "Credential updated" : "Credential added")
       onClose()
     },
     onError: (err) => {
+      if (err instanceof ProofCancelled) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },
   })
 
-  const secretHint = useMemo(
-    () =>
-      isEdit
-        ? "Leave blank to keep the stored secret."
-        : "Stored in the configured secret manager (local or Vault).",
-    [isEdit]
-  )
+  const secretHint = isEdit ? "Leave empty to keep the saved value" : undefined
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? `Edit ${credential.name}` : "Add credential"}
+            {isEdit ? `Edit ${credential.name}` : "Add login"}{" "}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -395,14 +792,21 @@ function CredentialForm({
             <div />
           </FormRow>
 
-          {showSourceToggle && (
-            <FormCheckbox
-              label="Let Danbyte store the secret for me (recommended)"
-              hint="Keep this checked: type the password or key below and Danbyte saves it in the configured secret store for you (right now that's Vault) - you don't deal with Vault paths at all. Only uncheck it if you want to point at a secret you already manage in Vault yourself."
-              checked={managed}
-              onChange={setManaged}
+          <div className="grid gap-1">
+            {canExternal && (
+              <FormCheckbox
+                label="Kept by Danbyte"
+                checked={managed}
+                onChange={setManaged}
+                info="Off for a secret you already keep in the store yourself: Danbyte then reads it from the path you give."
+              />
+            )}
+            <KeptBy
+              label={!canExternal}
+              managed={managed}
+              store={credential?.secret_set ? credential.secret_provider : ""}
             />
-          )}
+          </div>
 
           {managed ? (
             kind === "ssh_key" || kind === "winrm_cert" ? (
@@ -450,12 +854,8 @@ function CredentialForm({
                 error={fieldErrors.password}
               />
             )
-          ) : (
+          ) : !canExternal ? null : (
             <div className="space-y-2 rounded-md border border-border p-3">
-              <p className="text-xs text-muted-foreground">
-                Advanced - reference a secret that already exists in your store.
-                Most people should leave the box above checked instead.
-              </p>
               <FormRow>
                 <FormSelect
                   label="Store"
@@ -467,7 +867,6 @@ function CredentialForm({
                     { value: "local", label: "Local" },
                     { value: "vault", label: "Vault" },
                   ]}
-                  disabled={!canExternal}
                 />
                 <FormText
                   label="Path"
@@ -475,7 +874,6 @@ function CredentialForm({
                   value={path}
                   onChange={setPath}
                   placeholder="kv/data/team/ssh"
-                  disabled={!canExternal}
                   error={fieldErrors.secret_path}
                 />
               </FormRow>
@@ -483,9 +881,10 @@ function CredentialForm({
           )}
 
           <FormFooter
+            writes="POST /api/monitoring/device-credentials/"
             onCancel={onClose}
             submitting={mutation.isPending}
-            submitLabel={isEdit ? "Save changes" : "Add credential"}
+            submitLabel={isEdit ? "Save changes" : "Add login"}
           />
         </form>
       </DialogContent>
@@ -508,10 +907,11 @@ function DeleteDialog({
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["device-credentials"] })
-      toast.success("Credential deleted")
+      refreshLogins(qc)
+      toast.success("Login deleted")
       onClose()
     },
-    onError: (e) => apiErrorToast(e, "Couldn't delete the credential"),
+    onError: (e) => apiErrorToast(e, "Could not delete the login"),
   })
   return (
     <AlertDialog
@@ -522,13 +922,14 @@ function DeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {credential?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This removes the reference. A managed secret is also deleted from
-            the store; an external one is left in place.
+            The password or key is deleted from the secret store too. If it is
+            in a store you manage yourself, it stays there.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/device-credentials/{}/"
             onClick={(e) => {
               e.preventDefault()
               del.mutate()

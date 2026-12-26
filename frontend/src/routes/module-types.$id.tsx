@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -69,7 +70,15 @@ import {
   LocalityBadge,
   PromoteToGlobalButton,
 } from "@/components/locality-badge"
+import {
+  CopyChangesCard,
+  CopyOfBadge,
+  CopyToSiteButton,
+  LocalCopiesSection,
+  MoveMembersButton,
+} from "@/components/type-copies"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export const Route = createFileRoute("/module-types/$id")({
@@ -104,6 +113,7 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
   // editor under site separation (#559); the row's flags say so.
   const canChange = objCan(m, "change", canDo("moduletype", "change"))
   const canRemove = objCan(m, "delete", canDo("moduletype", "delete"))
+  const { canAssign } = useCatalogScope(m, "moduletype")
   const canPromote =
     !!m.owning_site && editableSites === "all" && canDo("moduletype", "change")
   const goBack = useCallback(() => nav({ to: "/module-types" }), [nav])
@@ -142,17 +152,42 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
         )
       }
       remove={canRemove && <DeleteButton onClick={() => setDeleting(m)} />}
+      actions={
+        <>
+          {!m.owning_site && !m.copied_from && canDo("moduletype", "add") && (
+            <CopyToSiteButton kind="module-types" type={m} />
+          )}
+          {canDo("module", "change") && (
+            <MoveMembersButton
+              kind="module-types"
+              type={m}
+              origin={m.copied_from ?? null}
+            />
+          )}
+        </>
+      }
       hero={
         <DetailHero
           title={m.name}
           badges={
             <>
               <LocalityBadge owningSite={m.owning_site} />
+              {m.copied_from && (
+                <CopyOfBadge kind="module-types" origin={m.copied_from} />
+              )}
               {canPromote && (
                 <PromoteToGlobalButton
                   url={`/api/module-types/${m.id}/promote/`}
                   name={m.name}
                   invalidate={[["module-types"], ["module-type", m.id]]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/module-types/"
+                  entry={m}
+                  invalidate={[["module-types"], ["module-type", m.id]]}
+                  copy={{ detailTo: "/module-types/$id" }}
                 />
               )}
             </>
@@ -175,8 +210,20 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        {m.copied_from && (
+          <div className="mb-6">
+            <CopyChangesCard
+              kind="module-types"
+              type={{ ...m, copied_from: m.copied_from }}
+              memberCount={m.module_count}
+            />
+          </div>
+        )}
         <div className="grid gap-6 lg:grid-cols-2">
           <KvCard title="Module type" rows={rows} />
+          {!m.copied_from && !m.owning_site && (
+            <LocalCopiesSection kind="module-types" type={m} />
+          )}
           <CustomFieldValues
             model="moduletype"
             values={m.custom_fields}
@@ -695,6 +742,7 @@ function ModulePowerPortTemplateDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/module-power-port-templates/", open ? template : null)
   const saveObject = useSaveObject()
   const choices = useDcimChoices()
   const [name, setName] = useState("")
@@ -731,6 +779,7 @@ function ModulePowerPortTemplateDialog({
           objectType: "api.modulepowerporttemplate",
           endpoint: "/api/module-power-port-templates/",
           id: template?.id,
+          base: template,
           payload: { ...payload, name: n },
         })
       if (editing) {
@@ -838,6 +887,7 @@ function ModuleInterfaceTemplateDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/module-interface-templates/", open ? template : null)
   const saveObject = useSaveObject()
   const choices = useDcimChoices()
   const [name, setName] = useState("")
@@ -869,6 +919,7 @@ function ModuleInterfaceTemplateDialog({
           objectType: "api.moduleinterfacetemplate",
           endpoint: "/api/module-interface-templates/",
           id: editing ? template!.id : undefined,
+          base: template,
           payload: { ...payload, name: n },
         })
       if (editing) {

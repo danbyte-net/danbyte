@@ -16,6 +16,7 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { useMe } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
 import { PortReservationDialog } from "@/components/port-reservation-dialog"
+import { PersonLink } from "@/components/user-avatar"
 
 // Direct holds on single uncabled ports - the planning half of cabling that
 // doesn't know its far end yet. Rows disappear on their own when a cable
@@ -180,7 +181,12 @@ function PortReservationsPage() {
           },
         },
         cell: ({ row }) =>
-          row.original.claimed_by || (
+          row.original.claimed_by ? (
+            <PersonLink
+              name={row.original.claimed_by}
+              username={row.original.claimed_by}
+            />
+          ) : (
             <span className="text-muted-foreground">-</span>
           ),
       },

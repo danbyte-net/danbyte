@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { Paginated } from "@/lib/api"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -62,6 +63,7 @@ export function useRoutingSave<T extends { id: string }>({
   endpoint,
   queryKey,
   id,
+  base,
   label,
   onSaved,
 }: {
@@ -70,15 +72,18 @@ export function useRoutingSave<T extends { id: string }>({
   endpoint: string
   queryKey: string
   id?: string
+  /** The object the form was filled from. */
+  base?: { id?: string } | null
   label: (saved: T) => string
   onSaved: (saved: T) => void
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  const opened = useOpened(id ? base : null, endpoint)
   const saveObject = useSaveObject()
   const mutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      saveObject<T>({ objectType, endpoint, id, payload }),
+      saveObject<T>({ objectType, endpoint, id, base: opened, payload }),
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: [queryKey] })
       qc.invalidateQueries({ queryKey: [`${queryKey}-picker`] })

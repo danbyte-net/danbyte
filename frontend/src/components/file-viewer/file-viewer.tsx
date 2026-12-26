@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { Text } from "@codemirror/state"
@@ -123,7 +124,7 @@ function download(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }))
   const a = document.createElement("a")
   a.href = url
-  a.download = name
+  a.download = savedName(name)
   document.body.appendChild(a)
   a.click()
   a.remove()

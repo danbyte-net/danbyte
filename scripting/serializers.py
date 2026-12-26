@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from rest_framework import serializers
 
 from api.serializers import ObjectPermsSerializerMixin
+from auth_api.people_scope import PersonId, PersonName, keep_hidden, people_list
+from auth_api.write_modes import MODES, PROPOSE
 from core.cadence import Cadence, CadenceError, Retention
 
 from .models import MAX_TIMEOUT, Script, ScriptOutput, ScriptRun
@@ -20,7 +21,7 @@ PARAM_TYPES = ("string", "text", "integer", "decimal", "boolean", "choice", "obj
 # any of them un-approves a trusted script (#317).
 EXECUTED_FIELDS = ("source", "language", "params_schema", "schedule_params")
 # How much a run's token may do; a higher rank is wider access.
-_SCOPE_RANK = {"read": 0, "full": 1}
+_SCOPE_RANK = {mode: rank for rank, mode in enumerate(MODES)}
 
 
 def validate_params_schema(value):
@@ -99,10 +100,9 @@ def coerce_params(schema, values: dict) -> dict:
 class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
     rbac_extra_actions = ("run", "trust")
 
-    owner_name = serializers.CharField(source="owner.username", read_only=True, default=None)
-    shared_users = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=get_user_model().objects.all(), required=False
-    )
+    owner_name = PersonName(source="owner")
+    owner = PersonId(source="owner_id")
+    shared_users = people_list(required=False)
     shared_groups = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Group.objects.all(), required=False
     )
@@ -192,6 +192,11 @@ class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"visibility": ["You cannot publish a script to everyone."]}
                 )
+        if attrs.get("token_scope") == PROPOSE and (
+                instance is not None and instance.trusted):
+            raise serializers.ValidationError({"token_scope": [
+                "A trusted script reaches the database directly, so it can't be kept to "
+                "proposing. Withdraw its trust first."]})
         if request is not None:
             self._check_share_targets(attrs, request)
             if instance is not None:
@@ -281,6 +286,7 @@ class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
                 "script %s: trusted cleared by an edit from %s", instance.pk,
                 getattr(self.context.get("request"), "user", None),
             )
+        keep_hidden(instance, validated_data, "shared_users")
         return super().update(instance, validated_data)
 
     def _check_share_targets(self, attrs, request):
@@ -319,12 +325,8 @@ class ScriptOutputSerializer(serializers.ModelSerializer):
 
 class ScriptRunSerializer(serializers.ModelSerializer):
     script_name = serializers.CharField(source="script.name", read_only=True)
-    started_by_name = serializers.CharField(
-        source="started_by.username", read_only=True, default=None
-    )
-    run_as_name = serializers.CharField(
-        source="run_as_user.username", read_only=True, default=None
-    )
+    started_by_name = PersonName(source="started_by")
+    run_as_name = PersonName(source="run_as_user")
     outputs = ScriptOutputSerializer(many=True, read_only=True)
     duration_seconds = serializers.FloatField(read_only=True)
 
@@ -342,6 +344,16 @@ class ScriptRunSerializer(serializers.ModelSerializer):
 class ScriptRunDetailSerializer(ScriptRunSerializer):
     """The run page: everything above plus the log and the code that ran."""
 
+    #: The change set it proposed, when it only proposes.
+    change_set = serializers.SerializerMethodField()
+
+    def get_change_set(self, obj) -> dict | None:
+        from planning.models import ChangeSet
+
+        cs = ChangeSet.objects.filter(proposer_key=f"run:{obj.pk}").order_by(
+            "-created_at").first()
+        return cs and {"id": str(cs.pk), "name": cs.name}
+
     class Meta(ScriptRunSerializer.Meta):
-        fields = [*ScriptRunSerializer.Meta.fields, "log", "source"]
+        fields = [*ScriptRunSerializer.Meta.fields, "log", "source", "change_set"]
         read_only_fields = fields

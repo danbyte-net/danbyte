@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
  * "A change is planned for this object."
  *
  * Deliberately unlike its neighbours on a device hero: compliance is an amber
- * warning triangle ("a rule you wrote isn't satisfied"), drift is compare-arrows
+ * warning triangle ("a compliance rule isn't met"), drift is compare-arrows
  * ("the device reports something else"). This is a calendar clock in the primary
  * tint - informational and scheduled, not wrong-now - because a planned change
  * means *nothing is wrong yet*. Renders nothing when nothing is planned, so it

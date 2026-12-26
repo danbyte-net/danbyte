@@ -29,6 +29,9 @@ export interface ModelPort {
   s?: [number, number]
   u?: V3
   r?: number
+  /** The opening's corners when it is no rectangle (an RJ45's latch notch):
+   * x, y, x, y, … in shares of its width and height. */
+  o?: number[]
 }
 
 export interface ModelPortsDoc {

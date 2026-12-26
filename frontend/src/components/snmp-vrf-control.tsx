@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -93,31 +94,33 @@ export function SnmpVrfControl({
   const vrfList = vrfs.data.results
   const offered = new Set([INHERIT, ...vrfList.map((v) => v.id)])
   return (
-    <Select
-      value={picked.value ?? INHERIT}
-      onValueChange={(v) => {
-        // Only a pick of an offered row, under a real gesture, is a change
-        // worth keeping. The hidden native select reports its own changes -
-        // autofill on load (#125), or "" when the stored VRF is no longer
-        // offered (#324) - and neither is a user clearing the binding.
-        if (!v || !offered.has(v) || !isUserInitiated()) return
-        picked.pick(v === INHERIT ? null : v)
-      }}
-      disabled={!canEdit || set.isPending}
-    >
-      <SelectTrigger aria-label={ariaLabel} className="h-8 w-60 text-xs">
-        <SelectValue placeholder="-" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={INHERIT}>
-          {effective ? `Inherit (${effective.name})` : "Inherit / none"}
-        </SelectItem>
-        {vrfList.map((v) => (
-          <SelectItem key={v.id} value={v.id}>
-            {v.name}
+    <WriteGate writes="PUT /api/monitoring/snmp-vrf-binding/{}/{}/">
+      <Select
+        value={picked.value ?? INHERIT}
+        onValueChange={(v) => {
+          // Only a pick of an offered row, under a real gesture, is a change
+          // worth keeping. The hidden native select reports its own changes -
+          // autofill on load (#125), or "" when the stored VRF is no longer
+          // offered (#324) - and neither is a user clearing the binding.
+          if (!v || !offered.has(v) || !isUserInitiated()) return
+          picked.pick(v === INHERIT ? null : v)
+        }}
+        disabled={!canEdit || set.isPending}
+      >
+        <SelectTrigger aria-label={ariaLabel} className="h-8 w-60 text-xs">
+          <SelectValue placeholder="-" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={INHERIT}>
+            {effective ? `Inherit (${effective.name})` : "Inherit / none"}
           </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+          {vrfList.map((v) => (
+            <SelectItem key={v.id} value={v.id}>
+              {v.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </WriteGate>
   )
 }

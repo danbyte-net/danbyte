@@ -198,7 +198,9 @@ describe("the Vulnerabilities page", () => {
     mount("/vulnerabilities")
     expect(await screen.findByText("Vulnerability data is off")).toBeTruthy()
     expect(
-      screen.getByText("Settings → General → Vulnerability data")
+      screen.getByText(
+        "Settings → Vulnerabilities & lifecycle → Vulnerability data"
+      )
     ).toBeTruthy()
     expect(calls().some((p) => p.startsWith("/api/vulnerabilities/?"))).toBe(
       false

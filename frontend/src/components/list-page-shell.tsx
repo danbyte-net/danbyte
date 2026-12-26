@@ -1,21 +1,22 @@
 import { usePageTitle } from "@/lib/page-title"
 import { useCallback, useId, useMemo, useState } from "react"
 import type { ReactNode } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useRouterState } from "@tanstack/react-router"
 import type { LinkProps } from "@tanstack/react-router"
 import { AlertTriangle, ChevronLeft, ChevronRight, Search } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
-import {
-  NarrowRailSheet,
-  type NarrowRail,
-} from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { SavedViews, type SavedViewsProps } from "@/components/saved-views"
 import { FacetVisibilityProvider } from "@/components/filter-rail"
+import { AllSitesButton } from "@/components/site-switcher"
+import { useListSite } from "@/lib/use-working-site"
 import { useListFacetPrefs } from "@/lib/use-facet-prefs"
 import { ListToolbarContext } from "@/lib/list-toolbar"
 import type { ListToolbar } from "@/lib/list-toolbar"
@@ -56,6 +57,8 @@ import {
 
 export function ListPageShell({
   title,
+  tabs,
+  embedded,
   backTo,
   backLabel,
   count,
@@ -67,10 +70,14 @@ export function ListPageShell({
   query,
   page,
   summary,
-  narrowRail,
   children,
 }: {
   title: string
+  /** Views of the same list, beside its title. */
+  tabs?: ReactNode
+  /** Inside a page that shows its own heading (a tab): the title is not
+   * drawn a second time. */
+  embedded?: boolean
   /** Sub-list pages (a view *of* another list, e.g. /racks/elevations) get the
    * same breadcrumb back-link DetailShell renders - pass the parent list route
    * and its label. Omit on a top-level list. */
@@ -78,7 +85,10 @@ export function ListPageShell({
   backLabel?: string
   /** Row-count chip next to the title. Omit to hide it. */
   count?: number
-  /** Filter rail (typically `useTableFilters().rail`) rendered to the left. */
+  /** Filter rail (typically `useTableFilters().rail`) rendered to the left;
+   * the Filters button in the toolbar row shows and hides it. Pass null, not
+   * undefined, for a rail that comes with the rows: the button then keeps its
+   * place while they load. */
   rail?: ReactNode
   /** Search box in the toolbar row over the table - the shell renders the
    * icon + input. */
@@ -112,10 +122,6 @@ export function ListPageShell({
   /** A row above the table once data is ready - e.g. count chips that apply
    * a facet (the Lifecycle page's windows). */
   summary?: ReactNode
-  /** The rail for a window too narrow to show it: a toolbar-row button
-   * (below `lg`) opening it in a sheet from the left. `content` gets a
-   * `close`. */
-  narrowRail?: NarrowRail
   /** The table (and any dialogs/bulk bars) - rendered once data is ready. */
   children: ReactNode
 }) {
@@ -123,6 +129,10 @@ export function ListPageShell({
   // Facets the user hid on this list (#285), for the rail to honour.
   const facetPrefs = useListFacetPrefs()
   const cap = listCap(page)
+  // Set when the working site narrows this page's rows.
+  const emptySite = useListSite(
+    useRouterState({ select: (s) => s.location.pathname })
+  )
   // The toolbar row the page's table moves its controls into.
   const bodyId = useId()
   const [slot, setSlot] = useState<HTMLElement | null>(null)
@@ -141,7 +151,7 @@ export function ListPageShell({
     },
     [bodyId]
   )
-  const hasToolbar = !!(search || narrowRail)
+  const hasToolbar = !!(search || rail)
   const toolbar = useMemo<ListToolbar | null>(
     () => (hasToolbar ? { slot, owner, claim } : null),
     [hasToolbar, slot, owner, claim]
@@ -151,9 +161,7 @@ export function ListPageShell({
   const shell = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1">
-        <FacetVisibilityProvider value={facetPrefs}>
-          {rail}
-        </FacetVisibilityProvider>
+        {rail}
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The controls wrap under the title when they don't fit beside it,
@@ -173,8 +181,9 @@ export function ListPageShell({
                 </h1>
               </nav>
             ) : (
-              <h1 className="text-base font-semibold">{title}</h1>
+              !embedded && <h1 className="text-base font-semibold">{title}</h1>
             )}
+            {tabs}
             {count !== undefined && (
               <Badge variant={cap ? "warning" : "secondary"}>
                 {cap ? listCapCount(count, cap) : count}
@@ -182,7 +191,7 @@ export function ListPageShell({
             )}
             <div className="ml-auto flex grow flex-wrap items-center justify-end gap-2">
               {actions}
-              {add}
+              <OutsideGate>{add}</OutsideGate>
             </div>
           </header>
           {/* Focusable, so a keyboard can scroll it when the content has
@@ -199,8 +208,13 @@ export function ListPageShell({
               // the left, the table's selection, Download and Columns (moved
               // up here by the table) on the right. It sits outside the
               // loading switch, so the search box never remounts mid-typing.
-              <div className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5">
-                {narrowRail && <NarrowRailSheet rail={narrowRail} />}
+              <div
+                data-list-tools
+                className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5"
+              >
+                <FiltersButton
+                  pending={rail !== undefined && !!query?.isLoading}
+                />
                 {savedViews && search && (
                   <SavedViews
                     objectType={savedViews.objectType}
@@ -231,6 +245,12 @@ export function ListPageShell({
               <Loading />
             ) : query?.isError ? (
               <QueryError error={query.error} />
+            ) : emptySite && count === 0 ? (
+              <EmptyState title={`Nothing at ${emptySite.name}`}>
+                <div className="mt-3">
+                  <AllSitesButton />
+                </div>
+              </EmptyState>
             ) : (
               <>
                 {cap && (
@@ -255,7 +275,9 @@ export function ListPageShell({
   return (
     <ListCapContext.Provider value={cap}>
       <ListToolbarContext.Provider value={toolbar}>
-        {shell}
+        <FacetVisibilityProvider value={facetPrefs}>
+          <FilterPanelScope rail={rail}>{shell}</FilterPanelScope>
+        </FacetVisibilityProvider>
       </ListToolbarContext.Provider>
     </ListCapContext.Provider>
   )

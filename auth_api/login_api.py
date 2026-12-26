@@ -23,7 +23,11 @@ from datetime import UTC, datetime
 from django.conf import settings
 from django.contrib.auth import (
     authenticate,
+)
+from django.contrib.auth import (
     login as auth_login,
+)
+from django.contrib.auth import (
     logout as auth_logout,
 )
 from django.contrib.auth.models import User
@@ -32,6 +36,7 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_POST
 
+from . import prove
 from .models import UserProfile
 
 EMAIL_CODE_TTL = 600  # seconds an emailed code stays valid
@@ -205,13 +210,14 @@ def _gen_code() -> str:
 TOTP_WINDOW = 1
 
 
-def _totp_consume(profile: UserProfile, secret: str, code: str) -> bool:
+def _totp_consume(profile: UserProfile, secret: str, code: str, *, first=False) -> bool:
     """Check ``code`` against ``secret`` and burn its time step.
 
     A code is accepted once: a step at or before the last accepted one is
     refused, so a code seen over a shoulder or kept in a log can't be replayed
     inside its window (#320). The profile row is locked for the check so two
-    concurrent attempts with the same code can't both pass.
+    concurrent attempts with the same code can't both pass. ``first``: a new
+    secret, which the step the old one was last used in says nothing about.
     """
     import pyotp
     from pyotp.utils import strings_equal
@@ -223,12 +229,12 @@ def _totp_consume(profile: UserProfile, secret: str, code: str) -> bool:
     base = totp.timecode(now)
     with transaction.atomic():
         row = UserProfile.objects.select_for_update().get(pk=profile.pk)
-        last = row.totp_last_used_step
+        last = None if first else row.totp_last_used_step
         for offset in range(-TOTP_WINDOW, TOTP_WINDOW + 1):
             step = base + offset
             if last is not None and step <= last:
                 continue
-            if strings_equal(code, totp.at(now, offset)):
+            if strings_equal(code, totp.at(now, counter_offset=offset)):
                 row.totp_last_used_step = step
                 row.save(update_fields=["totp_last_used_step"])
                 profile.totp_last_used_step = step
@@ -308,39 +314,27 @@ def _tenant_local(user, tenant) -> bool:
 
 def _send_email_code(user, code: str) -> None:
     from core import email as ek
-    from core.models import DeploymentSettings
 
-    dep = DeploymentSettings.load()
-    name = dep.deployment_name or "Danbyte"
-    minutes = EMAIL_CODE_TTL // 60
-    text = (
-        f"Your {name} verification code is {code}.\n\n"
-        f"It expires in {minutes} minutes. If you didn't try to sign in, you "
-        f"can safely ignore this email.\n"
-    )
-    html = ek.render_layout(
-        "Your sign-in code",
-        ek.paragraph("Enter this code to finish signing in:")
-        + ek.code_line(code)
-        + ek.muted(
-            f"It expires in {minutes} minutes. If you didn't try to sign in, "
-            f"you can safely ignore this email."
-        ),
-        deployment_name=name,
-        kicker="Sign-in",
-        preheader=f"Your {name} verification code",
-    )
     # No active tenant at login time - best-effort: the user's last tenant's
     # SMTP override when that tenant is all the account reaches or the
     # deployment has no relay, else the deployment relay (mail_tenant_for).
     profile = getattr(user, "profile", None)
-    ek.send_html_email(
-        f"{name} sign-in code: {code}",
-        [user.email],
-        html_body=html,
-        text_body=text,
-        tenant=mail_tenant_for(user, profile.current_tenant_id if profile else None),
-    )
+    ek.send_mail(code_mail(code), [user.email], tenant=mail_tenant_for(
+        user, profile.current_tenant_id if profile else None))
+
+
+def code_mail(code: str, *, name: str = ""):
+    """The mail with a sign-in code. No link: nobody should get used to one."""
+    from core import email as ek
+
+    name = name or _deployment_name()
+    return ek.compose(
+        f"{name} sign-in code: {code}", "Enter this code to finish signing in:",
+        ek.Part(ek.code_line(code), code),
+        ek.small(f"The code works for {EMAIL_CODE_TTL // 60} minutes. If you did not try to "
+                 "sign in, someone knows your password. Change your password."),
+        title="Your sign-in code", kicker="Sign-in", name=name,
+        why="Someone signed in to your account with the right password.")
 
 
 def _begin_email_challenge(request, user) -> None:
@@ -476,6 +470,8 @@ def mfa_verify_api(request):
     backend = pending.get("backend") or "django.contrib.auth.backends.ModelBackend"
     request.session.pop(SESSION_KEY, None)
     auth_login(request, user, backend=backend)
+    if method == "totp":
+        prove.signed_in_with_totp(request, user)
     return JsonResponse({"ok": True})
 
 
@@ -510,6 +506,29 @@ def logout_api(request):
 
 
 # ─── Invite / set-your-own-password (GDPR-friendly account creation) ──────────
+class NoAddress(ValueError):
+    """A link can't be mailed: Danbyte doesn't know its own address, and what
+    the request says it is can't be trusted."""
+
+    def __init__(self):
+        super().__init__(
+            "Danbyte doesn't know its own address, so it can't mail a link. An "
+            "administrator sets it under Settings, Email.")
+
+
+def link_base(request) -> str:
+    """The address a mailed link starts with: the install's own, else the one
+    the administrator's browser uses, only when its host is named in
+    ALLOWED_HOSTS. Never any other Host header: the link carries a token, and
+    would lead it wherever the header says."""
+    from core.public_url import public_url, request_origin
+
+    base = public_url() or request_origin(request)
+    if not base:
+        raise NoAddress()
+    return base
+
+
 def build_set_password_url(request, user) -> str:
     """A one-time set-password link for ``user``. The token is Django's signed
     password-reset token (tied to the current password hash + last_login), so it
@@ -518,55 +537,61 @@ def build_set_password_url(request, user) -> str:
     from django.utils.encoding import force_bytes
     from django.utils.http import urlsafe_base64_encode
 
-    from core.models import DeploymentSettings
-
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = default_token_generator.make_token(user)
-    path = f"/set-password?uid={uid}&token={token}"
-    base = (DeploymentSettings.load().public_base_url or "").rstrip("/")
-    return base + path if base else request.build_absolute_uri(path)
+    return f"{link_base(request)}/set-password?uid={uid}&token={token}"
+
+
+def invite_mail(username: str, url: str, *, known: bool = False, name: str = ""):
+    """The mail with the one-time link. ``known``: the account was used before,
+    so it is a new password and not an invitation."""
+    from django.conf import settings
+
+    from core import email as ek
+
+    name = name or _deployment_name()
+    days = max(1, settings.PASSWORD_RESET_TIMEOUT // 86400)
+    works = (f"The link works once, for {days} day{'s' if days != 1 else ''}. If you weren't "
+             "expecting this, you can ignore this email.")
+    if known:
+        subject = f"Choose a new password for {name}"
+        lead = (f"An administrator sent you this link to choose a new password for your {name} "
+                "account. Your password stays as it is until you do.")
+        why, kicker = "An administrator asked for a new password for your account.", "Password"
+    else:
+        subject = f"You've been invited to {name}"
+        lead = f"An administrator created a {name} account for you. Choose a password to use it."
+        why, kicker = "An account was created with this address.", "Invitation"
+    # The link starts with the base the caller chose, so the button is whole.
+    base, _slash, path = url.partition("/set-password")
+    return ek.compose(
+        subject, lead, ek.facts([("Username", username), ("Danbyte", base)]),
+        path=f"/set-password{path}", action="Choose your password", base=base,
+        after=(ek.small(works),), why=why, kicker=kicker, name=name)
+
+
+def _deployment_name() -> str:
+    from core.models import DeploymentSettings
+
+    return DeploymentSettings.load().deployment_name or "Danbyte"
 
 
 def send_invite_email(request, user) -> None:
     """Email a new user a link to choose their own password. The admin never
     sets or sees a credential - the account stays login-disabled until the user
-    follows the link."""
-    from core import email as ek
-    from core.models import DeploymentSettings
-
-    dep = DeploymentSettings.load()
-    name = dep.deployment_name or "Danbyte"
+    follows the link. :class:`NoAddress` when no link can be made."""
     # The inviting admin acts inside a tenant - use its SMTP override for an
     # account that works in that tenant alone, or when the deployment has no
     # relay of its own (mail_tenant_for).
     from api.views import _get_active_tenant
+    from core import email as ek
 
-    url = build_set_password_url(request, user)
-    text = (
-        f"An administrator created a {name} account for you "
-        f"({user.get_username()}).\n\n"
-        f"Choose your password to activate it:\n{url}\n\n"
-        f"If you weren't expecting this, you can ignore this email.\n"
-    )
-    html = ek.render_layout(
-        f"You've been invited to {name}",
-        ek.paragraph(
-            f"An administrator created a {name} account for you "
-            f"({user.get_username()}). Choose a password to activate it."
-        )
-        + ek.email_button(url, "Choose your password")
-        + ek.muted("If you weren't expecting this, you can ignore this email."),
-        deployment_name=name,
-        kicker="Invitation",
-        preheader=f"Activate your {name} account",
-    )
-    ek.send_html_email(
-        f"You've been invited to {name}",
-        [user.email],
-        html_body=html,
-        text_body=text,
-        tenant=mail_tenant_for(user, _get_active_tenant(request)),
-    )
+    mail = invite_mail(user.get_username(), build_set_password_url(request, user),
+                       known=user.last_login is not None or user.has_usable_password())
+    ek.send_mail(mail, [user.email], tenant=mail_tenant_for(user, _get_active_tenant(request)))
+    from audit import access
+
+    access.note(access.USER, user, "link_to_choose_a_password", "sent")
 
 
 @require_POST
@@ -604,16 +629,22 @@ def set_password_api(request):
         return JsonResponse({"detail": " ".join(exc.messages)}, status=400)
 
     user.set_password(password)
-    user.save(update_fields=["password"])
+    from audit.context import by_the_owner
+
+    with by_the_owner(user, "Password set through an emailed link"):
+        user.save(update_fields=["password"])
     return JsonResponse({"ok": True, "username": user.get_username()})
 
 
 # ─── TOTP enrolment (preferences page, or a pending login that requires it) ──
 @require_POST
 def totp_setup_api(request):
-    user, _ = _enrolling_user(request)
+    user, pending_login = _enrolling_user(request)
     if user is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
+    # Not in a sign-in that requires one: the password was typed just now.
+    if pending_login is None and (no := prove.refusal(request, user)):
+        return no
     import pyotp
 
     from core.models import DeploymentSettings
@@ -636,6 +667,8 @@ def totp_confirm_api(request):
     user, pending_login = _enrolling_user(request)
     if user is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
+    if pending_login is None and (no := prove.refusal(request, user)):
+        return no
     data = _json(request) or {}
     code = (data.get("code") or "").strip()
     profile = _profile(user)
@@ -649,7 +682,7 @@ def totp_confirm_api(request):
         )
     # The confirming code is consumed too, so it can't be replayed at the
     # sign-in that follows.
-    if not _totp_consume(profile, pending, code):
+    if not _totp_consume(profile, pending, code, first=True):
         if pending_login is not None:
             # Same guess cap as the verify step: the pending login is burnt
             # when it's reached.
@@ -677,21 +710,20 @@ def totp_confirm_api(request):
         backend = pending_login.get("backend") or "django.contrib.auth.backends.ModelBackend"
         request.session.pop(SESSION_KEY, None)
         auth_login(request, user, backend=backend)
+    # A signed-in person proved who they are before enrolling it.
+    prove.signed_in_with_totp(request, user)
     return JsonResponse({"ok": True})
 
 
 @require_POST
 def totp_disable_api(request):
-    """Remove the authenticator. Needs the account password or a current code
-    - holding a signed-in session is not enough (#320) - and never removes
-    the only second factor of an account that requires one."""
+    """Remove the authenticator. Needs a fresh proof that it's them - holding a
+    signed-in session is not enough (#320) - and never removes the only second
+    factor of an account that requires one."""
     if not request.user.is_authenticated:
         return JsonResponse({"detail": "Authentication required."}, status=401)
     user = request.user
     profile = _profile(user)
-    data = _json(request) or {}
-    password = data.get("password") or ""
-    code = (data.get("code") or "").strip()
 
     if (
         profile.require_mfa
@@ -704,21 +736,8 @@ def totp_disable_api(request):
                        "address first, or ask an administrator."},
             status=400,
         )
-    if not _reserve_mfa_attempt(user):
-        return JsonResponse(
-            {"detail": "Too many incorrect attempts - try again later."}, status=429
-        )
-
-    ok = bool(code) and _totp_consume(profile, (profile.secrets or {}).get("totp"), code)
-    if not ok and password:
-        who = authenticate(request, username=user.get_username(), password=password)
-        ok = who is not None and who.pk == user.pk
-    if not ok:
-        return JsonResponse(
-            {"detail": "Enter your password or a current authenticator code."},
-            status=400,
-        )
-    _clear_mfa_failures(user)
+    if no := prove.refusal(request, user):
+        return no
 
     sec = dict(profile.secrets or {})
     sec.pop("totp", None)

@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CalendarClock,
@@ -19,11 +19,13 @@ import {
   type PlanningCalendarTask,
 } from "@/lib/api"
 import { daysBetween, useDateFormat } from "@/lib/datetime"
+import { isOtherZone, placeOf } from "@/lib/zones"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { PlanningNav } from "@/components/planning/planning-nav"
 import {
   Select,
   SelectContent,
@@ -44,6 +46,7 @@ import {
   monthCells,
 } from "@/components/planning/calendar-month"
 import { CalendarTimeGrid } from "@/components/planning/calendar-timegrid"
+import { ChangePanel } from "@/components/planning/change-panel"
 import { AddTaskButton } from "@/components/planning/add-task"
 import { usePageTitle } from "@/lib/page-title"
 
@@ -55,7 +58,15 @@ export const Route = createFileRoute("/planning/calendar")({
   // linked and reloaded: ?view=week&day=2026-08-17&board=…
   validateSearch: (
     s: Record<string, unknown>
-  ): { month?: string; day?: string; view?: CalView; board?: string } => ({
+  ): {
+    month?: string
+    day?: string
+    view?: CalView
+    board?: string
+    set?: string
+  } => ({
+    // The change set whose panel is open, linked from a mail.
+    ...(typeof s.set === "string" ? { set: s.set } : {}),
     ...(typeof s.month === "string" ? { month: s.month } : {}),
     ...(typeof s.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.day)
       ? { day: s.day }
@@ -100,6 +111,7 @@ function CalendarPage() {
     day: dayParam,
     view = "month",
     board,
+    set: opened,
   } = Route.useSearch()
   const navigate = Route.useNavigate()
   const { today, settings, formatDate } = useDateFormat()
@@ -155,6 +167,7 @@ function CalendarPage() {
     queryKey: ["planning-boards"],
     queryFn: () =>
       api<Paginated<PlanningBoard>>("/api/planning/boards/?page_size=100"),
+    enabled: canDo("board", "view"),
   })
 
   const dataQ = useQuery({
@@ -237,15 +250,8 @@ function CalendarPage() {
       {/* Below sm (a phone) both bars wrap and the controls grow to 44px
           touch targets; from sm up they are one row each, as before. */}
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:h-14 sm:flex-nowrap sm:py-0 lg:px-6">
-        <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Button variant="ghost" size="sm" asChild className="h-6 px-1">
-            <Link to="/planning">
-              <ChevronLeft className="h-3 w-3" /> Boards
-            </Link>
-          </Button>
-          <ChevronRight className="h-3 w-3 opacity-60" />
-          <h1 className="text-sm font-semibold text-foreground">Calendar</h1>
-        </nav>
+        <h1 className="text-base font-semibold">Calendar</h1>
+        <PlanningNav value="calendar" />
 
         <div className="ml-auto flex items-center gap-2 max-sm:w-full">
           {counts && (
@@ -304,27 +310,29 @@ function CalendarPage() {
               )}
             </span>
           )}
-          <Select
-            value={board ?? ALL_BOARDS}
-            onValueChange={(v) =>
-              setSearch({ board: v === ALL_BOARDS ? undefined : v })
-            }
-          >
-            <SelectTrigger
-              aria-label="Board"
-              className="h-8 w-44 text-xs max-sm:h-11 max-sm:min-w-0 max-sm:flex-1"
+          {canDo("board", "view") && (
+            <Select
+              value={board ?? ALL_BOARDS}
+              onValueChange={(v) =>
+                setSearch({ board: v === ALL_BOARDS ? undefined : v })
+              }
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_BOARDS}>All boards</SelectItem>
-              {boards.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                aria-label="Board"
+                className="h-8 w-44 text-xs max-sm:h-11 max-sm:min-w-0 max-sm:flex-1"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_BOARDS}>All boards</SelectItem>
+                {boards.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {/* A new task lands on the day in view and the board filtered to. */}
           <AddTaskButton
             defaultBoard={board ?? null}
@@ -384,9 +392,12 @@ function CalendarPage() {
               ))}
             </SelectContent>
           </Select>
-          <Badge variant="secondary" className="font-normal">
-            {settings.timezone}
-          </Badge>
+          {/* Only when these aren't the computer's own times. */}
+          {isOtherZone(new Date().toISOString(), settings.timezone) && (
+            <Badge variant="warning" className="font-normal">
+              {placeOf(settings.timezone)} time
+            </Badge>
+          )}
         </div>
       </div>
 
@@ -429,6 +440,10 @@ function CalendarPage() {
           />
         )}
       </div>
+      <ChangePanel
+        event={dataQ.data?.change_sets?.find((e) => e.id === opened)}
+        onClose={() => setSearch({ set: undefined })}
+      />
     </div>
   )
 }

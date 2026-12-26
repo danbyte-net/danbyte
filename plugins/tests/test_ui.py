@@ -6,7 +6,9 @@ from rest_framework.test import APITestCase
 
 from auth_api.models import UserProfile
 from core.models import Organization, Tenant
+from plugins import ui_registry
 from plugins.models import PluginConfig
+from plugins.ui_registry import NavItemSpec, NavSectionSpec, ui_payload
 
 UI_URL = "/api/plugins/ui/"
 
@@ -45,3 +47,38 @@ class PluginUiTests(APITestCase):
     def test_requires_auth(self):
         self.client.logout()
         self.assertIn(self.client.get(UI_URL).status_code, (401, 403))
+
+
+class NavPlacementTests(APITestCase):
+    """Where a plugin's menu entries start out (#589)."""
+
+    def setUp(self):
+        self.nav, self.sections = list(ui_registry._NAV), list(ui_registry._SECTIONS)
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        ui_registry._NAV[:] = self.nav
+        ui_registry._SECTIONS[:] = self.sections
+
+    def test_an_item_scrolls_with_its_section_unless_it_asks(self):
+        ui_registry.register_nav_item(NavItemSpec(plugin="acme", title="A", url="/p/acme/a"))
+        ui_registry.register_nav_item(
+            NavItemSpec(plugin="acme", title="B", url="/p/acme/b", bottom=True))
+        nav = ui_payload({"acme"})["nav"]
+        self.assertEqual([(n["title"], n["bottom"]) for n in nav], [("A", False), ("B", True)])
+
+    def test_a_section_is_sent_for_enabled_plugins_only(self):
+        ui_registry.register_nav_section(
+            NavSectionSpec(plugin="acme", title="Acme", bottom=True))
+        self.assertEqual(ui_payload({"acme"})["sections"],
+                         [{"plugin": "acme", "title": "Acme", "bottom": True}])
+        self.assertEqual(ui_payload({"other"})["sections"], [])
+
+    def test_bottom_must_be_a_bool(self):
+        # "no" is truthy: it would put the entry where it was told not to.
+        for bad in ("no", 1, None):
+            with self.subTest(value=bad):
+                with self.assertRaisesMessage(TypeError, "plugin 'acme': bottom must be"):
+                    NavItemSpec(plugin="acme", title="A", url="/p/acme/a", bottom=bad)
+                with self.assertRaisesMessage(TypeError, "plugin 'acme': bottom must be"):
+                    NavSectionSpec(plugin="acme", title="Acme", bottom=bad)

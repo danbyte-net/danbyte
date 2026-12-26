@@ -3,12 +3,13 @@ import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, History, Plus, Send, Trash2 } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type { ChatConversation, ChatConversationDetail } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useChatSocket } from "@/lib/use-chat-socket"
 import { usePageContext } from "@/lib/use-page-context"
-import type { ChatTurn } from "@/lib/use-chat-socket"
+import type { ChatToolCall, ChatTurn } from "@/lib/use-chat-socket"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -141,8 +142,8 @@ export function ChatPanel({
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {!configured ? (
               <EmptyState title="No model is configured">
-                A deployment admin connects one under{" "}
-                <Link to="/settings/security" className="link">
+                An administrator connects one under{" "}
+                <Link {...toSetting("integrations.model")} className="link">
                   Settings → Security
                 </Link>
                 .
@@ -163,7 +164,9 @@ export function ChatPanel({
                   key={turn.id}
                   turn={turn}
                   busy={chat.busy}
-                  onAnswer={(answer) => chat.ask(answer, pageContext)}
+                  onAnswer={(answer, pressed) =>
+                    chat.ask(answer, pageContext, pressed)
+                  }
                 />
               ))
             )}
@@ -320,6 +323,7 @@ function HistoryList({
                   </div>
                 </button>
                 <Button
+                  writes="DELETE /api/assistant/conversations/{}/"
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Delete conversation"
@@ -331,6 +335,7 @@ function HistoryList({
             ))}
           </ul>
           <Button
+            writes="DELETE /api/assistant/conversations/"
             variant="outline"
             size="sm"
             className="mt-3"
@@ -355,6 +360,7 @@ function toTurns(detail: ChatConversationDetail): ChatTurn[] {
         args: (m.tool.arguments ?? {}) as Record<string, unknown>,
         rows: Number(m.tool.rows ?? 0),
         error: String(m.tool.error ?? ""),
+        card: (m.tool.card ?? undefined) as ChatToolCall["card"],
       }
       if (last?.role === "assistant") last.tools.push(call)
       else

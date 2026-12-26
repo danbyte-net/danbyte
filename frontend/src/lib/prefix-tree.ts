@@ -113,8 +113,8 @@ export function ipToBigInt(addr: string): bigint | null {
   if (parts.length !== 4) return null
   let n = 0n
   for (const p of parts) {
-    // Digits only: Number("") is 0, so "192.173.199." (a half-typed address)
-    // would otherwise parse as 192.173.199.0.
+    // Digits only: Number("") is 0, so "203.0.113." (a half-typed address)
+    // would otherwise parse as 203.0.113.0.
     if (!/^\d{1,3}$/.test(p)) return null
     const v = Number(p)
     if (v > 255) return null

@@ -28,7 +28,7 @@ from django.utils import timezone
 
 from api import vrf_placement
 
-from .winrm_client import ps_str, run_json, run_ps
+from .winrm_client import NOT_POWERSHELL, WinRMError, ps_str, rows_of, run_json, run_ps
 
 logger = logging.getLogger("danbyte.dns_sync")
 
@@ -155,12 +155,6 @@ $counts = @(); foreach ($z in @({zone_list})) {{
 """
 
 
-def _as_list(value):
-    if value is None:
-        return []
-    return value if isinstance(value, list) else [value]
-
-
 def _fqdn(hostname: str, zone: str) -> str:
     host = (hostname or "").strip().rstrip(".")
     if host in ("@", ""):
@@ -190,7 +184,8 @@ def _ptr_ip(hostname: str, zone: str) -> str | None:
 def sync_dns(conn) -> dict:
     from .models import DnsZone
 
-    zones_raw = _as_list(run_json(conn, _fetch_zones_script()))
+    # No output means no zones: PowerShell prints nothing for an empty list.
+    zones_raw = rows_of(run_json(conn, _fetch_zones_script()), "ZoneName")
     now = timezone.now()
     counts = {"zones": 0, "records": 0, "filled": 0, "drift": 0}
 
@@ -206,7 +201,7 @@ def sync_dns(conn) -> dict:
                 connection=conn, name=name,
                 defaults={
                     "zone_type": z.get("zone_type") or "",
-                    "is_reverse": bool(z.get("IsReverseLookupZone")),
+                    "is_reverse": z.get("IsReverseLookupZone") == "True",
                     "last_seen_at": now,
                 },
             )
@@ -227,7 +222,9 @@ def sync_dns(conn) -> dict:
 
     synced = list(DnsZone.objects.filter(connection=conn, sync=True))
     if synced:
-        data = run_json(conn, _fetch_records_script([z.name for z in synced])) or {}
+        data = run_json(conn, _fetch_records_script([z.name for z in synced]))
+        if not isinstance(data, dict) or "records" not in data:
+            raise WinRMError(NOT_POWERSHELL)
         with transaction.atomic():
             _reconcile(conn, synced, data, now, counts)
 
@@ -245,10 +242,11 @@ def _reconcile(conn, synced_zones, data, now, counts) -> None:
     from .models import DnsDrift, DnsRecord
 
     zones = {z.name: z for z in synced_zones}
-    for c in _as_list(data.get("counts")):
+    for c in rows_of(data.get("counts"), "zone"):
         zone = zones.get((c.get("zone") or "").rstrip("."))
         if zone is not None:
-            zone.record_count = int(c.get("n") or 0)
+            count = str(c.get("n") or "")
+            zone.record_count = int(count) if count.isdecimal() else 0
             zone.save(update_fields=["record_count"])
 
     placement = vrf_placement.Placement.from_policy(conn)
@@ -268,7 +266,7 @@ def _reconcile(conn, synced_zones, data, now, counts) -> None:
     # IP's dns_name against the whole set - a match to ANY of them is in sync.
     # names_by[(zone_name, ip, rtype)] = {server_name, …}
     names_by: dict[tuple, set] = {}
-    for r in _as_list(data.get("records")):
+    for r in rows_of(data.get("records"), "zone", "data"):
         zone = zones.get((r.get("zone") or "").rstrip("."))
         rtype = r.get("rtype") or ""
         host = (r.get("HostName") or "").strip()

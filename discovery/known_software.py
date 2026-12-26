@@ -13,9 +13,9 @@ version of ``nginx`` over ``nginx-common``); among equal ranks the shortest
 name wins (``postgresql-16`` over ``postgresql-16-postgis-3``).
 
 ``eol`` lists the endoflife.date product names to try, in order; the first
-one the cached catalog holds becomes the application's end-of-life product,
-so each install's version picks its cycle. None when the source has no
-product for it (or it is not certain).
+one the cached catalog holds is the application's end-of-life product
+(``compliance.eol.ClearProducts``), so each install's version picks its
+cycle. None when the source has no product of another name for it.
 """
 from __future__ import annotations
 

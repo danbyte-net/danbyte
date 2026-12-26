@@ -17,6 +17,7 @@ from fractions import Fraction
 from django.contrib.contenttypes.models import ContentType
 from django.template.loader import render_to_string
 
+from auth_api.people_scope import current as people_now
 from core.tags import tags_of
 
 from .din import mm
@@ -58,7 +59,7 @@ def custom_field_rows(obj, slug: str) -> list[tuple[str, str]]:
     value on ``obj``, in the definition's weight order."""
     from customization.models import CustomField
 
-    values = obj.custom_fields or {}
+    values = people_now().custom_fields(obj.custom_fields or {})
     rows = []
     defs = CustomField.objects.filter(
         tenant=obj.tenant, hidden=False, applies_to__contains=[slug]
@@ -856,7 +857,14 @@ def render_spec_html(kind: str, obj, request=None) -> str:
 def render_spec_pdf(kind: str, obj, request=None) -> bytes:
     import weasyprint
 
-    return weasyprint.HTML(string=render_spec_html(kind, obj, request)).write_pdf()
+    from core import render_slots
+
+    from .drawing_pdf import PdfUrlFetcher
+
+    render_slots.take()
+    return weasyprint.HTML(
+        string=render_spec_html(kind, obj, request), url_fetcher=PdfUrlFetcher(b"")
+    ).write_pdf()
 
 
 def spec_filename(obj, suffix: str = "") -> str:

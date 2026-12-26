@@ -50,6 +50,7 @@ export type PrefixColumnId =
   | "cidr"
   | "family"
   | "status"
+  | "role"
   | "dhcp"
   | "monitoring"
   | "sla"
@@ -68,6 +69,7 @@ const CANONICAL_ORDER: PrefixColumnId[] = [
   "cidr",
   "family",
   "status",
+  "role",
   "dhcp",
   "monitoring",
   "sla",
@@ -108,6 +110,8 @@ export interface PrefixColumnOpts<T extends Prefix = Prefix> {
   tagFilter?: { activeSlugs: Set<string>; onToggle: (slug: string) => void }
   /** Hidden VRF column so DataTable can group by "vrfName". */
   vrfGroupColumn?: boolean
+  /** Hidden site column so DataTable can group by "siteGroup". */
+  siteGroupColumn?: boolean
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -202,6 +206,33 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
             label: sample.status?.name ?? "No status",
             color: sample.status?.color,
             textColor: sample.status?.text_color,
+          }),
+        },
+      },
+    }),
+    role: () => ({
+      id: "role",
+      accessorFn: (r) => r.role?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Role" />,
+      cell: ({ row }) =>
+        row.original.role ? (
+          <ColorBadge
+            name={row.original.role.name}
+            color={row.original.role.color || undefined}
+          />
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Role",
+        facet: {
+          kind: "enum",
+          label: "Role",
+          get: (r: T) => r.role?.id ?? "__none__",
+          formatValue: (_v, sample) => ({
+            label: sample.role?.name ?? "No role",
+            color: sample.role?.color || undefined,
+            textColor: sample.role?.text_color || undefined,
           }),
         },
       },
@@ -320,13 +351,13 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
       id: "utilisation",
       accessorKey: "utilisation_pct",
       header: ({ column }) => (
-        <SortHeader column={column} label="Utilisation" />
+        <SortHeader column={column} label="Utilization" />
       ),
       cell: ({ row }) => <UtilCell pct={row.original.utilisation_pct} />,
       meta: {
         facet: {
           kind: "range",
-          label: "Utilisation",
+          label: "Utilization",
           get: (r: T) => r.utilisation_pct,
           min: 0,
           max: 100,
@@ -387,6 +418,16 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
           }),
         },
       },
+    })
+  }
+
+  if (opts.siteGroupColumn) {
+    cols.push({
+      id: "siteGroup",
+      accessorFn: (r) => r.site?.id ?? "",
+      header: "Site group",
+      enableHiding: false,
+      cell: () => null,
     })
   }
 

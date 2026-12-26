@@ -6,6 +6,7 @@ import { Pencil, Play, ScanSearch, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, type Prefix } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -32,10 +33,10 @@ import {
   IDS_PER_CALL,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 // Floating action bar that sits at the bottom of /prefixes whenever the
 // user has selected rows. Edit is a Link to /prefixes/bulk-edit (real
@@ -88,12 +89,19 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
         shards: number
         skipped: number
         prefixes?: number
+        on_outposts?: number
       }>("/api/monitoring/bulk-discover/", {
         method: "POST",
         body: JSON.stringify({ prefix_ids: prefixIds }),
       }),
     onSuccess: (res) => {
+      const away = res.on_outposts ?? 0
+      if (away > 0)
+        toast.success(
+          `${away} prefix${away === 1 ? "" : "es"} wait${away === 1 ? "s" : ""} for ${away === 1 ? "its Outpost" : "their Outposts"}`
+        )
       if (!res.queued || !res.run_id) {
+        if (away > 0) return
         toast.warning(
           `Nothing to sweep${res.skipped ? ` - ${res.skipped} skipped (too large to enumerate)` : ""}.`
         )
@@ -126,7 +134,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
       toast.success(
         `Auto-discovery ${next ? "enabled" : "disabled"} on ${selected.length} prefix${selected.length === 1 ? "" : "es"}.`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
+      refreshPrefixes(qc)
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -148,6 +156,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
             <CheckProgress run={checkRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-check-now/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"
@@ -177,6 +186,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
             <DiscoverProgress run={discoverRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-discover/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"
@@ -259,16 +269,7 @@ function BulkDeleteConfirm({
   const m = useMutation({
     mutationFn: async () =>
       sumOf(
-        await runBatches(
-          ids,
-          IDS_PER_CALL,
-          (part) =>
-            api<{ deleted: number }>("/api/prefixes/bulk-delete/", {
-              method: "POST",
-              body: JSON.stringify({ ids: part }),
-            }),
-          setProgress
-        ),
+        await bulkWrite("/api/prefixes/bulk-delete/", ids, {}, setProgress),
         (r) => r.deleted
       ),
     onSuccess: (deleted) => {
@@ -291,8 +292,7 @@ function BulkDeleteConfirm({
       onOpenChange(false)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc, { gone: true })
     },
   })
 

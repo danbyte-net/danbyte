@@ -29,6 +29,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from core.batch_memo import remember
+
 logger = logging.getLogger("danbyte.deploy")
 
 #: The kinds that can report a result back through the signed callback.
@@ -141,19 +143,19 @@ def start(pipeline, object_ids, *, object_type="device", trigger="deploy", user=
         trigger=trigger, rerun_of=rerun_of, triggered_by=user if authed else None,
         dry_run=bool(dry_run), steps=snapshot_steps(pipeline),
     )
-    enqueue_advance(run.id)
+    enqueue_advance(run.id, run.tenant_id)
     return run
 
 
-def enqueue_advance(run_id) -> None:
+def enqueue_advance(run_id, tenant_id) -> None:
     """Advance the run on the low queue once the current transaction
     commits; inline when Redis is down. Never raises."""
 
     def go():
         try:
-            import django_rq
+            from jobs import followups
 
-            django_rq.get_queue("low").enqueue(advance, str(run_id))
+            followups.enqueue(advance, str(run_id), kind="pipeline", tenant_id=tenant_id)
         except Exception:  # noqa: BLE001 - Redis down: advance inline
             try:
                 advance(str(run_id))
@@ -308,11 +310,11 @@ def on_step_final(deploy_run_ids) -> None:
     """A step's deploy run became final: move its pipeline run on."""
     from .models import DeployRun
 
-    for pr in set(
+    for pr, tenant_id in set(
         DeployRun.objects.filter(pk__in=list(deploy_run_ids), pipeline_run__isnull=False)
-        .values_list("pipeline_run_id", flat=True)
+        .values_list("pipeline_run_id", "tenant_id")
     ):
-        enqueue_advance(pr)
+        enqueue_advance(pr, tenant_id)
 
 
 # ── cancel, timeouts ─────────────────────────────────────────────────────────
@@ -367,9 +369,9 @@ def sweep_timeouts(now=None) -> int:
 def auto_pipelines(tenant_id, slug: str) -> list:
     from .models import DeployPipeline
 
-    return [
-        p for p in DeployPipeline.objects.filter(
+    on_change = remember(
+        ("auto pipelines", tenant_id), [DeployPipeline],
+        lambda: list(DeployPipeline.objects.filter(
             tenant_id=tenant_id, enabled=True, auto_on_change=True
-        ).select_related("tenant")
-        if pipeline_covers(p, slug)
-    ]
+        ).select_related("tenant")))
+    return [p for p in on_change if pipeline_covers(p, slug)]

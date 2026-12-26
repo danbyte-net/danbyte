@@ -15,17 +15,21 @@ large-prefix performance story (multiping being the first).
 """
 from __future__ import annotations
 
+import copy
 import logging
 from datetime import timedelta
 
 import django_rq
 from django.conf import settings
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from api.models import IPAddress
+from core import batch_memo
 from core.models import Tenant
+from core.tenant_lock import leave_out
 
+from . import gaps
 from .engine_drivers import driver_claims_kind, driver_for, engine_usable
 from .engines import engine_for_ip
 from .models import (
@@ -33,7 +37,14 @@ from .models import (
     MonitoringSettings,
 )
 from .resolver import PrefixIndex, resolve_effective_checks
-from .worker import effective_interval, run_generic, run_icmp_sweep
+from .worker import (
+    _cfg,
+    _load_settings,
+    effective_interval,
+    run_generic,
+    run_icmp_sweep,
+    turn_in,
+)
 
 log = logging.getLogger("monitoring.scheduler")
 
@@ -67,15 +78,17 @@ def _candidate_ips(tenant: Tenant) -> set:
         CheckAssignment.objects.filter(tenant=tenant, prefix__isnull=False)
         .select_related("prefix")
     )
-    # The tenant's addresses once, tested against every assignment's
-    # prefix - not one load of every address per assignment (#198).
-    nets = []
+    # The tenant's addresses once, looked up by the lengths of the assignments'
+    # prefixes - not one load of every address per assignment (#198), nor a
+    # comparison of each address with each prefix.
+    nets: dict = {}
     for a in prefix_assignments:
         if not a.apply_to_children:
             continue
         net = a.prefix.network
         if net is not None:
-            nets.append((a.prefix.vrf_id, net))
+            nets.setdefault((a.prefix.vrf_id, net.version), {}).setdefault(
+                net.max_prefixlen - net.prefixlen, set()).add(int(net.network_address))
     if nets:
         import ipaddress as _ip
 
@@ -85,66 +98,120 @@ def _candidate_ips(tenant: Tenant) -> set:
                 parsed = _ip.ip_address(addr)
             except (ValueError, TypeError):
                 continue
-            for net_vrf, net in nets:
-                if net_vrf == vrf_id and parsed.version == net.version and parsed in net:
-                    ips.add(ip_id)
-                    break
+            number = int(parsed)
+            if any(number >> host_bits << host_bits in starts for host_bits, starts
+                   in nets.get((vrf_id, parsed.version), {}).items()):
+                ips.add(ip_id)
     if MonitoringPolicy.objects.filter(tenant=tenant, enabled=True).exists():
         ips.update(IPAddress.objects.filter(tenant=tenant).values_list("id", flat=True))
     return ips
 
 
+#: What resolving an address reads of it.
+IP_NEEDS = ("tenant", "prefix", "assigned_device", "assigned_interface")
+#: And what a policy's filters read of its device.
+IP_FILTERS = ("assigned_device__tags", "assigned_device__inventory_items",
+              "assigned_device__modules__module_type")
+#: Columns of a state that materialisation decides.
+_RESOLVED = ("assignment_id", "kind", "engine_id", "interval_seconds", "interval_ms")
+#: Addresses at a time: their states are read and written together.
+MATERIALISE_BATCH = 1000
+
+
 def materialise_ip(ip: IPAddress, now=None, prefix_index=None) -> int:
-    """Sync ``CheckState`` rows for one IP to its current effective checks.
-    Returns the number of effective checks. New states are scheduled to run
-    immediately; stale states (check no longer effective) are deleted.
-    ``prefix_index`` is the tenant's :class:`PrefixIndex` when a caller
-    materialises many addresses in one pass."""
+    """:func:`materialise_ips` for one address."""
+    return materialise_ips([ip], now=now, prefix_index=prefix_index)
+
+
+def materialise_ips(ips, now=None, prefix_index=None) -> int:
+    """Sync the ``CheckState`` rows of these addresses to their current effective
+    checks and return the number of those. New states are scheduled to run
+    immediately; stale ones (check no longer effective) are deleted. Only what
+    changed is written. ``prefix_index`` is the tenant's :class:`PrefixIndex`
+    when a caller materialises many addresses in one pass."""
     now = now or timezone.now()
-    resolved = resolve_effective_checks(ip, prefix_index)
-    keep_template_ids = set()
-    engine = engine_for_ip(ip) if resolved else None
-    # A check that appears on an excluded address starts parked.
-    new_parked = []
-    for rc in resolved:
-        keep_template_ids.add(rc.template.id)
-        # Persist the resolved per-target frequency override for policy checks
-        # (assignment-sourced checks keep their own schedule → leave null).
-        interval_override = (
-            rc._overrides.get("interval_seconds") if rc.assignment is None else None
-        )
-        state, created = CheckState.objects.update_or_create(
-            target_ip=ip,
-            template=rc.template,
-            defaults={
-                "tenant_id": ip.tenant_id,
-                "assignment": rc.assignment,
+    total = 0
+    for chunk in _chunk(list(ips), MATERIALISE_BATCH):
+        for again in (False, True):
+            try:
+                with transaction.atomic():
+                    total += _materialise_chunk(chunk, now, prefix_index)
+                break
+            except IntegrityError:
+                # What the pass read is gone: a template or an address was
+                # deleted since. Once more, with what is there now.
+                if again:
+                    raise
+                batch_memo.forget()
+                chunk = list(IPAddress.objects.filter(
+                    pk__in=[ip.pk for ip in chunk]).select_related(*IP_NEEDS))
+    return total
+
+
+def _materialise_chunk(ips, now, prefix_index) -> int:
+    have: dict = {}
+    for state in CheckState.objects.filter(target_ip__in=ips).only(
+            "id", "tenant_id", "target_ip_id", "template_id", "engine_since", "fast_owned",
+            *_RESOLVED).select_related("engine"):
+        have.setdefault(state.target_ip_id, {})[state.template_id] = state
+    total = 0
+    new, parked, changed, gone, leaving = [], [], [], [], []
+    for ip in ips:
+        states = have.get(ip.id, {})
+        resolved = resolve_effective_checks(ip, prefix_index)
+        engine = engine_for_ip(ip) if resolved else None
+        total += len(resolved)
+        for rc in resolved:
+            wanted = {
+                "assignment_id": rc.assignment.pk if rc.assignment else None,
                 "kind": rc.kind,
-                "engine": engine,
-                "interval_seconds": interval_override,
+                "engine_id": engine.pk,
+                # The resolved per-target frequency override for policy checks
+                # (assignment-sourced checks keep their own schedule → null).
+                "interval_seconds": (
+                    rc._overrides.get("interval_seconds") if rc.assignment is None else None),
                 # Resolved here so the lane and the beat can select on a
                 # column rather than re-resolving overrides per tick.
                 "interval_ms": rc.interval_ms,
-            },
-        )
-        if created and ip.monitoring_excluded:
-            new_parked.append(state)
-        elif created:
-            state.next_run = now
-            state.save(update_fields=["next_run"])
-    if new_parked:
+            }
+            state = states.pop(rc.template.id, None)
+            if state is None:
+                state = CheckState(tenant_id=ip.tenant_id, target_ip=ip, template=rc.template,
+                                   engine_since=now, **wanted)
+                # A check that appears on an excluded address starts parked.
+                (parked if ip.monitoring_excluded else new).append(state)
+            elif any(getattr(state, k) != v for k, v in wanted.items()):
+                if state.engine_id != wanted["engine_id"]:
+                    leaving.append(copy.copy(state))
+                    state.engine_since = now
+                for name, value in wanted.items():
+                    setattr(state, name, value)
+                state.updated_at = now
+                changed.append(state)
+        gone += [state.pk for state in states.values()]
+    for state in new:
+        state.next_run = now
+    if new or parked:
+        # Somebody opening the address may have made the same one just now.
+        CheckState.objects.bulk_create([*new, *parked], batch_size=1000, ignore_conflicts=True)
+    if parked:
         from .exclusion import park_new
 
-        park_new(new_parked, now)
-    CheckState.objects.filter(target_ip=ip).exclude(
-        template_id__in=keep_template_ids
-    ).delete()
-    return len(resolved)
+        park_new(parked, now)
+    if changed:
+        CheckState.objects.bulk_update(
+            changed, [*_RESOLVED, "engine_since", "updated_at"], batch_size=500)
+    if leaving:
+        gaps.moved(leaving, now)
+    if gone:
+        CheckState.objects.filter(pk__in=gone).delete()
+    return total
 
 
 def materialise_states(tenant: Tenant | None = None, now=None) -> dict:
     now = now or timezone.now()
-    tenants = [tenant] if tenant else list(Tenant.objects.all())
+    tenants = [tenant] if tenant else list(
+        leave_out(Tenant.objects.all(), "pk"))
     total_ips = 0
     total_checks = 0
     from .exclusion import heal_orphans
@@ -153,11 +220,18 @@ def materialise_states(tenant: Tenant | None = None, now=None) -> dict:
         heal_orphans(t, now)
         ids = _candidate_ips(t)
         total_ips += len(ids)
-        index = PrefixIndex(t.id) if ids else None
-        for ip in IPAddress.objects.filter(id__in=ids).select_related(
-            "tenant", "prefix", "assigned_device"
-        ):
-            total_checks += materialise_ip(ip, now=now, prefix_index=index)
+        if not ids:
+            continue
+        index = PrefixIndex(t.id)
+        filtered = MonitoringPolicy.objects.filter(tenant=t, enabled=True).exclude(
+            match_tags=[], match_hardware="").exists()
+        # What the resolver reads of the tenant is read once for the pass.
+        with batch_memo.batch_memo():
+            for chunk in _chunk(sorted(ids), MATERIALISE_BATCH):
+                total_checks += materialise_ips(
+                    IPAddress.objects.filter(id__in=chunk).select_related(*IP_NEEDS)
+                    .prefetch_related(*(IP_FILTERS if filtered else ())),
+                    now=now, prefix_index=index)
     return {"tenants": len(tenants), "ips": total_ips, "effective_checks": total_checks}
 
 
@@ -181,7 +255,7 @@ def reap_stale_in_flight(now=None) -> dict:
     """
     now = now or timezone.now()
     cutoff = now - timedelta(seconds=_inflight_deadline_seconds())
-    stuck = CheckState.objects.filter(in_flight=True).filter(
+    stuck = leave_out(CheckState.objects.filter(in_flight=True)).filter(
         models.Q(in_flight_since__isnull=True) | models.Q(in_flight_since__lt=cutoff)
     )
     n = stuck.update(in_flight=False, in_flight_since=None, next_run=now)
@@ -191,6 +265,29 @@ def reap_stale_in_flight(now=None) -> dict:
 
 
 # ─── engine health (issue #154) ───────────────────────────────────────────
+
+
+def engine_about(eng, *, basis=None, stalled: int = 0, minutes: int | None = None):
+    """The mail that an engine stopped answering, or answers again after
+    ``minutes``."""
+    from .notify import About
+
+    if minutes is not None:
+        hours = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+        return About(
+            subject=f"Answers again: monitoring engine {eng.name}",
+            lead="The engine is back and its checks run again. There is nothing to do.",
+            facts=[("Engine", eng.name), ("Was away for", hours)],
+            path="/monitoring-engines", action="Open the engines", kicker="Monitoring engine")
+    return About(
+        subject=f"No answer: monitoring engine {eng.name}, {stalled} check"
+                f"{'s' if stalled != 1 else ''} not running",
+        lead="Danbyte can't reach this engine, so what it checks is not watched now. See whether "
+             "it runs and reaches Danbyte.",
+        facts=[("Engine", eng.name),
+               ("Last seen" if eng.last_seen_at else "Enrolled", lambda clock: clock.at(basis)),
+               ("Checks not running", str(stalled))],
+        path="/monitoring-engines", action="Open the engines", kicker="Monitoring engine")
 
 
 def check_engine_health(now=None) -> dict:
@@ -208,8 +305,9 @@ def check_engine_health(now=None) -> dict:
     from .notify import notify_event
 
     now = now or timezone.now()
+    away: dict = {}
     flagged = recovered = 0
-    engines = MonitoringEngine.objects.filter(enabled=True).exclude(
+    engines = leave_out(MonitoringEngine.objects.filter(enabled=True)).exclude(
         kind=MonitoringEngine.LOCAL
     )
     for eng in engines:
@@ -259,6 +357,10 @@ def check_engine_health(now=None) -> dict:
         # gets the same grace window before it's called unreachable.
         basis = eng.last_seen_at or eng.created_at
         is_stale = basis is None or (now - basis) > threshold
+        if is_stale:
+            # One that was away already when this began to be written counts
+            # from now: what was before is not known any more.
+            away[eng] = now if eng.stale_since else basis or now
         if is_stale and not eng.stale_since:
             eng.stale_since = now
             eng.save(update_fields=["stale_since"])
@@ -282,6 +384,7 @@ def check_engine_health(now=None) -> dict:
                     "last_seen_at": basis.isoformat() if basis else None,
                     "stalled_checks": stalled,
                 },
+                about=engine_about(eng, basis=basis, stalled=stalled),
             )
         elif not is_stale and eng.stale_since:
             outage = now - eng.stale_since
@@ -300,7 +403,9 @@ def check_engine_health(now=None) -> dict:
                     "engine": eng.name,
                     "outage_seconds": int(outage.total_seconds()),
                 },
+                about=engine_about(eng, minutes=int(outage.total_seconds() // 60)),
             )
+    gaps.engines_away(away, now)
     return {"flagged": flagged, "recovered": recovered}
 
 
@@ -322,7 +427,7 @@ def dispatch_drivers(now=None) -> int:
     """
     now = now or timezone.now()
     total = 0
-    engines = MonitoringEngine.objects.filter(enabled=True).exclude(
+    engines = leave_out(MonitoringEngine.objects.filter(enabled=True)).exclude(
         kind__in=(MonitoringEngine.LOCAL, MonitoringEngine.REMOTE)
     )
     for eng in engines:
@@ -353,13 +458,49 @@ def _unclaimed_driver_states(now) -> list:
     exists *because* the driver registered it, so there is nothing to disown.
     """
     states = list(
-        CheckState.objects.filter(next_run__lte=now, in_flight=False)
+        leave_out(CheckState.objects.filter(next_run__lte=now, in_flight=False))
         .exclude(engine__isnull=True)
         .exclude(engine__kind__in=(MonitoringEngine.LOCAL, MonitoringEngine.REMOTE))
         .exclude(kind=models.F("engine__kind"))
         .select_related("template", "assignment", "engine")
     )
     return [s for s in states if not driver_claims_kind(s.engine, s.kind)]
+
+
+#: Checks that waited for the scheduler to come back run at once up to this
+#: many; more are spread over the next minutes.
+CATCH_UP = 1000
+CATCH_UP_SECONDS = 300
+
+
+def _last_minute_run():
+    """When the last minute run that has ended began, or None."""
+    from core.models import ScheduledRun
+
+    return (ScheduledRun.objects.filter(name="dispatch", finished_at__isnull=False)
+            .order_by("-started_at").values_list("started_at", flat=True).first())
+
+
+def _spread_after_a_stop(due: list, now) -> list:
+    """After the dispatcher stood still everything is due at the same moment. Of
+    a large number the late ones get a turn in the next five minutes, or within
+    their interval when that is shorter; what became due just now (*Check now*,
+    a new check) runs. A server that is merely busy is not one that stood still:
+    putting its checks off would make it later still."""
+    if len(due) <= CATCH_UP:
+        return due
+    before = _last_minute_run()
+    if before is None or before > now - gaps.STOPPED:
+        return due
+    late = [s for s in due if s.next_run < now - gaps.STOPPED]
+    configs = _load_settings({s.tenant_id for s in late})
+    for s in late:
+        span = min(effective_interval(s, _cfg(configs, s.tenant_id)) or CATCH_UP_SECONDS,
+                   CATCH_UP_SECONDS)
+        s.next_run = now + timedelta(seconds=turn_in(s, span, now))
+    CheckState.objects.bulk_update(late, ["next_run"], batch_size=2000)
+    log.info("dispatch: %d check(s) spread after a stop", len(late))
+    return [s for s in due if s.next_run <= now]
 
 
 def claim_states(due: list, now) -> list:
@@ -407,6 +548,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     """Enqueue worker jobs for every due check. ``sync=True`` runs them inline
     (for tests / a no-worker box) instead of via RQ."""
     now = now or timezone.now()
+    gaps.after_a_stop(now)
     # Engine health first - if an Outpost died, flag it and notify instead of
     # quietly dispatching zero of its checks for the Nth tick (issue #154).
     check_engine_health(now)
@@ -416,11 +558,34 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # answers for checks Danbyte does not run, so it materialises and claims
     # them itself rather than being handed a shard of work.
     claimed = dispatch_drivers(now)
+    due = _spread_after_a_stop(_due(now), now)
+    return {**_hand_out(due, now, sync), "reaped": reaped, "claimed": claimed}
+
+
+def dispatch_between(now=None, sync: bool = False) -> dict:
+    """A short round between two minute runs: hands out what is due, so that
+    checks start near their own second and not all at second 0. The rest of
+    :func:`dispatch` is for the minute run.
+
+    After a stop the minute run comes first: it writes down the gap and spreads
+    what waited."""
+    now = now or timezone.now()
+    # Nearly free when nothing is due, which is most rounds of a small server.
+    if not CheckState.objects.filter(next_run__lte=now, in_flight=False).exists():
+        return {"due": 0, "jobs": 0}
+    last = _last_minute_run()
+    if last is None or last <= now - gaps.STOPPED:
+        return {"due": 0, "jobs": 0}
+    return _hand_out(_due(now), now, sync)
+
+
+def _due(now) -> list:
+    """The due states that the core's own workers run."""
     # Only LOCAL-engine work runs on the core's RQ workers. Remote (Outpost)
     # states are left unclaimed for their Outpost to pull via /api/outpost/work,
-    # and driver states were just handled above.
+    # and driver states are claimed by their driver (dispatch_drivers).
     due = (
-        CheckState.objects.filter(next_run__lte=now, in_flight=False)
+        leave_out(CheckState.objects.filter(next_run__lte=now, in_flight=False))
         .filter(
             models.Q(engine__isnull=True)
             | models.Q(engine__kind=MonitoringEngine.LOCAL)
@@ -433,15 +598,15 @@ def dispatch(now=None, sync: bool = False) -> dict:
 
     if lane_alive(now):
         due = due.filter(models.Q(interval_ms__isnull=True) | models.Q(fast_owned=False))
-    due = list(due)
     # Plus the orphans: a target bound to a driver engine still has its other
     # checks, and a driver only answers its own kind. Nobody was claiming an
     # ICMP ping on a Zabbix-bound device, so it simply never ran - which reads
     # as a monitoring system quietly going blind. The core runs them.
-    due += _unclaimed_driver_states(now)
-    if not due:
-        return {"due": 0, "jobs": 0, "reaped": reaped, "claimed": claimed}
+    return list(due) + _unclaimed_driver_states(now)
 
+
+def _hand_out(due: list, now, sync: bool) -> dict:
+    """Claim these and make jobs of them."""
     # Claim the due states up front so a second dispatcher can't run them
     # too; stamp the claim time (the reaper, and the worker's write guard,
     # use it) and push next_run forward tentatively. The worker resets
@@ -449,7 +614,7 @@ def dispatch(now=None, sync: bool = False) -> dict:
     # the in-flight deadline passes.
     due = claim_states(due, now)
     if not due:
-        return {"due": 0, "jobs": 0, "reaped": reaped, "claimed": claimed}
+        return {"due": 0, "jobs": 0}
 
     queue = None if sync else django_rq.get_queue("default")
     jobs = 0
@@ -477,7 +642,4 @@ def dispatch(now=None, sync: bool = False) -> dict:
             queue.enqueue(run_generic, shard)
         jobs += 1
 
-    # `claimed` on both exits, not just the empty one: a caller reading the
-    # tick's numbers should not have to know that a driver-only tick reports a
-    # different shape from a busy one.
-    return {"due": len(due), "jobs": jobs, "reaped": reaped, "claimed": claimed}
+    return {"due": len(due), "jobs": jobs}

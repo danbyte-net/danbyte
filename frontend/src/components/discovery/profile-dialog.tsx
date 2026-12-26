@@ -1,10 +1,25 @@
+import {
+  PROFILE_KINDS,
+  PROFILE_KIND_LABELS,
+} from "@/components/discovery/profile-kinds"
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import {
+  AUTO_ACCEPT_INFO,
+  AUTO_ACCEPT_LABELS,
+  AUTO_ACCEPT_MEANS,
+  AUTO_ACCEPT_OPTIONS,
+  AUTO_MAP_INFO,
+  AUTO_MAP_LABELS,
+  AUTO_MAP_OPTIONS,
+} from "@/components/discovery/auto-accept"
 import type {
+  AutoAccept,
+  AutoMap,
   DiscoveryOutpost,
   DiscoveryPolicyScope,
   DiscoveryRunsOn,
@@ -20,9 +35,10 @@ import { useMe } from "@/lib/use-me"
 import {
   Field,
   FormCheckbox,
-  FormFooter,
-  FormRow,
   FormCombobox,
+  FormFooter,
+  FormFromTo,
+  FormRow,
   FormSelect,
   FormText,
   FormTextarea,
@@ -45,7 +61,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { TimePicker } from "@/components/ui/time-picker"
 import { DevicePicker } from "@/components/device-picker"
 import { VMPicker } from "@/components/vm-picker"
 import { PrefixPicker } from "@/components/prefix-picker"
@@ -221,6 +236,8 @@ const TIMING_OPTIONS = [
 /** The Runs on picker's value for "each host's Outpost"; an Outpost is its
  *  id and the server is the empty value. */
 const HOST_OUTPOST = "__host__"
+/** The Accept automatically picker's value for the tenant's setting. */
+const TENANT = "__tenant__"
 
 const OUTPOST_STATE: Record<string, string> = {
   outpost_offline: "Offline",
@@ -233,11 +250,15 @@ function OutpostState({
   outpost,
   kind,
   engine,
+  named,
 }: {
   outpost: DiscoveryOutpost
   kind: DiscoveryProfileKind
   engine: "builtin" | "nmap"
+  /** Says which of the two it is about. */
+  named: boolean
 }) {
+  const what = named ? `${PROFILE_KIND_LABELS[kind]}: ` : ""
   const can =
     kind === "service_scan" && engine === "nmap"
       ? outpost.can.nmap
@@ -247,6 +268,7 @@ function OutpostState({
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="success">Ready</Badge>
         <span>
+          {what}
           {outpost.agent_version ? `Agent ${outpost.agent_version}` : ""}
           {kind === "service_scan" && outpost.nmap_version
             ? `, nmap ${outpost.nmap_version}`
@@ -259,7 +281,10 @@ function OutpostState({
       <Badge variant="warning" className="whitespace-nowrap">
         {OUTPOST_STATE[can.status] ?? "Unavailable"}
       </Badge>
-      <span>{can.reason}</span>
+      <span>
+        {what}
+        {can.reason}
+      </span>
     </div>
   )
 }
@@ -279,6 +304,7 @@ export function ProfileDialog({
   profile,
   onSaved,
   fromPolicy,
+  addSoftware = false,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -287,6 +313,8 @@ export function ProfileDialog({
   onSaved?: (p: InventoryProfile) => void
   /** A new profile starts with this monitoring policy's scope, copied. */
   fromPolicy?: DiscoveryPolicyScope | null
+  /** Opens with Installed software ticked as well. */
+  addSoftware?: boolean
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
@@ -300,13 +328,19 @@ export function ProfileDialog({
   /** Global waits for this confirm before it is ticked. */
   const [confirmGlobal, setConfirmGlobal] = useState(false)
   const [interval, setInterval] = useState("24")
-  const [windowStart, setWindowStart] = useState<string | null>(null)
-  const [windowEnd, setWindowEnd] = useState<string | null>(null)
+  const [windowStart, setWindowStart] = useState("")
+  const [windowEnd, setWindowEnd] = useState("")
   const [concurrency, setConcurrency] = useState("4")
   const [timeout, setTimeoutSecs] = useState("60")
   const [authorisation, setAuthorisation] = useState("")
+  /** Sign the same statement again: a wider setting asks for that. */
+  const [again, setAgain] = useState(false)
+  const [accept, setAccept] = useState<AutoAccept | "">("")
+  const [map, setMap] = useState<AutoMap | "">("")
+  const [follow, setFollow] = useState(false)
   const [sharedId, setSharedId] = useState<string | null>(null)
-  const [kind, setKind] = useState<DiscoveryProfileKind>("inventory")
+  /** Null until somebody ticks: then the default counts. */
+  const [ticked, setTicked] = useState<DiscoveryProfileKind[] | null>(null)
   const [ports, setPorts] = useState("")
   const [rate, setRate] = useState("20")
   const [engine, setEngine] = useState<"builtin" | "nmap">("builtin")
@@ -314,7 +348,6 @@ export function ProfileDialog({
   const [timing, setTiming] = useState("3")
   const [runsOn, setRunsOn] = useState<DiscoveryRunsOn>("server")
   const [outpostId, setOutpostId] = useState<string | null>(null)
-  const scan = kind === "service_scan"
   const outposts = useQuery({
     queryKey: ["discovery", "outposts"],
     queryFn: () =>
@@ -327,11 +360,21 @@ export function ProfileDialog({
         (profile?.outpost?.id === outpostId ? profile.outpost : null))
       : null
   const { canDo } = useMe()
-  const nmapOn = !!useQuery({
+  const settings = useQuery({
     queryKey: ["discovery", "settings"],
     queryFn: () => api<DiscoverySettings>("/api/discovery/settings/"),
-    enabled: open && scan,
-  }).data?.nmap.enabled
+    enabled: open,
+  }).data
+  const nmapOn = !!settings?.nmap.enabled
+  // A new profile does both when the tenant has a login to sign in with.
+  const kinds =
+    ticked ??
+    PROFILE_KINDS.map((k) => k.value).filter(
+      (k) => k === "service_scan" || !!settings?.logins
+    )
+  const scan = kinds.includes("service_scan")
+  const reads = kinds.includes("inventory")
+  const gains = !!profile && kinds.some((k) => !profile.kinds.includes(k))
   const shared = useQuery({
     queryKey: ["shared-credentials", "discovery"],
     queryFn: () =>
@@ -349,23 +392,33 @@ export function ProfileDialog({
     setScope(initialScope(profile))
     setScopeGlobal(profile?.scope_global ?? false)
     setInterval(String(profile?.interval_hours ?? 24))
-    setWindowStart(profile?.window_start?.slice(0, 5) ?? null)
-    setWindowEnd(profile?.window_end?.slice(0, 5) ?? null)
+    setWindowStart(profile?.window_start?.slice(0, 5) ?? "")
+    setWindowEnd(profile?.window_end?.slice(0, 5) ?? "")
     setConcurrency(String(profile?.max_concurrency ?? 4))
     setTimeoutSecs(String(profile?.timeout_seconds ?? 60))
     setAuthorisation(profile?.authorisation ?? "")
+    setAgain(false)
+    setAccept(profile?.auto_accept ?? "")
+    setMap(profile?.auto_map ?? "")
     setSharedId(profile?.shared_credential_id ?? null)
-    setKind(profile?.kind ?? "inventory")
+    setTicked(
+      profile
+        ? addSoftware
+          ? PROFILE_KINDS.map((k) => k.value)
+          : profile.kinds
+        : null
+    )
     setPorts((profile?.ports ?? []).join(", "))
     setRate(String(profile?.connects_per_second ?? 20))
     setEngine(profile?.scan_engine ?? "builtin")
     setIntensity(String(profile?.nmap_version_intensity ?? 2))
     setTiming(String(profile?.nmap_timing ?? 3))
     setRunsOn(profile?.runs_on ?? "server")
+    setFollow(profile?.follow_neighbours ?? false)
     setOutpostId(profile?.outpost_id ?? null)
     if (!profile && fromPolicy) copyPolicy(fromPolicy)
     // copyPolicy only reads its argument and the setters.
-  }, [open, profile, reset, fromPolicy])
+  }, [open, profile, reset, fromPolicy, addSoftware])
 
   const policies = useQuery({
     queryKey: ["discovery", "policy-scopes"],
@@ -418,13 +471,16 @@ export function ProfileDialog({
         description,
         enabled,
         interval_hours: Number(interval),
-        window_start: windowStart,
-        window_end: windowEnd,
+        window_start: windowStart || null,
+        window_end: windowEnd || null,
         max_concurrency: Number(concurrency),
         runs_on: runsOn,
+        follow_neighbours: follow,
+        auto_accept: accept,
+        auto_map: map,
         outpost_id: runsOn === "outpost" ? outpostId : null,
       }
-      if (!profile) body.kind = kind
+      body.kinds = kinds
       if (scan) {
         body.ports = parsePorts(ports)
         body.connects_per_second = Number(rate)
@@ -433,7 +489,8 @@ export function ProfileDialog({
           body.nmap_version_intensity = Number(intensity)
           body.nmap_timing = Number(timing)
         }
-      } else {
+      }
+      if (reads) {
         body.timeout_seconds = Number(timeout)
         body.shared_credential_id = sharedId
       }
@@ -442,7 +499,7 @@ export function ProfileDialog({
       body.scope_global = scopeGlobal
       if (scopeGlobal && !profile?.scope_global) body.confirm_global = true
       // Only a new or changed statement re-records the authoriser.
-      if (!profile || authorisation.trim() !== profile.authorisation)
+      if (!profile || again || authorisation.trim() !== profile.authorisation)
         body.authorisation = authorisation
       return api<InventoryProfile>(
         profile
@@ -487,21 +544,29 @@ export function ProfileDialog({
             error={fieldErrors.name}
             autoFocus
           />
-          {!profile && (
-            <FormSelect
-              label="Kind"
-              value={kind}
-              onChange={(v) =>
-                setKind(v === "service_scan" ? "service_scan" : "inventory")
-              }
-              options={[
-                { value: "inventory", label: "Package inventory" },
-                { value: "service_scan", label: "Service scan" },
-              ]}
-              error={fieldErrors.kind}
-              info="Package inventory logs in and reads installed packages. A service scan connects to TCP ports of IPAM addresses and reads what answers. Fixed once created."
-            />
-          )}
+          <Field
+            label="What it does"
+            group
+            error={fieldErrors.kinds ?? fieldErrors.kind}
+          >
+            <div className="grid gap-2">
+              {PROFILE_KINDS.map((k) => (
+                <FormCheckbox
+                  key={k.value}
+                  label={k.label}
+                  hint={k.does}
+                  checked={kinds.includes(k.value)}
+                  onChange={(on) =>
+                    setTicked(
+                      PROFILE_KINDS.map((x) => x.value).filter((x) =>
+                        x === k.value ? on : kinds.includes(x)
+                      )
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </Field>
           <FormTextarea
             label="Description"
             value={description}
@@ -558,18 +623,32 @@ export function ProfileDialog({
               info="Server reads from the Danbyte workers. An Outpost reads from its own network, for hosts the server cannot reach. The host's Outpost follows the monitoring engine bindings. A host whose Outpost is offline or runs an older agent is left alone and says why; it is never read from the server instead."
             />
             {picked && (
-              <OutpostState outpost={picked} kind={kind} engine={engine} />
+              <div className="space-y-1">
+                {kinds.map((k) => (
+                  <OutpostState
+                    key={k}
+                    outpost={picked}
+                    kind={k}
+                    engine={engine}
+                    named={kinds.length > 1}
+                  />
+                ))}
+              </div>
             )}
           </div>
 
           <Field
             label="Scope"
             group
-            info={
-              scan
-                ? "Scans IPAM addresses only: every address in a named prefix, of a named site, or of a named device or VM, and every address a monitoring policy on a named region, VRF, platform, device type or role would cover. Exempt objects, deny subnets and open maintenance events always win."
-                : "A host is read when it is named here, sits at a named site, its primary address is in a named prefix, or a monitoring policy on a named region, VRF, platform, device type or role would cover its primary address. Exempt hosts, deny subnets and open maintenance events always win."
-            }
+            info={[
+              scan &&
+                "Open ports: every IPAM address in a named prefix, of a named site, or of a named device or VM, and every address a monitoring policy on a named region, VRF, platform, device type or role would cover.",
+              reads &&
+                "Installed software: every device and VM that is named, sits at a named site, or has its primary address in a named prefix, and those a monitoring policy on a named region, VRF, platform, device type or role would cover.",
+              "Exempt hosts, deny subnets and open maintenance events are always left out.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
           >
             <div className="space-y-3">
               <FormCombobox
@@ -684,16 +763,21 @@ export function ProfileDialog({
               info="Hours between scheduled runs. 0 runs only when someone presses Run now."
               error={fieldErrors.interval_hours}
             />
-            <Field
-              label="Window from"
-              error={fieldErrors.window_start}
-              info="Runs start only inside this daily window, server time. Leave both empty for any time."
-            >
-              <TimePicker value={windowStart} onChange={setWindowStart} />
-            </Field>
-            <Field label="Window to" error={fieldErrors.window_end}>
-              <TimePicker value={windowEnd} onChange={setWindowEnd} />
-            </Field>
+            <FormFromTo
+              kind="time"
+              overnight
+              fromLabel="Window from"
+              toLabel="Window to"
+              from={windowStart}
+              to={windowEnd}
+              onChange={(from, to) => {
+                setWindowStart(from)
+                setWindowEnd(to)
+              }}
+              fromError={fieldErrors.window_start}
+              toError={fieldErrors.window_end}
+              fromInfo="Runs start only inside this daily window, server time. Leave both empty for any time."
+            />
           </FormRow>
           {scan && (
             <FormRow>
@@ -727,7 +811,7 @@ export function ProfileDialog({
                   (o) => o.value === "builtin" || nmapOn || engine === "nmap"
                 )}
                 error={fieldErrors.scan_engine}
-                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Monitoring → Settings → Host discovery."
+                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Settings → Monitoring → Discovery."
               />
               {engine === "nmap" && (
                 <FormSelect
@@ -761,7 +845,7 @@ export function ProfileDialog({
               onChange={setConcurrency}
               error={fieldErrors.max_concurrency}
             />
-            {!scan && (
+            {reads && (
               <FormText
                 label="Per-host timeout"
                 type="number"
@@ -775,7 +859,7 @@ export function ProfileDialog({
             )}
           </FormRow>
 
-          {!scan && (
+          {reads && (
             <FormCombobox
               label="Credential"
               value={sharedId}
@@ -792,21 +876,81 @@ export function ProfileDialog({
                   : []),
               ]}
               error={fieldErrors.shared_credential_id}
-              info="A shared credential tried for every host right after the host's own device credential, before the shared credentials whose scope matches."
+              info="Tried on every host after the host's own login, before the other shared logins."
             />
           )}
+          <FormSelect
+            label="Accept automatically"
+            value={accept || TENANT}
+            onChange={(v) =>
+              setAccept(!v || v === TENANT ? "" : (v as AutoAccept))
+            }
+            options={[
+              {
+                value: TENANT,
+                label: settings?.auto_accept
+                  ? `As the tenant: ${AUTO_ACCEPT_LABELS[settings.auto_accept]}`
+                  : "As the tenant",
+              },
+              ...AUTO_ACCEPT_OPTIONS,
+            ]}
+            hint={AUTO_ACCEPT_MEANS[accept || (settings?.auto_accept ?? "off")]}
+            error={fieldErrors.auto_accept}
+            info={`${AUTO_ACCEPT_INFO} It uses the rights of the user who authorised the profile. Accepting more needs a new authorisation.`}
+          />
+          {(accept || (settings?.auto_accept ?? "off")) !== "off" && (
+            <FormSelect
+              label="Map software to its product"
+              value={map || TENANT}
+              onChange={(v) => setMap(!v || v === TENANT ? "" : (v as AutoMap))}
+              options={[
+                {
+                  value: TENANT,
+                  label: settings?.auto_map
+                    ? `As the tenant: ${AUTO_MAP_LABELS[settings.auto_map]}`
+                    : "As the tenant",
+                },
+                ...AUTO_MAP_OPTIONS,
+              ]}
+              error={fieldErrors.auto_map}
+              info={AUTO_MAP_INFO}
+            />
+          )}
+          <FormCheckbox
+            label="Follow neighbours"
+            checked={follow}
+            onChange={setFollow}
+            info="Lets a person follow LLDP and CDP neighbours into the ranges named above, reading each unknown switch over SNMP. Never on a schedule, and from the server only. Turning it on needs a new authorisation."
+          />
           <FormTextarea
             label="Authorisation"
             value={authorisation}
             onChange={setAuthorisation}
             error={fieldErrors.authorisation}
-            placeholder="Who approved reading these hosts, and the reference"
+            placeholder={
+              follow
+                ? "Who approved reading these hosts and following their neighbours, and the reference"
+                : "Who approved reading these hosts, and the reference"
+            }
             info={
               scan
-                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, ports, engine, a higher nmap intensity or timing, Runs on."
-                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, Runs on."
+                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, ports, engine, a higher nmap intensity or timing, Runs on, Follow neighbours turned on, accepting more automatically."
+                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, Runs on, Follow neighbours turned on, accepting more automatically."
             }
           />
+          {!!profile?.authorisation &&
+            authorisation.trim() === profile.authorisation && (
+              <FormCheckbox
+                label="Authorise again with this statement"
+                checked={again}
+                onChange={setAgain}
+                hint={
+                  gains
+                    ? "It does more than was authorised, so it doesn't run until you do."
+                    : undefined
+                }
+              />
+            )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
@@ -819,9 +963,13 @@ export function ProfileDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Everything in this tenant?</AlertDialogTitle>
             <AlertDialogDescription>
-              {scan
-                ? "Every IPAM address in the tenant is scanned, including ones added later."
-                : "Every device and VM in the tenant is read, including ones added later."}{" "}
+              {[
+                scan && "Every IPAM address in the tenant is scanned.",
+                reads && "Danbyte logs in to every device and VM.",
+                "That includes ones added later.",
+              ]
+                .filter(Boolean)
+                .join(" ")}{" "}
               Exempt hosts, deny subnets and maintenance still apply.
             </AlertDialogDescription>
           </AlertDialogHeader>

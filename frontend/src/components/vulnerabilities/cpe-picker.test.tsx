@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import {
+  isDoubtful,
+  notComparedText,
+} from "@/components/vulnerabilities/not-compared"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -151,25 +155,48 @@ describe("CpePicker", () => {
 
 describe("mapping card helpers", () => {
   const row = {
-    mapping: {} as never,
+    mapping: { matched_at: "2026-12-24T00:00:00Z" } as never,
     objects: 44,
-    matched: 41,
+    matched: 38,
     blank_version: 0,
     version_not_understood: 3,
-    records: {},
+    records: { candidates: 90 } as Record<string, number>,
+    not_compared: null,
   }
 
   it("reads coverage as one line", () => {
     expect(coverageLine(row, "platform")).toBe(
-      "41 of 44 hosts matched · 3 with a version Danbyte cannot read"
+      "41 hosts compared, 38 affected · 3 with a version Danbyte can't read"
     )
     expect(coverageLine({ ...row, blank_version: 2 }, "application")).toBe(
-      "41 of 44 installs matched · 2 without a version · 3 with a version Danbyte cannot read"
+      "39 installs compared, 38 affected · 2 without a version · 3 with a version Danbyte can't read"
     )
+    const one = { ...row, objects: 1, matched: 0, version_not_understood: 0 }
+    expect(coverageLine(one, "platform")).toBe("1 host compared, nothing open")
     expect(
-      coverageLine({ ...row, records: { release_unknown: 2 } }, "application")
+      coverageLine(
+        { ...one, records: { candidates: 9, release_unknown: 2 } },
+        "application"
+      )
     ).toBe(
-      "41 of 44 installs matched · 3 with a version Danbyte cannot read · 2 records need the distro release"
+      "1 install compared, nothing open · 2 records need the distro release"
+    )
+    // Never an all clear without having compared.
+    expect(coverageLine({ ...one, records: {} }, "platform")).toBe(
+      "No records for this product yet"
+    )
+    const n = { records: 2296, candidates: 2296, reason: "exact_only" as const }
+    expect(coverageLine({ ...one, not_compared: n }, "platform")).toBe(
+      "No match so far"
+    )
+    expect(notComparedText(n)).toBe(
+      "2,296 records can't be compared with this version. Set the version scheme to Automatic."
+    )
+    expect(isDoubtful({ ...n, records: 3 })).toBe(false)
+    expect(
+      notComparedText({ ...n, reason: "version", hosts: 1 }, "winbuild")
+    ).toBe(
+      "Danbyte can't read this version. Enter the whole build, such as 10.0.26100.4652."
     )
     expect(coverageLine({ ...row, objects: 1 }, "device_type")).toBe(
       "Hardware context for 1 device"

@@ -51,7 +51,7 @@ def clean_colour(value) -> str:
         return v
     if _HEX.match(v):
         return v
-    raise ValueError(f"One of {', '.join(COLOURS)}, or a hex colour like #1b1c1e.")
+    raise ValueError(f"One of {', '.join(COLOURS)}, or a hex color like #1b1c1e.")
 
 
 def colour_hex(value: str) -> str:

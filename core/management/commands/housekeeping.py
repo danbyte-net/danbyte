@@ -12,6 +12,7 @@ from __future__ import annotations
 from django.core.management.base import BaseCommand
 
 from core import housekeeping
+from core.scheduled_runs import record_run
 
 
 def _mb(n: int) -> str:
@@ -32,7 +33,9 @@ class Command(BaseCommand):
                 self.stdout.write(f"{row['label']}: {row['count']} ({_mb(row['bytes'])})")
             self.stdout.write(f"would free {_mb(rep['stale_bytes'])}")
             return
-        out = housekeeping.run()
+        with record_run("housekeeping", "Delete old files") as run:
+            out = housekeeping.run()
+            run.note(f"freed {_mb(out['freed_bytes'])}")
         for row in out["removed"]:
             if row["count"]:
                 self.stdout.write(f"{row['label']}: removed {row['count']} ({_mb(row['bytes'])})")

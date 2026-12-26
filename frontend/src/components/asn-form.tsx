@@ -76,6 +76,7 @@ export function AsnForm({ asn, onSaved, onCancel }: AsnFormProps) {
         objectType: "api.asn",
         endpoint: "/api/asns/",
         id: isEdit ? asn!.id : undefined,
+        base: asn,
         payload,
       })
     },

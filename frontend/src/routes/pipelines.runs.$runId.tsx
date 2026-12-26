@@ -134,6 +134,7 @@ function Body({ run }: { run: DeployPipelineRunDetail }) {
           <>
             {active && (
               <Button
+                writes="POST /api/deploy-pipeline-runs/{}/cancel/"
                 size="sm"
                 variant="outline"
                 onClick={() => cancel.mutate()}
@@ -145,6 +146,7 @@ function Body({ run }: { run: DeployPipelineRunDetail }) {
             )}
             {!active && run.pipeline && (
               <Button
+                writes="POST /api/deploy-pipeline-runs/{}/rerun/"
                 size="sm"
                 onClick={() => rerun.mutate()}
                 disabled={rerun.isPending}

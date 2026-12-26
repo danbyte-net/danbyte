@@ -14,6 +14,13 @@ from .models import Task
 _MAX_ROWS = 8
 
 
+def _assignees(task, named: bool) -> str:
+    people = task.assignees.all()
+    if not people:
+        return "unassigned"
+    return ", ".join(u.username for u in people) if named else "assigned"
+
+
 def task_summary(tenant, now) -> dict:
     """Counts + the most urgent open tasks for one tenant."""
     today = now.date()
@@ -31,6 +38,11 @@ def task_summary(tenant, now) -> dict:
     due_today = dated.filter(due_date=today).count()
     due_week = dated.filter(due_date__gt=today, due_date__lte=week).count()
 
+    from core.effective_settings import people_visibility
+
+    # One mail for a whole list of addresses: no names in it when people
+    # don't see everyone's (auth_api.people_scope).
+    named = people_visibility(tenant) == "tenant"
     rows = []
     for task in dated.filter(due_date__lte=week).order_by("due_date")[:_MAX_ROWS]:
         rows.append(
@@ -39,9 +51,7 @@ def task_summary(tenant, now) -> dict:
                 "board": task.board.name,
                 "due": task.due_date,
                 "overdue": task.due_date < today,
-                "assignees": ", ".join(
-                    u.username for u in task.assignees.all()
-                ) or "unassigned",
+                "assignees": _assignees(task, named),
             }
         )
 

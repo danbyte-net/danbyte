@@ -3,7 +3,7 @@
 ``GET /api/system/updates/`` used to fetch the release repo inside the request:
 every admin page load paid the GitHub round trip, and a stalled outbound
 connection held a gunicorn worker for 20 s. The list is now fetched in the
-background - the ``danbyte-update-check`` timer every six hours, and one RQ job
+background - the scheduler's ``update-check`` job every six hours, and one RQ job
 when a request finds the cache cold - and the endpoint only reads the cache.
 A slow or unreachable repo makes the cached answer stale, never a request slow.
 """
@@ -50,8 +50,30 @@ def cached(dep) -> dict | None:
         return None
 
 
+def _advisories(repo: str, token: str, previous: list) -> list:
+    """Danbyte's published security advisories; the last known ones when they
+    cannot be read. The release list must not wait or fail for them."""
+    from . import advisories
+
+    try:
+        return advisories.fetch(repo, token, timeout=FETCH_TIMEOUT)
+    except Exception:  # noqa: BLE001 - the next check tries again
+        log.warning("update check: the advisories could not be read", exc_info=True)
+        return previous
+
+
+def _file_advisories(found: list) -> None:
+    """Hand them to Vulnerabilities, for hosts that run Danbyte."""
+    from vulnerabilities.own_advisories import store
+
+    try:
+        store(found)
+    except Exception:  # noqa: BLE001 - never stops the update check
+        log.exception("update check: the advisories could not be filed")
+
+
 def refresh(dep=None) -> dict | None:
-    """Fetch the release list and store it. A failed fetch keeps the releases
+    """Fetch the release list and the advisories and store them. A failed fetch keeps the releases
     from the last good one and records the error. None when the check is
     disabled (airgapped): nothing is fetched."""
     from django.core.cache import cache
@@ -67,19 +89,23 @@ def refresh(dep=None) -> dict | None:
     repo, token = _repo_and_token(dep)
     key = _key(repo, token)
     try:
+        prev = cache.get(key) or {}
+    except Exception:  # noqa: BLE001
+        prev = {}
+    try:
         entry = {"releases": list_releases(repo, token, timeout=FETCH_TIMEOUT),
                  "checked_at": timezone.now().isoformat(), "error": ""}
     except Exception as e:  # noqa: BLE001 - recorded for the Updates page
-        try:
-            prev = cache.get(key) or {}
-        except Exception:  # noqa: BLE001
-            prev = {}
         entry = {"releases": prev.get("releases", []),
                  "checked_at": timezone.now().isoformat(),
                  "error": public_error(e, "The release list could not be read.",
                                        expected=NETWORK_ERRORS)}
+    known = prev.get("advisories", [])
+    # Not asked again right after the release list could not be reached.
+    entry["advisories"] = known if entry["error"] else _advisories(repo, token, known)
     cache.set(key, entry, CACHE_TTL)
     cache.delete(key + ":lock")
+    _file_advisories(entry["advisories"])
     return entry
 
 

@@ -1,18 +1,22 @@
 import * as React from "react"
 import { Switch as SwitchPrimitive } from "radix-ui"
 
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useFieldControlProps } from "@/components/ui/field-control"
 import { cn } from "@/lib/utils"
 
 function Switch({
   className,
   size = "default",
+  writes,
   ...rest
 }: React.ComponentProps<typeof SwitchPrimitive.Root> & {
   size?: "sm" | "default"
+  /** The request it makes, as on a Button. */
+  writes?: string
 }) {
   const props = useFieldControlProps(rest)
-  return (
+  const control = (
     <SwitchPrimitive.Root
       data-slot="switch"
       data-size={size}
@@ -28,6 +32,7 @@ function Switch({
       />
     </SwitchPrimitive.Root>
   )
+  return writes ? <WriteGate writes={writes}>{control}</WriteGate> : control
 }
 
 export { Switch }

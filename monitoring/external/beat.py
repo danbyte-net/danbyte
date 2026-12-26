@@ -20,8 +20,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.utils import timezone
+
+from core import sync_lanes
+
+#: A monitor that is back is noticed within this long.
+LONGEST_REST = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -89,7 +95,8 @@ def enqueue_due(connections, integration_key: str, tasks, *, queue, now) -> dict
     ``connections`` are the enabled connections of active tenants (each with
     ``tenant`` loaded); a connection whose tenant has the integration off is
     skipped. ``queue`` is passed in so the caller decides which queue - and
-    so a test that replaces the caller's queue sees every enqueue.
+    so a test that replaces the caller's queue sees every enqueue. A pass that
+    still waits is not queued again, and one that kept failing rests.
     """
     from integrations.toggles import integration_enabled
 
@@ -104,7 +111,12 @@ def enqueue_due(connections, integration_key: str, tasks, *, queue, now) -> dict
                 if not task.enqueue(str(conn.id), queue=queue, timeout=task.timeout):
                     continue
             else:
-                queue.enqueue(task.job, str(conn.id), job_timeout=task.timeout)
+                key = f"{integration_key}-{task.counter}-{conn.id}"
+                if sync_lanes.resting(key, longest=LONGEST_REST, now=now):
+                    continue
+                if sync_lanes.submit(key, task.job, str(conn.id), timeout=task.timeout,
+                                     queue=queue) != sync_lanes.QUEUED:
+                    continue
             counts[task.counter] += 1
     return counts
 

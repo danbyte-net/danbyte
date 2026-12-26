@@ -301,7 +301,7 @@ export function AutomationTargetWizard() {
             at Danbyte's inventory on a schedule. See{" "}
             <a
               href={docsUrl(
-                "features/iac-runner/#how-the-runner-actually-runs"
+                "features/automation-targets/#how-the-runner-actually-runs"
               )}
               target="_blank"
               rel="noreferrer"
@@ -465,7 +465,11 @@ export function AutomationTargetWizard() {
             <ArrowRight className="size-4" />
           </Button>
         ) : (
-          <Button onClick={() => create.mutate()} disabled={create.isPending}>
+          <Button
+            writes="POST /api/automation-targets/"
+            onClick={() => create.mutate()}
+            disabled={create.isPending}
+          >
             {create.isPending && <Spinner className="size-4" />}
             Create target
           </Button>

@@ -38,7 +38,7 @@ import re
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
-from .winrm_client import WinRMError, ps_str, run_json
+from .winrm_client import NOT_POWERSHELL, WinRMError, ps_str, rows_of, run_json
 
 logger = logging.getLogger("danbyte.dhcp_sync")
 
@@ -151,7 +151,10 @@ def _parse_when(iso: str | None):
 
     from django.utils.dateparse import parse_datetime
 
-    parsed = parse_datetime(iso)
+    try:
+        parsed = parse_datetime(str(iso))
+    except ValueError:  # the right form, but no such date
+        return None
     if parsed is not None and timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed, _dt.UTC)
     return parsed
@@ -175,7 +178,11 @@ def sync_dhcp(conn) -> dict:
             "scope_id", flat=True
         )
     )
-    data = run_json(conn, _fetch_script(lease_ids)) or {}
+    data = run_json(conn, _fetch_script(lease_ids))
+    if not isinstance(data, dict) or "scopes" not in data:
+        # The script always prints its object. Reading anything else as "no
+        # scopes" would drop every scope of this connection.
+        raise WinRMError(NOT_POWERSHELL)
     now = timezone.now()
     with transaction.atomic():
         counts = _apply(conn, data, now)
@@ -190,16 +197,17 @@ def _apply(conn, data: dict, now) -> dict:
               "reservations": 0, "leases": 0, "drift": 0}
 
     options_by_scope: dict[str, list] = {}
-    for o in _as_list(data.get("options")):
+    for o in rows_of(data.get("options"), "scope_id"):
+        number = str(o.get("OptionId") or "")
         options_by_scope.setdefault(o["scope_id"], []).append(
-            {"option_id": o.get("OptionId"), "name": o.get("Name") or "",
+            {"option_id": int(number) if number.isdecimal() else None, "name": o.get("Name") or "",
              "value": _as_list(o.get("value"))}
         )
 
     seen_scope_ids = set()
     scopes_by_id: dict[str, DhcpScope] = {}
     warnings: list[str] = []
-    for s in _as_list(data.get("scopes")):
+    for s in rows_of(data.get("scopes"), "scope_id"):
         sid = s["scope_id"]
         seen_scope_ids.add(sid)
         try:
@@ -230,7 +238,7 @@ def _apply(conn, data: dict, now) -> dict:
 
     # ── exclusion ranges → IPRange ──
     seen_excl: dict[str, set] = {sid: set() for sid in scopes_by_id}
-    for e in _as_list(data.get("exclusions")):
+    for e in rows_of(data.get("exclusions"), "scope_id", "start", "end"):
         scope = scopes_by_id.get(e["scope_id"])
         if scope is None:
             continue
@@ -254,7 +262,7 @@ def _apply(conn, data: dict, now) -> dict:
 
     # ── reservations → IPAddress ──
     server_res: dict[tuple, dict] = {}
-    for r in _as_list(data.get("reservations")):
+    for r in rows_of(data.get("reservations"), "scope_id", "ip"):
         server_res[(r["scope_id"], r["ip"])] = r
     for (sid, ip), r in server_res.items():
         scope = scopes_by_id.get(sid)
@@ -285,7 +293,7 @@ def _apply(conn, data: dict, now) -> dict:
 
     # ── leases (opt-in per scope) → IPAddress ──
     server_leases: dict[tuple, dict] = {}
-    for lease in _as_list(data.get("leases")):
+    for lease in rows_of(data.get("leases"), "scope_id", "ip"):
         server_leases[(lease["scope_id"], lease["ip"])] = lease
     for (sid, ip), lease in server_leases.items():
         scope = scopes_by_id.get(sid)

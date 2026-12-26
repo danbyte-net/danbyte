@@ -64,7 +64,7 @@ SITE_PATHS: dict[str, str] = {
     "module": "device__site",
     "macaddress": "assigned_interface__device__site",
     # A host key or a credential belongs to a device or (#451) a VM.
-    "sshhostkey": "device__site|virtual_machine__site",
+    "sshhostkey": "device__site|virtual_machine__site|ip_address__site|ip_address__prefix__site",
     "devicecredential": "device__site|virtual_machine__site",
     "vminterface": "vm__site",
     # Its own site, else the VM it lands on (#432) - an end at a provider
@@ -124,6 +124,10 @@ SITE_PATHS: dict[str, str] = {
     "vlangroup": "site|cluster__site",
     "iprange": "prefix__site",
     "virtualchassis": "master__site",
+    # A PLC station and an I/O system are at their controller's site, stored
+    # so it outlives the controller; their devices share it.
+    "station": "site",
+    "iosystem": "site",
     "fhrpgroupassignment": "interface__device__site|vm_interface__vm__site",
     "l2vpntermination": "interface__device__site|vm_interface__vm__site|vlan__site",
     "tunneltermination": "interface__device__site|vm_interface__vm__site",
@@ -160,7 +164,12 @@ SITE_PATHS: dict[str, str] = {
     "dhcplease": "scope__prefix__site",
     "dnsrecord": "ip_address__site|ip_address__prefix__site",
     "dnsdrift": "ip_address__site|ip_address__prefix__site",
-    "virtchange": "vm__site",
+    "virtchange": "vm__site|device__site",
+    "servicenowlink": "device__site",
+    # A change to a device follows it; a new device, the site it would get.
+    "servicenowchange": "device__site|site",
+    "catalystlink": "device__site",
+    "catalystchange": "device__site|site",
     "certificatebinding": "target_ip__site|target_ip__prefix__site",
     # A covered device's row follows the device (#421); the contract itself
     # is tenant-wide.
@@ -192,6 +201,12 @@ SITE_PATHS: dict[str, str] = {
     # A device dependency belongs to its downstream's site - the device that
     # is affected - else its upstream's (#450).
     "devicedependency": "downstream__site|upstream__site",
+    # A delivery is both its sites' (docs/features/deliveries.md): "+" joins
+    # paths of which ANY may match, where "|" takes the first that is set.
+    # Which side may do what is the delivery's own rule (deliveries.access).
+    "delivery": "destination+origin",
+    # The record of a blueprint deployed at a site (#542).
+    "blueprintdeployment": "site",
 }
 
 # Site-bound types the one-click site roles do NOT grant (auth_api.api.
@@ -214,6 +229,10 @@ SITE_ROLE_EXCLUDED: frozenset[str] = frozenset({
     "dnsrecord",
     "dnsdrift",
     "virtchange",
+    "servicenowlink",
+    "servicenowchange",
+    "catalystlink",
+    "catalystchange",
     "certificatebinding",
 })
 
@@ -238,6 +257,7 @@ SITE_PATH_EXEMPT: dict[str, str] = {
     "cable": "scoped through its ends; auto_chassis names the stack that made it",
     # Integration configuration naming a site as a target, managed tenant-wide.
     "virtplacementrule": "integration config; the site is where it places VMs",
+    "virtualizationsource": "integration config; the site is where it places servers",
     "zabbixadoptionrule": "integration config; the site is where it adopts hosts",
     "zabbixconnection": "integration config; adopt_site is a default",
     "prtgadoptionrule": "integration config; the site is where it adopts devices",
@@ -258,6 +278,8 @@ SITE_LIMIT_READ_ONLY: dict[str, str] = {
     "prtgconnection": "integration configuration; holds the API key",
     "zabbixconnection": "integration configuration; holds the API token",
     "virtualizationsource": "integration configuration; holds credentials",
+    "servicenowconnection": "integration configuration; holds credentials",
+    "catalystconnection": "integration configuration; holds credentials",
     "windowsserverconnection": "integration configuration; holds credentials",
     "webhook": "sends the tenant's changes to an outside URL",
     "modelpack": "installs device types for the whole tenant",
@@ -300,12 +322,16 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "manufacturer": "owning_site",
     "status": "owning_site",
     "iprole": "owning_site",
+    # What a site's address blocks are for (IT, OT, ...).
+    "prefixrole": "owning_site",
     "vrf": "owning_site",
     "routetarget": "owning_site",
     "customfield": "owning_site",
     "customfieldgroup": "owning_site",
     "zone": "owning_site",
     "dependencymedium": "owning_site",
+    # Blueprints (#542): global, or local to the site they deploy at.
+    "blueprint": "owning_site",
     # Component templates inherit the locality of their owning DeviceType.
     "interfacetemplate": "device_type__owning_site",
     "consoleporttemplate": "device_type__owning_site",
@@ -329,6 +355,13 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "modulepowerporttemplate": "module_type__owning_site",
     "modulerearporttemplate": "module_type__owning_site",
     "modulefrontporttemplate": "module_type__owning_site",
+    # 0.22: device roles, platforms, device profiles and label templates are
+    # local or global too (auth_api 0066). A profile's sections are written
+    # with the profile; a label template only renders as its reader.
+    "devicerole": "owning_site",
+    "platform": "owning_site",
+    "deviceprofile": "owning_site",
+    "labeltemplate": "owning_site",
 }
 
 
@@ -346,6 +379,15 @@ def site_role_types() -> list[str]:
     return sorted(set(SITE_PATHS) - SITE_ROLE_EXCLUDED)
 
 
+#: Types with no site of their own that a site role still holds: their rows
+#: are kept to the role's sites by their own code. Planned changes: by the
+#: site of the object they change (``planning.access``). Cables: by every
+#: end (``api.cable_scope``), so a site editor cables inside their sites and
+#: proposes a cable to another site. Not part of ``site_role_types``, which
+#: ``rbac.editable_sites`` reads.
+SITE_ROLE_SITE_FENCED: tuple[str, ...] = ("cable", "plannedchange")
+
+
 # Registered types a site role's types point at that are NOT catalogs, each
 # with the reason. Everything else a role type references - and is neither
 # site-bound (SITE_PATHS) nor a tenant-wide object with site links
@@ -354,7 +396,8 @@ def site_role_types() -> list[str]:
 SITE_ROLE_REFERENCE_EXCLUDED: dict[str, str] = {
     "tenant": "the row's own tenant, set by the server",
     "user": "accounts are administration",
-    "cable": "inventory that spans sites, not a catalog",
+    "group": "groups are administration; delivery picks are checked by the recipients list",
+    "cable": "inventory scoped by its ends (SITE_ROLE_SITE_FENCED), not a catalog",
     "circuit": "inventory that spans sites, not a catalog",
     "providernetwork": "circuit inventory, read with the circuits",
     "l2vpn": "inventory that spans sites, not a catalog",
@@ -388,12 +431,17 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "monitoring.slamember": "the SLA viewsets keep members the caller may view (_visible_keys)",
     "api.imageattachment": "served only nested under its parent's own detail endpoint",
     "api.searchentry": "search re-checks every hit with rbac.restrict_queryset",
+    "compliance.complianceresult": "a rule's results list the objects the caller may view",
+    "compliance.tagcheckdue": "no API; a queue of hosts the tag rules look at next",
     "compliance.compliancetriage": "written by the triage endpoint, which checks each object",
     "monitoring.monitoringenginebinding": "binding endpoint checks the bound object's scope",
     "monitoring.snmpprofilebinding": "binding endpoint checks the target's scope",
     "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
     "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
     "profiles.deviceprofileitemlink": "no API; read through its device profile",
+    "blueprints.blueprintdeploymentobject": (
+        "no API of its own; listed by its deployment, each object checked with ViewableRows"
+    ),
     "core.taggeditem": "read through the tagged object; tag usage counts what the reader may view",
     "taggit.taggeditem": "the library's own through model; Danbyte tags use core.taggeditem",
     "admin.logentry": "Django admin history, superusers only",
@@ -436,14 +484,31 @@ def site_role_catalog_types() -> list[str]:
 # ``f"{path}__in"`` yourself, or an alternative is lost.
 
 
+#
+# "+" joins paths of which any may match: a delivery is its destination's and
+# its origin's. ``alternatives`` lists the paths either way; a stored site
+# (audit.site_capture) is the first that is set.
+
+
 def alternatives(path: str) -> list[str]:
-    return path.split("|")
+    return path.replace("+", "|").split("|")
+
+
+def any_of(path: str) -> bool:
+    """Whether ``path`` joins its paths with "+" (any may match)."""
+    return "+" in path
 
 
 def _first_set(path: str, lookup: str, value):
-    """Rows whose first set alternative matches ``<alt>__<lookup>=value``."""
+    """Rows whose first set alternative matches ``<alt>__<lookup>=value``;
+    for a "+" path, rows any of whose paths matches."""
     from django.db.models import Q
 
+    if any_of(path):
+        q = Q()
+        for p in alternatives(path):
+            q |= Q(**{f"{p}__{lookup}": value})
+        return q
     q = Q()
     earlier_null = Q()
     for p in alternatives(path):

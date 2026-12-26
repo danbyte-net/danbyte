@@ -74,9 +74,13 @@ function Body({ job }: { job: JobDetail }) {
   })
 
   const canRequeue = job.state === "failed"
-  const canCancel = ["queued", "deferred", "scheduled", "started"].includes(
-    job.state
-  )
+  const canCancel = [
+    "queued",
+    "rate_limited",
+    "deferred",
+    "scheduled",
+    "started",
+  ].includes(job.state)
 
   return (
     <div className="flex h-full flex-1 flex-col">
@@ -96,6 +100,7 @@ function Body({ job }: { job: JobDetail }) {
           <StateBadge state={job.state} />
           {canRequeue && (
             <Button
+              writes="POST /api/jobs/{}/requeue/"
               variant="secondary"
               size="sm"
               disabled={requeue.isPending}
@@ -106,6 +111,7 @@ function Body({ job }: { job: JobDetail }) {
           )}
           {canCancel && (
             <Button
+              writes="DELETE /api/jobs/{}/cancel/"
               variant="secondary"
               size="sm"
               disabled={cancel.isPending}

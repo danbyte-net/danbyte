@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Play, ScanSearch } from "lucide-react"
@@ -5,14 +6,19 @@ import { toast } from "sonner"
 
 import { Spinner } from "@/components/ui/spinner"
 
-import {
-  api,
-  type CheckRun,
-  type DiscoverRun,
-  type PrefixChecksResponse,
-} from "@/lib/api"
-import { Button } from "@/components/ui/button"
+import { api } from "@/lib/api"
+import type { CheckRun, DiscoverRun, DiscoveryWhy } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useDateFormat } from "@/lib/datetime"
+import { wayOut } from "@/lib/discovery-way-out"
+import { foundText, whyLong } from "@/lib/next-discovery"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { contactText, useDiscovery } from "./auto-discover-toggle"
+import { DiscoveryWayOut, useHands } from "./discovery-way-out"
 
 export type ScanResult = {
   scanned?: number
@@ -26,6 +32,8 @@ export type ScanResult = {
   shards?: number
   /** The prefix is served by a remote Outpost - it sweeps there, not on the core. */
   queued_on_outpost?: boolean
+  /** With `skipped`: what stands in the way. */
+  why?: DiscoveryWhy
   engine?: { id: string; name: string }
 }
 
@@ -85,6 +93,7 @@ export function useDiscoveryRun(onComplete?: () => void) {
     toast.success(
       `Discovery of ${run.cidr} complete - ${run.responders} responder${run.responders === 1 ? "" : "s"} · ${run.created} new IP${run.created === 1 ? "" : "s"}.`
     )
+    qc.invalidateQueries({ queryKey: ["prefix-discovery"] })
     qc.invalidateQueries({ queryKey: ["prefix-ips"] })
     qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
     qc.invalidateQueries({ queryKey: ["prefixes"] })
@@ -239,115 +248,6 @@ export function CheckProgress({
 }
 
 /**
- * Run discovery against one prefix **now**. Small prefixes return a summary
- * inline; large ones background the sweep and a live progress bar replaces the
- * button until it completes. Used in the prefix detail header and Monitoring
- * tab.
- */
-export function DiscoverNowButton({
-  prefixId,
-  onDone,
-}: {
-  prefixId: string
-  onDone?: () => void
-}) {
-  const qc = useQueryClient()
-  const { run, start } = useDiscoveryRun(onDone)
-  // Set while a remote Outpost is sweeping; `baseline` is the prefix's
-  // last_discovered_at at request time - we're done when it advances.
-  const [outpost, setOutpost] = useState<{
-    name: string
-    baseline: string | null
-    since: number
-  } | null>(null)
-
-  const scan = useMutation({
-    mutationFn: () =>
-      api<ScanResult>(`/api/monitoring/prefixes/${prefixId}/discover/`, {
-        method: "POST",
-      }),
-    onSuccess: (r) => {
-      if (r.skipped) {
-        toast.warning(describeScan(r))
-        return
-      }
-      if (r.queued_on_outpost) {
-        const cached = qc.getQueryData<PrefixChecksResponse>([
-          "prefix-checks",
-          prefixId,
-        ])
-        setOutpost({
-          name: r.engine?.name ?? "Outpost",
-          baseline: cached?.last_discovered_at ?? null,
-          since: Date.now(),
-        })
-        toast.success(`Discovery requested on ${r.engine?.name ?? "Outpost"}`)
-        return
-      }
-      toast.success(describeScan(r))
-      if (r.queued && r.run_id) start(r.run_id)
-      else {
-        qc.invalidateQueries({ queryKey: ["prefix-ips"] })
-        qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
-        onDone?.()
-      }
-    },
-    onError: (err) => apiErrorToast(err),
-  })
-
-  // Poll the prefix while the Outpost sweeps; done when it reports back.
-  const poll = useQuery({
-    queryKey: ["prefix-checks", prefixId],
-    queryFn: () =>
-      api<PrefixChecksResponse>(`/api/monitoring/prefixes/${prefixId}/checks/`),
-    enabled: !!outpost,
-    refetchInterval: 3000,
-  })
-  useEffect(() => {
-    if (!outpost) return
-    const lda = poll.data?.last_discovered_at ?? null
-    const done = lda !== null && lda !== outpost.baseline
-    if (done || Date.now() - outpost.since > 120_000) {
-      setOutpost(null)
-      qc.invalidateQueries({ queryKey: ["prefix-ips"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
-      onDone?.()
-      if (done) toast.success("Outpost discovery finished")
-    }
-  }, [poll.data, outpost, qc, onDone])
-
-  if (run)
-    return (
-      <div className="inline-flex items-center rounded-md border border-input">
-        <DiscoverProgress run={run} />
-      </div>
-    )
-  if (outpost)
-    return (
-      <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-[13px] text-muted-foreground">
-        <Spinner className="h-3.5 w-3.5" />
-        Discovering on {outpost.name}…
-      </div>
-    )
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={scan.isPending}
-      onClick={() => scan.mutate()}
-      title="ICMP-sweep this prefix now and create IPs for new responders"
-    >
-      {scan.isPending ? (
-        <Spinner className="h-3.5 w-3.5" />
-      ) : (
-        <ScanSearch className="h-3.5 w-3.5" />
-      )}
-      {scan.isPending ? "Scanning…" : "Discover now"}
-    </Button>
-  )
-}
-
-/**
  * Segmented "Check now | Discover now" group for the prefix detail header.
  * Check now re-runs the prefix's monitoring checks immediately; Discover now
  * ICMP-sweeps the subnet and creates IPs for new responders.
@@ -385,6 +285,26 @@ export function PrefixScanGroup({
     onError: (err) => apiErrorToast(err),
   })
 
+  const { formatDateTime, formatTime } = useDateFormat()
+  const hands = useHands()
+  const { data: said } = useDiscovery(prefixId)
+  const asked = !!said?.by_hand.asked
+  const cannot = said?.by_hand.why
+  const away = !!said?.engine && said.state === "running"
+  // An Outpost's sweep ends out of our sight: told when its result is there.
+  const awaited = useRef<{ before?: string } | null>(null)
+  useEffect(() => {
+    if (asked) awaited.current ??= { before: said?.last?.at }
+    else if (awaited.current && said && said.state !== "running") {
+      const { before } = awaited.current
+      awaited.current = null
+      if (said.last?.took !== undefined && said.last.at !== before)
+        toast.success(
+          `${said.engine ?? "Outpost"}: ${foundText(said.last)}, ${(said.last.responders ?? 0).toLocaleString()} answered`
+        )
+    }
+  }, [asked, said])
+
   const discover = useMutation({
     mutationFn: () =>
       api<ScanResult>(`/api/monitoring/prefixes/${prefixId}/discover/`, {
@@ -392,13 +312,24 @@ export function PrefixScanGroup({
       }),
     onSuccess: (r) => {
       if (r.skipped) {
-        toast.warning(describeScan(r))
+        toast.warning(
+          r.why
+            ? `${whyLong(r.why, r.engine?.name, formatDateTime)} ${wayOut(r.why, hands).text}`
+            : describeScan(r)
+        )
+        return
+      }
+      if (r.queued_on_outpost) {
+        // The button says when the Outpost comes for it, and what it found.
+        qc.invalidateQueries({ queryKey: ["prefix-discovery"] })
         return
       }
       toast.success(describeScan(r))
+      if (r.queued) qc.invalidateQueries({ queryKey: ["prefix-discovery"] })
       if (r.queued && r.run_id) start(r.run_id)
       else {
         // Small prefix swept inline - refresh the IP list / map immediately.
+        qc.invalidateQueries({ queryKey: ["prefix-discovery"] })
         qc.invalidateQueries({ queryKey: ["prefix-ips"] })
         qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
         onDone?.()
@@ -412,86 +343,68 @@ export function PrefixScanGroup({
       {checkRun.run ? (
         <CheckProgress run={checkRun.run} />
       ) : (
-        <button
-          type="button"
-          disabled={checkNow.isPending}
-          onClick={() => checkNow.mutate()}
-          className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          title="Re-run this prefix's monitoring checks now"
-        >
-          {checkNow.isPending ? (
-            <Spinner className="h-3.5 w-3.5" />
-          ) : (
-            <Play className="h-3.5 w-3.5" />
-          )}
-          {checkNow.isPending ? "Checking…" : "Check now"}
-        </button>
+        <WriteGate writes="POST /api/monitoring/bulk-check-now/">
+          <button
+            type="button"
+            disabled={checkNow.isPending}
+            onClick={() => checkNow.mutate()}
+            className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            title="Re-run this prefix's monitoring checks now"
+          >
+            {checkNow.isPending ? (
+              <Spinner className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            {checkNow.isPending ? "Checking…" : "Check now"}
+          </button>
+        </WriteGate>
       )}
       <span className="w-px self-stretch bg-border" />
       {run ? (
         <DiscoverProgress run={run} />
       ) : (
-        <button
-          type="button"
-          disabled={discover.isPending}
-          onClick={() => discover.mutate()}
-          className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          title="ICMP-sweep this prefix now and create IPs for new responders"
-        >
-          <ScanSearch className="h-3.5 w-3.5" />
-          {discover.isPending ? "Scanning…" : "Discover now"}
-        </button>
+        <WriteGate writes="POST /api/monitoring/prefixes/{}/discover/">
+          <Tooltip>
+            {/* The span has the tooltip: a disabled button shows none. */}
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex"
+                tabIndex={cannot || asked ? 0 : undefined}
+              >
+                <button
+                  type="button"
+                  disabled={discover.isPending || asked || away || !!cannot}
+                  onClick={() => discover.mutate()}
+                  className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                >
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  {asked
+                    ? `Waiting for ${said.engine}`
+                    : away
+                      ? `${said.engine} discovers…`
+                      : discover.isPending
+                        ? "Discovering…"
+                        : "Discover now"}
+                </button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent variant="panel" side="bottom">
+              {cannot ? (
+                <DiscoveryWayOut
+                  why={cannot}
+                  engine={said?.engine}
+                  prefixId={prefixId}
+                />
+              ) : asked ? (
+                `Starts ${contactText(said, formatTime)}.`
+              ) : (
+                `${said?.engine ? `The Outpost ${said.engine} pings` : "Pings"} every address in this prefix now and adds the ones that answer.`
+              )}
+            </TooltipContent>
+          </Tooltip>
+        </WriteGate>
       )}
     </div>
-  )
-}
-
-/**
- * Compact auto-discover toggle for a single prefix - usable in the prefix
- * detail header. Reflects + flips `Prefix.auto_discover`. Periodic discovery
- * also needs the global switch on (Monitoring → Settings); the title says so.
- */
-export function AutoDiscoverButton({
-  prefixId,
-  initial,
-}: {
-  prefixId: string
-  initial: boolean
-}) {
-  const qc = useQueryClient()
-  const [on, setOn] = useState(initial)
-  const m = useMutation({
-    mutationFn: (next: boolean) =>
-      api(`/api/prefixes/${prefixId}/`, {
-        method: "PATCH",
-        body: JSON.stringify({ auto_discover: next }),
-      }),
-    onSuccess: (_d, next) => {
-      toast.success(next ? "Auto-discovery enabled" : "Auto-discovery disabled")
-      qc.invalidateQueries({ queryKey: ["prefix", prefixId] })
-    },
-    onError: (err, next) => {
-      setOn(!next)
-      apiErrorToast(err)
-    },
-  })
-  return (
-    <Button
-      variant={on ? "default" : "outline"}
-      size="sm"
-      disabled={m.isPending}
-      onClick={() => {
-        setOn(!on)
-        m.mutate(!on)
-      }}
-      title="Periodically ICMP-sweep this prefix and auto-create IPs for new responders (needs discovery enabled in Monitoring settings)."
-    >
-      {m.isPending ? (
-        <Spinner className="h-3.5 w-3.5" />
-      ) : (
-        <ScanSearch className="h-3.5 w-3.5" />
-      )}
-      Auto-discover{on ? ": On" : ": Off"}
-    </Button>
   )
 }

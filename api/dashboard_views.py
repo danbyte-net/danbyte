@@ -36,7 +36,7 @@ from .models import (
     VRF,
 )
 from .views import _get_active_tenant
-from auth_api import rbac
+from auth_api import rbac, working_site
 from routing.models import BGPSession, StaticRoute
 
 # A neutral palette for distributions whose categories have no catalog colour
@@ -210,11 +210,11 @@ def _scope_params(params) -> dict:
     return out
 
 
-def _apply_scope(scope, devices, ips, prefixes, tenant):
-    """Narrow the three base querysets to a dashboard's scope. A device
-    matches by its own site, role, type and tags; an address by its own
-    site, its prefix's or its device's, and its device's role and type; a
-    prefix by its site and tags. An SLA scope is its members' addresses."""
+def scope_site_ids(scope, tenant) -> list | None:
+    """The sites a scope names, its regions' (with their sub-regions')
+    included; None when it names neither a site nor a region."""
+    if not (scope.get("site") or scope.get("region")):
+        return None
     sites = list(scope.get("site", []))
     if scope.get("region"):
         from .viewsets import _region_and_descendant_ids
@@ -224,9 +224,16 @@ def _apply_scope(scope, devices, ips, prefixes, tenant):
             region_ids.extend(_region_and_descendant_ids(r))
         sites += [str(pk) for pk in Site.objects.filter(
             tenant=tenant, region_id__in=region_ids).values_list("pk", flat=True)]
-        if not sites:
-            sites = ["00000000-0000-0000-0000-000000000000"]
-    if sites:
+    return sites
+
+
+def _apply_scope(scope, devices, ips, prefixes, tenant):
+    """Narrow the three base querysets to a dashboard's scope. A device
+    matches by its own site, role, type and tags; an address by its own
+    site, its prefix's or its device's, and its device's role and type; a
+    prefix by its site and tags. An SLA scope is its members' addresses."""
+    sites = scope_site_ids(scope, tenant)
+    if sites is not None:
         devices = devices.filter(site_id__in=sites)
         ips = ips.filter(
             Q(site_id__in=sites) | Q(prefix__site_id__in=sites)
@@ -333,21 +340,25 @@ def dashboard_view(request):
     u = request.user
 
     def _scoped(model, slug, **filt):
-        return rbac.restrict_queryset(model.objects.filter(**filt), u, tenant, slug, "view")
+        qs = rbac.restrict_queryset(model.objects.filter(**filt), u, tenant, slug, "view")
+        return working_site.narrow_to(qs, site, slug)
 
+    # The working site, unless the dashboard's own scope names its places.
+    scope = _scope_params(request.query_params)
+    site = working_site.active_site(
+        request, whole=bool(scope.get("site") or scope.get("region")))
     prefixes = _scoped(Prefix, "prefix", tenant=tenant)
     ips = _scoped(IPAddress, "ipaddress", tenant=tenant)
     devices = _scoped(Device, "device", tenant=tenant)
-    scope = _scope_params(request.query_params)
     want = _include(request.query_params)
     if scope:
         devices, ips, prefixes = _apply_scope(scope, devices, ips, prefixes, tenant)
     hours = FRAMES.get(request.query_params.get("frame") or "", 168)
     # The addresses monitoring widgets read: the caller's viewable ones, and
-    # within a scope only the scope's. None = every address in the tenant,
-    # only for an all-rows grant; without ipaddress view ``ips`` is empty.
+    # within a scope or a working site only its own. None = every address in
+    # the tenant, only for an all-rows grant; without ipaddress view ``ips`` is empty.
     ip_q = rbac.row_filter(u, tenant, "ipaddress", "view")
-    ip_filter = None if (ip_q is True and not scope) else ips
+    ip_filter = None if (ip_q is True and not scope and site is None) else ips
 
     counts = {
         "prefixes": prefixes.count(),

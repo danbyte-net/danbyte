@@ -9,6 +9,7 @@ import {
   type MinSeverity,
   type NotificationChannel,
 } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -69,6 +70,7 @@ export function ChannelForm({
 }) {
   const qc = useQueryClient()
   const isEdit = !!channel
+  const opened = useOpened(channel)
   const cfg = (channel?.config ?? {}) as Record<string, unknown>
 
   const [name, setName] = useState(channel?.name ?? "")
@@ -152,10 +154,11 @@ export function ChannelForm({
         match_device: scopeKind === "device" ? matchDevice : null,
       }
       return isEdit
-        ? api(`/api/monitoring/channels/${channel!.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(body),
-          })
+        ? patchVersioned(
+            `/api/monitoring/channels/${channel!.id}/`,
+            body,
+            opened
+          )
         : api("/api/monitoring/channels/", {
             method: "POST",
             body: JSON.stringify(body),
@@ -259,7 +262,9 @@ export function ChannelForm({
                   value={botToken}
                   onChange={setBotToken}
                   placeholder={
-                    tokenStored ? "Stored - leave blank to keep" : "123456:ABC-DEF…"
+                    tokenStored
+                      ? "Stored - leave blank to keep"
+                      : "123456:ABC-DEF…"
                   }
                   hint="From @BotFather. Stored encrypted and never read back."
                 />

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from django.dispatch import Signal
 
+from . import access, bookkeeping
 from .context import current_cause, current_request_id, current_user
 from .models import ChangeAction, ChangeLogEntry
 from .signals import _actor, _diff, _ser
@@ -60,6 +61,10 @@ def log_bulk_update(rows, updates: dict, per_row: dict | None = None) -> None:
     merged ``custom_fields``, a group dropped by a cluster move - to that
     row's one entry. ``rows`` hold the values from before the write."""
     rows = list(rows)
+    if rows and access.covers(type(rows[0])):
+        access.bulk_update(rows, updates, per_row)
+        bulk_updated.send(sender=type(rows[0]), rows=rows, updates=updates, per_row=per_row)
+        return
     user = current_user()
     rid = current_request_id()
     entries = []
@@ -75,8 +80,16 @@ def log_bulk_update(rows, updates: dict, per_row: dict | None = None) -> None:
             new = _ser(v)
             if old != new:
                 changes[names.get(k, k)] = _diff(r, k, old, new)
+        label = r._meta.label_lower
+        changes, routine = bookkeeping.split(label, changes)
         if changes:
-            entries.append(_entry(r, ChangeAction.UPDATE, changes, user, rid))
+            entries.append(_entry(r, ChangeAction.UPDATE,
+                                  bookkeeping.fit_changes(label, changes), user, rid))
+        if routine and bookkeeping.everything():
+            entry = _entry(r, ChangeAction.UPDATE,
+                           bookkeeping.fit_changes(label, routine, routine=True), user, rid)
+            entry.routine = True
+            entries.append(entry)
     if entries:
         ChangeLogEntry.objects.bulk_create(entries)
     if rows:
@@ -92,8 +105,8 @@ def log_bulk_delete(rows) -> None:
     from django.utils import timezone
 
     rows = list(rows)
-    if not rows:
-        return
+    if not rows or access.covers(type(rows[0])):
+        return  # the access signals wrote them (audit.access)
     user = current_user()
     rid = current_request_id()
     logged = ChangeLogEntry.objects.filter(
@@ -166,6 +179,34 @@ def log_tag_change(instance, added=(), removed=()) -> None:
     _entry(instance, ChangeAction.UPDATE, changes, user, current_request_id()).save()
 
 
+def log_field_change(instance, name: str, old, new) -> None:
+    """Record a change to something that is no column of the row, such as a list of
+    related objects by name."""
+    if old != new:
+        _entry(instance, ChangeAction.UPDATE, {name: {"old": old or None, "new": new or None}},
+               current_user(), current_request_id()).save()
+
+
+def _by_rule(added, removed, rules) -> str:
+    """``gaming added by rule Steam``."""
+    said = [f"{', '.join(sorted(names))} {verb}"
+            for names, verb in ((removed, "removed"), (added, "added")) if names]
+    return (f"{', '.join(said)} by {'rule' if len(rules) == 1 else 'rules'} "
+            f"{', '.join(sorted(rules))}")
+
+
+def log_automatic_tags(changes) -> None:
+    """Record what rules did to tags, one entry per object: ``[(object, added, removed,
+    rule names)]``. Nobody's name stands on it, the rule's does."""
+    ChangeLogEntry.objects.bulk_create([
+        _entry(obj, ChangeAction.UPDATE, {
+            "tags": {"old": sorted(removed) or None, "new": sorted(added) or None},
+            "automatic_tags": _by_rule(added, removed, rules),
+        }, None, current_request_id())
+        for obj, added, removed, rules in changes
+    ], batch_size=1000)
+
+
 def log_tag_merge(moved, dropped, source_name: str, target_name: str) -> None:
     """One UPDATE entry per object a tag merge touched, shaped like
     :func:`log_tag_change`: ``moved`` objects swapped ``source`` for
@@ -194,6 +235,23 @@ def log_rail_change(instance, old, new) -> None:
         return
     changes = {"rails": {"old": list(old) or None, "new": list(new) or None}}
     _entry(instance, ChangeAction.UPDATE, changes, current_user(), current_request_id()).save()
+
+
+def log_io_device_changes(changes) -> None:
+    """Record I/O devices added to, changed in or taken out of their I/O
+    systems, on each system's own entry: it is at the system's site, who may
+    read the system reads it, and it outlives the device. ``changes`` are
+    ``(io_system, old, new)``, ``old`` and ``new`` an ``api.io_systems.
+    summary`` or None for not there."""
+    from api.io_systems import history_diff
+
+    user, rid = current_user(), current_request_id()
+    entries = [
+        _entry(system, ChangeAction.UPDATE, {"devices": history_diff(old, new)}, user, rid)
+        for system, old, new in changes if old != new
+    ]
+    if entries:
+        ChangeLogEntry.objects.bulk_create(entries)
 
 
 def apply_and_log_bulk_tags(

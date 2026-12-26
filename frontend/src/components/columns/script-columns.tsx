@@ -9,6 +9,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { RunStatusBadge } from "@/components/script-run-status"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { PersonLink } from "@/components/user-avatar"
 
 export type ScriptColumnId =
   | "name"
@@ -139,7 +140,15 @@ export function buildScriptColumns(
           get: (r: Script) => r.owner_name,
         },
       },
-      cell: ({ row }) => row.original.owner_name ?? "",
+      cell: ({ row }) =>
+        row.original.owner_name ? (
+          <PersonLink
+            name={row.original.owner_name}
+            username={row.original.owner_name}
+          />
+        ) : (
+          ""
+        ),
     }),
   }
   const order: ScriptColumnId[] = [

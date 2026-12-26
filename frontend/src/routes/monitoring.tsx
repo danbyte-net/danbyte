@@ -9,6 +9,7 @@ import {
   legacyMonitoringTarget,
   monitoringSearch,
   STATUS_VIEWS,
+  knownTab,
 } from "@/lib/monitoring-nav"
 import type { MonitoringSearch, StatusView } from "@/lib/monitoring-nav"
 import { ChecksList } from "@/components/monitoring/checks-list"
@@ -37,7 +38,7 @@ function redirectLegacy(location: { search: unknown; hash: string }): void {
 function MonitoringPage() {
   usePageTitle("Monitoring")
   const search: MonitoringSearch<StatusView> = Route.useSearch()
-  const view: StatusView = search.view ?? "overview"
+  const view: StatusView = knownTab(search.view, STATUS_VIEWS)
   const nav = useNavigate()
   // Changing tab starts clean - a history filter has no business on the
   // Overview.

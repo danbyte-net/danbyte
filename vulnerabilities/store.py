@@ -93,11 +93,11 @@ def _apply_nvd(row: Cve, rec: dict, source: str) -> bool:
 def _apply_osv(row: Cve, rec: dict) -> bool:
     adv = rec["osv"]
     stored = (row.osv or {}).get(adv["id"])
-    if stored and stored.get("modified", "") >= adv["modified"]:
+    if stored and stored.get("modified", "") >= adv["modified"] and "upstream" in stored:
         return False
     row.osv = {**(row.osv or {}), adv["id"]: {
         "modified": adv["modified"], "affected": adv["affected"],
-        "fixed_in": adv["fixed_in"]}}
+        "fixed_in": adv["fixed_in"], "upstream": adv.get("upstream", [])}}
     if row.source in ("", "osv"):
         # No NVD or Microsoft record yet: the advisory's own description
         # and severity.
@@ -141,9 +141,24 @@ def products_of(row: Cve) -> set[tuple[str, str, str, str]]:
     return keys
 
 
+def _file_under_cve(records: list[dict]) -> None:
+    """A record that was stored under its own id until now moves first, with
+    its matches: else they would come up again as new under the CVE."""
+    from . import record_ids
+
+    moves = {r["osv"]["id"]: r["vuln_id"] for r in records
+             if r["kind"] == "osv" and r["osv"]["id"] != r["vuln_id"]}
+    if not moves:
+        return
+    old = list(Cve.objects.filter(vuln_id__in=moves).values_list("vuln_id", flat=True))
+    for i in range(0, len(old), record_ids.BATCH):
+        record_ids.merge({v: moves[v] for v in old[i:i + record_ids.BATCH]})
+
+
 def _write_batch(records: list[dict], *, source: str, now: datetime,
                  counts: dict) -> set[str]:
     ids = {r["vuln_id"] for r in records}
+    _file_under_cve(records)
     existing = {c.vuln_id: c for c in Cve.objects.filter(vuln_id__in=ids)}
     new: dict[str, Cve] = {}
     changed: dict[str, Cve] = {}

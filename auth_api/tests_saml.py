@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import base64
 from datetime import UTC, datetime, timedelta, timezone
+from unittest import mock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.contrib.auth.models import Group, User
+from django.test import Client, TestCase
 from lxml import etree
 
 from core.models import Organization, Tenant
 
-from .models import IdentityProvider, SsoGroupMapping
+from .models import IdentityProvider, SamlLoginState, SsoGroupMapping
 from .saml import NS, SamlError, parse_and_validate
 from .sso import resolve_user
 
@@ -188,6 +189,84 @@ class SamlRoundtripTests(TestCase):
             self.provider, resp, ACS, BASE, consume_request_id=_expect("_req123")
         )
         self.assertEqual(claims["email"], "alice@example.com")
+
+
+class SamlBrowserTests(TestCase):
+    """An answer signs in the browser that asked, over http and https."""
+
+    def setUp(self):
+        key, cert = _self_signed()
+        self.key, self.cert = key, cert
+        org = Organization.objects.create(name="O", slug="o")
+        tenant = Tenant.objects.create(org=org, name="One", slug="one")
+        self.provider = IdentityProvider.objects.create(
+            name="ADFS", slug=SLUG, protocol="saml", enabled=True,
+            saml_idp_entity_id=IDP_ENTITY, saml_idp_sso_url="https://idp.example/sso",
+            saml_idp_x509=cert.decode(), claim_email="email", claim_username="email",
+            jit_provisioning=True, default_tenant=tenant)
+        for name, value in (("_base_url", BASE), ("_acs_uri", ACS)):
+            patcher = mock.patch(f"auth_api.sso_api.{name}", return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def start(self, browser):
+        before = set(SamlLoginState.objects.values_list("pk", flat=True))
+        self.assertEqual(browser.get(f"/api/auth/sso/{SLUG}/login/").status_code, 302)
+        return (set(SamlLoginState.objects.values_list("pk", flat=True)) - before).pop()
+
+    def answer(self, request_id):
+        """The provider's POST, which brings no cookie; where it sends on to."""
+        signed = _signed_response(self.key, self.cert, request_id=request_id)
+        poster = Client(enforce_csrf_checks=True)
+        r = poster.post(f"/api/auth/sso/{SLUG}/acs/", {"SAMLResponse": signed},
+                        HTTP_ORIGIN="https://idp.example")
+        self.assertEqual(r.status_code, 302)
+        self.assertNotIn("_auth_user_id", poster.session)
+        self.assertNotIn("sessionid", r.cookies)
+        return r["Location"]
+
+    def signed_in(self, browser):
+        return "_auth_user_id" in browser.session
+
+    def test_the_browser_that_asked(self):
+        mine = Client()
+        to = self.answer(self.start(mine))
+        r = mine.get(to)
+        self.assertEqual(r["Location"], "/")
+        self.assertTrue(self.signed_in(mine))
+        # The ticket is used up, also in the same browser.
+        mine.logout()
+        self.assertIn("sso_error=", mine.get(to)["Location"])
+        self.assertFalse(self.signed_in(mine))
+
+    def test_another_browser(self):
+        to = self.answer(self.start(Client()))
+        for other in (Client(), Client()):
+            self.start(other)  # also with a sign-in of its own under way
+            self.assertIn("sso_error=", other.get(to)["Location"])
+            self.assertFalse(self.signed_in(other))
+
+    def test_two_tabs(self):
+        mine = Client()
+        first, _second = self.start(mine), self.start(mine)
+        mine.get(self.answer(first))
+        self.assertTrue(self.signed_in(mine))
+
+    def test_a_made_up_or_old_ticket(self):
+        mine = Client()
+        request_id = self.start(mine)
+        self.assertIn("sso_error=", mine.get(f"/api/auth/sso/{SLUG}/finish/?ticket=x")["Location"])
+        to = self.answer(request_id)
+        with mock.patch("auth_api.sso_api.SAML_TICKET_SECONDS", -1):
+            self.assertIn("sso_error=", mine.get(to)["Location"])
+        self.assertFalse(self.signed_in(mine))
+
+    def test_an_account_switched_off_meanwhile(self):
+        mine = Client()
+        to = self.answer(self.start(mine))
+        User.objects.update(is_active=False)
+        self.assertIn("disabled", mine.get(to)["Location"])
+        self.assertFalse(self.signed_in(mine))
 
 
 class SamlMetadataTests(TestCase):

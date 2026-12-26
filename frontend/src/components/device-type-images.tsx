@@ -248,6 +248,7 @@ function FaceCard({
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/device-types/{}/images/"
               variant="destructive"
               disabled={clear.isPending}
               onClick={(e) => {

@@ -101,6 +101,7 @@ export function ServiceTemplateForm({
         objectType: "api.servicetemplate",
         endpoint: "/api/service-templates/",
         id: isEdit ? template!.id : undefined,
+        base: template,
         payload,
       })
     },

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Info, ListFilter, Plus, X } from "lucide-react"
 
 import {
+  MANY_OPS,
   OP_LABELS,
   blankGroup,
   blankRule,
@@ -10,7 +11,9 @@ import {
   format,
   fromTree,
   isEmptyOp,
+  isHasOp,
   isListOp,
+  isOsField,
   parse,
   toTree,
 } from "@/lib/filter-expr"
@@ -22,15 +25,18 @@ import type {
   TreeRule,
 } from "@/lib/filter-expr"
 import { apiAll } from "@/lib/api-all"
-import type { StatusMini } from "@/lib/api"
+import type { HasPart, StatusMini } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { FacetHeading } from "@/components/filter-rail"
+import { HasMatchFields } from "@/components/compliance/has-match"
+import { InterfaceFields } from "@/components/compliance/interface-match"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { StatusBadge } from "@/components/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
+import type { ComboboxOption } from "@/components/ui/combobox"
 import {
   Dialog,
   DialogContent,
@@ -39,7 +45,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { InfoTip } from "@/components/ui/info-tip"
 import { Input } from "@/components/ui/input"
+import { DatePicker } from "@/components/ui/date-picker"
 import { Textarea } from "@/components/ui/textarea"
 import {
   HoverCard,
@@ -301,6 +309,12 @@ export interface FieldSpec {
     | "ref"
     | "tags"
     | "type"
+    | "has"
+  /** What a `has` field can ask for, and how its operators read. */
+  parts?: HasPart[]
+  op_labels?: Partial<Record<BuilderOp, string>>
+  /** A host has several of it: a number of them, or every one, can be asked. */
+  many?: boolean
   /** The operators offered, in order; every scalar one by default. */
   ops?: BuilderOp[]
   /** Values seen in the rows, offered as the value's suggestions. */
@@ -313,6 +327,8 @@ export interface FieldSpec {
     noun: string
   } | null
   choices?: { value: string; label: string }[]
+  /** Explains the field behind an (i) in its row. */
+  help?: string
   /** The object types that have the field (compliance). */
   types?: string[]
 }
@@ -353,7 +369,7 @@ export function fieldsFromRows(found: FieldInfo[]): FieldSpec[] {
 }
 
 const opsOf = (spec: FieldSpec | undefined): BuilderOp[] =>
-  spec?.ops ?? LIST_FILTER_OPS
+  spec?.many ? MANY_OPS : (spec?.ops ?? LIST_FILTER_OPS)
 
 const TYPE_PLURAL: Record<string, string> = {
   prefix: "Prefixes",
@@ -363,6 +379,22 @@ const TYPE_PLURAL: Record<string, string> = {
   vrf: "VRFs",
   site: "Sites",
   virtualmachine: "VMs",
+}
+
+/** The builder's fields for the picker: the type's own first, in the order they
+ * were given, then what is on the host, then custom fields. */
+export function fieldOptions(fields: FieldSpec[]): ComboboxOption[] {
+  const groupOf = (f: FieldSpec) =>
+    f.kind === "has" || isOsField(f.key)
+      ? "On the host"
+      : f.key.startsWith("cf.")
+        ? "Custom fields"
+        : undefined
+  return fields.map((f) => ({
+    value: f.key,
+    label: f.label ?? f.key,
+    group: groupOf(f),
+  }))
 }
 
 /** "Devices only" - for a field some of the chosen types lack. */
@@ -571,7 +603,24 @@ function RuleRow({
       ? typesOnlyLabel(partial)
       : null
 
+  const rowRef = useRef<HTMLDivElement>(null)
+  const picked = useRef(false)
+  // After a pick the next thing to fill in is the value, or the operator when
+  // the operator takes none.
+  const focusValue = (e: Event) => {
+    if (!picked.current) return
+    picked.current = false
+    const next =
+      rowRef.current?.querySelector<HTMLElement>(
+        '[data-testid="expr-value"] :is(input, [role="combobox"])'
+      ) ?? rowRef.current?.querySelector<HTMLElement>('[aria-label="Operator"]')
+    if (!next) return
+    e.preventDefault()
+    next.focus()
+  }
+
   const pickField = (key: string) => {
+    picked.current = true
     const next = ctx.fields.find((f) => f.key === key)
     const nextOps = opsOf(next)
     // A field of another kind keeps the operator only when it takes it.
@@ -583,18 +632,25 @@ function RuleRow({
       cmp,
       value: sameKind ? rule.value : "",
       values: sameKind ? rule.values : [],
+      match: next?.kind === "has" ? {} : undefined,
     })
   }
 
   return (
     <div
+      ref={rowRef}
       className={cn("rounded-md", error && "ring-1 ring-destructive")}
       data-testid="expr-row"
     >
       {/* Below sm (a phone) the row stacks: the field and remove on the
           first line, the operator under the field, then the value full
           width - a field beside the operator was too narrow to read (#505). */}
-      <div className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[10rem_8.5rem_minmax(0,1fr)_auto_2rem]">
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1.5 sm:grid-cols-[13rem_8.5rem_minmax(0,1fr)_auto_2rem]",
+          isHasOp(rule.cmp) && "items-start"
+        )}
+      >
         {ctx.fields.length === 0 ? (
           <Input
             value={rule.field}
@@ -603,28 +659,27 @@ function RuleRow({
             className="h-8 w-full font-mono text-[12px] max-sm:col-start-1 max-sm:row-start-1"
           />
         ) : (
-          <Select value={rule.field || undefined} onValueChange={pickField}>
-            <SelectTrigger
-              className="h-8 w-full text-[12px] max-sm:col-start-1 max-sm:row-start-1"
-              aria-label="Field"
-            >
-              <SelectValue placeholder="Field" />
-            </SelectTrigger>
-            <SelectContent className="max-h-64">
-              {ctx.fields.map((f) => (
-                <SelectItem key={f.key} value={f.key}>
-                  {f.label ?? f.key}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={rule.field || null}
+            onChange={(key) => key && pickField(key)}
+            options={fieldOptions(ctx.fields)}
+            placeholder="Field"
+            searchPlaceholder="Search fields…"
+            emptyText="No field with that name."
+            aria-label="Field"
+            className="h-8 text-[12px] max-sm:col-start-1 max-sm:row-start-1"
+            onCloseAutoFocus={focusValue}
+          />
         )}
         <Select
           value={rule.cmp}
-          onValueChange={(v) => onChange({ ...rule, cmp: v as BuilderOp })}
+          // Its native select says "" while the operators of another field
+          // come in.
+          onValueChange={(v) => v && onChange({ ...rule, cmp: v as BuilderOp })}
         >
           <SelectTrigger
-            className="h-8 w-full text-[12px] max-sm:col-start-1 max-sm:row-start-2"
+            size="sm"
+            className="w-full text-[12px] max-sm:col-start-1 max-sm:row-start-2"
             aria-label="Operator"
           >
             <SelectValue />
@@ -632,12 +687,36 @@ function RuleRow({
           <SelectContent>
             {(ops.includes(rule.cmp) ? ops : [rule.cmp, ...ops]).map((o) => (
               <SelectItem key={o} value={o}>
-                {OP_LABELS[o]}
+                {spec?.op_labels?.[o] ?? OP_LABELS[o]}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {isEmptyOp(rule.cmp) ? (
+        {isHasOp(rule.cmp) ? (
+          <div
+            className="min-w-0 max-sm:col-span-2 max-sm:row-start-3"
+            data-testid="expr-value"
+          >
+            {spec?.many ? (
+              <InterfaceFields
+                spec={spec}
+                op={rule.cmp}
+                match={rule.match ?? {}}
+                types={ctx.types}
+                refs={ctx.refs}
+                onChange={(match) => onChange({ ...rule, match })}
+              />
+            ) : (
+              <HasMatchFields
+                spec={spec}
+                match={rule.match ?? {}}
+                types={ctx.types}
+                refs={ctx.refs}
+                onChange={(match) => onChange({ ...rule, match })}
+              />
+            )}
+          </div>
+        ) : isEmptyOp(rule.cmp) ? (
           <div className="max-sm:hidden" />
         ) : (
           <div
@@ -656,13 +735,15 @@ function RuleRow({
             />
           </div>
         )}
-        {marker ? (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap max-sm:col-span-2 max-sm:row-start-4 max-sm:justify-self-start"
-          >
-            {marker}
-          </Badge>
+        {marker || spec?.help ? (
+          <div className="flex items-center gap-1.5 max-sm:col-span-2 max-sm:row-start-4 max-sm:justify-self-start">
+            {marker && (
+              <Badge variant="outline" className="whitespace-nowrap">
+                {marker}
+              </Badge>
+            )}
+            {spec?.help && <InfoTip>{spec.help}</InfoTip>}
+          </div>
         ) : (
           <span className="max-sm:hidden" />
         )}
@@ -752,10 +833,9 @@ function RuleValue({
     )
   if (kind === "date")
     return (
-      <Input
-        type="date"
+      <DatePicker
         value={rule.value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={setValue}
         aria-label="Date"
         className="h-8 min-w-0 flex-1 text-[12px]"
       />
@@ -800,7 +880,7 @@ interface PillOption {
 }
 
 /** Picked values as pills, each removable, and a picker to add one more. */
-function PillValues({
+export function PillValues({
   values,
   onChange,
   options,
@@ -861,13 +941,27 @@ function PillValues({
   )
 }
 
-interface RefRow {
+export interface RefRow {
   id: string
+  /** A VLAN: its number, and where it is. */
+  vlan_id?: number
+  site?: { name: string } | null
   name?: string
   display?: string
   model?: string
   slug?: string
   color?: string
+}
+
+/** A row by name; several VLANs can have the same one, so theirs has the number and
+ * the site too. */
+export function refLabel(r: RefRow): string {
+  if (r.vlan_id !== undefined)
+    return (
+      `VLAN ${r.vlan_id} ${r.name ?? ""}`.trim() +
+      (r.site ? ` at ${r.site.name}` : "")
+    )
+  return r.name ?? r.display ?? r.model ?? r.slug ?? String(r.id)
 }
 
 /** A catalog field's values: the rows as their pills (statuses as status
@@ -893,7 +987,7 @@ function RefValues({
   const colored = ref.badge !== ""
   const options: PillOption[] = (q.data?.results ?? []).map((r) => ({
     value: String(r.id),
-    label: r.name ?? r.display ?? r.model ?? r.slug ?? String(r.id),
+    label: refLabel(r),
     color: colored ? r.color || null : null,
     status: ref.badge === "status",
   }))
@@ -917,6 +1011,29 @@ function RefValues({
       known={known}
       loading={q.isLoading}
       noun={ref.noun}
+    />
+  )
+}
+
+/** A picker of catalog rows outside the builder, drawn as the builder draws
+ * them: the picked as pills, then "Add…". */
+export function RefPills({
+  source,
+  values,
+  onChange,
+  refs,
+}: {
+  source: NonNullable<FieldSpec["ref"]>
+  values: string[]
+  onChange: (next: string[]) => void
+  refs?: Record<string, RefInfo>
+}) {
+  return (
+    <RefValues
+      spec={{ ref: source } as FieldSpec}
+      values={values}
+      onChange={onChange}
+      refs={refs}
     />
   )
 }

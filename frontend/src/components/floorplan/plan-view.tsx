@@ -206,6 +206,9 @@ export function PlanView({ id }: { id: string }) {
 
   if (!plan) return null
 
+  const pinTile = (tile: FloorPlanTile) =>
+    popover.pinTile(tile, canvasApi.current?.tilePoint?.(tile) ?? undefined)
+
   // A nested plan opens; a rack, device or cabinet opens on its plan's page
   // (its detail panel lives there); anything else pins its popover.
   const openTile = (tile: FloorPlanTile) => {
@@ -222,8 +225,13 @@ export function PlanView({ id }: { id: string }) {
       })
       return
     }
-    popover.pinTile(tile, canvasApi.current?.tilePoint?.(tile) ?? undefined)
+    pinTile(tile)
   }
+
+  // A click stays here and pins the popover. Its Details button, or a
+  // double-click, goes to the plan's page.
+  const clickTile = (tile: FloorPlanTile) =>
+    tileOpen(tile).kind === "plan" ? openTile(tile) : pinTile(tile)
 
   return (
     <div ref={boxRef} className="relative h-full w-full">
@@ -264,6 +272,7 @@ export function PlanView({ id }: { id: string }) {
         calibration={calibration}
         theme={theme}
         openTile={openTile}
+        clickTile={clickTile}
       />
     </div>
   )

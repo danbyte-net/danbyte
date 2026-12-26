@@ -13,17 +13,23 @@ from __future__ import annotations
 _DYNAMIC_AUDITED: list[str] = []
 
 
-def register_audited_model(model_path: str) -> None:
+def register_audited_model(model_path: str, *, bookkeeping=()) -> None:
     """Record ``"app_label.ModelName"``'s mutations in the change log.
 
     Idempotent. Connects the signals now if the model already resolves (the
     normal case when called from a plugin's ``danbyte_plugin`` module).
+    ``bookkeeping`` names the columns the plugin writes for itself, such as
+    ``last_sync_at``: they are no change (audit.bookkeeping).
     """
     from .apps import AUDITED_MODELS
 
     if model_path in AUDITED_MODELS or model_path in _DYNAMIC_AUDITED:
         return
     _DYNAMIC_AUDITED.append(model_path)
+    if bookkeeping:
+        from .bookkeeping import register
+
+        register(model_path, bookkeeping)
 
     from django.apps import apps as django_apps
 

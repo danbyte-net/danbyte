@@ -18,6 +18,8 @@ import logging
 
 from django.contrib.auth.backends import ModelBackend
 
+from audit.context import by_the_system
+
 logger = logging.getLogger("danbyte.ldap")
 
 
@@ -185,10 +187,16 @@ def _candidate_may_bind(final_username: str, owner_tenant) -> bool:
     - so a tenant-configured (possibly malicious) directory can never
     authenticate as a local user, a deployment-LDAP user, or another tenant's
     user. The deployment directory keeps its historical semantics (it may adopt
-    a local account) but refuses accounts owned by a tenant directory."""
+    a local account) but refuses accounts owned by a tenant directory.
+
+    Nobody becomes a superuser by typing the name of one: such an account
+    (:func:`_is_someone_elses`) is signed in only when it is an LDAP account
+    already."""
     user, prof = _existing_owner(final_username)
     if user is None:
         return True
+    if _is_someone_elses(user):
+        return False
     src_tenant_id = getattr(prof, "ldap_source_tenant_id", None)
     if owner_tenant is None:
         return src_tenant_id is None
@@ -199,12 +207,31 @@ def _candidate_may_bind(final_username: str, owner_tenant) -> bool:
     )
 
 
+def _is_someone_elses(user) -> bool:
+    """An account that is a superuser's, staff's or somebody's who can make
+    superusers, and doesn't sign in through a directory. Every sign-in through
+    one marks the account (:func:`mark_ldap_user`), so whoever did it before
+    still can."""
+    from .superuser_guard import is_strong
+
+    if getattr(getattr(user, "profile", None), "auth_source", "local") == "ldap" \
+            or not is_strong(user):
+        return False
+    logger.warning(
+        "LDAP: %r can make superusers and is not an LDAP account, so the directory does not "
+        "sign it in. A superuser can set Authentication to LDAP on the user.",
+        user.get_username())
+    return True
+
+
 def _post_bind_ok(user, owner_tenant) -> bool:
     """Defense-in-depth re-check on the row the directory actually bound -
     catches the backend producing a different username than predicted. Profiles
     are created lazily (no signals), so a user with NO profile is a fresh
     account created by this very bind (OK - it gets stamped right after);
     otherwise the same ownership rules as the pre-bind guard apply."""
+    if _is_someone_elses(user):
+        return False
     prof = getattr(user, "profile", None)
     if prof is None:
         return True
@@ -337,10 +364,12 @@ class DanbyteLDAPBackend(ModelBackend):
             backend = _configured_backend(cfg, django_username_map=username_map)
             if backend is None:
                 return None  # deps missing - no point trying further
+            where = f"{owner_tenant.name}'s directory" if owner_tenant else "the directory"
             try:
-                user = backend.authenticate(
-                    request, username=search_name, password=password
-                )
+                with by_the_system(f"Sign-in through {where}"):
+                    user = backend.authenticate(
+                        request, username=search_name, password=password
+                    )
             except Exception:  # noqa: BLE001
                 logger.exception(
                     "LDAP authentication error (%s directory)",
@@ -357,14 +386,15 @@ class DanbyteLDAPBackend(ModelBackend):
                 )
                 return None
             try:
-                mark_ldap_user(user, owner_tenant)
-                if owner_tenant is not None:
-                    _grant_tenant_membership(user, owner_tenant)
-                group_dns = getattr(
-                    getattr(user, "ldap_user", None), "group_dns", None
-                )
-                if group_dns is not None:
-                    sync_user_groups(user, group_dns, tenant=owner_tenant)
+                with by_the_system(f"Sign-in through {where}"):
+                    mark_ldap_user(user, owner_tenant)
+                    if owner_tenant is not None:
+                        _grant_tenant_membership(user, owner_tenant)
+                    group_dns = getattr(
+                        getattr(user, "ldap_user", None), "group_dns", None
+                    )
+                    if group_dns is not None:
+                        sync_user_groups(user, group_dns, tenant=owner_tenant)
             except Exception:  # noqa: BLE001
                 logger.exception("LDAP group sync failed for %s", username)
             return user

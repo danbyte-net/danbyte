@@ -24,14 +24,25 @@ export function SiteStep({ c }: { c: SetupController }) {
           or skip.
         </p>
       )}
-      <FormText
-        label="Site name"
-        value={draft.siteName}
-        onChange={(siteName) => update({ siteName })}
-        placeholder="HQ, DC-1, Home lab…"
-        error={errors.name}
-        autoFocus
-      />
+      <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
+        <FormText
+          label="Site name"
+          value={draft.siteName}
+          onChange={(siteName) => update({ siteName })}
+          placeholder="HQ, DC-1, Home lab…"
+          error={errors.name}
+          autoFocus
+        />
+        <FormText
+          label="Short name"
+          info="Used in place of the name where names are generated, such as blueprint device names and labels. Optional."
+          value={draft.siteCode}
+          onChange={(siteCode) => update({ siteCode })}
+          placeholder="KBH"
+          error={errors.code}
+          disabled={!draft.siteName.trim() && !draft.createdSite}
+        />
+      </div>
       <FormText
         label="Location"
         info="A room, floor or area inside the site. Optional."

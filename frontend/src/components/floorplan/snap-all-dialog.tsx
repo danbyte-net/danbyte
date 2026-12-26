@@ -69,6 +69,7 @@ export function SnapAllDialog({
   const res = preview.data
   return (
     <ConfirmDialog
+      writes="POST /api/floor-plans/{}/snap-all/"
       open={open}
       onOpenChange={onOpenChange}
       title="Snap all to the grid?"

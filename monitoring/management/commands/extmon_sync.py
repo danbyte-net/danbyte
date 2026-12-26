@@ -3,7 +3,7 @@
     manage.py extmon_sync              # entries without a timer of their own
     manage.py extmon_sync --only NAME  # one entry, own timer or not
 
-Systems with a timer of their own (Zabbix: ``danbyte-zabbix-sync.timer``)
+Systems with a job of their own (Zabbix: the scheduler's ``zabbix-sync`` job)
 are skipped unless named, so this never doubles them.
 """
 from __future__ import annotations
@@ -16,6 +16,8 @@ from monitoring.external.beat import run_beat
 
 class Command(BaseCommand):
     help = "Enqueue due external-monitoring passes (status, sync, maintenance)."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument(

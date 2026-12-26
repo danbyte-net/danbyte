@@ -32,6 +32,40 @@ export interface IdOption {
 
 const colored = (o: IdOption) => o.color !== undefined
 
+/** One chosen row, with its cross. */
+export function PickedChip({
+  option: o,
+  onRemove,
+}: {
+  option: IdOption
+  onRemove: () => void
+}) {
+  const remove = (
+    <button
+      type="button"
+      onClick={onRemove}
+      className="-mr-0.5 inline-flex h-3 w-3 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+      aria-label={`Remove ${o.name}`}
+    >
+      <X className="h-2.5 w-2.5" />
+    </button>
+  )
+  return colored(o) ? (
+    <span className="inline-flex items-center gap-0.5">
+      <ColorBadge name={o.name} color={o.color ?? undefined} suffix={o.hint} />
+      {remove}
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-foreground">
+      {o.name}
+      {o.hint && (
+        <span className="font-mono text-muted-foreground">{o.hint}</span>
+      )}
+      {remove}
+    </span>
+  )
+}
+
 /** A generic id/name multi-select: chosen items render as removable chips, and
  * a searchable popover toggles membership. Mirrors the RT/tag multi-selects but
  * takes plain `{id,name}` options, so it fits any small catalog list. */
@@ -108,39 +142,9 @@ export function IdMultiSelect({
 
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {selected.map((o) => {
-        const remove = (
-          <button
-            type="button"
-            onClick={() => toggle(o.id)}
-            className="-mr-0.5 inline-flex h-3 w-3 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
-            aria-label={`Remove ${o.name}`}
-          >
-            <X className="h-2.5 w-2.5" />
-          </button>
-        )
-        return colored(o) ? (
-          <span key={o.id} className="inline-flex items-center gap-0.5">
-            <ColorBadge
-              name={o.name}
-              color={o.color ?? undefined}
-              suffix={o.hint}
-            />
-            {remove}
-          </span>
-        ) : (
-          <span
-            key={o.id}
-            className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-foreground"
-          >
-            {o.name}
-            {o.hint && (
-              <span className="font-mono text-muted-foreground">{o.hint}</span>
-            )}
-            {remove}
-          </span>
-        )
-      })}
+      {selected.map((o) => (
+        <PickedChip key={o.id} option={o} onRemove={() => toggle(o.id)} />
+      ))}
 
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>

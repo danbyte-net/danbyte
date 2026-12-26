@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 
 from auth_api.builtin_groups import ensure_builtin_groups
 from auth_api.models import ObjectPermission, UserProfile
+from core.text_testing import without_ids
 
 from . import sla
 from .models import SlaAgreementRevision, SlaPeriodResult
@@ -142,7 +143,7 @@ class CreditVisibilityTests(_Priced):
         self.login(self.viewer("view"))
         rows = self.client.get(url).json()["results"]
         self.assertTrue(rows)
-        self.assertNotIn("4321", str(rows))
+        self.assertNotIn("4321", without_ids(rows))
         for row in rows:
             self.assertFalse({"period_fee", "credit_tiers", "currency"} & set(row["changes"]))
         self.login(self.viewer("view", "view_credits"))
@@ -176,7 +177,7 @@ class CreditVisibilityTests(_Priced):
                 rows = self.client.get(log).json()["results"]
                 self.assertTrue(rows)
                 self.assertEqual(any("period_fee" in r["changes"] for r in rows), sees)
-                self.assertEqual("4321" in str(rows), sees)
+                self.assertEqual("4321" in without_ids(rows), sees)
 
     def test_a_slice_of_the_analysis_is_not_priced(self):
         self.login(User.objects.create_superuser("admin", "a@b.c", "pw"))

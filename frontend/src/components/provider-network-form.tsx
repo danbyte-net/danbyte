@@ -89,6 +89,7 @@ export function ProviderNetworkForm({
         objectType: "api.providernetwork",
         endpoint: "/api/provider-networks/",
         id: isEdit ? network!.id : undefined,
+        base: network,
         payload,
       })
     },

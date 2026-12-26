@@ -52,6 +52,7 @@ export function LibraryStep({ c }: { c: SetupController }) {
           <p>{lib.data.detail}</p>
           {lib.data.can_install && (
             <Button
+              writes="POST /api/model-packs/"
               size="sm"
               variant="outline"
               className="mt-3"

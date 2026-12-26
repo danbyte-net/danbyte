@@ -21,6 +21,14 @@ from .scheduler import claim_states
 
 
 class _Base(TransactionTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # These tests empty the database, also of what the migrations put in.
+        from auth_api.builtin_groups import ensure_builtin_groups
+
+        ensure_builtin_groups()
+
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")
@@ -103,7 +111,7 @@ class CheckNowTests(_Base):
         # Materialising would rebuild the target's checks from its policy;
         # this state is hand-made, and the arming is what is under test.
         with mock.patch("monitoring.scheduler.dispatch", return_value={"jobs": 0}), \
-                mock.patch("monitoring.scheduler.materialise_ip"):
+                mock.patch("monitoring.scheduler.materialise_ips"):
             r = self.client.post(
                 "/api/monitoring/bulk-check-now/",
                 {"ip_ids": [str(running.target_ip_id)]}, format="json",

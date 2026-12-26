@@ -8,6 +8,7 @@ import { QueryError } from "@/components/query-error"
 import { PlatformDeleteDialog } from "@/components/platform-delete-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { PlatformFindings } from "@/components/discovery/platform-findings"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { EmbeddedDeviceTable } from "@/components/embedded-device-table"
@@ -21,6 +22,11 @@ import { EolBadge } from "@/components/cells/eol-cell"
 import { Loading } from "@/components/loading"
 import { dash } from "@/components/cells/dash"
 import { useMe } from "@/lib/use-me"
+import {
+  LocalCopyButton,
+  ScopeBadges,
+  useCatalogScope,
+} from "@/components/local-catalog"
 import { VulnerabilityMappingCard } from "@/components/vulnerabilities/mapping-card"
 import { VulnerabilitiesTab } from "@/components/vulnerabilities/vulnerabilities-tab"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
@@ -53,7 +59,8 @@ function Body({ platform: p }: { platform: Platform }) {
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Platform | null>(null)
   const goBack = useCallback(() => nav({ to: "/platforms" }), [nav])
-  const { canDo, humanIds } = useMe()
+  const { humanIds } = useMe()
+  const scope = useCatalogScope(p, "platform")
   const vuln = useVulnSettings()
 
   const rows: KvRow[] = [
@@ -115,14 +122,23 @@ function Body({ platform: p }: { platform: Platform }) {
       title={p.name}
       presence={{ type: "platform", id: p.id }}
       edit={
-        canDo("platform", "change") && (
+        scope.canChange && (
           <EditButton to="/platforms/$id/edit" params={{ id: p.id }} />
         )
       }
-      remove={
-        canDo("platform", "delete") && (
-          <DeleteButton onClick={() => setDeleting(p)} />
+      actions={
+        // A global platform a site editor can't change: their site's copy.
+        scope.canCopy && (
+          <LocalCopyButton
+            endpoint="/api/platforms/"
+            entry={p}
+            detailTo="/platforms/$id"
+            invalidate={[["platforms"], ["platforms-picker"]]}
+          />
         )
+      }
+      remove={
+        scope.canRemove && <DeleteButton onClick={() => setDeleting(p)} />
       }
       hero={
         <DetailHero
@@ -131,6 +147,13 @@ function Body({ platform: p }: { platform: Platform }) {
             <>
               <LifecycleBadge state={p.lifecycle_state} />
               {p.eol && p.eol.status !== "unknown" && <EolBadge info={p.eol} />}
+              <ScopeBadges
+                row={p}
+                slug="platform"
+                promoteUrl={`/api/platforms/${p.id}/promote/`}
+                invalidate={[["platforms"], ["platform", p.id]]}
+                copy={{ detailTo: "/platforms/$id" }}
+              />
             </>
           }
           subtitle={
@@ -162,13 +185,14 @@ function Body({ platform: p }: { platform: Platform }) {
     >
       <DetailTab value="overview">
         <div className="max-w-xl space-y-6">
+          <PlatformFindings id={p.id} />
           <KvCard title="Platform" rows={rows} />
           <LifecycleCard item={p} title="OS lifecycle" />
-          <EolCard platform={p} canEdit={canDo("platform", "change")} />
+          <EolCard platform={p} canEdit={scope.canChange} />
           <VulnerabilityMappingCard
             subject="platform"
             object={p}
-            canEdit={canDo("platform", "change")}
+            canEdit={scope.canChange}
           />
         </div>
       </DetailTab>

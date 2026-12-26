@@ -1,6 +1,6 @@
 """Keep every active SLA's figures current.
 
-Run every 15 minutes by danbyte-sla.timer: recomputes each agreement's open
+Run every 15 minutes by the scheduler's sla job: recomputes each agreement's open
 period, closes the period that ended, recomputes closed periods while
 exclusions may still be added, and freezes them after the grace window.
 Then sends the scheduled reports that are due (monitoring.sla_schedule).
@@ -17,6 +17,8 @@ from monitoring import sla, sla_schedule
 
 class Command(BaseCommand):
     help = "Recompute SLA figures and close finished periods."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("sla-compute", "Compute SLA figures") as run:

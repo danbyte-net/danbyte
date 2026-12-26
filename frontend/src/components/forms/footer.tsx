@@ -3,8 +3,11 @@ import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { usePlanTarget } from "@/lib/save-object"
+import { usePageMode } from "@/components/change-sets/page-mode"
 
 export interface FormFooterProps {
+  /** The request submitting makes (change-sets/write-gate.tsx). */
+  writes?: string
   onCancel: () => void
   submitting?: boolean
   submitLabel?: string
@@ -19,6 +22,8 @@ export interface FormFooterProps {
    * sticky bar with its own background, which would otherwise cover a sibling
    * button sitting next to it. */
   secondary?: ReactNode
+  /** The submit button can't be pressed yet (a preview still loading). */
+  disabled?: boolean
   className?: string
 }
 
@@ -44,11 +49,14 @@ export function FormFooter({
   submittingLabel,
   cancelLabel = "Cancel",
   secondary,
+  disabled,
+  writes,
   className,
 }: FormFooterProps) {
   // In plan mode this button does not write, so it must not say "Save". Done
   // here rather than in each form: every form's footer is this component.
   const planning = !!usePlanTarget()
+  const mode = usePageMode()
   // Cmd/Ctrl+Enter submits the enclosing form - every form has this footer,
   // so every form gets the shortcut. Listening on the form itself scopes it:
   // with a dialog form stacked over a page form, only the focused one fires.
@@ -68,6 +76,12 @@ export function FormFooter({
   if (planning) {
     submitLabel = "Save as planned change"
     submittingLabel = "Planning…"
+  } else if (mode === "collecting") {
+    submitLabel = "Add to change set"
+    submittingLabel = "Adding…"
+  } else if (mode === "blocked") {
+    // The line under the top bar says why.
+    disabled = true
   }
   return (
     // flex-col-reverse on mobile matches DialogFooter, so buttons stack the
@@ -94,7 +108,7 @@ export function FormFooter({
       >
         {cancelLabel}
       </Button>
-      <Button type="submit" disabled={submitting}>
+      <Button type="submit" disabled={submitting || disabled} writes={writes}>
         {submitting
           ? (submittingLabel ?? pendingLabel(submitLabel))
           : submitLabel}

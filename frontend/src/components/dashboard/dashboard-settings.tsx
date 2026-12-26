@@ -291,11 +291,15 @@ export function DashboardSettingsDialog({
 }
 
 /** A board's scope and frame as the query string its data is fetched with. */
-export function scopeQuery(d: Pick<NamedDashboard, "scope" | "frame">): string {
+export function scopeQuery(
+  d: Pick<NamedDashboard, "scope" | "frame" | "built_in">
+): string {
   const p = new URLSearchParams()
   for (const [k, vals] of Object.entries(d.scope)) {
     if (vals.length) p.set(k, vals.join(","))
   }
   p.set("frame", d.frame)
+  // A built-in board compares sites: the working site does not narrow it.
+  if (d.built_in) p.set("working_site", "all")
   return p.toString()
 }

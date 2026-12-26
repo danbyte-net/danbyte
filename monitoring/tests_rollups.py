@@ -185,14 +185,14 @@ class LatencyTests(_Base):
 class CountingRuleTests(TestCase):
     ROW = {"up_s": 80, "down_s": 10, "degraded_s": 10, "stale_s": 50, "unknown_s": 50}
 
-    def test_defaults_degraded_is_up_stale_is_unmeasured(self):
+    def test_defaults_degraded_is_up_stale_is_down(self):
         c = rollups.classify(self.ROW)
-        self.assertEqual((c["up_s"], c["down_s"], c["unmeasured_s"]), (90, 10, 100))
-        self.assertAlmostEqual(c["availability"], 0.9)
-        self.assertAlmostEqual(c["coverage"], 0.5)
+        self.assertEqual((c["up_s"], c["down_s"], c["unmeasured_s"]), (90, 60, 50))
+        self.assertAlmostEqual(c["availability"], 0.6)
+        self.assertAlmostEqual(c["coverage"], 0.75)
 
     def test_strict_rules(self):
-        c = rollups.classify(self.ROW, rollups.CountingRules(degraded="down", stale="down"))
+        c = rollups.classify(self.ROW, rollups.CountingRules(degraded="down"))
         self.assertAlmostEqual(c["availability"], 80 / 150)
         self.assertAlmostEqual(c["coverage"], 150 / 200)
 

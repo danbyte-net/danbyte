@@ -28,6 +28,10 @@ from datetime import timedelta
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from core.tenant_lock import leave_out
+
+from .state import goes_on
+
 log = logging.getLogger("danbyte.monitoring.flapping")
 
 # A "flap" = a transition *into* a bad status. Repeated bad transitions in a
@@ -45,9 +49,11 @@ def _bad_transitions(tenant_id, since):
     rows = (
         StateTransition.objects.filter(tenant_id=tenant_id, at__gte=since, to_status__in=_BAD)
         .order_by("-at")
-        .values_list("target_ip_id", "template_id", "at")
+        .values_list("target_ip_id", "template_id", "at", "from_status", "to_status")
     )
-    for ip_id, template_id, at in rows:
+    for ip_id, template_id, at, before, after in rows:
+        if goes_on(before, after):
+            continue  # still down
         out.setdefault((ip_id, template_id), []).append(at)
     return out
 
@@ -73,7 +79,8 @@ def sweep_flapping(now=None) -> dict:
 
     now = now or timezone.now()
     flagged = cleared = flapping = 0
-    for ms in MonitoringSettings.objects.filter(flap_threshold__gt=0).select_related("tenant"):
+    for ms in leave_out(
+            MonitoringSettings.objects.filter(flap_threshold__gt=0)).select_related("tenant"):
         since = now - timedelta(minutes=max(ms.flap_window_minutes, 1))
         settle = timedelta(minutes=max(ms.auto_clear_flapping_after_minutes, 1))
         bad = _bad_transitions(ms.tenant_id, since)

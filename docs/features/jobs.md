@@ -2,158 +2,78 @@
 icon: lucide/list-checks
 ---
 
-# Jobs (background queue)
+# Jobs
 
-Some work in Danbyte doesn't finish in the moment you ask for it - discovering
-every host in a large prefix, running scheduled health checks, sending
-notifications. That work runs in the background on a **worker** pulling jobs off
-a **queue**. The **Jobs** page (under **Governance** in the sidebar) is where you
-watch it happen and step in when something is stuck.
+What Danbyte does in the background: checks, syncs, imports, reports and everything that runs by the clock. Under **Governance → Jobs** you see if it works, and start or stop things.
 
-!!! info "Where this lives"
-    **Sidebar → Governance → Jobs.** It's only visible to people who hold the
-    **Manage background jobs** permission (`jobs.manage`) - see
-    [Who can see it](#who-can-see-it).
+You need the permission **Manage background jobs**. Administrators have it.
+{ #who-can-see-it }
 
-## What you'll see
+## Nothing happens? {#when-to-reach-for-this}
 
-The page polls live (every couple of seconds) so counts move on their own.
-
-**Worker status** sits in the top-right: how many workers are connected and how
-many are currently busy. This is the single most useful number on the page -
-**if it reads `0 workers`, nothing in the queue will run**, no matter how many
-jobs are waiting. When that's the case and jobs are queued, a red banner spells
-it out and tells you how to start a worker:
-
-```
-systemctl --user start danbyte-workers
-```
-
-**State tabs** let you filter the table, each showing a live count:
-
-| State | Meaning |
+| You see | Do this |
 |---|---|
-| **Queued** | Waiting for a free worker to pick it up. |
-| **Running** | A worker is executing it right now. |
-| **Finished** | Completed successfully (kept for a short while, then expires). |
-| **Failed** | Raised an error. Open it to read the traceback. |
-| **Deferred** / **Scheduled** | Waiting on another job or a future time (only shown when present). |
+| **0 workers** at the top | The workers are stopped. On the server: `danbyte services restart danbyte-workers` |
+| The scheduler hasn't run | [Start it](#when-the-scheduler-is-not-running) |
+| Many jobs **Running** | It is busy. A large scan is many small jobs |
+| Many jobs **Queued** for long | Add [workers](#worker-pool-size), if the CPU isn't full |
+| A job **Failed** | Open it and read the traceback. **Requeue** runs it again |
 
-You can also narrow by **queue** (`default`, `high`, `low`, and `discovery` for
-[Discovery](discovery-settings.md#queue-and-timer) runs). Each row shows the
-job's function, queue, the worker handling it, when it was enqueued, and how long
-it ran. Click any row to open its detail.
+## What runs by the clock {#scheduled-tasks-the-periodic-beat}
 
-## Scheduled tasks (the periodic beat)
+The tab **Scheduled** has each job with how often it runs, how it went and when it is next. Failed and late ones are first. Click a name for its last 20 runs.
 
-Not all background work goes through the queue. Much of Danbyte's routine
-activity runs on a **timer** as a self-contained oneshot - the check engine
-dispatch, config-drift dispatch, the Outpost driver, subnet discovery, interface
-utilisation, the [scheduled SNMP polls](snmp-discovery.md#scheduled-polling)
-(which queue one poll job per due device), the
-[Oxidized node sync](oxidized.md#automatic-sync) (one job per due connection),
-alert maintenance, certificate expiry, the daily **email
-digest**, the backup schedule tick, scheduled scripts, the search-index
-rebuild, the [end-of-life data](end-of-life-data.md) refresh, the
-[package inventory](discovery-settings.md#queue-and-timer) beat, and the various
-cleanup/prune jobs. These never appear in the RQ queue, so the **Scheduled
-tasks** section surfaces them directly.
+A red **Late** means that a job missed three turns, or is an hour past its time of the day.
+{ #late }
 
-Each task shows its **cadence** (e.g. *every minute*, *daily 07:00*), the
-outcome of its **last run** (OK / failed / skipped, or *never run*), a one-line
-**summary** of what that run did (e.g. "sent 2 digest(s)", "created 5 IP(s)
-across 2 prefix(es)"), and **when** it ran plus how long it took. Failed tasks
-sort to the top. This is where you confirm a scheduled job actually fired -
-"did last night's digest go out?" is now a glance, not a log dig.
+- **Run now** starts a job at once, also one that is off. Superusers have it, except for jobs that mail people.
+- The switch turns a job off. Danbyte first says what will stop then. Only superusers can.
 
-Every task writes a line whether or not it did anything, so a task that runs but
-has nothing to do reads as **skipped** rather than silently leaving no trace.
+| A job without a switch | Because |
+|---|---|
+| Continue interrupted work, Delete old data, Renew certificates | Danbyte doesn't work without them |
+| Start backups | Each [schedule](../getting-started/backup-restore.md#schedules) has its own |
+| Automatic updates | It is set under [**Settings → Updates**](../reference/app-settings.md#install-source) |
+| One that says **Off on the server (.env)** | It is in [`DANBYTE_SCHEDULER_OFF`](../getting-started/run-the-server.md#switch-a-job-off) |
 
-## Engines & Outposts
+What a job missed while it was off isn't done later.
+{ #switch-a-job-on-or-off }
 
-The **Engines & Outposts** section lists where checks actually run - the
-built-in **local** engine plus any **Outposts** - with each one's last
-**heartbeat**. An Outpost that has gone quiet shows **stale**; one checking in
-normally shows **online**. It's the fastest way to confirm a remote site's agent
-is alive and reporting.
+### The scheduler has stopped {#when-the-scheduler-is-not-running}
 
-## Services
+The tab then says so at the top, with the command to start it. No check runs until then. After ten minutes the superusers also get a message, and another one when it runs again.
 
-**Settings → Updates → Services** (superusers) lists the systemd user units
-this install has - web or dev runserver, workers, the fast lane, the
-WebSocket process, the frontend, docs - with their live state and a
-**Restart** each; **Restart Danbyte** cycles the core ones together. The
-database is never on the list. A unit that is installed but neither
-running nor enabled reads *not in use here* rather than as a fault, and
-gets no restart: a dev box links the gunicorn and SSR units it never runs,
-a production box the dev runserver, and starting the other one would have
-two processes bind the same port. *Restart Danbyte* skips those too.
+If it says that Redis doesn't answer, look at Redis first. To watch it with a program of your own, see [Watch it from your own monitoring](../getting-started/run-the-server.md#watch-the-scheduler).
 
-## Worker pool size
+## The queue {#what-youll-see}
 
-The number of RQ worker processes decides how many jobs run in parallel - more
-workers clear a backlog of queued scans/imports faster, at the cost of more
-RAM/CPU. Superusers can change it under **Settings → Updates → Services →
-Background workers**: set a value (1–64) and **Apply**. That writes a systemd
-drop-in (`RQ_WORKERS`) and restarts *only* the worker pool - the web, database,
-and other services are untouched. The default is **8**. On installs where the
-worker unit isn't managed by systemd, the value is saved but must be applied by
-hand.
+The tab **Queue** has jobs that somebody or something started. Click one for its arguments, its result or its error.
+{ #job-detail }
 
-## Job detail
+| State | |
+|---|---|
+| **Queued** | Waits for a worker |
+| **Waiting its turn** | The tenant already has [many of the same kind](#one-tenants-follow-ups) running |
+| **Running**, **Finished**, **Failed** | |
+| **Deferred**, **Scheduled** | Waits for another job, or for a time |
 
-The detail page shows everything recorded for one job: its ID, function,
-queue, the worker that ran it, timestamps, duration, and its arguments. Then,
-depending on outcome:
+**Cancel** takes a job away, **Requeue** starts a failed one again. Tick several to do it for all.
+{ #acting-on-a-job }
 
-- **Result** - the value a finished job returned.
-- **Traceback** - the full error for a failed job, so you can see *why* it
-  failed without digging through worker logs.
+A job that is **unreadable** is from a program that isn't there any more. Cancel it.
 
-### Acting on a job
+## More workers {#worker-pool-size}
 
-Two actions are available to anyone with `jobs.manage`:
+A superuser sets the number under [**Settings → Updates → Services → Background workers**](../reference/app-settings.md#install-services). Only the workers are restarted. See [How many you need](../getting-started/run-the-server.md#background-workers).
 
-- **Requeue** - put a **failed** job back on its queue to try again (for example
-  after fixing whatever it depended on).
-- **Cancel** - remove a **queued**, deferred, scheduled, or running job from the
-  queue and delete it.
+A quarter of them, at least one, never does slow work such as syncs or Discovery. So a check or an import doesn't have to wait long. With only one worker there is none to keep free, so have at least two.
+{ #workers-that-are-kept-free }
 
-Tick rows in the **Queue** tab to do either for many jobs at once. **Requeue**
-puts the failed ones back and **Cancel** - after a confirmation - removes
-them; the toast says how many went through and why the rest did not (a job
-that is not failed is not requeued, one that has expired is not found).
-`POST /api/jobs/bulk-requeue/` and `POST /api/jobs/bulk-cancel/` take
-`{ids}`, at most 500 per call, and answer `{done, skipped: [{id, reason}]}`.
-Jobs have no export: they are queue entries, not records.
+One tenant can use at most a third of the workers for webhooks, deploys and pipelines at a time. The rest waits, and nothing is lost.
+{ #one-tenants-follow-ups }
 
-!!! tip "Clearing orphaned jobs"
-    A job enqueued by code or an integration that no longer exists can't be read
-    back - it shows as **unreadable** with its arguments unavailable (its
-    timestamps are still accurate). These are harmless but clutter the queue;
-    **Cancel** clears them out.
+## Restart services {#services}
 
-## Who can see it
+Under **Settings → Updates → Services**, a superuser sees each service of Danbyte and can restart one or all.
 
-Access is a single grantable permission, **`jobs.manage`** ("Manage background
-jobs"):
-
-- **Administrators hold it automatically** - no setup needed.
-- To give it to anyone else, edit their account and grant **Manage background
-  jobs** (it appears under the **Admin** group of permissions on the user form).
-
-The same permission gates the API and the Requeue/Cancel actions, so it's
-enforced on the server - not just hidden in the sidebar.
-
-## When to reach for this
-
-- **"I started a scan and nothing's happening."** Open Jobs. If workers read `0`,
-  start the worker; if jobs are **Running**, they're just working through a
-  backlog (a large sweep is many jobs, each taking a few seconds).
-- **A scheduled check or notification didn't fire.** Look in **Failed** and read
-  the traceback.
-- **The queue looks huge.** Filter by state to see whether it's genuinely backed
-  up or just full of recently-finished jobs that will expire.
-
-See also: [Monitoring](monitoring.md) and the prefix
-[auto-discovery](../ipam/index.md) that enqueue most of this work.
+The calls are on [Jobs API](../reference/api/jobs.md). How it works inside: [Server: how it works](../architecture/server.md#workers).

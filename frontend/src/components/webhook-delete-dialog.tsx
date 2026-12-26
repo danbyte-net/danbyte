@@ -45,6 +45,7 @@ export function WebhookDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/webhooks/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

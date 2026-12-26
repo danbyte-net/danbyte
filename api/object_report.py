@@ -66,6 +66,9 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from auth_api import working_site
+from auth_api.people_scope import answering
+
 from .drawing_pdf import (
     BASE_URL,
     BUSY_KEY,
@@ -294,6 +297,8 @@ DEVICE = ReportType(
                 "face",
                 "serial_number",
                 "asset_tag",
+                "expected_on",
+                "order_ref",
                 "primary_ip",
                 "oob_ip",
                 "software_version",
@@ -575,6 +580,10 @@ def sub_request(request, params: dict) -> Request:
             q.setlist(k, [str(x) for x in v])
         elif v is not None:
             q[k] = str(v)
+    # A report's own lists are about the objects in it, wherever they are;
+    # only its main list carries the working site (_pin_working_site).
+    if working_site.PARAM not in q:
+        q[working_site.PARAM] = working_site.ALL
     http.GET = q
     sub = Request(
         http,
@@ -884,9 +893,9 @@ _HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 class CoverColorsSerializer(serializers.Serializer):
     """One report's cover colours, in place of the tenant's."""
 
-    horizon = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
-    wave = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
-    crest = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb colour."})
+    horizon = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
+    wave = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
+    crest = serializers.RegexField(_HEX_COLOR, error_messages={"invalid": "A #rrggbb color."})
 
     def to_internal_value(self, data):
         out = super().to_internal_value(data)
@@ -1982,6 +1991,20 @@ def _validated(rt: ReportType, raw) -> dict:
     return data
 
 
+def _pin_working_site(request, data: dict) -> dict:
+    """A report of a whole list holds what the list showed: the working site
+    the reader had is written into its filters, so a background render -
+    which has no session - builds the same rows. Chosen rows need no filter."""
+    if data.get("ids") is not None:
+        return data
+    filters = {k: v for k, v in (data.get("filters") or {}).items()}
+    filters.setdefault(working_site.PARAM, "")
+    site = working_site.active_site(sub_request(request, filters))
+    if site is not None:
+        data["filters"] = {**filters, working_site.PARAM: str(site.pk)}
+    return data
+
+
 def _page_html(
     rt: ReportType,
     data: dict,
@@ -2079,7 +2102,7 @@ def export(request, rt: ReportType):
     if body_too_large(request, MAX_BODY_BYTES):
         return detail("The request is over 10 MB.", 413)
     tenant = _tenant(request)
-    data = _validated(rt, request.data)
+    data = _pin_working_site(request, _validated(rt, request.data))
     if flag(request, "estimate"):
         return estimate_answer(request, rt, data, tenant)
     built = build_report(request, rt, data, tenant)
@@ -2206,7 +2229,7 @@ def start_job(request, rt: ReportType, tenant, data: dict, seconds: float) -> Re
         return detail("The report could not be queued. Try again in a minute.", 503)
     auth = request.auth
     try:
-        django_rq.get_queue("low").enqueue(
+        django_rq.get_queue("default").enqueue(
             run_report_job,
             token,
             rt.slug,
@@ -2312,7 +2335,8 @@ def run_report_job(token, slug, user_id, tenant_id, auth_id, host, secure, raw) 
             return "gone"
         request, tenant = job_request(user_id, tenant_id, auth_id, host, secure)
         data = _validated(rt, raw)
-        built = build_report(request, rt, data, tenant)
+        with answering(request.user, tenant):
+            built = build_report(request, rt, data, tenant)
         if isinstance(built, Response):
             return fail(str(built.data.get("detail") or "The report could not be made."))
         title, body, shape = built
@@ -2325,9 +2349,10 @@ def run_report_job(token, slug, user_id, tenant_id, auth_id, host, secure, raw) 
             return fail("Other PDFs are being made. Try again in a few minutes.")
         try:
             _job_update(token, state="running", started=time.time())
-            html, generated = _page_html(
-                rt, data, tenant, title, body, request=request, shape=shape
-            )
+            with answering(request.user, tenant):
+                html, generated = _page_html(
+                    rt, data, tenant, title, body, request=request, shape=shape
+                )
             pdf = render_with_deadline(html=html, timeout=job_timeout())
         finally:
             for lock in locks:

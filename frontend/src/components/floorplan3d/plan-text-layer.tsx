@@ -259,6 +259,7 @@ function makeSprite(
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: painted.texture,
+      toneMapped: false,
       transparent: true,
       depthWrite: false,
       sizeAttenuation: attenuate,

@@ -872,7 +872,7 @@
             "icon": "",
             "is_patch_panel": false
           },
-          "primary_ip": "10.0.0.49",
+          "primary_ip": "10.0.0.69",
           "panel": false,
           "ports": [
             { "name": "Ethernet1/6", "kind": "interface" },
@@ -896,8 +896,8 @@
             "values": {
               "primary_ip": {
                 "id": "4d0c6e13-93a7-4afd-a97b-2f0f958e1222",
-                "address": "10.0.0.49",
-                "cidr": "10.0.0.49/24"
+                "address": "10.0.0.69",
+                "cidr": "10.0.0.69/24"
               },
               "loopback": [],
               "serial": "",
@@ -1076,7 +1076,7 @@
             "icon": "",
             "is_patch_panel": false
           },
-          "primary_ip": "10.0.0.42",
+          "primary_ip": "10.0.0.62",
           "panel": false,
           "ports": [{ "name": "eno1", "kind": "interface" }],
           "card": {
@@ -1093,8 +1093,8 @@
             "values": {
               "primary_ip": {
                 "id": "bfcb6917-da3f-4bda-8a81-af95281ba038",
-                "address": "10.0.0.42",
-                "cidr": "10.0.0.42/24"
+                "address": "10.0.0.62",
+                "cidr": "10.0.0.62/24"
               },
               "loopback": [],
               "serial": "",
@@ -1850,7 +1850,7 @@
               "b_kind": "interface",
               "b_end": "B",
               "a_ips": [],
-              "b_ips": ["10.0.0.42/24"],
+              "b_ips": ["10.0.0.62/24"],
               "subnets": [],
               "subnets_truncated": false
             }
@@ -2363,7 +2363,7 @@
             "icon": "",
             "is_patch_panel": false
           },
-          "primary_ip": "10.0.0.42",
+          "primary_ip": "10.0.0.62",
           "panel": false,
           "ports": [{ "name": "eno1", "kind": "interface" }],
           "card": {
@@ -2380,8 +2380,8 @@
             "values": {
               "primary_ip": {
                 "id": "bfcb6917-da3f-4bda-8a81-af95281ba038",
-                "address": "10.0.0.42",
-                "cidr": "10.0.0.42/24"
+                "address": "10.0.0.62",
+                "cidr": "10.0.0.62/24"
               },
               "loopback": [],
               "serial": "",
@@ -2709,7 +2709,7 @@
               "b_kind": "interface",
               "b_end": "B",
               "a_ips": [],
-              "b_ips": ["10.0.0.42/24"],
+              "b_ips": ["10.0.0.62/24"],
               "subnets": [],
               "subnets_truncated": false
             }

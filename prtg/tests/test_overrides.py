@@ -43,7 +43,7 @@ class OverridePlanTests(_Plan):
         )
 
     def test_an_off_sensor_is_not_proposed_and_shows_off(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.off(d, "snmp_uptime", note="no SNMP here")
         self.plan()
@@ -67,7 +67,7 @@ class OverridePlanTests(_Plan):
         self.assertEqual([s["kind"] for s in c.detail["sensors"]], ["ping", "snmp_cpu"])
 
     def test_on_makes_an_optional_sensor_required_here(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self.off(d, "snmp_cpu", enabled=True)
         self.plan()
@@ -83,7 +83,7 @@ class OverridePlanTests(_Plan):
         link.save()
 
     def test_a_sensor_danbyte_made_stays_unless_the_connection_prunes(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         self._made(d)
         self.off(d, "snmp_uptime")
@@ -107,7 +107,7 @@ class OverridePlanTests(_Plan):
         self.assertEqual([r["objid"] for r in out["planned"]["remove"]], ["2100"])
 
     def test_a_tagged_sensor_danbyte_did_not_make_is_left_alone(self):
-        d = self.device("db-zabbix", "10.0.0.53")
+        d = self.device("zabbix-01", "10.0.0.73")
         self.read()
         PrtgSensor.objects.filter(objid="2100").update(tags=[key_of(self.std, "snmp_uptime")])
         self.conn.prune_devices = True

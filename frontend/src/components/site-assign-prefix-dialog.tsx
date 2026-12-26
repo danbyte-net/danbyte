@@ -4,6 +4,8 @@ import { toast } from "sonner"
 import { Search } from "lucide-react"
 
 import { api, type Paginated, type Prefix } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
+import { allSites } from "@/lib/use-working-site"
 import {
   Dialog,
   DialogContent,
@@ -13,11 +15,12 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* prefix into a site (sets its `site`). Complements
- * "Add prefix range", which creates a brand-new one. Lists prefixes not
+ * "Add address space", which creates a brand-new one. Lists prefixes not
  * already in this site; picking one PATCHes `site_id`.
  */
 export function SiteAssignPrefixDialog({
@@ -37,7 +40,8 @@ export function SiteAssignPrefixDialog({
 
   const prefixesQuery = useQuery({
     queryKey: ["prefixes", "assignable"],
-    queryFn: () => api<Paginated<Prefix>>("/api/prefixes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<Prefix>>(allSites("/api/prefixes/?page_size=500")),
     enabled: open,
   })
 
@@ -64,13 +68,11 @@ export function SiteAssignPrefixDialog({
         payload: { site_id: siteId },
       }),
     onSuccess: (saved) => {
-      qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
-      qc.invalidateQueries({ queryKey: ["prefixes", "assignable"] })
-      qc.invalidateQueries({ queryKey: ["site", siteId] })
+      refreshPrefixes(qc)
       toast.success(`Assigned ${saved.cidr} to ${siteName}`)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       apiErrorToast(err)
     },
   })

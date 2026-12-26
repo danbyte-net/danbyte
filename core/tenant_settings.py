@@ -11,7 +11,6 @@ Fernet-encrypted; reads expose ``*_set`` booleans. LDAP overrides live in
 from __future__ import annotations
 
 from django.conf import settings
-from django.core import mail
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -29,7 +28,10 @@ from auth_api.permissions import can_manage_admin
 
 from .deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 from .effective_settings import effective_device_fields, effective_email
+from .email import send_test_mail
 from .models import DeploymentSettings, TenantSettings
+from .public_url import public_url
+from .stored_secret import require_smtp_password
 
 
 class TenantSettingsSerializer(serializers.ModelSerializer):
@@ -37,6 +39,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
     smtp_password_set = serializers.SerializerMethodField()
+    # One switch for the two above, until 0.22. Written, it still sets both.
+    override_ui = serializers.BooleanField(required=False)
     report_cover_image_set = serializers.SerializerMethodField()
     document_builtin_extensions = serializers.SerializerMethodField()
 
@@ -44,6 +48,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         model = TenantSettings
         fields = [
             "override_email",
+            "override_human_ids",
+            "override_device_fields",
             "override_ui",
             "override_sharing",
             # email (mirrors DeploymentSettings)
@@ -70,13 +76,25 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "override_separation",
             "enhanced_site_separation",
             "allow_site_settings",
+            "people_visibility",
+            "people_pages",
             # sharing & delegation
             "allow_site_editor_delegation",
+            # deliveries between sites
+            "sites_may_send",
+            # whether change sets need approval (the rules: change-sets/rules/),
+            # and what one must say before a business approval
+            "change_sets_need_approval",
+            "change_set_fields",
+            "max_token_mode",
+            "max_script_mode",
+            "max_agent_mode",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",
             "time_style",
             "display_timezone",
+            "one_timezone",
             # email digest (its own override group)
             "override_digest",
             "digest_enabled",
@@ -139,7 +157,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         from api.reports.cover import HEX
 
         if not HEX.match(value or ""):
-            raise serializers.ValidationError("A colour as #rrggbb.")
+            raise serializers.ValidationError("Enter a color such as #1f6feb.")
         return value.lower()
 
     def validate_report_cover_horizon(self, value):
@@ -174,8 +192,11 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         return validate_topology_card_overrides(value)
 
     def validate(self, attrs):
-        attrs = super().validate(attrs)
+        from core.deployment import ask_one_timezone
+
+        attrs = ask_one_timezone(super().validate(attrs))
         inst = self.instance
+        require_smtp_password(inst, attrs)
         warn = attrs.get("capacity_warn_pct", getattr(inst, "capacity_warn_pct", 80))
         crit = attrs.get("capacity_critical_pct", getattr(inst, "capacity_critical_pct", 95))
         if warn >= crit:
@@ -189,6 +210,15 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
                 {"report_cover_style": "Upload a cover image first."}
             )
         return attrs
+
+    def validate_change_set_fields(self, value):
+        from planning.approval_rules import FIELDS
+
+        if value is None:
+            return None
+        if not isinstance(value, list) or set(map(str, value)) - set(FIELDS):
+            raise serializers.ValidationError(f"Choose from: {', '.join(FIELDS)}.")
+        return [f for f in FIELDS if f in value]
 
     def validate_document_extra_extensions(self, value):
         from api.document_files import clean_extra_extensions
@@ -210,6 +240,10 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         from core.deployment import clean_topology_card_overrides, topology_card_list
 
         data = super().to_representation(instance)
+        # As it counts: a field the tenant never set has the server's default.
+        data["device_field_visibility"] = DEVICE_FIELD_VISIBILITY_DEFAULTS | {
+            k: bool(v) for k, v in (instance.device_field_visibility or {}).items()
+            if k in DEVICE_FIELD_VISIBILITY_DEFAULTS}
         data["topology_card_fields"] = topology_card_list(instance.topology_card_fields)
         data["topology_card_role_overrides"] = clean_topology_card_overrides(
             instance.topology_card_role_overrides
@@ -222,9 +256,23 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             secrets = dict(instance.secrets or {})
             secrets["password"] = pw
             instance.secrets = secrets
+        # The old switch over the API. One read and sent back unchanged is no
+        # wish to change either.
+        both = validated_data.pop("override_ui", None)
+        if both is not None and both != instance.override_ui:
+            validated_data = {
+                "override_human_ids": both, "override_device_fields": both, **validated_data}
+        # Behind the old switch are the rules now: on makes the one it stood
+        # for, off takes that one away.
+        asks = validated_data.pop("change_sets_need_approval", None)
         for field, value in validated_data.items():
             setattr(instance, field, value)
         instance.save()
+        if asks is not None and asks != instance.change_sets_need_approval:
+            from planning.approval_rules import set_simple
+
+            set_simple(instance.tenant, asks)
+            instance.refresh_from_db()
         return instance
 
 
@@ -245,10 +293,13 @@ def _deployment_defaults() -> dict:
         "smtp_security": dep.smtp_security,
         "smtp_username": dep.smtp_username,
         "email_from": dep.email_from,
+        "links_to": public_url(),
         "device_field_visibility": merged_fields,
         "human_ids_enabled": dep.human_ids_enabled,
         "enhanced_site_separation": dep.enhanced_site_separation,
         "allow_site_settings": dep.allow_site_settings,
+        "people_visibility": dep.people_visibility,
+        "people_pages": dep.people_pages,
         "allow_site_editor_delegation": dep.allow_site_editor_delegation,
         "ldap_enabled": dep.ldap_enabled,
         "ldap_server_uri": dep.ldap_server_uri,
@@ -256,6 +307,11 @@ def _deployment_defaults() -> dict:
         "time_style": dep.time_style,
         # Resolved for the "inherit" summary - blank means the server default.
         "display_timezone": dep.display_timezone or settings.TIME_ZONE,
+        "one_timezone": dep.one_timezone,
+        "digest_enabled": dep.digest_enabled,
+        "digest_frequency": dep.digest_frequency,
+        "digest_weekday": dep.digest_weekday,
+        "cert_digest_enabled": dep.cert_digest_enabled,
     }
 
 
@@ -264,9 +320,9 @@ def _tenant_or_403(request):
 
     tenant = _get_active_tenant(request)
     if tenant is None:
-        return None, Response({"detail": "No active tenant."}, status=400)
+        return None, Response({"detail": "Choose a tenant first."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return None, Response({"detail": "Tenant admin required."}, status=403)
+        return None, Response({"detail": "Only tenant administrators can do this."}, status=403)
     return tenant, None
 
 
@@ -418,13 +474,8 @@ def tenant_test_email(request):
         return Response({"ok": False, "error": "No recipient address."}, status=400)
     try:
         conn = build_email_connection(eff)
-        mail.EmailMessage(
-            subject="[Danbyte] Test email",
-            body="This is a test from Danbyte's tenant email settings.",
-            from_email=eff.email_from or None,
-            to=[to],
-            connection=conn,
-        ).send(fail_silently=False)
+        send_test_mail(
+            conn, eff.email_from, to, f"the email settings of {tenant.name}")
     except Exception as exc:  # noqa: BLE001 - surface the SMTP error to the admin
         from core.email import describe_smtp_error, smtp_error_text
 
@@ -480,7 +531,7 @@ def tenant_test_digest(request):
     )
     if not ok:
         return Response(
-            {"ok": False, "error": "No recipients (add some, or pass 'to')."},
+            {"ok": False, "error": "No recipients. Add an email address."},
             status=400,
         )
     return Response({"ok": True})
@@ -575,7 +626,6 @@ def floorplan_popover_view(request):
     """The EFFECTIVE floor-plan popover config for the active tenant - readable
     by any member, since the canvas needs it to render a popover at all."""
     from api.views import _get_active_tenant
-
     from core.effective_settings import effective_floorplan_popover
 
     tenant = _get_active_tenant(request)

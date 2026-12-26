@@ -10,6 +10,7 @@ import { NamedIcon } from "@/components/dynamic-icon"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { scopeColumn } from "@/components/local-catalog"
 
 // The one source of truth for "a table of device roles". Every surface that
 // lists device roles - /device-roles, the monitoring configuration tab - builds
@@ -21,16 +22,12 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 // don't render a facet rail simply ignore it.
 
 export type DeviceRoleColumnId =
-  | "numid"
-  | "name"
-  | "description"
-  | "devices"
-  | "vms"
-  | "updated"
+  "numid" | "name" | "scope" | "description" | "devices" | "vms" | "updated"
 
 const CANONICAL_ORDER: DeviceRoleColumnId[] = [
   "numid",
   "name",
+  "scope",
   "description",
   "devices",
   "vms",
@@ -46,6 +43,8 @@ export interface DeviceRoleColumnOpts<T extends DeviceRole = DeviceRole> {
   selection?: boolean
   /** Leading "#" numid column - gate on `useMe().humanIds`. */
   humanIds?: boolean
+  /** Global / Local column - gate on `useMe().siteSeparation`. */
+  scope?: boolean
   /** Facet treatment for the Devices / VMs counts. The list page filters on
    * "in use vs unused" across both counts; the monitoring configuration tab
    * filters each count by numeric range. */
@@ -60,6 +59,7 @@ export function buildDeviceRoleColumns<T extends DeviceRole = DeviceRole>(
   const omit = new Set(opts.omit ?? [])
   // The "#" column only exists where the deployment enables human ids.
   if (!opts.humanIds) omit.add("numid")
+  if (!opts.scope) omit.add("scope")
   const keep = (id: DeviceRoleColumnId) =>
     !omit.has(id) && (!opts.include || opts.include.includes(id))
   const ranges = opts.countFacets === "range"
@@ -90,6 +90,7 @@ export function buildDeviceRoleColumns<T extends DeviceRole = DeviceRole>(
         </span>
       ),
     }),
+    scope: () => scopeColumn<T>(),
     description: () => ({
       id: "description",
       accessorKey: "description",

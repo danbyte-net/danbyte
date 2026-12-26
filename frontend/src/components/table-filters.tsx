@@ -4,7 +4,6 @@ import {
   type RowData,
 } from "@tanstack/react-table"
 import { useCallback, useMemo, useRef, useState } from "react"
-import { flexRender } from "@tanstack/react-table"
 
 import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
@@ -79,6 +78,12 @@ interface EnumFacet<TRow> {
    * option would select every row. Off by default: a facet over real catalog
    * objects still reads as a list of what exists. */
   hideWhenSingle?: boolean
+  /** Show the group only while it filters: a link sets it, and the rail is
+   * where it is undone. Offered otherwise it would list every row. */
+  onlyWhenActive?: boolean
+  /** Options that stand for several buckets ("Not quantum-safe"), listed
+   * first: one tick instead of one per bucket. */
+  unions?: { value: string; label: string; of: string[] }[]
 }
 
 interface TagsFacet<TRow> {
@@ -346,9 +351,13 @@ export interface UseTableFiltersResult<TRow> {
 export type FilterSnapshot = Record<string, string[] | RangeState | string>
 
 interface RailOpts {
+  /** Replaces the rail's "Filters" heading (a Filters / Tree switch). */
+  railHead?: React.ReactNode
   /** Extra controls at the top of the rail, above the facets - toggles
    * that belong to this table but are not facets (Show available…). */
   railExtras?: React.ReactNode
+  /** Extras that do filter, for the rail's count and its Clear. */
+  extrasOn?: { active: number; onClear: () => void }
 }
 
 /**
@@ -434,6 +443,19 @@ function useFilterEngine<TRow>(
             }
           })
           .sort((a, b) => b.count - a.count || naturalCompare(a.label, b.label))
+        for (const u of def.unions ?? []) {
+          const count = u.of
+            .filter((v) => v in buckets)
+            .reduce((n, v) => n + buckets[v].count, 0)
+          if (count)
+            map[id].unshift({
+              value: u.value,
+              label: u.label,
+              count,
+              color: undefined,
+              textColor: undefined,
+            })
+        }
       } else if (def.kind === "tags") {
         const tags: Record<string, FacetOption> = {}
         for (const r of rows) {
@@ -521,7 +543,12 @@ function useFilterEngine<TRow>(
           const set = s as Set<string>
           if (set.size === 0) continue
           const v = def.get(row)
-          if (v === null || v === undefined || !set.has(v)) return false
+          if (v === null || v === undefined) return false
+          if (
+            !set.has(v) &&
+            !def.unions?.some((u) => set.has(u.value) && u.of.includes(v))
+          )
+            return false
         } else if (def.kind === "tags") {
           const set = s as Set<string>
           if (set.size === 0) continue
@@ -555,23 +582,29 @@ function useFilterEngine<TRow>(
     }
   }
 
+  const { snapshot, restore } = useSnapshot(
+    selection,
+    exprText,
+    store.replaceAll
+  )
   const rail = renderFacetRail({
+    active: activeCount + (railOpts?.extrasOn?.active ?? 0),
+    onClear: () => {
+      restore(null)
+      railOpts?.extrasOn?.onClear()
+    },
     facets,
     options,
     selection,
     exprText,
     setExprText,
     rows,
+    railHead: railOpts?.railHead,
     railExtras: railOpts?.railExtras,
     selectedValues,
     toggleValue,
     setRange,
   })
-  const { snapshot, restore } = useSnapshot(
-    selection,
-    exprText,
-    store.replaceAll
-  )
 
   // Facet columns get the rail's selection + toggle wired into their cells:
   // a tag chip toggles its tag, and an enum badge (status, role, family…)
@@ -608,6 +641,10 @@ function renderFacetRail<TRow>({
   selectedValues,
   toggleValue,
   setRange,
+  noExpression = false,
+  active,
+  onClear,
+  railHead,
 }: {
   facets: FacetEntry<TRow>[]
   options: Record<string, FacetOption[]>
@@ -619,25 +656,31 @@ function renderFacetRail<TRow>({
   selectedValues: (id: string) => Set<string>
   toggleValue: (id: string, value: string) => void
   setRange: (id: string, next: RangeState) => void
+  noExpression?: boolean
+  active: number
+  onClear: () => void
+  railHead?: React.ReactNode
 }): React.ReactNode {
-  if (facets.length === 0 && !railExtras) return null
+  if (facets.length === 0 && !railExtras && !railHead) return undefined
   return (
-    <FilterRail>
+    <FilterRail active={active} onClear={onClear} head={railHead}>
       {railExtras}
-      <HideableFacet
-        id={EXPR_FACET_ID}
-        label="Advanced"
-        active={exprText.trim() !== ""}
-      >
-        {(onHide) => (
-          <ExpressionFilter
-            value={exprText}
-            onChange={setExprText}
-            rows={rows}
-            onHide={onHide}
-          />
-        )}
-      </HideableFacet>
+      {!noExpression && (
+        <HideableFacet
+          id={EXPR_FACET_ID}
+          label="Advanced"
+          active={exprText.trim() !== ""}
+        >
+          {(onHide) => (
+            <ExpressionFilter
+              value={exprText}
+              onChange={setExprText}
+              rows={rows}
+              onHide={onHide}
+            />
+          )}
+        </HideableFacet>
+      )}
       {facets.map(({ id, def }) => {
         const label = def.label ?? id
         if (def.kind === "range") {
@@ -669,13 +712,16 @@ function renderFacetRail<TRow>({
         // rail row on it. (FacetGroup already hides an empty one.)
         if (def.kind === "enum" && def.hideWhenSingle && opts.length < 2)
           return null
+        const selected = selectedValues(id)
+        if (def.kind === "enum" && def.onlyWhenActive && !selected.size)
+          return null
         return (
           <FacetGroup
             key={id}
             facetId={id}
             label={label}
             options={opts}
-            selected={selectedValues(id)}
+            selected={selected}
             onToggle={(v) => toggleValue(id, v)}
           />
         )
@@ -758,6 +804,8 @@ export interface ServerTableFilterOpts extends UrlTableFilterOpts {
   extra?: ServerFacetExtra[]
   /** The counts, from `<list>/facets/`. */
   counts?: ServerFacets
+  /** The server's list takes no advanced filter: leave it off the rail. */
+  noExpression?: boolean
 }
 
 export interface UseServerTableFiltersResult<TRow> extends Omit<
@@ -890,9 +938,9 @@ export function useServerTableFilters<TRow>(
       const text = v ? writeFacet(v) : undefined
       if (text) out[`f_${id}`] = text
     }
-    if (exprAst) out.expr = JSON.stringify(exprAst)
+    if (exprAst && !opts.noExpression) out.expr = JSON.stringify(exprAst)
     return out
-  }, [facets, selection, exprAst])
+  }, [facets, selection, exprAst, opts.noExpression])
 
   let activeCount = exprAst ? 1 : 0
   for (const v of Object.values(selection)) {
@@ -900,23 +948,30 @@ export function useServerTableFilters<TRow>(
       activeCount++
   }
 
+  const { snapshot, restore } = useSnapshot(
+    selection,
+    exprText,
+    store.replaceAll
+  )
   const rail = renderFacetRail({
+    active: activeCount + (opts.extrasOn?.active ?? 0),
+    onClear: () => {
+      restore(null)
+      opts.extrasOn?.onClear()
+    },
     facets,
     options,
     selection,
     exprText,
     setExprText,
     rows,
+    railHead: opts.railHead,
     railExtras: opts.railExtras,
     selectedValues,
     toggleValue,
     setRange,
+    noExpression: opts.noExpression,
   })
-  const { snapshot, restore } = useSnapshot(
-    selection,
-    exprText,
-    store.replaceAll
-  )
   const wiredColumns = useMemo(
     () => wireFacetColumns(columns, selectedValues, toggleValue),
     [columns, selectedValues, toggleValue]
@@ -1036,47 +1091,86 @@ function RangeFacetGroup({
   )
 }
 
+type Toggle = (id: string, value: string) => void
+
+/** The last wiring of each column and column set, so a facet ticked hands the
+ * table the same columns back: new ones render every row again. */
+const wiredColumn = new WeakMap<
+  object,
+  { toggle: Toggle; active?: Set<string>; out: object }
+>()
+const wiredSet = new WeakMap<object, object[]>()
+
+function sameSet(a?: Set<string>, b?: Set<string>): boolean {
+  if (a === b) return true
+  return !!a && !!b && a.size === b.size && [...a].every((v) => b.has(v))
+}
+
 /** Wire a column set to a rail's selection: a tags column gets the active
  * slugs + toggle on its meta, and an enum-facet column's cell is wrapped so
  * clicking the badge toggles that bucket. `useTableFilters` returns its input
  * columns wired this way; a list that renders a different column set than the
  * one it derived the rail from (nesting, actions, monitoring extras) wires
- * the render set with this directly. */
+ * the render set with this directly - in its own `useMemo`, over columns
+ * built in another, so the selection does not build them again. */
 export function wireFacetColumns<TRow>(
   columns: ColumnDef<TRow, unknown>[],
   selectedValues: (id: string) => Set<string>,
-  toggleValue: (id: string, value: string) => void
+  toggleValue: Toggle
 ): ColumnDef<TRow, unknown>[] {
-  return columns.map((col) => {
+  const out = columns.map((col) => {
     const id =
       col.id ?? (typeof col.header === "string" ? col.header : undefined)
     const def = col.meta?.facet
     if (!id || !def) return col
-    if (def.kind === "tags")
-      return {
-        ...col,
-        meta: {
-          ...col.meta,
-          tagFacet: {
-            active: selectedValues(id),
-            toggle: (slug: string) => toggleValue(id, slug),
-          },
-        },
-      }
-    if (def.kind !== "enum" || col.meta?.facetClickable === false) return col
-    const inner = col.cell
+    if (def.kind !== "tags" && def.kind !== "enum") return col
+    if (def.kind === "enum" && col.meta?.facetClickable === false) return col
+    const active = def.kind === "tags" ? selectedValues(id) : undefined
+    const last = wiredColumn.get(col)
+    if (last && last.toggle === toggleValue && sameSet(last.active, active))
+      return last.out as ColumnDef<TRow, unknown>
+    const wired = wireColumn(col, id, def, active, toggleValue)
+    wiredColumn.set(col, { toggle: toggleValue, active, out: wired })
+    return wired
+  })
+  const last = wiredSet.get(columns)
+  if (last?.length === out.length && out.every((c, i) => c === last[i]))
+    return last as ColumnDef<TRow, unknown>[]
+  wiredSet.set(columns, out)
+  return out
+}
+
+function wireColumn<TRow>(
+  col: ColumnDef<TRow, unknown>,
+  id: string,
+  def: FacetDef<TRow>,
+  active: Set<string> | undefined,
+  toggleValue: Toggle
+): ColumnDef<TRow, unknown> {
+  if (active)
     return {
       ...col,
-      cell: (ctx: CellContext<TRow, unknown>) => {
-        const value = def.get(ctx.row.original) ?? null
-        return (
-          <FacetClickCell value={value} toggle={(v) => toggleValue(id, v)}>
-            {inner ? flexRender(inner, ctx) : String(ctx.getValue() ?? "")}
-          </FacetClickCell>
-        )
+      meta: {
+        ...col.meta,
+        tagFacet: { active, toggle: (slug: string) => toggleValue(id, slug) },
       },
     }
-  })
+  const inner = col.cell
+  return {
+    ...col,
+    cell: (ctx: CellContext<TRow, unknown>) => {
+      const value =
+        def.kind === "enum" ? (def.get(ctx.row.original) ?? null) : null
+      return (
+        <FacetClickCell value={value} toggle={(v) => toggleValue(id, v)}>
+          {/* Called, not mounted: see CellContent in data-table-row.tsx. */}
+          {typeof inner === "function"
+            ? (inner(ctx) as React.ReactNode)
+            : (inner ?? String(ctx.getValue() ?? ""))}
+        </FacetClickCell>
+      )
+    },
+  }
 }
 
 /** Wraps a facet cell so clicking the badge toggles its bucket. Clicks on a

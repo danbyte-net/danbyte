@@ -40,7 +40,7 @@ vi.mock("./board", () => ({
 }))
 vi.mock("./dashboard-settings", () => ({
   DashboardSettingsDialog: () => null,
-  scopeQuery: () => "",
+  scopeQuery: (d: NamedDashboard) => (d.built_in ? "working_site=all" : ""),
 }))
 
 class ResizeObserverStub {
@@ -73,6 +73,17 @@ const BOARD: NamedDashboard = {
 
 /** The board is the user's home pick until it is deleted. */
 let deleted = false
+const SITES: NamedDashboard = {
+  ...BOARD,
+  id: "sites",
+  name: "Sites",
+  owner_name: "",
+  mine: false,
+  built_in: true,
+  visibility: "tenant",
+  created_at: null,
+  updated_at: null,
+}
 const notFound = () =>
   Object.assign(new Error("No Dashboard matches the given query."), {
     status: 404,
@@ -94,20 +105,29 @@ beforeEach(() => {
       return BOARD
     }
     if (path.startsWith("/api/dashboards/?"))
-      return { count: 1, next: null, previous: null, results: [BOARD] }
+      return {
+        count: 1,
+        next: null,
+        previous: null,
+        results: [BOARD],
+        built_in: [SITES],
+      }
+    if (path === "/api/dashboards/sites/") return SITES
+    if (path === "/api/dashboards/sites/duplicate/")
+      return { ...BOARD, name: "Sites (copy)" }
     // The widgets' data: not needed here.
     return new Promise(() => {})
   })
 })
 afterEach(cleanup)
 
-function renderBoard() {
+function renderBoard(id = ID) {
   const root = createRootRoute()
   const routeTree = root.addChildren([
     createRoute({
       getParentRoute: () => root,
       path: "/dashboards/$id",
-      component: () => <NamedBoard id={ID} />,
+      component: () => <NamedBoard id={id} />,
     }),
     createRoute({
       getParentRoute: () => root,
@@ -117,7 +137,7 @@ function renderBoard() {
   ])
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: [`/dashboards/${ID}`] }),
+    history: createMemoryHistory({ initialEntries: [`/dashboards/${id}`] }),
   })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -125,8 +145,13 @@ function renderBoard() {
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  return qc
+  return Object.assign(qc, { router })
 }
+
+const openMore = async () =>
+  fireEvent.keyDown(await screen.findByRole("button", { name: "More" }), {
+    key: "Enter",
+  })
 
 describe("NamedBoard", () => {
   it("forgets a deleted board and the home pick that opened it (#269)", async () => {
@@ -146,5 +171,46 @@ describe("NamedBoard", () => {
     // Back on its page, nothing shows the deleted board from the cache.
     expect(qc.getQueryData(["named-dashboard", ID])).toBeUndefined()
     expect(gets("/api/dashboards/home/")).toBe(2)
+  })
+})
+
+describe("the built-in Sites dashboard", () => {
+  it("is in the switcher beside the named ones", async () => {
+    renderBoard()
+    fireEvent.keyDown(await screen.findByRole("button", { name: /NOC/ }), {
+      key: "Enter",
+    })
+    const item = await screen.findByRole("menuitem", { name: "Sites" })
+    expect(item.getAttribute("href")).toBe("/dashboards/sites")
+  })
+
+  it("can be opened as mine and duplicated, never edited", async () => {
+    const { router } = renderBoard("sites")
+    await screen.findByText("Built-in")
+    expect(screen.queryByRole("button", { name: /Edit layout/ })).toBeNull()
+    // It compares sites: the working site is not asked to narrow it.
+    await waitFor(() =>
+      expect(
+        apiMock.mock.calls.some(([p]) =>
+          p.startsWith("/api/dashboard/?working_site=all")
+        )
+      ).toBe(true)
+    )
+    await openMore()
+    expect(await screen.findAllByRole("menuitem")).toHaveLength(2)
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Open as my dashboard" })
+    )
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/api/dashboards/home/", {
+        method: "PUT",
+        body: JSON.stringify({ id: "sites" }),
+      })
+    )
+    await openMore()
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/dashboards/${ID}`)
+    )
   })
 })

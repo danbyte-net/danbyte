@@ -15,6 +15,7 @@ import {
   type SiteOption,
   type VRFOption,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   Dialog,
@@ -26,9 +27,11 @@ import {
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Combobox } from "@/components/ui/combobox"
 import { apiErrorToast } from "@/lib/api-toast"
+import { SaveStopped } from "@/lib/edit-conflict"
 import { PlanStaged, useSaveObject } from "@/lib/save-object"
 
 export interface AssignIpTarget {
@@ -58,17 +61,22 @@ const RESULT_CAP = 50
 export function AssignIpDialog({
   target,
   onOpenChange,
+  stayOnPlan,
 }: {
   target: AssignIpTarget | null
   onOpenChange: (open: boolean) => void
+  /** In plan mode, stage and stay on the page instead of going to the plan -
+   * the device edit page, whose unsaved typing must survive. */
+  stayOnPlan?: boolean
 }) {
   const qc = useQueryClient()
-  const saveObject = useSaveObject()
+  const saveObject = useSaveObject({ stay: stayOnPlan })
   const open = !!target
 
   const [site, setSite] = useState<string | null>(null)
   const [vrf, setVrf] = useState<string | null>(null)
   const [prefix, setPrefix] = useState<string | null>(null)
+  const [hideAssigned, setHideAssigned] = useState(true)
   const [search, setSearch] = useState("")
   const [debounced, setDebounced] = useState("")
   const [ipId, setIpId] = useState<string | null>(null)
@@ -84,6 +92,7 @@ export function AssignIpDialog({
       setSite(null)
       setVrf(null)
       setPrefix(null)
+      setHideAssigned(true)
       setSearch("")
       setDebounced("")
       setIpId(null)
@@ -143,7 +152,7 @@ export function AssignIpDialog({
         p.set("site", site)
         p.set("include_shared", "1")
       }
-      return api<Paginated<Prefix>>(`/api/prefixes/?${p}`)
+      return api<Paginated<Prefix>>(allSites(`/api/prefixes/?${p}`))
     },
     enabled: open,
     staleTime: 60_000,
@@ -151,7 +160,7 @@ export function AssignIpDialog({
 
   // The candidate IPs - narrowed server-side, capped at RESULT_CAP.
   const ips = useQuery({
-    queryKey: ["ips-assign", site, vrf, prefix, debounced],
+    queryKey: ["ips-assign", site, vrf, prefix, debounced, hideAssigned],
     queryFn: () => {
       const p = new URLSearchParams({ page_size: String(RESULT_CAP) })
       if (site) {
@@ -161,7 +170,8 @@ export function AssignIpDialog({
       if (vrf) p.set("vrf", vrf)
       if (prefix) p.set("prefix", prefix)
       if (debounced) p.set("search", debounced)
-      return api<Paginated<IPAddress>>(`/api/ips/?${p}`)
+      if (hideAssigned) p.set("unassigned", "1")
+      return api<Paginated<IPAddress>>(allSites(`/api/ips/?${p}`))
     },
     enabled: open,
     placeholderData: keepPreviousData,
@@ -217,7 +227,10 @@ export function AssignIpDialog({
       close(false)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) {
+        if (err instanceof PlanStaged && err.recorded) close(false)
+        return
+      }
       apiErrorToast(err)
     },
   })
@@ -285,22 +298,31 @@ export function AssignIpDialog({
             emptyText="No VRFs."
           />
           <Combobox
-            aria-label="Subnet"
+            aria-label="Prefix"
             value={prefix}
             onChange={setPrefix}
             options={prefixOpts}
-            noneLabel="Any subnet"
-            placeholder="Any subnet"
-            searchPlaceholder="Search subnets…"
-            emptyText="No subnets."
+            noneLabel="Any prefix"
+            placeholder="Any prefix"
+            searchPlaceholder="Search prefixes…"
+            emptyText="No prefixes."
           />
         </div>
 
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by address or DNS name…"
-        />
+        <div className="flex items-center gap-3">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by address or DNS name…"
+          />
+          <label className="flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+            <Checkbox
+              checked={hideAssigned}
+              onCheckedChange={(v) => setHideAssigned(v === true)}
+            />
+            Hide assigned
+          </label>
+        </div>
 
         <div className="max-h-64 overflow-auto rounded-md border border-border">
           {ips.isLoading ? (

@@ -26,6 +26,7 @@ import { ScriptRunDialog } from "@/components/script-dialogs"
 import { ScriptSettingsPanel } from "@/components/script-settings-panel"
 import { ScriptSharingPanel } from "@/components/script-sharing-panel"
 import { ScriptSchedulePanel } from "@/components/script-schedule-panel"
+import { PersonLink } from "@/components/user-avatar"
 
 const OBJECT_TYPE = "script"
 const TABS = [
@@ -119,7 +120,11 @@ function ScriptDetailPage() {
       onTabChange={setTab}
       actions={
         canRun && script.enabled ? (
-          <Button size="sm" onClick={() => setRunning(true)}>
+          <Button
+            writes="POST /api/scripts/{}/run/"
+            size="sm"
+            onClick={() => setRunning(true)}
+          >
             <Play className="size-3.5" /> Run
           </Button>
         ) : null
@@ -155,6 +160,7 @@ function ScriptDetailPage() {
           {canEditCode && (
             <div className="flex items-center gap-2">
               <Button
+                writes="PATCH /api/scripts/{}/"
                 size="sm"
                 disabled={!dirty || save.isPending}
                 onClick={() => save.mutate({ source })}
@@ -203,7 +209,14 @@ function ScriptDetailPage() {
               header: "By",
               flex: true,
               cell: (r: ScriptRun) =>
-                r.scheduled ? "Schedule" : (r.started_by_name ?? ""),
+                r.scheduled ? (
+                  "Schedule"
+                ) : (
+                  <PersonLink
+                    name={r.started_by_name ?? ""}
+                    username={r.started_by_name}
+                  />
+                ),
             },
             {
               id: "took",

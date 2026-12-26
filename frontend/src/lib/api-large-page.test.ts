@@ -91,4 +91,28 @@ describe("large list pages (#452)", () => {
     await expect(api("/api/sites/?page_size=10")).rejects.toThrow()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it("waits for a render to finish, also to write, and no other refusal", async () => {
+    vi.useFakeTimers()
+    const refused = (code: string) =>
+      new Response(JSON.stringify({ detail: "busy", code }), {
+        status: 429,
+        headers: { "Retry-After": "2" },
+      })
+    const fetchMock = vi.fn()
+    for (let n = 0; n < 8; n++)
+      fetchMock.mockResolvedValueOnce(refused("render_busy"))
+    fetchMock.mockResolvedValueOnce(ok({ id: 1 }))
+    vi.stubGlobal("fetch", fetchMock)
+    const print = { method: "POST", body: "{}" }
+    const p = api<{ id: number }>("/api/label-templates/1/pdf/", print)
+    await vi.advanceTimersByTimeAsync(17_000)
+    expect((await p).id).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(9)
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue(refused("throttled"))
+    await expect(api("/api/sites/", print)).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

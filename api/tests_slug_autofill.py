@@ -67,6 +67,12 @@ class SlugAutofillTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["slug"], created["slug"])
 
+    def test_emptying_the_slug_keeps_it(self):
+        created = self._location("Attic").json()
+        r = self.client.patch(f"/api/locations/{created['id']}/", {"slug": ""}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Location.objects.get().slug, "attic")
+
     def test_same_name_in_another_site_may_share_the_slug(self):
         """Uniqueness is per (tenant, site), so the scope must be respected -
         a second site's "Room 1" keeps the clean slug."""

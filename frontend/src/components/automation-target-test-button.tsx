@@ -37,6 +37,7 @@ export function AutomationTargetTestButton({
   if (variant === "button")
     return (
       <Button
+        writes="POST /api/automation-targets/{}/test/"
         variant="outline"
         size="sm"
         disabled={m.isPending}
@@ -49,6 +50,7 @@ export function AutomationTargetTestButton({
 
   return (
     <Button
+      writes="POST /api/automation-targets/{}/test/"
       variant="ghost"
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-foreground"

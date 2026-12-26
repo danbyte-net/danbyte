@@ -114,7 +114,7 @@ export function buildAggregateColumns<T extends Aggregate = Aggregate>(
       id: "utilisation",
       accessorKey: "utilisation_pct",
       header: ({ column }) => (
-        <SortHeader column={column} label="Utilisation" />
+        <SortHeader column={column} label="Utilization" />
       ),
       cell: ({ row }) => <UtilCell pct={row.original.utilisation_pct} />,
     }),

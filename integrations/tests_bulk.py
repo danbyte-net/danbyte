@@ -66,7 +66,7 @@ class WebhookBulkTests(_Base):
     def test_describes_its_fields(self):
         body = self.ok(self.client.get(f"{self.URL}bulk-edit-fields/"))
         self.assertEqual([f["key"] for f in body["fields"]],
-                         ["enabled", "on_create", "on_update", "on_delete"])
+                         ["enabled", "on_create", "on_update", "on_delete", "on_import"])
 
     def test_disable_writes_this_tenants_rows_and_logs_them(self):
         body = self.ok(self.post("bulk-update", [self.a.id, self.b.id, self.theirs.id],

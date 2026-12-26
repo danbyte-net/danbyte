@@ -206,6 +206,7 @@ export function PrtgAdoptionRules({
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/prtg/adoption-rules/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this rule?"

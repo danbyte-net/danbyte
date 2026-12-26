@@ -1,6 +1,6 @@
 """The Zabbix sync beat.
 
-Runs every minute from ``danbyte-zabbix-sync.timer`` and enqueues the
+Runs every minute from the scheduler's ``zabbix-sync`` job and enqueues the
 connections that are actually due, rather than syncing on the timer's cadence -
 a Zabbix API is single-threaded per frontend node, and a minute is far too
 often to be walking somebody's whole host list.

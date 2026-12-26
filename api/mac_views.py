@@ -34,7 +34,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
+from auth_api.people_scope import current as people_now
 from core.models import Tag
 from core.tags import TAGS, tags_of
 
@@ -265,7 +266,7 @@ def _mac_object(
         "tags": _tags_json(m, seen_tags),
     }
     if with_custom_fields:
-        obj["custom_fields"] = m.custom_fields or {}
+        obj["custom_fields"] = people_now().custom_fields(m.custom_fields or {})
     return obj
 
 
@@ -294,12 +295,16 @@ class MacScope:
             slug: rbac.row_filter(user, tenant, slug, "view")
             for slug in ("interface", "vminterface", "ipaddress", "macaddress", "device")
         }
-        self.all = all(v is True for v in self.grants.values())
+        # The stored counts are the whole tenant's, so a working site reads
+        # live as a restricted caller does. Devices stay whole: where a MAC
+        # was learned is a fact about the row, not a row of its own.
+        self.site = working_site.active_site(request)
+        self.all = self.site is None and all(v is True for v in self.grants.values())
 
     @classmethod
     def of(cls, request, tenant) -> MacScope:
         got = getattr(request, "_mac_scope", None)
-        if got is None or got.tenant.pk != tenant.pk:
+        if got is None or got.tenant != tenant:
             got = cls(request, tenant)
             try:
                 request._mac_scope = got
@@ -315,8 +320,9 @@ class MacScope:
         _, model, path, _ = next(s for s in _SOURCE_SLUGS if s[0] == slug)
         # Through the row restriction even for an open grant (a no-op then),
         # so no path reads a source unrestricted.
-        return _visible(source_rows(model, f"{path}_id", self.tenant.pk),
+        rows = _visible(source_rows(model, f"{path}_id", self.tenant.pk),
                         self.user, self.tenant, slug)
+        return working_site.narrow_to(rows, self.site, slug)
 
     def keys(self, slug: str, q: Q | None = None):
         """A subquery of the visible keys of one source (rows matching
@@ -699,6 +705,7 @@ def mac_detail_view(request, mac):
 
     from monitoring.mac_location import enrich, locate, location_payload, vlan_objects
     from monitoring.mac_tables import canon_mac
+    from monitoring.neighbors import hide_reasons
 
     key = _norm(mac)
     # Any notation of a whole MAC - colons, dashes, Cisco dots, bare hex -
@@ -741,6 +748,7 @@ def mac_detail_view(request, mac):
         if loc is not None:
             vlans = vlan_objects(tenant, user, {(loc.at.site_id, loc.at.vlan)})
             location = location_payload(loc, vlans)
+            hide_reasons(tenant, user, [location["uplink"]])
         observed = enrich(tenant, [canon], user).get(canon) or observed
     if (
         not ifaces.exists()

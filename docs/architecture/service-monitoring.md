@@ -1,3 +1,7 @@
+---
+icon: lucide/circle-check
+---
+
 # Service monitoring
 
 How a documented **Service** (a name + protocol + ports exposed by a device or
@@ -69,10 +73,13 @@ that were waiting for one.
 
 ## The surfaces (where you touch it)
 
-- **Device → Services tab.** Each service shows a **Monitored** badge and a
-  toggle. Toggling calls `PATCH /api/services/{id}/ {monitored}` → reconciled
-  server-side. `check_count` on the row tells you how many ports are actually
-  scheduled (0 with the flag on = "no target IP yet").
+- **Device → Services tab.** A monitored service shows its status: the worst of
+  its ports, and on hover each port with since when and how fast it answered.
+  *Off* means not monitored, *No IP* that there is no address to check.
+  **Monitor** and **Stop monitoring** call `PATCH /api/services/{id}/
+  {monitored}`, reconciled server-side. In the API, `check_state` holds the
+  status and the ports, `check_count` how many ports the service scheduled
+  itself (0 with the flag on = "no target IP yet").
 - **Device type → Components → Services.** Define the services a device of this
   type exposes and tick **Monitor** to have every new device auto-watched. This
   is the fleet-wide control plane.
@@ -81,9 +88,9 @@ that were waiting for one.
   separate edit route - the dialog *is* the editor), and **Delete** removes the
   service and cascades its checks. A service a PRTG HTTP or SSL sensor checks
   gets a **Sensors** tab - see
-  [Where sensors show up](../features/prtg.md#where-sensors-show-up). Its
+  [Where sensors show up](../features/prtg/sensors.md#where-sensors-show-up). Its
   sensors and channels can be pinned to the service's Overview
-  ([Pinned sensors](../features/prtg.md#pinned-sensors)).
+  ([Pinned sensors](../features/prtg/sensors.md#pinned-sensors)).
 - The old `POST /api/services/{id}/monitor/` action still exists (sets
   `monitored=True` + reconciles) for backward compatibility.
 

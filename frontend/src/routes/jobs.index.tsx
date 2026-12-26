@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
-import { AlertTriangle, Cpu, Clock, RefreshCw } from "lucide-react"
+import { AlertTriangle, Cpu, Clock } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   JobsResponse,
   JobBrief,
   SystemJobStatus,
   ScheduledResponse,
-  ScheduledTask,
   EngineHeartbeat,
 } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
@@ -22,85 +22,24 @@ import {
   buildJobColumns,
   fmtDuration,
 } from "@/components/columns/job-columns"
+import { workerColumns } from "@/components/columns/worker-columns"
 import { JobBulkBar } from "@/components/job-bulk-bar"
+import { PeriodicJobsTable } from "@/components/jobs/periodic-jobs"
 import { EmptyState } from "@/components/empty-state"
+import { UpgradeBar, showsUpgrade } from "@/components/upgrade-bar"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TimeCell } from "@/components/cells/time-ago"
+import { isUpgrading } from "@/lib/upgrade-status"
 import { useMe } from "@/lib/use-me"
-import { useUrlText } from "@/lib/use-url-state"
+import { Button } from "@/components/ui/button"
+import { PERIODIC_JOBS, periodicJobs } from "@/lib/periodic-jobs"
+import { useUrlEnum, useUrlText } from "@/lib/use-url-state"
 
 export const Route = createFileRoute("/jobs/")({ component: JobsPage })
-
-type Variant = "secondary" | "info" | "success" | "destructive" | "warning"
 
 // The state badge and duration live with the job columns; the job page and
 // the NetBox import read them from here as before.
 export { STATE_META, StateBadge, fmtDuration }
-
-// Run-log status → badge tint (Scheduled tasks section).
-const RUN_VARIANT: Record<string, Variant> = {
-  ok: "success",
-  failed: "destructive",
-  running: "info",
-  skipped: "secondary",
-}
-
-function RunStatusBadge({ status }: { status: string }) {
-  return <Badge variant={RUN_VARIANT[status] ?? "secondary"}>{status}</Badge>
-}
-
-// The periodic beat - systemd-timer oneshots that never touch RQ. Surfaced so
-// admins can see each one ran and when (digest, discovery, Outpost driver, …).
-function ScheduledTasksCard({ tasks }: { tasks: ScheduledTask[] }) {
-  return (
-    <section className="rounded-lg border border-border">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-        <h2 className="text-sm font-semibold">Scheduled tasks</h2>
-        <span className="text-xs text-muted-foreground">
-          the periodic beat - runs on a timer, outside the queue
-        </span>
-      </header>
-      <div className="divide-y divide-border">
-        {tasks.map((t) => (
-          <div
-            key={t.name}
-            className="flex items-center gap-3 px-3 py-2 text-[13px]"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{t.label}</span>
-                {t.cadence && (
-                  <span className="text-[11px] text-muted-foreground">
-                    {t.cadence}
-                  </span>
-                )}
-                {t.last_run ? (
-                  <RunStatusBadge status={t.last_run.status} />
-                ) : (
-                  <Badge variant="secondary">never run</Badge>
-                )}
-              </div>
-              {t.last_run?.summary && (
-                <div className="truncate text-xs text-muted-foreground">
-                  {t.last_run.summary}
-                </div>
-              )}
-            </div>
-            <div className="shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
-              {t.last_run ? <TimeCell iso={t.last_run.started_at} /> : "-"}
-              {t.last_run?.duration_seconds != null && (
-                <div className="text-[11px]">
-                  {fmtDuration(t.last_run.duration_seconds)}
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
 
 // Where checks actually run - the local engine + any Outposts - with heartbeats.
 function EnginesCard({ engines }: { engines: EngineHeartbeat[] }) {
@@ -160,9 +99,16 @@ function fmtCountdown(sec: number): string {
 }
 
 // The self-upgrade can't be an RQ job (it restarts the workers), so it's shown
-// here as a system entry: live progress while upgrading, otherwise the next
-// auto-update countdown. Ticks locally every second for a smooth countdown.
-function SystemUpgradeCard({ system }: { system: SystemJobStatus }) {
+// here as a system entry: the shared upgrade bar while one runs or when it
+// failed, otherwise the next auto-update countdown, which ticks locally.
+function SystemUpgradeCard({
+  system,
+  restarting,
+}: {
+  system: SystemJobStatus
+  /** The page's own requests fail, as they do while Danbyte restarts. */
+  restarting: boolean
+}) {
   const [, tick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 1000)
@@ -172,72 +118,38 @@ function SystemUpgradeCard({ system }: { system: SystemJobStatus }) {
   const up = system.upgrade
   const au = system.auto_update
 
-  if (up.active) {
-    const pct = up.pct ?? 0
-    return (
-      <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
-        <div className="flex items-center gap-2 text-[13px]">
-          <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-          <span className="font-medium">
-            Upgrading Danbyte{up.version_to ? ` to ${up.version_to}` : ""}
-          </span>
-          <span className="text-muted-foreground">· {up.step ?? "…"}</span>
-          <span className="ml-auto text-muted-foreground tabular-nums">
-            {pct}%
-          </span>
-        </div>
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (up.state === "failed") {
-    return (
-      <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          Last upgrade failed
-          {up.error ? `: ${up.error}` : ""}. Danbyte was rolled back.
-        </span>
-      </div>
-    )
-  }
-
-  if (au.enabled) {
-    const remaining =
-      au.next_check != null ? au.next_check - Date.now() / 1000 : null
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
-        <Clock className="h-4 w-4 text-muted-foreground" />
-        <span className="font-medium">Automatic updates on</span>
-        {remaining != null && (
-          <span className="ml-auto text-muted-foreground">
-            Next check in{" "}
-            <span className="text-foreground tabular-nums">
-              {fmtCountdown(remaining)}
+  const remaining =
+    au.next_check != null ? au.next_check - Date.now() / 1000 : null
+  return (
+    <>
+      <UpgradeBar status={up} restarting={restarting} />
+      {au.enabled && !showsUpgrade(up) && (
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
+          <Clock className="h-4 w-4 text-muted-foreground" />
+          <span className="font-medium">Automatic updates on</span>
+          {remaining != null && (
+            <span className="ml-auto text-muted-foreground">
+              Next check in{" "}
+              <span className="text-foreground tabular-nums">
+                {fmtCountdown(remaining)}
+              </span>
             </span>
-          </span>
-        )}
-      </div>
-    )
-  }
-
-  return null
+          )}
+        </div>
+      )}
+    </>
+  )
 }
 
 const PAGE_SIZE = 50
+const TABS = ["scheduled", "engines", "workers", "queue"] as const
 
 // Stable empty selection for the single-select rail facets below.
 const EMPTY_FACET: Set<string> = new Set()
 
 function JobsPage() {
-  const { can } = useMe()
-  const [tab, setTab] = useState<"scheduled" | "engines" | "queue">("scheduled")
+  const { can, me } = useMe()
+  const [tab, setTab] = useUrlEnum("tab", "scheduled", TABS)
   // Status + queue filters live in the URL (`?state=failed&queue=default`).
   const [state, setState] = useUrlText("state", "all", { replace: true })
   const [queue, setQueue] = useUrlText("queue", "all", { replace: true })
@@ -263,7 +175,14 @@ function JobsPage() {
     enabled: can("jobs.manage"),
   })
 
-  // The periodic beat (scheduled tasks) + engine/Outpost heartbeats.
+  const jobs = useQuery({
+    queryKey: PERIODIC_JOBS,
+    queryFn: periodicJobs.list,
+    refetchInterval: 5000,
+    enabled: can("jobs.manage"),
+  })
+
+  // Engine and Outpost heartbeats.
   const sched = useQuery({
     queryKey: ["jobs", "scheduled"],
     queryFn: () => api<ScheduledResponse>("/api/jobs/scheduled/"),
@@ -289,13 +208,13 @@ function JobsPage() {
   const workers = data?.workers ?? []
   const busyWorkers = workers.filter((w) => w.state === "busy").length
   const queued = counts.queued ?? 0
-  const total = counts.total ?? 0
+  const open = queued + (counts.rate_limited ?? 0) + (counts.started ?? 0)
 
   // Only surface deferred/scheduled facets when there's something in them.
   // Counts come from the server's aggregates, not the visible page - no "All"
   // row is needed: the rail's own "clear" is what resets to every state.
   const baseStates = ["queued", "started", "finished", "failed"]
-  const extraStates = ["deferred", "scheduled"].filter(
+  const extraStates = ["rate_limited", "deferred", "scheduled"].filter(
     (s) => (counts[s] ?? 0) > 0
   )
   const statusFacets = [...baseStates, ...extraStates].map((s) => ({
@@ -356,14 +275,20 @@ function JobsPage() {
             {
               value: "scheduled",
               label: "Scheduled",
-              count: sched.data?.tasks.length ?? null,
+              count: jobs.data?.jobs.length ?? null,
             },
             {
               value: "engines",
               label: "Engines & Outposts",
               count: sched.data?.engines.length ?? null,
             },
-            { value: "queue", label: "Queue", count: total || null },
+            {
+              value: "workers",
+              label: "Workers",
+              count: workers.length || null,
+            },
+            // What waits or runs; the list below also keeps finished ones.
+            { value: "queue", label: "Queue", count: open || null },
           ]}
         />
       </div>
@@ -371,11 +296,11 @@ function JobsPage() {
       {tab === "scheduled" && (
         <ListPageShell
           title="Jobs"
-          count={sched.data?.tasks.length}
+          count={jobs.data?.jobs.length}
           actions={workerReadout}
-          query={sched}
+          query={jobs}
         >
-          <ScheduledTasksCard tasks={sched.data?.tasks ?? []} />
+          {jobs.data && <PeriodicJobsTable data={jobs.data} />}
         </ListPageShell>
       )}
 
@@ -397,6 +322,38 @@ function JobsPage() {
         </ListPageShell>
       )}
 
+      {tab === "workers" && (
+        <ListPageShell
+          title="Jobs"
+          count={q.data ? workers.length : undefined}
+          actions={
+            <>
+              {workerReadout}
+              {me?.is_superuser && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link {...toSetting("install.services")}>Change number</Link>
+                </Button>
+              )}
+            </>
+          }
+          // While Danbyte restarts for an upgrade the list stays, with the bar.
+          query={
+            q.isError && isUpgrading(q.data?.system?.upgrade)
+              ? { ...q, isError: false }
+              : q
+          }
+        >
+          <DataTable
+            data={workers}
+            columns={workerColumns}
+            flexColumn="job"
+            stickyHeader
+            tableId="job-workers"
+            enableExport={false}
+          />
+        </ListPageShell>
+      )}
+
       {tab === "queue" && (
         <ListPageShell
           title="Jobs"
@@ -407,7 +364,14 @@ function JobsPage() {
              aggregates rather than the visible page; clearing a group is what
              widens it back to "any". */
           rail={
-            <FilterRail>
+            <FilterRail
+              active={[state, queue].filter((v) => v !== "all").length}
+              onClear={() => {
+                setState("all")
+                setQueue("all")
+                setOffset(0)
+              }}
+            >
               <FacetGroup
                 label="Status"
                 options={statusFacets}
@@ -432,7 +396,9 @@ function JobsPage() {
         >
           <div className="space-y-3">
             {/* Self-upgrade progress / next auto-update countdown. */}
-            {data?.system && <SystemUpgradeCard system={data.system} />}
+            {data?.system && (
+              <SystemUpgradeCard system={data.system} restarting={q.isError} />
+            )}
 
             {/* No-workers diagnostic - the exact failure mode this page exists for. */}
             {stalled && (

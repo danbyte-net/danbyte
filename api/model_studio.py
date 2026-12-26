@@ -596,8 +596,10 @@ def store(dt, request) -> dict:
         if not allowed(face, bool(field)):
             continue
         if field and face in made:
-            # Our own earlier render: nothing else points at the file.
-            field.delete(save=False)
+            # Our own earlier render: only a local copy may still show it.
+            from .type_copies import drop_file
+
+            drop_file(dt, f"{face}_image")
         # A new name each time, so no browser keeps showing the last render.
         getattr(dt, f"{face}_image").save(
             f"{face}-{uuid.uuid4().hex[:10]}.{ext}", img, save=False)

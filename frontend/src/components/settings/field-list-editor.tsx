@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 
 export interface FieldMeta {
   label: string
-  hint: string
+  hint?: string
 }
 
 export interface FieldGroup {
@@ -53,8 +53,11 @@ export function useCustomFieldMeta(
       const key = `cf_${d.key}`
       const prev = out[key]
       out[key] = prev
-        ? { label: d.label, hint: `${prev.hint} · ${where}` }
-        : { label: d.label, hint: `Custom field · ${where}` }
+        ? {
+            label: d.label,
+            hint: [prev.hint, where].filter(Boolean).join(", "),
+          }
+        : { label: d.label, hint: `Custom field, ${where}` }
     }
   })
   return out
@@ -251,7 +254,7 @@ export function FieldScopeHeading({
 }
 
 /** One scope in the list beside the editor: what the list applies to, and a
- * "Custom" badge when that scope has a list of its own. */
+ * "Own" badge when that scope has a list of its own. */
 export function FieldScopeRow({
   active,
   onSelect,
@@ -280,7 +283,7 @@ export function FieldScopeRow({
       <span className="min-w-0 truncate">{label}</span>
       {custom && (
         <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
-          Custom
+          Own
         </Badge>
       )}
     </button>

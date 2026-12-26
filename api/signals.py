@@ -8,7 +8,7 @@ started over when what it counts changes.
 
 import logging
 
-from django.db.models.signals import post_delete, post_save, pre_delete
+from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 log = logging.getLogger(__name__)
@@ -43,8 +43,12 @@ def release_macs_before_interface_delete(sender, instance, **kwargs):
     Instance-level ``delete()``/``save()`` are deliberate: they keep the audit
     trail honest about a MAC that was dropped or unassigned.
     """
+    from core.tenant_delete import going_tenant, none_left
+
     from .models import MACAddress
 
+    if none_left(MACAddress, going_tenant()):
+        return
     for mac in instance.mac_addresses.all():
         twin_exists = (
             MACAddress.objects.filter(
@@ -125,25 +129,12 @@ def delete_base_map_file(sender, instance, **kwargs):
     (a site or tenant delete cascades)."""
     from django.db import transaction
 
-    from .floor_plan_layers import FloorPlan
+    from core.stored_files import delete_unnamed
 
     name = instance.image.name if instance.image else ""
-    if not name:
-        return
-
-    def go():
-        from django.core.files.storage import default_storage
-
-        # A picture another floor still shows (a plan's own picture that
-        # became its map in api 0256 is never shared, but be safe).
-        if FloorPlan.objects.filter(background_image=name).exists():
-            return
-        try:
-            default_storage.delete(name)
-        except OSError:
-            pass
-
-    transaction.on_commit(go)
+    # A picture another floor still shows stays.
+    if name:
+        transaction.on_commit(lambda: delete_unnamed([name]))
 
 
 @receiver(post_save, sender="api.Prefix", dispatch_uid="api.dashboard_prefix_saved")
@@ -156,3 +147,70 @@ def _dashboard_figures_stale(sender, instance, **kwargs):
     from .dashboard_views import bump_summary
 
     bump_summary(getattr(instance, "tenant_id", None))
+
+
+@receiver(pre_delete, sender="api.Station", dispatch_uid="api.release_station_members")
+def release_station_members(sender, instance, **kwargs):
+    """Free a station's modules before the cascade nulls their station.
+
+    ``device_station_slot`` keeps a slot only with a station: the cascade's
+    own ``SET NULL`` would leave each member's slot behind and fail. So the
+    members are released here, slot and all, whichever way the station goes
+    (its own delete, a bulk delete, its tenant's). The station endpoints log
+    each release; a tenant's delete takes the devices with it."""
+    from .models import Device
+
+    Device.objects.filter(station=instance).update(station=None, station_slot=None)
+
+
+def _io_changes(*changes):
+    from audit.bulk import log_io_device_changes
+    from audit.context import is_suspended
+
+    if not is_suspended():
+        log_io_device_changes(changes)
+
+
+@receiver(pre_save, sender="api.IoDevice", dispatch_uid="api.snapshot_io_device")
+def snapshot_io_device(sender, instance, **kwargs):
+    from .io_systems import summary
+
+    old = sender.objects.select_related("device").filter(pk=instance.pk).first()
+    instance._io_before = summary(old) if old is not None else None
+
+
+@receiver(post_save, sender="api.IoDevice", dispatch_uid="api.log_io_device_saved")
+def log_io_device_saved(sender, instance, **kwargs):
+    from .io_systems import summary
+
+    _io_changes((instance.io_system, getattr(instance, "_io_before", None), summary(instance)))
+
+
+# Taken out, or gone with its device or its I/O system. One delete sends
+# every pre_delete before it removes anything, and the same ``origin`` to
+# both signals: the lines are read ahead there, a system's rows at a time,
+# and written together at the first row's post_delete.
+
+@receiver(pre_delete, sender="api.IoDevice", dispatch_uid="api.read_io_device_removed")
+def read_io_device_removed(sender, instance, origin=None, **kwargs):
+    from .io_systems import summary
+
+    holder = origin if origin is not None else instance
+    going = holder.__dict__.setdefault("_io_going", {})
+    ahead = holder.__dict__.setdefault("_io_ahead", {})
+    if instance.pk not in ahead:
+        alone = {"pk": instance.pk} if holder is instance else {
+            "io_system_id": instance.io_system_id}
+        for row in sender.objects.filter(**alone).select_related("io_system", "device"):
+            ahead[row.pk] = (row.io_system, summary(row), None)
+    if instance.pk in ahead:
+        going[instance.pk] = ahead[instance.pk]
+
+
+@receiver(post_delete, sender="api.IoDevice", dispatch_uid="api.log_io_devices_removed")
+def log_io_devices_removed(sender, instance, origin=None, **kwargs):
+    holder = origin if origin is not None else instance
+    going = holder.__dict__.pop("_io_going", None)
+    holder.__dict__.pop("_io_ahead", None)
+    if going:
+        _io_changes(*going.values())

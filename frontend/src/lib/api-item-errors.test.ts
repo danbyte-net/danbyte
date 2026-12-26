@@ -69,10 +69,29 @@ describe("useFieldErrors with nested list errors", () => {
         new ApiError(400, { steps: DICT, name: ["Taken."] }, "/api/x/ → 400")
       )
     })
-    expect(msg).toBe("Couldn't save - check the highlighted fields.")
+    expect(msg).toBe(
+      "Couldn't save - Steps: row 2, timeout_minutes: Ensure this value is ≥ 1."
+    )
     expect(result.current.fieldErrors.steps).toBe(
       "row 2, timeout_minutes: Ensure this value is ≥ 1."
     )
     expect(result.current.fieldErrors.name).toBe("Taken.")
+  })
+})
+
+describe("useFieldErrors with a planned change's own refusal", () => {
+  it("shows the sentence as the message", () => {
+    const { result } = renderHook(() => useFieldErrors())
+    let msg: string | null = null
+    act(() => {
+      msg = result.current.handleApiError(
+        new ApiError(
+          400,
+          { payload: ["Nothing changed - no plan was recorded."] },
+          "/api/planning/planned-changes/ → 400"
+        )
+      )
+    })
+    expect(msg).toBe("Nothing changed - no plan was recorded.")
   })
 })

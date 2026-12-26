@@ -1,6 +1,11 @@
 import L from "leaflet"
 
-import type { CableRoute, SiteMapCable } from "@/lib/api"
+import type {
+  CableRoute,
+  SiteMapCable,
+  SiteMapCableBundle,
+  SiteMapConnection,
+} from "@/lib/api"
 import { routeCable, type Pt } from "@/components/floorplan/cable-route"
 import {
   offsetPoint,
@@ -139,6 +144,33 @@ export function buildDrawnCables(
   return out
 }
 
+/** A line per bundle, drawn as one of its cables would be. Between two sites
+ * its speed and links are those of the connection there (`edges`). */
+export function buildDrawnBundles(
+  bundles: SiteMapCableBundle[],
+  edges: SiteMapConnection[] = []
+): DrawnCable[] {
+  const byId = new Map(edges.map((e) => [e.id, e]))
+  return bundles.map((b) => {
+    const a: Pt = [b.a.lat, b.a.lng]
+    const z: Pt = [b.z.lat, b.z.lng]
+    const inside = b.a.site_id === b.z.site_id
+    const edge = inside ? undefined : byId.get(`cable:${b.id}`)
+    return {
+      id: b.id,
+      label: `${b.count.toLocaleString()} cables`,
+      color: "",
+      path: inside
+        ? [a, offsetPoint(a[0], a[1], 45, 12), z]
+        : bezierPoints(a, z, 0),
+      routed: false,
+      capacity: edge?.capacity,
+      links: edge?.links,
+      ends: [b.a.name, b.z.name],
+    }
+  })
+}
+
 /** Perpendicular meter offset for parallel cables inside one channel, so a
  * bundle reads as distinct strands instead of one overdrawn line. */
 export function offsetPath(path: Pt[], meters: number): Pt[] {
@@ -195,10 +227,13 @@ export function buildDrawnCablesLayer(
     const tip = lineTip(c.label || "cable", "", c.capacity?.label)
     const [aName, zName] = c.ends ?? ["A", "Z"]
     const utilText = util ? escapeTip(utilTip(aName, zName, util)) : ""
-    hit.bindTooltip(util ? `${escapeTip(tip)}<br>${utilText}` : tip, {
-      sticky: true,
-      direction: "top",
-    })
+    hit.bindTooltip(
+      util ? `${escapeTip(tip)}<br>${utilText}` : escapeTip(tip),
+      {
+        sticky: true,
+        direction: "top",
+      }
+    )
     hit.on("click", (e: L.LeafletMouseEvent) => {
       L.DomEvent.stopPropagation(e)
       opts.onSelect?.(c.id)

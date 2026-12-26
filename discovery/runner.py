@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, time, timedelta
+from functools import partial
 
 from django.db import transaction
 from django.db.models import Q
@@ -58,6 +59,29 @@ def in_window(profile, now: datetime | None = None) -> bool:
     return now >= start or now <= end
 
 
+#: How often the job looks for due profiles (``core.schedule``, *inventory*).
+LOOKS_EVERY = timedelta(minutes=15)
+
+
+def next_run_at(profile, now: datetime | None = None) -> datetime | None:
+    """When :func:`dispatch` starts the profile by itself; None when it doesn't."""
+    if not profile.interval_hours or can_run(profile) not in ("", OUTSIDE_WINDOW):
+        return None
+    now = now or timezone.now()
+    due = now
+    if profile.last_run_at:
+        due = max(now, profile.last_run_at + timedelta(hours=profile.interval_hours))
+    # The first look that is not before it.
+    midnight = timezone.localtime(due).replace(hour=0, minute=0, second=0, microsecond=0)
+    look = midnight + -((midnight - due) // LOOKS_EVERY) * LOOKS_EVERY
+    # Then the first one inside the profile's hours, at most a day on.
+    for _ in range(int(timedelta(days=1) / LOOKS_EVERY) + 1):
+        if in_window(profile, look):
+            return look
+        look += LOOKS_EVERY
+    return None
+
+
 def can_run(profile) -> str:
     """Why the profile cannot run now; "" when it can."""
     from .gate import active
@@ -76,7 +100,16 @@ def can_run(profile) -> str:
 
 
 def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
-    """Queue a run of ``profile``. Raises :class:`RunRefused`.
+    """Queue what ``profile`` does, one run per kind, ports first. Returns the
+    first; :func:`start_all` has them all."""
+    return start_all(profile, user=user, trigger=trigger,
+                     accept_new_host_keys=accept_new_host_keys)[0]
+
+
+def start_all(profile, *, user=None, trigger="manual", accept_new_host_keys=False) -> list:
+    """Queue a run of ``profile`` for each of its kinds. Each has a result of
+    its own, so a login that fails says nothing about the ports. A kind that is
+    still running is left out. Raises :class:`RunRefused` when none can start.
     ``accept_new_host_keys`` is for Run now only; the caller has checked
     the person may accept host keys (the job checks again)."""
     from .models import InventoryRun
@@ -85,30 +118,34 @@ def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
     if reason:
         raise RunRefused(reason)
     with transaction.atomic():
-        # One open run per profile.
+        # One open run per profile and kind.
         type(profile).objects.select_for_update().filter(pk=profile.pk).first()
-        if InventoryRun.objects.filter(profile=profile, status__in=OPEN).exists():
+        busy = set(InventoryRun.objects.filter(profile=profile, status__in=OPEN)
+                   .values_list("kind", flat=True))
+        kinds = [k for k in profile.kinds if k not in busy]
+        if not kinds:
             raise RunRefused("This profile is already running.")
-        run = InventoryRun.objects.create(
+        runs = [InventoryRun.objects.create(
             tenant=profile.tenant, profile=profile, trigger=trigger,
             started_by=user if user is not None and user.is_authenticated else None,
             started_by_name=user.get_username() if user is not None else "",
             authorisation=profile.authorisation or "",
             authorised_by_name=profile.authorised_by_name or "",
-            kind=profile.kind,
+            kind=kind,
             accept_new_host_keys=bool(accept_new_host_keys and trigger == "manual"
-                                      and profile.kind == "inventory"))
-    transaction.on_commit(lambda: enqueue(run))
-    return run
+                                      and kind == "inventory")) for kind in kinds]
+    for run in runs:
+        transaction.on_commit(partial(enqueue, run))
+    return runs
 
 
-def enqueue(run) -> None:
+def enqueue(run, *, timeout: int = JOB_TIMEOUT) -> None:
     from .models import InventoryRun
 
     try:
         import django_rq
 
-        django_rq.get_queue(QUEUE).enqueue(execute, str(run.pk), job_timeout=JOB_TIMEOUT)
+        django_rq.get_queue(QUEUE).enqueue(execute, str(run.pk), job_timeout=timeout)
     except Exception:  # noqa: BLE001 - Redis down: never run hosts inside a request
         log.warning("RQ unavailable; discovery run %s not started", run.pk)
         InventoryRun.objects.filter(pk=run.pk, status="queued").update(
@@ -130,10 +167,14 @@ def _still_allowed(run, *, window: bool = True) -> str:
     finish after it)."""
     from auth_api import rbac
 
+    from .follow import not_allowed
+
     profile = run.profile
-    reason = can_run(profile)
+    reason = (not_allowed(profile) if run.kind == "follow" else "") or can_run(profile)
     if reason and (window or reason != OUTSIDE_WINDOW):
         return reason
+    if run.kind not in (*profile.kinds, "follow"):
+        return "The profile no longer does this."
     if run.trigger == "manual":
         user = run.started_by
         if user is None or not user.is_active:
@@ -251,10 +292,11 @@ def _key_sites(user, tenant):
     return rbac.site_scope(user, tenant, "sshhostkey", "change")
 
 
-def _accept_first_use(run, tenant, host, key: dict, user) -> bool:
+def _accept_first_use(run, tenant, host, key: dict, user, address: str, port: int) -> bool:
     """Record ``key`` for ``host`` and mark it accepted, change-logged as
-    the person who started the run, with the run named as the cause. Only
-    while the host still has no accepted key."""
+    the person who started the run, with the run named as the cause: for the
+    address and port it was read at. Only while the host still has no accepted
+    key."""
     from audit import context as audit_context
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import _host_kwargs, accept_observed, record_host_key
@@ -267,7 +309,7 @@ def _accept_first_use(run, tenant, host, key: dict, user) -> bool:
             row = record_host_key(tenant, host, key)
             if row is None:
                 return False
-            accept_observed(row)
+            accept_observed(row, address=address, ports=[port], by=user)
     finally:
         audit_context.clear_context()
     return True
@@ -309,12 +351,18 @@ SUMMARY_LABELS = {
     "unsupported": "unsupported",
     "failed": "failed",
     "no_advisory_source": "without an advisory source",
+    "outside": "outside the ranges",
+    "not_followed": "not followed",
+    "no_outpost": "behind an Outpost",
+    "limit": "over the limit",
 }
 
 
 def summary(counts: dict) -> str:
     """One line by reason: "61 without a credential, 3 unreachable"."""
     parts = []
+    if "step" in counts and counts.get("found"):
+        parts.append(f"{counts['found']} neighbours found")
     if "services" in counts:
         # A service scan.
         if counts.get("ok"):
@@ -334,17 +382,25 @@ def summary(counts: dict) -> str:
         parts.append(f"{counts['keys_accepted']} keys accepted on first use")
     if counts.get("versions"):
         parts.append(f"{counts['versions']} OS versions set")
+    if counts.get("accepted"):
+        parts.append(f"{counts['accepted']} accepted automatically")
+    if counts.get("mapped"):
+        parts.append(f"{counts['mapped']} mapped to a product")
+    if counts.get("eol_mapped"):
+        n = counts["eol_mapped"]
+        parts.append(f"{n} end-of-life {'product' if n == 1 else 'products'} set")
     if counts.get("installs"):
         parts.append(f"{counts['installs']} installs updated")
     return ", ".join(parts)
 
 
 def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
-            scanner=None) -> dict | None:
+            scanner=None, read_box=None) -> dict | None:
     """The RQ job. ``collect``/``observe``/``collect_winrm`` are injectable
     for tests (the defaults are :func:`danbyte_checks.inventory.collect`,
     ``observe_host_key`` and :func:`discovery.winrm.collect`); ``scanner``
-    for a service scan (``services.execute``)."""
+    for a service scan (``services.execute``); ``read_box`` for following
+    neighbours (``follow.read_box``)."""
     from danbyte_checks import inventory
 
     from . import winrm
@@ -365,7 +421,14 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
     profile = run.profile
     tenant = profile.tenant
     now = timezone.now()
-    InventoryRun.objects.filter(pk=run.pk).update(status="running", started_at=now)
+    # Not when it was cancelled just now.
+    if not InventoryRun.objects.filter(pk=run.pk, status="queued").update(
+            status="running", started_at=now, updated_at=now):
+        return None
+    if run.kind == "follow":
+        from . import follow
+
+        return follow.execute(run, profile, user=run.started_by, read=read_box)
     InventoryProfile.objects.filter(pk=profile.pk).update(last_run_at=now)
 
     user = run.started_by if run.trigger == "manual" else None
@@ -386,6 +449,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             "failed" if errors else "ok")
         InventoryRun.objects.filter(pk=run.pk).update(
             status=status, finished_at=timezone.now(), counts=counts, errors=errors[:50])
+        after_run(run.pk)
         return counts
     targets, work, errors = inventory_work(run, profile, user=user, now=now)
     read = []
@@ -399,7 +463,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             if cred is not None:
                 creds.append((login, cred))
         if not creds:
-            t.skip, t.message = "no_credential", "The credential's secret cannot be read."
+            t.skip, t.message = "no_credential", "The password or key of the login can't be read."
             continue
         t.extra["creds"] = creds
         read.append((t, "read"))
@@ -429,6 +493,8 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             windows_products=windows_products, read=read)
         rows.append(row)
         outcome.append((row.status, r is not None))
+        if login is not None and r is not None and r.status == "ok":
+            shared_login_used(login.credential, t)
     InventoryHostResult.objects.bulk_create(rows, batch_size=1000)
     after_read(tenant, read, changed_hosts, counts, now)
 
@@ -439,7 +505,29 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
         _recompute(tenant, changed_hosts)
     if windows_products:
         _fetch_windows(windows_products)
+    after_run(run.pk)
     return counts
+
+
+def after_run(run_id) -> None:
+    """What follows once every host of a run is stored, on the server or by
+    Outposts. The run is over: a failure here is logged and changes nothing
+    about it."""
+    from . import automatic, seen
+    from .models import InventoryRun
+
+    run = InventoryRun.objects.select_related("profile__tenant", "tenant").filter(pk=run_id).first()
+    if run is None:
+        return
+    try:
+        if run.kind == "service_scan":
+            seen.touch_installs(run.tenant, run, run.finished_at or timezone.now())
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: keeping what run %s saw current failed", run_id)
+    try:
+        automatic.enqueue(run)
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: accepting what run %s found failed", run_id)
 
 
 def host_timeout(profile) -> float:
@@ -466,9 +554,11 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
     work = []
     for t in targets:
         if t.skip == "host_key_refused" and t.extra.get("no_key") and first_use \
+                and not t.extra.get("declared") \
                 and (key_sites is None or getattr(t.host, "site_id", None) in key_sites):
             t.skip, t.message = "", ""
             t.extra["first_use"] = True
+            t.extra["ssh_port"] = t.credential.port or 22
         if t.address and (t.skip == "no_credential" or t.extra.get("no_key")) and t.skip:
             # Every rule before these passed: read the key it presents (a
             # key exchange, no login) so a person can review and accept it.
@@ -479,6 +569,15 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
             continue
         work.append((t, "read"))
     return targets, work, errors
+
+
+def shared_login_used(credential, t) -> None:
+    """Remember that a shared login signed in to ``t``."""
+    from monitoring.models import SharedCredential
+    from monitoring.shared_login_hosts import used
+
+    if isinstance(credential, SharedCredential):
+        used(credential.pk, **{f"{t.kind}_id": t.host.pk})
 
 
 def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dict,
@@ -494,7 +593,7 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
     :func:`after_read`."""
     from danbyte_checks import inventory
 
-    from . import packages
+    from . import host_antivirus, packages
     from .models import InventoryHostResult
 
     tenant = run.tenant
@@ -508,7 +607,8 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
         **{t.kind: t.host})
     if r is not None and t.extra.get("first_use") and r.host_key:
         try:
-            row.key_first_use = _accept_first_use(run, tenant, t.host, r.host_key, user)
+            row.key_first_use = _accept_first_use(
+                run, tenant, t.host, r.host_key, user, t.address, t.extra.get("ssh_port") or 22)
         except Exception:  # noqa: BLE001 - bookkeeping never fails the run
             log.exception("discovery: accepting a first-use key failed")
         if row.key_first_use:
@@ -534,6 +634,9 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
                 changed_hosts[t.kind].add(t.host.pk)
             if r.truncated:
                 row.message = f"Only the first {inventory.MAX_PACKAGES} packages were kept."
+            missed = host_antivirus.not_read(((r.os or {}).get("windows") or {}).get("parts"))
+            if missed:
+                row.message = f"{row.message} {missed}".strip()[:300]
             distro = packages.no_advisory_source((r.os or {}).get("id", ""),
                                                  (r.os or {}).get("name", "")
                                                  or (r.os or {}).get("pretty_name", ""),
@@ -588,6 +691,13 @@ def after_read(tenant, read: dict, changed_hosts: dict, counts: dict, since) -> 
     except Exception:  # noqa: BLE001
         log.exception("discovery: recording running versions failed")
     try:
+        from . import readings
+
+        # After the versions are written: what still differs is somebody's.
+        readings.from_inventory(tenant, facts.all())
+    except Exception:  # noqa: BLE001
+        log.exception("discovery: comparing what was read with the record failed")
+    try:
         done = software.sync_installs(tenant, hosts)
         n = done["created"] + done["updated"] + done["removed"]
         if n:
@@ -636,16 +746,18 @@ def _fetch_windows(keys: set[str]) -> None:
 
 
 def abandon_stale(now=None) -> int:
+    from . import follow
     from .models import DiscoveryWorkItem, InventoryRun
 
     now = now or timezone.now()
+    silent = follow.give_up_silent(now)
     # A run on Outposts whose items are still within their deadlines is
     # not stale: they expire on their own (``outposts.expire``).
     stale = InventoryRun.objects.filter(
         status__in=OPEN, created_at__lt=now - STALE_AFTER).exclude(
         work_items__status__in=("pending", "claimed"), work_items__deadline__gte=now)
     DiscoveryWorkItem.objects.filter(run__in=stale, status__in=OPEN).update(status="expired")
-    return stale.update(
+    return silent + stale.update(
         status="failed", finished_at=now, errors=["The run did not finish; given up."])
 
 
@@ -662,7 +774,8 @@ def dispatch(now=None) -> dict:
     tenants = active_tenant_ids()
     if not tenants:
         return out
-    busy = set(InventoryRun.objects.filter(status__in=OPEN).values_list("profile_id", flat=True))
+    busy = set(InventoryRun.objects.filter(status__in=OPEN).exclude(kind="follow")
+               .values_list("profile_id", flat=True))
     for profile in InventoryProfile.objects.filter(
             tenant_id__in=tenants, enabled=True, authorised_at__isnull=False,
             interval_hours__gt=0).select_related("tenant"):
@@ -674,8 +787,8 @@ def dispatch(now=None) -> dict:
         if not in_window(profile, now):
             continue
         try:
-            start(profile, trigger="schedule")
+            started = len(start_all(profile, trigger="schedule"))
         except RunRefused:
             continue
-        out["queued"] += 1
+        out["queued"] += started
     return out

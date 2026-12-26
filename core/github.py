@@ -12,10 +12,17 @@ def _owner_repo(git_url: str):
     return (m.group(1), m.group(2)) if m else (None, None)
 
 
-def release_assets(git_url: str, tag: str, token: str = "") -> dict[str, str]:
-    """``{asset_name: browser_download_url}`` for one release tag, or ``{}`` if
-    the tag/repo isn't found. Used by the self-updater to fetch the offline
-    bundle (and its ``.sha256``) for a bundle install that can't ``git pull``."""
+#: Where the release API is. A constant, not a setting: the token goes here.
+API = "https://api.github.com"
+
+
+def release_assets(git_url: str, tag: str, token: str = "", *, client=None) -> dict[str, dict]:
+    """``{name: {"url", "size"}}`` of the files of one release, or ``{}`` if
+    the tag or the repo isn't found. With a token ``url`` is the file's
+    address in the API, the only one that takes a token: ask it for
+    ``application/octet-stream``."""
+    from urllib.parse import quote
+
     import httpx
 
     owner, repo = _owner_repo(git_url)
@@ -24,18 +31,21 @@ def release_assets(git_url: str, tag: str, token: str = "") -> dict[str, str]:
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with httpx.Client(timeout=20, follow_redirects=True) as client:
-        r = client.get(
-            f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}",
-            headers=headers,
-        )
+    own = client or httpx.Client(timeout=20, follow_redirects=True)
+    try:
+        r = own.get(f"{API}/repos/{owner}/{repo}/releases/tags/{quote(tag, safe='')}",
+                    headers=headers)
         if r.status_code == 404:
             return {}
         r.raise_for_status()
         return {
-            a["name"]: a["browser_download_url"]
+            a["name"]: {"url": a["url"] if token else a["browser_download_url"],
+                        "size": int(a.get("size") or 0)}
             for a in r.json().get("assets", [])
         }
+    finally:
+        if client is None:
+            own.close()
 
 
 def list_releases(
@@ -57,7 +67,7 @@ def list_releases(
         headers["Authorization"] = f"Bearer {token}"
     with httpx.Client(timeout=timeout, follow_redirects=True) as client:
         r = client.get(
-            f"https://api.github.com/repos/{owner}/{repo}/releases?per_page={per_page}",
+            f"{API}/repos/{owner}/{repo}/releases?per_page={per_page}",
             headers=headers,
         )
         r.raise_for_status()

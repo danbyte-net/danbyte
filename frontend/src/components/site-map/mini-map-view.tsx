@@ -9,12 +9,14 @@ import {
   type CableRoute,
   type GeoBoundary,
   type Paginated,
-  type SiteMapCable,
+  type RiskLevel,
+  type SiteMapCables,
   type SiteMapConnection,
   type SiteMapPayload,
 } from "@/lib/api"
 import { buildConnectionsLayer } from "@/components/site-map/connections-layer"
 import {
+  buildDrawnBundles,
   buildDrawnCables,
   buildDrawnCablesLayer,
 } from "@/components/site-map/cable-geo-route"
@@ -32,7 +34,12 @@ import {
   tagMarker,
   zoomToRevealMarker,
 } from "@/components/site-map/cluster"
-import { deviceIcon, siteIcon } from "@/components/site-map/map-icons"
+import {
+  deviceIcon,
+  escapeHtml,
+  siteIcon,
+} from "@/components/site-map/map-icons"
+import { riskText } from "@/lib/site-overview"
 import { cn } from "@/lib/utils"
 import { Loading } from "@/components/loading"
 
@@ -44,6 +51,14 @@ import { Loading } from "@/components/loading"
 // mini-map.tsx, which loads this module in the browser only (Leaflet reads
 // `window` as it loads).
 
+/** The z tier of a risk, as the check status it stacks with. */
+const RISK_TIER: Record<RiskLevel, string | null> = {
+  high: "down",
+  medium: "degraded",
+  low: null,
+  no_data: null,
+}
+
 export interface MiniMapProps {
   /** Emphasize + fit to one site (locator on site detail pages). */
   highlightSiteId?: string
@@ -53,6 +68,10 @@ export interface MiniMapProps {
   focusDeviceId?: string
   /** Shade + fit to a region's OSM boundary (region detail pages). */
   boundary?: { geometry: GeoBoundary; color: string } | null
+  /** Colour these sites by their risk, and say it in their tooltip. */
+  siteRisk?: ReadonlyMap<string, RiskLevel>
+  /** Open the map on the sites in `siteRisk`, not on everything. */
+  frameRiskSites?: boolean
   className?: string
 }
 
@@ -61,6 +80,8 @@ export default function MiniMap({
   onlyConnectionsOf,
   focusDeviceId,
   boundary,
+  siteRisk,
+  frameRiskSites,
   className,
 }: MiniMapProps) {
   const nav = useNavigate()
@@ -83,7 +104,7 @@ export default function MiniMap({
   })
   const cablesQ = useQuery({
     queryKey: ["site-map-cables"],
-    queryFn: () => api<{ cables: SiteMapCable[] }>("/api/site-map/cables/"),
+    queryFn: () => api<SiteMapCables>("/api/site-map/cables/"),
     staleTime: 60_000,
   })
   const routesQ = useQuery({
@@ -95,8 +116,13 @@ export default function MiniMap({
 
   const data = mapQ.data
   const drawnCables = useMemo(
-    () =>
-      buildDrawnCables(cablesQ.data?.cables ?? [], routesQ.data?.results ?? []),
+    () => [
+      ...buildDrawnCables(
+        cablesQ.data?.cables ?? [],
+        routesQ.data?.results ?? []
+      ),
+      ...buildDrawnBundles(cablesQ.data?.bundles ?? []),
+    ],
     [cablesQ.data, routesQ.data]
   )
 
@@ -196,7 +222,9 @@ export default function MiniMap({
           onlyConnectionsOf,
           ...own.flatMap((c) => [c.site_a.id, c.site_z.id]),
         ])
-      : null
+      : frameRiskSites && siteRisk
+        ? siteRisk
+        : null
     buildConnectionsLayer(conns, () => {}).group.eachLayer((l) =>
       group.addLayer(l)
     )
@@ -210,14 +238,25 @@ export default function MiniMap({
 
     for (const s of sitesToShow) {
       const hl = s.id === highlightSiteId
+      const risk = siteRisk?.get(s.id)
       // The full map's site pin, mini variant: site colour + icon + health
       // dot. The highlighted site gets the primary ring via sm-sel.
       const m = L.marker([s.latitude!, s.longitude!], {
-        icon: siteIcon(s, { selected: hl, mini: true }),
-        zIndexOffset: markerZ("site", s.check, hl),
+        icon: siteIcon(s, { selected: hl, mini: true, risk }),
+        // By risk, the riskiest lie on top as the failing ones do otherwise.
+        zIndexOffset: markerZ("site", risk ? RISK_TIER[risk] : s.check, hl),
       })
-      tagMarker(m, { kind: "site", check: s.check, color: s.color })
-      m.bindTooltip(s.name, { direction: "top" })
+      tagMarker(m, {
+        kind: "site",
+        check: risk ? null : s.check,
+        color: s.color,
+        risk,
+      })
+      // Leaflet writes a tooltip as HTML; names are users' text.
+      m.bindTooltip(
+        escapeHtml(risk ? `${s.name} · ${riskText(risk)}` : s.name),
+        { direction: "top" }
+      )
       m.on("click", () => nav({ to: "/sites/$id", params: { id: s.id } }))
       group.addLayer(m)
       if (!frameIds || frameIds.has(s.id))
@@ -234,11 +273,12 @@ export default function MiniMap({
         zIndexOffset: markerZ("device", d.check, focused),
       })
       tagMarker(m, { kind: "device", check: d.check })
-      m.bindTooltip(d.name, { direction: "top" })
+      m.bindTooltip(escapeHtml(d.name), { direction: "top" })
       m.on("click", () => nav({ to: "/devices/$id", params: { id: d.id } }))
       group.addLayer(m)
       if (focused) focusMarker = m
-      if (focusDeviceId ? focused : true) bounds.push([d.latitude, d.longitude])
+      if (focusDeviceId ? focused : !(frameRiskSites && siteRisk))
+        bounds.push([d.latitude, d.longitude])
     }
 
     // Region boundary (region locator): shaded under the pins,
@@ -311,6 +351,8 @@ export default function MiniMap({
     onlyConnectionsOf,
     focusDeviceId,
     boundary,
+    siteRisk,
+    frameRiskSites,
     nav,
   ])
 

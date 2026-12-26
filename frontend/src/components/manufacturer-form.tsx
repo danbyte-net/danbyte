@@ -59,6 +59,7 @@ export function ManufacturerForm({
         objectType: "api.manufacturer",
         endpoint: "/api/manufacturers/",
         id: isEdit ? manufacturer!.id : undefined,
+        base: manufacturer,
         payload,
       })
     },

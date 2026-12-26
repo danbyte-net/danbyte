@@ -1,9 +1,21 @@
+import {
+  FoundHint,
+  FoundPlatformHint,
+} from "@/components/discovery/found-value"
+import { useHostFindings } from "@/components/discovery/host-findings"
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
+import { useMe } from "@/lib/use-me"
+import { quickAddScope, localConflict, scopedOptions } from "@/lib/locality"
 import { toast } from "sonner"
 
+import { invalidateAddressHost } from "@/components/discovery/add-host"
 import {
+  api,
+  type AddressHostStart,
   type DeviceRoleOption,
   type PlatformOption,
   type PrtgSync,
@@ -73,9 +85,12 @@ export interface VmFormProps {
   vm?: VirtualMachine
   onSaved: (saved: VirtualMachine) => void
   onCancel: () => void
+  /** Create only: the address the VM is for. Saving gives it the address,
+   * with the services on it. */
+  address?: AddressHostStart
 }
 
-export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
+export function VmForm({ vm, onSaved, onCancel, address }: VmFormProps) {
   const isEdit = !!vm
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
@@ -89,7 +104,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     vm ? { kind: "vm", id: vm.id } : null
   )
 
-  const [name, setName] = useState(vm?.name ?? "")
+  const [name, setName] = useState(vm?.name ?? address?.name ?? "")
   const [clusterId, setClusterId] = useState<string | null>(
     vm?.cluster.id ?? null
   )
@@ -97,13 +112,16 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
   const [deviceId, setDeviceId] = useState<string | null>(
     vm?.device?.id ?? null
   )
-  const [siteId, setSiteId] = useState<string | null>(vm?.site?.id ?? null)
+  const [siteId, setSiteId] = useState<string | null>(
+    vm?.site?.id ?? address?.site_id ?? null
+  )
+  const { siteSeparation, editableSites } = useMe()
   const [roleId, setRoleId] = useState<string | null>(vm?.role?.id ?? null)
   const [platformId, setPlatformId] = useState<string | null>(
     vm?.platform?.id ?? null
   )
   const [primaryIpId, setPrimaryIpId] = useState<string | null>(
-    vm?.primary_ip?.id ?? null
+    vm?.primary_ip?.id ?? address?.id ?? null
   )
   const [statusId, setStatusId] = useState<string | null>(
     vm?.status?.id ?? null
@@ -191,16 +209,41 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     staleTime: 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   const roles = useQuery({
     queryKey: ["device-roles-picker"],
     queryFn: () => apiAll<DeviceRoleOption>("/api/device-roles/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // What was read from the host and is not recorded (#451).
+  const { overview: found } = useHostFindings(
+    vm ? { kind: "virtual_machine", id: vm.id } : null
+  )
   const platforms = useQuery({
     queryKey: ["platforms-picker"],
     queryFn: () => apiAll<PlatformOption>("/api/platforms/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // A site's own entries stay at that site: say so where another is needed.
+  const atSite = {
+    id: siteId,
+    name: sites.options.find((s) => s.id === siteId)?.name,
+    was: vm?.site?.id ?? null,
+  }
+  const roleConflict = localConflict(
+    roles.data?.results ?? [],
+    roleId,
+    atSite,
+    siteSeparation,
+    vm?.role?.id
+  )
+  const platformConflict = localConflict(
+    platforms.data?.results ?? [],
+    platformId,
+    atSite,
+    siteSeparation,
+    vm?.platform?.id
+  )
   const statuses = useQuery({
     queryKey: ["statuses", "virtualmachine"],
     queryFn: () =>
@@ -248,12 +291,18 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
         // Only while PRTG is on: the field is not shown otherwise.
         ...(prtgOn ? { prtg_sync: prtgSync, prtg_host: prtgHost.trim() } : {}),
       }
-      const saved = await saveObject<VirtualMachine>({
-        objectType: "api.virtualmachine",
-        endpoint: "/api/virtual-machines/",
-        id: isEdit ? vm!.id : undefined,
-        payload,
-      })
+      const saved = address
+        ? await api<VirtualMachine>(
+            `/api/discovery/addresses/${address.id}/virtual-machine/`,
+            { method: "POST", body: JSON.stringify(payload) }
+          )
+        : await saveObject<VirtualMachine>({
+            objectType: "api.virtualmachine",
+            endpoint: "/api/virtual-machines/",
+            id: isEdit ? vm!.id : undefined,
+            base: vm,
+            payload,
+          })
       await scanExempt.commit()
       // Application groups (#436): written once the VM saved.
       await groupsDraft.commit({ kind: "vm", id: saved.id })
@@ -264,6 +313,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       qc.invalidateQueries({ queryKey: ["virtual-machines"] })
       qc.invalidateQueries({ queryKey: ["virtual-machines-picker"] })
       qc.invalidateQueries({ queryKey: ["virtual-machine", saved.id] })
+      if (address) invalidateAddressHost(qc)
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       if (showPrtgSaveToast(saved.prtg_plan))
         qc.invalidateQueries({ queryKey: ["prtg-plan"] })
@@ -381,20 +431,23 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                 hint="optional"
                 value={roleId}
                 onChange={setRoleId}
-                options={(roles.data?.results ?? []).map((r) => ({
-                  value: r.id,
-                  label: r.name,
-                  color: r.color,
-                }))}
+                options={scopedOptions(
+                  roles.data?.results ?? [],
+                  siteId,
+                  siteSeparation,
+                  (r) => ({ color: r.color }),
+                  roleId
+                )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
                 emptyText="No device roles."
-                error={fieldErrors.role_id}
+                error={roleConflict ?? fieldErrors.role_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New device role"
                     endpoint="/api/device-roles/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[
                       { name: "name", label: "Name", required: true },
                       {
@@ -413,32 +466,48 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                 }
               />
 
-              <FormCombobox
-                label="Platform"
-                hint="optional"
-                value={platformId}
-                onChange={setPlatformId}
-                options={(platforms.data?.results ?? []).map((p) => ({
-                  value: p.id,
-                  label: p.name,
-                }))}
-                noneLabel="No platform"
-                placeholder="Select a platform…"
-                searchPlaceholder="Search platforms…"
-                emptyText="No platforms."
-                error={fieldErrors.platform_id}
-                quickAdd={
-                  <QuickAddDialog
-                    title="New platform"
-                    endpoint="/api/platforms/"
-                    fields={[{ name: "name", label: "Name", required: true }]}
-                    onCreated={(p) => {
-                      qc.invalidateQueries({ queryKey: ["platforms-picker"] })
-                      setPlatformId(p.id)
-                    }}
-                  />
-                }
-              />
+              <div className="grid content-start gap-1.5">
+                <FormCombobox
+                  label="Platform"
+                  hint="optional"
+                  value={platformId}
+                  onChange={setPlatformId}
+                  options={scopedOptions(
+                    platforms.data?.results ?? [],
+                    siteId,
+                    siteSeparation,
+                    undefined,
+                    platformId
+                  )}
+                  noneLabel="No platform"
+                  placeholder="Select a platform…"
+                  searchPlaceholder="Search platforms…"
+                  emptyText="No platforms."
+                  error={platformConflict ?? fieldErrors.platform_id}
+                  quickAdd={
+                    <QuickAddDialog
+                      title="New platform"
+                      endpoint="/api/platforms/"
+                      fixed={quickAddScope(
+                        siteId,
+                        siteSeparation,
+                        editableSites
+                      )}
+                      fields={[{ name: "name", label: "Name", required: true }]}
+                      onCreated={(p) => {
+                        qc.invalidateQueries({ queryKey: ["platforms-picker"] })
+                        setPlatformId(p.id)
+                      }}
+                    />
+                  }
+                />
+                <FoundPlatformHint
+                  findings={found}
+                  value={platformId}
+                  scope={quickAddScope(siteId, siteSeparation, editableSites)}
+                  onUse={setPlatformId}
+                />
+              </div>
             </div>
             <FormText
               label="Software version"
@@ -447,6 +516,12 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
               mono
               placeholder="17.9.4a"
               error={fieldErrors.software_version}
+            />
+            <FoundHint
+              findings={found}
+              place="software_version"
+              value={softwareVersion}
+              onUse={setSoftwareVersion}
             />
           </FormSection>
 
@@ -631,22 +706,33 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       </FormColumns>
 
       {groupsDraft.show && (
-        <ApplicationGroupsField
-          value={groupsDraft.ids}
-          onChange={groupsDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/application-group-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <ApplicationGroupsField
+            value={groupsDraft.ids}
+            onChange={groupsDraft.setIds}
+          />
+        </WriteGate>
       )}
       {profilesDraft.show && (
-        <DeviceProfilesField
-          value={profilesDraft.ids}
-          onChange={profilesDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/device-profile-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <DeviceProfilesField
+            value={profilesDraft.ids}
+            onChange={profilesDraft.setIds}
+          />
+        </WriteGate>
       )}
 
       <FormTags
         label="Tags"
         value={tagIds}
         onChange={setTagIds}
+        current={vm?.tags}
         error={fieldErrors.tag_ids}
       />
 
@@ -657,6 +743,11 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       />
 
       <FormFooter
+        writes={
+          address
+            ? "POST /api/discovery/addresses/{}/virtual-machine/"
+            : undefined
+        }
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={isEdit ? "Save changes" : "Create virtual machine"}

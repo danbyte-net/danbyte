@@ -261,8 +261,8 @@ class DnsPublisherTests(TestCase):
 
     def _issuer(self, provider="rfc2136", **settings_):
         base = {
-            "server": "10.0.0.45",
-            "zone": "danbyte.lan",
+            "server": "10.0.0.65",
+            "zone": "example.lan",
             "key_name": "acme-key",
             "key_algorithm": "hmac-sha256",
         }
@@ -294,9 +294,9 @@ class DnsPublisherTests(TestCase):
     def test_publish_sends_txt_add(self):
         pub = eng.Rfc2136Publisher(self._issuer())
         rec = eng.ChallengeRecord(
-            identifier="svc.danbyte.lan",
+            identifier="svc.example.lan",
             type="dns-01",
-            record_name="_acme-challenge.svc.danbyte.lan",
+            record_name="_acme-challenge.svc.example.lan",
             record_value="theTXTvalue",
         )
         sent = mock.Mock()
@@ -319,9 +319,9 @@ class DnsPublisherTests(TestCase):
             directory_url="https://ca/d",
             dns_provider="gss-tsig",
             dns_settings={
-                "server": "db-dc.danbyte.lan",
-                "zone": "danbyte.lan",
-                "client_principal": "svc-dns@DANBYTE.LAN",
+                "server": "dc-01.example.lan",
+                "zone": "example.lan",
+                "client_principal": "svc-dns@EXAMPLE.LAN",
                 "keytab": "/etc/danbyte/dns.keytab",
             },
         )
@@ -333,7 +333,7 @@ class DnsPublisherTests(TestCase):
             name="win",
             directory_url="https://ca/d",
             dns_provider="gss-tsig",
-            dns_settings={"server": "db-dc.danbyte.lan", "zone": "danbyte.lan"},
+            dns_settings={"server": "dc-01.example.lan", "zone": "example.lan"},
         )
         with self.assertRaises(eng.AcmeError):
             eng.GssTsigPublisher(issuer)
@@ -345,9 +345,9 @@ class DnsPublisherTests(TestCase):
             directory_url="https://ca/d",
             dns_provider="gss-tsig",
             dns_settings={
-                "server": "db-dc.danbyte.lan",
-                "zone": "danbyte.lan",
-                "client_principal": "svc-dns@DANBYTE.LAN",
+                "server": "dc-01.example.lan",
+                "zone": "example.lan",
+                "client_principal": "svc-dns@EXAMPLE.LAN",
             },
         )
         pub = eng.GssTsigPublisher(issuer)
@@ -363,16 +363,16 @@ class DnsPublisherTests(TestCase):
             directory_url="https://ca/d",
             dns_provider="gss-tsig",
             dns_settings={
-                "server": "db-dc.danbyte.lan",
-                "zone": "danbyte.lan",
-                "client_principal": "svc-dns@DANBYTE.LAN",
+                "server": "dc-01.example.lan",
+                "zone": "example.lan",
+                "client_principal": "svc-dns@EXAMPLE.LAN",
             },
         )
         pub = eng.GssTsigPublisher(issuer)
         rec = eng.ChallengeRecord(
-            identifier="svc.danbyte.lan",
+            identifier="svc.example.lan",
             type="dns-01",
-            record_name="_acme-challenge.svc.danbyte.lan",
+            record_name="_acme-challenge.svc.example.lan",
             record_value="gssTXT",
         )
         # Substitute a valid static keyring so the shared publish path can build
@@ -414,11 +414,11 @@ class IssueJobTests(TestCase):
             directory_url="https://ca/d",
             account_uri="https://ca/acct/1",
             dns_provider="rfc2136",
-            dns_settings={"server": "10.0.0.45", "zone": "danbyte.lan", "key_name": "k"},
+            dns_settings={"server": "10.0.0.65", "zone": "example.lan", "key_name": "k"},
             secrets={"tsig_secret": base64.b64encode(b"0" * 32).decode()},
         )
         self.req, _ = generate(
-            tenant=self.tenant, user=self.user, common_name="svc.danbyte.lan"
+            tenant=self.tenant, user=self.user, common_name="svc.example.lan"
         )
         self.order = AcmeOrder.objects.create(
             tenant=self.tenant, issuer=self.issuer, request=self.req,
@@ -428,8 +428,8 @@ class IssueJobTests(TestCase):
     def test_issue_job_publishes_and_finalizes(self):
         fake_pub = mock.Mock()
         rec = eng.ChallengeRecord(
-            identifier="svc.danbyte.lan", type="dns-01",
-            record_name="_acme-challenge.svc.danbyte.lan", record_value="v",
+            identifier="svc.example.lan", type="dns-01",
+            record_name="_acme-challenge.svc.example.lan", record_value="v",
         )
         # issue() keeps the opened order in memory and finalizes it directly -
         # never reloading from the CA on the automated path.
@@ -467,7 +467,7 @@ class RenewalTests(TestCase):
         self.auto_issuer = Issuer.objects.create(
             tenant=self.tenant, name="auto", directory_url="https://ca/d",
             account_uri="https://ca/acct/1", dns_provider="rfc2136",
-            dns_settings={"server": "10.0.0.45", "zone": "danbyte.lan", "key_name": "k"},
+            dns_settings={"server": "10.0.0.65", "zone": "example.lan", "key_name": "k"},
         )
         self.manual_issuer = Issuer.objects.create(
             tenant=self.tenant, name="manual", directory_url="https://ca/d",
@@ -485,14 +485,14 @@ class RenewalTests(TestCase):
         return Certificate.objects.create(
             tenant=self.tenant,
             fingerprint_sha256=fp,
-            subject_cn="svc.danbyte.lan",
+            subject_cn="svc.example.lan",
             not_before=now - timedelta(hours=age_hours),
             not_after=now - timedelta(hours=age_hours) + timedelta(hours=lifetime_hours),
         )
 
     def _order(self, issuer, cert):
         req, _ = generate(
-            tenant=self.tenant, user=self.user, common_name="svc.danbyte.lan"
+            tenant=self.tenant, user=self.user, common_name="svc.example.lan"
         )
         AcmeOrder.objects.create(
             tenant=self.tenant, issuer=issuer, request=req,
@@ -636,7 +636,7 @@ class AcmeApiTests(TestCase):
 
     def test_acme_issue_enqueues_full_auto(self):
         self.issuer.dns_provider = "rfc2136"
-        self.issuer.dns_settings = {"server": "10.0.0.45", "zone": "danbyte.lan", "key_name": "k"}
+        self.issuer.dns_settings = {"server": "10.0.0.65", "zone": "example.lan", "key_name": "k"}
         self.issuer.save(update_fields=["dns_provider", "dns_settings"])
         with mock.patch("django_rq.get_queue") as gq:
             r = self.client.post(
@@ -655,7 +655,7 @@ class AcmeApiTests(TestCase):
                 "name": "dns-ca",
                 "directory_url": "https://ca.example.com/d",
                 "dns_provider": "rfc2136",
-                "dns_settings": {"server": "10.0.0.45", "zone": "danbyte.lan"},
+                "dns_settings": {"server": "10.0.0.65", "zone": "example.lan"},
                 "tsig_secret": "c2VjcmV0LWtleS0xMjM=",
             },
             content_type="application/json",

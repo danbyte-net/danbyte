@@ -174,6 +174,7 @@ export function UnassignProfileDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/device-profile-assignments/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {
@@ -410,7 +411,11 @@ export function ApplyProfileDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={blocked || save.isPending}>
+            <Button
+              writes="POST /api/device-profile-assignments/"
+              type="submit"
+              disabled={blocked || save.isPending}
+            >
               {save.isPending ? "Applying…" : "Apply"}
             </Button>
           </DialogFooter>

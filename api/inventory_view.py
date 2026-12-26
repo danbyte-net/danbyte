@@ -14,8 +14,13 @@ location, else the stock location.
 PostgreSQL refuses to alter a column a view reads. A migration that alters a
 column of ``api_inventoryitem``, ``api_module``, ``api_device``,
 ``api_site`` or ``api_moduletype`` that the SQL below names runs
-``DROP_SQL`` before it and ``CREATE_SQL`` after
+``DROP_SQL`` before it and ``CREATE_WITH_ORDER_SQL`` after
 (``core.tests_migration_safety`` checks it).
+
+``CREATE_SQL`` is the view as ``0299_stock_pool`` made it, before items had an
+expected date and an order reference; that migration runs it on a fresh
+install, so it stays as it was. ``CREATE_WITH_ORDER_SQL`` (``0311``) is the
+view as it is now.
 """
 
 #: The columns the view reads, by table - what the migration check guards.
@@ -23,7 +28,7 @@ READS = {
     "api_inventoryitem": {"id", "device_id", "site_id", "location_id", "interface_id",
                           "name", "kind", "manufacturer_id", "part_id", "serial_number",
                           "asset_tag", "status_id", "module_type_id", "description",
-                          "created_at", "updated_at"},
+                          "created_at", "updated_at", "expected_on", "order_ref"},
     "api_module": {"id", "device_id", "module_bay_id", "module_type_id", "status_id",
                    "serial_number", "asset_tag", "description", "created_at", "updated_at"},
     "api_device": {"id", "tenant_id", "site_id", "location_id"},
@@ -56,5 +61,15 @@ SELECT m.id, 'module', d.tenant_id, 'bay', m.device_id, d.site_id, d.location_id
   JOIN api_device d ON d.id = m.device_id
   JOIN api_moduletype mt ON mt.id = m.module_type_id
 """
+
+# New columns go last: CREATE OR REPLACE may only append to a view.
+CREATE_WITH_ORDER_SQL = CREATE_SQL.replace(
+    "i.created_at, i.updated_at\n",
+    "i.created_at, i.updated_at,\n"
+    "       i.expected_on, i.order_ref::varchar AS order_ref\n",
+).replace(
+    "m.created_at, m.updated_at\n",
+    "m.created_at, m.updated_at, NULL, ''\n",
+)
 
 DROP_SQL = "DROP VIEW IF EXISTS api_inventory_entry"

@@ -8,11 +8,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.params import int_param
+from auth_api.people_scope import PersonName
 from auth_api.permissions import can_manage_admin
 from integrations.toggles import integration_enabled
 
 from .dispatch import known_types
 from .models import MAX_ROWS_CEILING, AgentCall, AgentSettings
+from .views import agent_mode
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
@@ -36,7 +38,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
 
 
 class AgentCallSerializer(serializers.ModelSerializer):
-    user_name = serializers.CharField(source="user.username", read_only=True, default=None)
+    user_name = PersonName(source="user")
 
     class Meta:
         model = AgentCall
@@ -64,13 +66,14 @@ def agent_settings(request):
     row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     if request.method == "PUT":
         if not can_manage_admin(request.user, tenant):
-            return Response({"detail": "Tenant admin required."}, status=403)
+            return Response({"detail": "Only tenant administrators can do this."}, status=403)
         ser = AgentSettingsSerializer(row, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save()
     data = AgentSettingsSerializer(row).data
     data["enabled"] = integration_enabled(tenant, "ai")
-    data["writes_enabled"] = integration_enabled(tenant, "ai_writes")
+    data["mode"] = agent_mode(tenant)
+    data["writes_enabled"] = data["mode"] != "read"
     data["known_types"] = known_types()
     return Response(data)
 
@@ -84,7 +87,7 @@ def agent_calls(request):
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=400)
     if not can_manage_admin(request.user, tenant):
-        return Response({"detail": "Tenant admin required."}, status=403)
+        return Response({"detail": "Only tenant administrators can do this."}, status=403)
     qs = AgentCall.objects.filter(tenant=tenant).select_related("user")
     if request.query_params.get("tool"):
         qs = qs.filter(tool=request.query_params["tool"])
@@ -111,7 +114,8 @@ def agent_connect(request):
     return Response({
         "url": url,
         "enabled": integration_enabled(tenant, "ai"),
-        "writes_enabled": integration_enabled(tenant, "ai_writes"),
+        "writes_enabled": agent_mode(tenant) != "read",
+        "mode": agent_mode(tenant),
         "clients": [
             {
                 "id": "claude-code",

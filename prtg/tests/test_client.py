@@ -266,8 +266,8 @@ class ReadTests(_Live):
         client = self.client_for()
         self.assertEqual(
             [d["name"] for d in client.devices().rows],
-            ["Probe Device", "Internet", "PRTG Core Server", "sw-01", "db-dev01",
-             "db-zabbix", "gw 10.0.0.0"],
+            ["Probe Device", "Internet", "PRTG Core Server", "sw-01", "web-01",
+             "zabbix-01", "gw 10.0.0.0"],
         )
         self.assertEqual(client.count("sensors"), 17)
         # Unfiltered, probenode lists more than probes (here the autonomous
@@ -282,7 +282,7 @@ class ReadTests(_Live):
         # Entities escaped twice in the recording come out as plain text.
         self.assertTrue(details["lastmessage"].startswith(
             "Warning caused by lookup value 'No' in channel"))
-        self.assertEqual(details["parentdevicename"], "db-dev01")
+        self.assertEqual(details["parentdevicename"], "web-01")
         with self.assertRaises(PrtgError):
             self.client_for().sensor_details(1)
 
@@ -295,7 +295,7 @@ class ReadTests(_Live):
         self.fake.fail = (200, "<html><body>Welcome to PRTG</body></html>")
         with self.assertRaises(PrtgError) as ctx:
             self.client_for().status()
-        self.assertIn("did not return PRTG JSON", str(ctx.exception))
+        self.assertIn("isn't from PRTG", str(ctx.exception))
 
     def test_a_server_error(self):
         self.fake.fail = (500, '<div class="errormsg">Internal error</div>')

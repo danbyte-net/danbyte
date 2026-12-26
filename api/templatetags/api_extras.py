@@ -52,7 +52,8 @@ def _load_lucide(name: str) -> str:
     if not re.fullmatch(r"[a-z0-9-]+", name or ""):
         _LUCIDE_CACHE[name] = ""
         return ""
-    path = LUCIDE_DIR / f"{name}.svg"
+    # The picker saved "grid-3x-3" for "grid-3x3" before 0.22.
+    path = LUCIDE_DIR / f"{re.sub(r'(\d)x-(\d)', r'\1x\2', name)}.svg"
     if not path.is_file():
         _LUCIDE_CACHE[name] = ""
         return ""

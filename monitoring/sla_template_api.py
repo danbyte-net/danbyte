@@ -94,7 +94,8 @@ def _linked(view, template, action_="view"):
     """The template's agreements the caller may ``action_``."""
     tenant = view._tenant_or_403()
     return rbac.restrict_queryset(
-        SlaAgreement.objects.filter(tenant=tenant, template=template),
+        SlaAgreement.objects.filter(tenant=tenant, template=template)
+        .select_related("holiday_calendar"),
         view.request.user, tenant, "slaagreement", action_,
     ).order_by("name")
 
@@ -126,16 +127,18 @@ class SlaTemplateViewSet(TenantScopedViewSet):
     @action(detail=True, methods=["get"])
     def agreements(self, request, pk=None):
         """The agreements made from this template that the caller can see,
-        and the fields where each differs from it."""
+        and where each differs from it: ``differs`` the fields, ``changes``
+        both values of each."""
         t = self.get_object()
         money = may_see_credits(request, t.tenant)
         out = []
         for a in _linked(self, t):
-            diff = sla_template.differs(a, t)
+            changes = sla_template.changes(a, t)
             if not money:
-                diff = [f for f in diff if f not in sla_template.CREDIT_FIELDS]
+                changes = [c for c in changes if c["field"] not in sla_template.CREDIT_FIELDS]
             out.append({"id": str(a.id), "name": a.name, "status": a.status,
-                        "revision": a.revision, "differs": diff})
+                        "revision": a.revision, "differs": [c["field"] for c in changes],
+                        "changes": changes})
         return Response(out)
 
     @action(detail=True, methods=["post"])

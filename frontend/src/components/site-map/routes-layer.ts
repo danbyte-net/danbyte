@@ -1,6 +1,7 @@
 import L from "leaflet"
 
 import type { CableRoute } from "@/lib/api"
+import { escapeTip } from "@/components/site-map/connections-layer"
 
 // Geographic cable routes drawn as the floor planner draws trays: a wide,
 // faint "channel" polyline (so routed cables can read *inside* it) plus an
@@ -51,9 +52,11 @@ export function buildRoutesLayer(
       opts.onSelect(r.id)
     })
     hit.bindTooltip(
-      `${r.name}${r.kind ? ` · ${r.kind}` : ""} · ${r.cables.length} cable${
-        r.cables.length === 1 ? "" : "s"
-      }`,
+      escapeTip(
+        `${r.name}${r.kind ? ` · ${r.kind}` : ""} · ${r.cables.length} cable${
+          r.cables.length === 1 ? "" : "s"
+        }`
+      ),
       { sticky: true, direction: "top" }
     )
     group.addLayer(channel)

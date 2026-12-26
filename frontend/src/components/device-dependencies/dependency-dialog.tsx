@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { ApiError } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import type {
   DependencyKind,
@@ -90,6 +91,7 @@ export function DeviceDependencyDialog({
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const editing = mode.kind === "edit" ? mode.dependency : null
+  useRowVersion(ENDPOINT, open ? editing : null)
   const anchor = mode.kind === "add" ? mode.anchor : undefined
   const [upstreamId, setUpstreamId] = useState<string | null>(null)
   const [downstreamId, setDownstreamId] = useState<string | null>(null)
@@ -146,6 +148,7 @@ export function DeviceDependencyDialog({
           objectType: OBJECT_TYPE,
           endpoint: ENDPOINT,
           id: editing.id,
+          base: editing,
           payload: common(),
         })
         return { saved: 1, failed: [] as string[], left: [] as DeviceRef[] }
@@ -264,6 +267,7 @@ export function DeviceDependencyDialog({
           ) : anchor ? (
             <div className="grid gap-2">
               <DevicePicker
+                allSites
                 label={otherLabel}
                 required
                 value={null}
@@ -311,6 +315,7 @@ export function DeviceDependencyDialog({
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               <DevicePicker
+                allSites
                 label="Downstream"
                 required
                 value={downstreamId}
@@ -318,6 +323,7 @@ export function DeviceDependencyDialog({
                 error={fieldErrors.downstream_id}
               />
               <DevicePicker
+                allSites
                 label="Upstream"
                 required
                 value={upstreamId}

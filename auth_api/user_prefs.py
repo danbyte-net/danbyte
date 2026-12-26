@@ -3,7 +3,8 @@
 Every settable preference goes through here so the same lookup rule applies
 everywhere:
 
-    user.profile.prefs[key]  →  tenant.prefs[key]  →  DEFAULTS[key]
+    user.profile.prefs[key]  →  tenant.prefs[key]  →  the install's (three keys,
+    :data:`INSTALL`)  →  DEFAULTS[key]
 
 The first non-missing wins. Booleans are honored when explicitly set (so
 turning a default off doesn't fall through to the tenant default). Keys
@@ -28,6 +29,10 @@ DEFAULTS: dict[str, Any] = {
     "page_size":      25,          # Pagination default across list pages.
     "table_density":  "comfortable",  # comfortable | compact
     "table_stripes":  True,        # Striped rows on by default.
+    "show_filters":   True,        # Lists open with their filter panel; the
+                                   # Filters button overrides it per browser tab.
+    "float_filters":  False,       # The button opens the filters over the table
+                                   # instead of beside it.
 
     # ─── Visual ──────────────────────────────────────────────────────────
     "theme":          "system",    # system | light | dark - initial render.
@@ -50,6 +55,17 @@ DEFAULTS: dict[str, Any] = {
     # grid = up to 8 cells a line, every cell labelled; aligned = one line
     # per row, each cell under the block it splits.
     "space_map_layout": "grid",
+    # The aligned map names the main roles over its rows; on = the smaller
+    # prefixes and those without a role too.
+    "space_map_names": False,
+
+    # ─── Monitoring ──────────────────────────────────────────────────────
+    # A square per address over the table on a prefix's Monitoring tab.
+    "monitoring_board": True,
+
+    # ─── Prefix list ─────────────────────────────────────────────────────
+    # What the list is grouped by while it shows all sites: vrf | site.
+    "prefix_group": "vrf",
 
     # ─── Site map ────────────────────────────────────────────────────────
     # Label language of the vector basemap (#467). "auto" = the deployment
@@ -61,10 +77,16 @@ DEFAULTS: dict[str, Any] = {
     "nav_one_open":   False,       # Sidebar: opening a category closes the
                                    # others (the menu's original behaviour,
                                    # #166); off = groups stay as you left them.
-    "sidebar":        None,        # Personal menu layout (#285): hidden ids and
-                                   # section/entry order, validated by
+    "menu_style":     "standard",  # standard | side - one list, or the sections
+                                   # and the pages of one side by side.
+    "menu_spacing":   "comfortable",  # comfortable | compact - the sidebar's rows.
+    "sidebar":        None,        # Personal menu layout (#285): hidden ids,
+                                   # section/entry order and the bottom, validated by
                                    # auth_api.sidebar_prefs. None = the menu as
                                    # shipped.
+    "tab_pins":       None,        # Tabs kept on the bar of a detail page (#586):
+                                   # page pattern -> tab ids, validated by
+                                   # auth_api.tab_pins.
 
     # ─── Safety / confirmations ──────────────────────────────────────────
     "confirm_destructive": True,   # Two-step Confirm button on bulk delete.
@@ -76,6 +98,11 @@ DEFAULTS: dict[str, Any] = {
     "notify_task_comments": True,  # Comment on a task you're involved in.
     "notify_task_mentions": True,  # You were @named in a comment.
     "notify_task_due":      True,  # The daily "your work" reminder.
+    "notify_change_sets":   True,  # A change set waits for you, or was answered.
+    "notify_site_changes":  None,  # A change at a site is approved, moved, live or
+                                   # called off. None = for the sites you look
+                                   # after, not for who looks after all of them.
+    "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──
     "default_ip_status_id": None,   # Status.id or None - picks tenant's is_default
@@ -87,6 +114,15 @@ DEFAULTS: dict[str, Any] = {
     # ─── Tenant access ───────────────────────────────────────────────────
     "default_tenant_id":    None,   # Tenant.id to land on at login. None =
                                     # the user's first allowed tenant.
+}
+
+
+#: The keys an administrator of all tenants sets for everybody, and where
+#: ``DeploymentSettings`` keeps them.
+INSTALL = {
+    "theme": "default_theme",
+    "menu_style": "default_menu_style",
+    "menu_spacing": "default_menu_spacing",
 }
 
 
@@ -111,10 +147,18 @@ def _tenant_blob(tenant) -> dict:
     return getattr(tenant, "prefs", {}) or {}
 
 
+def defaults() -> dict[str, Any]:
+    """:data:`DEFAULTS` with what this install sets for everybody."""
+    from core.models import DeploymentSettings
+
+    ds = DeploymentSettings.load()
+    return {**DEFAULTS, **{key: getattr(ds, field) for key, field in INSTALL.items()}}
+
+
 def get(user, key: str, *, tenant=None) -> Any:
     """Return the effective value for ``key`` for this user + tenant.
 
-    Lookup order: user blob → tenant blob → :data:`DEFAULTS`. The user
+    Lookup order: user blob → tenant blob → the install's → :data:`DEFAULTS`. The user
     overrides the tenant default for them specifically; the tenant default
     overrides the global baseline for users who haven't customised.
     """
@@ -126,7 +170,7 @@ def get(user, key: str, *, tenant=None) -> Any:
     tb = _tenant_blob(tenant)
     if key in tb:
         return tb[key]
-    return DEFAULTS[key]
+    return defaults()[key] if key in INSTALL else DEFAULTS[key]
 
 
 def get_page_size(user, tenant=None) -> int:
@@ -166,10 +210,13 @@ def datetime_prefs(user, tenant=None) -> dict:
     (:func:`core.effective_settings.effective_datetime_values`, i.e. the
     tenant's override group or the deployment default). Invalid stored values
     degrade instead of erroring, matching :func:`get_page_size`.
+
+    Without a timezone of their own choosing, a person has the one their
+    browser had last, unless the tenant or install shows one to everybody.
     """
     from zoneinfo import ZoneInfo
 
-    from core.effective_settings import effective_datetime_values
+    from core.effective_settings import effective_datetime_values, one_timezone
     from core.models import DeploymentSettings
 
     out = effective_datetime_values(tenant)
@@ -181,6 +228,8 @@ def datetime_prefs(user, tenant=None) -> dict:
     if style in {"24h", "12h"}:
         out["time_style"] = style
     tz = get(user, "timezone", tenant=tenant)
+    if tz in (None, "", "auto") and not one_timezone(tenant):
+        tz = getattr(getattr(user, "profile", None), "browser_timezone", "")
     if isinstance(tz, str) and tz and tz != "auto":
         # resolve_timezone accepts legacy names (Europe/Kiev → Europe/Kyiv),
         # so a pref stored before a zone was renamed still applies.
@@ -190,6 +239,95 @@ def datetime_prefs(user, tenant=None) -> dict:
         if canonical:
             out["timezone"] = canonical
     return out
+
+
+class Clock:
+    """Days and times the way one reader sees them on the pages: their date
+    format, clock and timezone (:func:`datetime_prefs`). Without a user, the
+    tenant's. A moment names its zone: what is written here is read away from
+    the pages, and passed on to people elsewhere."""
+
+    def __init__(self, user=None, tenant=None):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+
+        from core.effective_settings import effective_datetime_values
+
+        self.prefs = (effective_datetime_values(tenant) if user is None
+                      else datetime_prefs(user, tenant))
+        try:
+            self.zone = ZoneInfo(self.prefs.get("timezone") or "UTC")
+        except Exception:  # noqa: BLE001 - a broken setting prints UTC
+            self.zone = dt.UTC
+
+    @property
+    def zone_name(self) -> str:
+        return str(self.zone).replace("_", " ")
+
+    def day(self, value) -> str:
+        """A date, or the day a moment falls on for the reader."""
+        if value is None:
+            return ""
+        if hasattr(value, "astimezone"):
+            value = value.astimezone(self.zone)
+        return format_day(value, self.prefs)
+
+    def _time(self, when, seconds=False) -> str:
+        if self.prefs.get("time_style") == "12h":
+            return when.strftime("%-I:%M:%S %p" if seconds else "%-I:%M %p")
+        return when.strftime("%H:%M:%S" if seconds else "%H:%M")
+
+    def _named(self, said: str, when) -> str:
+        zone = when.strftime("%Z")
+        # A zone without letters of its own says its offset: "UTC+0545".
+        return f"{said} {zone if zone[:1].isalpha() else f'UTC{zone}'}"
+
+    def time(self, when, *, seconds=False) -> str:
+        """The time of day alone, without a zone: for lists of moments."""
+        return self._time(when.astimezone(self.zone), seconds)
+
+    def at(self, when) -> str:
+        """"2026-12-23 23:00 CET"."""
+        if when is None:
+            return ""
+        when = when.astimezone(self.zone)
+        return self._named(f"{format_day(when, self.prefs)} {self._time(when)}", when)
+
+    def span(self, start, end=None) -> str:
+        """"2026-12-23 23:00 to 00:00 CET": the day of the end only when it is a
+        day or more later."""
+        if start is None or end is None:
+            return self.at(start or end)
+        a, b = start.astimezone(self.zone), end.astimezone(self.zone)
+        first = f"{format_day(a, self.prefs)} {self._time(a)}"
+        far = (end - start).total_seconds() >= 86400
+        last = f"{format_day(b, self.prefs)} {self._time(b)}" if far else self._time(b)
+        return self._named(f"{first} to {last}", b)
+
+
+#: What the pages say their computer's timezone is, with ``/api/me/``.
+TIMEZONE_HEADER = "HTTP_X_DANBYTE_TIMEZONE"
+
+
+def note_browser_timezone(request) -> None:
+    """Keep the timezone the signed-in person's browser says it has. A script
+    with a token has no computer of theirs."""
+    from core.timezones import resolve_timezone
+
+    from .last_seen import _session_user
+    from .models import UserProfile
+
+    said = request.META.get(TIMEZONE_HEADER, "")
+    if not said or len(said) > 64 or "HTTP_AUTHORIZATION" in request.META:
+        return
+    profile = getattr(request.user, "profile", None)
+    zone = resolve_timezone(said)
+    if profile is None or not zone or zone == profile.browser_timezone:
+        return
+    if _session_user(request) is None:
+        return
+    UserProfile.objects.filter(pk=profile.pk).update(browser_timezone=zone)
+    profile.browser_timezone = zone
 
 
 def set_user(user, key: str, value: Any) -> None:

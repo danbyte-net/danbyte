@@ -5,8 +5,11 @@ import "leaflet.markercluster"
 // 100% our own styling.
 import "leaflet.markercluster/dist/MarkerCluster.css"
 
+import type { RiskLevel } from "@/lib/api"
+import { RISK_LABELS, RISK_LEVELS } from "@/lib/site-overview"
 import {
   CHECK_COLOR,
+  RISK_COLOR,
   dominantColor,
   worstCheck,
   type MarkerKind,
@@ -24,6 +27,9 @@ export interface SmMeta {
   check: string | null
   /** Site color (sites only) - the chip border takes the dominant one. */
   color?: string
+  /** Site risk, on a map coloured by it: the chip takes the worst one's
+   * colour and names the levels in its tooltip. */
+  risk?: RiskLevel
 }
 
 type MetaOptions = L.MarkerOptions & { smMeta?: SmMeta }
@@ -32,15 +38,28 @@ export function tagMarker(m: L.Marker, meta: SmMeta): void {
   ;(m.options as MetaOptions).smMeta = meta
 }
 
-function clusterIcon(cluster: L.MarkerCluster, mini: boolean): L.DivIcon {
-  const metas = cluster
+function clusterMetas(cluster: L.MarkerCluster): SmMeta[] {
+  return cluster
     .getAllChildMarkers()
     .map((m) => (m.options as MetaOptions).smMeta)
     .filter((x): x is SmMeta => !!x)
+}
+
+/** "2 High, 1 Low" - the levels of a cluster's sites, worst first. */
+export function riskSummary(risks: (RiskLevel | undefined)[]): string {
+  return RISK_LEVELS.flatMap((level) => {
+    const n = risks.filter((r) => r === level).length
+    return n ? [`${n} ${RISK_LABELS[level]}`] : []
+  }).join(", ")
+}
+
+function clusterIcon(cluster: L.MarkerCluster, mini: boolean): L.DivIcon {
+  const metas = clusterMetas(cluster)
   const worst = worstCheck(metas.map((x) => x.check))
-  const color = dominantColor(
-    metas.filter((x) => x.kind === "site").map((x) => x.color)
-  )
+  const risk = RISK_LEVELS.find((level) => metas.some((x) => x.risk === level))
+  const color = risk
+    ? RISK_COLOR[risk]
+    : dominantColor(metas.filter((x) => x.kind === "site").map((x) => x.color))
   // The health dot is the honest signal (worst child status); the dominant
   // color is border-only so a mixed cluster can't masquerade as one site.
   const health =
@@ -69,7 +88,7 @@ export function createMarkerGroup(opts: {
   radius?: number
 }): L.LayerGroup {
   if (!opts.cluster) return L.layerGroup()
-  return L.markerClusterGroup({
+  const group = L.markerClusterGroup({
     // Small radius: engage only on genuine collision, not mere proximity.
     maxClusterRadius: opts.radius ?? 44,
     spiderfyOnMaxZoom: true,
@@ -80,6 +99,13 @@ export function createMarkerGroup(opts: {
     spiderLegPolylineOptions: { color: "#a1a1aa", weight: 1.5, opacity: 0.6 },
     iconCreateFunction: (c) => clusterIcon(c, opts.mini ?? false),
   })
+  group.on("clustermouseover", (e) => {
+    const cluster = (e as unknown as { propagatedFrom: L.MarkerCluster })
+      .propagatedFrom
+    const text = riskSummary(clusterMetas(cluster).map((x) => x.risk))
+    if (text) cluster.bindTooltip(text, { direction: "top" }).openTooltip()
+  })
+  return group
 }
 
 /** Zoom/spiderfy until the marker is actually visible (deep links, search,
@@ -123,7 +149,10 @@ export function setStackingEnabled(v: boolean): void {
  * neighbourhood is on screen, down to 45%, so colliding markers stay apart
  * without collapsing into a chip. Recomputed per zoom. Returns a cleanup.
  */
-export function applyDensityScaling(map: L.Map, markers: L.Marker[]): () => void {
+export function applyDensityScaling(
+  map: L.Map,
+  markers: L.Marker[]
+): () => void {
   const BASE = 44 // px at which two markers are considered comfortable
   const rescale = () => {
     const pts = markers.map((m) => map.latLngToContainerPoint(m.getLatLng()))

@@ -11,8 +11,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from agents.views import agent_mode
 from auth_api.permissions import can_manage_deployment
 from core.models import DeploymentSettings
+from core.stored_secret import MOVED, origin, require_again
 from integrations.toggles import integration_enabled
 
 from . import providers
@@ -61,11 +63,40 @@ def assistant_status(request):
         "enabled": integration_enabled(tenant, "ai_chat"),
         "configured": configured,
         "model": model,
-        "writes_enabled": integration_enabled(tenant, "ai_writes"),
+        "writes_enabled": agent_mode(tenant) != "read",
+        "mode": agent_mode(tenant),
+        # The forms it can fill in for this person.
+        "forms": _forms(request.user, tenant) if configured else [],
         "conversations": Conversation.objects.filter(
             user=request.user, tenant=tenant
         ).aggregate(n=Count("id"))["n"],
     })
+
+
+def _forms(user, tenant) -> list[str]:
+    from agents.models import AgentSettings
+
+    from . import forms
+
+    if tenant is None or not integration_enabled(tenant, "ai_chat"):
+        return []
+    settings_row = AgentSettings.objects.filter(tenant=tenant).first()
+    return [f for f in forms.FORMS if forms.may_fill(user, tenant, settings_row, f)
+            or forms.may_fill(user, tenant, settings_row, f, "any")]
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def rule_draft(request, pk):
+    """A rule the assistant drafted in this person's chat, for *Open in the form*:
+    ``{kind, id, body, refs}``. Kept for a day."""
+    from agents.rule_tools import kept
+
+    tenant = _tenant(request)
+    row = kept(request.user, tenant, pk) if tenant is not None else None
+    if row is None:
+        return Response({"detail": "This draft is gone. Ask the assistant again."}, status=404)
+    return Response({k: row[k] for k in ("kind", "id", "body", "refs")})
 
 
 @api_view(["GET", "DELETE"])
@@ -128,13 +159,14 @@ def assistant_connection(request):
     """The model connection. Deployment tier: it decides where the
     conversation is sent and where the key lives."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "Deployment admin required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     dep = DeploymentSettings.load()
     if request.method == "PUT":
         ser = ConnectionSerializer(data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         data = dict(ser.validated_data)
         key = data.pop("ai_api_key", None)
+        _require_key_again(dep, data, key)
         if key:  # blank leaves the stored key alone
             dep.secrets = {**(dep.secrets or {}), "ai_api_key": key}
         for field, value in data.items():
@@ -142,6 +174,26 @@ def assistant_connection(request):
         dep.save()
         dep = DeploymentSettings.load()
     return Response(_connection_payload(dep))
+
+
+def _require_key_again(dep, data, key) -> None:
+    """A stored key is for the service it was typed for. Another provider or
+    another address needs it again, and so does turning certificate checks off."""
+    def address(provider, base):
+        return provider, origin((base or "").strip() or providers.DEFAULT_BASE_URLS.get(provider, ""))
+
+    stored = (dep.secrets or {}).get("ai_api_key")
+    if key or not stored:
+        return
+    provider = data.get("ai_provider", dep.ai_provider)
+    now = address(provider, data.get("ai_base_url", dep.ai_base_url))
+    if now != address(dep.ai_provider, dep.ai_base_url):
+        if provider in ("", "local"):
+            # A local model needs no key: forget it instead of asking.
+            dep.secrets = {k: v for k, v in dep.secrets.items() if k != "ai_api_key"}
+            return
+        raise serializers.ValidationError({"ai_api_key": MOVED})
+    require_again("ai_api_key", dep, data, given=key, stored=stored, checks=("ai_verify_tls",))
 
 
 def _connection_payload(dep) -> dict:
@@ -156,17 +208,17 @@ def _connection_payload(dep) -> dict:
              "default_model": providers.DEFAULT_MODELS["anthropic"],
              "default_base_url": providers.DEFAULT_BASE_URLS["anthropic"],
              "needs_key": True,
-             "hint": "The Messages API. Your conversation and the data it reads go to Anthropic."},
+             "hint": "Your questions and the data the chat reads go to Anthropic."},
             {"kind": "openai", "label": "OpenAI-compatible",
              "default_model": providers.DEFAULT_MODELS["openai"],
              "default_base_url": providers.DEFAULT_BASE_URLS["openai"],
              "needs_key": True,
-             "hint": "OpenAI, Azure OpenAI, Groq, OpenRouter and most gateways speak this."},
+             "hint": "For OpenAI, Azure OpenAI, Groq, OpenRouter and similar services."},
             {"kind": "local", "label": "Local model",
              "default_model": providers.DEFAULT_MODELS["local"],
              "default_base_url": providers.DEFAULT_BASE_URLS["local"],
              "needs_key": False,
-             "hint": "Ollama or LM Studio on your own network. Nothing leaves the building."},
+             "hint": "Ollama or LM Studio on your own server. Your data stays in your network."},
         ],
     }
 
@@ -177,7 +229,7 @@ def assistant_test(request):
     """Ask the configured model to say one word, so a misconfiguration is
     obvious here rather than in the chat."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "Deployment admin required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     try:
         conn = providers.connection_from(DeploymentSettings.load())
         return Response(providers.probe(conn))

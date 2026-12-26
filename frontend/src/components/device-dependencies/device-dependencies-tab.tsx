@@ -176,6 +176,7 @@ export function DeviceDependenciesTab({
           <div className="ml-auto flex items-end gap-2">
             {canAdd && (
               <Button
+                writes="POST /api/device-dependencies/suggest/"
                 size="sm"
                 variant="outline"
                 onClick={() => setSuggesting(true)}

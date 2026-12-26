@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { KeptBy } from "@/components/kept-by"
 import {
   type Status,
   type VLANOption,
@@ -12,6 +13,7 @@ import {
   type WirelessLANWritePayload,
   type WirelessPmf,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   CIPHER_LABEL,
@@ -113,7 +115,7 @@ export function WirelessLANForm({
   })
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const statuses = useQuery({
@@ -149,6 +151,7 @@ export function WirelessLANForm({
         objectType: "api.wirelesslan",
         endpoint: "/api/wireless-lans/",
         id: isEdit ? wlan!.id : undefined,
+        base: wlan,
         payload,
       })
     },
@@ -274,19 +277,23 @@ export function WirelessLANForm({
               </p>
             )}
             {takesPassphrase(authType) && (
-              <FormText
-                label="Pre-shared key"
-                type="password"
-                autoComplete="new-password"
-                value={psk}
-                onChange={setPsk}
-                placeholder={
-                  wlan?.psk_set ? "Stored - type to replace" : "Not set"
-                }
-                hint={wlan?.psk_set ? "blank keeps the stored key" : "optional"}
-                info="The key is written to the deployment's secret store, never to this record. An administrator must enable a store under Settings → Security first."
-                error={fieldErrors.psk}
-              />
+              <>
+                <FormText
+                  label="Pre-shared key"
+                  type="password"
+                  autoComplete="new-password"
+                  value={psk}
+                  onChange={setPsk}
+                  placeholder={
+                    wlan?.psk_set ? "Stored - type to replace" : "Not set"
+                  }
+                  hint={
+                    wlan?.psk_set ? "blank keeps the stored key" : "optional"
+                  }
+                  error={fieldErrors.psk}
+                />
+                <KeptBy />
+              </>
             )}
           </FormSection>
 

@@ -8,6 +8,7 @@ import { hierHead, hierHeight, hierarchyWidth } from "./layout"
 import { PortNode, portSize } from "./port-node"
 import { ProviderNetworkNode } from "./provider-network-node"
 import type { PortData } from "./port-node"
+import { UnknownNeighborNode } from "./unknown-neighbor-node"
 import { ZoneNode } from "./zone-node"
 import { AnnotationNode } from "./diagram/annotation-node"
 import { BandNode } from "./diagram/band-node"
@@ -49,6 +50,11 @@ export const NODE_KINDS = {
   // card.
   provider_network: {
     component: ProviderNetworkNode,
+    size: (n: Node) => groupSize(n.data),
+  },
+  // A neighbour nobody documented (#581), or a switch's many.
+  unknown_neighbor: {
+    component: UnknownNeighborNode,
     size: (n: Node) => groupSize(n.data),
   },
   hier: {

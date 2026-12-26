@@ -4,6 +4,7 @@ import { X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type {
   ApplicationGroupMini,
   CustomField,
@@ -32,6 +33,9 @@ import {
   CustomFieldInputs,
 } from "@/components/custom-field-inputs"
 import { PROFILES_ENDPOINT } from "@/components/device-profile-assign"
+import { useMe } from "@/lib/use-me"
+import { scopedOptions, usableByScope } from "@/lib/locality"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 
 // Create / edit a device profile: its facts, its parent and what it applies
 // to, then one card per section - what assigning the profile writes.
@@ -113,6 +117,7 @@ export function DeviceProfileForm({
   onCancel,
 }: DeviceProfileFormProps) {
   const isEdit = !!profile
+  const opened = useOpened(profile)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [cfErrors, setCfErrors] = useState<Record<string, string>>({})
@@ -144,6 +149,11 @@ export function DeviceProfileForm({
   const [tagIds, setTagIds] = useState<number[]>(
     profile?.tags.map((t) => t.id) ?? []
   )
+  const scope = useScopeState(isEdit)
+  // The site this profile is local to (null: global) - what its parent and
+  // platform may be.
+  const home = isEdit ? (profile?.owning_site?.id ?? null) : scope.scope
+  const { siteSeparation } = useMe()
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(
     profile?.custom_fields ?? {}
   )
@@ -202,30 +212,36 @@ export function DeviceProfileForm({
   const unused = fields.filter((d) => !(d.key in cfValues))
 
   const save = useMutation({
-    mutationFn: () =>
-      api<DeviceProfile>(
-        profile ? `${PROFILES_ENDPOINT}${profile.id}/` : PROFILES_ENDPOINT,
-        {
-          method: profile ? "PATCH" : "POST",
-          body: JSON.stringify({
-            name: name.trim(),
-            slug: slug.trim() || slugify(name),
-            description: description.trim(),
-            color,
-            parent_id: parentId,
-            applies_to_devices: devices,
-            applies_to_vms: vms,
-            application_group_ids: groupIds,
-            add_tag_ids: addTagIds,
-            cf_values: cfValues,
-            platform_id: platformId,
-            runbook_url: runbookUrl.trim(),
-            notes,
-            tag_ids: tagIds,
-            custom_fields: customFields,
-          }),
-        }
-      ),
+    mutationFn: () => {
+      const payload = {
+        name: name.trim(),
+        slug: slug.trim() || slugify(name),
+        description: description.trim(),
+        color,
+        parent_id: parentId,
+        applies_to_devices: devices,
+        applies_to_vms: vms,
+        application_group_ids: groupIds,
+        add_tag_ids: addTagIds,
+        cf_values: cfValues,
+        platform_id: platformId,
+        runbook_url: runbookUrl.trim(),
+        notes,
+        tag_ids: tagIds,
+        custom_fields: customFields,
+        ...scope.payload,
+      }
+      return profile
+        ? patchVersioned<DeviceProfile>(
+            `${PROFILES_ENDPOINT}${profile.id}/`,
+            payload,
+            opened
+          )
+        : api<DeviceProfile>(PROFILES_ENDPOINT, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          })
+    },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["device-profiles"] })
       qc.invalidateQueries({ queryKey: ["device-profiles-picker"] })
@@ -296,7 +312,7 @@ export function DeviceProfileForm({
             hint="optional"
             value={parentId}
             onChange={setParentId}
-            options={all
+            options={usableByScope(all, home, siteSeparation)
               .filter((p) => !excluded.has(p.id))
               .map((p) => ({
                 value: p.id,
@@ -339,6 +355,13 @@ export function DeviceProfileForm({
           onChange={setDescription}
           error={fieldErrors.description}
         />
+        {scope.show && (
+          <ScopeField
+            value={scope.scope}
+            onChange={scope.setScope}
+            error={fieldErrors.owning_site_id}
+          />
+        )}
       </FormSection>
 
       <FormSection title="Application groups" card>
@@ -431,10 +454,11 @@ export function DeviceProfileForm({
           hint="when the object has none"
           value={platformId}
           onChange={setPlatformId}
-          options={(platforms.data?.results ?? []).map((p) => ({
-            value: p.id,
-            label: p.name,
-          }))}
+          options={scopedOptions(
+            usableByScope(platforms.data?.results ?? [], home, siteSeparation),
+            null,
+            false
+          )}
           noneLabel="No platform"
           placeholder="Select a platform…"
           searchPlaceholder="Search platforms…"

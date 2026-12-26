@@ -85,6 +85,9 @@ class TemplateTests(_T):
         self.assertEqual(r.status_code, 200)
         listed = self.client.get(f"{T}{t['id']}/agreements/").json()
         self.assertEqual(listed[0]["differs"], ["target_pct"])
+        # Both values, as they read.
+        self.assertEqual(listed[0]["changes"], [
+            {"field": "target_pct", "here": "99.95%", "template": "99.99%"}])
         r = self.client.post(f"{T}{t['id']}/sync/", {}, format="json")
         self.assertEqual(r.json(), {"synced": 1, "unchanged": 0})
         agreement.refresh_from_db()
@@ -101,6 +104,39 @@ class TemplateTests(_T):
         r = self.client.post(f"{A}{a['id']}/sync-template/")
         self.assertEqual(r.json()["synced"], False)
         self.assertEqual(SlaAgreement.objects.get(pk=a["id"]).revision, 2)
+
+    def test_changes_read_as_text(self):
+        t = self.template(credit_tiers=[], service_hours={
+            d: [["08:00", "17:00"]] for d in ("mon", "tue", "wed", "thu", "fri")})
+        a = self.client.post(A, {"name": "Acme", "template": t["id"]}, format="json").json()
+        self.client.patch(f"{A}{a['id']}/", {
+            "target_pct": "99.2", "service_hours": {}, "exclude_maintenance": False,
+            "count_stale_as": "unmeasured", "objectives": [], "min_outage_seconds": 0,
+        }, format="json")
+        got = self.client.get(f"{A}{a['id']}/").json()["template_detail"]
+        self.assertEqual(got["differs"], [c["field"] for c in got["changes"]])
+        self.assertEqual({c["field"]: (c["here"], c["template"]) for c in got["changes"]}, {
+            "target_pct": ("99.20%", "99.95%"),
+            "service_hours": ("Around the clock", "Mon-Fri 08:00-17:00"),
+            "count_stale_as": ("Not measured", "Down"),
+            "exclude_maintenance": ("No", "Yes"),
+            "min_outage_seconds": ("0 s", "60 s"),
+            "objectives": ("None", "ICMP 99% under 20 ms"),
+        })
+
+    def test_changes_leave_out_money_the_reader_may_not_see(self):
+        t = self.template()
+        a = self.client.post(A, {"name": "Acme", "template": t["id"]}, format="json").json()
+        self.client.patch(f"{A}{a['id']}/", {"credit_tiers": []}, format="json")
+        self.assertEqual([c["field"] for c in self.client.get(
+            f"{A}{a['id']}/").json()["template_detail"]["changes"]], ["credit_tiers"])
+        self.client.force_login(self.user(["view"]))
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.pk)
+        s.save()
+        self.assertEqual(self.client.get(
+            f"{A}{a['id']}/").json()["template_detail"]["changes"], [])
+        self.assertEqual(self.client.get(f"{T}{t['id']}/agreements/").json()[0]["changes"], [])
 
     def test_sync_needs_change_on_every_agreement_and_credits_for_money(self):
         t = self.template(credit_tiers=[])

@@ -481,7 +481,8 @@ class MoreLinesTests(_MoreLines):
         large, g = measure()
         self.assertEqual(len(g["nodes"]), 22)
         self.assertEqual(small, large)
-        self.assertLessEqual(large, 14)
+        # One of them is the viewer's own time zone, for the dates.
+        self.assertLessEqual(large, 15)
         self.assertTrue(all(
             n["data"]["card"]["values"]["room"] for n in g["nodes"]
             if n["data"]["name"] != "bare"

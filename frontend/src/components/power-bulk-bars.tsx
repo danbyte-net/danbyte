@@ -4,6 +4,7 @@ import { Pencil } from "lucide-react"
 
 import { apiAll } from "@/lib/api-all"
 import type { PowerPanelOption } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { BulkEditDialog } from "@/components/bulk-edit-dialog"
 import type { BulkFieldSpec } from "@/components/forms"
@@ -32,6 +33,11 @@ const SUPPLIES = [
   { value: "ac", label: "AC" },
   { value: "dc", label: "DC" },
 ]
+const SIDES = [
+  { value: "A", label: "A" },
+  { value: "B", label: "B" },
+  { value: "none", label: "Not recorded" },
+]
 const PHASES = [
   { value: "single", label: "Single phase" },
   { value: "three", label: "Three phase" },
@@ -44,9 +50,19 @@ interface Row {
 
 function EditButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onClick}>
-      <Pencil className="mr-1 h-3 w-3" /> Edit
-    </Button>
+    <OutsideSet what="Bulk edits">
+      {(blocked) => (
+        <Button
+          disabled={blocked}
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2"
+          onClick={onClick}
+        >
+          <Pencil className="mr-1 h-3 w-3" /> Edit
+        </Button>
+      )}
+    </OutsideSet>
   )
 }
 
@@ -78,6 +94,13 @@ export function PowerFeedBulkBar({
     { key: "type", label: "Type", kind: "options", options: TYPES },
     { key: "supply", label: "Supply", kind: "options", options: SUPPLIES },
     { key: "phase", label: "Phase", kind: "options", options: PHASES },
+    {
+      key: "side",
+      label: "Side",
+      kind: "options",
+      options: SIDES,
+      expand: (v) => ({ side: v === "none" ? "" : v }),
+    },
     { key: "voltage", label: "Voltage", kind: "int" },
     { key: "amperage", label: "Amperage", kind: "int" },
     { key: "max_utilization", label: "Max utilization", kind: "int" },

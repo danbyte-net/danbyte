@@ -195,7 +195,7 @@ function Body({ zone }: { zone: DnsZone }) {
           label: "Records",
           count: zone.sync ? zone.record_count : undefined,
         },
-        { value: "live", label: "Live records" },
+        ...(zone.connection ? [{ value: "live", label: "Live records" }] : []),
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -228,6 +228,7 @@ function Body({ zone }: { zone: DnsZone }) {
               </h3>
               {canImport && (
                 <Button
+                  writes="POST /api/dns-records/import_unmatched/"
                   size="sm"
                   variant="outline"
                   disabled={importAll.isPending}
@@ -251,7 +252,7 @@ function Body({ zone }: { zone: DnsZone }) {
       </DetailTab>
 
       <DetailTab value="live">
-        <LiveRecords zone={zone} />
+        {zone.connection && <LiveRecords zone={zone} />}
       </DetailTab>
 
       <DetailTab value="journal">
@@ -301,6 +302,7 @@ function LiveRecords({ zone }: { zone: DnsZone }) {
           Asking the server directly…
         </p>
       )}
+      {q.isError && <QueryError error={q.error} />}
       {q.data && !q.data.ok && (
         <p className="text-sm text-destructive">{q.data.error}</p>
       )}

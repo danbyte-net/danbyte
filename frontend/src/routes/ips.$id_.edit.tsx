@@ -35,8 +35,6 @@ function EditIpPage() {
   return (
     <EditPageShell
       wide
-      presenceType="ipaddress"
-      presenceId={id}
       crumbs={[
         { label: "Prefixes", to: "/prefixes" },
         q.data

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from dataclasses import field as dc_field
+from datetime import date
 
 from django.apps import apps
 from django.db import models
@@ -101,7 +102,7 @@ class EditableField:
 
     key: str            # the payload key = the model attname ("enabled", "status_id")
     label: str
-    kind: str           # text|int|bool|choice|options|status|bytes|vlan|vrf|object|color
+    kind: str           # text|int|date|bool|choice|options|status|bytes|vlan|vrf|object|color
     nullable: bool
     hint: str = ""
     choices: str | None = None                 # /api/dcim/choices/ list key
@@ -229,6 +230,9 @@ def _describe(model, key: str, target_model=None, *, is_fk=False) -> EditableFie
         kind = "bytes" if key.endswith("_bytes") else "int"
         return EditableField(kind=kind, **common)
 
+    if isinstance(f, models.DateField) and not isinstance(f, models.DateTimeField):
+        return EditableField(kind="date", **common)
+
     if isinstance(f, (models.CharField, models.TextField)):
         flat = list(getattr(f, "flatchoices", []) or [])
         if flat:
@@ -248,7 +252,7 @@ def _describe(model, key: str, target_model=None, *, is_fk=False) -> EditableFie
             kind="text", suggestions=source() if source else None, **common,
         )
 
-    # Anything else (dates, JSON, decimals) is not offered rather than guessed at.
+    # Anything else (timestamps, JSON, decimals) is not offered rather than guessed at.
     return None
 
 
@@ -259,7 +263,7 @@ def fields_for(model) -> list[EditableField]:
         if m is not model:
             continue
         out: list[EditableField] = []
-        for key in spec["str"] + spec["bool"] + spec["int"]:
+        for key in spec["str"] + spec["bool"] + spec["int"] + spec["date"]:
             d = _describe(model, key)
             if d is not None:
                 out.append(d)
@@ -324,6 +328,17 @@ def coerce_value(model, spec: EditableField, raw, *, tenant):
             raise ValidationError({key: "Must be an integer or null."})
         return raw, str(raw)
 
+    if spec.kind == "date":
+        if raw in (None, ""):
+            if not spec.nullable:
+                raise ValidationError({key: "This field can't be empty."})
+            return None, ""
+        try:
+            day = date.fromisoformat(str(raw)).isoformat()
+        except ValueError:
+            raise ValidationError({key: "Must be a date as YYYY-MM-DD."}) from None
+        return day, day
+
     if spec.kind in {"status", "vlan", "vrf", "object"}:
         if raw in (None, ""):
             if not spec.nullable:
@@ -369,6 +384,8 @@ def read_value(obj, spec: EditableField):
         return bool(raw), "Yes" if raw else "No"
     if spec.kind in {"int", "bytes"}:
         return raw, "" if raw is None else str(raw)
+    if spec.kind == "date":
+        return (None, "") if raw is None else (raw.isoformat(), raw.isoformat())
     value = "" if raw is None else str(raw)
     flat = dict(getattr(spec._field, "flatchoices", []) or [])
     return value, str(flat.get(value, value))

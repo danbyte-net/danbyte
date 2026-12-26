@@ -12,7 +12,8 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildDeviceRoleColumns } from "@/components/columns/device-role-columns"
 import { DeviceRoleDeleteDialog } from "@/components/device-role-delete-dialog"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
+import { copyable, LocalCopyRowButton } from "@/components/local-catalog"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/device-roles/")({
@@ -22,10 +23,11 @@ export const Route = createFileRoute("/device-roles/")({
 function DeviceRolesPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<DeviceRole | null>(null)
-  const { canDo, humanIds } = useMe()
+  const { canDo, humanIds, siteSeparation } = useMe()
   const canAdd = canDo("devicerole", "add")
   const canEdit = canDo("devicerole", "change")
   const canDelete = canDo("devicerole", "delete")
+  const canAddLocal = siteSeparation && canAdd
 
   const query = useQuery({
     queryKey: ["device-roles", q],
@@ -42,15 +44,26 @@ function DeviceRolesPage() {
       buildDeviceRoleColumns<DeviceRole>({
         selection: true,
         humanIds,
+        scope: siteSeparation,
         actions: {
           editTo: "/device-roles/$id/edit",
           editParams: (r) => ({ id: r.id }),
-          canEdit: () => canEdit,
+          canEdit: (r) => objCan(r, "change", canEdit),
           onDelete: handleDelete,
-          canDelete: () => canDelete,
+          canDelete: (r) => objCan(r, "delete", canDelete),
+          // A global role a site editor can't change: copy it instead.
+          extra: (r) =>
+            copyable(r, objCan(r, "change", canEdit), canAddLocal) ? (
+              <LocalCopyRowButton
+                endpoint="/api/device-roles/"
+                entry={r}
+                detailTo="/device-roles/$id"
+                invalidate={[["device-roles"], ["device-roles-picker"]]}
+              />
+            ) : null,
         },
       }),
-    [handleDelete, canEdit, canDelete, humanIds]
+    [handleDelete, canEdit, canDelete, humanIds, siteSeparation, canAddLocal]
   )
   const {
     rail,

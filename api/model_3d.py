@@ -491,7 +491,7 @@ def installed_parts(devices, user=None, tenant=None, *, names: bool = True) -> N
     ids = [d.id for d in wanted]
     bays = ModuleBay.objects.filter(device_id__in=ids).order_by()
     modules = (Module.objects.filter(device_id__in=ids)
-               .select_related("module_type", "status").order_by())
+               .select_related("status").order_by())
     if user is not None:
         bays = rbac.restrict_queryset(bays, user, tenant, "modulebay", "view")
         modules = rbac.restrict_queryset(modules, user, tenant, "module", "view")
@@ -500,6 +500,12 @@ def installed_parts(devices, user=None, tenant=None, *, names: bool = True) -> N
     type_ids = {m.module_type_id for m in by_bay.values()}
     if type_ids:
         qs = ModuleType.objects.filter(id__in=type_ids)
+        # Each type is read once and shared by its modules: joined to them,
+        # its JSON fields would be parsed again for every module.
+        types = qs.in_bulk()
+        for m in by_bay.values():
+            if m.module_type_id in types:
+                m.module_type = types[m.module_type_id]
         if user is not None:
             qs = rbac.restrict_queryset(qs.filter(tenant=tenant), user, tenant,
                                         "moduletype", "view")
@@ -686,11 +692,11 @@ def handle(request, obj, filename_stem: str, *, far: bool = False):
     if request.method == "DELETE":
         names = [field_name] if far else ["model_3d", "model_3d_far"]
         changed = False
+        from .type_copies import drop_file
+
         for name in names:
-            f = getattr(obj, name)
-            if f:
-                f.delete(save=False)
-                setattr(obj, name, None)
+            # A type and its local copies share their model files.
+            if drop_file(obj, name):
                 changed = True
         if changed:
             if not far:
@@ -745,7 +751,10 @@ def store(obj, data: bytes, *, far: bool = False) -> None:
     field.save("model.glb", ContentFile(data), save=False)
     obj.save()
     if old and old != field.name:
-        field.storage.delete(old)
+        from .type_copies import release_file
+
+        # A type and its local copies share their model files.
+        release_file(field.storage, old, owner=obj)
 
 
 def respond(out, data):

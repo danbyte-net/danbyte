@@ -15,6 +15,7 @@ import {
 } from "@/components/forms"
 import { AreaSwatch } from "@/components/floorplan/area-legend"
 import { AREA_PATTERNS } from "@/components/floorplan/shapes"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface AreaTypeFormProps {
@@ -31,6 +32,7 @@ export function AreaTypeForm({
   const isEdit = !!areaType
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(areaType)
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(areaType?.name ?? "")
@@ -54,6 +56,7 @@ export function AreaTypeForm({
         objectType: "api.areatype",
         endpoint: "/api/area-types/",
         id: areaType?.id,
+        base: opened,
         payload,
       })
     },

@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type * as Api from "@/lib/api"
-import type { Application, ApplicationEolDetail } from "@/lib/api"
-import { ApplicationEolCard } from "./eol-card"
+import type { Application, ApplicationEolDetail, Platform } from "@/lib/api"
+import { ApplicationEolCard, EolCard } from "./eol-card"
 
 // The application's End of life card (#436): the product linked to the
 // source's page, every cycle with the installs on it linked to the Installed
@@ -44,6 +44,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({
     </a>
   ),
   useNavigate: () => () => {},
+  useRouterState: () => ({}),
 }))
 
 const APP = {
@@ -168,5 +169,113 @@ describe("ApplicationEolCard", () => {
       })
     )
     expect(await screen.findByText("Not in the cached catalog.")).toBeTruthy()
+  })
+})
+
+describe("the clear suggestion", () => {
+  const nginx = {
+    source: "endoflife_date",
+    name: "nginx",
+    label: "nginx",
+    score: 18,
+    cycle: "",
+    clear: true,
+  }
+  const ubuntu = { ...nginx, name: "ubuntu", label: "Ubuntu", cycle: "24.04" }
+  const app = {
+    id: "app-1",
+    name: "nginx",
+    eol: { source: null, product: null, cycles: [] },
+  } as unknown as Application
+  const platform = {
+    id: "p1",
+    name: "Ubuntu 24.04",
+    eol: { status: "unknown" },
+  } as unknown as Platform
+
+  function show(card: ReactNode, suggestions: object[]) {
+    meMock.mockReturnValue({ me: {}, canDo: () => true })
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return {}
+      if (path.startsWith("/api/eol/products/?"))
+        return { results: [], suggestions }
+      if (path === "/api/applications/app-1/eol/")
+        return detail({ product: null, cycles: [], other_cycles: [] })
+      return { releases: [{ name: "24.04" }] }
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        {card}
+      </QueryClientProvider>
+    )
+  }
+  const puts = () =>
+    apiMock.mock.calls
+      .filter(([, init]) => init?.method === "PUT")
+      .map(([path, init]) => [path, JSON.parse(String(init!.body))])
+
+  it("is used in one click", async () => {
+    show(<ApplicationEolCard application={app} canEdit />, [nginx])
+    fireEvent.click(await screen.findByRole("button", { name: "Use" }))
+    await vi.waitFor(() =>
+      expect(puts()).toEqual([
+        [
+          "/api/applications/app-1/eol/",
+          { source: "endoflife_date", product: "nginx" },
+        ],
+      ])
+    )
+    cleanup()
+    apiMock.mockReset()
+    show(<EolCard platform={platform} canEdit />, [ubuntu])
+    fireEvent.click(await screen.findByRole("button", { name: "Use" }))
+    await vi.waitFor(() =>
+      expect(puts()).toEqual([
+        [
+          "/api/eol/platforms/p1/",
+          { source: "endoflife_date", product: "ubuntu", cycle: "24.04" },
+        ],
+      ])
+    )
+  })
+
+  it("is not shown when unsure, or to one who may not edit", async () => {
+    show(<ApplicationEolCard application={app} canEdit />, [
+      { ...nginx, clear: false },
+    ])
+    await vi.waitFor(() =>
+      expect(apiMock.mock.calls.some(([p]) => p.includes("limit=1&"))).toBe(
+        true
+      )
+    )
+    await screen.findByText("Not mapped")
+    expect(screen.queryByText("Suggested")).toBeNull()
+    cleanup()
+    apiMock.mockReset()
+    show(<EolCard platform={platform} canEdit={false} />, [ubuntu])
+    expect(screen.getByText("Not mapped")).toBeTruthy()
+    expect(apiMock).not.toHaveBeenCalled()
+  })
+
+  it("is what the dialog starts with", async () => {
+    show(<EolCard platform={platform} canEdit />, [ubuntu])
+    fireEvent.click(screen.getByRole("button", { name: "Map" }))
+    const dialog = await screen.findByRole("dialog")
+    await vi.waitFor(() => {
+      expect(dialog.textContent).toContain("Ubuntu")
+      expect(dialog.textContent).toContain("24.04")
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save mapping" }))
+    await vi.waitFor(() =>
+      expect(puts().at(0)?.at(1)).toEqual({
+        source: "endoflife_date",
+        product: "ubuntu",
+        cycle: "24.04",
+      })
+    )
   })
 })

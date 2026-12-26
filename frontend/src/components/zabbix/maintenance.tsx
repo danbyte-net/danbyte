@@ -190,6 +190,7 @@ export function ZabbixMaintenanceList({
         canManage &&
         connection.sync_maintenance && (
           <Button
+            writes="POST /api/zabbix/connections/{}/sync-maintenance/"
             size="sm"
             variant="outline"
             disabled={sync.isPending}

@@ -26,22 +26,28 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { DevicePicker } from "@/components/device-picker"
 import { InfoTip } from "@/components/ui/info-tip"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 
 const KIND_VARIANT: Record<
   VirtChange["kind"],
-  "default" | "secondary" | "destructive"
+  "default" | "secondary" | "destructive" | "warning"
 > = {
   new_guest: "default",
   spec_change: "secondary",
   removed_guest: "destructive",
   iface_extra: "secondary",
   iface_change: "secondary",
+  new_device: "default",
+  match_device: "warning",
+  new_prefix: "default",
+  gone: "secondary",
 }
 
 /** What accepting each kind DOES, in Danbyte - "Accept" alone hides whether
@@ -53,6 +59,10 @@ const ACCEPT_LABEL: Record<VirtChange["kind"], string> = {
   removed_guest: "Delete VM",
   iface_extra: "Delete interface",
   iface_change: "Take values",
+  new_device: "Add device",
+  match_device: "Choose…",
+  new_prefix: "Add network",
+  gone: "Mark offline",
 }
 const DESTRUCTIVE: VirtChange["kind"][] = ["removed_guest", "iface_extra"]
 /** Kinds that overwrite fields: on an intended VM they overwrite intent. */
@@ -99,6 +109,17 @@ function SpecChip({ label, value }: { label: string; value: string }) {
   )
 }
 
+/** The addresses and new networks a provider's server comes with. */
+function Addresses({ detail }: { detail: Record<string, unknown> }) {
+  const ips = (detail.ips as string[] | undefined) ?? []
+  if (!ips.length) return null
+  return (
+    <span className="font-mono text-[11px] text-muted-foreground">
+      {ips.join(", ")}
+    </span>
+  )
+}
+
 /** Structured "What changes" cell: the affected spec columns as chips. */
 function ChangeDetail({ c }: { c: VirtChange }) {
   if (c.kind === "removed_guest") {
@@ -108,14 +129,45 @@ function ChangeDetail({ c }: { c: VirtChange }) {
       </span>
     )
   }
-  if (c.kind === "new_guest") {
+  if (c.kind === "gone") {
+    return (
+      <span className="text-xs text-muted-foreground">
+        Keeps the record and sets its status to offline
+      </span>
+    )
+  }
+  if (c.kind === "match_device") {
+    return (
+      <span className="text-xs">
+        {(c.detail as { reason?: string }).reason}
+        {c.candidates.length > 0 &&
+          `: ${c.candidates.map((d) => d.name).join(", ")}`}
+      </span>
+    )
+  }
+  if (c.kind === "new_prefix") {
+    const nets = (c.detail as { prefixes?: { cidr: string }[] }).prefixes ?? []
+    return (
+      <span className="font-mono text-[11px]">
+        {nets.map((n) => n.cidr).join(", ")}
+      </span>
+    )
+  }
+  if (c.kind === "new_guest" || c.kind === "new_device") {
     const d = c.detail as Record<string, unknown>
-    const chips = SPEC_FIELDS.filter((f) => d[f.key] != null).map((f) => (
+    // A provider's server is named in the first column already.
+    const chips = SPEC_FIELDS.filter(
+      (f) => d[f.key] != null && !(f.key === "name" && d.ips)
+    ).map((f) => (
       <SpecChip key={f.key} label={f.label} value={f.fmt(d[f.key])} />
     ))
     return (
       <span className="flex flex-wrap items-center gap-1">
-        {chips.length ? chips : <span className="text-xs">Create VM</span>}
+        {chips}
+        {!chips.length && c.kind === "new_guest" && (
+          <span className="text-xs">Create VM</span>
+        )}
+        <Addresses detail={d} />
       </span>
     )
   }
@@ -182,6 +234,9 @@ function ChangeDetail({ c }: { c: VirtChange }) {
  * source's own page and inside {@link VirtChangesDialog} from the list. */
 export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
   const [confirm, setConfirm] = useState<VirtChange | null>(null)
+  const [linking, setLinking] = useState<VirtChange | null>(null)
+  const datalix = source.kind === "datalix"
+  const going = datalix && !!source.syncing
   const qc = useQueryClient()
   // Intended VMs of this source: taking the hypervisor's values on one
   // overwrites what Danbyte holds as intent, so it asks first.
@@ -215,22 +270,37 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["virt-changes"] })
     qc.invalidateQueries({ queryKey: ["virtualization-sources"] })
+    for (const key of [
+      "virtualization-source",
+      "source-vms",
+      "source-vms-list",
+      "source-hosts",
+      "source-hosts-list",
+    ])
+      qc.invalidateQueries({ queryKey: [key, source.id] })
   }
 
   const resolve = useMutation({
     mutationFn: ({
       c,
       action,
+      device,
     }: {
       c: VirtChange
       action: "accept" | "ignore"
+      /** The device a dedicated server is; null adds a new one. */
+      device?: string | null
     }) =>
-      api(`/api/virt-changes/${c.id}/${action}/`, {
+      api<{ notes?: string[] }>(`/api/virt-changes/${c.id}/${action}/`, {
         method: "POST",
-        body: "{}",
+        body: JSON.stringify(device === undefined ? {} : { device_id: device }),
       }),
-    onSuccess: (_, { action }) => {
-      toast.success(action === "accept" ? "Change applied" : "Change ignored")
+    onSuccess: (r, { action }) => {
+      if (r.notes?.length)
+        toast.warning("Change applied", { description: r.notes.join("\n") })
+      else
+        toast.success(action === "accept" ? "Change applied" : "Change ignored")
+      setLinking(null)
       invalidate()
     },
     onError: (e) => apiErrorToast(e),
@@ -240,7 +310,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
     () => [
       {
         id: "vm",
-        header: "VM",
+        header: datalix ? "Server" : "VM",
         enableSorting: false,
         cell: ({ row }) => {
           // A Cloud Director guest is keyed by a 39-character urn, which is
@@ -253,8 +323,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
               {row.original.vm_name || row.original.guest_key}
               {(id || node) && (
                 <span className="ml-2 font-mono text-[11px] text-muted-foreground">
-                  {id}
-                  {node ? ` · ${node}` : ""}
+                  {[id, node].filter(Boolean).join(" · ")}
                 </span>
               )}
             </span>
@@ -286,6 +355,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
         cell: ({ row }) => (
           <span className="flex justify-end gap-1">
             <Button
+              writes="POST /api/virt-changes/{}/{}/"
               size="sm"
               variant={
                 DESTRUCTIVE.includes(row.original.kind)
@@ -297,6 +367,10 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
               onClick={() => {
                 // Deleting inventory a person entered, or overwriting an
                 // intended VM, deserves a beat.
+                if (row.original.kind === "match_device") {
+                  setLinking(row.original)
+                  return
+                }
                 if (needsConfirm(row.original)) {
                   setConfirm(row.original)
                   return
@@ -306,7 +380,19 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
             >
               {ACCEPT_LABEL[row.original.kind]}
             </Button>
+            {row.original.kind === "new_device" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                disabled={resolve.isPending}
+                onClick={() => setLinking(row.original)}
+              >
+                Link…
+              </Button>
+            )}
             <Button
+              writes="POST /api/virt-changes/{}/{}/"
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-xs"
@@ -321,15 +407,21 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
         ),
       },
     ],
-    [resolve, needsConfirm]
+    [resolve, needsConfirm, datalix]
   )
 
   return (
     <>
-      {query.data && rows.length === 0 ? (
+      {query.data &&
+      rows.length === 0 &&
+      (going ||
+        source.unplaced
+          .length) ? // What it says instead stands above: a sync going on, or a question.
+      null : query.data && rows.length === 0 ? (
         <EmptyState title="Nothing to review.">
-          The inventory matches the hypervisor. New VMs, spec changes and
-          removals will appear here after the next sync.
+          {datalix
+            ? "New servers and changes appear here after the next sync."
+            : "The inventory matches the hypervisor. New VMs, spec changes and removals will appear here after the next sync."}
         </EmptyState>
       ) : (
         <DataTable
@@ -340,6 +432,16 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
           flexColumn="detail"
           searchable
           searchPlaceholder="Search changes…"
+        />
+      )}
+      {linking && (
+        <LinkServerDialog
+          change={linking}
+          pending={resolve.isPending}
+          onOpenChange={(o) => !o && setLinking(null)}
+          onAccept={(device) =>
+            resolve.mutate({ c: linking, action: "accept", device })
+          }
         />
       )}
       <AlertDialog
@@ -367,6 +469,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/virt-changes/{}/{}/"
               variant={
                 confirm && OVERWRITES.includes(confirm.kind)
                   ? "default"
@@ -389,6 +492,59 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
   )
 }
 
+/** Which device a dedicated server is: one you have, or a new one. */
+function LinkServerDialog({
+  change,
+  pending,
+  onOpenChange,
+  onAccept,
+}: {
+  change: VirtChange
+  pending: boolean
+  onOpenChange: (open: boolean) => void
+  onAccept: (device: string | null) => void
+}) {
+  const [device, setDevice] = useState<string | null>(
+    change.candidates.length === 1 ? change.candidates[0].id : null
+  )
+  const reason = (change.detail as { reason?: string }).reason
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Which device is {change.vm_name}?</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          {reason && (
+            <p className="text-sm text-muted-foreground">
+              {reason}
+              {change.candidates.length > 0 &&
+                `: ${change.candidates.map((d) => d.name).join(", ")}`}
+              .
+            </p>
+          )}
+          <DevicePicker value={device} onChange={setDevice} />
+        </div>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => onAccept(null)}
+          >
+            Add as a new device
+          </Button>
+          <Button
+            disabled={pending || !device}
+            onClick={() => onAccept(device)}
+          >
+            {pending ? "Saving…" : "Link"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The same inbox as a modal, opened from the sources list. */
 export function VirtChangesDialog({
   source,
@@ -404,8 +560,9 @@ export function VirtChangesDialog({
           <DialogTitle className="flex items-center gap-1.5">
             Pending changes - {source.name}
             <InfoTip>
-              Danbyte only ever READS from a hypervisor - nothing here can
-              change anything on {source.name}. This source is in{" "}
+              Danbyte only ever READS from{" "}
+              {source.kind === "datalix" ? "Datalix" : "a hypervisor"} - nothing
+              here can change anything on {source.name}. This source is in{" "}
               {source.sync_mode} mode, so nothing is applied until you accept
               it, and accepting writes to the Danbyte inventory only. Ignore
               hides a row until it changes again.

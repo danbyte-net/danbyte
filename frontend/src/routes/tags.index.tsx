@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { Merge } from "lucide-react"
+import { Merge, Tags as TagsIcon } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 
 import { api } from "@/lib/api"
@@ -19,6 +19,7 @@ import { ColorBadge } from "@/components/cells/color-badge"
 import { GlobalTagChip } from "@/components/cells/global-tag-chip"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -27,12 +28,58 @@ import { LocalityBadge } from "@/components/locality-badge"
 import { TagDeleteDialog } from "@/components/tag-delete-dialog"
 import { TagMergeDialog } from "@/components/tag-merge-dialog"
 import { RowActions } from "@/components/row-actions"
+import { usePageTitle } from "@/lib/page-title"
+import { useUrlTab } from "@/lib/use-url-tab"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { isKind, useRules } from "@/components/rules/rules"
+import { RulesList } from "@/components/rules/rules-list"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch, toggled, useKnown, useUrlSet } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/tags/")({ component: TagsPage })
 
+const TABS = ["tags", "automatic"] as const
+
+/** `/tags`: the tags, and beside them the rules that set some of them. */
 function TagsPage() {
+  usePageTitle("Tags")
+  const [tab, setTab] = useUrlTab<(typeof TABS)[number]>("tags", "tab", TABS)
+  const tags = useQuery({
+    queryKey: ["tags", ""],
+    queryFn: () => apiAll<Tag>("/api/tags/?search="),
+  })
+  const rules = useRules()
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background px-4 py-2 lg:px-6">
+        <h1 className="flex shrink-0 items-center gap-2 text-base font-semibold">
+          <TagsIcon className="h-4 w-4 text-muted-foreground" />
+          Tags
+        </h1>
+        <SegmentedTabs
+          className="ml-2"
+          value={tab}
+          onValueChange={setTab}
+          items={[
+            { value: "tags", label: "Tags", count: tags.data?.count ?? null },
+            {
+              value: "automatic",
+              label: "Automatic",
+              count: rules.ready
+                ? rules.rows.filter((r) => isKind(r, "tags")).length
+                : null,
+            },
+          ]}
+        />
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {tab === "automatic" ? <RulesList only="tags" /> : <TagsTab />}
+      </div>
+    </div>
+  )
+}
+
+function TagsTab() {
   const { canDo } = useMe()
   const canAdd = canDo("tag", "add")
   const canEdit = canDo("tag", "change")
@@ -155,7 +202,13 @@ function TagsPage() {
   )
 
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets(
+        [namesFilter, setNamesFilter],
+        [usageFilter, setUsageFilter],
+        [colorFilter, setColorFilter]
+      )}
+    >
       <FacetGroup
         label="Names"
         options={facets.names}
@@ -180,6 +233,7 @@ function TagsPage() {
   return (
     <ListPageShell
       title="Tags"
+      embedded
       count={query.data ? rows.length : undefined}
       rail={rail}
       search={{

@@ -11,6 +11,7 @@ import type { ComboboxOption } from "@/components/ui/combobox"
 import { LazyIconPicker as IconPicker } from "@/components/icon-picker-lazy"
 import { ColorPicker } from "@/components/ui/color-picker"
 import { Checkbox } from "@/components/ui/checkbox"
+import { DatePicker } from "@/components/ui/date-picker"
 import { NoFieldControl } from "@/components/ui/field-control"
 import { Input } from "@/components/ui/input"
 import {
@@ -369,6 +370,33 @@ export function FieldEditor({
   if (f.kind === "object") {
     // `disabled` is dropped here: CfObjectPicker takes no disabled flag.
     return <ObjectFieldEditor spec={f} value={value} onChange={onChange} />
+  }
+  if (f.kind === "date") {
+    // Picking a day arms the field; "" is the picker's cleared state.
+    return (
+      <Field label={f.label} hint={f.hint}>
+        <div className="flex items-center gap-2">
+          {keep && (
+            <NoFieldControl>
+              <Checkbox
+                checked={active}
+                disabled={disabled}
+                onCheckedChange={(v) => (v ? onChange(null) : unset())}
+                aria-label={`Set ${f.label}`}
+              />
+            </NoFieldControl>
+          )}
+          <div className="min-w-0 flex-1">
+            <DatePicker
+              value={active && typeof value === "string" ? value : ""}
+              onChange={(v) => onChange(v || null)}
+              placeholder={active ? undefined : "Keep current"}
+              disabled={disabled}
+            />
+          </div>
+        </div>
+      </Field>
+    )
   }
   // text / int: a checkbox arms the field, the input carries it.
   const suggestions = "suggestions" in f ? f.suggestions : undefined

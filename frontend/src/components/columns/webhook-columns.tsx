@@ -32,7 +32,12 @@ export interface WebhookColumnOpts<T extends Webhook = Webhook> {
 /** The events a webhook fires on, in a few words. */
 export function webhookTriggers(w: Webhook): string {
   return (
-    [w.on_create && "create", w.on_update && "update", w.on_delete && "delete"]
+    [
+      w.on_create && "create",
+      w.on_update && "update",
+      w.on_delete && "delete",
+      w.on_import && "import finished",
+    ]
       .filter(Boolean)
       .join(" · ") || "-"
   )

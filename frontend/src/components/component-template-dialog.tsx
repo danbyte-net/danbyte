@@ -8,6 +8,7 @@ import {
   INVENTORY_KIND_OPTIONS,
   unitToBytes,
 } from "@/lib/api"
+import { patchVersioned, useRowVersion } from "@/lib/edit-conflict"
 import { apiAll } from "@/lib/api-all"
 import type {
   ComponentTemplateBase,
@@ -280,6 +281,7 @@ export function ComponentTemplateDialog({
   const [intakeTemplateId, setIntakeTemplateId] = useState<string | null>(null)
 
   // Seed from the template being edited (or blank) every time the dialog opens.
+  useRowVersion(owner.endpoint, open ? template : null)
   useEffect(() => {
     if (!open) return
     setName(template?.name ?? "")
@@ -456,10 +458,11 @@ export function ComponentTemplateDialog({
       }
       const base = owner.endpoint
       if (editing) {
-        return api<AnyTemplate>(`${base}${template!.id}/`, {
-          method: "PATCH",
-          body: JSON.stringify(payload),
-        }).then((saved) => ({ saved, count: 1 }))
+        return patchVersioned<AnyTemplate>(
+          `${base}${template!.id}/`,
+          payload,
+          template
+        ).then((saved) => ({ saved, count: 1 }))
       }
       // Create: a [a-b] range in the name fans out into one POST per port.
       // A front-port range takes consecutive rear positions, like the

@@ -183,6 +183,7 @@ export function SupportCoverageAddDialog({
             {result ? "Done" : "Cancel"}
           </Button>
           <Button
+            writes="POST /api/support-coverage/bulk-add/"
             disabled={!ready || add.isPending}
             onClick={() => add.mutate()}
           >

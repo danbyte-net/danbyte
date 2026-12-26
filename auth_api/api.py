@@ -11,6 +11,7 @@ from django.contrib.auth.models import Group, User
 from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
+    OpenApiParameter,
     OpenApiResponse,
     extend_schema,
     inline_serializer,
@@ -22,41 +23,16 @@ from rest_framework.response import Response
 
 from api.bulk_delete import MAX_IDS, SafeBulkDeleteMixin, int_bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
+from api.edit_version import EditVersionMixin
 
+from . import superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
-from .models import GroupProfile, ObjectPermission, UserProfile
+from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
-from .object_types import ACCESS_TYPES, ACTIONS, registry_payload
+from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payload
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
-def _audit_superuser_flip(request, user, granted: bool) -> None:
-    """Write the change log entry for an is_superuser change.
-
-    auth.User isn't in AUDITED_MODELS (it carries no tenant and most of its
-    edits are routine), so without this the single most consequential flag in
-    the system flipped with no trail at all.
-    """
-    from audit.context import current_request_id, current_via
-    from audit.models import ChangeAction, ChangeLogEntry
-
-    actor = getattr(request, "user", None)
-    authed = bool(actor and actor.is_authenticated)
-    ChangeLogEntry.objects.create(
-        tenant_id=None,
-        user=actor if authed else None,
-        user_name=(actor.get_username() if authed else ""),
-        action=ChangeAction.UPDATE,
-        object_type="auth.user",
-        object_label="User",
-        object_id=str(user.pk),
-        object_repr=user.get_username(),
-        changes={"is_superuser": {"new": granted, "old": not granted}},
-        request_id=current_request_id(),
-        via=current_via() or "system",
-    )
-
-
 _SIMILARITY_ATTRS = ("username", "first_name", "last_name", "email")
 
 
@@ -103,8 +79,20 @@ class UserSerializer(serializers.ModelSerializer):
     auth_source = serializers.SerializerMethodField()
     require_mfa = serializers.SerializerMethodField()
     mfa_active = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+    #: Through a permission, so not the superuser flag (auth_api.superuser_guard).
+    can_make_superusers = serializers.SerializerMethodField()
 
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    # Kept on the profile, for the overwrite check (api.edit_version).
+    version_extra = {
+        "tenant_ids": lambda u: sorted(str(t.pk) for t in u.profile.tenants.all())
+        if hasattr(u, "profile") else [],
+        "set_auth_source": lambda u: getattr(getattr(u, "profile", None), "auth_source", None),
+        "set_require_mfa": lambda u: getattr(getattr(u, "profile", None), "require_mfa", None),
+    }
+    version_extra_sent = {"tenant_ids": lambda ids: sorted(str(i) for i in ids or [])}
+
     # When True (and no password is given), email the user a link to set their
     # own password instead of the admin choosing one - GDPR-friendly: the admin
     # never handles the credential.
@@ -133,6 +121,17 @@ class UserSerializer(serializers.ModelSerializer):
 
     def _profile(self, obj):
         return getattr(obj, "profile", None)
+
+    def get_avatar(self, obj) -> dict | None:
+        from .avatars import avatar_for
+
+        return avatar_for(obj)
+
+    def get_can_make_superusers(self, obj) -> bool:
+        if "_holders" not in self.context:  # once for a whole list
+            self.context["_holders"] = set(
+                superuser_guard.holders().values_list("pk", flat=True))
+        return obj.pk in self.context["_holders"]
 
     def get_tenants(self, obj):
         p = self._profile(obj)
@@ -183,6 +182,13 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"password": "Set a password or choose to email an invite."}
                 )
+        if attrs.get("send_invite") and attrs.get("email", getattr(self.instance, "email", "")):
+            from .login_api import NoAddress, link_base
+
+            try:
+                link_base(self.context.get("request"))
+            except NoAddress as exc:
+                raise serializers.ValidationError({"send_invite": str(exc)}) from None
         pwd = attrs.get("password")
         if pwd:
             _check_password(pwd, self.instance, attrs)
@@ -199,11 +205,24 @@ class UserSerializer(serializers.ModelSerializer):
         if actor is None or not can_grant_superuser(actor):
             attrs.pop("is_superuser", None)
             attrs.pop("is_staff", None)
+            self._keep_power(attrs)
         return attrs
+
+    def _keep_power(self, attrs):
+        """Refuse what gives this user, or somebody else through their account,
+        the right to make superusers."""
+        user = self.instance
+        problems = superuser_guard.account_problems(user, attrs) if user is not None else {}
+        if "groups" in attrs:
+            had = set(user.groups.values_list("pk", flat=True)) if user is not None else set()
+            names = superuser_guard.new_strong_groups(attrs["groups"], had)
+            if names:
+                problems["group_ids"] = [superuser_guard.group_refused(names)]
+        if problems:
+            raise serializers.ValidationError(problems)
 
     @transaction.atomic
     def create(self, validated):
-        made_superuser = bool(validated.get("is_superuser"))
         pwd = validated.pop("password", None)
         invite = validated.pop("send_invite", False)
         groups = validated.pop("groups", None)
@@ -221,8 +240,6 @@ class UserSerializer(serializers.ModelSerializer):
             # follows an invite link (or LDAP authenticates them).
             user.set_unusable_password()
         user.save()
-        if made_superuser:
-            _audit_superuser_flip(self.context.get("request"), user, True)
         if groups is not None:
             user.groups.set(groups)
         self._apply_profile(user, profile_writes)
@@ -247,16 +264,11 @@ class UserSerializer(serializers.ModelSerializer):
             for k in ("tenant_ids", "set_auth_source", "set_require_mfa")
             if k in validated
         }
-        was_superuser = user.is_superuser
         for k, v in validated.items():
             setattr(user, k, v)
         if pwd:
             user.set_password(pwd)
         user.save()
-        if user.is_superuser != was_superuser:
-            _audit_superuser_flip(
-                self.context.get("request"), user, user.is_superuser
-            )
         if groups is not None:
             user.groups.set(groups)
         self._apply_profile(user, profile_writes)
@@ -277,7 +289,7 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "username", "email", "first_name", "last_name",
             "is_active", "is_superuser", "is_staff", "last_login", "date_joined",
             "groups", "tenants", "auth_source", "require_mfa", "mfa_active",
-            "password", "send_invite", "group_ids", "tenant_ids",
+            "avatar", "can_make_superusers", "password", "send_invite", "group_ids", "tenant_ids",
             "set_auth_source", "set_require_mfa", "site_role",
         ]
         read_only_fields = ["id", "last_login", "date_joined"]
@@ -285,23 +297,16 @@ class UserSerializer(serializers.ModelSerializer):
 
 class _AccessBulkMixin(SafeBulkDeleteMixin):
     """Bulk select on the deployment-wide access lists. Their writes are
-    deployment-admin only (``DeploymentAdminForWrites``), and their rows are
-    not audited models nor have a site to keep a write inside, so a bulk
-    delete writes its own change log entries."""
+    deployment-admin only (``DeploymentAdminForWrites``), and their rows have
+    no site to keep a write inside."""
 
     rbac_action_map = dict(BulkEditMixin.rbac_action_map)
 
     def _assert_bulk_write_in_site_scope(self, pks, action="change"):
         """Users, groups and permissions have no site."""
 
-    def bulk_destroy(self, rows):
-        from audit.bulk import log_bulk_delete
 
-        super().bulk_destroy(rows)
-        log_bulk_delete(rows)
-
-
-class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
+class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-update`` turns accounts on and off (``is_active`` only);
     ``bulk-delete`` deletes them. Both keep the rows
     :func:`auth_api.bulk_guards.user_blockers` names: your own account, a
@@ -330,6 +335,12 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
         if updates.get("is_active") is not False:
             if any(u.is_superuser for u in rows) and not self.request.user.is_superuser:
                 raise PermissionDenied(SUPERUSER_TARGET)
+            if not superuser_guard.may_give(self.request.user):
+                off = [u.pk for u in rows if not u.is_active]
+                kept = superuser_guard.holders().filter(pk__in=off).first()
+                if kept is not None:
+                    raise ValidationError(
+                        {"is_active": f"{kept.username}: {superuser_guard.ACCOUNT_REFUSED}"})
             return
         for pk, why in user_blockers(self.request.user, rows).items():
             name = next(u.username for u in rows if u.pk == pk)
@@ -426,6 +437,26 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
             return Response({"detail": why}, status=status.HTTP_409_CONFLICT)
         return super().destroy(request, *args, **kwargs)
 
+    @action(detail=True, methods=["delete"], url_path="avatar")
+    def remove_avatar(self, request, pk=None):
+        """Remove this person's picture; they fall back to initials. Setting
+        someone else's picture is not offered: only the person uploads."""
+        from .avatars import avatar_for, clear_picture
+        from .models import UserProfile
+
+        user = self.get_object()
+        self._forbid_superuser_target(user)
+        profile = UserProfile.objects.filter(user=user).first()
+        if profile is not None:
+            had = bool(profile.avatar)
+            clear_picture(profile)
+            user.profile = profile
+            if had:
+                from audit import access
+
+                access.note(access.USER, user, "picture", "removed")
+        return Response(avatar_for(user))
+
     @action(detail=True, methods=["post"], url_path="send-reset")
     def send_reset(self, request, pk=None):
         """Email this user a set/reset-password link. Does **not** change or
@@ -434,6 +465,9 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
         """
         user = self.get_object()
         self._forbid_superuser_target(user)
+        if superuser_guard.is_holder(user) and not superuser_guard.may_give(request.user):
+            return Response({"detail": superuser_guard.ACCOUNT_REFUSED},
+                            status=status.HTTP_403_FORBIDDEN)
         if not user.email:
             return Response(
                 {"detail": "This user has no email address to send a link to."},
@@ -445,9 +479,12 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
                            "a link."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        from .login_api import send_invite_email
+        from .login_api import NoAddress, send_invite_email
 
-        send_invite_email(request, user)
+        try:
+            send_invite_email(request, user)
+        except NoAddress as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"ok": True, "email": user.email})
 
 
@@ -457,10 +494,42 @@ class GroupSerializer(serializers.ModelSerializer):
     built_in = serializers.SerializerMethodField()
     user_count = serializers.SerializerMethodField()
     permission_count = serializers.SerializerMethodField()
+    #: Its members can make superusers (auth_api.superuser_guard).
+    can_make_superusers = serializers.SerializerMethodField()
     set_description = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    version_extra = {
+        "set_description": lambda g: getattr(getattr(g, "profile", None), "description", None),
+    }
     # Same one-click site scoping as the user serializer - scopes the whole
     # group to a site (everyone in it becomes site editors/viewers).
     site_role = serializers.JSONField(write_only=True, required=False)
+    # Where members start in the active tenant: a dashboard id, "sites" for the
+    # built-in one, null for none. Read it at ``start-dashboards``.
+    start_dashboard = serializers.CharField(write_only=True, required=False, allow_null=True)
+
+    def validate_start_dashboard(self, value):
+        from api.views import _get_active_tenant
+        from core.dashboards import resolve_group_start
+
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request else None
+        if tenant is None:
+            raise serializers.ValidationError("No active tenant.")
+        if value is None:
+            return {"tenant": tenant, "to": None}
+        to = resolve_group_start(tenant, self.instance, value)
+        if to is None:
+            raise serializers.ValidationError("Not a dashboard this group can see.")
+        return {"tenant": tenant, "to": to}
+
+    def _set_start(self, group, start):
+        if start is None:  # not sent
+            return
+        if start["to"] is None:
+            GroupStartDashboard.objects.filter(group=group, tenant=start["tenant"]).delete()
+            return
+        GroupStartDashboard.objects.update_or_create(
+            group=group, tenant=start["tenant"], defaults=start["to"])
 
     def get_description(self, obj):
         p = getattr(obj, "profile", None)
@@ -469,6 +538,12 @@ class GroupSerializer(serializers.ModelSerializer):
     def get_built_in(self, obj):
         p = getattr(obj, "profile", None)
         return bool(p and p.built_in)
+
+    def get_can_make_superusers(self, obj) -> bool:
+        if "_strong_groups" not in self.context:  # once for a whole list
+            self.context["_strong_groups"] = set(
+                superuser_guard.strong_groups().values_list("pk", flat=True))
+        return obj.pk in self.context["_strong_groups"]
 
     # The list annotates both (#444); a bare instance counts.
     def get_user_count(self, obj) -> int:
@@ -483,13 +558,17 @@ class GroupSerializer(serializers.ModelSerializer):
     def create(self, validated):
         desc = validated.pop("set_description", "")
         site_role = validated.pop("site_role", None)
+        start = validated.pop("start_dashboard", None)
         group = Group.objects.create(**validated)
         GroupProfile.objects.create(group=group, description=desc or "")
+        self._set_start(group, start)
         _apply_site_role(self.context.get("request"), site_role, group_ids=[group.id])
         return group
 
+    @transaction.atomic
     def update(self, group, validated):
         desc = validated.pop("set_description", None)
+        start = validated.pop("start_dashboard", None)
         for k, v in validated.items():
             setattr(group, k, v)
         group.save()
@@ -497,16 +576,17 @@ class GroupSerializer(serializers.ModelSerializer):
             GroupProfile.objects.update_or_create(
                 group=group, defaults={"description": desc}
             )
+        self._set_start(group, start)
         return group
 
     class Meta:
         model = Group
         fields = ["id", "name", "description", "built_in", "user_count",
-                  "permission_count", "set_description", "site_role"]
+                  "permission_count", "can_make_superusers", "set_description", "site_role", "start_dashboard"]
         read_only_fields = ["id"]
 
 
-class GroupViewSet(_AccessBulkMixin, viewsets.ModelViewSet):
+class GroupViewSet(_AccessBulkMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-delete`` keeps a built-in group, and the groups through which
     the caller manages users when it would take all of them
     (:func:`auth_api.bulk_guards.group_blockers`) - as the single delete."""
@@ -536,6 +616,43 @@ class GroupViewSet(_AccessBulkMixin, viewsets.ModelViewSet):
             user_n=Count("user", distinct=True),
             permission_n=Count("object_permissions", distinct=True),
         )
+
+    @extend_schema(
+        summary="The dashboards a group's members can start on",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`options` (`id`, `name`): the built-in dashboards and the active "
+                "tenant's that the group can see. `value`: the group's choice there, "
+                "or null. Without `?group=<id>`: for a group not made yet. "
+                "Deployment administrators only."
+            ),
+        ),
+        parameters=[OpenApiParameter("group", OpenApiTypes.INT, OpenApiParameter.QUERY)],
+    )
+    @action(detail=False, methods=["get"], url_path="start-dashboards")
+    def start_dashboards(self, request):
+        from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+
+        from api.views import _get_active_tenant
+        from core.dashboards import group_start_options, group_start_value
+
+        # Names dashboards the caller may not see on their own list.
+        if not can_manage_deployment(request.user):
+            raise PermissionDenied(DeploymentAdminForWrites.message)
+        tenant = _get_active_tenant(request)
+        if tenant is None:
+            raise ValidationError({"detail": "No active tenant."})
+        raw, group = request.query_params.get("group"), None
+        if raw:
+            group = self.get_queryset().filter(pk=raw).first() if raw.isdecimal() else None
+            if group is None:
+                raise NotFound()
+        return Response({
+            "value": group_start_value(tenant, group) if group else None,
+            "options": group_start_options(tenant, group),
+        })
 
     def destroy(self, request, *args, **kwargs):
         group = self.get_object()
@@ -613,10 +730,15 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
+        actor = getattr(self.context.get("request"), "user", None)
+        if not superuser_guard.may_give(actor):
+            problems = superuser_guard.permission_problems(self.instance, attrs)
+            if problems:
+                raise serializers.ValidationError(problems)
         # Users, groups and permissions have no site, and nothing that checks
         # them reads row constraints, so either limit on a grant naming them
         # would look narrower than it is: its holders manage every account.
-        attrs = super().validate(attrs)
         if not {"object_types", "site_ids", "constraints"} & set(attrs):
             return attrs  # an enable/rename of an existing grant
         inst = self.instance
@@ -649,6 +771,25 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
         if errors:
             raise serializers.ValidationError(errors)
         return attrs
+
+    def validate_tenant_ids(self, value):
+        from core.models import Tenant
+
+        return self._known(Tenant, value, "tenants")
+
+    def validate_site_ids(self, value):
+        from api.models import Site
+
+        return self._known(Site, value, "sites")
+
+    @staticmethod
+    def _known(model, ids, noun):
+        # Dropping the unknown ones could leave an empty limit, which means all.
+        if model.objects.filter(id__in=ids).count() != len(set(ids)):
+            raise serializers.ValidationError(
+                f"Some of these {noun} no longer exist. Reload the page and save again."
+            )
+        return ids
 
     def _tenants(self, instance, tenant_ids):
         from core.models import Tenant
@@ -689,7 +830,7 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
+class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-update`` enables, disables and describes grants; what a grant
     reaches and who holds it stay one grant at a time. ``bulk-delete`` and
     disabling keep the built-in Administrator grant, and the grants through
@@ -718,6 +859,11 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelVie
         from .bulk_guards import permission_blockers
 
         if updates.get("enabled") is not False:
+            if updates.get("enabled") and not superuser_guard.may_give(self.request.user):
+                for p in rows:
+                    if not p.enabled and superuser_guard.carries(p.object_types, p.actions):
+                        raise ValidationError(
+                            {"enabled": f"{p.name}: {superuser_guard.WIDER_REFUSED}"})
             return
         for pk, why in permission_blockers(self.request.user, rows).items():
             name = next(p.name for p in rows if p.pk == pk)
@@ -771,7 +917,8 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelVie
         description="{object_types: [...], actions: [...], wildcard_excluded: "
         "[...]} used to populate the permission-builder pickers. "
         "wildcard_excluded lists the types \"*\" does not reach; a grant "
-        "reaches them only by naming them.",
+        "reaches them only by naming them. named_only lists the actions "
+        "\"*\" never carries.",
     ),
 )
 @api_view(["GET"])
@@ -781,6 +928,7 @@ def rbac_object_types(request):
         "object_types": registry_payload(),
         "actions": ACTIONS,
         "wildcard_excluded": list(ACCESS_TYPES),
+        "named_only": sorted(NAMED_ONLY_VERBS),
     })
 
 
@@ -854,7 +1002,12 @@ def assemble_site_role(tenant, role, sites, *, user_ids=None, group_ids=None,
     """
     from core.effective_settings import separation_enabled
 
-    from .site_paths import CATALOG_SITE_PATHS, site_role_catalog_types, site_role_types
+    from .site_paths import (
+        CATALOG_SITE_PATHS,
+        SITE_ROLE_SITE_FENCED,
+        site_role_catalog_types,
+        site_role_types,
+    )
 
     sites = list(sites)
     user_ids = list(user_ids or [])
@@ -869,6 +1022,8 @@ def assemble_site_role(tenant, role, sites, *, user_ids=None, group_ids=None,
     types = site_role_types()
     if separation_enabled(tenant):
         types = sorted(set(types) | set(CATALOG_SITE_PATHS))
+    # Planned changes at the role's sites (planning.access keeps them there).
+    types = sorted(set(types) | set(SITE_ROLE_SITE_FENCED))
 
     # The catalogs those types point at (device types, roles, statuses, tags,
     # custom fields, …), view only, so the pickers and an import by name work
@@ -1057,10 +1212,8 @@ def user_access_summary(request, user_id):
     ``{is_admin, edit_scope, read_scope, editable_sites:[{id,name}]}`` where
     ``*_scope`` is ``"all"`` | ``"sites"`` | ``"none"``.
     """
-    from api.models import Site
     from api.views import _get_active_tenant
     from .permissions import can_manage_admin
-    from .rbac import editable_sites, site_scope
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -1071,19 +1224,29 @@ def user_access_summary(request, user_id):
     if target is None:
         return Response({"detail": "Not found."}, status=404)
 
+    return Response(access_summary(target, tenant))
+
+
+def access_summary(target, tenant) -> dict:
+    """What :func:`user_access_summary` answers about ``target``."""
+    from api.models import Site
+
+    from .permissions import can_manage_admin
+    from .rbac import editable_sites, site_scope
+
     if target.is_superuser or can_manage_admin(target, tenant):
-        return Response({
+        return {
             "is_admin": True, "edit_scope": "all", "read_scope": "all",
             "editable_sites": [],
-        })
+        }
     edit = editable_sites(target, tenant)   # None=all, set()=none, {ids}
     # Read scope: any unscoped view grant on a site type → sees all.
     read_all = site_scope(target, tenant, "prefix", "view") is None
     site_ids = [] if edit in (None, set()) else sorted(edit, key=str)
     sites = Site.objects.filter(tenant=tenant, id__in=site_ids)
-    return Response({
+    return {
         "is_admin": False,
         "edit_scope": "all" if edit is None else ("sites" if edit else "none"),
         "read_scope": "all" if read_all else ("sites" if edit else "none"),
         "editable_sites": [{"id": str(s.id), "name": s.name} for s in sites],
-    })
+    }

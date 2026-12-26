@@ -92,17 +92,35 @@ def _conflict(r) -> str | None:
     if r.status_code != 409:
         return None
     try:
-        err = (r.json() or {}).get("error") or {}
+        body = r.json()
     except ValueError:
-        err = {}
-    inner = (err.get("innererror") or {}).get("code", "") if isinstance(err, dict) else ""
-    text = f"{inner} {err.get('message', '') if isinstance(err, dict) else ''} {r.text or ''}"
+        body = None
+    err = body.get("error") if isinstance(body, dict) else None
+    err = err if isinstance(err, dict) else {}
+    inner = err.get("innererror")
+    inner = inner.get("code", "") if isinstance(inner, dict) else ""
+    text = f"{inner} {err.get('message', '')} {r.text or ''}"
     text = text.lower()
     if "objectisdeletedbutrecoverable" in text or "deleted but recoverable" in text:
         return "deleted"
     if "objectisbeing" in text or "currently being" in text:
         return "busy"
     return None
+
+
+#: JSON or a page from something else (#584).
+NOT_AZURE = "The server's answer isn't from {}. Check the address."
+
+
+def _object(r, server: str = "Key Vault") -> dict:
+    """The answer as an object; every Azure answer here is one."""
+    try:
+        body = r.json()
+    except ValueError as exc:
+        raise SecretStoreError(NOT_AZURE.format(server)) from exc
+    if not isinstance(body, dict):
+        raise SecretStoreError(NOT_AZURE.format(server))
+    return body
 
 
 def _safe(text: str) -> str:
@@ -237,11 +255,11 @@ class AzureKeyVaultSecretStore:
             # The body names the AADSTS code, which is what an operator needs
             # to tell a wrong secret from a missing role assignment.
             raise SecretStoreError(
-                f"Key Vault sign-in failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault sign-in failed ({r.status_code}): {self._said(r)}"
             )
-        body = r.json()
-        token = body.get("access_token") or ""
-        if not token:
+        body = _object(r, "Entra ID")
+        token = body.get("access_token")
+        if not isinstance(token, str) or not token:
             raise SecretStoreError("Key Vault sign-in returned no access token.")
         try:
             lifetime = int(body.get("expires_in") or 3600)
@@ -271,6 +289,17 @@ class AzureKeyVaultSecretStore:
         except requests.RequestException as exc:
             raise SecretStoreError(f"Key Vault unreachable: {exc}") from exc
 
+    def _said(self, r) -> str:
+        """The start of an answer, for an error people read. Something in
+        between that echoes the request must not hand out what it signs in
+        with."""
+        text = r.text or ""
+        # Not under the lock: the sign-in calls this while it holds it.
+        for secret in (self.client_secret, *(token for token, _ in list(_TOKENS.values()))):
+            if secret:
+                text = text.replace(secret, "•••")
+        return text[:200]
+
     # ─── the SecretStore protocol ───────────────────────────────────────
     def put(self, tenant_id, ref: str, value: dict) -> None:
         """Write ``value`` under the ref's name.
@@ -296,7 +325,7 @@ class AzureKeyVaultSecretStore:
                 recovered = True
             _sleep(min(WRITE_BACKOFF * (attempt + 1), 2.0))
         raise SecretStoreError(
-            f"Key Vault write failed ({r.status_code}): {r.text[:200]}"
+            f"Key Vault write failed ({r.status_code}): {self._said(r)}"
         )
 
     def _recover(self, name: str) -> None:
@@ -307,7 +336,7 @@ class AzureKeyVaultSecretStore:
         r = self._req("POST", f"deletedsecrets/{name}/recover")
         if r.status_code not in (200, 404, 409):
             raise SecretStoreError(
-                f"Key Vault recover failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault recover failed ({r.status_code}): {self._said(r)}"
             )
 
     def get(self, tenant_id, ref: str) -> dict | None:
@@ -345,11 +374,13 @@ class AzureKeyVaultSecretStore:
             return None
         if r.status_code != 200:
             raise SecretStoreError(
-                f"Key Vault read failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault read failed ({r.status_code}): {self._said(r)}"
             )
-        raw = r.json().get("value")
+        raw = _object(r).get("value")
         if raw is None:
             return None
+        if not isinstance(raw, str):
+            raise SecretStoreError(NOT_AZURE.format("Key Vault"))
         try:
             parsed = json.loads(raw)
         except ValueError:
@@ -368,14 +399,17 @@ class AzureKeyVaultSecretStore:
             r = self._req("GET", path)
             if r.status_code != 200:
                 raise SecretStoreError(
-                    f"Key Vault list failed ({r.status_code}): {r.text[:200]}"
+                    f"Key Vault list failed ({r.status_code}): {self._said(r)}"
                 )
-            body = r.json()
-            for item in body.get("value") or []:
-                name = (item.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
+            body = _object(r)
+            items = body.get("value") or []
+            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                raise SecretStoreError(NOT_AZURE.format("Key Vault"))
+            for item in items:
+                name = str(item.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
                 if name:
                     names.append(name)
-            nxt = body.get("nextLink") or ""
+            nxt = str(body.get("nextLink") or "")
             if not nxt:
                 break
             parts = urlsplit(nxt)
@@ -426,7 +460,7 @@ class AzureKeyVaultSecretStore:
         r = self._req("DELETE", f"secrets/{name}")
         if r.status_code not in (200, 404):
             raise SecretStoreError(
-                f"Key Vault delete failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault delete failed ({r.status_code}): {self._said(r)}"
             )
         # Key Vault soft-deletes, so the key would still be recoverable. Purge
         # it - but a vault with purge protection on refuses (403/409), and that
@@ -434,5 +468,5 @@ class AzureKeyVaultSecretStore:
         purge = self._req("DELETE", f"deletedsecrets/{name}")
         if purge.status_code not in (200, 204, 403, 404, 409):
             raise SecretStoreError(
-                f"Key Vault purge failed ({purge.status_code}): {purge.text[:200]}"
+                f"Key Vault purge failed ({purge.status_code}): {self._said(purge)}"
             )

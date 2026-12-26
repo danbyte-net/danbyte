@@ -161,6 +161,7 @@ export function AssignGroupDialog({
               </Field>
               {kind === "device" ? (
                 <DevicePicker
+                  allSites
                   required
                   value={hostId}
                   onChange={setHostId}
@@ -168,6 +169,7 @@ export function AssignGroupDialog({
                 />
               ) : (
                 <VMPicker
+                  allSites
                   required
                   value={hostId}
                   onChange={setHostId}

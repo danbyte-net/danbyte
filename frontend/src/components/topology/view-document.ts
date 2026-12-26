@@ -288,25 +288,15 @@ export function diagramArranged(
 
 /** No view's map as this browser stores it: a saved view's `state`,
  * without a device set (No view has none). */
-export function storedDefaultMap(doc: ViewDocument): string {
-  return JSON.stringify(
-    toViewState({ ...doc, devices: null, placedChassis: null, extra: {} })
-  )
+export function storedDefaultMap(doc: ViewDocument): TopologyViewState {
+  return toViewState({ ...doc, devices: null, placedChassis: null, extra: {} })
 }
 
-/** A stored No view map as a document; null when there is none or it
- * cannot be read, so the caller falls back to the older keys. */
+/** A stored No view map as a document; null when there is none. */
 export function readDefaultMap(
-  raw: string | null,
+  state: unknown,
   styleOf: (raw: unknown) => string
 ): ViewDocument | null {
-  if (!raw) return null
-  let state: unknown
-  try {
-    state = JSON.parse(raw)
-  } catch {
-    return null
-  }
   if (!isObj(state)) return null
   return {
     ...docFromState(state, styleOf),

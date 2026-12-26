@@ -32,6 +32,7 @@ def mint(run) -> tuple[ApiToken, str]:
         prefix=key[:11],
         scope=script.token_scope,
         kind="run",
+        run_id=run.id,
         expires_at=timezone.now() + timezone.timedelta(
             seconds=script.effective_timeout + GRACE_SECONDS
         ),

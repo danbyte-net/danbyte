@@ -20,6 +20,7 @@ import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VENDORS } from "@/lib/vendors"
 import { Badge } from "@/components/ui/badge"
+import { loginsHeldRow } from "@/components/settings/logins-held"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -218,7 +219,11 @@ function PrtgPage() {
       count={connections.data ? all.length : undefined}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/prtg/connections/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add connection
           </Button>
         )
@@ -354,6 +359,7 @@ function PrtgPage() {
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/prtg/connections/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Remove ${deleting?.name ?? "this connection"}?`}
@@ -639,11 +645,21 @@ function ConnectionCards({
         <Badge variant="secondary">Never read</Badge>
       ),
     },
+    ...loginsHeldRow(
+      conn,
+      `/api/prtg/connections/${conn.id}/`,
+      "prtg-connections"
+    ),
     ...(conn.last_error
       ? [
           {
             label: "Last error",
-            value: <Badge variant="destructive">{conn.last_error}</Badge>,
+            value: (
+              // A sentence, not a status: it wraps where a badge is cut off.
+              <span className="break-words whitespace-normal text-destructive">
+                {conn.last_error}
+              </span>
+            ),
           },
         ]
       : []),
@@ -661,6 +677,7 @@ function ConnectionCards({
         footer={footer(
           <>
             <Button
+              writes="POST /api/prtg/connections/{}/test/"
               size="sm"
               variant="outline"
               disabled={testing}
@@ -668,11 +685,17 @@ function ConnectionCards({
             >
               {testing ? "Testing…" : "Test connection"}
             </Button>
-            <Button size="sm" variant="outline" onClick={onEdit}>
+            <Button
+              writes="PATCH /api/prtg/connections/{}/"
+              size="sm"
+              variant="outline"
+              onClick={onEdit}
+            >
               Edit
             </Button>
             {canDelete && (
               <Button
+                writes="DELETE /api/prtg/connections/{}/"
                 size="sm"
                 variant="ghost"
                 className="ml-auto text-destructive hover:text-destructive"
@@ -691,6 +714,7 @@ function ConnectionCards({
         layout="flush"
         footer={footer(
           <Button
+            writes="POST /api/prtg/connections/{}/status-now/"
             size="sm"
             variant="outline"
             disabled={reading || !conn.api_key_set}
@@ -710,6 +734,7 @@ function ConnectionCards({
         layout="flush"
         footer={footer(
           <Button
+            writes="POST /api/prtg/connections/{}/plan-now/"
             size="sm"
             variant="outline"
             disabled={planning || !conn.api_key_set}
@@ -781,6 +806,7 @@ function PushSetup({
       footer={
         <div className="flex w-full flex-wrap items-center gap-2">
           <Button
+            writes="POST /api/prtg/connections/{}/rotate-hook-token/"
             size="sm"
             variant="outline"
             disabled={rotate.isPending}
@@ -924,6 +950,9 @@ function PrtgConnectionForm({
   const [autoApply, setAutoApply] = useState(
     connection?.auto_apply_registration ?? false
   )
+  const [provisionScope, setProvisionScope] = useState<string>(
+    connection?.provision_scope ?? "policies"
+  )
   const [pruneDevices, setPruneDevices] = useState(
     connection?.prune_devices ?? false
   )
@@ -1030,6 +1059,7 @@ function PrtgConnectionForm({
                   send_tags: sendTags,
                   tag_site_role: tagSiteRole,
                   auto_apply_registration: autoApply,
+                  provision_scope: provisionScope,
                   prune_devices: pruneDevices,
                   ...(layout ?? {}),
                   delete_default_remove: deleteRemove,
@@ -1075,7 +1105,7 @@ function PrtgConnectionForm({
               value={url}
               onChange={setUrl}
               placeholder="https://prtg.example.com"
-              info="The PRTG web interface. An internal address needs a deployment admin to allow it under Settings → Security → Outbound connections."
+              info="The PRTG web interface. An administrator must allow an internal address first, under Settings → Network → Allowed internal addresses."
               error={fieldErrors.url ?? fieldErrors.api_v2_url}
             />
             <FormText
@@ -1315,7 +1345,7 @@ function PrtgConnectionForm({
             <FormColumn>
               <FormCheckbox
                 label="Send credentials"
-                info="A device Danbyte creates gets the SNMP profile and Windows login Danbyte holds for it, as device settings with inheritance off. PRTG never returns them."
+                info="A device Danbyte creates gets the SNMP profile and Windows login Danbyte holds for it, as device settings with inheritance off. PRTG hides passwords, but shows an SNMP community in readable text to users who may see the device's settings there."
                 checked={sendCredentials}
                 onChange={setSendCredentials}
               />
@@ -1338,6 +1368,20 @@ function PrtgConnectionForm({
                 info="On: planned devices and their sensors are created in PRTG without a person - after each planning pass, and right after a device or VM is set to Monitor in PRTG. Moves to the group a policy names are applied too. It never removes anything, except a retirement rule's delete that allows it. Off: every planned change waits there for Apply."
                 checked={autoApply}
                 onChange={setAutoApply}
+              />
+              <FormSelect
+                label="Which devices"
+                info="What Danbyte considers for PRTG. A device set to Monitor in PRTG is always one of them."
+                value={provisionScope}
+                onChange={(v) => setProvisionScope(v ?? "policies")}
+                options={[
+                  {
+                    value: "policies",
+                    label: "Every device the policies match",
+                  },
+                  { value: "checks", label: "Devices with a PRTG check" },
+                ]}
+                error={fieldErrors.provision_scope}
               />
               <FormCheckbox
                 label="Propose removing devices"
@@ -1364,6 +1408,7 @@ function PrtgConnectionForm({
       />
 
       <FormFooter
+        writes="POST /api/prtg/connections/"
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={isEdit ? "Save changes" : "Add connection"}

@@ -82,7 +82,8 @@ def _get_active_tenant(request=None):
     else picks the user's session-stored tenant if they still have access;
     else falls back to the home tenant, then the first allowed tenant.
     Anonymous callers or users without any granted tenants get None - views
-    should handle that with ``api/no_org.html``.
+    should handle that with ``api/no_org.html``. Whoever is in a tenant that is
+    being deleted gets a 409 (``core.tenant_lock``), not another tenant.
 
     Unauthenticated calls (no request, or anonymous user) keep the legacy
     behaviour of returning the first active tenant. Anything signed in is
@@ -125,8 +126,13 @@ def _get_active_tenant(request=None):
         # provisioning sets it to where the user's grants live, so a
         # multi-tenant user does not land on an arbitrary first tenant), else
         # the first allowed.
-        from auth_api.permissions import active_tenant
-        tenant = active_tenant(request.user, session)
+        from auth_api.permissions import chosen_tenant
+        from core.tenant_lock import nothing_in
+
+        tenant = chosen_tenant(request.user, session)
+        if tenant is not None and tenant.deleting_at is not None:
+            # None where one can do without, 409 everywhere else.
+            tenant = nothing_in(tenant, request)
     try:
         holder._danbyte_active_tenant = (key, tenant)
     except AttributeError:
@@ -414,9 +420,142 @@ def _space_map_run_row(net, prefixlen, *, tops, kids, ip_ints, ranges, hidden=fr
     }
 
 
+#: Labelled prefixes the map names at most, largest first. Cells and runs past
+#: it still carry their role.
+SPACE_MAP_MAX_LABELS = 256
+#: Up to this many prefixes in all, those without a role are named too.
+SPACE_MAP_MAX_NAMES = 24
+#: The outermost ones it sends past that.
+SPACE_MAP_MAX_PLAIN = 256
+
+
+def _space_map_plain(plain, labels, named) -> list[dict]:
+    """Which of ``plain`` - the prefixes without a role, ``{id, cidr, ...}`` -
+    the map names beside ``named`` labels: all while they are few, else the
+    ones no other prefix on the map holds."""
+    import ipaddress
+
+    if len(plain) + named <= SPACE_MAP_MAX_NAMES:
+        return plain
+    rows = [(ipaddress.ip_network(p["cidr"]), p) for p in plain]
+    rows += [(net, None) for net in labels]
+    rows.sort(key=lambda r: (int(r[0].network_address), r[0].prefixlen))
+    out, end = [], -1
+    for net, row in rows:
+        if int(net.network_address) <= end:
+            continue
+        end = int(net.broadcast_address)
+        if row is not None:
+            out.append(row)
+    return out[:SPACE_MAP_MAX_PLAIN]
+
+
+def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved, leaves):
+    """What takes the cells of a deep row, as ``[first, last, role id, closed,
+    exact]`` runs: a prefix that size (``exact``) or smaller sits in the cell,
+    or the cell is in space that is ``"reserved"``, in ``"used"`` or, for the
+    reader, ``"hidden"``. A prefix can be made in every other cell."""
+    first = int(net.network_address)
+    shift = net.max_prefixlen - prefixlen
+    cells = {}
+    closed_runs = []
+    for kid in kids:
+        closed = "hidden" if kid in hidden else "reserved" if kid in reserved else None
+        lo = (int(kid.network_address) - first) >> shift
+        if kid.prefixlen >= prefixlen:
+            role = labels[kid][1] if kid in labels else None
+            # The largest prefix in a cell names it; kids come larger first.
+            cells.setdefault(lo, (role, closed, kid.prefixlen == prefixlen))
+        elif (closed := closed or ("used" if kid in leaves else None)) and (
+                not closed_runs
+                or closed_runs[-1][1] < lo):
+            hi = (int(kid.broadcast_address) - first) >> shift
+            closed_runs.append((lo, hi, closed))
+    out = [[a, b, None, c, False] for a, b, c in closed_runs]
+    at = 0
+    for i in sorted(cells):
+        while at < len(closed_runs) and closed_runs[at][1] < i:
+            at += 1
+        if at < len(closed_runs) and closed_runs[at][0] <= i:
+            continue  # in closed space already
+        out.append([i, i, *cells[i]])
+    out.sort(key=lambda run: run[0])
+    runs = []
+    for run in out:
+        if runs and runs[-1][1] == run[0] - 1 and runs[-1][2:] == run[2:]:
+            runs[-1][1] = run[1]
+        else:
+            runs.append(run)
+    return runs
+
+
+def _space_map_role_runs(net, prefixlen, *, kids, labels, hidden):
+    """The labelled stretches of a deep row as ``[first, last, role id,
+    taken]`` runs, beside its state runs: the role of the most specific
+    labelled child covering the cells, and whether a prefix inside that child
+    (or the child itself, one cell wide) takes them. What a hidden prefix
+    takes carries no label."""
+    first = int(net.network_address)
+    shift = net.max_prefixlen - prefixlen
+    runs = []
+    stack = []  # (last cell, label, taken), outermost first
+    at = 0
+
+    def paint(upto):
+        nonlocal at
+        if stack and upto >= at:
+            _end, label, taken = stack[-1]
+            if label is not None:
+                if runs and runs[-1][1] == at - 1 and runs[-1][2:] == [label, taken]:
+                    runs[-1][1] = upto
+                else:
+                    runs.append([at, upto, label, taken])
+        at = max(at, upto + 1)
+
+    for kid in kids:
+        if kid.prefixlen > prefixlen:
+            continue
+        lo = (int(kid.network_address) - first) >> shift
+        hi = (int(kid.broadcast_address) - first) >> shift
+        while stack and stack[-1][0] < lo:
+            paint(stack[-1][0])
+            stack.pop()
+        paint(lo - 1)
+        if kid in hidden:
+            stack.append((hi, None, True))
+        elif kid in labels:
+            stack.append((hi, labels[kid][1], kid.prefixlen == prefixlen))
+        else:
+            stack.append((hi, stack[-1][1] if stack else None, True))
+    while stack:
+        paint(stack[-1][0])
+        stack.pop()
+    return runs
+
+
+def _space_map_label_facts(kids, labels, hidden, ip_ints) -> dict:
+    """``{prefix id: {prefixes, empty}}`` for the largest labels: how many prefixes the reader may view sit inside, and whether
+    nothing at all does (a hidden prefix or an address is not nothing)."""
+    from bisect import bisect_left, bisect_right
+
+    firsts = [int(k.network_address) for k in kids]
+    by_size = sorted(labels.items(), key=lambda r: (r[0].prefixlen, int(r[0].network_address)))
+    out = {}
+    for net, (label, _role) in by_size[:SPACE_MAP_MAX_LABELS]:
+        a, b = int(net.network_address), int(net.broadcast_address)
+        inside = [k for k in kids[bisect_left(firsts, a):bisect_right(firsts, b)]
+                  if k.prefixlen > net.prefixlen]
+        out[label] = {
+            "prefixes": sum(1 for k in inside if k not in hidden),
+            "empty": not inside and bisect_left(ip_ints, a) == bisect_right(ip_ints, b),
+        }
+    return out
+
+
 def _build_space_map(
     net, *, child_nets, tenant, vrf, max_v4=None, max_v6=None, deeper=0,
-    hidden=frozenset(),
+    hidden=frozenset(), labels=None, label_facts=None, reserved=frozenset(),
+    held=False, containers=frozenset(),
 ):
     """Build the space-map row list for ``net``.
 
@@ -449,6 +588,23 @@ def _build_space_map(
     prefixes_inside, the free-space rule), so a free cell is really free.
     ``hidden`` are those the reader may not view: they take their cells but
     are never named in ``overlap_with`` or a run.
+
+    ``labels`` is ``{network: (prefix id, role id)}`` for the children that
+    carry a prefix role and may be named. A cell gets ``label`` and ``role``,
+    the ids of the most specific one covering it - none where a hidden prefix
+    takes the cell - and ``taken``,
+    whether something inside that prefix (or the prefix itself) fills it;
+    ``inner_spans`` say where smaller prefixes sit in a cell that is not.
+    ``role_spans`` are ``[start, end, role id]`` of the labelled prefixes
+    inside the cell. ``room`` says a cell sits in a prefix the reader may view
+    and no prefix takes any of it, so one can be made there - never inside a
+    ``reserved`` one. ``closed`` is ``"reserved"`` or ``"hidden"`` for a cell in
+    such space; ``held`` says ``net`` itself lies in reserved space.
+    ``"used"`` is a cell in a leaf: a prefix that is no container and holds no
+    other prefix is a subnet in use, and its own space is not free space (the
+    prefix list's rule, prefix_space_views). ``net`` itself is exempt: a map of
+    a leaf, or a zoom into it, is where it gets split. ``label_facts`` is filled with what is inside each of the
+    largest labels.
 
     ``max_v4`` / ``max_v6`` are the user's per-family "deepest prefix length to
     show" preference. They can only make the map *shallower* - clamped after the
@@ -490,6 +646,18 @@ def _build_space_map(
     )
     by_block = {(int(c.network_address), c.prefixlen): c for c in kids}
     kid_firsts = [int(c.network_address) for c in kids]
+    kid_set = set(kids)
+    labels = {n: k for n, k in (labels or {}).items() if n in kid_set}
+    # A prefix's children come right after it.
+    from itertools import zip_longest
+
+    leaves = {
+        c for c, after in zip_longest(kids, kids[1:])
+        if c not in containers and c not in hidden and c not in reserved
+        and (after is None or not after.subnet_of(c))
+    }
+    label_kids = [c for c in kids if c in labels]
+    label_firsts = [int(c.network_address) for c in label_kids]
 
     # IP ranges not wholly inside a child prefix. The outermost children are
     # disjoint, so the one that could hold a range is the last starting at or
@@ -551,17 +719,60 @@ def _build_space_map(
 
             # Children inside the cell, outermost only (a grandchild inside
             # a child adds nothing to what is used).
+            label = None
+            if covering and covering[0] not in hidden:
+                label = next((labels[c] for c in covering if c in labels), None)
+            taken = label is not None and (
+                covering[0] not in labels or covering[0].prefixlen == new_prefixlen)
+            exact = bool(covering) and covering[0].prefixlen == new_prefixlen
+            # No prefix may go here: another reader's space, or held for later.
+            # A prefix made in reserved space is still a prefix.
+            closed = None
+            if any(c in hidden for c in covering):
+                closed = "hidden"
+            elif exact:
+                closed = "reserved" if covering[0] in reserved else None
+            elif held or any(c in reserved for c in covering):
+                closed = "reserved"
+            elif covering and covering[0] in leaves:
+                closed = "used"
             inside = []
-            if not covering:
+            if not exact and closed != "hidden":
                 end = -1
                 lo = bisect_left(kid_firsts, cell_first)
                 upto = bisect_right(kid_firsts, cell_last)
                 for kid in kids[lo:upto]:
                     k_first = int(kid.network_address)
-                    if k_first <= end:
-                        continue
+                    if k_first <= end or kid.prefixlen <= new_prefixlen:
+                        continue  # inside one listed, or what covers the cell
                     inside.append(kid)
                     end = int(kid.broadcast_address)
+            # In a prefix, but nothing of it is taken: a prefix can go here.
+            room = bool(covering) and not exact and closed is None and not inside
+            inner_spans = []
+            if covering and inside:
+                inner_spans = _space_map_spans(
+                    [(int(k.network_address), int(k.broadcast_address)) for k in inside],
+                    cell_first, size,
+                )
+            role_spans = []
+            if label_kids:
+                lo = bisect_left(label_firsts, cell_first)
+                upto = bisect_right(label_firsts, cell_last)
+                found = [k for k in label_kids[lo:upto] if k.prefixlen > new_prefixlen]
+                if len(found) > SPACE_MAP_MAX_SPANS:
+                    # The largest, but one of every role before a second of any.
+                    seen, again = set(), set()
+                    found.sort(key=lambda k: k.prefixlen)
+                    for k in found:
+                        (again if labels[k][1] in seen else seen).add(
+                            k if labels[k][1] in seen else labels[k][1])
+                    found.sort(key=lambda k: (k in again, k.prefixlen))
+                    found = found[:SPACE_MAP_MAX_SPANS]
+                # Larger first, so a nested label is drawn over its holder.
+                for k in sorted(found, key=lambda k: k.prefixlen):
+                    a = int(k.network_address) - cell_first
+                    role_spans.append([a / size, (a + k.num_addresses) / size, labels[k][1]])
 
             if covering:
                 state = "full"
@@ -617,6 +828,13 @@ def _build_space_map(
                 "overlap_count": len(named),
                 "used_fraction": used_fraction,
                 "used_spans": spans,
+                "label": label and label[0],
+                "role": label and label[1],
+                "taken": taken,
+                "room": room,
+                "closed": closed,
+                "inner_spans": inner_spans,
+                "role_spans": role_spans,
                 # "dirty" = free but the address range already holds IPs.
                 # Creating a new prefix here would have to re-parent them.
                 "dirty": (not used) and (ip_count > 0),
@@ -636,6 +854,10 @@ def _build_space_map(
             "count": len(cells),
             "free_count": free_count,
             "partial_count": partial_count,
+            # Cells a prefix can be made in, in a prefix or outside every one.
+            "available_count": sum(
+                1 for c in cells
+                if c["closed"] is None and (c["state"] == "free" or c["room"])),
             "dirty_count": dirty_count,
             "ranged_count": ranged_count,
             "cells": cells,
@@ -649,7 +871,19 @@ def _build_space_map(
             net, nxt["prefixlen"], tops=tops, kids=kids, ip_ints=ip_ints,
             ranges=ranges, hidden=hidden,
         ))
+        filled = (
+            [[0, rows[-1]["count"] - 1, None, "reserved", False]] if held
+            else _space_map_filled(net, nxt["prefixlen"], kids=kids, labels=labels,
+                                   hidden=hidden, reserved=reserved, leaves=leaves))
+        rows[-1]["filled"] = filled
+        rows[-1]["available_count"] = rows[-1]["count"] - sum(b - a + 1 for a, b, *_ in filled)
+        if labels:
+            rows[-1]["role_runs"] = _space_map_role_runs(
+                net, nxt["prefixlen"], kids=kids, labels=labels, hidden=hidden)
         last = nxt["prefixlen"]
+    if label_facts is not None:
+        label_facts.update(
+            _space_map_label_facts(kids, labels, hidden, ip_ints))
     return rows
 
 
@@ -821,11 +1055,12 @@ def reparent_ips_into(prefix) -> int:
 
     # Existing prefixes more specific than this one, same tenant+VRF, inside its
     # range - an IP within one of those belongs there, not on ``prefix``.
+    from django.db.models import BooleanField
+
+    from .prefix_space import prefixes_inside
+
     children = []
-    for p in (
-        Prefix.objects.filter(tenant=prefix.tenant, vrf=prefix.vrf)
-        .exclude(pk=prefix.pk)
-    ):
+    for p in prefixes_inside(prefix.tenant_id, {prefix.vrf_id}, [str(net)]).only("cidr"):
         pn = p.network
         if pn is None or pn.prefixlen <= new_len:
             continue
@@ -835,11 +1070,16 @@ def reparent_ips_into(prefix) -> int:
     def covered_by_child(addr_int: int) -> bool:
         return any(lo <= addr_int <= hi for lo, hi in children)
 
-    moved = 0
+    from .bulk_save import save_many
+
+    moving = []
     with transaction.atomic():
         qs = (
             IPAddress.objects.filter(tenant=prefix.tenant, vrf=prefix.vrf)
             .exclude(prefix=prefix)
+            .annotate(_inside=RawSQL('"api_ipaddress"."ip_address"::inet <<= %s::inet',
+                                     (str(net),), output_field=BooleanField()))
+            .filter(_inside=True)
             .select_related("prefix")
         )
         for ip in qs.iterator():
@@ -855,11 +1095,10 @@ def reparent_ips_into(prefix) -> int:
                 continue
             if not (first <= addr_int <= last) or covered_by_child(addr_int):
                 continue
-            ip.prefix = prefix
-            ip.vrf = prefix.vrf  # keep the IP's VRF consistent with its prefix
-            ip.save(update_fields=["prefix", "vrf"])
-            moved += 1
-    return moved
+            ip.tenant = prefix.tenant  # the same one, not read again for each
+            moving.append(ip)
+        # In the prefix's VRF already, by the filter above.
+        return save_many(moving, prefix=prefix)
 
 
 def reparent_ips_out_of(prefix, *, dry_run: bool = False) -> dict:
@@ -1071,54 +1310,6 @@ def _autospawn_gateway(prefix, *, request=None):
 
 
 # ─── Map-picker modal (used inside the prefix-create form) ───────────────
-
-
-# ─── IP create + role action ─────────────────────────────────────────────
-
-
-def _next_free_address(prefix):
-    """Find the lowest unregistered host address in the prefix.
-
-    Returns a string or None. Skips already-registered IPs.
-    """
-    net = prefix.network
-    if net is None:
-        return None
-    registered = set(prefix.ip_addresses.values_list("ip_address", flat=True))
-    if net.version == 4 and net.num_addresses > 2:
-        for host in net.hosts():
-            if str(host) not in registered:
-                return str(host)
-    elif net.version == 4:
-        for host in net:
-            if str(host) not in registered:
-                return str(host)
-    else:
-        # IPv6 - sample the first usable
-        try:
-            return str(next(net.hosts()))
-        except StopIteration:
-            return None
-    return None
-
-
-def _make_gateway(prefix, ip):
-    """Set ``ip`` as the gateway for ``prefix``: clear any prior gateway role
-    on siblings, sync ``prefix.gateway`` to this address.
-    """
-    gateway_role = _tenant_gateway_role(prefix.tenant)
-    if gateway_role is None:
-        return
-    # Clear gateway role from other IPs in the same prefix.
-    IPAddress.objects.filter(
-        prefix=prefix, role=gateway_role
-    ).exclude(pk=ip.pk).update(role=None)
-    if ip.role_id != gateway_role.id:
-        ip.role = gateway_role
-        ip.save(update_fields=["role", "updated_at"])
-    if prefix.gateway != ip.ip_address:
-        prefix.gateway = ip.ip_address
-        prefix.save(update_fields=["gateway", "updated_at"])
 
 
 # ─── Export ────────────────────────────────────────────────────────────────

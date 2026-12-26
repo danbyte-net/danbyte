@@ -18,11 +18,13 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
+from functools import cache
 
 from django.apps import apps
-from django.db import transaction
+from django.db import connection, transaction
 
 from core.tags import tags_of
+from core.tenant_delete import going
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +63,7 @@ SPECS: dict[str, IndexSpec] = {
     "device": IndexSpec("api.Device", "/devices/{id}", weight=10, subtitle="device_type.model",
                         body=("device_type.model", "device_type.manufacturer.name",
                               "primary_ip.ip_address", "platform.name", "rack.name",
-                              "cabinet.name", "role.name"),
+                              "cabinet.name", "station.name", "role.name"),
                         facets=("role", "status", "platform", "device_type", "cluster", "rack",
                                 "cabinet")),
     "prefix": IndexSpec("api.Prefix", "/prefixes/{id}", weight=10, title="cidr",
@@ -72,7 +74,8 @@ SPECS: dict[str, IndexSpec] = {
                                                       "role.name"),
                            facets=("status", "role", "vrf")),
     "site": IndexSpec("api.Site", "/sites/{id}", weight=10, site=None,
-                      subtitle="description", body=("location", "region.name"), facets=("status", "region")),
+                      subtitle="description", body=("code", "location", "region.name"),
+                      facets=("status", "region")),
     "vlan": IndexSpec("api.VLAN", "/vlans/{id}", weight=9, subtitle="description",
                       facets=("status", "role", "group")),
     "virtualmachine": IndexSpec("api.VirtualMachine", "/virtual-machines/{id}", weight=9,
@@ -169,6 +172,7 @@ SPECS: dict[str, IndexSpec] = {
                          subtitle="device.name", body=("device.name",)),
     "servicetemplate": IndexSpec("api.ServiceTemplate", "/service-templates/{id}", weight=4, site=None),
     "iprole": IndexSpec("api.IPRole", "/ip-roles/{id}", weight=4, site=None),
+    "prefixrole": IndexSpec("api.PrefixRole", "/prefix-roles/{id}", weight=4, site=None),
     "rir": IndexSpec("api.RIR", "/rirs/{id}", weight=4, site=None),
     "circuit": IndexSpec("api.Circuit", "/circuits/{id}", weight=8, site=None, title="cid",
                          subtitle="provider.name", body=("provider.name", "type.name"),
@@ -224,6 +228,12 @@ SPECS: dict[str, IndexSpec] = {
                        facets=("status",)),
     "virtualchassis": IndexSpec("api.VirtualChassis", "/virtual-chassis/{id}", weight=8,
                                 site="master.site", subtitle="master.name", body=("domain",)),
+    "station": IndexSpec("api.Station", "/stations/{id}", weight=8,
+                         subtitle="controller.name",
+                         body=("description",)),
+    "iosystem": IndexSpec("api.IoSystem", "/io-systems/{id}", weight=6,
+                          subtitle="controller.name",
+                          body=("description",)),
     "floorplanstack": IndexSpec("api.FloorPlanStack", "/floorplans/stacks/{id}", weight=6,
                                 site="site", subtitle="location.name",
                                 body=("description", "site.name")),
@@ -257,6 +267,10 @@ SPECS: dict[str, IndexSpec] = {
                                          weight=4, site=None, body=("host",)),
     "virtualizationsource": IndexSpec("integrations.VirtualizationSource", "/virtualization-sources/{id}",
                                       weight=4, site=None, body=("host",)),
+    "servicenowconnection": IndexSpec("integrations.ServiceNowConnection", "/servicenow/{id}",
+                                      weight=4, site=None, body=("instance",)),
+    "catalystconnection": IndexSpec("integrations.CatalystConnection", "/catalyst/{id}",
+                                    weight=4, site=None, body=("address",)),
     "automationtarget": IndexSpec("integrations.AutomationTarget", "/automation-targets/{id}",
                                   weight=3, site=None),
 }
@@ -266,7 +280,7 @@ _TITLE_CANDIDATES = ("name", "ssid", "cid", "cidr", "prefix", "ip_address", "mac
                      "asn", "common_name", "label")
 # Generic body contributors.
 _BODY_CANDIDATES = ("description", "comments", "slug", "model", "part_number", "serial_number",
-                    "asset_tag", "dns_name", "rd", "domain", "host", "reservation_note", "email",
+                    "asset_tag", "order_ref", "dns_name", "rd", "domain", "host", "reservation_note", "email",
                     "phone", "title")
 # Generic facet relations (key = attribute name; device_type is exposed as "type").
 _FACET_RELATIONS = ("site", "role", "status", "platform", "device_type", "vrf", "cluster",
@@ -418,7 +432,8 @@ def _facets(obj, spec: IndexSpec) -> dict:
 # object's display name; status carries its colour so it renders as a pill.
 _CONTEXT_RELATIONS = (
     ("status", "status"), ("site", "site"), ("location", "location"),
-    ("region", "region"), ("rack", "rack"), ("cabinet", "cabinet"), ("role", "role"),
+    ("region", "region"), ("rack", "rack"), ("cabinet", "cabinet"), ("station", "station"),
+    ("role", "role"),
     ("device", "device"),
     ("vm", "vm"), ("device_type", "type"), ("platform", "platform"),
     ("cluster", "cluster"), ("vrf", "vrf"), ("vlan", "vlan"), ("provider", "provider"),
@@ -462,6 +477,10 @@ def _context(obj, spec: IndexSpec) -> dict:
         if key == "rack":
             pos = getattr(obj, "position", None)
             out["rack"] = f"{rel.name} · U{pos}" if pos else rel.name
+            continue
+        if key == "station":
+            slot = getattr(obj, "station_slot", None)
+            out["station"] = f"{rel.name} · slot {slot}" if slot is not None else rel.name
             continue
         if key == "cabinet":
             from .din import mm
@@ -562,6 +581,20 @@ def unindex(model, pk) -> None:
         SearchEntry.objects.filter(object_type=model._meta.model_name, object_id=pk).delete()
     except Exception:  # noqa: BLE001
         logger.exception("search index: failed to drop %s %s", model._meta.model_name, pk)
+
+
+def unindex_rows(model, pks) -> None:
+    """:func:`unindex` for many rows at once. A row whose delete was undone
+    keeps its entry."""
+    from .models import SearchEntry
+
+    try:
+        with transaction.atomic():
+            back = model._default_manager.filter(pk__in=pks).values_list("pk", flat=True)
+            SearchEntry.objects.filter(
+                object_type=model._meta.model_name, object_id__in=set(pks) - set(back)).delete()
+    except Exception:  # noqa: BLE001
+        logger.exception("search index: failed to drop %s rows", model._meta.model_name)
 
 
 def indexed_models() -> list:
@@ -680,6 +713,22 @@ def _reindex(slug: str, spec: IndexSpec, model, **filters) -> int:
     return total
 
 
+def reindex_rows(model, pks) -> None:
+    """Rewrite the entries of rows a bulk write changed without a save. Never
+    raises, like ``index_object``, nor spoils the transaction it runs in."""
+    pks = list(pks)
+    slug = model._meta.model_name
+    if not pks or slug not in SPECS:
+        return
+    try:
+        # A savepoint when a transaction is open; the chunks commit one by one
+        # when none is.
+        with transaction.atomic() if connection.in_atomic_block else contextlib.nullcontext():
+            _reindex(slug, SPECS[slug], model, pk__in=pks)
+    except Exception:  # noqa: BLE001 - the index must not break a save
+        logger.exception("search index: failed to rewrite %s rows", slug)
+
+
 def rebuild(slugs=None, *, log=None) -> dict[str, int]:
     """Rebuild the index for every spec (or the given slugs).
 
@@ -738,11 +787,31 @@ def deferred(flush: bool = True):
     finally:
         _deferred.reset(token)
         if flush:
-            for instance in pending.values():
-                if callable(instance):
-                    instance()  # a rename's dependents, see _on_related_save
-                else:
-                    index_object(instance)
+            write_deferred(pending)
+
+
+def write_deferred(pending: dict) -> None:
+    """Write the collected entries, one read and one write per type. The rows
+    are read back, so one whose save was undone gets no entry."""
+    by_model: dict = {}
+    gone: dict = {}
+    for item in pending.values():
+        if isinstance(item, _Gone):
+            gone.setdefault(item.model, []).append(item.pk)
+        elif not isinstance(item, _Renamed):
+            by_model.setdefault(type(item), []).append(item.pk)
+    for model, pks in gone.items():
+        unindex_rows(model, pks)
+    for model, pks in by_model.items():
+        reindex_rows(model, pks)
+    renamed: dict = {}
+    for item in pending.values():
+        if isinstance(item, _Renamed):
+            renamed.setdefault(item.label, []).append(item.pk)
+    for label, pks in renamed.items():
+        # After the commit: the dependents can be thousands, and a queued
+        # rewrite must read the new name.
+        transaction.on_commit(lambda label=label, pks=pks: _cascade(label, pks))
 
 
 def _on_save(sender, instance, **kwargs):
@@ -756,7 +825,32 @@ def _on_save(sender, instance, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    if going():
+        return
+    pending = _deferred.get()
+    if pending is not None:
+        pending.pop((instance._meta.label_lower, str(instance.pk)), None)
+        # The instance loses its pk once the delete is through.
+        pending[("gone", instance._meta.label_lower, str(instance.pk))] = _Gone(
+            sender, instance.pk)
+        return
     unindex(sender, instance.pk)
+
+
+@dataclass(frozen=True)
+class _Gone:
+    """A row that was deleted while entries were being collected."""
+
+    model: type
+    pk: object
+
+
+@dataclass(frozen=True)
+class _Renamed:
+    """A row whose name changed: what points at it is to be rewritten."""
+
+    label: str
+    pk: object
 
 
 # ─── renames ───────────────────────────────────────────────────────────────
@@ -808,6 +902,7 @@ def _cascade_links() -> dict:
     return out
 
 
+@cache
 def _name_attrs(model) -> tuple[str, ...]:
     names = []
     for attr in _NAME_ATTRS:
@@ -820,44 +915,68 @@ def _name_attrs(model) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _snapshot(instance) -> tuple:
-    deferred_fields = instance.get_deferred_fields()
-    return tuple(None if a in deferred_fields else getattr(instance, a, None)
-                 for a in _name_attrs(type(instance)))
+def _names_of(model, values) -> tuple:
+    """Name values in the form the database gives them, so an address set as
+    text equals the same one read back."""
+    out = []
+    for attr, value in zip(_name_attrs(model), values, strict=True):
+        try:
+            value = model._meta.get_field(attr).to_python(value)
+        except Exception:  # noqa: BLE001 - compared as it is
+            pass
+        out.append(None if value is None else str(value))
+    return tuple(out)
 
 
-def _on_related_init(sender, instance, **kwargs):
-    instance._search_names = _snapshot(instance)
+def _on_related_pre_save(sender, instance, raw=False, using=None, update_fields=None, **kwargs):
+    """Read the stored names before a save that may change them. Only a save
+    pays for this: a hook on loading slowed every query (#576)."""
+    instance._search_names = None
+    if raw or instance.pk is None or instance._state.adding:
+        return
+    attrs = _name_attrs(sender)
+    if update_fields is not None and not set(attrs) & set(update_fields):
+        return
+    row = sender._base_manager.using(using).filter(pk=instance.pk).values_list(*attrs).first()
+    if row is not None:
+        instance._search_names = _names_of(sender, row)
 
 
-def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
-    """Rewrite the entries of every row pointing at ``label``/``pk``; the
-    number of rows written. Fan-outs above ``inline_max`` go to the queue."""
+def reindex_dependents(label: str, pks, *, inline_max: int | None = None) -> int:
+    """Rewrite the entries of every row pointing at one of ``label``/``pks`` (or
+    a single key); the number of rows written. Fan-outs above ``inline_max``
+    go to the queue."""
+    if not isinstance(pks, (list, tuple)):
+        pks = [pks]
+    if len(pks) > _CHUNK:
+        return sum(reindex_dependents(label, pks[i:i + _CHUNK], inline_max=inline_max)
+                   for i in range(0, len(pks), _CHUNK))
     try:
         related = apps.get_model(label)
     except LookupError:
         return 0
-    total = 0
+    # Most rows have none of most kinds, and reading those with all that an
+    # entry needs costs far more than asking whether there are any.
+    there = []
     for slug, attname in _cascade_links().get(related, []):
-        spec = SPECS[slug]
-        model = apps.get_model(spec.model)
-        if inline_max is not None and (
-            model._default_manager.filter(**{attname: pk})[: inline_max + 1].count() > inline_max
-        ):
-            _enqueue_dependents(label, pk)
-            return total
-    for slug, attname in _cascade_links().get(related, []):
-        spec = SPECS[slug]
-        total += _reindex(slug, spec, apps.get_model(spec.model), **{attname: pk})
-    return total
+        model = apps.get_model(SPECS[slug].model)
+        rows = model._default_manager.filter(**{f"{attname}__in": pks})
+        found = rows[: (inline_max or 0) + 1].count()
+        if inline_max is not None and found > inline_max:
+            _enqueue_dependents(label, pks)
+            return 0
+        if found:
+            there.append((slug, model, attname))
+    return sum(_reindex(slug, SPECS[slug], model, **{f"{attname}__in": pks})
+               for slug, model, attname in there)
 
 
-def _enqueue_dependents(label: str, pk) -> None:
+def _enqueue_dependents(label: str, pks) -> None:
     def go():
         try:
             import django_rq
 
-            django_rq.get_queue("low").enqueue(reindex_dependents, label, str(pk),
+            django_rq.get_queue("low").enqueue(reindex_dependents, label, [str(p) for p in pks],
                                                job_timeout=3600)
         except Exception:  # noqa: BLE001 - the nightly rebuild catches up
             logger.warning("search index: could not queue the rewrite after a rename",
@@ -866,32 +985,34 @@ def _enqueue_dependents(label: str, pk) -> None:
     transaction.on_commit(go)
 
 
-def _cascade(label: str, pk) -> None:
+def _cascade(label: str, pks) -> None:
     try:
-        reindex_dependents(label, pk, inline_max=_CASCADE_INLINE)
+        reindex_dependents(label, pks, inline_max=_CASCADE_INLINE)
     except Exception:  # noqa: BLE001 - the index must not break a save
-        logger.exception("search index: failed to rewrite the rows of %s %s", label, pk)
+        logger.exception("search index: failed to rewrite the rows of %s %s", label, pks[:5])
 
 
 def _on_related_save(sender, instance, created=False, **kwargs):
     if kwargs.get("raw"):
         return
-    before = getattr(instance, "_search_names", None)
-    now = _snapshot(instance)
-    instance._search_names = now
-    if created or before is None or before == now:
+    before = instance.__dict__.pop("_search_names", None)
+    if created or before is None:
+        return
+    attrs = _name_attrs(sender)
+    # A deferred name was not saved, so it did not change.
+    now = _names_of(sender, (instance.__dict__.get(a, b) for a, b in zip(attrs, before, strict=True)))
+    if before == now:
         return
     label = instance._meta.label_lower
     pending = _deferred.get()
     if pending is not None:
-        pending[("cascade", label, str(instance.pk))] = (
-            lambda label=label, pk=instance.pk: _cascade(label, pk))
+        pending[("cascade", label, str(instance.pk))] = _Renamed(label, instance.pk)
         return
-    _cascade(label, instance.pk)
+    _cascade(label, [instance.pk])
 
 
 def connect_signals() -> None:
-    from django.db.models.signals import post_delete, post_init, post_save
+    from django.db.models.signals import post_delete, post_save, pre_save
 
     for model in indexed_models():
         key = model._meta.label_lower
@@ -901,7 +1022,7 @@ def connect_signals() -> None:
         if not _name_attrs(model):
             continue
         key = model._meta.label_lower
-        post_init.connect(_on_related_init, sender=model, dispatch_uid=f"search:init:{key}",
-                          weak=False)
+        pre_save.connect(_on_related_pre_save, sender=model,
+                         dispatch_uid=f"search:names:{key}", weak=False)
         post_save.connect(_on_related_save, sender=model,
                           dispatch_uid=f"search:rename:{key}", weak=False)

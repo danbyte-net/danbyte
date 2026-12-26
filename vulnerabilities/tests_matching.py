@@ -29,6 +29,7 @@ from core.models import Organization, Tenant
 
 from . import cvss, jobs, matching, products, signals, sources, store
 from .models import (
+    ChangedHost,
     Cve,
     CveProduct,
     ProductMapping,
@@ -370,6 +371,18 @@ class OwnSbomTests(Base):
 @mock.patch.object(jobs, "_claim", return_value=True)
 @mock.patch.object(jobs, "_push")
 class SignalTests(Base):
+    def setUp(self):
+        ask = mock.patch.object(jobs, "_ask_changed")
+        self.ask = ask.start()
+        self.addCleanup(ask.stop)
+
+    def changed(self):
+        """The hosts written down since the last look."""
+        rows = list(ChangedHost.objects.filter(tenant=self.tenant).values_list(
+            "kind", "host_id"))
+        ChangedHost.objects.all().delete()
+        return rows
+
     def commit(self, fn):
         # The test case is one transaction: drop the flush the setup's own
         # saves registered, so the block below gets (and runs) its own.
@@ -383,7 +396,7 @@ class SignalTests(Base):
 
     def test_bulk_version_edit_queues_once(self, push, _claim):
         devices = [self.device(f"d{i}", "17.9.4") for i in range(5)]
-        push.reset_mock()
+        self.changed()
 
         def edit():
             with transaction.atomic():
@@ -391,11 +404,8 @@ class SignalTests(Base):
                     d.software_version = "17.9.5"
                     d.save()
         self.commit(edit)
-        calls = self.pushed(push, jobs.run_objects)
-        self.assertEqual(len(calls), 1)
-        tenant_id, objects = calls[0]
-        self.assertEqual(tenant_id, str(self.tenant.pk))
-        self.assertEqual(sorted(objects["device"]), sorted(str(d.pk) for d in devices))
+        self.ask.assert_called_once_with(self.tenant.pk)
+        self.assertCountEqual(self.changed(), [("device", d.pk) for d in devices])
 
     def test_unrelated_save_queues_nothing(self, push, _claim):
         d = self.device("d1", "17.9.4")
@@ -405,14 +415,14 @@ class SignalTests(Base):
         self.commit(d.save)
         d.name = "renamed"
         self.commit(lambda: d.save(update_fields=["name"]))
-        self.assertEqual(push.call_count, 0)
+        self.assertEqual((push.call_count, self.changed()), (0, []))
 
     def test_platform_change_with_update_fields(self, push, _claim):
         d = self.device("d1", "17.9.4")
         push.reset_mock()
         d.platform = Platform.objects.create(tenant=self.tenant, name="IOS", slug="ios")
         self.commit(lambda: d.save(update_fields=["platform"]))
-        self.assertEqual(len(self.pushed(push, jobs.run_objects)), 1)
+        self.assertEqual(self.changed(), [("device", d.pk)])
 
     def test_nothing_without_mapping_or_when_off(self, push, _claim):
         p = Platform.objects.create(tenant=self.other, name="X", slug="x")
@@ -421,7 +431,7 @@ class SignalTests(Base):
         self.assertEqual(push.call_count, 0)
         VulnerabilitySettings.objects.filter(pk=1).update(enabled=False)
         self.commit(lambda: self.device("d1", "17.9.4"))
-        self.assertEqual(push.call_count, 0)
+        self.assertEqual((push.call_count, ChangedHost.objects.count()), (0, 0))
 
     def test_install_and_mapping_changes(self, push, _claim):
         app = Application.objects.create(tenant=self.tenant, name="App", slug="app")
@@ -430,8 +440,7 @@ class SignalTests(Base):
         inst = InstalledSoftware(tenant=self.tenant, application=app, virtual_machine=vm,
                                  version="1.0")
         self.commit(inst.save)
-        calls = self.pushed(push, jobs.run_objects)
-        self.assertEqual(calls[-1][1], {"virtual_machine": [str(vm.pk)]})
+        self.assertEqual(self.changed(), [("virtual_machine", vm.pk)])
         push.reset_mock()
         self.commit(lambda: ProductMapping.objects.create(
             tenant=self.tenant, application=app, kind="purl", vendor="pypi", product="app"))
@@ -439,10 +448,9 @@ class SignalTests(Base):
         push.reset_mock()
         inst.version = "1.1"
         self.commit(inst.save)
-        self.assertEqual(len(self.pushed(push, jobs.run_objects)), 1)
-        push.reset_mock()
+        self.assertEqual(self.changed(), [("virtual_machine", vm.pk)])
         self.commit(inst.delete)
-        self.assertEqual(len(self.pushed(push, jobs.run_objects)), 1)
+        self.assertEqual(self.changed(), [("virtual_machine", vm.pk)])
 
     @mock.patch("vulnerabilities.fetch.enqueue_products")
     def test_new_mapping_fetches_its_product_in_server_mode(self, enqueue, push, _claim):
@@ -520,6 +528,83 @@ class JobTests(Base):
         counts = jobs.run_objects(str(self.tenant.pk), {"device": [str(theirs.pk)]})
         self.assertEqual(counts["created"], 0)
         self.assertFalse(VulnerabilityMatch.objects.exists())
+
+    def mark(self, *hosts):
+        with mock.patch.object(jobs, "_ask_changed"):
+            jobs.enqueue_objects(self.tenant.pk, {"device": [h.pk for h in hosts]})
+
+    def test_changed_hosts_share_a_run(self):
+        make_cve("CVE-2024-0001", xe_range("17.9.5"), score=5)
+        hosts = [self.device(f"d{i}", "17.9.4") for i in range(5)]
+        for h in hosts:
+            self.mark(h, h)
+        with mock.patch.object(jobs, "PASS", 4), \
+                mock.patch.object(jobs, "_notify", return_value=0) as notify:
+            self.assertEqual(jobs.run_changed(str(self.tenant.pk))["created"], 5)
+        notify.assert_called_once()
+        self.assertFalse(ChangedHost.objects.exists())
+        self.assertEqual(set(self.open_matches().values_list("device_id", flat=True)),
+                         {h.pk for h in hosts})
+
+    def test_a_run_that_fails_halfway_forgets_none(self):
+        make_cve("CVE-2024-0001", xe_range("17.9.5"), score=5)
+        hosts = [self.device(f"d{i}", "17.9.4") for i in range(4)]
+        self.mark(*hosts)
+        real, calls = matching.recompute, []
+
+        def second_fails(*args, **kw):
+            calls.append(1)
+            counts = real(*args, **kw)
+            if len(calls) == 2:
+                raise RuntimeError("killed")
+            return counts
+
+        with mock.patch.object(jobs, "PASS", 2), \
+                mock.patch.object(matching, "recompute", second_fails):
+            with self.assertRaises(RuntimeError):
+                jobs.run_changed(str(self.tenant.pk))
+        self.assertEqual((ChangedHost.objects.count(), self.open_matches().count()), (2, 2))
+        jobs.run_changed(str(self.tenant.pk))
+        self.assertEqual((ChangedHost.objects.count(), self.open_matches().count()), (0, 4))
+
+    def test_without_redis_the_hosts_wait_for_the_sweep(self):
+        d = self.device("d", "17.9.4")
+        with mock.patch("django_rq.get_connection", side_effect=ConnectionError), \
+                mock.patch.object(jobs, "run_changed") as run:
+            jobs.enqueue_objects(self.tenant.pk, {"device": [d.pk]})
+            self.assertEqual(jobs.sweep(), 0)
+        run.assert_not_called()
+        self.assertEqual(ChangedHost.objects.count(), 1)
+        with mock.patch.object(jobs, "_ask_changed", return_value=True) as ask:
+            self.assertEqual(jobs.sweep(), 0)  # still within the gathering time
+            ChangedHost.objects.update(at=timezone.now() - timedelta(minutes=1))
+            self.assertEqual(jobs.sweep(), 1)
+        ask.assert_called_once_with(self.tenant.pk)
+
+    def test_a_whole_run_takes_the_waiting_hosts_along(self):
+        d = self.device("d", "17.9.4")
+        self.mark(d)
+        with mock.patch.object(jobs, "_release"):
+            jobs.run_recompute(str(self.tenant.pk))
+        self.assertFalse(ChangedHost.objects.exists())
+
+    def test_one_job_per_gathering_time(self):
+        import django_rq
+
+        d = self.device("d", "17.9.4")
+        conn = django_rq.get_connection("low")
+        key = f"danbyte:vuln:changed:{self.tenant.pk}"
+        self.addCleanup(conn.delete, key)
+        with mock.patch.object(jobs, "_queue") as queue:
+            for _ in range(20):
+                jobs.enqueue_objects(self.tenant.pk, {"device": [d.pk]})
+        queue.assert_called_once_with(jobs.run_changed, self.tenant.pk)
+
+    def test_other_tenants_hosts_in_the_list_match_nothing(self):
+        make_cve("CVE-2024-0001", xe_range("17.9.5"), score=5)
+        other_xe = Platform.objects.create(tenant=self.other, name="X", slug="x")
+        self.mark(self.device("t", "17.9.4", tenant=self.other, platform=other_xe))
+        self.assertEqual(jobs.run_changed(str(self.tenant.pk))["created"], 0)
 
     def test_tracked_keys_skip_hardware_and_disabled(self):
         dt = DeviceType.objects.create(tenant=self.tenant, name="C9300")

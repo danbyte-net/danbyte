@@ -182,7 +182,7 @@ class ChildRollupScopeTests(_ScopedMonitoringBase):
 
     def test_bulk_check_materializes_only_viewable_children(self):
         with (
-            patch("monitoring.scheduler.materialise_ip") as materialise,
+            patch("monitoring.scheduler.materialise_ips") as materialise,
             patch("monitoring.scheduler.dispatch", return_value={"jobs": 0}),
             patch("monitoring.views._seed_check_run", return_value="run-r5"),
         ):
@@ -194,7 +194,7 @@ class ChildRollupScopeTests(_ScopedMonitoringBase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["targets"], 1)
         self.assertEqual(materialise.call_count, 1)
-        self.assertEqual(materialise.call_args.args[0], self.visible)
+        self.assertEqual(list(materialise.call_args.args[0]), [self.visible])
 
 
 class CableAndTopologyScopeTests(_ScopedMonitoringBase):

@@ -107,7 +107,10 @@ export function SlaList() {
               {canDo("slaagreement", "change") && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setScheduling(true)}>
+                  <DropdownMenuItem
+                    writes="POST /api/monitoring/sla-report-schedules/{}/send-now/"
+                    onSelect={() => setScheduling(true)}
+                  >
                     Schedules…
                   </DropdownMenuItem>
                 </>
@@ -127,7 +130,11 @@ export function SlaList() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-max">
                 {catalogs.map(([key, label]) => (
-                  <DropdownMenuItem key={key} onSelect={() => setCatalog(key)}>
+                  <DropdownMenuItem
+                    writes="POST /api/monitoring/holiday-calendars/"
+                    key={key}
+                    onSelect={() => setCatalog(key)}
+                  >
                     {label}
                   </DropdownMenuItem>
                 ))}

@@ -33,6 +33,7 @@ export function DeployRetryButton({
   if (size === "icon") {
     return (
       <Button
+        writes="POST /api/deploy-runs/{}/retry/"
         variant="ghost"
         size="icon"
         className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -52,6 +53,7 @@ export function DeployRetryButton({
 
   return (
     <Button
+      writes="POST /api/deploy-runs/{}/retry/"
       variant="outline"
       size="sm"
       disabled={m.isPending}

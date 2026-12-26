@@ -1,6 +1,6 @@
 """Check every SLA agreement's burn-rate alerts.
 
-Run every minute by danbyte-sla-burn.timer: computes each rule's long and
+Run every minute by the scheduler's sla-burn job: computes each rule's long and
 short window, and notifies as a rule starts or stops firing.
 
     manage.py sla_burn
@@ -15,6 +15,8 @@ from monitoring import sla_burn
 
 class Command(BaseCommand):
     help = "Evaluate SLA burn-rate alerts."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("sla-burn", "Check SLA burn rates") as run:

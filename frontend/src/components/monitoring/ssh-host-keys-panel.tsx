@@ -7,8 +7,10 @@ import { api, apiStatus } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import type { SSHHostKey } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -49,9 +51,14 @@ interface RawAlert {
   detail: MismatchDetail | null
 }
 
+/** A device, a VM, or an address that belongs to neither. */
+type HostField = "device" | "virtual_machine" | "ip_address"
+
 /** What the panel calls its host. */
-function hostNoun(hostField: "device" | "virtual_machine"): string {
-  return hostField === "virtual_machine" ? "VM" : "device"
+function hostNoun(hostField: HostField): string {
+  return { device: "device", virtual_machine: "VM", ip_address: "address" }[
+    hostField
+  ]
 }
 
 /**
@@ -67,11 +74,12 @@ export function SSHHostKeysPanel({
 }: {
   /** The host's id: a device's, or a VM's with `hostField="virtual_machine"`. */
   deviceId: string
-  hostField?: "device" | "virtual_machine"
+  hostField?: HostField
 }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
   const canManage = canDo("sshhostkey", "add")
+  const canAccept = canDo("sshhostkey", "change")
   const [uploadOpen, setUploadOpen] = useState(false)
 
   const keys = useQuery({
@@ -98,15 +106,17 @@ export function SSHHostKeysPanel({
 
   const accept = useMutation({
     mutationFn: (id: string) =>
-      api(`/api/monitoring/ssh-host-keys/${id}/accept-observed/`, {
-        method: "POST",
-      }),
+      proven(() =>
+        api(`/api/monitoring/ssh-host-keys/${id}/accept-observed/`, {
+          method: "POST",
+        })
+      ),
     onSuccess: () => {
-      toast.success("Accepted as the expected host key")
+      toast.success("Host key accepted")
       qc.invalidateQueries({ queryKey: ["ssh-host-keys", deviceId] })
       qc.invalidateQueries({ queryKey: ["ssh-host-key-alerts", deviceId] })
     },
-    onError: apiErrorToast,
+    onError: toastUnlessCancelled,
   })
 
   const remove = useMutation({
@@ -150,6 +160,25 @@ export function SSHHostKeysPanel({
       ),
     },
     {
+      id: "accepted_for",
+      header: "Accepted for",
+      cell: (k) =>
+        !k.uploaded ? (
+          dash
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <span className="font-mono text-xs">
+              {k.accepted_for.join(", ") || "No address"}
+            </span>
+            {!k.accepted_here && (
+              <Badge variant="warning" className="whitespace-nowrap">
+                Not where it is now
+              </Badge>
+            )}
+          </span>
+        ),
+    },
+    {
       id: "last_seen",
       header: "Last seen",
       cell: (k) => (k.last_seen ? <TimeCell iso={k.last_seen} /> : dash),
@@ -160,8 +189,9 @@ export function SSHHostKeysPanel({
       cell: (k) =>
         canManage ? (
           <div className="flex justify-end gap-1">
-            {k.observed && !k.uploaded && (
+            {canAccept && !k.accepted_here && (k.observed || k.uploaded) && (
               <Button
+                writes="POST /api/monitoring/ssh-host-keys/{}/accept-observed/"
                 size="sm"
                 variant="outline"
                 disabled={accept.isPending}
@@ -171,6 +201,7 @@ export function SSHHostKeysPanel({
               </Button>
             )}
             <Button
+              writes="DELETE /api/monitoring/ssh-host-keys/{}/"
               size="icon"
               variant="ghost"
               className="size-7"
@@ -192,13 +223,16 @@ export function SSHHostKeysPanel({
       description={`the key the ${hostNoun(hostField)} is expected to present on port 22, and what's observed`}
       actions={
         canManage ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setUploadOpen(true)}
-          >
-            <Upload className="h-3.5 w-3.5" /> Add host key
-          </Button>
+          <OutsideGate type="monitoring.sshhostkey">
+            <Button
+              writes="POST /api/monitoring/ssh-host-keys/"
+              size="sm"
+              variant="outline"
+              onClick={() => setUploadOpen(true)}
+            >
+              <Upload className="h-3.5 w-3.5" /> Add host key
+            </Button>
+          </OutsideGate>
         ) : undefined
       }
     >
@@ -249,7 +283,7 @@ function UploadSSHHostKeyDialog({
   onDone,
 }: {
   deviceId: string
-  hostField: "device" | "virtual_machine"
+  hostField: HostField
   open: boolean
   onOpenChange: (open: boolean) => void
   onDone: () => void
@@ -264,13 +298,15 @@ function UploadSSHHostKeyDialog({
 
   const upload = useMutation({
     mutationFn: () =>
-      apiStatus<SSHHostKey>("/api/monitoring/ssh-host-keys/", {
-        method: "POST",
-        body: JSON.stringify({
-          [hostField]: deviceId,
-          public_key_line: line.trim(),
-        }),
-      }),
+      proven(() =>
+        apiStatus<SSHHostKey>("/api/monitoring/ssh-host-keys/", {
+          method: "POST",
+          body: JSON.stringify({
+            [hostField]: deviceId,
+            public_key_line: line.trim(),
+          }),
+        })
+      ),
     onSuccess: ({ status }) => {
       toast.success(
         status === 200
@@ -281,7 +317,7 @@ function UploadSSHHostKeyDialog({
       reset()
       onOpenChange(false)
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   const onFile = (file: File | undefined) => {
@@ -350,6 +386,7 @@ function UploadSSHHostKeyDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/ssh-host-keys/"
             type="button"
             disabled={!line.trim() || upload.isPending}
             onClick={() => upload.mutate()}

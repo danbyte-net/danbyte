@@ -67,6 +67,14 @@ GATED_FIELDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
 #: The change log's name for the same table.
 GATED_HISTORY_FIELDS = GATED_FIELDS
 
+#: What a machine's change log says about its logins (``audit.events``): which
+#: login and which user name reads only who may view its credentials.
+_LOGIN_HISTORY = ("devicecredential", "view", ("login", "login_secret", "connected_as"))
+HISTORY_ONLY_FIELDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "api.device": _LOGIN_HISTORY,
+    "api.virtualmachine": _LOGIN_HISTORY,
+}
+
 #: Relations a row names only when the caller may view the related row, per
 #: model label: ``{label: ((field, object-type slug), ...)}``. The API shows
 #: such a field as ``null`` (#413); a template reads it as undefined.
@@ -80,6 +88,9 @@ GATED_RELATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("assigned_vm", "virtualmachine"),
         ("assigned_vm_interface", "vminterface"),
     ),
+    # An assignment is its object's; the contact may be a colleague's account
+    # whose name the reader does not see (auth_api.people_scope).
+    "api.contactassignment": (("contact", "contact"),),
     # A coverage row is its device's; its contract may be one the caller
     # cannot view.
     "api.supportcoverage": (("contract", "supportcontract"),),
@@ -140,6 +151,8 @@ MASKED_NAMES: dict[str, tuple[str | None, str]] = {
     "api.applicationflow": ("name", "api.flow_names.FlowNames"),
     "api.applicationflowrequirementexclusion": ("label", "api.flow_names.FlowNames"),
     "api.supportcoverage": (None, "api.coverage_names.CoverageNames"),
+    # Its own name is plain text; its history names its I/O devices (#570).
+    "api.iosystem": (None, "api.io_systems.IoDeviceNames"),
 }
 
 
@@ -168,10 +181,11 @@ def hidden_related_spec(label: str) -> tuple[tuple[str, str, str], ...]:
     return tuple((f, slug, f"{f}_id") for f, slug in GATED_RELATIONS.get(label, ()))
 
 
-def gated_fields(user, tenant, label: str, memo: dict | None = None) -> set[str]:
+def gated_fields(user, tenant, label: str, memo: dict | None = None,
+                 table: dict | None = None) -> set[str]:
     """The fields of a ``label`` row ``user`` may not see in ``tenant``.
     ``memo`` caches the answer across one page or one render."""
-    gate = GATED_FIELDS.get(label)
+    gate = (GATED_FIELDS if table is None else table).get(label)
     if gate is None:
         return set()
     if memo is not None and label in memo:
@@ -188,7 +202,8 @@ def gated_fields(user, tenant, label: str, memo: dict | None = None) -> set[str]
 def hidden_history_fields(user, tenant, object_type: str, memo: dict | None = None) -> set[str]:
     """The fields of an ``object_type`` change-log entry ``user`` may not
     see in ``tenant``. ``memo`` caches the answer across one page."""
-    return gated_fields(user, tenant, object_type, memo)
+    table = HISTORY_ONLY_FIELDS if object_type in HISTORY_ONLY_FIELDS else None
+    return gated_fields(user, tenant, object_type, memo, table)
 
 
 class RowFieldGate:

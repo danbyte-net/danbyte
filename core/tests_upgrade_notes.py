@@ -2,6 +2,8 @@
 the endpoints and command that surface and acknowledge them."""
 from __future__ import annotations
 
+import json
+import shutil
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -198,14 +200,39 @@ class RealNotesTests(APITestCase):
         from danbyte import __version__
 
         command = un.host_sync_command()
-        # the root steps of the release that runs, from its bundle
-        self.assertEqual(command.splitlines()[-1], "sudo ./install.sh --host-only")
-        self.assertIn(f"/releases/download/v{__version__}/danbyte-{__version__}-linux-x86_64.tar.gz\n", command)
-        self.assertIn(f"sha256sum -c danbyte-{__version__}-linux-x86_64.tar.gz.sha256", command)
+        # the root steps of the release that runs, for anyone with sudo
+        self.assertIn(f"| sudo DANBYTE_VERSION={__version__} ", command)
+        self.assertIn("sh -c 'cd /root && bash -s -- --host-only && ", command)
+        # one command, to be copied as it is
+        self.assertNotIn("#", command)
+        self.assertEqual(command.count("--host-only"), 1)
+        self.assertIn("sudo ./install.sh --host-only", un._host_card([un.NOTES[0]])["body"])
         note = next(n for n in un.NOTES if n.id == "0.16.12-logrotate")
         self.assertTrue(note.as_dict()["snippet"].startswith(f"{command}\n# or by hand:\n"))
         wildcard = next(n for n in un.NOTES if n.id == "0.17.0-wildcard-access")
         self.assertNotIn("install.sh", wildcard.as_dict()["snippet"])
+
+    def test_the_stamp_ends_the_root_steps_when_nginx_cannot_be_read(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        note = next(n for n in un.NOTES if n.id == "0.22.0-nginx-library-csp")
+        want = un.host_sources_digest()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(un, "HOST_SYNC_STAMP", str(Path(d) / "s.json")), \
+                mock.patch.object(un, "_site_config", return_value=None):
+            self.assertFalse(un._done(note))
+            for nginx, ok, done in (("re-rendered", True, True), ("fresh", True, True),
+                                    ("current", True, True), ("edited", True, False),
+                                    ("off", True, False), ("re-rendered", False, False)):
+                Path(un.HOST_SYNC_STAMP).write_text(
+                    json.dumps({"sources": want, "ok": ok, "nginx": nginx}))
+                self.assertEqual(un._done(note), done, (nginx, ok))
+            Path(un.HOST_SYNC_STAMP).write_text(
+                json.dumps({"sources": "0" * 64, "ok": True, "nginx": "fresh"}))
+            self.assertFalse(un._done(note))
 
     def test_no_step_has_root_run_a_file_from_the_app_directory(self):
         # The app directory belongs to the service account: a script or a
@@ -279,6 +306,7 @@ class RealNotesTests(APITestCase):
         self.assertEqual(note.platforms, ("systemd",))
         template = (Path(settings.BASE_DIR) / "deploy/nginx/danbyte.prod.conf.template").read_text()
         new = re.search(r'add_header Content-Security-Policy "[^"]*" always;', template).group(0)
+        new = new.replace(f" {un._LIBRARY_HOST}", "")  # added later, after these
         old = new.replace(" https://services.nvd.nist.gov https://api.first.org"
                           " https://api.osv.dev", "")
         self.assertNotEqual(old, new)
@@ -325,6 +353,41 @@ class RealNotesTests(APITestCase):
             self.assertTrue(un._wasm_csp_allows_models())
         with patch("core.upgrade_notes._site_config", return_value=None):
             self.assertFalse(un._wasm_csp_allows_models())
+        if not shutil.which("sed") or not shutil.which("sh"):
+            return
+        command = note.snippet.replace("\\\n", " ")
+        line = next(ln for ln in command.splitlines() if "sudo sed" in ln)
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "danbyte.conf"
+            conf.write_text(old + "\n")
+            script = line.replace("/etc/nginx/sites-available/danbyte.conf",
+                                  shlex.quote(str(conf))).replace("sudo ", "")
+            for _ in range(2):  # idempotent: the grep guard skips the second
+                subprocess.run(["sh", "-c", script], check=True)
+                self.assertEqual(conf.read_text(), new + "\n")
+
+    def test_the_library_csp_step_turns_the_old_policy_into_the_shipped_one(self):
+        # Browse library through the browser: the same for the library's host.
+        import re
+        import shlex
+        import shutil
+        import subprocess
+
+        from django.conf import settings
+
+        note = next(n for n in un.NOTES if n.id == "0.22.0-nginx-library-csp")
+        self.assertTrue(note.host)
+        self.assertEqual(note.platforms, ("systemd",))
+        template = (Path(settings.BASE_DIR) / "deploy/nginx/danbyte.prod.conf.template").read_text()
+        new = re.search(r'add_header Content-Security-Policy "[^"]*" always;', template).group(0)
+        old = new.replace(f" {un._LIBRARY_HOST}", "")
+        self.assertNotEqual(old, new)
+        with patch("core.upgrade_notes._site_config", return_value=old):
+            self.assertFalse(un._library_csp_allows_browser())
+        with patch("core.upgrade_notes._site_config", return_value=new):
+            self.assertTrue(un._library_csp_allows_browser())
+        with patch("core.upgrade_notes._site_config", return_value=None):
+            self.assertFalse(un._library_csp_allows_browser())
         if not shutil.which("sed") or not shutil.which("sh"):
             return
         command = note.snippet.replace("\\\n", " ")
@@ -484,10 +547,44 @@ class HostCardTests(APITestCase):
         pending = self.client.get("/api/system/upgrade-notes/").json()["pending"]
         self.assertEqual([n["id"] for n in pending], [un.HOST_STEPS_ID, "1.1.0-plain"])
         card = pending[0]
-        self.assertEqual(card["snippet"].splitlines()[-1], "sudo ./install.sh --host-only")
+        self.assertEqual(card["snippet"], un.host_sync_command())
+        self.assertIn("sudo ./install.sh --host-only", card["body"])
         self.assertEqual([p["id"] for p in card["parts"]], ["1.1.0-nginx", "1.0.0-unit"])
         self.assertEqual(card["parts"][0]["snippet"], "sudo nginx -t")
         r = self.client.post("/api/system/upgrade-notes/ack/", {"ids": [un.HOST_STEPS_ID]},
                              format="json")
         self.assertEqual([n["id"] for n in r.json()["pending"]], ["1.1.0-plain"])
         self.assertEqual(sorted(r.json()["done"]), ["1.0.0-unit", "1.1.0-nginx"])
+
+
+class HardenNoteTests(APITestCase):
+    """A hardened server whose release needs a port that its firewall keeps
+    closed: an upgrade from the web app has no root to open it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.answers, self.ports = self.tmp / "harden.json", self.tmp / "ports.json"
+        for name, path in (("HARDEN_ANSWERS", self.answers), ("HARDEN_PORTS", self.ports)):
+            p = patch.object(un, name, str(path))
+            p.start()
+            self.addCleanup(p.stop)
+        self.note = next(n for n in un.NOTES if n.id.endswith("-harden-ports"))
+
+    def test_only_a_hardened_server_with_a_new_port_has_the_step(self):
+        listed = un._release_ports()
+        self.assertTrue(listed)
+        self.assertTrue(self.note.check())                       # not hardened
+        self.answers.write_text("{}")
+        self.ports.write_text(json.dumps({"version": 1, "ports": listed}))
+        self.assertTrue(self.note.check())                       # nothing new
+        self.ports.write_text(json.dumps({"version": 1, "ports": listed[:1]}))
+        self.assertFalse(self.note.check())
+        self.assertIn(f"{listed[1]['port']}/tcp", self.note.as_dict()["body"])
+        self.assertEqual(self.note.as_dict()["snippet"], "sudo danbyte-harden update")
+
+    def test_a_new_port_is_a_new_step(self):
+        with patch.object(un, "_release_ports", return_value=[
+                {"since": "0.9.0"}, {"since": "0.24.0"}, {"since": "0.3.1"}]):
+            self.assertEqual(un._newest_port(), "0.24.0")
+        self.assertEqual(self.note.id, f"{un._newest_port()}-harden-ports")

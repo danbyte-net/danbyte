@@ -1,4 +1,4 @@
-import { Combobox } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
 
 import { Field } from "./field"
 
@@ -14,6 +14,8 @@ export function FormStatusSelect({
   options,
   noneLabel = "No status",
   placeholder = "Pick status",
+  searchPlaceholder = "Search statuses…",
+  emptyText = "No statuses.",
   error,
 }: {
   label?: string
@@ -23,10 +25,21 @@ export function FormStatusSelect({
   options: { id: string; name: string; color?: string | null }[]
   noneLabel?: string
   placeholder?: string
+  searchPlaceholder?: string
+  emptyText?: string
   error?: string
 }) {
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field
+      label={label}
+      hint={
+        valueNote(
+          options.map((s) => ({ value: s.id })),
+          value
+        ) ?? hint
+      }
+      error={error}
+    >
       <Combobox
         value={value}
         onChange={onChange}
@@ -38,8 +51,8 @@ export function FormStatusSelect({
         }))}
         noneLabel={noneLabel}
         placeholder={placeholder}
-        searchPlaceholder="Search statuses…"
-        emptyText="No statuses."
+        searchPlaceholder={searchPlaceholder}
+        emptyText={emptyText}
       />
     </Field>
   )

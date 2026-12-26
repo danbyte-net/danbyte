@@ -27,6 +27,7 @@ import { useRegisterAddActions } from "@/components/device-add-actions"
 import { buildRearPortColumns } from "@/components/columns/rear-port-columns"
 import { buildFrontPortColumns } from "@/components/columns/front-port-columns"
 import { useMe } from "@/lib/use-me"
+import { canStartCable } from "@/lib/cable-rights"
 
 /** The cabled-state chips' filter, seeded from the URL (the utilization card's
  * drill-down) and counted over one port type's rows. */
@@ -64,7 +65,7 @@ export function DeviceRearPortsPane({
   const canEdit = canDo("rearport", "change")
   const canDelete = canDo("rearport", "delete")
   const canEditCable = canDo("cable", "change")
-  const canConnect = canDo("cable", "add")
+  const canConnect = canStartCable(canDo)
   const canReserve = canDo("portreservation", "add")
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<RearPort | null>(null)
@@ -205,7 +206,7 @@ export function DeviceFrontPortsPane({
   const canEdit = canDo("frontport", "change")
   const canDelete = canDo("frontport", "delete")
   const canEditCable = canDo("cable", "change")
-  const canConnect = canDo("cable", "add")
+  const canConnect = canStartCable(canDo)
   const canReserve = canDo("portreservation", "add")
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<FrontPort | null>(null)

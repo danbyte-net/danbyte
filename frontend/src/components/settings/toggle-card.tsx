@@ -1,3 +1,4 @@
+import { PageGate } from "@/components/change-sets/write-gate"
 import { cardAnchor } from "@/components/settings/settings-card"
 import { Badge } from "@/components/ui/badge"
 import { InfoTip } from "@/components/ui/info-tip"
@@ -67,12 +68,14 @@ export function ToggleCard({
           )}
         </div>
         {onCheckedChange && (
-          <Switch
-            checked={checked}
-            disabled={disabled}
-            onCheckedChange={onCheckedChange}
-            aria-label={title}
-          />
+          <PageGate>
+            <Switch
+              checked={checked}
+              disabled={disabled}
+              onCheckedChange={onCheckedChange}
+              aria-label={title}
+            />
+          </PageGate>
         )}
       </div>
 

@@ -16,6 +16,7 @@ import { apiAll } from "@/lib/api-all"
 import type { Certificate, CertificateAssignment, Paginated } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -280,22 +281,28 @@ export function CertificatesPanel({
                 emptyText="No unassigned certificates."
               />
             </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!pick || assign.isPending}
-              onClick={() => pick && assign.mutate(pick)}
-            >
-              <Plus className="h-3.5 w-3.5" /> Assign
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setUploadOpen(true)}
-            >
-              <Upload className="h-3.5 w-3.5" /> Upload
-            </Button>
+            <OutsideGate type="monitoring.certificate">
+              <Button
+                writes="POST /api/monitoring/certificate-assignments/"
+                type="button"
+                size="sm"
+                disabled={!pick || assign.isPending}
+                onClick={() => pick && assign.mutate(pick)}
+              >
+                <Plus className="h-3.5 w-3.5" /> Assign
+              </Button>
+            </OutsideGate>
+            <OutsideGate type="monitoring.certificate">
+              <Button
+                writes="POST /api/monitoring/certificates/"
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setUploadOpen(true)}
+              >
+                <Upload className="h-3.5 w-3.5" /> Upload
+              </Button>
+            </OutsideGate>
           </>
         ) : undefined
       }
@@ -356,6 +363,7 @@ export function CertificatesPanel({
             </span>
             {canAssign && m.detail?.binding_id && (
               <Button
+                writes="POST /api/monitoring/certificate-assignments/accept-served/"
                 type="button"
                 size="sm"
                 variant="outline"

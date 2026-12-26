@@ -10,6 +10,8 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
+import { QuantumSafetyValueRow } from "@/components/cells/quantum-safety-cell"
+import { Badge } from "@/components/ui/badge"
 import { RevealPskButton } from "@/components/reveal-psk-button"
 import { IPSecProfileDeleteDialog } from "@/components/ipsec-profile-delete-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
@@ -112,25 +114,64 @@ function Body({ profile: p }: { profile: IPSecProfile }) {
   )
 }
 
-/** The crypto parameters, which are the whole point of the object - read them
- * here before you change a profile that tunnels already depend on. */
 /** "Stored" plus a reveal button, or a plain "Not set". The key itself is
  * never in the page payload - revealing is a separate, audited request that
  * needs the `reveal` grant on IPsec profiles (#168). */
-function PskRow({ profile }: { profile: IPSecProfile }) {
+function KeyRow({
+  profile,
+  field,
+  label,
+}: {
+  profile: IPSecProfile
+  field: "psk" | "ppk"
+  label: string
+}) {
   const { canDo } = useMe()
-  if (!profile.psk_set)
+  if (!profile[`${field}_set`])
     return <span className="text-muted-foreground">Not set</span>
   return (
     <span className="flex items-center gap-1.5">
       <span className="font-mono text-[13px]">••••••••</span>
       {canDo("ipsecprofile", "reveal") && (
-        <RevealPskButton id={profile.id} endpoint="/api/ipsec-profiles" />
+        <RevealPskButton
+          id={profile.id}
+          endpoint="/api/ipsec-profiles"
+          field={field}
+          label={label}
+        />
       )}
     </span>
   )
 }
 
+/** A group by number and name; one the list calls weak says so. */
+function GroupValue({
+  label,
+  judgement,
+}: {
+  label: string
+  judgement: IPSecProfile["dh_group_judgement"]
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="num">{label}</span>
+      {judgement === "weak" && <Badge variant="warning">Weak</Badge>}
+      {judgement === "" && <Badge variant="outline">Not a known group</Badge>}
+    </span>
+  )
+}
+
+/** An IPsec setting; empty means the IKE one applies. */
+function IpsecValue({ value }: { value: string }) {
+  return value ? (
+    <span className="font-mono text-[13px]">{value}</span>
+  ) : (
+    <span className="text-muted-foreground">Same as IKE</span>
+  )
+}
+
+/** The crypto parameters, which are the whole point of the object - read them
+ * here before you change a profile that tunnels already depend on. */
 function IPSecProfileOverview({ profile: p }: { profile: IPSecProfile }) {
   const { humanIds } = useMe()
 
@@ -164,11 +205,26 @@ function IPSecProfileOverview({ profile: p }: { profile: IPSecProfile }) {
         </span>
       ),
     },
-    { label: "DH group", value: <span className="num">{p.dh_group}</span> },
+    {
+      label: "DH group",
+      value: (
+        <GroupValue
+          label={p.dh_group_display}
+          judgement={p.dh_group_judgement}
+        />
+      ),
+    },
     {
       label: "PFS group",
       value:
-        p.pfs_group != null ? <span className="num">{p.pfs_group}</span> : dash,
+        p.pfs_group != null ? (
+          <GroupValue
+            label={p.pfs_group_display}
+            judgement={p.pfs_group_judgement}
+          />
+        ) : (
+          dash
+        ),
     },
     {
       label: "SA lifetime",
@@ -179,7 +235,66 @@ function IPSecProfileOverview({ profile: p }: { profile: IPSecProfile }) {
           dash
         ),
     },
-    { label: "Pre-shared key", value: <PskRow profile={p} /> },
+    {
+      label: "Pre-shared key",
+      value: <KeyRow profile={p} field="psk" label="Pre-shared key" />,
+    },
+  ]
+
+  const ipsec: KvRow[] = [
+    {
+      label: "Encryption",
+      value: <IpsecValue value={p.ipsec_encryption_display} />,
+    },
+    {
+      label: "Authentication",
+      value: <IpsecValue value={p.ipsec_authentication_display} />,
+    },
+    {
+      label: "SA lifetime",
+      value: (
+        <IpsecValue
+          value={
+            p.ipsec_lifetime != null
+              ? `${p.ipsec_lifetime.toLocaleString()} s`
+              : ""
+          }
+        />
+      ),
+    },
+  ]
+
+  const off = <span className="text-muted-foreground">Off</span>
+  const postQuantum: KvRow[] = [
+    {
+      label: "Key exchange",
+      value: <QuantumSafetyValueRow value={p.quantum_safety} />,
+    },
+    {
+      label: "Additional exchange",
+      value: p.additional_key_exchanges.length
+        ? `${p.additional_key_exchanges_display.join(", then ")} · ${p.kem_policy_display}`
+        : off,
+    },
+    {
+      label: "PPK",
+      value: p.ppk_policy ? p.ppk_policy_display : off,
+    },
+    ...(p.ppk_policy
+      ? [
+          { label: "PPK ID", value: p.ppk_id || dash },
+          {
+            label: "Key",
+            value: (
+              <KeyRow
+                profile={p}
+                field="ppk"
+                label="Post-quantum pre-shared key"
+              />
+            ),
+          },
+        ]
+      : []),
   ]
 
   const record: KvRow[] = [
@@ -191,6 +306,8 @@ function IPSecProfileOverview({ profile: p }: { profile: IPSecProfile }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <KvCard title="Profile" rows={details} />
       <KvCard title="Crypto" rows={crypto} />
+      <KvCard title="Post-quantum" rows={postQuantum} />
+      <KvCard title="IPsec" rows={ipsec} />
       <KvCard title="Record" rows={record} />
     </div>
   )

@@ -97,6 +97,7 @@ export function VirtualChassisForm({
         objectType: "api.virtualchassis",
         endpoint: "/api/virtual-chassis/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

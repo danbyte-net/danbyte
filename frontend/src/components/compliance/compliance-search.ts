@@ -1,7 +1,9 @@
+import { decodeText } from "@/lib/url-filters"
 import type { ComplianceSeverity, ComplianceSummary } from "@/lib/api"
 
 import { SEVERITY_LABEL, SEVERITY_RANK } from "./compliance-shared"
 
+/** `rules` is only read, from old links: the route sends them to `/rules`. */
 export type ComplianceTab = "overview" | "violations" | "rules"
 export type RuleGrouping = "none" | "type" | "severity"
 
@@ -31,7 +33,7 @@ export interface ComplianceSearch {
   rq?: string
   /** Overview: `1` hides the rules that pass. */
   failing?: "1"
-  /** Overview and Rules: group the rules. */
+  /** Overview: group the rules. */
   by?: Exclude<RuleGrouping, "none">
 }
 
@@ -57,7 +59,7 @@ export function normalizeComplianceSearch(
     s.tab === "violations" || s.tab === "rules" ? s.tab : "overview"
   return {
     tab,
-    q: optStr(s.q),
+    q: decodeText(s.q) || undefined,
     severity: optStr(s.severity),
     type: optStr(s.type),
     rule: optStr(s.rule),
@@ -66,7 +68,7 @@ export function normalizeComplianceSearch(
     tag: optStr(s.tag),
     state: optStr(s.state),
     group: s.group === "rule" ? "rule" : undefined,
-    rq: optStr(s.rq),
+    rq: decodeText(s.rq) || undefined,
     failing: s.failing === "1" || s.failing === 1 ? "1" : undefined,
     by: s.by === "type" || s.by === "severity" ? s.by : undefined,
   }

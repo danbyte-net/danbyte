@@ -42,6 +42,8 @@ import re
 import yaml
 from django.utils.text import slugify
 
+from core import safe_yaml
+
 from .dcim_choices import (
     AIRFLOW_CHOICES,
     AUX_PORT_TYPE_CHOICES,
@@ -54,9 +56,9 @@ from .models import (
     ConsoleServerPortTemplate,
     DeviceBayTemplate,
     DeviceType,
-    InventoryItemTemplate,
     FrontPortTemplate,
     InterfaceTemplate,
+    InventoryItemTemplate,
     Manufacturer,
     ModuleBayTemplate,
     ModuleFrontPortTemplate,
@@ -410,7 +412,7 @@ def import_devicetype_yaml(
     """
     if data is None:
         try:
-            data = yaml.safe_load(text)
+            data = safe_yaml.load(text)
         except yaml.YAMLError as exc:
             return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
@@ -690,6 +692,40 @@ def allowed_kinds(user, tenant) -> set[str]:
     return {k for k, slug in KIND_RBAC.items() if rbac.has_action(user, tenant, slug, "add")}
 
 
+def import_owning_site(user, tenant):
+    """The site a library import's new types belong to, or None (the whole
+    tenant). Under enhanced site separation a site-limited importer's types
+    are local to their one editable site; with several there is no telling
+    which, so it is refused."""
+    from rest_framework.exceptions import PermissionDenied
+
+    from auth_api import rbac
+    from core.effective_settings import separation_enabled
+
+    from .models import Site
+
+    if user.is_superuser or not separation_enabled(tenant):
+        return None
+    editable = rbac.editable_sites(user, tenant)
+    if not isinstance(editable, set):
+        return None
+    if not editable:
+        # Changes nothing at any site, such as somebody who only looks after the
+        # catalog (#619): then it is what they may add that counts.
+        adds = [scope for slug in ("devicetype", "moduletype", "racktype")
+                if (scope := rbac.site_scope(user, tenant, slug, "add")) is None or scope]
+        if adds and all(scope is None for scope in adds):
+            return None
+        editable = set().union(*(scope or () for scope in adds))
+    if len(editable) != 1:
+        raise PermissionDenied(
+            "Your rights cover several sites, so Danbyte can't tell which site the types "
+            "belong to. Ask an administrator to import them."
+            if editable else "You can't add types at any site."
+        )
+    return Site.objects.filter(tenant=tenant, pk=next(iter(editable))).first()
+
+
 def import_yaml_auto(
     tenant, text: str, *, stack_positions: bool = False, owning_site=None,
     image_inventory: set[str] | None = None, allowed: set[str] | None = None,
@@ -698,7 +734,7 @@ def import_yaml_auto(
     :func:`detect_kind`). ``allowed`` limits the kinds the caller may create
     (None = any). The result gains ``"kind"`` so the UI can label the row."""
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return {**_err(f"Not valid YAML: {exc}"), "kind": "device-type"}
     kind = detect_kind(data)
@@ -923,7 +959,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
     device-type importer; a ``model3d:`` block and ``comments`` links are
     handled as there."""
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
@@ -1007,7 +1043,7 @@ def import_racktype_yaml(tenant, text: str, *, kit_vendor: str = "") -> dict:
     from .rack_kits import read_look, set_look
 
     try:
-        data = yaml.safe_load(text)
+        data = safe_yaml.load(text)
     except yaml.YAMLError as exc:
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):

@@ -115,6 +115,9 @@ class ZabbixConnection(TimestampedModel):
     #: credential to another system, and one is not the other. Only ever set on
     #: a host Danbyte is creating - after that the macro is Zabbix's.
     send_snmp_credentials = models.BooleanField(default=False)
+    #: As ``PrtgConnection.logins_held``: none is sent until somebody who may
+    #: send logins on says so.
+    logins_held = models.BooleanField(default=False, db_default=False)
 
     #: Zabbix trigger severity (0-5, as a string key) -> Danbyte status.
     #: Editable because where an estate draws the line between "worth a colour"

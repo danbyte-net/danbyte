@@ -23,13 +23,30 @@ from .object_types import ACCESS_TYPES
 # Contract cost and SLA service credits. Migration 0031 keeps a frozen copy.
 MONEY_VERBS: tuple[str, ...] = ("view_credits", "view_cost")
 
+# Deploying blueprints. Migration 0070 keeps a frozen copy. An administrator
+# could grant it to themselves, so leaving it out protected nothing.
+ADMIN_DEPLOY_VERBS: tuple[str, ...] = ("deploy",)
+
+# Change sets (#582). Migration 0074 keeps frozen copies. Merging puts live only
+# what its holder may save live anyway, so whoever changes things may merge.
+# Approving is the second person's part, so administrators have it until they
+# give it to others. merge_unapproved is in no built-in grant: it is given by a
+# grant that names change sets (object_types.NAMED_ONLY_VERBS).
+MERGE_VERBS: tuple[str, ...] = ("merge",)
+APPROVE_VERBS: tuple[str, ...] = ("approve",)
+# The business approval, in 0076: administrators have it until they give it to
+# the people who decide when things go live.
+BUSINESS_VERBS: tuple[str, ...] = ("approve_business",)
+
 # (group, description, actions, object types)
 BUILTINS = [
     ("Administrator", "Full access to everything.",
-     ["view", "add", "change", "delete", *MONEY_VERBS], ["*", *ACCESS_TYPES]),
+     ["view", "add", "change", "delete", *MONEY_VERBS, *ADMIN_DEPLOY_VERBS,
+      *MERGE_VERBS, *APPROVE_VERBS, *BUSINESS_VERBS],
+     ["*", *ACCESS_TYPES]),
     ("Operator",
      "Create and edit, but not delete. No access to users, groups or permissions.",
-     ["view", "add", "change"], ["*"]),
+     ["view", "add", "change", *MERGE_VERBS], ["*"]),
     ("Read-only",
      "View everything except users, groups and permissions; change nothing.",
      ["view"], ["*"]),
@@ -42,7 +59,21 @@ def grant_names(name: str) -> tuple[str, str]:
     return (f"{name} - all objects", f"{name} — all objects")
 
 
+def view_everything() -> dict:
+    """What the Read-only group's grant reaches, as ObjectPermission fields."""
+    actions, types = next((a, t) for name, _, a, t in BUILTINS if name == "Read-only")
+    return {"object_types": list(types), "actions": list(actions)}
+
+
 def ensure_builtin_groups() -> None:
+    from audit.access import together
+    from audit.context import by_the_system
+
+    with together(), by_the_system("Built-in groups"):
+        _ensure_builtin_groups()
+
+
+def _ensure_builtin_groups() -> None:
     from django.contrib.auth.models import Group
 
     from .models import GroupProfile, ObjectPermission

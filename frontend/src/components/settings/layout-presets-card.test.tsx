@@ -77,8 +77,8 @@ const PRESET: LayoutPreset = {
   users: [],
   groups: [{ id: 7, name: "noc" }],
   tables: {
-    devices: { shown: 8, hidden: 3, pinned: 1 },
-    prefixes: { shown: 5, hidden: 0, pinned: 0 },
+    devices: { shown: 8, hidden: 3, pinned: 1, widths: 2 },
+    prefixes: { shown: 5, hidden: 0, pinned: 0, widths: 0 },
   },
   updated_at: null,
   created_by: "admin",
@@ -134,6 +134,7 @@ describe("PresetDialog", () => {
     const onClose = mount(PRESET)
     expect(screen.getByText("8 shown")).toBeTruthy()
     expect(screen.getByText("1 pinned")).toBeTruthy()
+    expect(screen.getByText("2 resized")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /^Remove Prefixes/ }))
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -158,16 +159,16 @@ describe("PresetDialog", () => {
   it("counts before resetting personal layouts, then resets", async () => {
     mount(PRESET)
     fireEvent.click(
-      screen.getByRole("button", { name: "Reset personal layouts" })
+      screen.getByRole("button", { name: "Delete the users' own layouts" })
     )
     expect(
       await screen.findByText(
-        "6 saved layouts of 4 users across 2 tables go back to this preset."
+        "6 layouts of 4 users will be deleted. They get this preset."
       )
     ).toBeTruthy()
     expect(writes()).toHaveLength(1)
     expect(writes()[0].body).toEqual({ dry_run: true })
-    fireEvent.click(screen.getByRole("button", { name: "Reset" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(writes()).toHaveLength(2))
     expect(writes()[1].body).toEqual({ dry_run: false })
   })

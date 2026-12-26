@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { toast } from "sonner"
+import { apiErrorToast } from "@/lib/api-toast"
 import {
   Expand,
   MapPin,
@@ -29,6 +30,7 @@ import {
   type SiteMapMarker,
   type SiteMapOutline,
   type SiteMapCable,
+  type SiteMapCableBundle,
   type SiteMapPayload,
   type SiteMapSite,
   type CableRoute,
@@ -102,6 +104,7 @@ import {
 } from "@/components/hidden-objects"
 import { HiddenChip } from "@/components/hidden-chip"
 import {
+  BundleInspector,
   CableInspector,
   ConnectionInspector,
   DeviceInspector,
@@ -110,6 +113,7 @@ import {
   ProviderNetworkInspector,
   SiteInspector,
 } from "@/components/site-map/inspector"
+import { BundleCables, bundleTitle } from "@/components/site-map/bundle-cables"
 import { SiteMapDisplayMenu } from "@/components/site-map/display-menu"
 import { buildDependenciesLayer } from "@/components/site-map/dependencies-layer"
 import type { SiteMapLayers } from "@/components/site-map/display-menu"
@@ -142,6 +146,7 @@ import {
   buildReshapeLayer,
 } from "@/components/site-map/route-editor"
 import {
+  buildDrawnBundles,
   buildDrawnCables,
   buildDrawnCablesLayer,
 } from "@/components/site-map/cable-geo-route"
@@ -664,7 +669,9 @@ function MapBody({ data }: { data: SiteMapPayload }) {
   const drawnCablesRef = useRef<L.LayerGroup | null>(null)
 
   // Every cable with two placeable ends - drawn whether or not it's routed.
-  const cablesQuery = useMapCables()
+  const selectedCable = selected?.kind === "cable" ? selected.id : null
+  const [picked, setPicked] = useState<string | null>(null)
+  const { cables, bundles } = useMapCables(picked ?? trace)
   // An end is hidden when its device is, or when its site is - a device with
   // no coordinates of its own is drawn at its site's point and never appears
   // in the map's device list, so the device check alone would miss it.
@@ -673,10 +680,9 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       hiddenDeviceIds.has(e.device_id) ||
       (e.site_id !== null && hiddenSiteIds.has(e.site_id))
     const out = new Set<string>()
-    for (const c of cablesQuery.data?.cables ?? [])
-      if (gone(c.a) || gone(c.z)) out.add(c.id)
+    for (const c of cables) if (gone(c.a) || gone(c.z)) out.add(c.id)
     return out
-  }, [cablesQuery.data, hiddenDeviceIds, hiddenSiteIds])
+  }, [cables, hiddenDeviceIds, hiddenSiteIds])
   // A route whose every cable is hidden is drawing an empty channel. One with
   // no cables at all is a planned duct and stays.
   const shownRoutes = useMemo(
@@ -689,13 +695,23 @@ function MapBody({ data }: { data: SiteMapPayload }) {
     [routes, hiddenCableIds]
   )
   const shownCables = useMemo(
+    () => cables.filter((c) => !hiddenCableIds.has(c.id)),
+    [cables, hiddenCableIds]
+  )
+  const shownBundles = useMemo(
     () =>
-      (cablesQuery.data?.cables ?? []).filter((c) => !hiddenCableIds.has(c.id)),
-    [cablesQuery.data, hiddenCableIds]
+      bundles.filter(
+        (b) =>
+          !hiddenSiteIds.has(b.a.site_id) && !hiddenSiteIds.has(b.z.site_id)
+      ),
+    [bundles, hiddenSiteIds]
   )
   const drawnCables = useMemo(
-    () => buildDrawnCables(shownCables, shownRoutes),
-    [shownCables, shownRoutes]
+    () => [
+      ...buildDrawnCables(shownCables, shownRoutes),
+      ...buildDrawnBundles(shownBundles, connections),
+    ],
+    [shownCables, shownRoutes, shownBundles, connections]
   )
   // device id → the cable ids touching it, for popover counts + one-click
   // trace. Drawn cables only: tracing one that is hidden would highlight
@@ -817,7 +833,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       }),
     // Arcs and cable ends are drawn at the site's point, so they move too.
     onSuccess: (_, v) => invalidateSiteViews(qc, [v.id]),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveDevice = useMutation({
     mutationFn: ({
@@ -840,7 +856,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       qc.invalidateQueries({ queryKey: ["devices"] })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const createMarker = useMutation({
     mutationFn: ({
@@ -858,7 +874,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       setLinkPrompt({ id: created.id, typeName: v.typeName, roleId: v.roleId })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveMarker = useMutation({
     mutationFn: ({ id, lat, lng }: { id: string; lat: number; lng: number }) =>
@@ -870,7 +886,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         }),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const deleteMarker = useMutation({
     mutationFn: (id: string) =>
@@ -879,7 +895,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidate()
       setSelected(null)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const updateMarker = useMutation({
     mutationFn: ({
@@ -894,7 +910,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(patch),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const linkMarkerDevice = useMutation({
     mutationFn: ({ id, deviceId }: { id: string; deviceId: string | null }) =>
@@ -903,7 +919,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify({ device_id: deviceId }),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const invalidateRoutes = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["cable-routes"] })
@@ -920,7 +936,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       setSelectedRouteId(r.id)
       toast.success(`Added ${r.name}`)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const patchRoute = useMutation({
     mutationFn: ({
@@ -935,7 +951,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(patch),
       }),
     onSuccess: invalidateRoutes,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const deleteRoute = useMutation({
     mutationFn: (id: string) =>
@@ -944,7 +960,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
       invalidateRoutes()
       setSelectedRouteId(null)
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
 
   const fovBody = (fov: SiteMapFov | null) => ({
@@ -960,7 +976,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(fovBody(fov)),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const saveMarkerFov = useMutation({
     mutationFn: ({ id, fov }: { id: string; fov: SiteMapFov | null }) =>
@@ -969,7 +985,7 @@ function MapBody({ data }: { data: SiteMapPayload }) {
         body: JSON.stringify(fovBody(fov)),
       }),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => apiErrorToast(e),
   })
   const moveSiteRef = useRef(moveSite)
   const moveDeviceRef = useRef(moveDevice)
@@ -1536,6 +1552,12 @@ function MapBody({ data }: { data: SiteMapPayload }) {
     selected?.kind === "cable"
       ? (shownCables.find((c) => c.id === selected.id) ?? null)
       : null
+  const selBundle = shownBundles.find((b) => b.id === selectedCable) ?? null
+  const pickCable = (id: string) => {
+    setPicked(id)
+    setHighlightCableIds(new Set([id]))
+    setSelected({ kind: "cable", id })
+  }
   const selNetwork =
     selected?.kind === "provider_network"
       ? (shownNetworks.find((pn) => pn.id === selected.id) ?? null)
@@ -2106,6 +2128,16 @@ function MapBody({ data }: { data: SiteMapPayload }) {
                     onClose={() => setSelected(null)}
                   />
                 )}
+                {!selectedRoute && selBundle && (
+                  <BundlePopover
+                    bundle={selBundle}
+                    onPick={pickCable}
+                    onClose={() => {
+                      setSelected(null)
+                      setHighlightCableIds(new Set())
+                    }}
+                  />
+                )}
                 {!selectedRoute && selCable && (
                   <CablePopover
                     cable={selCable}
@@ -2206,6 +2238,16 @@ function MapBody({ data }: { data: SiteMapPayload }) {
             network={selNetwork}
             onFocusConnection={(id) => setSelected({ kind: "connection", id })}
             onClose={() => setSelected(null)}
+          />
+        )}
+        {!selectedRoute && selBundle && (
+          <BundleInspector
+            bundle={selBundle}
+            onPick={pickCable}
+            onClose={() => {
+              setSelected(null)
+              setHighlightCableIds(new Set())
+            }}
           />
         )}
         {!selectedRoute && selCable && (
@@ -2355,6 +2397,7 @@ function MarkerLinkDialog({
             />
           </Field>
           <DevicePicker
+            allSites
             label="Linked device (optional)"
             value={deviceId}
             onChange={setDeviceId}
@@ -2831,6 +2874,23 @@ function MarkerPopover({
   )
 }
 
+function BundlePopover({
+  bundle: b,
+  onPick,
+  onClose,
+}: {
+  bundle: SiteMapCableBundle
+  onPick: (cableId: string) => void
+  onClose: () => void
+}) {
+  return (
+    <div className="grid gap-2">
+      <PopHeader title={bundleTitle(b)} onClose={onClose} />
+      <BundleCables bundle={b} onPick={onPick} className="max-h-48" />
+    </div>
+  )
+}
+
 function CablePopover({
   cable: c,
   onClose,
@@ -2919,7 +2979,11 @@ function MarkerDeviceLink({
           </button>
         </div>
       ) : (
-        <DevicePicker value={null} onChange={(id) => id && onLink(id)} />
+        <DevicePicker
+          allSites
+          value={null}
+          onChange={(id) => id && onLink(id)}
+        />
       )}
     </div>
   )

@@ -4,15 +4,16 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useWorkingSet } from "@/lib/change-set"
 import {
   BatchFailure,
   IDS_PER_CALL,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { toFieldSpec } from "@/lib/use-editable-fields"
 import { Button } from "@/components/ui/button"
 import {
@@ -197,6 +198,7 @@ function EditForm({
   const [cfValues, setCfValues] = useState<Record<string, unknown>>({})
   const [progress, setProgress] = useState<BatchProgress | null>(null)
   const options = useFieldEditorOptions(fields, { tags })
+  const collecting = !!useWorkingSet()
 
   const save = useMutation({
     mutationFn: async () => {
@@ -204,14 +206,10 @@ function EditForm({
       if (addTags.length) out.add_tag_ids = addTags
       if (removeTags.length) out.remove_tag_ids = removeTags
       if (Object.keys(cfValues).length) out.custom_fields = cfValues
-      const answers = await runBatches(
+      const answers = await bulkWrite(
+        `${endpoint}bulk-update/`,
         ids,
-        IDS_PER_CALL,
-        (part) =>
-          api<{ updated: number }>(`${endpoint}bulk-update/`, {
-            method: "POST",
-            body: JSON.stringify({ ids: part, fields: out }),
-          }),
+        { fields: out },
         setProgress
       )
       return sumOf(answers, (r) => r.updated)
@@ -302,12 +300,17 @@ function EditForm({
         )}
       </div>
       <DialogFooter>
+        {collecting && (
+          <p className="mr-auto self-center text-[13px] text-muted-foreground">
+            A change set can’t take bulk edits yet.
+          </p>
+        )}
         <Button variant="outline" onClick={onClose} disabled={save.isPending}>
           Cancel
         </Button>
         <Button
           onClick={() => save.mutate()}
-          disabled={!dirty || save.isPending}
+          disabled={!dirty || save.isPending || collecting}
         >
           <PendingLabel
             label={`Apply to ${ids.length}`}

@@ -9,15 +9,15 @@ request draws and for one reader, which stack cables to draw between them:
   interface of a ``STACK_INTERFACE_TYPES`` type (the catalog's Stacking
   group: dedicated stacking ports) or one marked ``stack_port`` (a data
   port the stack runs over, its media type kept);
-* **derived** - when no stack port of the stack is cabled at all, the ring
-  by member order: a member's stack ports in natural name order, the first
+* **derived** - between stack ports that have no cable, the ring by member
+  order: a member's stack ports in natural name order, the first
   two its A and B; member *n*'s A to member *n+1*'s B, the last member back
   to the first (a two-member stack gets two cables, A1↔B2 and A2↔B1). A
   ``chain`` stack (``VirtualChassis.stack_topology``) leaves out the closing
   link. No name patterns; a member missing a port skips that link.
 
-Recorded cables always win: one cabled stack port anywhere in the stack and
-no ring is derived. A link is listed only when both ends are members drawn
+Recorded cables always win: one replaces its own link of the ring, and the
+rest stays derived. A link is listed only when both ends are members drawn
 in this request with a ``port:`` anchor for the port (api.port_plugs) -
 members the reader may not view are never in the request, so never listed
 and never linked to.
@@ -29,7 +29,7 @@ for nothing else - not utilisation, capacity or a port's connected state.
 **StackPower** (``kind: "power"``): a member's power ports of a
 ``STACK_POWER_PORT_TYPES`` type (``cisco-stackpower``), the first two in
 natural name order its A and B. Recorded: a cable between two such ports of
-the stack's members. Derived, when none is recorded: a ring by member order,
+the stack's members. Derived, between free ports: a ring by member order,
 member *n*'s B to member *n+1*'s A and the last back to the first - in
 rings of at most four (``POWER_RING_MAX``, Cisco's StackPower limit on the
 C9300): members 1-4, 5-8, … each close their own ring, a lone last member

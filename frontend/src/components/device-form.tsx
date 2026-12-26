@@ -1,4 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  FoundHint,
+  FoundPlatformHint,
+} from "@/components/discovery/found-value"
+import { useHostFindings } from "@/components/discovery/host-findings"
+import { WriteGate } from "@/components/change-sets/write-gate"
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import type { ReactNode, Ref } from "react"
 import {
   EAR_POSITION_LABELS,
   earPositions,
@@ -12,6 +25,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
 import {
+  type DeviceType,
   type DevicePortLabels,
   api,
   type Cabinet,
@@ -30,12 +44,19 @@ import {
   type Status,
   type TagOption,
 } from "@/lib/api"
-import type { ResolvedPathways } from "@/lib/api"
+import { allSites, useDefaultSite } from "@/lib/use-working-site"
+import { useDeliveryDestinations } from "@/components/send-to-site-dialog"
+import type {
+  NeighborDetail,
+  NeighborPrefill,
+  ResolvedPathways,
+} from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { channelKeyOf, channelOptions } from "@/lib/cable-ways"
 import {
   Field,
   FormCombobox,
+  FormCheckbox,
   FormFooter,
   FormColumn,
   FormColumns,
@@ -69,11 +90,17 @@ import { MM_INPUT, mmOrNull, mmText } from "@/lib/mm-field"
 import { jsonObjectText, parseJsonObject } from "@/lib/json-object"
 import { invalidateCabinetDeviceViews } from "@/lib/cabinets"
 import { invalidatePortCounts } from "@/lib/port-utilization"
+import { invalidateNeighbors } from "@/lib/neighbors"
+import { invalidateAddressHost } from "@/components/discovery/add-host"
+import {
+  NeighborConnectionSection,
+  startConnection,
+} from "@/components/neighbors/connection-section"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { DeviceCabinetFields } from "@/components/device-cabinet-fields"
 import { RackPicker } from "@/components/rack-picker"
 import { RackPlacement } from "@/components/rack-placement"
-import { fmtUnits, unitBlocker } from "@/lib/rack-placement"
+import { unitOptions as unitOptionsOf } from "@/lib/rack-placement"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import {
@@ -99,6 +126,7 @@ import {
 } from "@/components/topology/diagram/card-lines-dialog"
 import { inheritedCardLines } from "@/components/topology/diagram/card-lines"
 import { useMe } from "@/lib/use-me"
+import { quickAddScope, localConflict, scopedOptions } from "@/lib/locality"
 import {
   ScanExemptField,
   useScanExemptDraft,
@@ -128,6 +156,7 @@ export interface DeviceFormProps {
   /** Pre-fill rack placement (create only) - e.g. "+ Add here" from an empty
    * rack unit arrives with rack/position/face already chosen. */
   initial?: {
+    name?: string
     rackId?: string
     position?: number
     face?: "" | "front" | "rear"
@@ -150,10 +179,31 @@ export interface DeviceFormProps {
    * absent by design, so they start blank; type/role/site/etc. are pre-filled.
    * Distinct from `device` so this still POSTs a new device. */
   clone?: Partial<Device>
-  onSaved: (d: Device) => void
+  /** `send`: the Send to site box was ticked. */
+  onSaved: (d: Device, opts?: { send?: boolean }) => void
   /** After a name range (`sw-[1-10]`) created several devices at once. */
   onSavedMany?: (r: DeviceBulkCreateResult) => void
   onCancel: () => void
+  /** Unsaved values from {@link DeviceFormHandle.snapshot}, laid over the
+   * device once on mount - the edit page's Add IP round trip. */
+  draft?: DeviceFormDraft | null
+  /** Hands the page a way to read the unsaved values. */
+  handle?: Ref<DeviceFormHandle>
+  /** Edit only: the IP addresses card, under Device. */
+  ipSection?: ReactNode
+  /** Create only: the neighbour this device is (#581). Saving adds both
+   * ports and the cable with it. */
+  neighbor?: NeighborDetail & { prefill: NeighborPrefill }
+  /** Create only: the address this one device is for. Saving gives it the
+   * address, with the services on it. */
+  addressId?: string
+}
+
+/** The form's own field values, by state name. */
+export type DeviceFormDraft = Record<string, unknown>
+
+export interface DeviceFormHandle {
+  snapshot: () => DeviceFormDraft
 }
 
 export function DeviceForm({
@@ -163,8 +213,13 @@ export function DeviceForm({
   onSaved,
   onSavedMany,
   onCancel,
+  draft,
+  handle,
+  ipSection,
+  neighbor,
+  addressId,
 }: DeviceFormProps) {
-  const { canDo } = useMe()
+  const { canDo, siteSeparation, editableSites } = useMe()
   const isEdit = !!device
   // Read cloneable field values from the edit object or the clone seed; identity
   // and placement fields deliberately read from `device` only, so a clone starts
@@ -189,16 +244,37 @@ export function DeviceForm({
   // offered while planning (the exempt call is not staged).
   const scanExempt = useScanExemptDraft("device", isPlanning ? null : device)
 
-  const [name, setName] = useState(device?.name ?? "")
+  // "Send to site" once created: offered where another site can be picked.
+  const destinations = useDeliveryDestinations(
+    !isEdit && !isPlanning && canDo("delivery", "add")
+  )
+  const [sendAfter, setSendAfter] = useState(false)
+
+  const [name, setName] = useState(
+    device?.name ?? initial?.name ?? neighbor?.prefill.name ?? ""
+  )
+  const [connection, setConnection] = useState(() =>
+    neighbor ? startConnection(neighbor.prefill) : null
+  )
   // A `[a-b]` range in a new device's name creates one device per name.
-  const rangeNames = isEdit ? [] : expandNameRange(name.trim())
+  // One device: a neighbour, or the one behind an address.
+  const single = !!neighbor || !!addressId
+  const rangeNames = isEdit || single ? [] : expandNameRange(name.trim())
   const isRange = rangeNames.length > 1
   const [deviceTypeId, setDeviceTypeId] = useState<string | null>(
-    seed?.device_type?.id ?? initial?.deviceTypeId ?? null
+    seed?.device_type?.id ??
+      initial?.deviceTypeId ??
+      neighbor?.prefill.device_type_id ??
+      null
   )
   const [siteId, setSiteId] = useState<string | null>(
-    seed?.site?.id ?? initial?.siteId ?? null
+    seed?.site?.id ?? initial?.siteId ?? neighbor?.prefill.site_id ?? null
   )
+  const canSendAfter =
+    !isRange &&
+    !!siteId &&
+    (destinations.data?.results ?? []).some((x) => x.id !== siteId)
+
   const [roleId, setRoleId] = useState<string | null>(seed?.role?.id ?? null)
   const [platformId, setPlatformId] = useState<string | null>(
     seed?.platform?.id ?? null
@@ -213,12 +289,16 @@ export function DeviceForm({
   const [statusId, setStatusId] = useState<string | null>(
     seed?.status?.id ?? null
   )
-  const [serial, setSerial] = useState(device?.serial_number ?? "")
+  const [serial, setSerial] = useState(
+    device?.serial_number ?? neighbor?.prefill.serial ?? ""
+  )
   const [assetTag, setAssetTag] = useState(device?.asset_tag ?? "")
   const [softwareVersion, setSoftwareVersion] = useState(
     device?.software_version ?? ""
   )
   const [warrantyEnd, setWarrantyEnd] = useState(device?.warranty_end ?? "")
+  const [expectedOn, setExpectedOn] = useState(device?.expected_on ?? "")
+  const [orderRef, setOrderRef] = useState(device?.order_ref ?? "")
   const [description, setDescription] = useState(seed?.description ?? "")
   const [rackId, setRackId] = useState<string | null>(
     device?.rack?.id ?? initial?.rackId ?? null
@@ -281,7 +361,8 @@ export function DeviceForm({
       setMountIn("rack")
   }, [fieldErrors])
   const [tagIds, setTagIds] = useState<number[]>(
-    seed?.tags?.map((t) => t.id) ?? []
+    // A copy gets a rule's tag from the rule, when it has what the rule looks for.
+    seed?.tags?.filter((t) => device || !t.automatic).map((t) => t.id) ?? []
   )
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(
     seed?.custom_fields ?? {}
@@ -322,6 +403,13 @@ export function DeviceForm({
   const [vcPriority, setVcPriority] = useState(
     device?.vc_priority != null ? String(device.vc_priority) : ""
   )
+  // ─── PLC station membership (#570) ───────────────────────────────────────
+  const [stationId, setStationId] = useState<string | null>(
+    device?.station?.id ?? null
+  )
+  const [stationSlot, setStationSlot] = useState(
+    device?.station_slot != null ? String(device.station_slot) : ""
+  )
   // The device's own topology card lines; null inherits (view, role, All
   // devices), [] is name only.
   const [topologyCard, setTopologyCard] = useState<string[] | null>(
@@ -330,9 +418,7 @@ export function DeviceForm({
   const [photoSize, setPhotoSize] = useState(
     photoSizeOf(seed?.topology_photo_size)
   )
-  const [portName, setPortName] = useState(
-    portNameOf(seed?.topology_port_name)
-  )
+  const [portName, setPortName] = useState(portNameOf(seed?.topology_port_name))
   const [icon, setIcon] = useState(seed?.icon ?? "")
 
   useEffect(() => {
@@ -350,6 +436,8 @@ export function DeviceForm({
     setAssetTag(device.asset_tag)
     setSoftwareVersion(device.software_version ?? "")
     setWarrantyEnd(device.warranty_end ?? "")
+    setExpectedOn(device.expected_on ?? "")
+    setOrderRef(device.order_ref ?? "")
     setDescription(device.description)
     setRackId(device.rack?.id ?? null)
     setPosition(device.position != null ? String(device.position) : "")
@@ -386,12 +474,86 @@ export function DeviceForm({
     setVcId(device.virtual_chassis?.id ?? null)
     setVcPosition(device.vc_position != null ? String(device.vc_position) : "")
     setVcPriority(device.vc_priority != null ? String(device.vc_priority) : "")
+    setStationId(device.station?.id ?? null)
+    setStationSlot(
+      device.station_slot != null ? String(device.station_slot) : ""
+    )
     setTopologyCard(device.topology_card ?? null)
     setPhotoSize(photoSizeOf(device.topology_photo_size))
     setPortName(portNameOf(device.topology_port_name))
     setIcon(device.icon ?? "")
     reset()
   }, [device, reset])
+
+  // Every field's value and setter, by name: what a draft holds and restores.
+  const draftFields: Record<string, readonly [unknown, (v: never) => void]> = {
+    name: [name, setName],
+    deviceTypeId: [deviceTypeId, setDeviceTypeId],
+    siteId: [siteId, setSiteId],
+    roleId: [roleId, setRoleId],
+    platformId: [platformId, setPlatformId],
+    configTemplateId: [configTemplateId, setConfigTemplateId],
+    localData: [localData, setLocalData],
+    statusId: [statusId, setStatusId],
+    serial: [serial, setSerial],
+    assetTag: [assetTag, setAssetTag],
+    softwareVersion: [softwareVersion, setSoftwareVersion],
+    warrantyEnd: [warrantyEnd, setWarrantyEnd],
+    expectedOn: [expectedOn, setExpectedOn],
+    orderRef: [orderRef, setOrderRef],
+    description: [description, setDescription],
+    rackId: [rackId, setRackId],
+    position: [position, setPosition],
+    face: [face, setFace],
+    side: [side, setSide],
+    mount: [mount, setMount],
+    mountOffset: [mountOffset, setMountOffset],
+    mountSpan: [mountSpan, setMountSpan],
+    earPosition: [earPosition, setEarPosition],
+    channelKey: [channelKey, setChannelKey],
+    mountIn: [mountIn, setMountIn],
+    cabinetId: [cabinetId, setCabinetId],
+    railId: [railId, setRailId],
+    dinOffset: [dinOffset, setDinOffset],
+    tagIds: [tagIds, setTagIds],
+    customFields: [customFields, setCustomFields],
+    comments: [comments, setComments],
+    prtgSync: [prtgSync, setPrtgSync],
+    prtgHost: [prtgHost, setPrtgHost],
+    locationId: [locationId, setLocationId],
+    roomId: [roomId, setRoomId],
+    clusterId: [clusterId, setClusterId],
+    airflow: [airflow, setAirflow],
+    coolingMethod: [coolingMethod, setCoolingMethod],
+    widthMm: [widthMm, setWidthMm],
+    heightMm: [heightMm, setHeightMm],
+    depthMm: [depthMm, setDepthMm],
+    portLabels: [portLabels, setPortLabels],
+    latitude: [latitude, setLatitude],
+    longitude: [longitude, setLongitude],
+    vcId: [vcId, setVcId],
+    vcPosition: [vcPosition, setVcPosition],
+    vcPriority: [vcPriority, setVcPriority],
+    stationId: [stationId, setStationId],
+    stationSlot: [stationSlot, setStationSlot],
+    topologyCard: [topologyCard, setTopologyCard],
+    photoSize: [photoSize, setPhotoSize],
+    portName: [portName, setPortName],
+    icon: [icon, setIcon],
+  }
+  useImperativeHandle(handle, () => ({
+    snapshot: () =>
+      Object.fromEntries(Object.entries(draftFields).map(([k, [v]]) => [k, v])),
+  }))
+  // Lay a draft over the device once, after the effect above seeded it.
+  const draftApplied = useRef(false)
+  useEffect(() => {
+    if (!draft || draftApplied.current) return
+    draftApplied.current = true
+    for (const [k, v] of Object.entries(draft))
+      if (Object.hasOwn(draftFields, k)) draftFields[k][1](v as never)
+    // The setters are stable; this runs once per draft.
+  }, [draft])
 
   const types = useQuery({
     queryKey: ["device-types-picker"],
@@ -405,6 +567,12 @@ export function DeviceForm({
     staleTime: 5 * 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(
+    siteId,
+    setSiteId,
+    sites.options,
+    isEdit || !!seed || !!initial?.rackId || !!initial?.cabinetId || !!neighbor
+  )
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId
@@ -451,11 +619,49 @@ export function DeviceForm({
     queryFn: () => apiAll<DeviceRoleOption>("/api/device-roles/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // What was read from the host and is not recorded (#451).
+  const { overview: found } = useHostFindings(
+    device ? { kind: "device", id: device.id } : null
+  )
   const platforms = useQuery({
     queryKey: ["platforms-picker"],
     queryFn: () => apiAll<PlatformOption>("/api/platforms/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // A site's own entries stay at that site: say so where another is needed.
+  const atSite = {
+    id: siteId,
+    name: sites.options.find((s) => s.id === siteId)?.name,
+    was: device?.site?.id ?? null,
+  }
+  const roleConflict = localConflict(
+    roles.data?.results ?? [],
+    roleId,
+    atSite,
+    siteSeparation,
+    device?.role?.id
+  )
+  // The type picker searches on the server: ask for the one picked.
+  const typePicked = useQuery({
+    queryKey: ["device-type", deviceTypeId ?? ""],
+    queryFn: () => api<DeviceType>(`/api/device-types/${deviceTypeId}/`),
+    enabled: siteSeparation && !!deviceTypeId && siteId !== atSite.was,
+    staleTime: 5 * 60_000,
+  })
+  const typeConflict = localConflict(
+    typePicked.data ? [typePicked.data] : [],
+    deviceTypeId,
+    atSite,
+    siteSeparation,
+    device?.device_type?.id
+  )
+  const platformConflict = localConflict(
+    platforms.data?.results ?? [],
+    platformId,
+    atSite,
+    siteSeparation,
+    device?.platform?.id
+  )
   const templates = useQuery({
     queryKey: ["export-templates", "device"],
     queryFn: () =>
@@ -472,9 +678,20 @@ export function DeviceForm({
     queryFn: () => apiAll<ClusterOption>("/api/clusters/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  // The site's stations - the section shows only where there are some.
+  const stations = useQuery({
+    queryKey: ["stations-picker", siteId],
+    queryFn: () =>
+      apiAll<{ id: string; name: string; controller: { id: string } | null }>(
+        `/api/stations/?site=${siteId}`
+      ),
+    enabled: !!siteId,
+    staleTime: 60_000,
+  })
   const virtualChassis = useQuery({
     queryKey: ["virtual-chassis-picker"],
-    queryFn: () => apiAll<VirtualChassisOption>("/api/virtual-chassis/"),
+    queryFn: () =>
+      apiAll<VirtualChassisOption>(allSites("/api/virtual-chassis/")),
     staleTime: 10 * 60_000,
   })
   // Admin-controlled field visibility. Falls back to the documented defaults
@@ -602,38 +819,12 @@ export function DeviceForm({
   // elevation under the fields draws by too (lib/rack-placement).
   const unitOptions = useMemo(() => {
     if (!selectedRack) return []
-    const first = selectedRack.starting_unit
-    const last = selectedRack.starting_unit + selectedRack.u_height - 1
-    const occupants = rackDevices.data?.results ?? []
-    const mounted = { face, width: rackWidth, side, fullDepth }
-    const blockerAt = (p: number) => {
-      for (let u = p; u < p + deviceHeight; u++) {
-        const b = unitBlocker(occupants, mounted, u, device?.id)
-        if (b) return b
-      }
-      return undefined
-    }
-    const opts: {
-      value: string
-      label: string
-      disabled?: boolean
-      hint?: string
-    }[] = []
-    const push = (p: number) => {
-      if (p + deviceHeight - 1 > last) return // doesn't fit this high
-      const blocker = blockerAt(p)
-      opts.push({
-        value: String(p),
-        label: fmtUnits(p, deviceHeight),
-        disabled: !!blocker,
-        hint: blocker ? blocker.name : undefined,
-      })
-    }
-    if (selectedRack.desc_units) {
-      for (let p = first; p <= last; p++) push(p)
-    } else {
-      for (let p = last; p >= first; p--) push(p)
-    }
+    const opts = unitOptionsOf(
+      selectedRack,
+      rackDevices.data?.results ?? [],
+      { face, width: rackWidth, side, fullDepth, height: deviceHeight },
+      device?.id
+    )
     // Keep a stale/legacy value selectable when editing.
     if (position !== "" && !opts.some((o) => o.value === position)) {
       opts.unshift({ value: position, label: `U${position}` })
@@ -675,6 +866,8 @@ export function DeviceForm({
         asset_tag: assetTag.trim(),
         software_version: softwareVersion.trim(),
         warranty_end: warrantyEnd || null,
+        expected_on: expectedOn || null,
+        order_ref: orderRef.trim(),
         description: description.trim(),
         tag_ids: tagIds,
         custom_fields: customFields,
@@ -722,6 +915,10 @@ export function DeviceForm({
           vcId && vcPosition.trim() !== "" ? Number(vcPosition) : null,
         vc_priority:
           vcId && vcPriority.trim() !== "" ? Number(vcPriority) : null,
+        // Blank slot: the server picks the station's next free one.
+        station_id: stationId,
+        station_slot:
+          stationId && stationSlot.trim() !== "" ? Number(stationSlot) : null,
         topology_card: topologyCard,
         topology_photo_size: photoSize ?? "",
         topology_port_name: portName ?? "",
@@ -749,14 +946,25 @@ export function DeviceForm({
         )
         return { many }
       }
-      const saved = await saveObject<Device>({
-        objectType: "api.device",
-        endpoint: "/api/devices/",
-        id: isEdit ? device!.id : undefined,
-        payload,
-        // Planning a range stages one create per name.
-        names: isRange ? rangeNames : undefined,
-      })
+      const saved = neighbor
+        ? await api<Device>(`/api/monitoring/neighbors/${neighbor.id}/add/`, {
+            method: "POST",
+            body: JSON.stringify({ ...payload, connection }),
+          })
+        : addressId
+          ? await api<Device>(`/api/discovery/addresses/${addressId}/device/`, {
+              method: "POST",
+              body: JSON.stringify(payload),
+            })
+          : await saveObject<Device>({
+              objectType: "api.device",
+              endpoint: "/api/devices/",
+              id: isEdit ? device!.id : undefined,
+              base: device,
+              payload,
+              // Planning a range stages one create per name.
+              names: isRange ? rangeNames : undefined,
+            })
       await bindingDrafts.commit()
       await scanExempt.commit()
       await groupsDraft.commit({ kind: "device", id: saved.id })
@@ -786,6 +994,12 @@ export function DeviceForm({
       // A new device brings its type's ports; a stack move moves them.
       invalidatePortCounts(qc)
       if (saved.cabinet || device?.cabinet) invalidateCabinetDeviceViews(qc)
+      if (neighbor) {
+        invalidateNeighbors(qc)
+        qc.invalidateQueries({ queryKey: ["topology"] })
+        qc.invalidateQueries({ queryKey: ["device-topology"] })
+      }
+      if (addressId) invalidateAddressHost(qc)
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       if (showPrtgSaveToast(saved.prtg_plan))
         qc.invalidateQueries({ queryKey: ["prtg-plan"] })
@@ -797,7 +1011,7 @@ export function DeviceForm({
         setWarrantyEnd("")
         return
       }
-      onSaved(saved)
+      onSaved(saved, { send: sendAfter && canSendAfter })
     },
     onError: (err) => {
       if (err.message === LOCAL_DATA_INVALID) return
@@ -833,7 +1047,8 @@ export function DeviceForm({
                 required
                 value={deviceTypeId}
                 onChange={setDeviceTypeId}
-                error={fieldErrors.device_type_id}
+                siteId={siteSeparation ? siteId : undefined}
+                error={typeConflict ?? fieldErrors.device_type_id}
               />
               <FormStatusSelect
                 value={statusId}
@@ -864,20 +1079,23 @@ export function DeviceForm({
                 hint="optional"
                 value={roleId}
                 onChange={setRoleId}
-                options={(roles.data?.results ?? []).map((r) => ({
-                  value: r.id,
-                  label: r.name,
-                  color: r.color,
-                }))}
+                options={scopedOptions(
+                  roles.data?.results ?? [],
+                  siteId,
+                  siteSeparation,
+                  (r) => ({ color: r.color }),
+                  roleId
+                )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
                 emptyText="No device roles."
-                error={fieldErrors.role_id}
+                error={roleConflict ?? fieldErrors.role_id}
                 quickAdd={
                   <QuickAddDialog
                     title="New device role"
                     endpoint="/api/device-roles/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[
                       { name: "name", label: "Name", required: true },
                       {
@@ -895,32 +1113,48 @@ export function DeviceForm({
                   />
                 }
               />
-              <FormCombobox
-                label="Platform"
-                hint="optional"
-                value={platformId}
-                onChange={setPlatformId}
-                options={(platforms.data?.results ?? []).map((p) => ({
-                  value: p.id,
-                  label: p.name,
-                }))}
-                noneLabel="No platform"
-                placeholder="Select a platform…"
-                searchPlaceholder="Search platforms…"
-                emptyText="No platforms."
-                error={fieldErrors.platform_id}
-                quickAdd={
-                  <QuickAddDialog
-                    title="New platform"
-                    endpoint="/api/platforms/"
-                    fields={[{ name: "name", label: "Name", required: true }]}
-                    onCreated={(p) => {
-                      qc.invalidateQueries({ queryKey: ["platforms-picker"] })
-                      setPlatformId(p.id)
-                    }}
-                  />
-                }
-              />
+              <div className="grid content-start gap-1.5">
+                <FormCombobox
+                  label="Platform"
+                  hint="optional"
+                  value={platformId}
+                  onChange={setPlatformId}
+                  options={scopedOptions(
+                    platforms.data?.results ?? [],
+                    siteId,
+                    siteSeparation,
+                    undefined,
+                    platformId
+                  )}
+                  noneLabel="No platform"
+                  placeholder="Select a platform…"
+                  searchPlaceholder="Search platforms…"
+                  emptyText="No platforms."
+                  error={platformConflict ?? fieldErrors.platform_id}
+                  quickAdd={
+                    <QuickAddDialog
+                      title="New platform"
+                      endpoint="/api/platforms/"
+                      fixed={quickAddScope(
+                        siteId,
+                        siteSeparation,
+                        editableSites
+                      )}
+                      fields={[{ name: "name", label: "Name", required: true }]}
+                      onCreated={(p) => {
+                        qc.invalidateQueries({ queryKey: ["platforms-picker"] })
+                        setPlatformId(p.id)
+                      }}
+                    />
+                  }
+                />
+                <FoundPlatformHint
+                  findings={found}
+                  value={platformId}
+                  scope={quickAddScope(siteId, siteSeparation, editableSites)}
+                  onUse={setPlatformId}
+                />
+              </div>
             </div>
             <FormText
               label="Software version"
@@ -929,6 +1163,12 @@ export function DeviceForm({
               mono
               placeholder="17.9.4a"
               error={fieldErrors.software_version}
+            />
+            <FoundHint
+              findings={found}
+              place="software_version"
+              value={softwareVersion}
+              onUse={setSoftwareVersion}
             />
             <FormCombobox
               label="Config template"
@@ -946,6 +1186,17 @@ export function DeviceForm({
               error={fieldErrors.config_template_id}
             />
           </FormSection>
+          {ipSection}
+          {neighbor && connection && (
+            <NeighborConnectionSection
+              switchName={neighbor.seen_by?.label ?? neighbor.device.name}
+              prefill={neighbor.prefill}
+              value={connection}
+              onChange={setConnection}
+              canCable={canDo("cable", "add")}
+              errors={fieldErrors}
+            />
+          )}
           <FormSection title="Notes" card>
             <FormTextarea
               label="Description"
@@ -1023,13 +1274,21 @@ export function DeviceForm({
         <FormColumn>
           <FormSection title="Hardware" card>
             <div className="grid gap-3 @md:grid-cols-2">
-              <FormText
-                label="Serial number"
-                value={serial}
-                onChange={setSerial}
-                mono
-                error={fieldErrors.serial_number}
-              />
+              <div className="grid content-start gap-1.5">
+                <FormText
+                  label="Serial number"
+                  value={serial}
+                  onChange={setSerial}
+                  mono
+                  error={fieldErrors.serial_number}
+                />
+                <FoundHint
+                  findings={found}
+                  place="serial_number"
+                  value={serial}
+                  onUse={setSerial}
+                />
+              </div>
               <FormText
                 label="Asset tag"
                 value={assetTag}
@@ -1042,6 +1301,19 @@ export function DeviceForm({
                 value={warrantyEnd}
                 onChange={setWarrantyEnd}
                 error={fieldErrors.warranty_end}
+              />
+              <FormText
+                label="Order reference"
+                value={orderRef}
+                onChange={setOrderRef}
+                mono
+                error={fieldErrors.order_ref}
+              />
+              <FormDate
+                label="Expected on"
+                value={expectedOn}
+                onChange={setExpectedOn}
+                error={fieldErrors.expected_on}
               />
             </div>
             {(visibility.airflow || visibility.cooling_method) && (
@@ -1433,6 +1705,55 @@ export function DeviceForm({
             </div>
           </FormSection>
 
+          {(stationId || (stations.data?.results.length ?? 0) > 0) && (
+            <FormSection title="Station" card>
+              <div className="grid gap-3 @md:grid-cols-[minmax(0,1fr)_8rem]">
+                <FormCombobox
+                  label="Station"
+                  hint="optional"
+                  value={stationId}
+                  onChange={(v) => {
+                    setStationId(v)
+                    if (v !== device?.station?.id) setStationSlot("")
+                  }}
+                  options={[
+                    ...(device?.station &&
+                    !stations.data?.results.some(
+                      (s) => s.id === device.station!.id
+                    )
+                      ? [
+                          {
+                            value: device.station.id,
+                            label: device.station.name,
+                          },
+                        ]
+                      : []),
+                    ...(stations.data?.results ?? []).map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                    })),
+                  ]}
+                  noneLabel="No station"
+                  placeholder="Select a station…"
+                  searchPlaceholder="Search stations…"
+                  emptyText="No stations at this site."
+                  disabled={!!device?.station?.is_controller}
+                  error={fieldErrors.station_id}
+                />
+                <FormText
+                  label="Slot"
+                  type="number"
+                  inputMode="numeric"
+                  value={stationSlot}
+                  onChange={setStationSlot}
+                  placeholder={stationId ? "Next free" : ""}
+                  disabled={!stationId}
+                  error={fieldErrors.station_slot}
+                />
+              </div>
+            </FormSection>
+          )}
+
           {prtgOn && (
             <FormSection title="PRTG" card>
               <PrtgSyncSelect
@@ -1467,16 +1788,26 @@ export function DeviceForm({
       </FormColumns>
 
       {groupsDraft.show && (
-        <ApplicationGroupsField
-          value={groupsDraft.ids}
-          onChange={groupsDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/application-group-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <ApplicationGroupsField
+            value={groupsDraft.ids}
+            onChange={groupsDraft.setIds}
+          />
+        </WriteGate>
       )}
       {profilesDraft.show && (
-        <DeviceProfilesField
-          value={profilesDraft.ids}
-          onChange={profilesDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/device-profile-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <DeviceProfilesField
+            value={profilesDraft.ids}
+            onChange={profilesDraft.setIds}
+          />
+        </WriteGate>
       )}
 
       <Field label="Tags" error={fieldErrors.tag_ids}>
@@ -1485,6 +1816,7 @@ export function DeviceForm({
           options={tags.data?.results ?? []}
           value={tagIds}
           onChange={setTagIds}
+          current={device?.tags}
         />{" "}
       </Field>
 
@@ -1493,7 +1825,21 @@ export function DeviceForm({
         value={customFields}
         onChange={setCustomFields}
       />
+      {canSendAfter && (
+        <FormCheckbox
+          label="Send to another site"
+          checked={sendAfter}
+          onChange={setSendAfter}
+        />
+      )}
       <FormFooter
+        writes={
+          neighbor
+            ? "POST /api/monitoring/neighbors/{}/add/"
+            : addressId
+              ? "POST /api/discovery/addresses/{}/device/"
+              : undefined
+        }
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={
@@ -1504,7 +1850,7 @@ export function DeviceForm({
               : "Create device"
         }
         secondary={
-          isEdit ? undefined : (
+          isEdit || single ? undefined : (
             <Button
               type="button"
               variant="outline"

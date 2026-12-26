@@ -1,5 +1,4 @@
-"""Installing 3D model packs in the app: Settings → Device library → 3D model
-packs (docs/dcim/model-packs.md#installing-in-the-app).
+"""Installing 3D model packs in the app: DCIM → Device library (docs/dcim/model-packs.md#installing-in-the-app).
 
 A pack arrives as an uploaded ``.zip`` or a download from an allowed URL and
 gets a :class:`~api.models.ModelPack` row. Two jobs on the RQ ``low`` queue
@@ -134,6 +133,12 @@ def url_refusal(url: str, *, redirect: bool = False) -> str | None:
     refusal = airgap_refusal()
     if refusal:
         return "Downloads are off on this airgapped install - upload the .zip instead."
+    return source_refusal(url, redirect=redirect)
+
+
+def source_refusal(url: str, *, redirect: bool = False) -> str | None:
+    """:func:`url_refusal` without the airgap switch: whether ``url`` is one
+    of the library's, for a file the person's browser fetches."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -337,7 +342,7 @@ def auto_review(pack) -> list[str]:
     only creates types (none of the tenant's existing types would change), no
     other installed copy it would replace, and the pack catalog was readable.
     A bundle needs that of every pack in it, and no problems of its own.
-    Anything else waits on Settings → Device library as a pack added by hand
+    Anything else waits on DCIM → Device library as a pack added by hand
     does. Check warnings do not hold a pack: they are notes on what the
     import leaves out (a label Danbyte does not print, a stray file), they
     stay in the report, and most library packs carry some - holding on them
@@ -836,12 +841,12 @@ def _check_bundle(pack, files, catalog: Catalog) -> None:
 
 
 def _description(files) -> str:
-    import yaml
+    from core import safe_yaml
 
     from .model_pack import MAX_YAML_BYTES
 
     try:
-        meta = yaml.safe_load(files.read("pack.yaml", MAX_YAML_BYTES) or b"")
+        meta = safe_yaml.load(files.read("pack.yaml", MAX_YAML_BYTES) or b"")
     except Exception:  # noqa: BLE001 - the checker reports it
         return ""
     return str(meta.get("description") or "")[:500] if isinstance(meta, dict) else ""

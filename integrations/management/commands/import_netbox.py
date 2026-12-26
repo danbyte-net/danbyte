@@ -33,12 +33,13 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils.text import slugify
 
+from api import models as m
 from api.status_registry import resolve_status, seed_builtin_statuses
-from core.models import Organization, Tenant, Tag
+from core import numbers
+from core.models import Tag, Tenant
+from core.storable import storable
 from core.tags import find_visible_tag
 from customization.models import CustomField
-from api import models as m
-
 
 # NetBox custom-field type → Danbyte CustomField.type (text/textarea/integer/
 # decimal/boolean/date/url/select). Unsupported types degrade to text.
@@ -107,6 +108,13 @@ CT_ATTR = {
     "power_outlets": "power_outlet",
     "power_feeds": "power_feed",
 }
+
+
+class NetBoxAnswerError(RuntimeError):
+    """The server answered with something no NetBox sends (#584)."""
+
+    def __init__(self):
+        super().__init__("The server's answer isn't from a NetBox API. Check the address.")
 
 
 class NetBoxClient:
@@ -199,24 +207,42 @@ class NetBoxClient:
         while url:
             r = self._get(url)
             r.raise_for_status()
-            data = r.json()
-            out.extend(data.get("results", []))
+            data = self._object(r)
+            rows = data.get("results")
+            if not isinstance(rows, list) or not all(isinstance(o, dict) for o in rows):
+                raise NetBoxAnswerError
+            out.extend(rows)
             if on_page is not None:
                 on_page(len(out))
             url = data.get("next")
+            if url and not isinstance(url, str):
+                raise NetBoxAnswerError
         return out
+
+    @staticmethod
+    def _object(r) -> dict:
+        try:
+            data = storable(r.json())
+        except ValueError as exc:
+            raise NetBoxAnswerError from exc
+        if not isinstance(data, dict):
+            raise NetBoxAnswerError
+        return data
 
     def status(self) -> dict:
         """NetBox's /api/status/ - version probe for the connection test."""
         r = self._get(f"{self.base}/api/status/")
         r.raise_for_status()
-        return r.json()
+        data = self._object(r)
+        if not isinstance(data.get("netbox-version") or data.get("version"), str):
+            raise NetBoxAnswerError
+        return data
 
     def count(self, path: str) -> int:
         """The `count` from a NetBox list endpoint (limit=1), for the preview."""
         r = self._get(f"{self.base}/api/{path.strip('/')}/?limit=1")
         r.raise_for_status()
-        return int(r.json().get("count") or 0)
+        return int(self._object(r).get("count") or 0)
 
     def get_bytes(self, url: str) -> bytes:
         """Download a media file (absolute URL) using the same auth session."""
@@ -2230,7 +2256,7 @@ class Command(BaseCommand):
         if o["dry_run"]:
             self.stdout.write(self.style.WARNING("DRY RUN - nothing will be saved.\n"))
             try:
-                with transaction.atomic():
+                with numbers.previewed(), transaction.atomic():
                     imp.run()
                     raise _Rollback()
             except _Rollback:

@@ -25,8 +25,11 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from compliance.interfaces import states_changed
+
 from .checkers import CheckOutcome, get_checker
 from .models import CheckResult, CheckState, StateTransition
+from .host_key_trust import for_check
 from .resolver import ResolvedCheck, resolve_effective_checks
 
 
@@ -68,7 +71,7 @@ async def run_resolved(resolved: ResolvedCheck, target: str) -> CheckOutcome:
         outcome = await _attempt(
             checker,
             target,
-            resolved.params,
+            resolved.run_params,
             resolved.secret_params,
             resolved.timeout_ms,
         )
@@ -147,6 +150,8 @@ def check_now(ip) -> list[dict]:
     resolved = resolve_effective_checks(ip)
     if not resolved:
         return []
+    for rc in resolved:
+        for_check(rc, ip)
     items = asyncio.run(_run_all(resolved, ip.ip_address))
     now = timezone.now()
     with transaction.atomic():
@@ -223,4 +228,5 @@ def _rollup_states(ip, items: list[RunItem], now) -> list[StateTransition]:
         type(ip).objects.filter(id=ip.id).update(last_seen=now)
     if transitions:
         StateTransition.objects.bulk_create(transitions, batch_size=500)
+        states_changed(transitions)
     return transitions

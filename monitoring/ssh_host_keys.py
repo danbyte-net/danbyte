@@ -18,6 +18,7 @@ import logging
 
 from django.utils import timezone
 
+from . import host_key_trust
 from .models import Alert, AlertSeverity, AlertStatus, SSHHostKey
 
 log = logging.getLogger(__name__)
@@ -30,13 +31,9 @@ class HostKeyUploadError(ValueError):
 
 
 def _host_kwargs(host) -> dict:
-    """``{"device": host}`` or ``{"virtual_machine": host}`` - a host key
-    belongs to a device or (#451) a VM."""
-    from api.models import VirtualMachine
-
-    if isinstance(host, VirtualMachine):
-        return {"virtual_machine": host}
-    return {"device": host}
+    """``{"device": host}``, ``{"virtual_machine": host}`` or ``{"ip_address":
+    host}`` - a host key belongs to one of the three."""
+    return host_key_trust.host_filter(host)
 
 
 def _evaluate(row) -> None:
@@ -48,7 +45,19 @@ def _evaluate(row) -> None:
         )
 
 
-def upload_host_key(tenant, device, line, *, now=None):
+def known_host_key(tenant, host, line) -> SSHHostKey | None:
+    """The row this key has already on ``host``, or None."""
+    from danbyte_checks.ssh_hostkey import SSHKeyParseError, parse_public_key_line
+
+    try:
+        parsed = parse_public_key_line(line)
+    except SSHKeyParseError:
+        return None  # upload_host_key says why
+    return SSHHostKey.objects.filter(tenant=tenant, fingerprint_sha256=parsed["fingerprint"],
+                                     **_host_kwargs(host)).first()
+
+
+def upload_host_key(tenant, device, line, *, now=None, by=None):
     """Declare an expected host key for a device (or a VM) from a pasted
     OpenSSH line.
 
@@ -79,11 +88,13 @@ def upload_host_key(tenant, device, line, *, now=None):
             "last_seen": now,
         },
     )
+    again = not created and row.uploaded
     if not created and not row.uploaded:
         row.uploaded = True
         if parsed["comment"] and not row.comment:
             row.comment = parsed["comment"]
         row.save(update_fields=["uploaded", "comment"])
+    host_key_trust.accept(row, by=by, log=again)
     _evaluate(row)
     return row, created
 
@@ -145,13 +156,19 @@ def record_ssh_results(results) -> int:
         if not hk or result.target_ip_id is None:
             continue
         try:
-            device = getattr(result.target_ip, "assigned_device", None)
-            if device is None:
-                continue  # a host key belongs to a device; loose IPs are skipped
-            row = record_host_key(result.tenant, device, hk)
+            ip = result.target_ip
+            host = getattr(ip, "assigned_device", None) or getattr(ip, "assigned_vm", None)
+            if host is None:
+                # A lone address keeps one only for a check that signs in to it.
+                if not (result.template and host_key_trust.signs_in(
+                        result.template.secret_params)):
+                    continue
+                host = ip
+            row = record_host_key(result.tenant, host, hk)
             if row is not None:
                 touched += 1
-                seen[(result.tenant_id, device.id, row.key_type)] = result.target_ip_id
+                if row.device_id:  # drift is measured for devices
+                    seen[(result.tenant_id, row.device_id, row.key_type)] = result.target_ip_id
         except Exception:  # noqa: BLE001 - inventory must not break monitoring
             log.exception("ssh host-key reconcile failed for result %s", result.pk)
     for (tenant_id, device_id, key_type), target_ip_id in seen.items():
@@ -279,11 +296,15 @@ def _device_target_ip_id(device):
 
 # ─── Accept ──────────────────────────────────────────────────────────────────
 
-def accept_observed(key: SSHHostKey) -> SSHHostKey:
-    """Declare an observed host key as expected (mark it ``uploaded``) and
-    re-evaluate so any mismatch for its (device, key_type) clears at once."""
-    if not key.uploaded:
+def accept_observed(key: SSHHostKey, *, address="", ports=None, by=None) -> SSHHostKey:
+    """Declare an observed host key as expected (mark it ``uploaded``), let it
+    count at ``address`` and ``ports`` (where the machine is reached now, on the
+    ports its logins use) and re-evaluate, so any mismatch for its (device,
+    key_type) clears at once."""
+    again = key.uploaded
+    if not again:
         key.uploaded = True
         key.save(update_fields=["uploaded"])
+    host_key_trust.accept(key, address=address, ports=ports, by=by, log=again)
     _evaluate(key)
     return key

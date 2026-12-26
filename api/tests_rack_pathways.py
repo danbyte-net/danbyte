@@ -220,6 +220,10 @@ class KitScanTests(SimpleTestCase):
         entry = items["entry:top:rear-right"]
         self.assertEqual((entry["x_mm"], entry["y_mm"]), (round(0.28 * 800), 1080))
         self.assertEqual(entry["label"], "Roof rear-right")
+        # The default ones say their place once, a rack's own keeps its name.
+        plain = by_key(rp.finish(rp.base_items(frame("cabinet")), frame("cabinet")))
+        self.assertEqual((plain["entry:top:roof"]["label"], plain["entry:bottom:floor"]["label"]),
+                         ("Roof", "Floor"))
         self.assertEqual(ch["label"], "0U left rear")
         self.assertEqual(ch["fill_limit_pct"], 40)
 

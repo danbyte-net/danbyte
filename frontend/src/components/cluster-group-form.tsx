@@ -53,6 +53,7 @@ export function ClusterGroupForm({
         objectType: "api.clustergroup",
         endpoint: "/api/cluster-groups/",
         id: isEdit ? clusterGroup!.id : undefined,
+        base: clusterGroup,
         payload,
       })
     },

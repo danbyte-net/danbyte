@@ -69,7 +69,9 @@ export function FormSelect({
   disabled,
   ...field
 }: FormSelectProps) {
-  const stringValue = value === null || value === undefined ? NONE : value
+  // Empty with no "none" row: Radix shows the placeholder only for "".
+  const stringValue =
+    value === null || value === undefined ? (noneLabel ? NONE : "") : value
   const selected =
     options.find((o) => o.value === stringValue) ??
     groups?.flatMap((g) => g.options).find((o) => o.value === stringValue)

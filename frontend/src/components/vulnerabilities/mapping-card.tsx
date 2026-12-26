@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, Plus, Unlink } from "lucide-react"
 import { toast } from "sonner"
@@ -7,11 +7,19 @@ import { api } from "@/lib/api"
 import type {
   ProductMapping,
   ProductMappingWrite,
+  VulnCoverage,
   VulnCoverageRow,
   VulnVersionScheme,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import type { SuggestionsPage } from "@/lib/vuln-suggestions"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -32,6 +40,10 @@ import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { CpePicker } from "@/components/vulnerabilities/cpe-picker"
 import type { CpePart } from "@/components/vulnerabilities/cpe-picker"
+import {
+  isDoubtful,
+  NotCompared,
+} from "@/components/vulnerabilities/not-compared"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 
 // "Vulnerability data" on the platform, device type and application pages
@@ -55,11 +67,12 @@ export const VERSION_SCHEMES: { value: VulnVersionScheme; label: string }[] = [
   { value: "generic", label: "Exact only" },
 ]
 
-// rpm is only ever picked by Automatic (a pkg:rpm mapping), so it has a
-// label but no option.
+// Only ever picked by Automatic, so they have a label but no option.
 const SCHEME_LABEL = Object.fromEntries([
   ...VERSION_SCHEMES.map((s) => [s.value, s.label]),
   ["rpm", "RPM package"],
+  ["winbuild", "Windows build"],
+  ["dotted", "Plain numbers"],
 ]) as Record<VulnVersionScheme, string>
 
 const PARTS: Record<MappingSubject, CpePart[]> = {
@@ -80,19 +93,30 @@ export function sbomIdentifier(obj: MappingObject): string {
   return obj.purl_template || obj.cpe_template || ""
 }
 
-/** "41 of 44 matched · 3 with a version Danbyte cannot read". */
+/** "44 hosts compared, 41 affected · 3 with a version Danbyte can't read". */
 export function coverageLine(
   row: VulnCoverageRow,
   subject: MappingSubject
 ): string {
   if (subject === "device_type")
     return `Hardware context for ${row.objects} ${row.objects === 1 ? "device" : "devices"}`
-  const noun = subject === "application" ? "installs" : "hosts"
-  const parts = [`${row.matched} of ${row.objects} ${noun} matched`]
+  const noun = subject === "application" ? "install" : "host"
+  const compared = row.objects - row.blank_version - row.version_not_understood
+  const parts = [
+    !row.mapping.matched_at
+      ? "Not compared yet"
+      : !row.records.candidates
+        ? "No records for this product yet"
+        : row.not_compared && isDoubtful(row.not_compared) && !row.matched
+          ? "No match so far"
+          : `${compared} ${compared === 1 ? noun : `${noun}s`} compared, ${
+              row.matched ? `${row.matched} affected` : "nothing open"
+            }`,
+  ]
   if (row.blank_version) parts.push(`${row.blank_version} without a version`)
   if (row.version_not_understood)
     parts.push(
-      `${row.version_not_understood} with a version Danbyte cannot read`
+      `${row.version_not_understood} with a version Danbyte can't read`
     )
   const unknown = row.records.release_unknown
   if (unknown)
@@ -121,7 +145,7 @@ export function VulnerabilityMappingCard({
   const q = useQuery({
     queryKey: coverageKey(subject, object.id),
     queryFn: () =>
-      api<{ results: VulnCoverageRow[] }>(
+      api<VulnCoverage>(
         `/api/vulnerabilities/coverage/?${subject}=${object.id}`
       ),
     enabled: settings.enabled,
@@ -138,6 +162,10 @@ export function VulnerabilityMappingCard({
   })
   if (!settings.enabled) return null
   const rows = q.data?.results ?? []
+  const windows = q.data?.windows
+  // The build decides for every host, whatever the mapping could compare.
+  const byBuild =
+    !!windows?.loaded && rows.every((r) => windows.hosts >= r.objects)
   const kv: KvRow[] = rows.length
     ? rows.map((r, i) => ({
         // KvCard keys rows by label: number them when there are several.
@@ -154,21 +182,40 @@ export function VulnerabilityMappingCard({
                 </Badge>
               )}
               {!r.mapping.enabled && <Badge variant="outline">Off</Badge>}
+              {r.mapping.automatic && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="secondary" tabIndex={0}>
+                      Automatic
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent variant="panel">
+                    {r.mapping.automatic}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </span>
             <span className="text-xs text-muted-foreground">
               {coverageLine(r, subject)}
             </span>
+            {r.not_compared && !byBuild && (
+              <NotCompared value={r.not_compared} scheme={r.mapping.scheme} />
+            )}
             {canEdit && (
               <span className="flex gap-1">
+                <OutsideGate type="ProductMappingViewSet">
+                  <Button
+                    writes="POST /api/vulnerabilities/mappings/"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2"
+                    onClick={() => setEditing(r.mapping)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Change
+                  </Button>
+                </OutsideGate>
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2"
-                  onClick={() => setEditing(r.mapping)}
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Change
-                </Button>
-                <Button
+                  writes="DELETE /api/vulnerabilities/mappings/{}/"
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2"
@@ -191,6 +238,17 @@ export function VulnerabilityMappingCard({
           value: <span className="text-muted-foreground">Not mapped</span>,
         },
       ]
+  if (windows)
+    kv.push({
+      label: "Windows build",
+      value: (
+        <span className="text-xs text-muted-foreground">
+          {windows.loaded
+            ? `${windows.hosts} ${windows.hosts === 1 ? "host is" : "hosts are"} compared by build with Microsoft's data. No mapping needed.`
+            : "Microsoft's data isn't loaded, so no host is compared by its build."}
+        </span>
+      ),
+    })
 
   return (
     <section className="space-y-2">
@@ -202,9 +260,16 @@ export function VulnerabilityMappingCard({
         <KvCard title="Vulnerability data" rows={kv} />
       )}
       {canEdit && (
-        <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
-          <Plus className="h-3.5 w-3.5" /> Map product
-        </Button>
+        <OutsideGate type="ProductMappingViewSet">
+          <Button
+            writes="POST /api/vulnerabilities/mappings/"
+            variant="outline"
+            size="sm"
+            onClick={() => setEditing("new")}
+          >
+            <Plus className="h-3.5 w-3.5" /> Map product
+          </Button>
+        </OutsideGate>
       )}
       {editing && (
         <MappingDialog
@@ -267,6 +332,25 @@ export function MappingDialog({
   )
   const [enabled, setEnabled] = useState(mapping?.enabled ?? true)
 
+  // The best match, chosen already when nothing speaks against it.
+  const hint = useQuery({
+    queryKey: ["vulnerability-suggestion", subject, object.id],
+    queryFn: () =>
+      api<SuggestionsPage>(
+        `/api/vulnerabilities/mappings/suggestions/?subject_type=${subject}&id=${object.id}`
+      ),
+    enabled: first && !mapping && !sbom,
+    staleTime: 60_000,
+  }).data?.results.at(0)?.clear
+  const [touched, setTouched] = useState(false)
+  useEffect(() => {
+    if (!hint || touched) return
+    const purlHint = hint.identifier.startsWith("pkg:")
+    setSource(purlHint ? "purl" : "cpe")
+    if (purlHint) setPurl(hint.identifier)
+    else setCpe(hint.identifier)
+  }, [hint, touched])
+
   const identifier =
     source === "sbom" ? null : source === "cpe" ? cpe : purl.trim() || null
   const ready = source === "sbom" || !!identifier
@@ -328,7 +412,10 @@ export function MappingDialog({
             <>
               <CpePicker
                 value={cpe}
-                onChange={setCpe}
+                onChange={(v) => {
+                  setTouched(true)
+                  setCpe(v)
+                }}
                 parts={PARTS[subject]}
                 initialQuery={mapping ? "" : object.name}
               />
@@ -336,7 +423,11 @@ export function MappingDialog({
                 label="CPE"
                 mono
                 value={cpe ?? ""}
-                onChange={(v) => setCpe(v.trim() || null)}
+                onChange={(v) => {
+                  setTouched(true)
+                  setCpe(v.trim() || null)
+                }}
+                hint={hint && cpe === hint.identifier ? hint.why : undefined}
                 placeholder={
                   subject === "device_type"
                     ? "cpe:2.3:h:vendor:product"
@@ -371,6 +462,7 @@ export function MappingDialog({
             />
           )}
           <FormFooter
+            writes="POST /api/vulnerabilities/mappings/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={mapping ? "Save mapping" : "Map"}

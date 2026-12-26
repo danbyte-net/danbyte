@@ -5,6 +5,7 @@ import type { Contact } from "@/lib/api"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { Badge } from "@/components/ui/badge"
+import { ContactName } from "@/components/cells/contact-name"
 import { dash } from "@/components/cells/dash"
 import { PhoneLink } from "@/components/cells/phone-link"
 import { numidColumn } from "@/components/cells/numid"
@@ -75,19 +76,12 @@ export function buildContactColumns<T extends Contact = Contact>(
       accessorKey: "name",
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) => (
-        <span className="inline-flex items-center gap-1.5">
-          <Link
-            to="/contacts/$id"
-            params={{ id: row.original.id }}
-            className="link font-medium"
-          >
-            {row.original.name}
-          </Link>
+        <ContactName contact={row.original} userBadge>
           <PlannedChangeMarker
             objectType="api.contact"
             objectId={row.original.id}
           />
-        </span>
+        </ContactName>
       ),
     }),
     title: () => ({

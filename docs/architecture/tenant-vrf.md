@@ -1,178 +1,98 @@
 ---
-icon: lucide/shield-check
+icon: lucide/users
 ---
 
-# Tenant + VRF isolation
+# Tenants and VRFs: how it works
 
-The two stacked scopes that make Danbyte safe for MSPs and large enterprises.
+What keeps the data of tenants apart, and how the same network can exist twice.
 
-## Tenant
+## Tenants {#tenant}
 
-A `Tenant` is the **hard isolation boundary**. For an MSP, one tenant per
-customer. For a single-company deployment, one tenant.
+`core.Tenant` is the hard border: one for each customer, or one in all for a company. Its parent is `core.Organization`. Every object has `tenant`, and every queryset is limited to it before anything from the request is used. Objects of several tenants are never shown together, so no list has a column for it.
 
-| | |
-|---|---|
-| **Model** | `core.Tenant` |
-| **PK** | UUID |
-| **Parent** | `core.Organization` (the SaaS install) |
-| **Visibility** | Tenants are *never displayed together*. The UI shows one tenant at a time. |
-| **Switcher** | Sidebar dropdown (Phase 2 - UI hook is in place; lands shortly) |
-| **Session storage** | `request.session['current_tenant_id']` |
+The tenant of a browser is in `request.session["current_tenant_id"]`. An API token has its own.
 
-Every domain object has a `tenant` FK:
+## VRFs {#vrf}
 
-- `Site`, `VRF`, `Prefix`, `IPAddress`, `VLAN`, `Device`, `DeviceType`, `Cable`
+A VRF (`api.VRF`) is a routing table in a tenant. Two prefixes with the same network in different VRFs are both valid. `NULL` is the global table.
 
-There is **no tenant column** in any list - by construction, every list is
-already scoped to a single tenant.
+## Ids in a request {#relations-in-api-writes}
 
-## VRF
+An id in a request is never proof that the object belongs to the caller. Every relation that can be written goes through `TenantScopedPrimaryKeyRelatedField` in `api/serializers.py`. With `TenantScopedModelSerializer`, a serializer has it for all its relations.
 
-A `VRF` is a **routing context** inside a tenant. Two prefixes with identical
-CIDR in different VRFs are valid and distinct - that's the whole point of L3VPN-style
-separation.
+It only finds rows of the active tenant: directly, through a parent (`_PARENT_TENANT_PATH`, such as an interface through its device), or through a connection (`_TENANT_Q`, for synced scopes and zones). With site separation, somebody limited to sites also only finds rows of those sites and common ones.
 
-| | |
-|---|---|
-| **Model** | `api.VRF` |
-| **PK** | UUID |
-| **Fields** | `name`, `rd` (route distinguisher), `description`, `enforce_unique`, `color` |
-| **Parent** | `Tenant` |
+Another tenant's id, another site's and one that doesn't exist all give the same 400, so the answer tells nothing. The checks of permissions still run after it.
 
-`Prefix.vrf`, `IPAddress.vrf` and `IPRange.vrf` are nullable; `NULL` means the
-**Global VRF**.
+`api/tests_isolation_relations.py` goes through every serializer and fails when a relation isn't scoped. The few exceptions are in `ALLOWED_UNSCOPED`, each with its reason.
 
-### The prefix owns the routing context
+## Networks that exist twice
 
-Only `Prefix.vrf` is set directly. An address's and a range's VRF are
-**denormalised** from the prefix they belong to - they exist so a query can
-filter by VRF without a join, and they are kept in step automatically:
+### Only the prefix has one {#the-prefix-owns-the-routing-context}
 
-- saving an `IPAddress` or `IPRange` re-derives its VRF from its prefix;
-- moving a **prefix** into (or out of) a VRF carries every address and range in
-  it along, in one update.
+The VRF of an address and of a range is copied from its prefix, so that a list can filter on it without a join. Saving an address or range copies it again, and moving a prefix moves all that is in it, in one update. An address therefore can't be in another VRF than its prefix.
 
-So there is no way to put an address in a different VRF from its prefix, and no
-state where the two disagree. To move an address between VRFs, move it to a
-prefix in the target VRF.
+A sync works the same way. It looks for a prefix that has the address, and the VRF follows. What can be set is in which VRFs it looks (`api/vrf_placement.py`).
+{ #placing-addresses-that-arrive-from-outside }
 
-### Placing addresses that arrive from outside
-
-The same rule decides where a **synced** address lands: the sync picks a
-containing prefix, and the prefix's VRF follows. So the configurable part is
-*which VRF's prefixes are eligible*, never what VRF to stamp on the address.
-`api/vrf_placement.py` is the single resolver - used by the Proxmox/vCenter,
-Windows DHCP/DNS and SNMP-discovery paths alike. See [where synced addresses
-land](../features/external-sync.md#where-synced-addresses-land).
-
-## The uniqueness trick
-
-The constraint that makes overlapping CIDRs work cleanly:
+### Unique, also without a VRF {#the-uniqueness-trick}
 
 ```python
-class Prefix(models.Model):
-    tenant = FK(Tenant)
-    vrf    = FK(VRF, null=True)
-    cidr   = CharField
-
-    class Meta:
-        constraints = [
-            UniqueConstraint(
-                fields=['tenant', 'vrf', 'cidr'],
-                nulls_distinct=False,                       # ← Postgres 15+
-                name='uniq_prefix_tenant_vrf_cidr',
-            )
-        ]
+UniqueConstraint(
+    fields=["tenant", "vrf", "cidr"],
+    nulls_distinct=False,          # PostgreSQL 15 or later
+    name="uniq_prefix_tenant_vrf_cidr",
+)
 ```
 
-The `nulls_distinct=False` is critical: without it, PostgreSQL would treat two
-`(tenant, NULL, '10.0.10.0/24')` rows as distinct (because two NULLs aren't
-equal in SQL by default). With it, Global behaves like a real VRF for
-uniqueness purposes - exactly one `10.0.10.0/24` is allowed per `(tenant,
-Global)`, and exactly one per `(tenant, production)`, etc.
+For PostgreSQL, two `NULL` aren't the same. Without `nulls_distinct=False`, the same prefix could be in the global table many times. Addresses have the same rule.
 
-Same constraint applies to `IPAddress`: `(tenant, vrf, ip_address)`.
+## Finding the tenant of a request {#resolution}
 
-## Reading the prefix list with VRFs
+`_get_active_tenant(request)` takes the one in the session if it is active and the user may use it, else the first they have. If that one is being deleted, the answer is a 409, [see below](#deleting-in-the-background). In a job, give the tenant along and check it again: it can have been turned off since.
 
-When `sort=cidr` (the default), the list view groups prefixes by `(vrf,
-family)` before computing depth - so:
+## Deleting a tenant {#deleting}
 
-1. **Depth resets per VRF.** `10.0.0.0/16` in `production` doesn't pretend to
-   parent `10.0.10.0/24` in `lab`.
-2. **Families don't cross.** An IPv4 `/16` never claims an IPv6 child.
-3. **Each VRF gets its own section header** with name, RD, and prefix count.
-4. **Global comes first**, then named VRFs alphabetically.
+Objects have `on_delete=CASCADE` for the tenant, but catalogs such as statuses, roles, VRFs and sites have `PROTECT`, so that no single line can take a customer away. The delete goes through these in order, in one transaction. Where a row protects its parent of the same model, such as a device profile, the lowest level goes first.
 
-```text
-▾ VRF · Global         25 prefixes
-   10.0.0.0/16
-     └ 10.0.10.0/24
-     └ 10.0.20.0/24
-   …
+Tables with more than 2,000 rows of the tenant are emptied in chunks before that (`CHUNK` in `core/tenant_delete.py`), because Django holds what it deletes in memory. It is still one transaction.
 
-▾ VRF · production     3 prefixes        RD 65001:100
-   10.0.0.0/16                                ← same CIDR, different VRF - fine
-     └ 10.0.10.0/24
-     └ 10.0.20.0/24
+The files that the deleted rows name go after the commit (`core/stored_files.py`), so a delete that fails keeps them. A file that a row of any tenant still names stays, and nothing outside `MEDIA_ROOT` is touched. A file that can't be deleted is written to the log. A model with a new `FileField` is covered without more code. A file that is only named somewhere else, such as in a JSON field, is not.
 
-▾ VRF · lab            2 prefixes        RD 65001:200
-   10.10.0.0/16
-     └ 10.10.10.0/24
-```
+### In the background {#deleting-in-the-background}
 
-## What gets inherited
+A request is cut off after 60 seconds. Above 10,000 rows (`LARGE` in `core/tenant_delete_run.py`, about four seconds), `DELETE /api/tenants/<id>/` therefore starts a [background run](import-export.md#limits-and-runs) and answers `202` with `run`. Asked again meanwhile, it answers with the same run. `bulk-delete` answers with `deleted`, `runs` and `failed`, with a run for each large tenant.
 
-When creating a child prefix from a parent's "Add child prefix" button or
-clicking an allocate row in the chooser:
+The run belongs to no tenant (`BackgroundRun.tenant` is empty), because its own goes. Who started it sees it, and administrators of the installation. A token of the tenant that goes can start the run, but gets `401` from then on, because the tenant is closed. Follow the run with a person's session.
 
-- **VRF** is copied from the parent (so a child of a production prefix lands in `production`)
-- **Site** is copied from the parent
-- **VLAN** is copied from the parent (you can clear it)
+**The lock** is `core/tenant_lock.py`. Starting sets `deleting_at` and turns `is_active` off, which closes the tenant for all that leaves out inactive ones: the switcher, API tokens, Outposts, syncs. Added to that:
 
-The form shows a small green confirmation chip: *"Inheriting site + VLAN from
-parent 10.0.10.0/24"*.
+- `_get_active_tenant` answers `409` with the code `tenant_deleting`. It doesn't take the next tenant, because what somebody is typing would be saved there. Only what is in `_OPEN` works without a tenant.
+- `jobs/gate.py` is the job class of all queues. It doesn't run a job that has the tenant's id among its arguments.
+- Periodic jobs that go over all tenants use `leave_out()`. They would wait for the rows that the run holds, and the checks of all others with them. Use it in a new one too.
 
-## Relations in API writes
+**Rights** are checked again when the job begins: the person, their API token, that they still reach the tenant, and *delete* on tenants in the tenant that goes.
 
-An id in a request body is never proof that the object is the caller's. Every
-writable relation to a tenant-scoped model resolves through
-`TenantScopedPrimaryKeyRelatedField` (`api/serializers.py`); a model
-serializer gets it for all its generated relations by subclassing
-`TenantScopedModelSerializer`. The lookup only finds:
+**All or nothing.** If the run fails, is cancelled or loses its worker, PostgreSQL undoes everything. `ended()` opens the tenant again in the transaction that closes the run. An error stops the run at once, and the worker's log has the reason. A run whose worker died starts over by itself, at most three times. Every minute, a tenant that is closed without a run is opened again.
 
-- rows of the **active tenant** - directly, through a parent
-  (`_PARENT_TENANT_PATH`, e.g. an interface through its device), or through
-  a connection for synced DHCP scopes and DNS zones (`_TENANT_Q`);
-- under **enhanced site separation**, for a site-limited editor, rows of the
-  sites they edit or shared (no-site) rows.
+**What comes in meanwhile** is deleted with the rest. The row of the tenant is only locked at the end, for about a second, after PostgreSQL has checked all references. A row that points at something already gone makes the run start over, at most three times.
 
-Anything else - another tenant's id, another site's object, an id that does
-not exist - is a `400` on that field, worded the same either way so the
-answer leaks nothing. The viewsets' own ownership and RBAC checks still run
-after it.
+Measured with 12,500 devices, 300,000 interfaces and 485,000 packages: 81 seconds, 46 of them for checking the references, and 414 MB of memory, of which 206 MB is Danbyte itself.
 
-`api/tests_isolation_relations.py` walks every serializer and fails when a
-writable relation to a tenant-scoped model is not scoped. Its
-`ALLOWED_UNSCOPED` list holds the few deployment-admin surfaces (SSO group
-mappings, backup schedules) that may reference any tenant's rows, each with
-the reason.
+Tests: `core/tests_tenant_delete_run.py`, and `tests_tenant_delete*` in `api/`.
 
-## What's enforced where
+### Whose rights count {#rights}
 
-| Constraint | Where |
-|---|---|
-| Same `(tenant, vrf, cidr)` rejected | `PrefixForm.clean()` (clean error) + DB `UniqueConstraint` (failsafe) |
-| Same `(tenant, vrf, ip_address)` rejected | `IPAddressForm.clean_ip_address()` + DB |
-| IP must fall inside its parent prefix | `IPAddressForm.clean_ip_address()` |
-| CIDR must be valid (canonical form) | `PrefixForm.clean_cidr()` (uses `ipaddress.ip_network`) |
-| Cross-tenant queries | Every view's `Prefix.objects.filter(tenant=tenant)` - soft (caller responsibility); add a `TenantOwnedManager` later for safety |
-| Cross-tenant ids in a write | `TenantScopedPrimaryKeyRelatedField` on every writable relation, guarded by `api/tests_isolation_relations.py` |
+Elsewhere the row belongs to the active tenant, so the right is asked there. A tenant is a row that people see from another tenant, so `TenantViewSet` asks `rbac.writable_tenants(user, tenants, action, token)`: the grants that apply in each tenant that is written, with their constraints. The background run asks the same again, and `permissions` on each row gives the page the same answer.
 
-## What's not yet wired
+- `asks_per_tenant` lists the actions that ask this way. A new action that writes is not in it, and then also needs the right in the active tenant.
+- A request with an API token writes only the token's tenant, a superuser's too. It can still add a tenant when its user may.
+- `add` has no tenant to ask in. It takes a grant without a limit to tenants (`ORG_WIDE_WRITES`), which is the same in every tenant.
+- After a save the grant must still cover the tenant, as for all other types. Otherwise nothing is saved.
+- `bulk-update` saves all or nothing and names the ones refused (`403`). `bulk-delete` puts them in `failed` and deletes the others, or answers `403` when none is allowed.
 
-- A tenant switcher in the sidebar UI (the data hook is in place - Phase 2)
-- VRF management page (CRUD via Django admin only, for now)
-- `Site.vrfs` M2M is documentation only - not used in any validation today
-- Per-tenant tag scoping (tags are still global - Phase 5)
+Tests: `api/tests_tenant_rights.py`.
+
+### Tenant groups
+
+`TenantGroup` belongs to the organization and not to a tenant. It can't be its own parent. A name without Latin letters gets the slug `group`, `group-2` and so on.

@@ -41,7 +41,7 @@ from .status_registry import seed_builtin_statuses
 User = get_user_model()
 
 #: Names of site B's objects - never in a site-A reader's payload.
-SECRETS = ("far-b", "rack-b", "cab-b", "plan-b", "X-SECRET")
+SECRETS = ("far-b", "rack-b", "hidden-cabinet", "plan-b", "X-SECRET")
 
 
 class _Fixture(APITestCase):
@@ -91,7 +91,7 @@ class _Fixture(APITestCase):
             tenant=self.tenant, name="in-rack-b", site=self.site_b, rack=self.rack_b
         )
         self.cab_b = Cabinet.objects.create(
-            tenant=self.tenant, site=self.site_b, location=loc_b, name="cab-b",
+            tenant=self.tenant, site=self.site_b, location=loc_b, name="hidden-cabinet",
             inner_width_mm=500, inner_height_mm=600,
         )
         self.far_tile = FloorPlanTile.objects.create(
@@ -219,9 +219,9 @@ class SiteViewerTests(_Fixture):
 
     def test_scene_counts_only_viewable_cables(self):
         tray = self.get(f"/api/floor-plans/{self.plan.id}/scene/").json()["trays"][0]
-        # A site viewer holds no cable grant (cables span sites).
-        self.assertEqual(tray["cable_count"], 0)
-        self.assertEqual(tray["hidden_cable_count"], 2)
+        # A site viewer reads the cable inside site A, not the one to site B.
+        self.assertEqual(tray["cable_count"], 1)
+        self.assertEqual(tray["hidden_cable_count"], 1)
 
     def test_tile_filter_by_a_hidden_object_answers_nothing(self):
         r = self.get(f"/api/floor-plan-tiles/?device={self.far.pk}")
@@ -294,7 +294,7 @@ class SuperuserTests(_Fixture):
         self.login(User.objects.create_superuser("admin", "a@example.com", "x"))
         _responses, rows = self.tile_rows()
         names = {r["linked"]["name"] for r in rows if r["linked"]}
-        self.assertTrue({"far-b", "rack-b", "cab-b", "plan-b"} <= names)
+        self.assertTrue({"far-b", "rack-b", "hidden-cabinet", "plan-b"} <= names)
         scene = self.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertEqual(scene["trays"][0]["cable_count"], 2)
         self.assertEqual(scene["trays"][0]["hidden_cable_count"], 0)

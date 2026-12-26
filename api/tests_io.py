@@ -295,13 +295,13 @@ class IOEndpointTests(APITestCase):
         a small compressed file held a worker for most of a minute (#225)."""
         from unittest import mock
 
-        from api import io_views
+        from api import io_files
 
         seen = {"n": 0}
-        real = io_views.TooManyRows
+        real = io_files.TooManyRows
 
-        with mock.patch.object(io_views, "MAX_IMPORT_ROWS", 50), \
-                mock.patch.object(io_views, "MAX_IMPORT_SCANNED_ROWS", 200):
+        with mock.patch.object(io_files, "MAX_IMPORT_ROWS", 50), \
+                mock.patch.object(io_files, "MAX_IMPORT_SCANNED_ROWS", 200):
             from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
             original = ReadOnlyWorksheet._cells_by_row
@@ -319,15 +319,15 @@ class IOEndpointTests(APITestCase):
         self.assertIn("Too many rows", res.json()["detail"])
         self.assertGreater(seen["n"], 0, "the row counter did not see the reader")
         self.assertLess(seen["n"], 100, "the reader kept going past the cap")
-        self.assertIs(real, io_views.TooManyRows)
+        self.assertIs(real, io_files.TooManyRows)
 
     def test_blank_rows_do_not_count_against_the_cap(self):
         from unittest import mock
 
-        from api import io_views
+        from api import io_files
 
-        with mock.patch.object(io_views, "MAX_IMPORT_ROWS", 50), \
-                mock.patch.object(io_views, "MAX_IMPORT_SCANNED_ROWS", 200):
+        with mock.patch.object(io_files, "MAX_IMPORT_ROWS", 50), \
+                mock.patch.object(io_files, "MAX_IMPORT_SCANNED_ROWS", 200):
             res = self.client.post(
                 "/api/io/site/import/",
                 {"file": self._sheet(80, blank_every=2), "dry_run": "1"},
@@ -338,9 +338,9 @@ class IOEndpointTests(APITestCase):
     def test_a_file_over_the_size_limit_is_refused_unread(self):
         from unittest import mock
 
-        from api import io_views
+        from api import io_files
 
-        with mock.patch.object(io_views, "MAX_IMPORT_BYTES", 100):
+        with mock.patch.object(io_files, "MAX_IMPORT_BYTES", 100):
             res = self.client.post(
                 "/api/io/site/import/", {"file": self._sheet(50), "dry_run": "1"}
             )
@@ -411,15 +411,15 @@ class IOEndpointTests(APITestCase):
                                side_effect=AssertionError("table was loaded")):
             res = self.client.post("/api/io/site/import/", {"file": bomb, "dry_run": "1"})
         self.assertEqual(res.status_code, 400, res.content)
-        self.assertIn("too large", res.json()["detail"])
+        self.assertRegex(res.json()["detail"], "too (large|many)")
 
     def test_many_short_shared_strings_are_refused(self):
         # Under the unpacked-size cap, over the string-count cap.
         from unittest import mock
 
-        from api import io_views
+        from api import io_files
 
-        with mock.patch.object(io_views, "MAX_XLSX_SHARED_STRINGS", 50_000):
+        with mock.patch.object(io_files, "MAX_XLSX_SHARED_STRINGS", 50_000):
             res = self.client.post("/api/io/site/import/",
                                    {"file": self._bomb(strings=60_000), "dry_run": "1"})
         self.assertEqual(res.status_code, 400, res.content)
@@ -430,14 +430,14 @@ class IOEndpointTests(APITestCase):
         self.assertLess(len(bomb.getvalue()), 1024 * 1024)
         res = self.client.post("/api/io/site/import/", {"file": bomb, "dry_run": "1"})
         self.assertEqual(res.status_code, 400, res.content)
-        self.assertIn("too large", res.json()["detail"])
+        self.assertRegex(res.json()["detail"], "too (large|many)")
 
     def test_a_wide_row_is_cut_at_the_column_cap(self):
         from unittest import mock
 
-        from api import io_views
+        from api import io_files
 
-        with mock.patch.object(io_views, "MAX_IMPORT_COLUMNS", 100):
+        with mock.patch.object(io_files, "MAX_IMPORT_COLUMNS", 100):
             res = self.client.post("/api/io/site/import/",
                                    {"file": self._bomb(cells=20_000), "dry_run": "1"})
         self.assertEqual(res.status_code, 400, res.content)

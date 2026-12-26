@@ -96,6 +96,7 @@ export function useCreateTask({
       qc.invalidateQueries({ queryKey: ["planning-tasks"] })
       qc.invalidateQueries({ queryKey: ["planning-boards"] })
       qc.invalidateQueries({ queryKey: ["planning-calendar"] })
+      qc.invalidateQueries({ queryKey: ["planned"] })
     },
   })
 }

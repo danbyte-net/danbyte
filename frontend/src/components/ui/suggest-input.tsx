@@ -14,6 +14,8 @@ export interface SuggestInputProps extends Omit<
   onChange: (v: string) => void
   /** Common values offered in the dropdown. Any other text is still valid. */
   suggestions: string[]
+  /** A few words shown beside a suggestion, such as how often it occurs. */
+  notes?: Record<string, string>
 }
 
 /**
@@ -29,6 +31,7 @@ export function SuggestInput({
   value,
   onChange,
   suggestions,
+  notes,
   className,
   disabled,
   onKeyDown,
@@ -163,6 +166,11 @@ export function SuggestInput({
             )}
           >
             {s}
+            {notes?.[s] && (
+              <span className="ml-auto pl-3 text-xs text-muted-foreground">
+                {notes[s]}
+              </span>
+            )}
           </button>
         ))}
       </PopoverContent>

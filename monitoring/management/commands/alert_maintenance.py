@@ -1,6 +1,6 @@
 """Run periodic alert maintenance - renotify, escalation, flap dampening (A5).
 
-Run on a timer by danbyte-alert-maintenance.timer.
+Run every minute by the scheduler's alert-maintenance job.
 
     manage.py alert_maintenance
 """
@@ -14,6 +14,8 @@ from monitoring.escalation import run_alert_maintenance
 
 class Command(BaseCommand):
     help = "Renotify / escalate / flap-dampen firing alerts."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("alert-maintenance", "Alert maintenance") as run:

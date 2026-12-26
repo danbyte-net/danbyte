@@ -25,10 +25,17 @@ Both hypervisors produce the same path shape, so Proxmox gets rules for free:
 """
 from __future__ import annotations
 
+import difflib
 import fnmatch
+import glob
 import ipaddress
+import logging
 import re
 from dataclasses import dataclass, field
+
+from danbyte_checks import patterns
+
+log = logging.getLogger(__name__)
 
 # Outermost → innermost. Index is specificity: a host rule beats a folder rule
 # beats a cluster rule beats a datacenter rule, whatever their weights.
@@ -67,6 +74,19 @@ class PlacementPath:
     folders: list = field(default_factory=list)
     #: Addresses the hypervisor reports for this object, if any.
     ips: list = field(default_factory=list)
+    #: ``{scope: [...]}``: other names of the same place a rule may use, shown
+    #: beside the first.
+    more: dict = field(default_factory=dict)
+    #: The same, but only so that older rules keep working.
+    also: dict = field(default_factory=dict)
+
+    @property
+    def asked(self) -> tuple[str, str]:
+        """``(scope, name)`` to ask a person about when nothing places it."""
+        for scope in ("datacenter", "cluster", "host"):
+            if name := getattr(self, scope):
+                return scope, name
+        return "cluster", ""
 
     def values_for(self, scope: str) -> list:
         """Candidate strings for one scope, **innermost first**.
@@ -83,7 +103,47 @@ class PlacementPath:
             return out
         if scope == "ip":
             return list(self.ips)
-        return [getattr(self, scope, "") or ""]
+        return [getattr(self, scope, "") or "", *self.more.get(scope, ()),
+                *self.also.get(scope, ())]
+
+    def stored(self) -> dict:
+        """What a guest keeps of it: ``shown``, the names to pick from, and
+        ``values``, all that a rule is tried on. Per scope."""
+        shown = {s: [v for v in (getattr(self, s), *self.more.get(s, ())) if v]
+                 for s in ("datacenter", "cluster", "host")}
+        shown["folder"] = [str(f) for f in self.folders]
+        return {"shown": shown, "values": {
+            s: [v for v in self.values_for(s) if v] for s in SCOPE_ORDER}}
+
+
+class StoredPath:
+    """A guest's :meth:`PlacementPath.stored`, to try rules on again."""
+
+    def __init__(self, place: dict):
+        self.shown = (place or {}).get("shown") or {}
+        self.values = (place or {}).get("values") or {}
+
+    def values_for(self, scope: str) -> list:
+        return self.values.get(scope) or []
+
+    def matches(self, scope: str, pattern: str) -> bool:
+        return any(_matches(pattern, v, scope=scope) for v in self.values_for(scope))
+
+
+def found_names(paths, rules) -> dict:
+    """``{scope: [{name, count, covered}]}`` over the guests of a source, those
+    no rule reaches first."""
+    out: dict = {}
+    for path in paths:
+        covered = resolve(path, rules).ok
+        for scope, names in path.shown.items():
+            for name in dict.fromkeys(names):
+                row = out.setdefault(scope, {}).setdefault(
+                    name, {"name": name, "count": 0, "covered": True})
+                row["count"] += 1
+                row["covered"] &= covered
+    return {scope: sorted(rows.values(), key=lambda r: (r["covered"], r["name"].casefold()))
+            for scope, rows in out.items()}
 
 
 def strip_builtin_folders(names) -> list:
@@ -103,9 +163,11 @@ def _matches(pattern: str, value: str, *, scope: str = "") -> bool:
         return False
     if pattern.startswith("regex:"):
         try:
-            return re.search(pattern[6:], value, re.IGNORECASE) is not None
-        except re.error:
-            return False  # a broken rule matches nothing rather than exploding
+            return patterns.compile(pattern[6:], patterns.IGNORECASE).search(value) is not None
+        except patterns.PatternError as exc:
+            # A broken or slow rule matches nothing rather than exploding.
+            log.warning("placement rule %r: %s", pattern, exc)
+            return False
     if scope == "ip" and "/" in pattern:
         # A glob only reaches octet boundaries - no glob expresses a /22, or
         # any mask that splits an octet. A CIDR says the actual subnet.
@@ -155,6 +217,35 @@ def resolve(path: PlacementPath, rules, *, site_by_name=None) -> Placement:
             if site is not None:
                 return Placement(site, None, f"site named after the {scope}")
     return Placement(None, None, "")
+
+
+def literal(name: str) -> str:
+    """The rule pattern that matches ``name`` and nothing else."""
+    return glob.escape(name)
+
+
+def similar_sites(name: str, sites) -> list:
+    """The sites that may be the place called ``name``, best first: one has
+    the other's name in it, or a code like FRA1 for Frankfurt."""
+    place = name.casefold()
+    words = [w for w in re.split(r"[^\w]+", place) if len(w) > 3]
+    code = re.compile(rf"{re.escape(place[:3])}[\W_]*\d*") if len(place) > 3 else None
+    found = []
+    for site in sites:
+        own = site.name.casefold()
+        codes = [own, (getattr(site, "code", "") or "").casefold()]
+        if own in place.split(" ") or place in own or (len(own) > 3 and own in place):
+            rank = 0
+        elif words and words[0] in re.split(r"[^\w]+", own):
+            rank = 1
+        elif code and any(c and code.fullmatch(c) for c in codes):
+            rank = 2
+        elif difflib.SequenceMatcher(None, own, place).ratio() > 0.8:
+            rank = 3
+        else:
+            continue
+        found.append((rank, own, site))
+    return [site for _rank, _own, site in sorted(found, key=lambda f: f[:2])]
 
 
 def unplaced_warning(path: PlacementPath) -> str:

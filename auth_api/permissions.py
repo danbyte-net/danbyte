@@ -16,7 +16,6 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 
-
 # (slug, friendly label, area) - `area` groups them on the edit form.
 PERMISSIONS: list[tuple[str, str, str]] = [
     ("prefixes.view",   "View prefixes",                                  "IPAM"),
@@ -130,14 +129,16 @@ def can_grant_superuser(user) -> bool:
     return has_action(user, None, "user", "grant_superuser")
 
 
-def active_tenant(user, session=None):
-    """The tenant a signed-in user is working in, the way every HTTP view
-    resolves it: the session's choice if still allowed, else the profile's
-    home tenant, else the first allowed one. Sockets go through here too, so
-    a fresh login with no tenant switch yet is not turned away."""
+def chosen_tenant(user, session=None):
+    """The tenant a signed-in user is working in: the session's choice if still
+    allowed, else the profile's home tenant, else the first allowed one. It may
+    be one that is being deleted (``deleting_at``): nobody is moved to another
+    tenant without a word, they are told (``core.tenant_lock``)."""
     if user is None or not getattr(user, "is_authenticated", False):
         return None
-    allowed = user_tenants(user)
+    from core.tenant_lock import WORKED_IN
+
+    allowed = _tenants_of(user, WORKED_IN)
     tid = session.get("current_tenant_id") if session else None
     if tid:
         t = allowed.filter(pk=tid).first()
@@ -149,6 +150,14 @@ def active_tenant(user, session=None):
         if t is not None:
             return t
     return allowed.first()
+
+
+def active_tenant(user, session=None):
+    """:func:`chosen_tenant`, or None while that one is being deleted. Sockets
+    go through here, every HTTP view through ``api.views._get_active_tenant``,
+    so a fresh login with no tenant switch yet is not turned away."""
+    tenant = chosen_tenant(user, session)
+    return tenant if tenant is None or tenant.deleting_at is None else None
 
 
 def user_tenants(user):
@@ -171,24 +180,48 @@ def user_tenants(user):
     """
     from django.db.models import Q
 
+    return _tenants_of(user, Q(is_active=True))
+
+
+def user_tenants_listed(user):
+    """:func:`user_tenants` and those of them that are being deleted: to look
+    at, never to work in."""
+    from core.tenant_lock import WORKED_IN
+
+    return _tenants_of(user, WORKED_IN)
+
+
+def _tenants_of(user, which):
+    """The tenants that ``user`` reaches, of those the filter ``which`` allows."""
+    from django.db.models import Q
+
     from core.models import Tenant
+
+    from .models import UserProfile
+
     if not getattr(user, "is_authenticated", False):
         return Tenant.objects.none()
     if user.is_superuser:
-        return Tenant.objects.filter(is_active=True)
+        return Tenant.objects.filter(which)
     profile = getattr(user, "profile", None)
     if profile is None:
         return Tenant.objects.none()
     if profile.role == "admin":
-        return Tenant.objects.filter(is_active=True)
-    granted = Tenant.objects.filter(
-        is_active=True,
-        object_permissions__enabled=True,
-    ).filter(
-        Q(object_permissions__users=user)
-        | Q(object_permissions__groups__in=user.groups.all())
-    )
-    return (profile.tenants.filter(is_active=True) | granted).distinct()
+        return Tenant.objects.filter(which)
+    # Subqueries, not joins: this runs on every request, and a tenant's members
+    # and grants would multiply each other (#613).
+    own = UserProfile.tenants.through.objects.filter(userprofile_id=profile.pk)
+    return Tenant.objects.filter(which).filter(
+        Q(pk__in=own.values("tenant_id")) | Q(pk__in=_granted_tenants(user)))
+
+
+def _granted_tenants(user):
+    """The ids of the tenants named on an enabled grant that reaches ``user``."""
+    from .models import ObjectPermission
+    from .rbac import held_by
+
+    return ObjectPermission.tenants.through.objects.filter(
+        objectpermission_id__in=held_by(user).values("pk")).values("tenant_id")
 
 
 def adopt_granted_tenants(user) -> None:
@@ -202,21 +235,12 @@ def adopt_granted_tenants(user) -> None:
     tenant" read - left empty, an LDAP user appeared to belong nowhere until
     an admin edited the record by hand. Grant-only: nothing is removed.
     """
-    from django.db.models import Q
-
     from core.models import Tenant
 
     from .models import UserProfile
 
     profile, _ = UserProfile.objects.get_or_create(user=user)
-    granted = list(
-        Tenant.objects.filter(is_active=True, object_permissions__enabled=True)
-        .filter(
-            Q(object_permissions__users=user)
-            | Q(object_permissions__groups__in=user.groups.all())
-        )
-        .distinct()
-    )
+    granted = list(Tenant.objects.filter(is_active=True, pk__in=_granted_tenants(user)))
     if granted:
         profile.tenants.add(*granted)
     if profile.current_tenant_id is None:

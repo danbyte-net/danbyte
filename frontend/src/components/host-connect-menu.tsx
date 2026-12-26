@@ -1,4 +1,5 @@
 import { Suspense, useMemo, useState } from "react"
+import type { ComponentProps } from "react"
 import { ClientOnly, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -15,6 +16,8 @@ import type { ConnectProtocol } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { hostFilterParam } from "@/lib/connect-host"
 import type { ConnectHost } from "@/lib/connect-host"
+import { readKept, writeKept } from "@/lib/kept-here"
+import { useLoginChoices } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
 import { getLucideIcon } from "@/components/dynamic-icon"
 import { lazyChunk } from "@/lib/lazy-chunk"
@@ -48,6 +51,17 @@ const HostTerminalDialog = lazyChunk(() =>
     default: m.HostTerminalDialog,
   }))
 )
+
+/** The terminal dialog, loaded when it is first needed. */
+export function HostTerminal(props: ComponentProps<typeof HostTerminalDialog>) {
+  return (
+    <ClientOnly>
+      <Suspense fallback={null}>
+        <HostTerminalDialog {...props} />
+      </Suspense>
+    </ClientOnly>
+  )
+}
 
 // String.replaceAll isn't guaranteed by every tsconfig lib target, so replace
 // via split/join to stay portable.
@@ -121,6 +135,19 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   const terminalEnabled = !!me.ssh_terminal_enabled
   const [open, setOpen] = useState(false)
   const [termOpen, setTermOpen] = useState(false)
+  // Connect with one press: the login the terminal opens with.
+  const [termAs, setTermAs] = useState<string>()
+  const choicesQ = useLoginChoices(
+    target,
+    canConnect && open && terminalEnabled
+  )
+  const best = choicesQ.data?.logins.find(
+    (l) => l.choice === choicesQ.data.best
+  )
+  const openTerminal = (as?: string) => {
+    setTermAs(as)
+    setTermOpen(true)
+  }
 
   const protocolsQ = useQuery({
     queryKey: ["connect-protocols", "enabled", target.id],
@@ -156,20 +183,12 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   }, [credsQ.data])
 
   const storeKey = `danbyte.connect.username.${target.id}`
-  const [username, setUsername] = useState<string>(() => {
-    try {
-      return localStorage.getItem(storeKey) ?? ""
-    } catch {
-      return ""
-    }
-  })
+  const [username, setUsername] = useState(
+    () => readKept<string>(storeKey) ?? ""
+  )
   const chooseUsername = (u: string) => {
     setUsername(u)
-    try {
-      localStorage.setItem(storeKey, u)
-    } catch {
-      // Ignore - private-mode / disabled storage just loses the last-used hint.
-    }
+    writeKept(storeKey, u)
   }
 
   if (!canConnect) return null
@@ -177,12 +196,16 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   // The recorded address, else the name (resolved by the OS handler).
   const host = target.address || target.name
   const protocols = protocolsQ.data?.results ?? []
+  const portOf = (proto: ConnectProtocol) =>
+    isSshTemplate(proto.url_template)
+      ? (target.sshPort ?? proto.default_port)
+      : proto.default_port
 
   const launch = (proto: ConnectProtocol) => {
     const url = buildUrl(proto.url_template, {
       host,
       name: target.name,
-      port: proto.default_port,
+      port: portOf(proto),
       username,
     })
     // OS-scheme handoff: an ssh:// / rdp:// URL can't be a TanStack `Link` (it
@@ -242,8 +265,17 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
           <DropdownMenuSeparator />
           {terminalEnabled && (
             <>
-              <DropdownMenuItem onSelect={() => setTermOpen(true)}>
-                <TerminalSquare className="h-3.5 w-3.5" /> Open web terminal
+              {best && (
+                <DropdownMenuItem onSelect={() => openTerminal(best.choice)}>
+                  <TerminalSquare className="h-3.5 w-3.5" />
+                  <span className="truncate">Terminal as {best.name}</span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => openTerminal()}>
+                <TerminalSquare
+                  className={`h-3.5 w-3.5 ${best ? "invisible" : ""}`}
+                />
+                {best ? "Pick another login" : "Open web terminal"}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
@@ -254,10 +286,15 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
             </div>
           ) : protocols.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">
-              No connect protocols -{" "}
-              <Link to="/settings/connect" className="link">
-                configure them in Settings
+              No connect protocols yet. Add them under{" "}
+              <Link
+                to="/device-access"
+                search={{ tab: "protocols" }}
+                className="link"
+              >
+                Device access
               </Link>
+              .
             </div>
           ) : (
             protocols.map((proto) => {
@@ -265,7 +302,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
               const url = buildUrl(proto.url_template, {
                 host,
                 name: target.name,
-                port: proto.default_port,
+                port: portOf(proto),
                 username,
               })
               return (
@@ -296,7 +333,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
                       <DropdownMenuItem
                         onSelect={() =>
                           void copyWithToast(
-                            sshCommand(host, proto.default_port, username),
+                            sshCommand(host, portOf(proto), username),
                             "Copied SSH command to the clipboard"
                           )
                         }
@@ -312,15 +349,12 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
         </DropdownMenuContent>
       </DropdownMenu>
       {terminalEnabled && (
-        <ClientOnly>
-          <Suspense fallback={null}>
-            <HostTerminalDialog
-              host={target}
-              open={termOpen}
-              onOpenChange={setTermOpen}
-            />
-          </Suspense>
-        </ClientOnly>
+        <HostTerminal
+          host={target}
+          open={termOpen}
+          onOpenChange={setTermOpen}
+          as={termAs}
+        />
       )}
     </>
   )

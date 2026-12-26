@@ -43,6 +43,8 @@ from api.serializers import NumIdModelSerializer, TenantScopedPrimaryKeyRelatedF
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
+from auth_api.people_scope import keep_hidden
 
 from . import exceptions as exc_logic
 from .models import (
@@ -73,11 +75,7 @@ def _ref(obj) -> dict | None:
 
 
 def _user_ref(user) -> dict | None:
-    if user is None:
-        return None
-    return {"id": user.pk, "username": user.get_username(),
-            "display_name": f"{user.first_name} {user.last_name}".strip()
-            or user.get_username()}
+    return people_now().person(user)
 
 
 def display_name(user) -> str:
@@ -270,7 +268,8 @@ class VulnerabilityExceptionSerializer(NumIdModelSerializer):
             errors["reason"] = "Say why."
 
         if "owner" in attrs or inst is None:
-            owner = attrs.get("owner")
+            keep_hidden(inst, attrs, "owner")
+            owner = attrs["owner"] if "owner" in attrs else getattr(inst, "owner", None)
             unchanged = inst is not None and owner is not None and owner.pk == inst.owner_id
             if owner is None:
                 errors["owner_id"] = "Pick an owner."
@@ -279,10 +278,10 @@ class VulnerabilityExceptionSerializer(NumIdModelSerializer):
                 # Without the people picker the owner is yourself: naming
                 # anyone else would turn this into a member-id oracle.
                 errors["owner_id"] = "You can only name yourself."
-            elif tenant is not None:
-                from auth_api.people_api import tenant_members
+            elif tenant is not None and not (unchanged and not people_now().sees(owner.pk)):
+                from auth_api.people_api import named_members
 
-                if not tenant_members(tenant).filter(pk=owner.pk).exists():
+                if not named_members(tenant, user).filter(pk=owner.pk).exists():
                     errors["owner_id"] = "Not a member of this tenant."
                 else:
                     attrs["owner_name"] = display_name(owner)
@@ -413,7 +412,7 @@ class VulnerabilityExceptionViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         if owner:
             if not owner.isdigit():
                 raise ValidationError({"owner": "A user id."})
-            qs = qs.filter(owner_id=int(owner))
+            qs = qs.filter(owner_id=int(owner)).filter(people_now().q("owner"))
         active = (params.get("active") or "").strip().lower()
         if active:
             today = timezone.localdate()
@@ -426,7 +425,7 @@ class VulnerabilityExceptionViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         q = (params.get("q") or "").strip()
         if q:
             qs = qs.filter(Q(cve__vuln_id__icontains=q) | Q(reason__icontains=q)
-                           | Q(owner_name__icontains=q))
+                           | (Q(owner_name__icontains=q) & people_now().q("owner")))
         return self._subject_visible(qs)
 
     def _subject_visible(self, qs):

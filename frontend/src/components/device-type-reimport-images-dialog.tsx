@@ -22,11 +22,7 @@ import type { SimpleColumn } from "@/components/ui/simple-table"
 const DEFAULT_REPO = "https://github.com/danbyte-net/device-library"
 
 type FaceState =
-  | "kept"
-  | "available"
-  | "downloaded"
-  | "not_found"
-  | "fetch_failed"
+  "kept" | "available" | "downloaded" | "not_found" | "fetch_failed"
 
 interface ReimportRow {
   id: string
@@ -357,6 +353,7 @@ export function DeviceTypeReimportImagesDialog({
               Close
             </Button>
             <Button
+              writes="POST /api/device-types/reimport-images/"
               variant="outline"
               onClick={() => run.mutate(true)}
               disabled={busy || !repo.trim()}
@@ -366,6 +363,7 @@ export function DeviceTypeReimportImagesDialog({
                 : "Dry run"}
             </Button>
             <Button
+              writes="POST /api/device-types/reimport-images/"
               onClick={() => run.mutate(false)}
               disabled={busy || !repo.trim()}
             >

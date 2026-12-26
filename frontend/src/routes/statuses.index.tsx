@@ -182,7 +182,18 @@ function IpStatusesPage() {
       title="Statuses"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={
+            [flagFilter, usedBy, defaulted].filter((s) => s.size > 0).length +
+            (weightRange ? 1 : 0)
+          }
+          onClear={() => {
+            setFlagFilter(new Set())
+            setUsedBy(new Set())
+            setDefaulted(new Set())
+            setWeightRange(null)
+          }}
+        >
           <FacetGroup
             label="Used by"
             options={usedByFacets}

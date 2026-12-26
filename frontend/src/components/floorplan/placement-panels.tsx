@@ -253,6 +253,7 @@ export function AssignRoomsDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/floor-plans/{}/assign-rooms/"
             disabled={!picked.size || apply.isPending}
             onClick={() => apply.mutate()}
           >

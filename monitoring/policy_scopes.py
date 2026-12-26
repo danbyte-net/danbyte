@@ -166,6 +166,13 @@ def _region_chain(site_id) -> set:
     if not site_id:
         return set()
     from api.models import Region, Site
+    from core.batch_memo import remember
+
+    return remember(("region-chain", site_id), [Region, Site], lambda: _regions_above(site_id))
+
+
+def _regions_above(site_id) -> set:
+    from api.models import Region, Site
 
     region_id = (
         Site.objects.filter(pk=site_id).values_list("region_id", flat=True).first()
@@ -264,7 +271,8 @@ def hardware_names(device) -> set:
     for item in device.inventory_items.all():
         names.add(item.name)
         names.add(item.part_id)
-    for module in device.modules.select_related("module_type"):
+    loaded = "modules" in getattr(device, "_prefetched_objects_cache", {})
+    for module in device.modules.all() if loaded else device.modules.select_related("module_type"):
         names.add(module.module_type.name)
         names.add(module.module_type.part_number)
     return {n.lower() for n in names if n}

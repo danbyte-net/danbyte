@@ -2,6 +2,8 @@
 and a live zone-record viewer (fetched from the server on demand, not stored)."""
 from __future__ import annotations
 
+import re
+
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -20,7 +22,7 @@ from api.viewsets import TenantScopedViewSet
 
 from .models import DnsDrift, DnsRecord, DnsZone
 from .toggles import IntegrationToggleMixin
-from .winrm_client import WinRMError, ps_str, run_json
+from .winrm_client import WinRMError, ps_str, rows_of, run_json
 
 
 class DnsZoneSerializer(serializers.ModelSerializer):
@@ -53,6 +55,10 @@ class DnsZoneWriteSerializer(TenantScopedModelSerializer):
         name = (value or "").strip().rstrip(".").lower()
         if not name:
             raise serializers.ValidationError("Enter a zone name, e.g. lab.example.com.")
+        # A slash is for a reverse zone of part of a /24: 0/25.2.0.192.in-addr.arpa.
+        if not re.fullmatch(r"[\w./-]+", name):
+            raise serializers.ValidationError(
+                "A zone name has letters, digits, dots, dashes and underscores.")
         return name
 
 
@@ -149,6 +155,10 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
     def records(self, request, pk=None):
         """The zone's records, straight off the server (capped at 500)."""
         zone = self.get_object()
+        if zone.connection is None:
+            raise ValidationError(
+                {"detail": "This zone is kept in Danbyte and has no server to ask."}
+            )
         script = f"""
 @(Get-DnsServerResourceRecord -ZoneName {ps_str(zone.name)} -ErrorAction Stop |
   Select-Object -First 500 HostName, @{{n='rtype';e={{[string]$_.RecordType}}}},
@@ -166,10 +176,9 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
     }}}}) | ConvertTo-Json -Depth 4
 """
         try:
-            data = run_json(zone.connection, script)
+            rows = rows_of(run_json(zone.connection, script))
         except WinRMError as exc:
             return Response({"ok": False, "error": str(exc)}, status=502)
-        rows = data if isinstance(data, list) else ([data] if data else [])
         return Response({"ok": True, "records": rows})
 
 
@@ -304,6 +313,7 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         "ip_address__assigned_device", "ip_address__assigned_vm",
     ).order_by("name")
     serializer_class = DnsRecordSerializer
+    version_serializer_class = DnsRecordWriteSerializer
     # These POST actions gate on ipaddress.add (checked in the handler), not on
     # a dnsrecord write - so map them to the read action for the type-level gate.
     rbac_action_map = {"import_": "view", "import_unmatched": "view"}

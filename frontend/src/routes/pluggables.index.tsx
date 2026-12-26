@@ -141,6 +141,7 @@ export function PluggableDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/accessory-types/{}/"
             variant="destructive"
             disabled={m.isPending || used > 0}
             onClick={(e) => {

@@ -14,6 +14,7 @@ from rest_framework.test import APITestCase
 from api.models import Device, WirelessLAN
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import CertificateRequest, DeviceCredential, Issuer, StoredSecret
@@ -32,6 +33,8 @@ def _provider(kind):
 
 
 class _Base(APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="One", slug="one")

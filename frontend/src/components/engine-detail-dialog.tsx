@@ -14,8 +14,12 @@ import { Badge } from "@/components/ui/badge"
 import { OutpostRootBadge } from "@/components/outpost-root-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { FormCheckbox, FormText } from "@/components/forms"
-import { apiErrorToast } from "@/lib/api-toast"
+import {
+  Field,
+  FormCheckbox,
+  FormText,
+  useFieldErrors,
+} from "@/components/forms"
 import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 
@@ -77,6 +81,7 @@ export function EngineDetailDialog({
     enabled: open,
   })
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () => {
       const body: Record<string, unknown> = {
@@ -105,9 +110,13 @@ export function EngineDetailDialog({
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["monitoring-engines"] })
+      reset()
       toast.success("Outpost updated")
     },
-    onError: (e: unknown) => apiErrorToast(e, "Save failed"),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   return (
@@ -149,8 +158,8 @@ export function EngineDetailDialog({
             <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
               <b>{stats.data?.total_checks} checks are assigned</b> to this
               Outpost, but it has <b>never connected</b> - so they aren&apos;t
-              running (they go stale). Install the agent on a host at the site,
-              or set the default engine back to <b>Local</b>.
+              running. Install the agent on a host at the site, or set the
+              default engine back to <b>Local</b>.
             </div>
           )}
 
@@ -350,9 +359,11 @@ export function EngineDetailDialog({
                     className="h-8 font-mono text-sm"
                   />
                 </label>
-                <label className="space-y-1 text-[11px] text-muted-foreground">
-                  Private key{" "}
-                  {engine.ssh_configured && "(blank = keep current)"}
+                <Field
+                  label="Private key"
+                  hint={engine.ssh_configured ? "Blank keeps it." : undefined}
+                  error={fieldErrors.ssh_credential}
+                >
                   <textarea
                     value={sshKey}
                     onChange={(e) => setSshKey(e.target.value)}
@@ -360,7 +371,7 @@ export function EngineDetailDialog({
                     rows={3}
                     className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
                   />
-                </label>
+                </Field>
                 <label className="space-y-1 text-[11px] text-muted-foreground">
                   Host key - pins the server (blank = trust on first use)
                   <textarea
@@ -371,11 +382,15 @@ export function EngineDetailDialog({
                     className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
                   />
                 </label>
+                {engine.ssh_host && (
+                  <HardenSshOutpost key={engine.id} engineId={engine.id} />
+                )}
               </div>
             )}
 
             <div className="flex justify-end">
               <Button
+                writes="PATCH /api/monitoring/engines/{}/"
                 size="sm"
                 className="h-8 text-xs"
                 disabled={save.isPending}
@@ -388,6 +403,67 @@ export function EngineDetailDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The command that hardens an Outpost which Danbyte reaches over SSH. Danbyte's
+ * own address goes into it: without that the Outpost would be cut off. */
+function HardenSshOutpost({ engineId }: { engineId: string }) {
+  const [on, setOn] = useState(false)
+  const [typed, setTyped] = useState<string | null>(null)
+  const found = useQuery({
+    queryKey: ["engine-own-address", engineId],
+    queryFn: () =>
+      api<{ address: string }>(
+        `/api/monitoring/engines/${engineId}/own-address/`
+      ),
+    enabled: on,
+  })
+  const address = (typed ?? found.data?.address ?? "").trim()
+  const valid = /^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(address)
+  const url = window.location.origin
+  const k = /^https?:\/\/(\d{1,3}\.){3}\d{1,3}(:|\/|$)/.test(url) ? "k" : ""
+  const command = `curl -${k}fsSL ${url}/api/outpost/harden.sh | sudo sh -s -- --danbyte=${address}`
+  return (
+    <div className="space-y-2 border-t border-border pt-2">
+      <FormCheckbox
+        label="Harden this machine"
+        hint="Closes all ports but SSH. It asks who may use SSH."
+        checked={on}
+        onChange={setOn}
+        className="text-[13px]"
+      />
+      {on && (
+        <>
+          <FormText
+            label="Address of Danbyte"
+            info="The address that the Outpost sees when Danbyte connects. Change it if there is NAT between them."
+            value={typed ?? found.data?.address ?? ""}
+            onChange={setTyped}
+            placeholder={found.isPending ? "Loading…" : "10.0.0.5"}
+            required
+          />
+          {valid && (
+            <div className="flex items-start gap-2">
+              <code className="flex-1 rounded-md border border-border bg-background p-2 font-mono text-[11px] break-all">
+                {command}
+              </code>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 shrink-0 text-xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(command)
+                  toast.success("Copied")
+                }}
+              >
+                Copy
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 

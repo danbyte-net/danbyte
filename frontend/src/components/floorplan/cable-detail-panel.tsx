@@ -210,7 +210,7 @@ function CableHeader({
       </PanelRow>
       {c.type_display && <PanelRow label="Type">{c.type_display}</PanelRow>}
       {c.color && (
-        <PanelRow label="Colour">
+        <PanelRow label="Color">
           <span className="inline-flex items-center gap-1.5">
             <span
               data-cable-swatch

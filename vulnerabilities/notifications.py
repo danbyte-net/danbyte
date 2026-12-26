@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,8 @@ log = logging.getLogger(__name__)
 EVENT = "vulnerabilities_matched"
 PAYLOAD_MAX = 200
 LINES_MAX = 20
+#: How far behind a KEV date may come in and still be news.
+LATE = timedelta(days=30)
 _LABEL = {"fix_first": "fix first", "high": "high", "medium": "medium", "low": "low"}
 
 
@@ -49,10 +53,10 @@ def _eligible_q(notify_on) -> Q | None:
 
 
 def _base_url() -> str:
-    from core.models import DeploymentSettings
+    from core.public_url import public_url
 
     try:
-        return (DeploymentSettings.load().public_base_url or "").rstrip("/")
+        return public_url()
     except Exception:  # noqa: BLE001 - a link is a nicety
         return ""
 
@@ -80,13 +84,18 @@ def claim(tenant) -> list[dict]:
         return []
     due = Q(notified_at__isnull=True)
     if "kev" in notify_on:
-        due |= Q(notified_at__isnull=False, notified_kev=False, cve__kev_added__isnull=False)
+        # It joined the list since it was told. A date long before that is old
+        # news that came in late: a record filed under its CVE by now.
+        due |= Q(notified_at__isnull=False, notified_kev=False,
+                 cve__kev_added__gte=TruncDate(F("notified_at") - LATE))
     now = timezone.now()
     with transaction.atomic():
         rows = list(
             VulnerabilityMatch.objects.select_for_update(skip_locked=True, of=("self",))
             .filter(eligible, due, tenant=tenant, resolved_at__isnull=True,
                     excepted__isnull=True)
+            # Seen on a port only: listed, but nobody is called out for it.
+            .exclude(confidence="banner")
             .select_related("cve", "device", "virtual_machine")
             .order_by("cve__vuln_id", "id"))
         if not rows:
@@ -182,6 +191,44 @@ def compose(rows: list[dict], base_url: str = "") -> tuple[str, str, dict, str |
     return subject, "\n".join(body) + "\n", payload, site_id
 
 
+def mail_about(rows: list[dict], subject: str):
+    """The mail for the claimed rows: a table per kind, worst first."""
+    from core import email as ek
+    from monitoring.notify import About
+
+    def table(kind, heading):
+        by: dict = {}
+        for r in rows:
+            if r["kind"] == kind:
+                by.setdefault(r["vuln_id"], []).append(r)
+        order = sorted(by.items(), key=lambda kv: (
+            not kv[1][0]["kev"], kv[1][0]["priority"] != "fix_first",
+            -(kv[1][0]["cvss_score"] or 0), kv[0]))
+        cells = []
+        for vuln_id, found in order[:LINES_MAX]:
+            r = found[0]
+            names = sorted({f["host"]["name"] for f in found})
+            hosts = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            said = _LABEL.get(r["priority"], r["priority"])
+            cells.append([
+                vuln_id, (said, "critical") if r["priority"] == "fix_first" else said,
+                f"{r['cvss_score']:.1f}" if r["cvss_score"] is not None else "",
+                "Yes" if r["kev"] else "", hosts])
+        return ek.listing(["Vulnerability", "Priority", "CVSS", "Exploited", "On"], cells,
+                          heading=heading, more=max(0, len(order) - LINES_MAX))
+
+    new = any(r["kind"] == "new" for r in rows)
+    kev = any(r["kind"] == "kev" for r in rows)
+    return About(
+        subject=subject.removeprefix("[Danbyte] "),
+        lead=("Known vulnerabilities match software on your equipment. Update what is listed "
+              "first, or record an exception." if new else
+              "Vulnerabilities you were told about are now used in attacks. Update these first."),
+        parts=[table("new", "New" if kev else ""),
+               table("kev", "Now used in attacks" if new else "")],
+        path="/vulnerabilities", action="Open the vulnerabilities", kicker="Vulnerabilities")
+
+
 def after_recompute(tenant) -> int:
     """Claim and send; returns how many matches the message named."""
     rows = claim(tenant)
@@ -191,7 +238,8 @@ def after_recompute(tenant) -> int:
     from monitoring.notify import notify_event
 
     try:
-        notify_event(tenant.pk, subject, body, payload, site_id=site_id)
+        notify_event(tenant.pk, subject, body, payload, site_id=site_id,
+                     about=mail_about(rows, subject))
     except Exception:  # noqa: BLE001 - a failed send never fails the recompute
         log.exception("vulnerability notification for tenant %s failed", tenant.pk)
     return len(rows)

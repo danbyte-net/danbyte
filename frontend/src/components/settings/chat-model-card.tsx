@@ -1,3 +1,4 @@
+import { changedOnly } from "@/lib/changed-only"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -10,6 +11,7 @@ import { SettingsCard } from "@/components/settings/settings-card"
 import { FormCheckbox } from "@/components/forms/checkbox"
 import { FormSelect } from "@/components/forms/select"
 import { FormText } from "@/components/forms/text"
+import { useFieldErrors } from "@/components/forms/use-field-errors"
 
 /** Where the in-app chat sends a conversation. Deployment tier: it decides
  * what leaves the network and where the key lives. */
@@ -35,25 +37,35 @@ export function ChatModelCard() {
 
   const chosen = q.data?.providers.find((p) => p.kind === provider)
 
+  const patch = changedOnly(
+    {
+      ai_provider: provider,
+      ai_model: model,
+      ai_base_url: baseUrl,
+      ai_verify_tls: verify,
+      ...(key ? { ai_api_key: key } : {}),
+    },
+    q.data
+  )
+
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<ChatConnection>("/api/assistant/connection/", {
         method: "PUT",
-        body: JSON.stringify({
-          ai_provider: provider,
-          ai_model: model,
-          ai_base_url: baseUrl,
-          ai_verify_tls: verify,
-          ...(key ? { ai_api_key: key } : {}),
-        }),
+        body: JSON.stringify(patch),
       }),
     onSuccess: () => {
       toast.success("Saved")
       setKey("")
+      reset()
       void qc.invalidateQueries({ queryKey: ["chat-connection"] })
       void qc.invalidateQueries({ queryKey: ["chat-status"] })
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   const test = useMutation({
@@ -63,25 +75,26 @@ export function ChatModelCard() {
         { method: "POST" }
       ),
     onSuccess: (r) =>
-      toast.success(`${r.model} answered: ${r.reply || "(nothing)"}`),
+      toast.success(`${r.model} works. Answer: ${r.reply || "(nothing)"}`),
     onError: (e) => apiErrorToast(e),
   })
 
   return (
     <SettingsCard
       title="Assistant model"
-      description="The chat in the top bar talks to this model. Turn the chat on per tenant under Integrations."
+      description="The model behind the chat in the top bar. Turn the chat on above, for each tenant."
       onSave={() => save.mutate()}
       saving={save.isPending}
-      dirty
+      dirty={!!q.data && Object.keys(patch).length > 0}
       footer={
         <Button
+          writes="POST /api/assistant/connection/test/"
           size="sm"
           variant="outline"
           onClick={() => test.mutate()}
           disabled={test.isPending || !provider}
         >
-          {test.isPending ? "Testing..." : "Test connection"}
+          {test.isPending ? "Testing…" : "Test connection"}
         </Button>
       }
     >
@@ -97,7 +110,7 @@ export function ChatModelCard() {
             setBaseUrl(next === "local" ? spec.default_base_url : "")
           }
         }}
-        noneLabel="Not configured"
+        noneLabel="None"
         options={(q.data?.providers ?? []).map((p) => ({
           value: p.kind,
           label: p.label,
@@ -114,11 +127,11 @@ export function ChatModelCard() {
             mono
           />
           <FormText
-            label="Endpoint"
+            label="Server address"
             hint={
               provider === "local"
                 ? "Your own model server, for example http://127.0.0.1:11434"
-                : "Blank uses the provider's own endpoint."
+                : "Empty uses the address of the provider."
             }
             value={baseUrl}
             onChange={setBaseUrl}
@@ -128,15 +141,20 @@ export function ChatModelCard() {
           {chosen?.needs_key && (
             <FormText
               label="API key"
+              error={fieldErrors.ai_api_key}
               type="password"
               value={key}
               onChange={setKey}
-              placeholder={q.data?.ai_api_key_set ? "unchanged" : ""}
+              placeholder={
+                q.data?.ai_api_key_set
+                  ? "Leave empty to keep the saved value"
+                  : ""
+              }
               autoComplete="off"
             />
           )}
           <FormCheckbox
-            label="Verify the TLS certificate"
+            label="Check the TLS certificate"
             checked={verify}
             onChange={setVerify}
           />

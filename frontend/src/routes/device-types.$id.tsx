@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { rackMountSummary } from "@/lib/rack-mount"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -51,6 +52,13 @@ import { objCan, useMe } from "@/lib/use-me"
 import { VulnerabilityMappingCard } from "@/components/vulnerabilities/mapping-card"
 import { Model3DCard } from "@/components/model-3d-card"
 import { ModelViewerCard } from "@/components/model-viewer-card"
+import {
+  CopyChangesCard,
+  CopyOfBadge,
+  CopyToSiteButton,
+  LocalCopiesSection,
+  MoveMembersButton,
+} from "@/components/type-copies"
 
 const DEVICE_TYPE_TABS = [
   "overview",
@@ -110,6 +118,7 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
   )
   const { canDo, editableSites } = useMe()
   const nav = useNavigate()
+  const { canAssign } = useCatalogScope(d, "devicetype")
   const canPromote =
     !!d.owning_site && editableSites === "all" && canDo("devicetype", "change")
   const canAddDevice = canDo("device", "add")
@@ -135,6 +144,10 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
       }
       actions={
         <>
+          {/* Local IT changes a global type through its own copy. */}
+          {!d.owning_site && !d.copied_from && canDo("devicetype", "add") && (
+            <CopyToSiteButton kind="device-types" type={d} />
+          )}
           {/* Push this model's templates at the fleet built from it (#103),
               instead of opening each device's own sync. */}
           {canDo("device", "change") && (
@@ -165,11 +178,22 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
             <>
               <LifecycleBadge state={d.lifecycle_state} />
               <LocalityBadge owningSite={d.owning_site} />
+              {d.copied_from && (
+                <CopyOfBadge kind="device-types" origin={d.copied_from} />
+              )}
               {canPromote && (
                 <PromoteToGlobalButton
                   url={`/api/device-types/${d.id}/promote/`}
                   name={d.name}
                   invalidate={[["device-types"], ["device-type", d.id]]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/device-types/"
+                  entry={d}
+                  invalidate={[["device-types"], ["device-type", d.id]]}
+                  copy={{ detailTo: "/device-types/$id" }}
                 />
               )}
             </>
@@ -199,7 +223,21 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        {d.copied_from && (
+          <div className="mb-6">
+            <CopyChangesCard
+              kind="device-types"
+              type={{ ...d, copied_from: d.copied_from }}
+              memberCount={d.device_count}
+            />
+          </div>
+        )}
         <DeviceTypeOverview deviceType={d} />
+        {!d.copied_from && !d.owning_site && (
+          <div className="mt-6">
+            <LocalCopiesSection kind="device-types" type={d} />
+          </div>
+        )}
 
         <div className="mt-6">
           <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
@@ -233,13 +271,22 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
       </DetailTab>
       <DetailTab value="devices">
         <div className="grid gap-3">
-          {canAddDevice && (
-            <div className="flex justify-end">
-              <Button size="sm" asChild>
-                <Link to="/devices/new" search={{ device_type: d.id }}>
-                  Add device
-                </Link>
-              </Button>
+          {(canAddDevice || canDo("device", "change")) && (
+            <div className="flex justify-end gap-2">
+              {canDo("device", "change") && (
+                <MoveMembersButton
+                  kind="device-types"
+                  type={d}
+                  origin={d.copied_from ?? null}
+                />
+              )}
+              {canAddDevice && (
+                <Button size="sm" asChild>
+                  <Link to="/devices/new" search={{ device_type: d.id }}>
+                    Add device
+                  </Link>
+                </Button>
+              )}
             </div>
           )}
           <EmbeddedDeviceTable
@@ -435,8 +482,8 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
   ]
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <KvCard title="Hardware" rows={hardware} />
         <CustomFieldValues
           model="devicetype"
@@ -448,7 +495,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
           <KvCard title="Components" rows={componentRows} />
         )}
       </div>
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {d.model_3d ? (
           <ModelViewerCard
             source={{

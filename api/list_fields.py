@@ -90,7 +90,7 @@ LIST_FIELD_HINTS: dict[tuple[str, str], dict] = {
     },
 }
 
-# Device fields an administrator can switch off (Settings → Device fields).
+# Device fields an administrator can switch off (Settings → Devices & maps → Devices → Device fields).
 # The catalog names the switch; the SPA applies it, so this answer does not
 # depend on tenant settings.
 DEVICE_FIELD_SWITCHES: dict[str, str] = {

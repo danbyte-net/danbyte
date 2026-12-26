@@ -6,12 +6,25 @@ import {
   Globe,
   Hand,
   LayoutGrid,
+  UsersRound,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
 import { ApiError, firstErrorText } from "@/lib/api"
-import type { LibraryPack, SetupState, SetupStep } from "@/lib/api"
+import type {
+  LibraryPack,
+  SetupState,
+  SetupStep,
+  SiteAccessRequest,
+  SiteAccessSee,
+} from "@/lib/api"
 import type { IntegrationSettings } from "@/components/settings/integration-catalog"
+import {
+  NO_DIRECTORY,
+  directoryRequest,
+} from "@/components/site-access/site-access"
+import type { DirectoryDraft } from "@/components/site-access/site-access"
+import type { MenuStyle } from "@/lib/menu-look"
 
 /** The rail label, the pane title and its one line, per step. */
 export const STEP_META: Record<
@@ -41,6 +54,12 @@ export const STEP_META: Record<
     title: "Add your first site",
     line: "A datacenter, an office or a rack room.",
     icon: Building2,
+  },
+  access: {
+    label: "Site access",
+    title: "Who manages your sites?",
+    line: "Local IT gets a group per site. You add the people later.",
+    icon: UsersRound,
   },
   library: {
     label: "Device library",
@@ -73,12 +92,22 @@ export interface SetupDraft {
   autoUpdate: boolean
   interests: string[]
   netboxImport: boolean
+  /** What the Welcome step was told to look like, in this run. */
+  look: { theme?: Theme; menu?: MenuStyle }
   siteName: string
+  siteCode: string
   locationName: string
   /** The site this wizard run created, so going back and on again doesn't
    * add a second one. */
-  createdSite: { id: string; name: string } | null
+  createdSite: { id: string; name: string; code?: string } | null
   createdLocation: string | null
+  siteAccess: "one" | "local"
+  see: SiteAccessSee
+  headOffice: boolean
+  /** A directory or SSO group per site group, made with it. */
+  directory: DirectoryDraft
+  /** The groups this run made, for the summary. */
+  madeGroups: string[]
   packs: string[]
   /** Library ids already sent, mapped to the pack row each one started. */
   startedPacks: Record<string, string>
@@ -91,10 +120,17 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
     autoUpdate: state?.deployment?.auto_update_enabled ?? false,
     interests: state?.tenant?.interests ?? [],
     netboxImport: state?.tenant?.netbox_import ?? false,
+    look: {},
     siteName: "",
+    siteCode: "",
     locationName: "",
     createdSite: null,
     createdLocation: null,
+    siteAccess: state?.tenant?.site_access ? "local" : "one",
+    see: state?.tenant?.site_access ?? "all",
+    headOffice: false,
+    directory: NO_DIRECTORY,
+    madeGroups: [],
     packs: [],
     startedPacks: {},
     integrations: {},
@@ -106,8 +142,22 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
 export function setupPatch(
   step: SetupStep,
   draft: SetupDraft,
-  state: SetupState | undefined
+  state: SetupState | undefined,
+  /** How it looks to the person now. */
+  shown?: { theme: Theme; menu: MenuStyle }
 ): Record<string, unknown> | null {
+  if (step === "welcome" && state?.deployment) {
+    // The first run sets the look of every new user, as the cards show it. A
+    // later run only what was picked in it.
+    const d = state.deployment
+    const look = d.completed_at ? draft.look : { ...shown, ...draft.look }
+    const patch: Record<string, unknown> = {}
+    if (look.theme && look.theme !== d.default_theme)
+      patch.default_theme = look.theme
+    if (look.menu && look.menu !== d.default_menu_style)
+      patch.default_menu_style = look.menu
+    return Object.keys(patch).length ? patch : null
+  }
   if (step === "connectivity" && state?.deployment) {
     const d = state.deployment
     const patch: Record<string, unknown> = {}
@@ -129,6 +179,24 @@ export function setupPatch(
       : null
   }
   return null
+}
+
+/** What the Site access step asks for, or null when it changes nothing: one
+ * IT team in a tenant that never chose local IT. */
+export function siteAccessRequest(
+  draft: SetupDraft,
+  state: SetupState | undefined
+): SiteAccessRequest | null {
+  if (draft.siteAccess === "local") {
+    const directory = directoryRequest(draft.directory)
+    return {
+      sites: "all",
+      see: draft.see,
+      head_office: draft.headOffice,
+      ...(directory ? { directory } : {}),
+    }
+  }
+  return state?.tenant?.site_access ? { mode: "one" } : null
 }
 
 /** The integration switches the draft changes, against what is stored. */

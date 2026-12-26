@@ -84,7 +84,7 @@ describe("scheduleTable", () => {
       "Group",
       "Cable",
       "Type",
-      "Colour",
+      "Color",
       "Status",
       "A end",
       "A room",

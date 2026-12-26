@@ -34,7 +34,12 @@ import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { useViolationMap } from "@/components/compliance/violation-badge"
 import { PrefixBulkBar } from "@/components/prefix-bulk-bar"
 import { reportExport, useObjectReport } from "@/components/object-report"
+import { isReserved } from "@/lib/site-plan"
 import { useMe, objCan } from "@/lib/use-me"
+import { useUserPrefs } from "@/lib/use-user-prefs"
+import { useWorkingSite } from "@/lib/use-working-site"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { FacetHeading } from "@/components/filter-rail"
 import {
   decodeText,
   useListSearch,
@@ -51,7 +56,6 @@ import {
   RailModeSwitch,
   TreeOrFilterRail,
   WithinChip,
-  narrowTreeRail,
   usePrefixTreeRail,
 } from "@/components/prefix-tree-rail"
 
@@ -83,6 +87,7 @@ const EMPTY_MON: Record<string, BulkStatusEntry> = {}
 const PREFIX_FACETS = [
   "family",
   "status",
+  "role",
   "dhcp",
   "vlan",
   "zone",
@@ -91,6 +96,11 @@ const PREFIX_FACETS = [
   "vrfName",
   "tags",
 ]
+
+const GROUPS = [
+  { value: "vrf", label: "VRF" },
+  { value: "site", label: "Site" },
+] as const
 
 // A list page with the free blocks of its parents (GET ?free=1).
 type FreePage = Paginated<Prefix> & {
@@ -174,9 +184,25 @@ function PrefixesPage() {
     sizeText.trim() && parseSize(sizeText) === null
       ? "A length, e.g. /29."
       : null
+  // Grouped by site only while the list holds more than one: with a working
+  // site picked it would be a single group.
+  const { values: prefs, setPref } = useUserPrefs()
+  const working = useWorkingSite()
+  const manySites = !working.site && working.count > 1
+  const bySite = manySites && prefs.prefix_group === "site"
   const railExtras = (
     <>
-      <RailModeSwitch mode={treeRail.mode} onChange={treeRail.setMode} />
+      {manySites && (
+        <div className="shrink-0">
+          <FacetHeading label="Group by" />
+          <SegmentedTabs
+            label="Group by"
+            items={GROUPS}
+            value={bySite ? "site" : "vrf"}
+            onValueChange={(v) => setPref("prefix_group", v)}
+          />
+        </div>
+      )}
       <PrefixFreeRail
         show={showFree}
         onShow={(v) =>
@@ -248,8 +274,16 @@ function PrefixesPage() {
     columns: facetColumns,
     facets: [...PREFIX_FACETS, ...cfKeys.map((k) => `cf_${k}`)],
     customFacets: cfKeys,
-    params: { ...freeParams, ...scopeParams },
+    // A picked column sort takes the place of `ordering`.
+    params: {
+      ...freeParams,
+      ...scopeParams,
+      ...(bySite ? { ordering: "by_site" } : {}),
+    },
     savedViews: "prefix",
+    railHead: (
+      <RailModeSwitch mode={treeRail.mode} onChange={treeRail.setMode} />
+    ),
     railExtras,
     viewExtras,
   })
@@ -299,7 +333,11 @@ function PrefixesPage() {
   const canCreateIn = useCallback(
     (parentId: string) => {
       const parent = pageRows.find((r) => r.id === parentId)
-      return canAdd && objCan(parent, "add_child", true)
+      return (
+        canAdd &&
+        !isReserved(parent?.status) &&
+        objCan(parent, "add_child", true)
+      )
     },
     [pageRows, canAdd]
   )
@@ -322,6 +360,16 @@ function PrefixesPage() {
   const rows = useMemo<NestedPrefix[]>(() => {
     if (!nested)
       return pageRows.map((p) => ({ ...p, _depth: 0, _parentId: null }))
+    if (bySite) {
+      // The server's order: site by site, then VRF and address. A prefix
+      // nests under one of its own site only.
+      const sites = new Map<string, Prefix[]>()
+      for (const p of pageRows) {
+        const id = p.site?.id ?? ""
+        sites.set(id, [...(sites.get(id) ?? []), p])
+      }
+      return [...sites.values()].flatMap(annotateNesting)
+    }
     const out = annotateNesting(pageRows)
     return out.sort((a, b) => {
       const av = a.vrf ? 1 : 0
@@ -334,7 +382,7 @@ function PrefixesPage() {
       // depth-first parent→child order within each VRF.
       return 0
     })
-  }, [pageRows, nested])
+  }, [pageRows, nested, bySite])
 
   // Free rows between the real ones; never selected, exported or counted.
   const listRows = useMemo<ListRow[]>(
@@ -392,48 +440,35 @@ function PrefixesPage() {
     total === 0
   )
 
-  const columns = useMemo<ColumnDef<ListRow>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<ListRow>[]>(
     () =>
-      withFreeCells(
-        wireFacetColumns(
-          buildPrefixColumns<ListRow>({
-            // VRF renders as the group banner (hidden vrfName column), not a
-            // per-row column.
-            omit: ["vrf"],
-            selection: true,
-            nested: true,
-            violations,
-            monitoring,
-            sla: { entries: sla.entries, frame: sla.frame },
-            cfDefs,
-            tagFilter: {
-              activeSlugs: tagSelection,
-              onToggle: (slug) => toggleValue("tags", slug),
-            },
-            vrfGroupColumn: true,
-            actions: {
-              editTo: "/prefixes/$id/edit",
-              editParams: (p) => ({ id: p.id }),
-              canEdit: (p) => objCan(p, "change", canEdit),
-              onDelete: setDeleting,
-              canDelete: (p) => objCan(p, "delete", canDelete),
-            },
-          }),
-          selectedValues,
-          toggleValue
-        ),
-        {
-          canAdd: canCreateIn,
-          onExpand: (id) =>
-            setExpandedIds((prev) =>
-              prev.includes(id) ? prev : [...prev, id]
-            ),
-        }
-      ),
+      buildPrefixColumns<ListRow>({
+        // The group banner names the VRF or the site, so the rows don't.
+        omit: bySite ? ["site"] : ["vrf"],
+        selection: true,
+        nested: true,
+        violations,
+        monitoring,
+        sla: { entries: sla.entries, frame: sla.frame },
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+        vrfGroupColumn: !bySite,
+        siteGroupColumn: bySite,
+        actions: {
+          editTo: "/prefixes/$id/edit",
+          editParams: (p) => ({ id: p.id }),
+          canEdit: (p) => objCan(p, "change", canEdit),
+          onDelete: setDeleting,
+          canDelete: (p) => objCan(p, "delete", canDelete),
+        },
+      }),
     [
-      canCreateIn,
+      bySite,
       tagSelection,
-      selectedValues,
       toggleValue,
       cfDefs,
       monitoring,
@@ -443,6 +478,19 @@ function PrefixesPage() {
       sla.entries,
       sla.frame,
     ]
+  )
+  const wired = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
+  )
+  const columns = useMemo<ColumnDef<ListRow>[]>(
+    () =>
+      withFreeCells(wired, {
+        canAdd: canCreateIn,
+        onExpand: (id) =>
+          setExpandedIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
+      }),
+    [wired, canCreateIn]
   )
 
   return (
@@ -458,13 +506,9 @@ function PrefixesPage() {
             rail={treeRail}
             filterRail={list.rail}
             activeFilters={list.activeCount}
+            onClear={() => list.restore(null)}
           />
         }
-        narrowRail={narrowTreeRail({
-          rail: treeRail,
-          filterRail: list.rail,
-          activeFilters: list.activeCount,
-        })}
         summary={treeRail.within ? <WithinChip rail={treeRail} /> : undefined}
         savedViews={list.savedViews}
         search={{
@@ -498,6 +542,7 @@ function PrefixesPage() {
             <TableActions ioType="prefix" extraExports={[reportItem]} />
             {planTarget && canCreateIn(planTarget.id) && (
               <Button
+                writes="POST /api/prefixes/{}/plan/"
                 size="sm"
                 variant="outline"
                 onClick={() => setPlanning(true)}
@@ -510,11 +555,14 @@ function PrefixesPage() {
         query={query}
       >
         <DataTable
+          key={bySite ? "site" : "vrf"}
           data={listRows}
           columns={columns}
           {...list.tableProps}
-          groupBy="vrfName"
-          renderGroupHeader={renderVrfGroupHeader}
+          groupBy={bySite ? "siteGroup" : "vrfName"}
+          renderGroupHeader={
+            bySite ? renderSiteGroupHeader : renderVrfGroupHeader
+          }
           isPlaceholderRow={isFreeRow}
           onRowClick={(r) => {
             // A free block's whole row opens the form, like its Create.
@@ -538,7 +586,7 @@ function PrefixesPage() {
             setSelectedRows(picked.filter((r) => !isFreeRow(r)))
           }
           selectedRows={selectedRows}
-          initialColumnVisibility={{ vrfName: false }}
+          initialColumnVisibility={{ vrfName: false, siteGroup: false }}
           tableId="prefixes"
         />
       </ListPageShell>
@@ -562,6 +610,28 @@ function PrefixesPage() {
         selected={selectedRows}
         onCleared={() => setSelectedRows([])}
       />
+    </>
+  )
+}
+
+function renderSiteGroupHeader({
+  count,
+  sampleRow,
+}: {
+  count: number
+  sampleRow: Prefix
+}) {
+  return (
+    <>
+      <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
+        Site
+      </span>
+      <span className="text-xs tracking-normal text-foreground normal-case">
+        {sampleRow.site?.name ?? "No site"}
+      </span>
+      <span className="ml-1 tracking-normal text-muted-foreground/70 normal-case">
+        {count} {count === 1 ? "row" : "rows"}
+      </span>
     </>
   )
 }

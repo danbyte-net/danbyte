@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { Wrench, Zap } from "lucide-react"
 
 import type { MaintenanceEvent } from "@/lib/api"
+import { repeatText } from "@/lib/zones"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -46,8 +47,8 @@ export interface MaintenanceColumnOpts<
   omit?: MaintenanceColumnId[]
   /** Leading checkbox column for bulk selection. */
   selection?: boolean
-  /** The viewer's date-time format (`useDateFormat().formatDateTime`). */
-  formatDateTime: (iso: string) => string
+  /** `useDateFormat`'s. */
+  formatSpan: (from: string, to?: string | null) => string
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -68,7 +69,6 @@ export function buildMaintenanceColumns<
   T extends MaintenanceEvent = MaintenanceEvent,
 >(opts: MaintenanceColumnOpts<T>): ColumnDef<T, unknown>[] {
   const omit = new Set(opts.omit ?? [])
-  const fmt = opts.formatDateTime
 
   const byId: Record<MaintenanceColumnId, () => ColumnDef<T, unknown>> = {
     kind: () => ({
@@ -139,19 +139,17 @@ export function buildMaintenanceColumns<
         if (e.recurrence_summary)
           return (
             <span className="num text-[12px] whitespace-nowrap">
-              {e.recurrence_summary}
+              {repeatText(e)}
             </span>
           )
         return (
           <span className="num text-[12px] whitespace-nowrap">
-            {fmt(e.starts_at)}
-            {" → "}
-            {e.ends_at ? (
-              fmt(e.ends_at)
-            ) : e.etr ? (
+            {opts.formatSpan(e.starts_at, e.ends_at)}
+            {!e.ends_at && " → "}
+            {e.ends_at ? null : e.etr ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span>ETR {fmt(e.etr)}</span>
+                  <span>ETR {opts.formatSpan(e.etr)}</span>
                 </TooltipTrigger>
                 <TooltipContent>Estimated time to restore</TooltipContent>
               </Tooltip>

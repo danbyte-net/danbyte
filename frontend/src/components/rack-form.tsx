@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { apiAll } from "@/lib/api-all"
@@ -163,6 +164,7 @@ export function RackForm({
   }, [rack, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId
@@ -264,6 +266,7 @@ export function RackForm({
         objectType: "api.rack",
         endpoint: "/api/racks/",
         id: isEdit ? rack!.id : undefined,
+        base: rack,
         payload,
       })
     },

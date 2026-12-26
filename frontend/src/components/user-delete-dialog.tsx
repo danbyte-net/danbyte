@@ -48,6 +48,7 @@ export function UserDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/users/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

@@ -9,7 +9,7 @@ import type {
   ComplianceSeverity,
   ComplianceTriageState,
 } from "@/lib/api"
-import { isListExpr } from "@/lib/filter-expr"
+import { hasText, isListExpr } from "@/lib/filter-expr"
 import { cn } from "@/lib/utils"
 
 /** A rule's severity → its Badge variant. One badge per severity. */
@@ -94,13 +94,19 @@ export const OBJECT_TYPE_LABEL: Record<string, string> = {
 
 export function SeverityBadge({
   severity,
+  quiet,
   className,
 }: {
   severity: ComplianceSeverity
+  /** Without its colour: how bad a rule would be, while nothing fails it. */
+  quiet?: boolean
   className?: string
 }) {
   return (
-    <Badge variant={SEV_VARIANT[severity]} className={className}>
+    <Badge
+      variant={quiet ? "secondary" : SEV_VARIANT[severity]}
+      className={className}
+    >
       {SEVERITY_LABEL[severity]}
     </Badge>
   )
@@ -144,7 +150,17 @@ const SCALAR_WORDS: Record<string, string> = {
 function fieldWord(key: string): string {
   if (key.startsWith("cf.")) return key.slice(3)
   if (key === "type") return "type"
+  if (key === "os_support") return "OS support"
+  if (key === "extended_support") return "extended support"
   return key.replace(/_/g, " ")
+}
+
+/** The statuses of OS support, inside a sentence. */
+const OS_SUPPORT: Record<string, string> = {
+  supported: "supported",
+  ending: "ending soon",
+  eol: "ended",
+  unknown: "unknown",
 }
 
 /** A scope or conditions in a few words: "role is Server and owner set".
@@ -161,11 +177,17 @@ export function exprSummary(
       .join(` ${e.op} `)
     return parent && parent !== e.op ? `(${inner})` : inner
   }
+  if (e.kind === "has" && e.field === "interface") {
+    const text = hasText(e, refs)
+    return text.charAt(0).toLowerCase() + text.slice(1)
+  }
+  if (e.kind === "has") return `${e.negated ? "no " : ""}${hasText(e, refs)}`
   const label = fieldWord(e.field)
   if (e.kind === "empty") return `${label} ${e.negated ? "set" : "empty"}`
   if (isListExpr(e)) {
     const names = e.values.map((v) => {
       const ref = refs[v] as ComplianceRef | undefined
+      if (e.field === "os_support") return OS_SUPPORT[v] ?? v
       if (!ref) return OBJECT_TYPE_LABEL[v] ?? v
       if (ref.hidden) return "hidden"
       if (ref.missing) return "deleted"
@@ -177,6 +199,12 @@ export function exprSummary(
     return `${label} ${e.cmp === "in" ? "is" : "is not"} ${list}`
   }
   const scalar = e
+  if (e.field === "extended_support")
+    return (e.value === "true") === (e.cmp === "=")
+      ? "extended support available"
+      : "no extended support"
+  if (scalar.cmp === "=" && scalar.value === "true") return label
+  if (scalar.cmp === "=" && scalar.value === "false") return `not ${label}`
   if (scalar.cmp === "matches") return `${label} ~ /${scalar.value}/`
   if (scalar.cmp === "not_matches") return `${label} !~ /${scalar.value}/`
   return `${label} ${SCALAR_WORDS[scalar.cmp] ?? scalar.cmp} ${scalar.value}`
@@ -189,6 +217,10 @@ export function ruleSummary(
     fail_on_unknown?: boolean
     vuln_fail_on?: string
     cvss_min?: string | number | null
+    vuln_version_only?: boolean
+    min_count?: number | null
+    uplink_roles?: string[]
+    count_members?: boolean
     check_type: string
     check_type_display?: string
     scope?: ComplianceExpr | null
@@ -222,6 +254,8 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
           : "platform must not be end of life"
     case "coverage": {
       const scope = r.tag ? `devices tagged “${r.tag}”` : "devices"
+      if (r.coverage_fail_on === "lapsed")
+        return `${scope} must not have expired coverage`
       return r.coverage_fail_on === "expiring"
         ? `${scope} must have coverage beyond the warning window`
         : `${scope} must have active coverage`
@@ -231,13 +265,32 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
         ? "version must be the platform target, and known"
         : "version must be the platform target"
     case "vulnerabilities":
-      return r.vuln_fail_on === "fix_first"
-        ? "no open vulnerability to fix first"
-        : r.vuln_fail_on === "high"
-          ? "no open vulnerability of high priority or above"
-          : r.vuln_fail_on === "cvss"
-            ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
-            : "no open vulnerability in CISA KEV"
+      return (
+        (r.vuln_fail_on === "fix_first"
+          ? "no open vulnerability to fix first"
+          : r.vuln_fail_on === "high"
+            ? "no open vulnerability of high priority or above"
+            : r.vuln_fail_on === "cvss"
+              ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
+              : "no open vulnerability in CISA KEV") +
+        (r.vuln_version_only ? ", nor a possible one" : "")
+      )
+    case "uplinks": {
+      const roles = (r.uplink_roles ?? [])
+        .map((id) => {
+          const ref = r.refs?.[id]
+          return ref?.hidden ? "hidden" : (ref?.name ?? "deleted")
+        })
+        .join(" or ")
+      const n = r.min_count ?? 2
+      return `at least ${n} uplink${n === 1 ? "" : "s"} to different ${roles}${
+        r.count_members ? ", stack members counted" : ""
+      }`
+    }
+    case "power_feeds":
+      return "power supplies on two feeds"
+    case "single_point":
+      return "no single device takes the site down"
     default:
       return r.check_type_display ?? r.check_type
   }
@@ -279,6 +332,23 @@ export function ViolationDetail({
   )
 }
 
+/** Beside every "is not installed": what it can't know. */
+export function OneUserNote({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-[12px] text-muted-foreground", className)}>
+      On Windows, programs that a user installed only for themselves are not
+      seen.
+    </p>
+  )
+}
+
+/** The checks on connections: a background run works them out. */
+export const CONNECTION_CHECKS = new Set([
+  "uplinks",
+  "power_feeds",
+  "single_point",
+])
+
 /** Every query that shows a violation's state or a rule's counts. */
 export function invalidateCompliance(qc: QueryClient) {
   for (const key of [
@@ -286,6 +356,22 @@ export function invalidateCompliance(qc: QueryClient) {
     "compliance-evaluate",
     "compliance-summary",
     "compliance-rule-violations",
+    "compliance-packs",
+    "compliance-pack",
+    "compliance-rule-results",
+    "object-compliance",
   ])
     void qc.invalidateQueries({ queryKey: [key] })
+}
+
+/** What to know of the hosts before saving, under a preview's numbers. */
+export function PreviewNotes({ notes }: { notes: string[] }) {
+  if (!notes.length) return null
+  return (
+    <ul className="mt-2 space-y-0.5 text-muted-foreground">
+      {[...new Set(notes)].map((n) => (
+        <li key={n}>{n}</li>
+      ))}
+    </ul>
+  )
 }

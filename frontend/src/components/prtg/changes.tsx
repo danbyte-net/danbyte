@@ -21,6 +21,7 @@ import type {
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { useUrlSet } from "@/lib/url-filters"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -368,6 +369,7 @@ export function PrtgChanges({
                   >
                     {canRun && (
                       <Button
+                        writes="POST /api/prtg/changes/{}/{}/"
                         size="sm"
                         variant={c.destructive ? "outline" : "default"}
                         disabled={act.isPending}
@@ -393,6 +395,7 @@ export function PrtgChanges({
                       )}
                     {status === "failed" ? (
                       <Button
+                        writes="POST /api/prtg/changes/{}/{}/"
                         size="sm"
                         variant="outline"
                         disabled={act.isPending}
@@ -446,6 +449,7 @@ export function PrtgChanges({
         canApply &&
         applicable.length > 0 && (
           <Button
+            writes="POST /api/prtg/changes/apply-all/"
             size="sm"
             variant="outline"
             disabled={applyAll.isPending}
@@ -473,43 +477,51 @@ export function PrtgChanges({
           Every match was clear and PRTG has what Danbyte plans.
         </EmptyState>
       ) : (
-        <div
-          className={cn(
-            "relative flex min-w-0 overflow-hidden rounded-lg border border-border",
-            // Room for the side panel: a short queue must not squeeze it
-            // into a scrolling strip.
-            open && "min-h-[28rem]"
-          )}
-        >
-          {rail}
-          <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-            {rows.length === 0 ? (
-              <EmptyState title="Nothing to review">
-                Every match was clear and PRTG has what Danbyte plans.
-              </EmptyState>
-            ) : (
-              <DataTable
-                tableId="prtg-changes"
-                data={filteredRows}
-                total={filteredRows.length}
-                columns={wiredColumns}
-                flexColumn="detail"
-                searchable
-                searchPlaceholder="Search changes…"
-                onSelectedRowsChange={canApply ? setSelected : undefined}
-                selectedRows={selected}
-                onRowClick={(r) => setOpenId(r.id === openId ? null : r.id)}
+        <FilterPanelScope rail={rail} inTable>
+          <div
+            className={cn(
+              "relative flex min-w-0 overflow-hidden rounded-lg border border-border",
+              // Room for the side panel: a short queue must not squeeze it
+              // into a scrolling strip.
+              open && "min-h-[28rem]"
+            )}
+          >
+            {rail}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+              {rows.length === 0 ? (
+                <>
+                  {/* No table to draw it: Handled is in the panel. */}
+                  <div className="flex">
+                    <FiltersButton />
+                  </div>
+                  <EmptyState title="Nothing to review">
+                    Every match was clear and PRTG has what Danbyte plans.
+                  </EmptyState>
+                </>
+              ) : (
+                <DataTable
+                  tableId="prtg-changes"
+                  data={filteredRows}
+                  total={filteredRows.length}
+                  columns={wiredColumns}
+                  flexColumn="detail"
+                  searchable
+                  searchPlaceholder="Search changes…"
+                  onSelectedRowsChange={canApply ? setSelected : undefined}
+                  selectedRows={selected}
+                  onRowClick={(r) => setOpenId(r.id === openId ? null : r.id)}
+                />
+              )}
+            </div>
+            {open && (
+              <ChangePanel
+                change={open}
+                connection={connection}
+                onClose={() => setOpenId(null)}
               />
             )}
           </div>
-          {open && (
-            <ChangePanel
-              change={open}
-              connection={connection}
-              onClose={() => setOpenId(null)}
-            />
-          )}
-        </div>
+        </FilterPanelScope>
       )}
       {canApply && selected.length > 0 && (
         <SelectionBar
@@ -531,6 +543,7 @@ export function PrtgChanges({
         />
       )}
       <ConfirmDialog
+        writes="POST /api/prtg/changes/apply-all/"
         open={confirmAll}
         onOpenChange={setConfirmAll}
         title={`Apply ${applicable.length} change${applicable.length === 1 ? "" : "s"}?`}
@@ -547,6 +560,7 @@ export function PrtgChanges({
         onConfirm={() => applyAll.mutate()}
       />
       <ConfirmDialog
+        writes="POST /api/prtg/changes/{}/{}/"
         open={confirmRemove !== null}
         onOpenChange={(o) => !o && setConfirmRemove(null)}
         title={confirmRemove?.kind_display ?? "Remove from PRTG"}
@@ -670,10 +684,17 @@ export function SelectionBar({
           {count} selected
         </span>
         <span className="h-4 w-px bg-border" />
-        <Button size="sm" className="h-7" disabled={busy} onClick={onApply}>
+        <Button
+          writes="POST /api/prtg/changes/apply-selected/"
+          size="sm"
+          className="h-7"
+          disabled={busy}
+          onClick={onApply}
+        >
           {applying ? "Applying…" : "Apply selected"}
         </Button>
         <Button
+          writes="POST /api/prtg/changes/dismiss-selected/"
           size="sm"
           variant="ghost"
           className="h-7"
@@ -1279,6 +1300,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
       {remote &&
         candidates.map((o) => (
           <Button
+            writes="POST /api/prtg/changes/{}/decide/"
             key={o.id}
             size="sm"
             variant="outline"
@@ -1290,6 +1312,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
         ))}
       {remotes.map((r) => (
         <Button
+          writes="POST /api/prtg/changes/{}/decide/"
           key={r.objid}
           size="sm"
           variant="outline"
@@ -1301,6 +1324,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
       ))}
       {c.decision?.can_create && (
         <Button
+          writes="POST /api/prtg/changes/{}/decide/"
           size="sm"
           variant="outline"
           disabled={busy}

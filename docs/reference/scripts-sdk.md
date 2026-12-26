@@ -12,7 +12,7 @@ sandboxed and a trusted run.
 from danbyte_sdk import db, run
 ```
 
-## `db` - the data
+## `db`: the data {#db-the-data}
 
 `db` talks to the Danbyte API with the run's token, so every call is scoped
 to the account the run belongs to and shows up in the change log under that
@@ -21,13 +21,54 @@ work.
 
 | Call | Does |
 |---|---|
-| `db.list(type, **filters)` | Every matching object, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.list(type, **filters)` | Every matching object, in the list's own order, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.each(type, **filters)` | Every matching object, one at a time, in order of id. Use this for a sync. |
 | `db.get(type, id)` | One object by id. |
 | `db.create(type, data)` | Create, returning the new object. |
-| `db.update(type, id, data)` | Partial update, returning the object. |
-| `db.delete(type, id)` | Delete. |
+| `db.update(type, id, data, version=)` | Partial update, returning the object. |
+| `db.delete(type, id, version=)` | Delete. |
 | `db.search(q, type=, limit=)` | The global search, same ranking as the palette. |
 | `db.request(method, path, params=, data=)` | Any other endpoint, for the things the helpers do not cover. |
+
+### Reading everything for a sync {#each}
+
+Use `db.each` when the script must have every object: a sync to another system,
+a comparison, anything that acts on what is missing.
+
+```python
+here = {device["name"] for device in db.each("devices")}
+gone = known_elsewhere - here
+```
+
+`db.list` counts pages by number. If objects are deleted while it reads, the
+later ones move up a page and it misses some; if objects are added, it can
+return one twice. A sync then sees a device that is there as removed. `db.each`
+reads with a [cursor](api.md#cursor) and continues after the last object it got,
+so every object that was there the whole time comes exactly once. It also holds
+one page in memory instead of the whole list.
+
+`db.each` returns objects in order of id and takes no `ordering`. For a report
+where the order matters, use `db.list`.
+
+### Not overwriting someone else's change {#versions}
+
+`db.get` and `db.update` answer a dict with a `version`. Pass it
+back, and a write to an object that changed since is refused:
+
+```python
+device = db.get("devices", device_id)
+try:
+    db.update("devices", device_id, {"serial_number": serial}, version=device.version)
+except ApiError as exc:
+    if exc.status != 412:
+        raise
+    run.log("changed meanwhile:", [f["label"] for f in exc.detail["fields"]])
+```
+
+`exc.version` is the version the object is at now. Rows of a list have no
+version. See [the API reference](api.md#edit-versions).
+
+### Errors
 
 A failed call raises `ApiError` with `status` and `detail`:
 
@@ -46,14 +87,9 @@ A `429` (more large pages in flight than the run's token may have, see
 [Pagination](api.md#pagination)) is retried after the server's
 `Retry-After` before it reaches you as an `ApiError`.
 
-A filter the list does not know is an error from 0.20: `db.list("ips",
-device_id=…, foo=1)` raises `ApiError` with status `400`, naming `foo`, the
-filters the list takes and a `hint` for the one you probably meant (in 0.19
-it was ignored, and `db.list("ips", device_id=…)` once answered every
-address because the filter is `device`). Pass `strict=0` to have an unknown
-filter ignored instead; see [Unknown query parameters](api.md#unknown-query-parameters).
+A filter that the list doesn't know is a `400`, and `detail` names the one you probably meant. Pass `strict=0` to have it ignored. See [Unknown query parameters](api.md#unknown-query-parameters).
 
-## `run` - the run
+## `run`: the run {#run-the-run}
 
 | Call | Does |
 |---|---|
@@ -69,7 +105,7 @@ filter ignored instead; see [Unknown query parameters](api.md#unknown-query-para
 Output names are reduced to a plain filename, so a script cannot write
 outside its own run directory.
 
-## `orm` - trusted scripts only
+## `orm`: only for trusted scripts {#orm-trusted-scripts-only}
 
 ```python
 from danbyte_sdk import orm

@@ -201,6 +201,7 @@ export function ExportTemplateForm({
         objectType: "api.exporttemplate",
         endpoint: "/api/export-templates/",
         id: isEdit ? template!.id : undefined,
+        base: template,
         payload,
       })
     },

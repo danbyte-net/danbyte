@@ -50,7 +50,7 @@ class PanelLayoutViewSet(viewsets.ViewSet):
         if tenant is None:
             raise ValidationError({"detail": "No active tenant."})
         if not can_manage_admin(request.user, tenant):
-            raise PermissionDenied("Tenant admin required.")
+            raise PermissionDenied("Only tenant administrators can do this.")
         return tenant
 
     def _get(self, tenant, pk):

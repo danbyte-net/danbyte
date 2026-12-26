@@ -1,13 +1,19 @@
-import { useMemo, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { ArrowRight } from "lucide-react"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
-import type { Prefix } from "@/lib/api"
+import { ApiError, api, backgroundRuns } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
+import type { BackgroundRun, Prefix } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { ipToBigInt, parseCidr } from "@/lib/prefix-tree"
+import {
+  isRunActive,
+  RunPanel,
+  useBackgroundRun,
+} from "@/components/background-run"
 import { DataTable } from "@/components/data-table"
 import { FormText } from "@/components/forms/text"
 import { Badge } from "@/components/ui/badge"
@@ -31,7 +37,8 @@ import {
 } from "@/components/ui/dialog"
 
 // POST /api/prefixes/<id>/renumber/ (api/renumber.py): a dry run returns
-// this preview; the apply returns the same shape with applied=true.
+// this preview; the apply returns the same shape with applied=true, or the
+// background run a large one became.
 export interface RenumberChange {
   kind: string
   id: string
@@ -105,30 +112,58 @@ export function PrefixRenumberDialog({
   const [value, setValue] = useState("")
   const [preview, setPreview] = useState<RenumberPreview | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [refused, setRefused] = useState("")
+  const [started, setStarted] = useState<string | null>(null)
+  // One that is still going on: the dialog may be closed and opened again.
+  const going = useQuery({
+    queryKey: ["background-runs", "renumber", prefix.id],
+    queryFn: () => backgroundRuns("?kind=renumber&active=1"),
+    gcTime: 0,
+  })
+  const found = going.data?.find((r) => r.object_id === prefix.id)?.id
+  // Kept: once it is through it is no longer among them.
+  if (found && !started) setStarted(found)
+  const runId = started ?? found
   const error = renumberTargetError(prefix.cidr, value)
   const ready = !!value.trim() && !error
 
   const run = useMutation({
     mutationFn: (dryRun: boolean) =>
-      api<RenumberPreview>(`/api/prefixes/${prefix.id}/renumber/`, {
-        method: "POST",
-        body: JSON.stringify({ new_prefix: value.trim(), dry_run: dryRun }),
-      }),
+      api<RenumberPreview | { run: BackgroundRun }>(
+        `/api/prefixes/${prefix.id}/renumber/`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            new_prefix: value.trim(),
+            dry_run: dryRun,
+            background: true,
+          }),
+        }
+      ),
+    onMutate: () => setRefused(""),
     onSuccess: (data) => {
+      if ("run" in data) {
+        setConfirming(false)
+        setStarted(data.run.id)
+        return
+      }
       if (!data.applied) {
         setPreview(data)
         return
       }
       toast.success(`Renumbered ${data.prefix.cidr} to ${data.new_prefix}`)
-      qc.invalidateQueries({ queryKey: ["prefix"] })
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       setConfirming(false)
       onOpenChange(false)
     },
     onError: (err) => {
       setConfirming(false)
-      apiErrorToast(err)
+      const why =
+        err instanceof ApiError &&
+        (err.body as { new_prefix?: string[] } | null)?.new_prefix?.[0]
+      // What is in the way is read and dealt with: not in a passing message.
+      if (why) setRefused(why)
+      else apiErrorToast(err)
     },
   })
 
@@ -196,6 +231,15 @@ export function PrefixRenumberDialog({
     []
   )
 
+  if (runId)
+    return (
+      <Renumbering
+        id={runId}
+        prefix={prefix}
+        onClose={() => onOpenChange(false)}
+      />
+    )
+
   const objects = current?.counts.reduce((n, c) => n + c.count, 0) ?? 0
 
   return (
@@ -210,7 +254,10 @@ export function PrefixRenumberDialog({
               <FormText
                 label="New prefix"
                 value={value}
-                onChange={setValue}
+                onChange={(v) => {
+                  setValue(v)
+                  setRefused("")
+                }}
                 placeholder={prefix.cidr}
                 mono
                 autoFocus
@@ -218,6 +265,7 @@ export function PrefixRenumberDialog({
               />
             </div>
             <Button
+              writes="POST /api/prefixes/{}/renumber/"
               variant="outline"
               disabled={!ready || run.isPending}
               onClick={() => run.mutate(true)}
@@ -225,6 +273,12 @@ export function PrefixRenumberDialog({
               {run.isPending && !confirming ? "Previewing…" : "Preview"}
             </Button>
           </div>
+
+          {refused && (
+            <p role="alert" className="text-sm text-destructive">
+              {refused}
+            </p>
+          )}
 
           {current && (
             <>
@@ -298,7 +352,8 @@ export function PrefixRenumberDialog({
               Renumber {prefix.cidr} to {current?.new_prefix}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {objects} object{objects === 1 ? "" : "s"} move in one change.
+              {objects.toLocaleString()} object{objects === 1 ? "" : "s"} move
+              in one change.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -306,6 +361,7 @@ export function PrefixRenumberDialog({
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/prefixes/{}/renumber/"
               variant="destructive"
               disabled={run.isPending}
               onClick={(e) => {
@@ -318,6 +374,44 @@ export function PrefixRenumberDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </Dialog>
+  )
+}
+
+/** A large renumber on its way. It goes on when this is closed. */
+function Renumbering({
+  id,
+  prefix,
+  onClose,
+}: {
+  id: string
+  prefix: Prefix
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const { data: run } = useBackgroundRun(id)
+  const active = !run || isRunActive(run)
+  const was = useRef(true)
+  useEffect(() => {
+    if (was.current && !active) refreshPrefixes(qc)
+    was.current = active
+  }, [active, qc])
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Renumber {run?.title ?? prefix.cidr}</DialogTitle>
+        </DialogHeader>
+        <RunPanel
+          id={id}
+          hint="It goes on when you close this. You get a notification."
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   )
 }

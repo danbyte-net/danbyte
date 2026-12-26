@@ -3,13 +3,12 @@ from __future__ import annotations
 import uuid
 
 from django.contrib.auth.models import User
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from api.models import Device, DeviceType, Site
 from auth_api.models import ObjectPermission, UserProfile
+from core.migration_testing import OldTables
 from core.models import (
     DeploymentSettings,
     Organization,
@@ -21,118 +20,42 @@ from .models import ChangeLogEntry, JournalEntry
 from .site_capture import UNKNOWN_SITE
 
 
-class AuditSiteBackfillMigrationTests(TransactionTestCase):
-    migrate_from = ("audit", "0006_scrub_webhook_headers")
-    migrate_to = ("audit", "0007_backfill_audit_site_scope")
-
-    def setUp(self):
-        super().setUp()
-        executor = MigrationExecutor(connection)
-        executor.migrate([self.migrate_from])
-        # The state of everything still applied, not just audit's ancestors:
-        # the fixtures below need core and api models as they are now.
-        rolled_back = MigrationExecutor(connection)
-        old_apps = rolled_back.loader.project_state(
-            list(rolled_back.loader.applied_migrations)
-        ).apps
-
-        # Rolling audit back to 0006 also unapplies the later migrations of
-        # other apps that depend on it, so the fixtures are written through
-        # the 0006-state models: the live ones would write columns (and fire
-        # signals) from migrations that aren't applied at this point.
-        OldOrg = old_apps.get_model("core", "Organization")
-        OldTenant = old_apps.get_model("core", "Tenant")
-        OldSite = old_apps.get_model("api", "Site")
-        OldDeployment = old_apps.get_model("core", "DeploymentSettings")
-        OldTenantSettings = old_apps.get_model("core", "TenantSettings")
-        OldDeviceType = old_apps.get_model("api", "DeviceType")
-        org = OldOrg.objects.create(name="Migration Org", slug="migration-org")
-        self.tenant = OldTenant.objects.create(
-            org=org, name="Migration Tenant", slug="migration-tenant"
-        )
-        self.site = OldSite.objects.create(tenant=self.tenant, name="Migration Site")
-        OldDeployment.objects.update_or_create(
-            pk=1, defaults={"enhanced_site_separation": False}
-        )
-        OldTenantSettings.objects.create(
-            tenant=self.tenant,
-            override_separation=True,
-            enhanced_site_separation=True,
-        )
-        device_type = OldDeviceType.objects.create(
-            tenant=self.tenant,
-            name="Local catalog",
-            owning_site=self.site,
-        )
-
-        OldChange = old_apps.get_model("audit", "ChangeLogEntry")
-        OldJournal = old_apps.get_model("audit", "JournalEntry")
-        OldChange.objects.all().delete()
-        OldJournal.objects.all().delete()
-
-        deleted_id = uuid.uuid4()
-        self.deleted_change_id = OldChange.objects.create(
-            tenant_id=self.tenant.id,
-            action="delete",
-            object_type="api.device",
-            object_label="Device",
-            object_id=str(deleted_id),
-            object_repr="deleted device",
-            changes={},
-        ).pk
-        self.catalog_change_id = OldChange.objects.create(
-            tenant_id=self.tenant.id,
-            action="create",
-            object_type="api.devicetype",
-            object_label="Device Type",
-            object_id=str(device_type.id),
-            object_repr=device_type.name,
-            changes={},
-        ).pk
-        self.deleted_journal_id = OldJournal.objects.create(
-            tenant_id=self.tenant.id,
-            object_type="api.device",
-            object_id=str(deleted_id),
-            comments="legacy deleted target",
-        ).pk
-        self.catalog_journal_id = OldJournal.objects.create(
-            tenant_id=self.tenant.id,
-            object_type="api.devicetype",
-            object_id=str(device_type.id),
-            comments="legacy local catalog",
-        ).pk
-
-        executor = MigrationExecutor(connection)
-        executor.migrate([self.migrate_to])
-        # Assertions must read through the 0007-state models: the live model
-        # selects columns from later migrations (0010's `via`) that don't
-        # exist at this point of the history.
-        self.apps_at_to = executor.loader.project_state([self.migrate_to]).apps
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        super().tearDown()
+class AuditSiteBackfillMigrationTests(TestCase):
+    """0007 on entries from before it: one whose object is gone is nobody's to
+    see, one of a local catalog belongs to that catalog's site."""
 
     def test_forward_migration_fails_closed_and_backfills_local_catalogs(self):
-        Change = self.apps_at_to.get_model("audit", "ChangeLogEntry")
-        Journal = self.apps_at_to.get_model("audit", "JournalEntry")
-        self.assertEqual(
-            Change.objects.get(pk=self.deleted_change_id).object_site_id,
-            UNKNOWN_SITE,
-        )
-        self.assertEqual(
-            Journal.objects.get(pk=self.deleted_journal_id).object_site_id,
-            UNKNOWN_SITE,
-        )
-        self.assertEqual(
-            Change.objects.get(pk=self.catalog_change_id).object_site_id,
-            self.site.id,
-        )
-        self.assertEqual(
-            Journal.objects.get(pk=self.catalog_journal_id).object_site_id,
-            self.site.id,
-        )
+        org = Organization.objects.create(name="Migration Org", slug="migration-org")
+        tenant = Tenant.objects.create(org=org, name="Migration Tenant", slug="migration-tenant")
+        site = Site.objects.create(tenant=tenant, name="Migration Site")
+        migration = ("audit", "0007_backfill_audit_site_scope")
+        old = OldTables(migration, models=[
+            ("audit", "ChangeLogEntry"), ("audit", "JournalEntry"), ("api", "DeviceType"),
+            ("core", "DeploymentSettings"), ("core", "TenantSettings")])
+
+        def make(app, model, /, **values):
+            return old.apps.get_model(app, model).objects.create(**values)
+
+        make("core", "DeploymentSettings", pk=1, enhanced_site_separation=False)
+        make("core", "TenantSettings", tenant_id=tenant.pk, override_separation=True,
+             enhanced_site_separation=True)
+        local = make("api", "DeviceType", tenant_id=tenant.pk, name="Local catalog",
+                     owning_site_id=site.pk)
+        gone = {"object_type": "api.device", "object_id": str(uuid.uuid4())}
+        catalog = {"object_type": "api.devicetype", "object_id": str(local.pk)}
+        rows = [
+            (name, make("audit", name, tenant_id=tenant.pk, **about, **extra).pk, expected)
+            for name, extra in (
+                ("ChangeLogEntry", {"action": "update", "object_label": "x", "object_repr": "x",
+                                    "changes": {}}),
+                ("JournalEntry", {"comments": "legacy"}))
+            for about, expected in ((gone, UNKNOWN_SITE), (catalog, site.pk))
+        ]
+
+        new = old.migrate(migration)
+        for name, pk, expected in rows:
+            self.assertEqual(
+                new.get_model("audit", name).objects.get(pk=pk).object_site_id, expected, name)
 
 
 class AuditGrantCompositionTests(APITestCase):

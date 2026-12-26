@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
@@ -193,6 +194,7 @@ function Body({ cert }: { cert: Certificate }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificates/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}
@@ -276,6 +278,7 @@ function EditMetadataDialog({
             Cancel
           </Button>
           <Button
+            writes="PATCH /api/monitoring/certificates/{}/"
             type="button"
             disabled={save.isPending}
             onClick={() => save.mutate()}
@@ -476,7 +479,9 @@ function PemSection({ cert }: { cert: Certificate }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `${cert.subject_cn || cert.fingerprint_sha256.slice(0, 16)}.pem`
+    a.download = savedName(
+      `${cert.subject_cn || cert.fingerprint_sha256.slice(0, 16)}.pem`
+    )
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -598,6 +603,7 @@ function AssignmentsTab({ cert }: { cert: Certificate }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificate-assignments/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}

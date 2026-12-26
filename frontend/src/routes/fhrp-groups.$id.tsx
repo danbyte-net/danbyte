@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { api, type FHRPGroup, type Paginated } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { TagList } from "@/components/cells/tag-list"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
 import { Button } from "@/components/ui/button"
@@ -220,7 +221,8 @@ function Members({
 
   const ifaces = useQuery({
     queryKey: ["interfaces-picker-fhrp"],
-    queryFn: () => api<Paginated<IfacePick>>("/api/interfaces/?page_size=1000"),
+    queryFn: () =>
+      api<Paginated<IfacePick>>(allSites("/api/interfaces/?page_size=1000")),
     staleTime: 5 * 60_000,
   })
 

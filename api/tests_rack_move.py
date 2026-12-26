@@ -306,6 +306,39 @@ class CatalogLocalityTests(_Case):
         self.rack.tags.add(tag)
         self.assertEqual(self.codes(self.move(dry_run=True)), ["catalog"])
 
+    def test_a_local_role_platform_or_marker_role_blocks_under_separation(self):
+        """0.22: device roles and platforms are local or global too."""
+        from .models import DeviceRole, Platform, SiteMarker
+
+        self._separation(True)
+        role = DeviceRole.objects.create(tenant=self.tenant, name="A-role", slug="a-role",
+                                         owning_site=self.site_a)
+        plat = Platform.objects.create(tenant=self.tenant, name="A-os", slug="a-os",
+                                       owning_site=self.site_a)
+        for field, value in (("role", role), ("platform", plat)):
+            with self.subTest(field=field):
+                setattr(self.srv, field, value)
+                self.srv.save()
+                self.assertEqual(self.codes(self.move(dry_run=True)), ["catalog"])
+                setattr(self.srv, field, None)
+                self.srv.save()
+        self.assertEqual(self.codes(self.move(dry_run=True)), [])
+        SiteMarker.objects.create(tenant=self.tenant, latitude=1, longitude=1,
+                                  role_type=role, device=self.srv)
+        self.assertEqual(self.codes(self.move(dry_run=True)), ["catalog"])
+
+    def test_a_local_device_profile_blocks_under_separation(self):
+        from profiles.models import DeviceProfile, DeviceProfileAssignment
+
+        self._separation(True)
+        prof = DeviceProfile.objects.create(tenant=self.tenant, name="A-prof",
+                                            slug="a-prof", owning_site=self.site_a)
+        DeviceProfileAssignment.objects.create(tenant=self.tenant, profile=prof,
+                                               device=self.srv)
+        r = self.move(dry_run=True)
+        self.assertEqual(self.codes(r), ["catalog"])
+        self.assertIn("A-prof", str(r.json()["blockers"]))
+
     def test_locality_is_ignored_with_separation_off(self):
         self._separation(False)
         self.dt.owning_site = self.site_a
@@ -841,7 +874,9 @@ class EveryCatalogTests(_Case):
             if not any(a.endswith("device__site") for a in path.split("|")):
                 continue
             names = {f.name for f in model._meta.get_fields()}
-            refs = ("tags" in names or "custom_fields" in names
+            # A plain ``tags`` column (ServiceNowLink records tag names) is no tag.
+            tagged = any(f.name == "tags" and f.is_relation for f in model._meta.get_fields())
+            refs = (tagged or "custom_fields" in names
                     or any(getattr(f, "related_model", None) in local_fk
                            for f in model._meta.get_fields() if f.many_to_one))
             if refs:

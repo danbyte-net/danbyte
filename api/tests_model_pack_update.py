@@ -381,9 +381,9 @@ class TemplateUpdateTests(_Base):
         docs = new.filter(object_type="api.document", action="create")
         self.assertEqual(docs.count(), 3)
         self.assertEqual({e.cause for e in new}, {"Pack import: Catalyst 2.0.0"})
-        entry = new.get(object_type="api.devicetype", object_id=str(dt.pk))
-        # The snapshot is logged as a summary, not verbatim.
-        self.assertIn("bytes", str(entry.changes.get("pack_state")))
+        # What the pack set is on the templates; its own record is no change.
+        for entry in new.filter(object_type="api.devicetype", object_id=str(dt.pk)):
+            self.assertNotIn("pack_state", entry.changes)
 
     def test_another_tenants_type_is_left_alone(self):
         self.run_pack({"C9300-48P": old_c9300()})

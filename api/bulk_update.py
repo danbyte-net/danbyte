@@ -17,6 +17,8 @@ from audit.bulk import apply_and_log_bulk_tags, log_bulk_update
 
 from .bulk_delete import MAX_IDS, bulk_ids
 from .bulk_validation import clean_bulk_updates
+from .edit_version import versioned_bulk
+from .local_use import check_bulk
 from .models import Status
 from .views import _get_active_tenant
 
@@ -47,20 +49,24 @@ class FieldWriteAllowList:
     editable_str_fields: tuple = ()
     editable_bool_fields: tuple = ()
     editable_int_fields: tuple = ()
+    editable_date_fields: tuple = ()
     editable_fk_fields: dict = {}
 
     bulk_str_fields: tuple = ()
     bulk_bool_fields: tuple = ()
     bulk_int_fields: tuple = ()          # nullable ints
+    bulk_date_fields: tuple = ()         # nullable dates, "YYYY-MM-DD"
     bulk_fk_fields: dict = {}            # "vlan_id" → tenant-scoped model
 
     @classmethod
     def field_write_allow_list(cls) -> dict:
-        """``{"str": (...), "bool": (...), "int": (...), "fk": {...}}``."""
+        """``{"str": (...), "bool": (...), "int": (...), "date": (...),
+        "fk": {...}}``."""
         return {
             "str": (*cls.editable_str_fields, *cls.bulk_str_fields),
             "bool": (*cls.editable_bool_fields, *cls.bulk_bool_fields),
             "int": (*cls.editable_int_fields, *cls.bulk_int_fields),
+            "date": (*cls.editable_date_fields, *cls.bulk_date_fields),
             "fk": {**cls.editable_fk_fields, **cls.bulk_fk_fields},
         }
 
@@ -128,6 +134,7 @@ class BulkUpdateMixin(FieldWriteAllowList):
         ``update()``. Raise ``ValidationError`` to refuse. Default: none."""
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = self._bulk_ids(request)
         fields = request.data.get("fields") or {}
@@ -135,7 +142,8 @@ class BulkUpdateMixin(FieldWriteAllowList):
             raise ValidationError({"fields": "Provide at least one field to update."})
 
         spec = self.bulk_update_allow_list()
-        allowed = {*spec["str"], *spec["bool"], *spec["int"], *spec["fk"]}
+        allowed = {*spec["str"], *spec["bool"], *spec["int"], *spec["date"],
+                   *spec["fk"]}
         tag_keys = {"add_tag_ids", "remove_tag_ids"} if self.bulk_tags else set()
         if self.bulk_cf_model:
             tag_keys.add("custom_fields")
@@ -189,7 +197,8 @@ class BulkUpdateMixin(FieldWriteAllowList):
                 if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
                     raise ValidationError({k: "Must be an integer or null."})
                 updates[k] = v
-        for k in spec["fk"]:
+        # The serializer's own date field parses it, below.
+        for k in (*spec["date"], *spec["fk"]):
             if k in fields:
                 updates[k] = fields[k] or None
         # Lengths, ranges, choices and tenant-scoped relations as the edit
@@ -211,6 +220,7 @@ class BulkUpdateMixin(FieldWriteAllowList):
             updates = self.normalize_bulk_updates(updates)
             checked.check_rows(_rows, updates)
             self.check_bulk_rows(_rows, updates)
+            check_bulk(_rows, updates, request, add_tag_ids=fields.get("add_tag_ids"))
             updated = qs.update(**updates) if updates else qs.count()
             per_row = self.bulk_row_updates(_rows, updates)
             if cf_sets or cf_clears:

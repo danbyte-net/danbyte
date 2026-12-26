@@ -454,6 +454,7 @@ export function ConnectCablesPanel({
       onClose={onClose}
       footer={
         <Button
+          writes="POST /api/floor-plans/{}/cable-plan/"
           size="sm"
           disabled={!canApply || preview.isFetching}
           onClick={() =>

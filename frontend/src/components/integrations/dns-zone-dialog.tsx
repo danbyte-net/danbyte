@@ -8,6 +8,7 @@ import {
   type Paginated,
   type WindowsConnection,
 } from "@/lib/api"
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import {
   Dialog,
   DialogContent,
@@ -73,6 +74,7 @@ export function DnsZoneDialog({
     },
   })
 
+  const outside = useOnServer("dns")(connection)
   const ready = !!name.trim()
 
   return (
@@ -95,7 +97,7 @@ export function DnsZoneDialog({
             noneLabel="Local (no server)"
             placeholder="Local (no server)"
             options={servers.map((c) => ({ value: c.id, label: c.name }))}
-            error={fieldErrors.connection}
+            error={outside ?? fieldErrors.connection}
             hint="optional"
             searchPlaceholder="Search servers…"
             emptyText="No servers."
@@ -122,6 +124,7 @@ export function DnsZoneDialog({
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
+            disabled={!!outside}
             submitLabel="Create zone"
           />
         </form>

@@ -1,0 +1,47 @@
+{
+  "version": "0.22.0",
+  "date": "2026-12-26",
+  "title": "Change sets, blueprints and many sites",
+  "items": [
+    {
+      "title": "Change sets",
+      "body": "Collect changes, have them approved, and put them live in one step. Undo works for 30 days.",
+      "to": "/change-sets"
+    },
+    {
+      "title": "Blueprints",
+      "body": "Describe a standard site once and deploy it anywhere.",
+      "to": "/blueprints"
+    },
+    {
+      "title": "Sites overview",
+      "body": "All sites in one table, and an address plan for each.",
+      "to": "/sites?view=overview"
+    },
+    {
+      "title": "Deliveries",
+      "body": "Send devices to another site and follow them until they arrive.",
+      "to": "/deliveries"
+    },
+    {
+      "title": "Rules",
+      "body": "Set tags by themselves, or say what is not allowed. 24 are ready to turn on.",
+      "to": "/rules"
+    },
+    {
+      "title": "Installed software",
+      "body": "Discovery reads programs and updates. The search finds the hosts.",
+      "to": "/discovery"
+    },
+    {
+      "title": "My logins",
+      "body": "Save your own password or SSH key and use it in Connect.",
+      "to": "/preferences?tab=sign-in"
+    },
+    {
+      "title": "Your own view",
+      "body": "Drag the columns of a table, and choose how the menu looks.",
+      "to": "/preferences"
+    }
+  ]
+}

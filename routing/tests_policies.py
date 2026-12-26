@@ -9,6 +9,7 @@ from __future__ import annotations
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import Community, PrefixList, RoutingKeychain, RoutingPolicy
@@ -193,6 +194,8 @@ class PolicyTests(_Base):
 
 
 class KeychainTests(_Base):
+    client_class = ProvedClient
+
     def _store(self, provider):
         ds = DeploymentSettings.load()
         ds.secrets_provider = provider

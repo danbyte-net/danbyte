@@ -4,14 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import {
-  api,
   type BulkUpdateFields,
   type SiteOption,
   type StatusOption,
   type TagOption,
   type VRFOption,
 } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { apiAll } from "@/lib/api-all"
+import { usePrefixRoleOptions } from "@/components/prefix-role-select"
 import { VlanPicker } from "@/components/vlan-picker"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -19,6 +20,8 @@ import { Combobox } from "@/components/ui/combobox"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 export const Route = createFileRoute("/prefixes/bulk-edit")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -39,6 +42,7 @@ function BulkEditPrefixesPage() {
   const qc = useQueryClient()
 
   const [statusId, setStatusId] = useState<string>(KEEP)
+  const [roleId, setRoleId] = useState<string>(KEEP)
   const [vrfId, setVrfId] = useState<string>(KEEP)
   const [siteId, setSiteId] = useState<string>(KEEP)
   const [vlanId, setVlanId] = useState<string>(KEEP)
@@ -52,6 +56,11 @@ function BulkEditPrefixesPage() {
     queryFn: () => apiAll<StatusOption>("/api/statuses/?available_to=prefix"),
     staleTime: 10 * 60_000,
   })
+  // Global roles, and the local ones of the site the rows move to: a local
+  // role labels only its own site's prefixes (the server checks each row).
+  const roles = usePrefixRoleOptions(
+    siteId === KEEP || siteId === NONE ? null : siteId
+  )
   const vrfs = useQuery({
     queryKey: ["vrfs-picker"],
     queryFn: () => apiAll<VRFOption>("/api/vrfs/"),
@@ -71,10 +80,11 @@ function BulkEditPrefixesPage() {
   const back = () => nav({ to: "/prefixes" })
 
   const m = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const fields: BulkUpdateFields = {}
       if (statusId !== KEEP)
         fields.status_id = statusId === NONE ? null : statusId
+      if (roleId !== KEEP) fields.role_id = roleId === NONE ? null : roleId
       if (vrfId !== KEEP) fields.vrf_id = vrfId === NONE ? null : vrfId
       if (siteId !== KEEP) fields.site_id = siteId === NONE ? null : siteId
       if (vlanId !== KEEP && vlanId !== SET)
@@ -85,17 +95,16 @@ function BulkEditPrefixesPage() {
       if (Object.keys(fields).length === 0) {
         throw new Error("Pick at least one field to update.")
       }
-      return api<{ updated: number }>("/api/prefixes/bulk-update/", {
-        method: "POST",
-        body: JSON.stringify({ ids, fields }),
+      const answers = await bulkWrite("/api/prefixes/bulk-update/", ids, {
+        fields,
       })
+      return { updated: sumOf(answers, (r) => r.updated) }
     },
     onSuccess: (res) => {
       toast.success(
         `Updated ${res.updated} prefix${res.updated === 1 ? "" : "es"}.`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       back()
     },
     onError: (err) => apiErrorToast(err),
@@ -148,6 +157,25 @@ function BulkEditPrefixesPage() {
               })),
             ]}
             searchPlaceholder="Search statuses…"
+            emptyText="No matches."
+          />
+        </Field>
+
+        <Field label="Role">
+          <Combobox
+            value={roleId}
+            onChange={(v) => setRoleId(v ?? KEEP)}
+            options={[
+              { value: KEEP, label: "(keep)" },
+              { value: NONE, label: "No role" },
+              ...(roles.data ?? []).map((r) => ({
+                value: r.id,
+                label: r.name,
+                color: r.color,
+                badge: true,
+              })),
+            ]}
+            searchPlaceholder="Search roles…"
             emptyText="No matches."
           />
         </Field>

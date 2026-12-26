@@ -94,7 +94,12 @@ export interface MarkerShape {
   u: V3
   v: V3
   n: V3
+  /** The opening's corners (m) from its anchor, counter-clockwise, when it
+   * is no rectangle. */
+  outline?: Point[]
 }
+
+export type Point = [number, number]
 
 /** What a marker's shape is built from: a mapped port's normal and, from a
  * model's anchors, its opening (`s`/`r` shares of the longest edge, `u`
@@ -104,6 +109,7 @@ export interface ShapedPort {
   s?: readonly [number, number] | null
   u?: V3 | null
   r?: number | null
+  o?: readonly number[] | null
   kind?: string | null
   type?: string | null
 }
@@ -147,17 +153,52 @@ export function markerShape(port: ShapedPort, size: V3): MarkerShape {
   let w: number
   let h: number
   let r = 0
+  let outline: Point[] | undefined
   const s = port.s
   if (s && s[0] > 0 && s[1] > 0 && longest > 0) {
     w = s[0] * longest
     h = s[1] * longest
     r = Math.max(0, (port.r ?? 0) * longest)
+    const o = port.o
+    if (o && o.length >= 6) {
+      outline = []
+      for (let i = 0; i + 1 < o.length; i += 2)
+        outline.push([o[i] * w, o[i + 1] * h])
+    }
   } else {
     const box = PORT_BOX_MM[portBoxKind(port.kind ?? "interface", port.type)]
     w = box[0] / 1000
     h = box[1] / 1000
   }
-  return { w, h, r: Math.min(r, w / 2, h / 2), u, v, n }
+  const shape = { w, h, r: Math.min(r, w / 2, h / 2), u, v, n }
+  return outline ? { ...shape, outline } : shape
+}
+
+/** The box round a marker's anchor that holds its whole opening (m). */
+export function markerBox(s: Pick<MarkerShape, "w" | "h" | "outline">): {
+  w: number
+  h: number
+} {
+  if (!s.outline) return { w: s.w, h: s.h }
+  return {
+    w: 2 * Math.max(...s.outline.map(([x]) => Math.abs(x))),
+    h: 2 * Math.max(...s.outline.map(([, y]) => Math.abs(y))),
+  }
+}
+
+/** The outline `by` further out (or in, below 0) on every side. */
+export function growOutline(points: readonly Point[], by: number): Point[] {
+  return points.map((p, i) => {
+    const a = points[(i + points.length - 1) % points.length]
+    const b = points[(i + 1) % points.length]
+    const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1
+    const l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1
+    // The outward normals of the two sides that meet here.
+    const n1 = [(p[1] - a[1]) / l1, -(p[0] - a[0]) / l1]
+    const n2 = [(b[1] - p[1]) / l2, -(b[0] - p[0]) / l2]
+    const k = by / Math.max(0.5, 1 + n1[0] * n2[0] + n1[1] * n2[1])
+    return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k]
+  })
 }
 
 /** The rim's width (m) for an opening `w`×`h`: thin, but never a hairline
@@ -180,6 +221,7 @@ export function rimRoom(
   markers: readonly { at: V3; shape: MarkerShape }[]
 ): number[] {
   const room = markers.map(() => Infinity)
+  const boxes = markers.map((m) => markerBox(m.shape))
   for (let i = 0; i < markers.length; i++) {
     const a = markers[i]
     for (let j = i + 1; j < markers.length; j++) {
@@ -188,8 +230,9 @@ export function rimRoom(
       if (dot(a.shape.n, b.shape.n) < 0.99) continue
       const d: V3 = [b.at[0] - a.at[0], b.at[1] - a.at[1], b.at[2] - a.at[2]]
       if (Math.abs(dot(d, a.shape.n)) > 0.005) continue
-      const dx = Math.abs(dot(d, a.shape.u)) - (a.shape.w + b.shape.w) / 2
-      const dy = Math.abs(dot(d, a.shape.v)) - (a.shape.h + b.shape.h) / 2
+      const [p, q] = [boxes[i], boxes[j]]
+      const dx = Math.abs(dot(d, a.shape.u)) - (p.w + q.w) / 2
+      const dy = Math.abs(dot(d, a.shape.v)) - (p.h + q.h) / 2
       const gap = dx > 0 && dy > 0 ? Math.hypot(dx, dy) : Math.max(dx, dy, 0)
       room[i] = Math.min(room[i], gap / 2)
       room[j] = Math.min(room[j], gap / 2)
@@ -198,10 +241,14 @@ export function rimRoom(
   return room
 }
 
-/** Markers sharing one geometry: the same size and radius, to 0.01 mm. */
-export function shapeKey(s: Pick<MarkerShape, "w" | "h" | "r">): string {
+/** Markers sharing one geometry: the same size, radius and outline, to
+ * 0.01 mm. */
+export function shapeKey(
+  s: Pick<MarkerShape, "w" | "h" | "r" | "outline">
+): string {
   const q = (x: number) => Math.round(x * 1e5)
-  return `${q(s.w)}:${q(s.h)}:${q(s.r)}`
+  const size = `${q(s.w)}:${q(s.h)}:${q(s.r)}`
+  return s.outline ? `${size}:${s.outline.flat().map(q).join(",")}` : size
 }
 
 /**

@@ -67,6 +67,7 @@ export function ZoneForm({ zone, onSaved, onCancel }: ZoneFormProps) {
         objectType: "api.zone",
         endpoint: "/api/zones/",
         id: isEdit ? zone!.id : undefined,
+        base: zone,
         payload,
       })
     },

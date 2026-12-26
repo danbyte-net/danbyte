@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import ipaddress
-import re
 from urllib.parse import urlparse
 
 from rest_framework import serializers
 
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
+from auth_api.people_scope import MachineData
+from core.stored_secret import MOVED, moved, origin, require_again
+from danbyte_checks import patterns
 
 from . import status as st
 from .models import (
@@ -24,11 +26,6 @@ from .models import (
 
 def _host(url: str) -> str:
     return (urlparse(url or "").hostname or "").lower()
-
-
-def _origin(url: str) -> tuple:
-    p = urlparse(url or "")
-    return (p.scheme, (p.hostname or "").lower(), p.port)
 
 
 def _clean_url(value: str, what: str) -> str:
@@ -47,6 +44,14 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
         write_only=True, required=False, allow_blank=True, trim_whitespace=True
     )
     api_key_set = serializers.BooleanField(read_only=True)
+    logins_to = serializers.SerializerMethodField()
+
+    def get_logins_to(self, obj) -> str:
+        """What is said back to let a held connection send again."""
+        from core.secret_routes import destination
+
+        return destination(obj)
+
     supported = serializers.BooleanField(read_only=True)
     v2_base = serializers.CharField(read_only=True)
     #: Whether a push token exists. The token itself is shown once, by
@@ -103,7 +108,7 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
             "group_layout", "layout_regions", "layout_locations", "layout_root_id",
             "layout_root_path",
             "last_plan_at", "last_plan_summary",
-            "seed_device_objid", "send_credentials", "send_tags", "tag_site_role",
+            "seed_device_objid", "send_credentials", "logins_held", "logins_to", "send_tags", "tag_site_role",
             "auto_apply_registration",
             "prune_devices", "delete_default_remove",
             "write_mode", "write_detail", "write_checked_at",
@@ -262,8 +267,15 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
             # A stored key is for the server it was typed for. Moving the URL
             # to another origin without retyping it would hand the key to
             # whatever answers there - so it is dropped instead.
-            if "url" in attrs and _origin(attrs["url"]) != _origin(self.instance.url):
+            if moved(self.instance, attrs, urls=("url",)):
                 creds.pop("api_key", None)
+            stored = creds.get("api_key")
+            if stored and v2 and origin(v2) != origin(self.instance.v2_base):
+                raise serializers.ValidationError({"api_key": MOVED})
+            require_again(
+                "api_key", self.instance, attrs, given=None, stored=stored,
+                checks=("verify_tls",),
+            )
         attrs["credentials"] = creds
         return attrs
 
@@ -337,6 +349,8 @@ class PrtgDeviceLinkSerializer(serializers.ModelSerializer):
     def get_url(self, obj) -> str:
         return obj.connection.device_url(obj.objid)
 
+    last_apply = MachineData()
+
     class Meta:
         model = PrtgDeviceLink
         fields = [
@@ -377,6 +391,7 @@ class PrtgChangeSerializer(serializers.ModelSerializer):
             return bool(d.get("applicable", True)) and not d.get("applied")
         return obj.kind != PrtgChange.AMBIGUOUS
 
+    detail = MachineData()
     #: A write to PRTG, from the planning pass.
     planned = serializers.BooleanField(read_only=True)
     #: ``ready``, ``attention``, ``applied``, ``failed`` or ``decision``.
@@ -540,12 +555,8 @@ class PrtgAdoptionRuleSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("A pattern is needed.")
         if value.startswith("regex:"):
-            try:
-                re.compile(value[6:])
-            except re.error as exc:
-                raise serializers.ValidationError(
-                    f"Not a valid regular expression: {exc}"
-                ) from exc
+            if problem := patterns.check(value[6:], patterns.IGNORECASE):
+                raise serializers.ValidationError(problem)
         return value
 
     def validate(self, attrs):

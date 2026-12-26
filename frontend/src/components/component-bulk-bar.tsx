@@ -5,6 +5,7 @@ import { Copy, Pencil, Replace, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -34,17 +35,17 @@ import {
   IDS_PER_CALL,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 
 // Generic bulk bar for component tables (interfaces, ports, VM interfaces,
 // device-type component templates). Tick rows → the bar floats up; Edit
 // opens a KEEP/SET dialog where only explicitly chosen fields are sent to
 // the viewset's bulk-update endpoint; Delete confirms then bulk-deletes.
-// Edit and Delete send more rows than one call takes in batches (#286);
+// Edit and Delete hand more rows than one call takes to a background run;
 // rename and clone check names across the whole selection, so they take
 // one call's worth at most.
 //
@@ -125,14 +126,19 @@ export function ComponentBulkBar({
             {selected.length === 1 ? "" : "s"} selected
           </span>
           <span className="h-4 w-px bg-border" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="mr-1 h-3 w-3" /> Edit
-          </Button>
+          <OutsideSet what="Bulk edits">
+            {(blocked) => (
+              <Button
+                disabled={blocked}
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                onClick={() => setEditOpen(true)}
+              >
+                <Pencil className="mr-1 h-3 w-3" /> Edit
+              </Button>
+            )}
+          </OutsideSet>
           {rename && (
             <Button
               size="sm"
@@ -261,16 +267,7 @@ function BulkDeleteDialog({
   const del = useMutation({
     mutationFn: async () =>
       sumOf(
-        await runBatches(
-          ids,
-          IDS_PER_CALL,
-          (part) =>
-            api<{ deleted: number }>(`${endpoint}bulk-delete/`, {
-              method: "POST",
-              body: JSON.stringify({ ids: part }),
-            }),
-          setProgress
-        ),
+        await bulkWrite(`${endpoint}bulk-delete/`, ids, {}, setProgress),
         (r) => r.deleted
       ),
     onSuccess: (deleted) => {

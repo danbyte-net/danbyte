@@ -178,6 +178,10 @@ class PrtgConnection(TimestampedModel):
     #: Write the SNMP and Windows credentials Danbyte holds onto a device it
     #: creates in PRTG, as device properties with inheritance off.
     send_credentials = models.BooleanField(default=False, db_default=False)
+    #: The address or key was changed by somebody who may not send logins on
+    #: (``core.secret_routes``): none is sent, here or by a profile, until
+    #: somebody who may says so.
+    logins_held = models.BooleanField(default=False, db_default=False)
     #: Give a device and the sensors Danbyte creates in PRTG the Danbyte
     #: object's own tags as PRTG tags, and keep them in step.
     send_tags = models.BooleanField(default=True, db_default=True)

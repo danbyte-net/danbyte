@@ -122,29 +122,50 @@ def _sees_everyone(viewer) -> bool:
 
 def tenant_members(tenant, viewer=None, *, active_only=True):
     """Accounts that may work in ``tenant`` (see :func:`member_q`), or every
-    account when ``viewer`` works across tenants. ``active_only=False`` keeps
-    deactivated accounts, for resolving a name an old row still carries."""
+    account when ``viewer`` works across tenants. Only those whose names
+    ``viewer`` sees (:mod:`auth_api.people_scope`): pass the person asking
+    wherever the answer, or a choice they made, names somebody.
+    ``active_only=False`` keeps deactivated accounts, for resolving a name an
+    old row still carries."""
     qs = get_user_model().objects.all()
     if active_only:
         qs = qs.filter(is_active=True)
     if _sees_everyone(viewer):
         return qs
-    return qs.filter(member_q(tenant))
+    qs = qs.filter(member_q(tenant))
+    if viewer is not None:
+        from .people_scope import seen_members
+
+        qs = qs.filter(seen_members(tenant, viewer))
+    return qs
+
+
+def named_members(tenant, user):
+    """This tenant's active members whose names ``user`` sees - nobody else's
+    account even for a superuser, unlike :func:`tenant_members`: whom ``user``
+    may name on something of this tenant."""
+    from .people_scope import seen_members
+
+    return tenant_members(tenant).filter(seen_members(tenant, user))
 
 
 def tenant_groups(tenant, user=None):
     """Groups with a member in ``tenant``, groups holding a grant scoped to
     it, and ``user``'s own groups; every group when ``user`` works across
     tenants."""
+    from .models import ObjectPermission
+
     if _sees_everyone(user):
         return Group.objects.all()
     members = tenant_members(tenant).values("pk")
-    q = Q(user__in=members) | Q(
-        object_permissions__enabled=True, object_permissions__tenants=tenant
-    )
+    held = ObjectPermission.groups.through.objects.filter(
+        objectpermission__in=ObjectPermission.objects.filter(enabled=True, tenants=tenant))
+    # No joins: members times grants would be the rows to sort out (#613).
+    q = Q(pk__in=get_user_model().groups.through.objects.filter(
+        user__in=members).values("group_id")) | Q(pk__in=held.values("group_id"))
     if user is not None and getattr(user, "is_authenticated", False):
         q |= Q(pk__in=user.groups.values("pk"))
-    return Group.objects.filter(q).distinct()
+    return Group.objects.filter(q)
 
 
 class PersonSerializer(serializers.Serializer):
@@ -153,6 +174,12 @@ class PersonSerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     email = serializers.SerializerMethodField()
     has_email = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+
+    def get_avatar(self, obj) -> dict | None:
+        from .avatars import avatar_for
+
+        return avatar_for(obj)
 
     def get_display_name(self, obj) -> str:
         return f"{obj.first_name} {obj.last_name}".strip() or obj.username
@@ -210,7 +237,12 @@ class _PersonBase(_PeopleBase):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return get_user_model().objects.none()
-        qs = tenant_members(self.tenant, self.request.user)
+        # ?members=1: this tenant's members even for a caller who sees every
+        # account - a pick that must belong to the tenant (a contact).
+        user = self.request.user
+        only_members = self.request.query_params.get("members") == "1"
+        qs = (named_members if only_members else tenant_members)(self.tenant, user)
+        qs = qs.select_related("profile")
         s = self._search()
         if s:
             q = (
@@ -243,6 +275,11 @@ _SEARCH = OpenApiParameter(
     "search", OpenApiTypes.STR, OpenApiParameter.QUERY,
     description="Case-insensitive match on the name.",
 )
+_MEMBERS = OpenApiParameter(
+    "members", OpenApiTypes.STR, OpenApiParameter.QUERY,
+    description="'1' lists only the tenant's members, also for a superuser "
+    "or deployment admin, who otherwise get every account.",
+)
 _CUSTOM_FIELD = OpenApiParameter(
     "custom_field", OpenApiTypes.UUID, OpenApiParameter.QUERY,
     description="The user/group custom field being filled in; editing a type "
@@ -254,7 +291,7 @@ _CUSTOM_FIELD = OpenApiParameter(
     get=extend_schema(
         summary="Active members of the active tenant, for pickers",
         tags=["people"],
-        parameters=[_SEARCH, _CUSTOM_FIELD],
+        parameters=[_SEARCH, _MEMBERS, _CUSTOM_FIELD],
     )
 )
 class PeopleList(_PersonBase, generics.ListAPIView):

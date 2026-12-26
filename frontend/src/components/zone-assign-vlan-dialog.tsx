@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { Search } from "lucide-react"
 
 import { api, type Paginated, type VLAN } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import {
   Dialog,
   DialogContent,
@@ -13,7 +14,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* VLAN into a zone (sets its `zone`). Lists VLANs not
@@ -37,7 +39,7 @@ export function ZoneAssignVlanDialog({
 
   const vlansQuery = useQuery({
     queryKey: ["vlans", "assignable"],
-    queryFn: () => api<Paginated<VLAN>>("/api/vlans/?page_size=500"),
+    queryFn: () => api<Paginated<VLAN>>(allSites("/api/vlans/?page_size=500")),
     enabled: open,
   })
 
@@ -66,10 +68,12 @@ export function ZoneAssignVlanDialog({
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["vlans"] })
       qc.invalidateQueries({ queryKey: ["zone", zoneId] })
-      toast.success(`Assigned VLAN ${saved.vlan_id} · ${saved.name} to ${zoneName}`)
+      toast.success(
+        `Assigned VLAN ${saved.vlan_id} · ${saved.name} to ${zoneName}`
+      )
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       apiErrorToast(err)
     },
   })

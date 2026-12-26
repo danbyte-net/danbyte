@@ -9,21 +9,25 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, GitMerge, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
   PlanningCalendarChange,
+  PlanningCalendarDelivery,
   PlanningCalendarEvent,
   PlanningCalendarMilestone,
   PlanningCalendarTask,
 } from "@/lib/api"
+import { changeLink } from "@/components/planning/change-panel"
 import { ColorBadge } from "@/components/cells/color-badge"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { wallOf } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 
 /**
@@ -171,10 +175,20 @@ export function CalendarMonth({
       onMoveMilestone(payload.milestone, day)
   }
 
+  const { settings } = useDateFormat()
   const byDay = useMemo(() => {
+    // The day a moment falls on where the page's times are.
+    const dayOf = (at: string) => wallOf(at, settings.timezone)?.date ?? ""
     const milestones = new Map<string, PlanningCalendarMilestone[]>()
     const changes = new Map<string, PlanningCalendarChange[]>()
     const events = new Map<string, PlanningCalendarEvent[]>()
+    const deliveries = new Map<string, PlanningCalendarDelivery[]>()
+    for (const d of data?.deliveries ?? []) {
+      deliveries.set(d.expected_on, [
+        ...(deliveries.get(d.expected_on) ?? []),
+        d,
+      ])
+    }
     for (const m of data?.milestones ?? []) {
       if (!m.due_date) continue
       milestones.set(m.due_date, [...(milestones.get(m.due_date) ?? []), m])
@@ -187,9 +201,9 @@ export function CalendarMonth({
     }
     // A window spans days; mark each day it touches. The entry carries times,
     // so the tooltip still says exactly when inside the day.
-    for (const e of data?.events ?? []) {
-      const from = e.starts_at.slice(0, 10)
-      const to = (e.ends_at ?? e.etr ?? e.starts_at).slice(0, 10)
+    for (const e of [...(data?.events ?? []), ...(data?.change_sets ?? [])]) {
+      const from = dayOf(e.starts_at)
+      const to = dayOf(e.ends_at ?? e.etr ?? e.starts_at)
       for (let d = from; d <= to; d = nextDay(d)) {
         // A repeating event shows once a day, however many of its
         // occurrences touch it.
@@ -197,8 +211,8 @@ export function CalendarMonth({
         if (!day.some((x) => x.id === e.id)) events.set(d, [...day, e])
       }
     }
-    return { milestones, changes, events }
-  }, [data])
+    return { milestones, changes, events, deliveries }
+  }, [data, settings.timezone])
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
@@ -275,16 +289,32 @@ export function CalendarMonth({
                                   "flex cursor-default items-center gap-1 truncate text-[11px]",
                                   e.kind === "outage"
                                     ? "text-red-600 dark:text-red-400"
-                                    : "text-amber-600 dark:text-amber-400",
+                                    : e.kind === "maintenance"
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-muted-foreground",
                                   !e.is_open && "opacity-50"
                                 )}
                               >
                                 {e.kind === "outage" ? (
                                   <Zap className="h-3 w-3 shrink-0" />
-                                ) : (
+                                ) : e.kind === "maintenance" ? (
                                   <Wrench className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <GitMerge className="h-3 w-3 shrink-0 text-primary" />
                                 )}
-                                <span className="truncate">{e.name}</span>
+                                {e.kind === "change_set" ? (
+                                  <Link
+                                    {...changeLink(e)}
+                                    className="truncate hover:text-foreground"
+                                    // The day behind it opens on a click too.
+                                    onClick={(ev) => ev.stopPropagation()}
+                                  >
+                                    {!e.approved && "Not approved: "}
+                                    {e.name}
+                                  </Link>
+                                ) : (
+                                  <span className="truncate">{e.name}</span>
+                                )}
                               </span>
                             </TooltipTrigger>
                             <TooltipContent
@@ -329,7 +359,7 @@ export function CalendarMonth({
                               <span className="flex cursor-default items-center gap-1 truncate text-[11px] text-muted-foreground">
                                 <CalendarClock className="h-3 w-3 shrink-0 text-primary" />
                                 <span className="truncate">
-                                  {c.fields.join(", ") || "Change"}
+                                  {c.title || c.fields.join(", ") || "Change"}
                                 </span>
                               </span>
                             </TooltipTrigger>
@@ -343,11 +373,25 @@ export function CalendarMonth({
                                 {c.fields.join(", ") || "fields"}
                               </p>
                               <p className="text-muted-foreground">
-                                On task “{c.task_title}”. Applied by hand when
-                                the work is done - nothing changes by itself.
+                                {c.task
+                                  ? `On task “${c.task_title}”.`
+                                  : c.title}
                               </p>
                             </TooltipContent>
                           </Tooltip>
+                        ))}
+                        {(byDay.deliveries.get(key) ?? []).map((d) => (
+                          <Link
+                            key={d.id}
+                            to="/deliveries/$id"
+                            params={{ id: d.id }}
+                            className="flex items-center gap-1 truncate text-[11px] text-muted-foreground hover:text-foreground"
+                          >
+                            <Truck className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {d.title} · {d.to_name}
+                            </span>
+                          </Link>
                         ))}
                       </span>
                     </DroppableCell>
@@ -395,22 +439,30 @@ export function CalendarMonth({
   )
 }
 
+const EVENT_LABEL: Record<PlanningCalendarEvent["kind"], string> = {
+  outage: "Outage",
+  maintenance: "Maintenance",
+  change_set: "Change set",
+}
+
 function EventTip({ event }: { event: PlanningCalendarEvent }) {
+  const { formatSpan } = useDateFormat()
   const when =
-    event.recurrence_summary ||
-    event.starts_at.slice(0, 16).replace("T", " ") +
-      (event.ends_at
-        ? ` → ${event.ends_at.slice(0, 16).replace("T", " ")}`
-        : event.etr
-          ? ` · ETR ${event.etr.slice(0, 16).replace("T", " ")}`
-          : " · open-ended")
+    formatSpan(event.starts_at, event.ends_at) +
+    (event.ends_at
+      ? ""
+      : event.etr
+        ? ` · ETR ${formatSpan(event.etr)}`
+        : " · open-ended")
   return (
     <>
       <p className="font-medium">
-        {event.kind === "outage" ? "Outage" : "Maintenance"}: {event.name}
+        {EVENT_LABEL[event.kind]}: {event.name}
       </p>
       <p className="text-muted-foreground">
-        {event.provider_name || "Internal"} · {event.status_name}
+        {event.kind !== "change_set" &&
+          `${event.provider_name || "Internal"} · `}
+        {[event.status_name, ...(event.sites ?? [])].join(" · ")}
         {event.impact_count
           ? ` · ${event.impact_count} object${event.impact_count === 1 ? "" : "s"} impacted`
           : ""}

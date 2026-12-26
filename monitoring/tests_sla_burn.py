@@ -9,7 +9,7 @@ from django.core import mail
 from rest_framework.test import APITestCase
 
 from . import sla_burn
-from .models import SlaAgreement
+from .models import CheckState, MonitoringEngine, MonitoringGap, SlaAgreement
 from .tests_sla import NOW
 from .tests_sla_notify import A, _Alerting
 
@@ -52,6 +52,39 @@ class BurnAlertTests(_Alerting):
         n = len(mail.outbox)
         self.run_at(NOW + 11 * M)
         self.assertEqual(len(mail.outbox), n)
+
+    def test_no_end_while_a_member_is_down_for_long(self):
+        """With the rule that leaves out what is down for long."""
+        SlaAgreement.objects.update(count_stale_as="unmeasured")
+        self.tr(self.ip, self.ping, NOW - 10 * M, "down")
+        self.run_at(NOW)
+        self.tr(self.ip, self.ping, NOW, "stale")
+        state = self.run_at(NOW + 90 * M)
+        self.assertIsNone(state["fast"]["short"])
+        self.assertTrue(state["fast"]["firing"])
+        self.assertEqual(len(self.subjects()), 1)
+        self.tr(self.ip, self.ping, NOW + 100 * M, "up")
+        self.run_at(NOW + 110 * M)
+        self.assertEqual(self.subjects()[-1], "SLA budget burn resolved: Gold")
+
+    def test_no_end_while_nobody_can_look(self):
+        engine = MonitoringEngine.objects.create(
+            tenant=self.tenant, name="Edge", slug="edge", kind="remote")
+        CheckState.objects.update(engine=engine, interval_seconds=300)
+        self.tr(self.ip, self.ping, NOW - 10 * M, "down")
+        self.run_at(NOW)
+        MonitoringGap.objects.create(
+            kind="engine", tenant=self.tenant, engine=engine, name="Edge", starts_at=NOW)
+        self.assertTrue(self.run_at(NOW + 90 * M)["fast"]["firing"])
+        self.assertEqual(len(self.subjects()), 1)
+
+    def test_down_that_goes_on_as_stale_keeps_burning(self):
+        self.tr(self.ip, self.ping, NOW - 10 * M, "down")
+        self.run_at(NOW)
+        self.tr(self.ip, self.ping, NOW, "stale")
+        state = self.run_at(NOW + 90 * M)
+        self.assertEqual((state["fast"]["firing"], state["fast"]["short"]), (True, 100.0))
+        self.assertNotIn("SLA budget burn resolved: Gold", self.subjects())
 
     def test_a_flap_inside_the_hour_is_silent(self):
         self.tr(self.ip, self.ping, NOW - 10 * M, "down")

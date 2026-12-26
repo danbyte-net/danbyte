@@ -45,6 +45,7 @@ const SOURCE_ORDER: (KnownVersionSource | "none")[] = [
   "snmp",
   "virtualization",
   "oxidized",
+  "catalyst",
   "import",
   "manual",
   "none",

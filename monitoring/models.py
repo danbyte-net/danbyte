@@ -26,10 +26,12 @@ Design notes:
 """
 from __future__ import annotations
 
+import ipaddress
 import hashlib
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -38,6 +40,7 @@ from core.models import (
     CustomFieldsMixin,
     TaggableMixin,
     Tenant,
+    SettingsRow,
     TimestampedModel,
 )
 
@@ -519,6 +522,38 @@ class MonitoringPolicy(TimestampedModel):
         return f"{self.scope} policy"
 
 
+class PrefixSweep(models.Model):
+    """The last discovery sweep of a prefix (``monitoring.sweeps``): when, how
+    long, and what it found. Derived from the network and written by the sweep
+    alone: never edited, not in the change log."""
+
+    prefix = models.OneToOneField(
+        "api.Prefix", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    #: One sweep; a second one that starts meanwhile takes the row over.
+    run = models.UUIDField(default=uuid.uuid4)
+    #: Null when none has started yet.
+    started_at = models.DateTimeField(null=True, blank=True)
+    #: *Discover now* was pressed and the prefix's Outpost doesn't know yet.
+    requested_at = models.DateTimeField(null=True, blank=True)
+    #: Null while it runs.
+    finished_at = models.DateTimeField(null=True, blank=True)
+    #: A large prefix is swept by several jobs: how many are still to report.
+    parts_left = models.PositiveIntegerField(default=1)
+    hosts = models.PositiveIntegerField(default=0)
+    responders = models.PositiveIntegerField(default=0)
+    #: Addresses that were not in Danbyte yet.
+    created = models.PositiveIntegerField(default=0)
+    #: Addresses that answered the sweep before this one and not this one.
+    gone = models.PositiveIntegerField(default=0)
+    #: Who answered: one bit per address, counted from the network address of
+    #: ``cidr``. Of another network it says nothing.
+    cidr = models.CharField(max_length=64, blank=True, default="")
+    answered = models.BinaryField(default=bytes, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.cidr} @ {self.started_at}"
+
+
 class MonitoringDenySubnet(TimestampedModel):
     """VRF-scoped CIDR block excluded from monitoring policy materialisation and
     discovery surfaces."""
@@ -543,7 +578,6 @@ class MonitoringDenySubnet(TimestampedModel):
         ]
 
     def clean(self):
-        import ipaddress
 
         ipaddress.ip_network(self.cidr, strict=False)
 
@@ -673,6 +707,9 @@ class CheckState(TimestampedModel):
         help_text="Which engine runs this check - resolved from the target's "
         "site/location at materialise time (null = the tenant's local engine).",
     )
+    #: Since when this engine runs it; null: always. What another engine missed
+    #: before that is not its (:mod:`monitoring.gaps`).
+    engine_since = models.DateTimeField(null=True, blank=True)
     kind = models.CharField(max_length=32, choices=CheckKind.choices)
 
     interval_seconds = models.PositiveIntegerField(
@@ -767,7 +804,7 @@ class CheckState(TimestampedModel):
         return f"{self.target_ip_id} {self.kind} = {self.status}"
 
 
-class MonitoringSettings(TimestampedModel):
+class MonitoringSettings(SettingsRow):
     """Per-tenant monitoring defaults and policy.
 
     One row per tenant (``for_tenant`` get-or-creates it). Holds the global
@@ -1126,6 +1163,10 @@ class MonitoringSettings(TimestampedModel):
 
     @classmethod
     def for_tenant(cls, tenant) -> "MonitoringSettings":
+        from core import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant).first() or cls(tenant=tenant)
         obj, _ = cls.objects.get_or_create(tenant=tenant)
         return obj
 
@@ -1206,6 +1247,9 @@ class MonitoringEngine(TimestampedModel):
     # its *next* poll instead of waiting for the periodic cycle; cleared when it
     # pulls sweep-work.
     sweep_requested_at = models.DateTimeField(null=True, blank=True)
+    #: When it last asked for prefixes to sweep, or reported them: it asks
+    #: again SWEEP_INTERVAL_SECONDS later (monitoring.outpost_views).
+    sweep_polled_at = models.DateTimeField(null=True, blank=True)
     # Set by a device's "Poll now" when this engine owns it (#128), so the
     # Outpost runs its SNMP discovery cycle on the next poll instead of
     # waiting for the periodic one; cleared when it pulls snmp-work.
@@ -1281,12 +1325,83 @@ class MonitoringEngine(TimestampedModel):
     @classmethod
     def local_for(cls, tenant) -> "MonitoringEngine":
         """The tenant's built-in local engine - created on first access."""
+        from core import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant, kind=cls.LOCAL).first() or cls(
+                tenant=tenant, kind=cls.LOCAL, name="Local (built-in)", slug="local")
         obj, _ = cls.objects.get_or_create(
             tenant=tenant,
             kind=cls.LOCAL,
             defaults={"name": "Local (built-in)", "slug": "local"},
         )
         return obj
+
+
+class MonitoringGap(models.Model):
+    """Time in which an engine, or Danbyte's own scheduler, could not look. The
+    checks it runs are not measured then (:mod:`monitoring.gaps`)."""
+
+    SERVER, ENGINE = "server", "engine"
+    KIND_CHOICES = [(SERVER, "The Danbyte server"), (ENGINE, "An engine")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=6, choices=KIND_CHOICES)
+    #: Null: the scheduler, which looks for every tenant.
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name="monitoring_gaps")
+    engine = models.ForeignKey(
+        MonitoringEngine, on_delete=models.SET_NULL, null=True, blank=True, related_name="gaps")
+    #: The engine's name as it was.
+    name = models.CharField(max_length=100, blank=True, default="")
+    starts_at = models.DateTimeField()
+    #: Null while it lasts.
+    ends_at = models.DateTimeField(null=True, blank=True)
+    #: Marked by an administrator, with a reason.
+    by_hand = models.BooleanField(default=False)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+    #: For checks that went to another engine since: these, instead of what the
+    #: engine runs now.
+    states = ArrayField(models.UUIDField(), null=True, blank=True)
+    #: ``{check: from when it was measured after all}``, for probes an Outpost
+    #: kept and reported later.
+    answered = models.JSONField(default=dict, blank=True)
+    #: The fast lane stood still as well.
+    lane_too = models.BooleanField(default=False)
+    #: Whether the stored figures have it, and how far they got.
+    rolled = models.BooleanField(default=False)
+    rolled_to = models.DateTimeField(null=True, blank=True)
+    #: Taken back; the row goes once the stored figures are written again.
+    removed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-starts_at"]
+        indexes = [
+            models.Index(fields=["tenant", "ends_at"], name="monitoringgap_tenant_end"),
+            models.Index(fields=["starts_at"], name="monitoringgap_pending",
+                         condition=models.Q(rolled=False)),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["engine"], name="uniq_open_gap_per_engine",
+                condition=models.Q(ends_at__isnull=True, by_hand=False, states__isnull=True)),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name or 'Danbyte'} {self.starts_at:%Y-%m-%d %H:%M}"
+
+    @property
+    def why(self) -> str:
+        """What a page says under *Not measured*."""
+        if self.by_hand:
+            return self.reason or "Marked by an administrator"
+        if self.kind == self.SERVER:
+            return "The scheduler on the Danbyte server was stopped"
+        return f"{self.name} was not connected"
 
 
 class MonitoringEngineBinding(TimestampedModel):
@@ -1788,8 +1903,15 @@ class Alert(TimestampedModel):
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="alerts"
     )
+    #: What it is about: an address, or an endpoint watched by its host name.
+    #: Always one of the two; :attr:`where` names either.
     target_ip = models.ForeignKey(
-        "api.IPAddress", on_delete=models.CASCADE, related_name="alerts"
+        "api.IPAddress", on_delete=models.CASCADE, related_name="alerts",
+        null=True, blank=True,
+    )
+    watched_endpoint = models.ForeignKey(
+        "WatchedEndpoint", on_delete=models.CASCADE, related_name="alerts",
+        null=True, blank=True,
     )
     template = models.ForeignKey(
         CheckTemplate,
@@ -1910,11 +2032,34 @@ class Alert(TimestampedModel):
                 fields=["tenant", "dedup_key"],
                 condition=models.Q(status="firing"),
                 name="uniq_firing_alert_per_key",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(target_ip__isnull=False)
+                | models.Q(watched_endpoint__isnull=False),
+                name="alert_is_about_something",
+            ),
         ]
 
     def __str__(self) -> str:
-        return f"{self.severity} {self.target_ip_id} {self.check_status} ({self.status})"
+        return f"{self.severity} {self.where} {self.check_status} ({self.status})"
+
+    @property
+    def where(self) -> str:
+        """The address, or the endpoint as ``host:port``: for people."""
+        if self.target_ip_id:
+            return self.target_ip.ip_address
+        return str(self.watched_endpoint) if self.watched_endpoint_id else ""
+
+    @property
+    def address(self) -> str:
+        """Its address, for what matches by address; "" for a host name."""
+        if self.target_ip_id:
+            return self.target_ip.ip_address
+        host = self.watched_endpoint.host if self.watched_endpoint_id else ""
+        try:
+            return str(ipaddress.ip_address(host))
+        except ValueError:
+            return ""
 
 
 class RootCauseIncident(TimestampedModel):
@@ -2083,11 +2228,11 @@ class _CheckRollup(models.Model):
     stale_s = models.FloatField(default=0)
     #: Unknown and skipped: time nobody measured.
     unknown_s = models.FloatField(default=0)
-    #: Entries into down from anything else. Stale - the probe went blind -
-    #: is not an outage under the default counting rules.
+    #: Entries into down from anything else, stale included. Figures read
+    #: ``blind_incidents``, where down and stale are one outage.
     incidents = models.PositiveIntegerField(default=0)
-    #: Entries into down or stale from anything else: the incidents when the
-    #: counting rules take stale as down.
+    #: Entries into down or stale from anything else: the incidents, as stale
+    #: counts as down.
     blind_incidents = models.PositiveIntegerField(default=0, db_default=0)
     samples = models.PositiveIntegerField(default=0)
     lat_min = models.FloatField(null=True)
@@ -2352,6 +2497,50 @@ class DeviceSnmp(TimestampedModel):
         return f"SNMP({self.device_id or self.vm_id})"
 
 
+class InterfaceLink(models.Model):
+    """Whether the link of one interface was up at the last SNMP poll that
+    returned it (#616): one row per interface, so that a rule can ask it of
+    250,000 of them.
+
+    Written only by ``monitoring.links.record_links``, and only when something
+    changed. How old it is, is therefore not in the row: it is as old as the last
+    poll of ``snmp``, and says nothing once that poll failed. The names and the
+    host are the ones it was matched with. A row whose interface has others by
+    now is not valid (``monitoring.links.link_state``), until the next poll.
+    Observed data: not audited, never search-indexed.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    interface = models.OneToOneField(
+        "api.Interface", on_delete=models.CASCADE, null=True, related_name="observed_link",
+    )
+    vm_interface = models.OneToOneField(
+        "api.VMInterface", on_delete=models.CASCADE, null=True, related_name="observed_link",
+    )
+    #: The poll that says so: the host's own, or that of its stack's owner.
+    snmp = models.ForeignKey(DeviceSnmp, on_delete=models.CASCADE, related_name="links")
+    host_id = models.UUIDField()
+    name = models.CharField(max_length=64)
+    snmp_name = models.CharField(max_length=128, blank=True, default="")
+    up = models.BooleanField()
+    since = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                name="interfacelink_one_interface",
+                condition=(
+                    models.Q(interface__isnull=False, vm_interface__isnull=True)
+                    | models.Q(interface__isnull=True, vm_interface__isnull=False)
+                ),
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} {'up' if self.up else 'down'}"
+
+
 class MacSighting(models.Model):
     """One MAC on one switch port in one VLAN, for as long as it stays there
     (#284).
@@ -2421,6 +2610,114 @@ class MacSighting(models.Model):
 
     def __str__(self) -> str:
         return f"{self.mac} on {self.port_name or self.port_key}"
+
+
+class NetworkNeighbor(models.Model):
+    """What a switch says is on the other end of one of its ports, over LLDP or
+    CDP (#581): one row per neighbour and port.
+
+    Written by ``monitoring.neighbors.record_neighbors`` from a reachable poll.
+    ``last_seen`` follows every poll that reports the neighbour; ``gone_at`` is
+    set once a complete read no longer does, and cleared if it returns, so
+    ``first_seen`` and ``ignored`` outlive a reboot. Which device it is is
+    looked up over the whole tenant: a reader who may not view that device is
+    told so, never that it is unknown. Observed data, like
+    :class:`MacSighting`: not audited, pruned after the MAC retention window.
+    """
+
+    MAC, ADDRESS, NAME, USER = "mac", "address", "name", "user"
+    MATCHED_BY = [
+        (MAC, "MAC address"), (ADDRESS, "Management address"), (NAME, "Name"),
+        (USER, "Chosen by hand"),
+    ]
+
+    SWITCH, AP, PHONE, OTHER = "switch", "ap", "phone", "other"
+    KINDS = [
+        (SWITCH, "Switch or router"), (AP, "Access point"), (PHONE, "Phone"), (OTHER, "Other"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    # Whose poll reported it - the stack owner for a virtual chassis.
+    polled_device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, related_name="neighbors_polled"
+    )
+    # The member that owns the port (the polled device when standalone).
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, related_name="neighbors"
+    )
+    interface = models.ForeignKey(
+        "api.Interface", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="neighbors",
+    )
+    #: Found by following neighbours (``discovery.follow``): the unknown box
+    #: that reported this one. ``device`` is then the documented device the
+    #: way there started from, so who may see the row does not change, and
+    #: ``port_name`` is a port of that box. Cleared once it is a device.
+    seen_by = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="found",
+    )
+    port_key = models.CharField(max_length=128)
+    port_name = models.CharField(max_length=128, blank=True, default="")
+    #: What tells this neighbour from another on the same port: its MAC, else
+    #: its chassis id, else its name or address.
+    remote_key = models.CharField(max_length=255)
+    name = models.CharField(max_length=255, blank=True, default="")
+    mac = models.CharField(max_length=17, blank=True, default="")
+    chassis_id = models.CharField(max_length=255, blank=True, default="")
+    remote_port = models.CharField(max_length=255, blank=True, default="")
+    #: The port's own name when the neighbour gives it apart from a description.
+    remote_port_id = models.CharField(max_length=255, blank=True, default="")
+    address = models.GenericIPAddressField(null=True, blank=True)
+    addresses = models.JSONField(default=list, blank=True)
+    platform = models.CharField(max_length=255, blank=True, default="")
+    serial = models.CharField(max_length=128, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    #: LLDP capability names: bridge, router, telephone, wlan…
+    capabilities = models.JSONField(default=list, blank=True)
+    protocols = models.JSONField(default=list, blank=True)
+    kind = models.CharField(max_length=8, choices=KINDS, default=OTHER)
+
+    matched_device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="seen_by_neighbors",
+    )
+    matched_by = models.CharField(max_length=8, blank=True, default="", choices=MATCHED_BY)
+    #: Device ids when more than one fits: a person picks.
+    candidates = models.JSONField(default=list, blank=True)
+    ignored = models.BooleanField(default=False)
+    ignored_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    gone_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["polled_device", "port_key", "remote_key"], name="uniq_neighbor_port",
+            ),
+        ]
+        indexes = [
+            # The list and the map: what is there now and is no device.
+            models.Index(
+                fields=["tenant", "device"], name="neighbor_unknown",
+                condition=models.Q(gone_at__isnull=True, matched_device__isnull=True),
+            ),
+            models.Index(fields=["tenant", "remote_key"], name="neighbor_remote_key"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.label} on {self.port_name or self.port_key}"
+
+    @property
+    def label(self) -> str:
+        """What to call it: its name, else its address, else its MAC or id."""
+        return self.name or self.address or self.mac or self.chassis_id
 
 
 class ArpSighting(models.Model):
@@ -3165,13 +3462,18 @@ class SSHHostKey(TimestampedModel):
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="ssh_host_keys"
     )
-    #: The host presenting it: a device, or (#451) a VM. Exactly one.
+    #: The host presenting it: a device, a VM (#451) or a lone address. Exactly one.
     device = models.ForeignKey(
         "api.Device", on_delete=models.CASCADE, related_name="ssh_host_keys",
         null=True, blank=True,
     )
     virtual_machine = models.ForeignKey(
         "api.VirtualMachine", on_delete=models.CASCADE, related_name="ssh_host_keys",
+        null=True, blank=True,
+    )
+    #: Or an address that belongs to neither, for the SSH checks on it.
+    ip_address = models.ForeignKey(
+        "api.IPAddress", on_delete=models.CASCADE, related_name="ssh_host_keys",
         null=True, blank=True,
     )
     key_type = models.CharField(
@@ -3212,10 +3514,19 @@ class SSHHostKey(TimestampedModel):
                 condition=models.Q(virtual_machine__isnull=False),
                 name="uniq_ssh_host_key_vm_fp",
             ),
+            models.UniqueConstraint(
+                fields=["tenant", "ip_address", "fingerprint_sha256"],
+                condition=models.Q(ip_address__isnull=False),
+                name="uniq_ssh_host_key_ip_fp",
+            ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(device__isnull=False, virtual_machine__isnull=True)
-                    | models.Q(device__isnull=True, virtual_machine__isnull=False)
+                    models.Q(device__isnull=False, virtual_machine__isnull=True,
+                             ip_address__isnull=True)
+                    | models.Q(device__isnull=True, virtual_machine__isnull=False,
+                               ip_address__isnull=True)
+                    | models.Q(device__isnull=True, virtual_machine__isnull=True,
+                               ip_address__isnull=False)
                 ),
                 name="ssh_host_key_one_host",
             ),
@@ -3228,6 +3539,11 @@ class SSHHostKey(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.key_type} {self.fingerprint_sha256}"
+
+    @property
+    def host(self):
+        """The device, virtual machine or address it belongs to."""
+        return self.device or self.virtual_machine or self.ip_address
 
     @property
     def origin(self) -> str:
@@ -3248,6 +3564,31 @@ class SSHHostKey(TimestampedModel):
     def save(self, *args, **kwargs):
         self._assert_public_only()
         return super().save(*args, **kwargs)
+
+
+class HostKeyAcceptance(models.Model):
+    """One place an :class:`SSHHostKey` was accepted for: the address and port
+    the machine was reached at then. A kept login goes nowhere else
+    (:mod:`monitoring.host_key_trust`)."""
+
+    key = models.ForeignKey(SSHHostKey, on_delete=models.CASCADE, related_name="acceptances")
+    address = models.GenericIPAddressField()
+    port = models.PositiveIntegerField(default=22)
+    #: Taken over from before 0.22 for SSH checks that were signing in with it;
+    #: nobody accepted it for the logins of the machine.
+    checks_only = models.BooleanField(default=False)
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    accepted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["key", "address", "port"],
+                                    name="uniq_host_key_acceptance"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.address} port {self.port}"
 
 
 class DeviceCredential(TimestampedModel):
@@ -3451,6 +3792,11 @@ class SharedCredential(TimestampedModel):
     platforms = models.ManyToManyField("api.Platform", blank=True, related_name="+")
     sites = models.ManyToManyField("api.Site", blank=True, related_name="+")
     tags = models.ManyToManyField("core.Tag", blank=True, related_name="+")
+    #: Hosts named one by one (Set login on a list). They match besides the
+    #: scope above, whatever it says.
+    devices = models.ManyToManyField("api.Device", blank=True, related_name="+")
+    virtual_machines = models.ManyToManyField("api.VirtualMachine", blank=True,
+                                              related_name="+")
 
     MANAGED_REF_PREFIX = "shared-credentials"
 
@@ -3471,6 +3817,165 @@ class SharedCredential(TimestampedModel):
     # only tenant_id, secret_managed, secret_path and secret_provider.
     resolve_secret = DeviceCredential.resolve_secret
     store_managed_secret = DeviceCredential.store_managed_secret
+
+
+class SharedLoginUse(models.Model):
+    """When a shared login last signed in to a host, and how often. Written by the
+    terminal and by Discovery (``monitoring.shared_login_hosts.used``). Who it was is on
+    the host's own change log."""
+
+    login = models.ForeignKey(SharedCredential, on_delete=models.CASCADE, related_name="uses")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    last_used_at = models.DateTimeField()
+    times = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["login", "device", "virtual_machine"],
+                                    name="uniq_shared_login_use", nulls_distinct=False),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.login_id} on {self.device_id or self.virtual_machine_id}"
+
+
+class PersonalLogin(TimestampedModel):
+    """A login that belongs to one person: their directory admin account, their
+    own SSH key. They pick it in Connect; nobody else uses or reads it, an
+    administrator and a superuser included.
+
+    Everything that touches the secret is in :mod:`monitoring.personal_logins`,
+    nothing here: the row says how it is sealed and where it is filed. It is
+    deliberately no RBAC object type and has no viewset on a router, so no
+    grant, search, export, import, template or change set reaches it, and the
+    relations have no reverse name to walk back along. One per person and
+    tenant: a login saved in one tenant does not exist in another.
+    """
+
+    class Kind(models.TextChoices):
+        SSH_PASSWORD = "ssh_password", "Password"
+        SSH_KEY = "ssh_key", "SSH key"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    username = models.CharField(max_length=255)
+    port = models.PositiveIntegerField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default="")
+    #: Where the sealed value is filed: ``personal-logins/<a new id>`` for every
+    #: value, so a replaced one can be removed whole from any store.
+    secret_ref = models.CharField(max_length=200, blank=True, default="")
+    secret_provider = models.CharField(max_length=8, blank=True, default="")
+    #: The key this row's value is sealed with, new for every value.
+    row_key = EncryptedJSONField(default=dict, blank=True)
+    secret_set_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    #: Set when somebody else gave the account a new password or identity:
+    #: the login can't be used or shown until its owner types it again.
+    locked_at = models.DateTimeField(null=True, blank=True)
+    #: Offered first on machines at these sites, of these roles and types, with
+    #: these tags.
+    default_sites = models.ManyToManyField("api.Site", blank=True, related_name="+")
+    default_roles = models.ManyToManyField("api.DeviceRole", blank=True, related_name="+")
+    default_tags = models.ManyToManyField("core.Tag", blank=True, related_name="+")
+    default_device_types = models.ManyToManyField("api.DeviceType", blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "tenant", "name"],
+                                    name="uniq_personal_login_owner_tenant_name"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TrustedHost(models.Model):
+    """A person let a login of their own go to one machine: this address with
+    this host key. Asked once; asked again when either is another one.
+
+    ``login`` is None for a login typed into the dialog and not kept."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    login = models.ForeignKey(PersonalLogin, on_delete=models.CASCADE, null=True, blank=True,
+                              related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    address = models.GenericIPAddressField()
+    port = models.PositiveIntegerField()
+    fingerprint = models.CharField(max_length=128)
+    trusted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "login", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_trusted_host_owner_login_host"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.address} {self.fingerprint}"
+
+
+class LoginChoice(models.Model):
+    """The login a person last connected to a machine with, offered first."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    #: ``personal:<id>``, ``device:<id>``, ``shared:<id>`` or ``typed``.
+    choice = models.CharField(max_length=60)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_login_choice_owner_host"),
+        ]
+
+    def __str__(self) -> str:
+        return self.choice
+
+
+class LoginPick(models.Model):
+    """A login of one's own picked for one machine, offered first there. It
+    sends nothing and grants nothing: using the login asks as it always does.
+    One per person and machine. Theirs alone, like the login: no reverse name,
+    in no answer but their own."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    login = models.ForeignKey(PersonalLogin, on_delete=models.CASCADE, related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_login_pick_owner_host"),
+            models.CheckConstraint(
+                condition=models.Q(device__isnull=True) ^ models.Q(virtual_machine__isnull=True),
+                name="login_pick_one_host"),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.login_id)
 
 
 class ConnectProtocol(TimestampedModel):
@@ -3742,7 +4247,7 @@ class Issuer(TimestampedModel):
 
     directory_url = models.URLField(
         help_text="ACME directory URL, e.g. https://acme-v02.api.letsencrypt.org/"
-        "directory or https://stepca.danbyte.lan/acme/acme/directory.",
+        "directory or https://stepca.example.lan/acme/acme/directory.",
     )
     contact_email = models.CharField(max_length=255, blank=True, default="")
     # External Account Binding key id (public); the HMAC lives in ``secrets``.
@@ -3893,6 +4398,8 @@ class WatchedEndpoint(TimestampedModel):
         "not-yet-valid still degrade.",
     )
     last_run_at = models.DateTimeField(null=True, blank=True)
+    #: The last run that got a certificate. ``last_certificate`` is from then.
+    last_read_at = models.DateTimeField(null=True, blank=True)
     last_status = models.CharField(max_length=12, blank=True, default="")
     last_detail = models.JSONField(default=dict, blank=True)
     last_certificate = models.ForeignKey(
@@ -4276,9 +4783,14 @@ class SlaAgreement(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
+    #: Set by the upgrade to 0.22: from then on stale counts as down here
+    #: (:mod:`monitoring.sla_stale`). Null: nothing waits.
+    stale_down_from = models.DateTimeField(null=True, blank=True)
+    #: ``{"at", "before", "after"}`` of a rolling agreement that changed.
+    stale_switched = models.JSONField(default=dict, blank=True, db_default={})
     count_unknown_as = models.CharField(
         max_length=10, default="unmeasured",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
@@ -4355,7 +4867,9 @@ class SlaAgreement(TimestampedModel):
         if self.provided_for == "sites":
             return ", ".join(self.sites.order_by("name").values_list("name", flat=True))
         if self.provided_for == "contact" and self.customer_id:
-            return self.customer.name
+            from auth_api.people_scope import ANOTHER, current
+
+            return ANOTHER if current().hides(self.customer) else self.customer.name
         if self.provided_for == "name" and self.customer_name:
             return self.customer_name
         return self.tenant.name
@@ -4705,7 +5219,7 @@ class SlaTemplate(TimestampedModel):
         max_length=10, default="up", choices=[("up", "Up"), ("down", "Down")]
     )
     count_stale_as = models.CharField(
-        max_length=10, default="unmeasured",
+        max_length=10, default="down",
         choices=[("unmeasured", "Not measured"), ("down", "Down")],
     )
     count_unknown_as = models.CharField(

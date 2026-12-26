@@ -82,7 +82,7 @@ describe("PasswordSection", () => {
   it("shows where a directory password is managed, with no form", () => {
     me.current = { password_source: "ldap" }
     renderCard()
-    expect(screen.getByText(/managed by your company directory/)).toBeTruthy()
+    expect(screen.getByText(/password in your company's LDAP/)).toBeTruthy()
     expect(screen.queryByLabelText("Current password")).toBeNull()
   })
 })

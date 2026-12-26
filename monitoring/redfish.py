@@ -77,6 +77,34 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+#: A web page, or JSON from something else (#584).
+NOT_REDFISH = "The server's answer isn't from a Redfish service. Check the address."
+
+_LINKS = ("Systems", "Chassis", "Storage", "Processors", "Memory", "Power", "Thermal", "Status")
+_LISTS = ("Members", "Drives", "PowerSupplies", "Fans")
+_TEXT = (
+    "@odata.id", "Name", "Id", "FanName", "Manufacturer", "Model", "SerialNumber",
+    "PartNumber", "MediaType", "Protocol", "Health", "State",
+)
+
+
+def _resource(raw: dict[str, Any]) -> dict[str, Any]:
+    """A resource with the parts the walk reads in their documented types: a
+    link is an object, a collection a list of objects, a label text."""
+    out = dict(raw)
+    for key in _LINKS:
+        if key in raw:
+            out[key] = _resource(raw[key]) if isinstance(raw[key], dict) else {}
+    for key in _LISTS:
+        if key in raw:
+            found = raw[key] if isinstance(raw[key], list) else []
+            out[key] = [_resource(v) for v in found if isinstance(v, dict)]
+    for key in _TEXT:
+        if raw.get(key) is not None and not isinstance(raw[key], str):
+            out[key] = "" if isinstance(raw[key], dict | list) else str(raw[key])
+    return out
+
+
 class _Client:
     """Minimal Redfish walker: GET a path, follow @odata.id references.
 
@@ -117,7 +145,13 @@ class _Client:
     def get(self, path: str) -> dict[str, Any]:
         r = self.http.get(self.url(path), extensions=self.extensions)
         r.raise_for_status()
-        return r.json()
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise ValueError(NOT_REDFISH) from exc
+        if not isinstance(data, dict):
+            raise ValueError(NOT_REDFISH)
+        return _resource(data)
 
     def members(self, collection: dict[str, Any]) -> list[dict[str, Any]]:
         out = []
@@ -152,6 +186,8 @@ def collect(endpoint) -> dict[str, Any]:
     c = _Client(endpoint, address)
     try:
         root = c.get("/redfish/v1/")
+        if not root.get("Systems") and not root.get("Chassis"):
+            raise ValueError(NOT_REDFISH)
         out: dict[str, Any] = {
             "system": {}, "drives": [], "processors": [],
             "memory": [], "psus": [], "fans": [],

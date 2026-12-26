@@ -6,7 +6,8 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { LabelTemplate, Paginated } from "@/lib/api"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
+import { copyable, LocalCopyRowButton } from "@/components/local-catalog"
 import { apiErrorToast } from "@/lib/api-toast"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/label-templates/")({
 })
 
 function LabelTemplatesPage() {
-  const { canDo } = useMe()
+  const { canDo, siteSeparation } = useMe()
   const qc = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<LabelTemplate | null>(null)
@@ -47,6 +48,11 @@ function LabelTemplatesPage() {
   const canManage = canDo("labeltemplate", "change")
   const canDelete = canDo("labeltemplate", "delete")
   const selectable = canManage || canDelete
+  const canAddLocal = siteSeparation && canDo("labeltemplate", "add")
+  const rowCanEdit = useCallback(
+    (t: LabelTemplate) => objCan(t, "change", canManage),
+    [canManage]
+  )
 
   const remove = useMutation({
     mutationFn: (t: LabelTemplate) =>
@@ -67,27 +73,47 @@ function LabelTemplatesPage() {
     () =>
       buildLabelTemplateColumns({
         selection: selectable,
+        scope: siteSeparation,
         onOpen: canManage ? open : undefined,
+        canOpen: rowCanEdit,
         actions: {
           extra: (t) => (
-            <IconTip label="Versions">
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                onClick={() => setVersionsOf(t)}
-              >
-                <History className="h-3.5 w-3.5" />
-              </Button>
-            </IconTip>
+            <>
+              {/* A global template a site editor can't change: copy it. */}
+              {copyable(t, rowCanEdit(t), canAddLocal) && (
+                <LocalCopyRowButton
+                  endpoint="/api/label-templates/"
+                  entry={t}
+                  invalidate={[["label-templates"]]}
+                />
+              )}
+              <IconTip label="Versions">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  onClick={() => setVersionsOf(t)}
+                >
+                  <History className="h-3.5 w-3.5" />
+                </Button>
+              </IconTip>
+            </>
           ),
           onEdit: open,
-          canEdit: () => canManage,
+          canEdit: rowCanEdit,
           onDelete: setDeleting,
-          canDelete: () => canDelete,
+          canDelete: (t) => objCan(t, "delete", canDelete),
         },
       }),
-    [canManage, canDelete, selectable, open]
+    [
+      canDelete,
+      selectable,
+      open,
+      siteSeparation,
+      canManage,
+      rowCanEdit,
+      canAddLocal,
+    ]
   )
 
   return (
@@ -150,7 +176,7 @@ function LabelTemplatesPage() {
             <TextVersionsPanel
               endpoint={`/api/label-templates/${versionsOf.id}`}
               filename={`${versionsOf.name}.html`}
-              canRestore={canManage}
+              canRestore={rowCanEdit(versionsOf)}
               invalidate={[["label-templates"]]}
             />
           )}

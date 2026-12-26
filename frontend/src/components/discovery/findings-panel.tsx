@@ -1,36 +1,30 @@
 import { useMemo, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, Eye, EyeOff } from "lucide-react"
-import { toast } from "sonner"
+import { Link } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
-import type {
-  DiscoveryFinding,
-  FindingKind,
-  FindingsPage,
-  ObservedService,
-  RBACAction,
-} from "@/lib/api"
+import type { DiscoveryFinding, FindingsPage, ObservedService } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import { apiErrorToast } from "@/lib/api-toast"
-import { useMe } from "@/lib/use-me"
-import { Button } from "@/components/ui/button"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Switch } from "@/components/ui/switch"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { useUrlTab } from "@/lib/use-url-tab"
+import { AcceptedPanel } from "@/components/discovery/accepted-panel"
+import { useCount } from "@/components/discovery/status"
+import { LoginQuestion } from "@/components/discovery/login-question"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { useUrlTableFilters } from "@/components/table-filters"
 import {
-  FINDING_KIND_LABELS,
   buildFindingColumns,
   buildObservedServiceColumns,
 } from "@/components/columns/service-scan-columns"
+import {
+  FindingRowActions,
+  ReasonButton,
+  useFindingActions,
+} from "@/components/discovery/finding-actions"
 
 // The review queue (#451 B3): proposals from service-scan observations -
 // add a service, add installed software, map a product to a CPE - and from
@@ -41,38 +35,6 @@ import {
 
 type Scope = { run?: string; profile?: string }
 
-/** An icon-only row action, named by its tooltip and aria-label: the
- * queue's columns need the width. */
-function RowAction({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string
-  disabled?: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-7"
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent variant="panel">{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
 function qs(scope: Scope, extra: Record<string, string> = {}) {
   const p = new URLSearchParams()
   if (scope.run) p.set("run", scope.run)
@@ -81,135 +43,74 @@ function qs(scope: Scope, extra: Record<string, string> = {}) {
   return p.toString()
 }
 
-const NEEDS: Record<FindingKind, [string, RBACAction]> = {
-  service: ["service", "add"],
-  software: ["installedsoftware", "add"],
-  cpe: ["application", "change"],
-  platform: ["device", "change"],
-  application: ["application", "add"],
-  link: ["application", "change"],
+type View = "review" | "accepted"
+const VIEWS: readonly View[] = ["review", "accepted"]
+
+/** What waits for a decision, and what was accepted, to take back. */
+export function FindingsPanel({ scope = {} }: { scope?: Scope }) {
+  const [view, setView] = useUrlTab<View>("review", "view", VIEWS)
+  return (
+    <div className="space-y-3">
+      <SegmentedTabs
+        label="Findings"
+        items={[
+          { value: "review", label: "To review" },
+          { value: "accepted", label: "Accepted" },
+        ]}
+        value={view}
+        onValueChange={setView}
+      />
+      {view === "accepted" ? (
+        <AcceptedPanel query={qs(scope)} />
+      ) : (
+        <ReviewPanel scope={scope} />
+      )}
+    </div>
+  )
 }
 
-export function FindingsPanel({
-  scope = {},
-  tableId = "discovery-findings",
-}: {
-  scope?: Scope
-  tableId?: string
-}) {
-  const qc = useQueryClient()
-  const { canDo } = useMe()
+function ReviewPanel({ scope }: { scope: Scope }) {
   const [showIgnored, setShowIgnored] = useState(false)
-  const key = ["discovery", "findings", scope, showIgnored] as const
   const q = useQuery({
-    queryKey: key,
+    queryKey: ["discovery", "findings", scope, showIgnored],
     queryFn: () =>
       apiAll<DiscoveryFinding>(
         `/api/discovery/findings/?${qs(scope, showIgnored ? { ignored: "true" } : {})}`
       ) as Promise<FindingsPage>,
   })
+  const scoped = !!(scope.run || scope.profile)
+  const all = useCount("/api/discovery/findings/", scoped)
   const [selected, setSelected] = useState<DiscoveryFinding[]>([])
-  const kinds = new Set(selected.map((f) => f.kind))
-  const sameKind = kinds.size === 1 ? [...kinds][0] : null
-  const may = (k: FindingKind) =>
-    k === "platform"
-      ? canDo("device", "change") || canDo("virtualmachine", "change")
-      : canDo(...NEEDS[k])
+  const [asking, setAsking] = useState<DiscoveryFinding[]>([])
+  const actions = useFindingActions({
+    // What was not accepted stays ticked.
+    onAccepted: (refused) =>
+      setSelected((now) => now.filter((f) => refused.has(f.id))),
+  })
+  const { accept, ignore, reasons, busy, progress } = actions
 
-  const done = () => {
-    setSelected([])
-    qc.invalidateQueries({ queryKey: ["discovery", "findings"] })
-  }
-  const accept = useMutation({
-    mutationFn: async (rows: DiscoveryFinding[]) => {
-      const cpe = rows.filter((f) => f.kind === "cpe")
-      const rest = rows.filter((f) => f.kind !== "cpe")
-      let created = 0
-      let refused: { id: string; reason: string }[] = []
-      if (rest.length) {
-        const r = await api<{
-          created: unknown[]
-          refused: { id: string; reason: string }[]
-        }>("/api/discovery/findings/accept/", {
-          method: "POST",
-          body: JSON.stringify({ ids: rest.map((f) => f.id) }),
-        })
-        created += r.created.length
-        refused = r.refused
-      }
-      if (cpe.length) {
-        // Product mappings go through the vulnerability data's own path.
-        const r = await api<{ created: unknown[] }>(
-          "/api/vulnerabilities/mappings/bulk-create/",
-          {
-            method: "POST",
-            body: JSON.stringify(
-              cpe.map((f) => ({
-                application: f.proposal.application?.id,
-                identifier: f.proposal.identifier,
-              }))
-            ),
-          }
-        )
-        created += r.created.length
-      }
-      return { created, refused }
-    },
-    onSuccess: ({ created, refused }) => {
-      toast.success(`${created} accepted`)
-      if (refused.length)
-        toast.warning(`${refused.length} refused: ${refused[0].reason}`)
-      done()
-    },
-    onError: (err) => apiErrorToast(err),
-  })
-  const ignore = useMutation({
-    mutationFn: ({ rows, on }: { rows: DiscoveryFinding[]; on: boolean }) =>
-      api<{ done: string[]; refused: { id: string; reason: string }[] }>(
-        "/api/discovery/findings/ignore/",
-        {
-          method: "POST",
-          body: JSON.stringify({ ids: rows.map((f) => f.id), ignore: on }),
-        }
-      ),
-    onSuccess: (r, v) => {
-      toast.success(`${r.done.length} ${v.on ? "ignored" : "shown again"}`)
-      done()
-    },
-    onError: (err) => apiErrorToast(err),
-  })
-  const busy = accept.isPending || ignore.isPending
+  // One question for all of them when shared logins would follow.
+  const start = (chosen: DiscoveryFinding[]) =>
+    chosen.some((f) => f.can_accept && f.logins?.length)
+      ? setAsking(chosen)
+      : accept.mutate(chosen)
 
   const columns = useMemo(
     () =>
       buildFindingColumns({
-        actions: (f) =>
-          may(f.kind) ? (
-            <span className="flex justify-end gap-0.5">
-              {!f.ignored && (
-                <RowAction
-                  label="Accept"
-                  disabled={busy}
-                  onClick={() => accept.mutate([f])}
-                >
-                  <Check className="size-4" />
-                </RowAction>
-              )}
-              <RowAction
-                label={f.ignored ? "Show" : "Ignore"}
-                disabled={busy}
-                onClick={() => ignore.mutate({ rows: [f], on: !f.ignored })}
-              >
-                {f.ignored ? (
-                  <Eye className="size-4" />
-                ) : (
-                  <EyeOff className="size-4" />
-                )}
-              </RowAction>
-            </span>
-          ) : null,
+        reasons,
+        asksLogins: true,
+        actions: (f) => (
+          <FindingRowActions
+            finding={f}
+            actions={actions}
+            addHost
+            onAccept={(one) => start([one])}
+          />
+        ),
       }),
-    [busy, canDo]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busy, reasons]
   )
   const rows = useMemo(() => q.data?.results ?? [], [q.data])
   const {
@@ -219,60 +120,114 @@ export function FindingsPanel({
   } = useUrlTableFilters(columns, rows)
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
-  const n = selected.length
-  const openRows = selected.filter((f) => !f.ignored)
+  const loose = q.data?.without_host
+  // A profile or a run shows its own. The other ones are in the whole list.
+  const others = (all.data ?? 0) - rows.filter((f) => !f.ignored).length
+  const elsewhere =
+    scoped && others > 0 ? (
+      <p className="text-xs text-muted-foreground">
+        {others.toLocaleString()} more from other{" "}
+        {scope.run ? "runs" : "profiles"} and sources.{" "}
+        <Link
+          to="/discovery/findings"
+          className="text-foreground underline underline-offset-4"
+        >
+          Show all findings
+        </Link>
+      </p>
+    ) : null
+  const open = selected.filter((f) => !f.ignored)
+  const mine = open.filter((f) => f.can_accept)
+  const ignorable = selected.filter((f) => f.can_accept && !f.ignored)
+  // Why the buttons are off.
+  const off = !selected.length
+    ? "Select findings first"
+    : !open.length
+      ? "The selected findings are ignored"
+      : !mine.length
+        ? "You may not accept the selected findings"
+        : undefined
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            disabled={!sameKind || !openRows.length || busy || !may(sameKind)}
-            onClick={() => accept.mutate(openRows)}
-          >
-            {accept.isPending
-              ? "Accepting…"
-              : sameKind && n
-                ? `Accept ${openRows.length} · ${FINDING_KIND_LABELS[sameKind]}`
-                : "Accept"}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!n || busy || [...kinds].some((k) => !may(k))}
-            onClick={() => ignore.mutate({ rows: selected, on: true })}
-          >
-            {ignore.isPending ? "Saving…" : `Ignore ${n || ""}`.trim()}
-          </Button>
-          <label className="ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
-            <Switch
-              checked={showIgnored}
-              onCheckedChange={setShowIgnored}
-              aria-label="Show ignored"
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <ReasonButton
+              writes="POST /api/discovery/findings/accept/"
+              size="sm"
+              reason={progress ? undefined : off}
+              disabled={busy}
+              onClick={() => start(open)}
+            >
+              {progress ||
+                (mine.length
+                  ? `Accept ${mine.length.toLocaleString()}`
+                  : "Accept")}
+            </ReasonButton>
+            <ReasonButton
+              writes="POST /api/discovery/findings/ignore/"
+              size="sm"
+              variant="outline"
+              reason={busy ? undefined : off}
+              disabled={busy}
+              onClick={() =>
+                ignore.mutate(
+                  { rows: ignorable, on: true },
+                  { onSuccess: () => setSelected([]) }
+                )
+              }
+            >
+              {ignore.isPending
+                ? "Ignoring…"
+                : ignorable.length
+                  ? `Ignore ${ignorable.length.toLocaleString()}`
+                  : "Ignore"}
+            </ReasonButton>
+            <label className="ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
+              <Switch
+                checked={showIgnored}
+                onCheckedChange={setShowIgnored}
+                aria-label="Show ignored"
+              />
+              Show ignored
+            </label>
+          </div>
+          {rows.length > 0 && elsewhere}
+          {!!loose?.ports && (
+            <p className="text-xs text-muted-foreground">
+              {loose.ports.toLocaleString()}{" "}
+              {loose.ports === 1 ? "port is" : "ports are"} on{" "}
+              {loose.addresses.toLocaleString()}{" "}
+              {loose.addresses === 1 ? "address" : "addresses"} without a device
+              or VM.
+            </p>
+          )}
+          {rows.length === 0 ? (
+            <EmptyState title="Nothing to review">
+              {elsewhere ?? "What a profile finds shows here."}
+            </EmptyState>
+          ) : (
+            <DataTable
+              data={filteredRows}
+              columns={wired}
+              flexColumn="evidence"
+              tableId="discovery-findings"
+              searchable
+              searchPlaceholder="Search findings…"
+              autoColumns={false}
+              selectedRows={selected}
+              onSelectedRowsChange={setSelected}
             />
-            Show ignored
-          </label>
+          )}
         </div>
-        {rows.length === 0 ? (
-          <EmptyState title="Nothing to review">
-            Proposals show here after a service scan or a package inventory.
-          </EmptyState>
-        ) : (
-          <DataTable
-            data={filteredRows}
-            columns={wired}
-            flexColumn="evidence"
-            tableId={tableId}
-            searchable
-            searchPlaceholder="Search findings…"
-            autoColumns={false}
-            selectedRows={selected}
-            onSelectedRowsChange={setSelected}
-          />
-        )}
       </div>
-    </div>
+      <LoginQuestion
+        rows={asking}
+        onClose={() => setAsking([])}
+        onAccept={(asked) => accept.mutate(asked)}
+      />
+    </FilterPanelScope>
   )
 }
 
@@ -302,23 +257,25 @@ export function ObservedServicesPanel({
   if (rows.length === 0)
     return (
       <EmptyState title="No open ports">
-        Ports a service scan finds open show here.
+        Ports that a profile finds open show here.
       </EmptyState>
     )
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <DataTable
-          data={filteredRows}
-          columns={wired}
-          flexColumn="banner"
-          tableId="discovery-services"
-          searchable
-          searchPlaceholder="Search ports…"
-          autoColumns={false}
-        />
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <DataTable
+            data={filteredRows}
+            columns={wired}
+            flexColumn="banner"
+            tableId="discovery-services"
+            searchable
+            searchPlaceholder="Search ports…"
+            autoColumns={false}
+          />
+        </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

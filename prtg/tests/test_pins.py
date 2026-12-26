@@ -324,7 +324,7 @@ class ObjectPinTests(_Pins):
         super().setUp()
         prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24", site=self.site)
         self.ip = IPAddress.objects.create(
-            tenant=self.tenant, ip_address="10.0.0.41/24", prefix=prefix,
+            tenant=self.tenant, ip_address="10.0.0.61/24", prefix=prefix,
         )
         self.gi1 = Interface.objects.create(device=self.dev, name="Gi1/0/1")
         self.eth0 = VMInterface.objects.create(vm=self.vm, name="ens18")

@@ -24,6 +24,7 @@ import { NameRangeHint } from "@/components/name-range-hint"
 import { createEach, expandNameRange } from "@/lib/name-range"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
 import { useStrandModelling } from "@/components/fiber/use-fiber-palette"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidatePortCounts } from "@/lib/port-utilization"
@@ -46,6 +47,7 @@ export function FrontPortForm({
   const isEdit = !!port
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/front-ports/", port)
   const saveObject = useSaveObject()
   const planning = !!usePlanTarget()
 
@@ -148,6 +150,7 @@ export function FrontPortForm({
           objectType: "api.frontport",
           endpoint: "/api/front-ports/",
           id: port!.id,
+          base: port,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A range fans out, and each port takes the NEXT rear strand - front
@@ -254,14 +257,14 @@ export function FrontPortForm({
           }
           error={fieldErrors.name}
         />
-          <FormText
-            label="Label"
-            hint="Printed name, e.g. X1-P1"
-            value={label}
-            onChange={setLabel}
-            mono
-            error={fieldErrors.label}
-          />
+        <FormText
+          label="Label"
+          hint="Printed name, e.g. X1-P1"
+          value={label}
+          onChange={setLabel}
+          mono
+          error={fieldErrors.label}
+        />
         <NameRangeHint name={name} editing={isEdit} noun="front ports" />
         <div className="grid gap-3 @md:grid-cols-2">
           <FormCombobox

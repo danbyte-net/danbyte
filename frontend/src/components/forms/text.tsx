@@ -8,22 +8,18 @@ type Base = Omit<FieldProps, "children">
 export interface FormTextProps extends Base {
   value: string
   onChange: (v: string) => void
-  type?: "text" | "number" | "email" | "url" | "tel" | "password" | "date"
+  type?: "text" | "number" | "email" | "url" | "tel" | "password"
   placeholder?: string
   required?: boolean
   autoFocus?: boolean
   autoComplete?: string
   mono?: boolean
   disabled?: boolean
+  /** Shown but not editable (still selectable): a value kept elsewhere. */
+  readOnly?: boolean
   inputClassName?: string
   inputMode?:
-    | "text"
-    | "numeric"
-    | "decimal"
-    | "email"
-    | "tel"
-    | "url"
-    | "search"
+    "text" | "numeric" | "decimal" | "email" | "tel" | "url" | "search"
   min?: number
   max?: number
   /** Number inputs: the finest value accepted - 0.1 for tenths of a mm. */
@@ -42,6 +38,7 @@ export function FormText({
   autoComplete,
   mono,
   disabled,
+  readOnly,
   inputClassName,
   inputMode,
   min,
@@ -61,7 +58,12 @@ export function FormText({
     min,
     max,
     step,
-    className: cn(mono && "font-mono", inputClassName),
+    readOnly,
+    className: cn(
+      mono && "font-mono",
+      readOnly && "bg-muted/50 text-muted-foreground focus-visible:ring-0",
+      inputClassName
+    ),
   }
   return (
     <Field {...field}>

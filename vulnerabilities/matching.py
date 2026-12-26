@@ -37,12 +37,21 @@ neither a mapping nor a package: the host's build (``10.0.20348.2849``) is
 tested against the fixed builds Microsoft lists for its product
 (:mod:`vulnerabilities.msrc_products`, ``evaluate.match_msrc``). A host
 whose product or UBR is not known gets no match. Also only while Discovery
-is on for the tenant.
+is on for the tenant. Where a platform is mapped to Windows as well, this
+answer replaces the mapping's: one row for a CVE and a host, which keeps the
+mapping (the platform's page, facet and exceptions go by it).
 
 A package linked to an application (its ``package_names``) and that
 application's own mapping never both report one record on one host: where
 an advisory for the host's package names the record, the package decides
 and the application match is dropped (``_drop_covered``).
+
+A version a service scan read from a banner (``InstalledSoftware.
+version_source``) is the upstream one: a distribution's fixes do not show in
+it. Such a match has the confidence ``banner``. Where the banner names the
+package's revision (Debian and Ubuntu SSH), the distribution's advisories judge
+every record they name; where a package inventory read that package on the
+host, the package does.
 
 ``objects`` narrows a run to some hosts (a version, platform or install
 changed); ``cves`` to some records. Either way only the rows inside the scope
@@ -60,6 +69,7 @@ from django.db import connection, transaction
 from django.db.models import Exists, F, OuterRef, Q, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
+from django.utils.text import slugify
 
 from api.package_ids import render_purl
 
@@ -67,11 +77,13 @@ from . import evaluate, priority, record_stats
 from .exceptions import Resolver
 from .identifiers import (
     DISTRO_TYPES,
+    cve_named,
     distro_release,
     ecosystem_release,
     platform_release,
     purl_key,
     purl_qualifiers,
+    purl_version,
 )
 from .models import (
     Cve,
@@ -86,9 +98,15 @@ from .versions import resolve_scheme
 log = logging.getLogger(__name__)
 
 LOCK_CLASS = 451
+#: Raised when a release judges differently: a tenant whose matches were made by
+#: older rules is matched again once (``record_ids.catch_up``). 1: versions read
+#: from a banner, patch levels (9.3p2), distribution records by CVE. 2: Windows
+#: by its build, other systems and firmware by plain numbers. 3: a severity
+#: without a score counts.
+RULES = 3
 CHUNK = 2000
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,127}$")
-_CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "epss",
+_CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "cvss_severity", "epss",
                "kev_added", "rejected")
 
 
@@ -141,7 +159,22 @@ def _candidates(keys: Iterable[tuple], cve_ids: Iterable[str] | None):
         by_key[(kind, part, vendor, product)].add(cve_id)
     ids = set().union(*by_key.values()) if by_key else set()
     cves = {c.pk: c for c in Cve.objects.filter(pk__in=ids).only(*_CVE_FIELDS)}
-    return {k: [cves[i] for i in v if i in cves] for k, v in by_key.items()}
+    return {k: _once([cves[i] for i in v if i in cves]) for k, v in by_key.items()}
+
+
+def _once(cves: list) -> list:
+    """Without the advisories whose CVEs all speak for themselves here: a DSA
+    or USN over five CVEs beside the five records of the same package."""
+    names = {c.vuln_id for c in cves}
+    names |= {cve_named(n) for n in names}
+
+    def said(c) -> bool:
+        if c.configurations or not c.osv:
+            return False
+        named = [set(a.get("upstream") or ()) for a in c.osv.values()]
+        return all(n and c.vuln_id not in n and n <= names for n in named)
+
+    return [c for c in cves if not said(c)]
 
 
 def _package_rows(tenant, objects, cves) -> list[tuple]:
@@ -189,10 +222,11 @@ def _package_candidates(tenant, objects, cves) -> dict:
         by_key[("purl", "", vendor, product)].add(cve_id)
     ids = set().union(*by_key.values()) if by_key else set()
     found = {c.pk: c for c in Cve.objects.filter(pk__in=ids).only(*_CVE_FIELDS)}
-    return {k: [found[i] for i in v if i in found] for k, v in by_key.items()}
+    return {k: _once([found[i] for i in v if i in found]) for k, v in by_key.items()}
 
 
-_MSRC_CVE_FIELDS = ("id", "vuln_id", "msrc", "cvss_score", "epss", "kev_added", "rejected")
+_MSRC_CVE_FIELDS = ("id", "vuln_id", "msrc", "cvss_score", "cvss_severity", "epss", "kev_added",
+                    "rejected")
 
 
 def os_build_hosts(tenant, objects=None) -> list[tuple]:
@@ -292,7 +326,80 @@ def package_target(m, host, purl: str, version: str) -> tuple[str, str, tuple | 
     return product, version, release
 
 
-def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None):
+def _platform_ids(windows) -> dict:
+    """``{host id: platform id}``, a device's own or its type's."""
+    from api.models import Device, VirtualMachine
+
+    out = {pk: own or typed for pk, own, typed in Device.objects.filter(
+        pk__in=[d for d, *_ in windows if d]).values_list(
+        "pk", "platform_id", "device_type__platform_id")}
+    out.update(VirtualMachine.objects.filter(
+        pk__in=[v for _d, v, _ in windows if v]).values_list("pk", "platform_id"))
+    return out
+
+
+def is_windows(m) -> bool:
+    return (m.kind, m.part, m.vendor) == ("cpe", "o", "microsoft") \
+        and m.product.startswith("windows")
+
+
+class _Stand:
+    """A mapping as one install is tested: as mapped with the version of a
+    banner, or as the distribution's package. ``decided``: the package whose
+    advisories decide for the records they name."""
+
+    def __init__(self, m, *, purl_key=None, decided=None):
+        self.decided = decided
+        self.pk, self.platform_id, self.application_id = m.pk, m.platform_id, m.application_id
+        if purl_key is None:
+            self.kind, self.part, self.vendor, self.product = (
+                m.kind, m.part, m.vendor, m.product)
+            self.scheme = m.scheme
+        else:
+            self.kind, self.part = "purl", ""
+            self.vendor, self.product = purl_key
+            self.scheme = resolve_scheme("auto", "purl", "", *purl_key)
+        self.banner = purl_key is None
+
+
+class _Banners:
+    """How installs whose version is a banner's are tested."""
+
+    def __init__(self, tenant):
+        from api.models import InstalledSoftware
+        from discovery.gate import active
+        from discovery.models import HostPackage
+
+        rows = InstalledSoftware.objects.filter(tenant=tenant, version_source="banner")
+        keys = {purl_key(p) for p in rows.exclude(purl="").values_list(
+            "purl", flat=True).distinct()} - {None}
+        #: Packages the store has advisories of.
+        self.known = {(v, p) for v, p in keys if CveProduct.objects.filter(
+            kind="purl", vendor=v, product=p).exists()}
+        #: ``(device, VM, name)`` of the packages an inventory read.
+        self.read = set()
+        names = {slugify(n) for n in rows.values_list("application__name", flat=True).distinct()}
+        if names and active(tenant):
+            q = Q()
+            for n in names:
+                q |= Q(match_name=n) | Q(match_name__endswith=f"/{n}")
+            self.read = {(d, v, name.rpartition("/")[2]) for d, v, name in
+                         HostPackage.objects.filter(q, tenant=tenant, removed_at__isnull=True)
+                         .values_list("device_id", "virtual_machine_id", "match_name")}
+
+    def of(self, inst, host_key, ms) -> list:
+        """The mappings to test ``inst`` by, in place of ``ms``."""
+        if (*host_key, slugify(inst.application.name)) in self.read:
+            return []
+        key = purl_key(inst.purl) if inst.purl else None
+        if key not in self.known:
+            return [_Stand(m) for m in ms]
+        return [_Stand(ms[0], purl_key=key),
+                *(_Stand(m, decided=("purl", "", *key)) for m in ms)]
+
+
+def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None,
+             banners=None):
     """``(mapping, host key, install id, version, hardware, platforms, via,
     package, release)`` for every mapping on every host in scope."""
     devices, vms = _hosts(tenant, set(by_platform), set(by_app), objects)
@@ -322,6 +429,15 @@ def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None)
                     continue
                 purl = render_purl(inst.purl or inst.application.purl_template,
                                    version=inst.version, os_version=own)
+                if banners is not None and inst.version_source == "banner" \
+                        and not inst.observed_version:
+                    ms = banners.of(inst, host_key, ms)
+                    if ms and not ms[0].banner:
+                        package, *ms = ms
+                        product, version, release = package_target(
+                            package, host, inst.purl, purl_version(inst.purl))
+                        yield (package, host_key, inst.pk, version, hw, plats, "application",
+                               product, release)
                 for m in ms:
                     product, version, release = package_target(
                         m, host, purl, inst.version.strip()[:128])
@@ -377,6 +493,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         resolver = Resolver(tenant.pk)
         stats: dict = defaultdict(lambda: defaultdict(set))
         cache: dict = {}
+        #: The records a distribution's advisories name, by package.
+        named: dict = {}
         levels: dict = {}
 
         def consider(m, host_key, install_id, version, hw, plats, via, product, release):
@@ -384,15 +502,24 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                 kind=m.kind, part=m.part, vendor=m.vendor, product=product,
                 scheme=m.scheme, version=version, hardware=hw,
                 platforms=plats or None, release=release)
+            decided = getattr(m, "decided", None)
+            if decided is not None and decided not in named:
+                named[decided] = {cve_named(c.vuln_id) for c in candidates.get(decided, ())}
             for cve in candidates.get((m.kind, m.part, m.vendor, product), ()):
+                if decided is not None and cve.vuln_id in named[decided]:
+                    continue
                 ck = (cve.pk, target)
                 if ck not in cache:
                     cache[ck] = evaluate.match(cve.configurations, cve.osv, target)
                 conf, flags = cache[ck]
                 for f in flags:
                     stats[m.pk][f].add(cve.pk)
+                if conf is None and evaluate.NOT_COMPARED & flags:
+                    stats[m.pk]["not_compared"].add(cve.pk)
                 if conf is None:
                     continue
+                if getattr(m, "banner", False):
+                    conf = "banner"
                 if cve.pk not in levels:
                     levels[cve.pk] = priority.of_cve(cve, policy)
                 excepted = resolver.covering(cve.pk, *host_key, m.platform_id,
@@ -422,9 +549,9 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                     target.version, conf, levels[cve.pk], "package", excepted,
                     cve.cvss_score)
 
-        items = list(_targets(tenant, by_platform, by_app, hardware, os_of, objects, counts))
-        source_keys = {(item[0].kind, item[0].part, item[0].vendor, item[7]) for item in items
-                       if item[7] != item[0].product}
+        items = list(_targets(tenant, by_platform, by_app, hardware, os_of, objects, counts,
+                              _Banners(tenant)))
+        source_keys = {(item[0].kind, item[0].part, item[0].vendor, item[7]) for item in items}
         candidates = _candidates({*(m.product_key for m in matching), *source_keys}, cves)
         for item in items:
             consider(*item)
@@ -439,20 +566,31 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         if windows:
             msrc_candidates = _msrc_candidates(
                 {k for *_ids, hp in windows for k in hp.keys}, cves)
+            by_build = {pid: sorted(own, key=lambda m: str(m.pk))
+                        for pid, ms in by_platform.items()
+                        if (own := [m for m in ms if is_windows(m)])}
+            platform_of = _platform_ids(windows) if by_build else {}
             for device_id, vm_id, hp in windows:
+                mapped = by_build.get(platform_of.get(device_id or vm_id), ())
                 seen = {c.pk: c for k in hp.keys for c in msrc_candidates.get(k, ())}
                 for cve in seen.values():
                     ck = ("msrc", cve.pk, hp.keys, hp.line, hp.ubr)
                     if ck not in cache:
                         cache[ck] = evaluate.match_msrc(cve.msrc, hp.keys, hp.line, hp.ubr)
-                    conf = cache[ck][0]
+                    conf, flags = cache[ck]
+                    if conf is not None or not flags:
+                        # Microsoft's answer for this build, not the mapping's.
+                        for m in mapped:
+                            desired.pop((cve.pk, device_id, vm_id, m.pk, None, None), None)
                     if conf is None:
                         continue
                     if cve.pk not in levels:
                         levels[cve.pk] = priority.of_cve(cve, policy)
-                    excepted = resolver.covering(cve.pk, device_id, vm_id, None, None) \
-                        if resolver else None
-                    desired[(cve.pk, device_id, vm_id, None, None, None)] = (
+                    excepted = resolver.covering(
+                        cve.pk, device_id, vm_id, mapped[0].platform_id if mapped else None,
+                        None) if resolver else None
+                    desired[(cve.pk, device_id, vm_id, mapped[0].pk if mapped else None,
+                             None, None)] = (
                         hp.build, conf, levels[cve.pk], "os_build", excepted,
                         cve.cvss_score)
 
@@ -465,15 +603,18 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         # The per-record counts (#520): a full run checks every record (it
         # writes only the rows that differ), a narrower one the records it
         # wrote matches of.
-        counts["record_stats"] = record_stats.refresh(tenant.pk, None if full else affected)
+        counts["record_stats"] = record_stats.refresh(
+            tenant.pk, None if full else affected, hosts=objects)
         if full:
             now = timezone.now()
             # One row per tenant: every open match was evaluated just now.
-            VulnerabilityTenantState.objects.filter(pk=state.pk).update(evaluated_at=now)
+            VulnerabilityTenantState.objects.filter(pk=state.pk).update(
+                evaluated_at=now, rules=RULES)
             for m in mappings:
                 cand = candidates.get(m.product_key, ()) if not m.device_type_id else ()
                 cov = {"candidates": len(cand),
-                       **{f: len(stats[m.pk][f]) for f in evaluate.FLAGS}}
+                       **{f: len(stats[m.pk][f])
+                          for f in (*evaluate.FLAGS, "not_compared")}}
                 if cov != m.coverage or m.matched_at is None:
                     # UPDATE, not save(): bookkeeping stays out of the change log.
                     ProductMapping.objects.filter(pk=m.pk).update(coverage=cov, matched_at=now)
@@ -506,7 +647,7 @@ def _drop_covered(tenant, desired: dict, pkg_rows, pkg_candidates) -> int:
             continue
         for cve in pkg_candidates.get(("purl", "", ptype, name), ()):
             for app_id in apps:
-                covered.add((cve.pk, device_id, vm_id, app_id))
+                covered.add((cve_named(cve.vuln_id), device_id, vm_id, app_id))
     if not covered:
         return 0
     from api.models import InstalledSoftware
@@ -514,8 +655,10 @@ def _drop_covered(tenant, desired: dict, pkg_rows, pkg_candidates) -> int:
     install_ids = {k[4] for k, v in desired.items() if v[3] == "application"}
     app_of = dict(InstalledSoftware.objects.filter(pk__in=install_ids).values_list(
         "pk", "application_id"))
+    name_of = dict(Cve.objects.filter(pk__in={
+        k[0] for k, v in desired.items() if v[3] == "application"}).values_list("pk", "vuln_id"))
     drop = [k for k, v in desired.items() if v[3] == "application"
-            and (k[0], k[1], k[2], app_of.get(k[4])) in covered]
+            and (name_of.get(k[0]), k[1], k[2], app_of.get(k[4])) in covered]
     for k in drop:
         del desired[k]
     return len(drop)
@@ -536,31 +679,51 @@ def _diff(tenant, desired: dict, *, cves, objects, seen_before=None) -> dict:
             Q(device_id__in=list(objects.get("device") or []))
             | Q(virtual_machine_id__in=list(objects.get("virtual_machine") or [])))
 
-    changed, gone = [], []
+    changed, gone, unkeyed = [], [], []
     affected: set = set()
+
+    def row_of(pk, key, want):
+        version, conf, prio, via, excepted, score = want
+        return VulnerabilityMatch(pk=pk, version=version, confidence=conf, priority=prio,
+                                  rank=rank_of[prio], cvss_score=score, excepted_id=excepted,
+                                  via=via, mapping_id=key[3], last_seen_at=now)
+
     unchanged = 0
     rank_of = priority.RANK
     for row in open_rows.values_list("pk", "cve_id", "device_id", "virtual_machine_id",
                                      "mapping_id", "installed_software_id",
                                      "host_package_id", "version",
                                      "confidence", "priority", "excepted_id", "rank",
-                                     "cvss_score").iterator(chunk_size=CHUNK * 5):
-        pk, *key, version, conf, prio, excepted, rank, score = row
+                                     "cvss_score", "via").iterator(chunk_size=CHUNK * 5):
+        pk, *key, version, conf, prio, excepted, rank, score, via = row
         want = desired.pop(tuple(key), None)
+        if want is None and via == "os_build":
+            unkeyed.append((pk, key))
+            continue
         if want is None:
             gone.append(pk)
             affected.add(key[0])
             continue
-        w_version, w_conf, w_prio, _via, w_excepted, w_score = want
-        if (version, conf, prio, excepted, rank, score) != (
-                w_version, w_conf, w_prio, w_excepted, rank_of[w_prio], w_score):
-            changed.append(VulnerabilityMatch(pk=pk, version=w_version, confidence=w_conf,
-                                              priority=w_prio, rank=rank_of[w_prio],
-                                              cvss_score=w_score, excepted_id=w_excepted,
-                                              last_seen_at=now))
+        w_version, w_conf, w_prio, w_via, w_excepted, w_score = want
+        if (version, conf, prio, excepted, rank, score, via) != (
+                w_version, w_conf, w_prio, w_excepted, rank_of[w_prio], w_score, w_via):
+            changed.append(row_of(pk, key, want))
             affected.add(key[0])
         else:
             unchanged += 1
+
+    # A Windows host whose platform was mapped (or no longer is) keeps its rows
+    # and when they were first seen: only the mapping on them changes.
+    if unkeyed:
+        by_host = {k[:3]: k for k, v in desired.items() if v[3] == "os_build"}
+        for pk, key in unkeyed:
+            affected.add(key[0])
+            now_key = by_host.get(tuple(key[:3]))
+            want = desired.pop(now_key, None) if now_key else None
+            if want is None:
+                gone.append(pk)
+            else:
+                changed.append(row_of(pk, now_key, want))
 
     new = []
     for key, (version, conf, prio, via, excepted, score) in desired.items():
@@ -577,7 +740,7 @@ def _diff(tenant, desired: dict, *, cves, objects, seen_before=None) -> dict:
     VulnerabilityMatch.objects.bulk_create(new, batch_size=CHUNK)
     VulnerabilityMatch.objects.bulk_update(
         changed, ["version", "confidence", "priority", "rank", "cvss_score", "excepted",
-                  "last_seen_at"], batch_size=CHUNK)
+                  "via", "mapping", "last_seen_at"], batch_size=CHUNK)
     last_seen = F("last_seen_at")
     if seen_before is not None:
         last_seen = Greatest(F("last_seen_at"), Value(seen_before))
@@ -596,7 +759,8 @@ def reprioritise(tenant) -> int:
     rows = VulnerabilityMatch.objects.filter(tenant=tenant, resolved_at__isnull=True)
     cve_ids = set(rows.order_by().values_list("cve_id", flat=True).distinct())
     by_level: dict[str, list] = defaultdict(list)
-    for cve in Cve.objects.filter(pk__in=cve_ids).only("id", "cvss_score", "epss", "kev_added"):
+    for cve in Cve.objects.filter(pk__in=cve_ids).only(
+            "id", "cvss_score", "cvss_severity", "epss", "kev_added"):
         by_level[priority.of_cve(cve, policy)].append(cve.pk)
     n = 0
     with transaction.atomic():

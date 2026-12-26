@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 
+import { InfoTip } from "@/components/ui/info-tip"
 import { cn } from "@/lib/utils"
 
 /**
@@ -38,9 +39,12 @@ export function FormSection({
   summary,
   storageKey,
   card,
+  info,
   children,
 }: {
   title: string
+  /** Explanation via the (i) beside the title of a section that stays open. */
+  info?: ReactNode
   collapsible?: boolean
   /** Any field inside is set - opens the section and marks the closed row. */
   hasValues?: boolean
@@ -106,7 +110,10 @@ export function FormSection({
       )}
     </button>
   ) : (
-    <h3 className={headingClasses}>{title}</h3>
+    <h3 className={headingClasses}>
+      {title}
+      {info && <InfoTip>{info}</InfoTip>}
+    </h3>
   )
 
   if (card)

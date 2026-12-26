@@ -256,7 +256,7 @@ class ConnectionTestTests(_Base):
         bad = _resp()
         bad.json.side_effect = ValueError("nope")
         out = self._call(return_value=bad)
-        self.assertIn("frontend", out["detail"])
+        self.assertIn("isn't from a Zabbix API", out["detail"])
 
     def test_the_failure_is_recorded_on_the_connection(self):
         self._call(side_effect=ZabbixUnreachable("down"))

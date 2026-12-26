@@ -1,6 +1,6 @@
 """Dispatch a scheduled config-drift run to every enabled automation target.
 
-Run every minute by a systemd timer (see services/danbyte-drift-dispatch.timer);
+Run every minute by the scheduler (job ``drift-dispatch``, core/schedule.py);
 the command self-throttles to the interval configured in DeploymentSettings.
 
     manage.py drift_dispatch
@@ -15,6 +15,8 @@ from integrations.dispatch_drift import run_scheduled_drift_dispatch
 
 class Command(BaseCommand):
     help = "Dispatch a scheduled config-drift run (throttled to the configured interval)."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("drift", "Config-drift dispatch") as run:

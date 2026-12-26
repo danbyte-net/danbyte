@@ -35,6 +35,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
+from auth_api.people_scope import current as people_now
+
 CURRENT = "current"
 
 
@@ -109,7 +111,7 @@ class TextVersionsMixin:
         return {
             "id": str(entry.id),
             "at": entry.timestamp.isoformat(),
-            "by": entry.user_name or "",
+            "by": people_now().stored(entry.user_name, entry.user_id),
             "action": entry.action,
             "cause": entry.cause or "",
             "text_kept": text is not None,

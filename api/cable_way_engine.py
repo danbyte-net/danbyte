@@ -518,7 +518,7 @@ def measure(items: list[dict], geo: Geo, ends: list[End], hops: list[dict],
             if i != len(hops) - 1:
                 raise ValueError(f"Hop {i + 1}: an entry is the last hop.")
             if exit_ == "port":
-                raise ValueError("A way between two ports in one rack leaves by no entry.")
+                raise ValueError("A route between two ports in one rack leaves by no entry.")
             enter_u = leave_u = None
             ex = pl.entry(it)
             pts += [(x, y, ex[2]), ex]

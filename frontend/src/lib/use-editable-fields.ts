@@ -22,6 +22,7 @@ export function toFieldSpec(f: EditableFieldSpec): BulkFieldSpec | null {
   switch (f.kind) {
     case "text":
     case "int":
+    case "date":
     case "bool":
     case "vlan":
     case "vrf":

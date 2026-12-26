@@ -25,7 +25,9 @@ import type { BatchProgress } from "@/lib/bulk-batches"
 import { useMe } from "@/lib/use-me"
 import { FormCombobox, FormText } from "@/components/forms"
 import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
 import { PendingLabel } from "@/components/pending-label"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -219,7 +221,11 @@ export function AddToSlaDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!pickedGroup || add.isPending}>
+            <Button
+              writes="POST /api/monitoring/sla-members/bulk-add/"
+              type="submit"
+              disabled={!pickedGroup || add.isPending}
+            >
               <PendingLabel
                 label="Add"
                 verb="Adding…"
@@ -250,14 +256,17 @@ export function AddToSlaButton({
   if (!canDo("slaagreement", "add")) return null
   return (
     <>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 px-2"
-        onClick={() => setOpen(true)}
-      >
-        <BadgeCheck className="mr-1 h-3 w-3" /> Add to SLA
-      </Button>
+      <OutsideGate type="monitoring.slamember">
+        <Button
+          writes="POST /api/monitoring/sla-members/bulk-add/"
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2"
+          onClick={() => setOpen(true)}
+        >
+          <BadgeCheck className="mr-1 h-3 w-3" /> Add to SLA
+        </Button>
+      </OutsideGate>
       <AddToSlaDialog
         objectType={objectType}
         ids={ids}
@@ -287,7 +296,11 @@ export function ObjectSlaPanel({
     queryFn: () =>
       api<SlaStatusResponse>("/api/monitoring/sla-status/", {
         method: "POST",
-        body: JSON.stringify({ kind: KIND[objectType], ids: [objectId] }),
+        body: JSON.stringify({
+          kind: KIND[objectType],
+          ids: [objectId],
+          availability: false,
+        }),
       }),
     enabled: canDo("slaagreement", "view"),
   })
@@ -299,14 +312,23 @@ export function ObjectSlaPanel({
       count={rows.length}
       actions={
         canDo("slaagreement", "add") && (
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-            <BadgeCheck className="h-3.5 w-3.5" /> Add to SLA
-          </Button>
+          <OutsideGate type="monitoring.slamember">
+            <Button
+              writes="POST /api/monitoring/sla-members/bulk-add/"
+              size="sm"
+              variant="outline"
+              onClick={() => setOpen(true)}
+            >
+              <BadgeCheck className="h-3.5 w-3.5" /> Add to SLA
+            </Button>
+          </OutsideGate>
         )
       }
     >
       {q.isLoading ? (
         <Loading />
+      ) : q.isError ? (
+        <QueryError error={q.error} />
       ) : rows.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">In no agreement.</p>
       ) : (

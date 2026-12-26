@@ -397,7 +397,7 @@ function LocationOverview({
       ),
     },
     {
-      label: "Code",
+      label: "Short name",
       value: l.code ? <span className="font-mono">{l.code}</span> : dash,
       copy: l.code || undefined,
     },

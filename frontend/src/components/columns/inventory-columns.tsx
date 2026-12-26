@@ -8,12 +8,14 @@ import type {
   InventoryRun,
   InventoryScopeHost,
   PendingHostKey,
+  ProgramHost,
 } from "@/lib/api"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { dash } from "@/components/cells/dash"
-import { TimeCell } from "@/components/cells/time-ago"
+import { siteColumn } from "@/components/cells/site-cell"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
 import {
   HOST_STATUS_LABELS,
@@ -23,6 +25,10 @@ import {
   TRANSPORT_LABELS,
   engineLabel,
 } from "@/components/discovery/status"
+import {
+  PROFILE_KIND_LABELS,
+  kindsLabel,
+} from "@/components/discovery/profile-kinds"
 import { InfoTip } from "@/components/ui/info-tip"
 import { PackageCveBadge } from "@/components/vulnerabilities/badges"
 
@@ -34,9 +40,29 @@ function labelOf(labels: Record<string, string>, v: string): string {
   return Object.hasOwn(labels, v) ? labels[v] : v
 }
 
-export const PROFILE_KIND_LABELS: Record<string, string> = {
-  inventory: "Package inventory",
-  service_scan: "Service scan",
+/** The last run, or one line for each kind of a profile with both: a login
+ * that failed stands beside the ports that were read. */
+export function LastRuns({ runs }: { runs: InventoryProfile["last_runs"] }) {
+  if (runs.length === 0)
+    return <span className="text-muted-foreground">Never</span>
+  return (
+    <span className="grid gap-1">
+      {runs.map((r) => (
+        <Link
+          key={r.id}
+          to="/discovery/runs/$runId"
+          params={{ runId: r.id }}
+          className="flex items-center gap-2 whitespace-nowrap"
+        >
+          <RunStatusBadge status={r.status} />
+          {runs.length > 1 && (
+            <span className="text-xs">{PROFILE_KIND_LABELS[r.kind]}</span>
+          )}
+          <TimeCell iso={r.created_at} />
+        </Link>
+      ))}
+    </span>
+  )
 }
 
 export function scheduleLabel(p: InventoryProfile): string {
@@ -75,6 +101,8 @@ export function scopeLabel(p: InventoryProfile): string {
 
 export function buildInventoryProfileColumns(
   opts: {
+    /** Why a profile did not start, by its id. */
+    reasons?: ReadonlyMap<string, string>
     /** A leading checkbox column, for the list's bulk bar. */
     selection?: boolean
     /** The trailing Edit/Delete column. */
@@ -87,32 +115,41 @@ export function buildInventoryProfileColumns(
       accessorKey: "name",
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) => (
-        <Link
-          to="/discovery/$id"
-          params={{ id: row.original.id }}
-          className="font-medium hover:underline"
-        >
-          {row.original.name}
-        </Link>
+        <>
+          <Link
+            to="/discovery/$id"
+            params={{ id: row.original.id }}
+            className="font-medium hover:underline"
+          >
+            {row.original.name}
+          </Link>
+          {opts.reasons?.has(row.original.id) && (
+            <span className="block text-xs whitespace-normal text-destructive">
+              {opts.reasons.get(row.original.id)}
+            </span>
+          )}
+        </>
       ),
       meta: { label: "Name" },
     },
     {
       id: "kind",
-      accessorFn: (p) => p.kind,
-      header: ({ column }) => <SortHeader column={column} label="Kind" />,
+      accessorFn: (p) => kindsLabel(p.kinds),
+      header: ({ column }) => <SortHeader column={column} label="Reads" />,
       cell: ({ row }) => (
-        <span className="text-sm whitespace-nowrap">
-          {PROFILE_KIND_LABELS[row.original.kind] ?? row.original.kind}
+        <span className="grid text-sm whitespace-nowrap">
+          {row.original.kinds.map((k) => (
+            <span key={k}>{PROFILE_KIND_LABELS[k]}</span>
+          ))}
         </span>
       ),
       meta: {
-        label: "Kind",
+        label: "Reads",
         facet: {
           kind: "enum",
-          label: "Kind",
-          get: (p: InventoryProfile) => p.kind,
-          formatValue: (v) => ({ label: labelOf(PROFILE_KIND_LABELS, v) }),
+          label: "Reads",
+          get: (p: InventoryProfile) => p.kinds.join(),
+          formatValue: (_v, p) => ({ label: kindsLabel(p.kinds) }),
         },
       },
     },
@@ -200,21 +237,15 @@ export function buildInventoryProfileColumns(
       accessorFn: (p) => p.last_run?.created_at ?? "",
       header: ({ column }) => <SortHeader column={column} label="Last run" />,
       cell: ({ row }) => {
-        const r = row.original.last_run
-        if (!r) return <span className="text-muted-foreground">Never</span>
-        return (
-          <Link
-            to="/discovery/runs/$runId"
-            params={{ runId: r.id }}
-            className="flex items-center gap-2"
-          >
-            <RunStatusBadge status={r.status} />
-            <TimeCell iso={r.created_at} />
-          </Link>
-        )
+        return <LastRuns runs={row.original.last_runs} />
       },
       meta: { label: "Last run" },
     },
+    timeAgoColumn<InventoryProfile>({
+      id: "next_run",
+      header: "Next run",
+      get: (p) => p.next_run_at,
+    }),
     {
       id: "description",
       accessorKey: "description",
@@ -236,12 +267,18 @@ export function buildInventoryProfileColumns(
   return cols
 }
 
+const RUN_KIND_LABELS: Record<string, string> = {
+  ...PROFILE_KIND_LABELS,
+  follow: "Follow neighbours",
+}
+
 function count(r: InventoryRun, k: string): number {
   return r.counts[k] ?? 0
 }
 
 export type InventoryRunColumnId =
   | "run"
+  | "kind"
   | "profile"
   | "trigger"
   | "hosts"
@@ -296,6 +333,18 @@ export function buildInventoryRunColumns(
         </Link>
       ),
       meta: { label: "Profile" },
+    },
+    {
+      id: "kind",
+      accessorFn: (r) => RUN_KIND_LABELS[r.kind],
+      header: "Kind",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="text-sm whitespace-nowrap">
+          {RUN_KIND_LABELS[row.original.kind]}
+        </span>
+      ),
+      meta: { label: "Kind" },
     },
     {
       id: "trigger",
@@ -420,29 +469,39 @@ const statusFacet = <T extends { status: string }>() => ({
 })
 
 export function buildInventoryHostResultColumns(
-  opts: { scan?: boolean } = {}
+  opts: { scan?: boolean; follow?: boolean } = {}
 ): ColumnDef<InventoryHostResult, unknown>[] {
   // A service scan logs in nowhere: no credential, transport or packages;
   // its rows count open ports instead.
   const drop = new Set(
-    opts.scan
-      ? ["credential", "transport", "packages", "changes"]
-      : ["services"]
+    opts.follow
+      ? ["credential", "transport", "packages", "changes", "services", "engine"]
+      : opts.scan
+        ? ["credential", "transport", "packages", "changes", "step"]
+        : ["services", "step"]
   )
   const cols: ColumnDef<InventoryHostResult, unknown>[] = [
     {
       id: "host",
-      accessorFn: (h) => h.device?.name ?? h.virtual_machine?.name ?? "",
-      header: ({ column }) => <SortHeader column={column} label="Host" />,
-      cell: ({ row }) => (
-        <HostLink
-          device={row.original.device}
-          vm={row.original.virtual_machine}
-          tab={
-            !opts.scan && row.original.status === "ok" ? "packages" : undefined
-          }
-        />
+      accessorFn: (h) =>
+        h.device?.name ?? h.virtual_machine?.name ?? h.name ?? "",
+      header: ({ column }) => (
+        <SortHeader column={column} label={opts.follow ? "Device" : "Host"} />
       ),
+      cell: ({ row }) =>
+        opts.follow && !row.original.device ? (
+          <span className="font-medium">{row.original.name}</span>
+        ) : (
+          <HostLink
+            device={row.original.device}
+            vm={row.original.virtual_machine}
+            tab={
+              !opts.scan && !opts.follow && row.original.status === "ok"
+                ? "packages"
+                : undefined
+            }
+          />
+        ),
       meta: { label: "Host" },
     },
     {
@@ -472,6 +531,13 @@ export function buildInventoryHostResultColumns(
         </span>
       ),
       meta: { label: "Result", facet: statusFacet<InventoryHostResult>() },
+    },
+    {
+      id: "step",
+      accessorFn: (h) => h.step ?? 0,
+      header: ({ column }) => <SortHeader column={column} label="Step" />,
+      cell: ({ row }) => <span className="num">{row.original.step ?? 0}</span>,
+      meta: { label: "Step" },
     },
     {
       id: "engine",
@@ -585,6 +651,8 @@ export function buildInventoryHostResultColumns(
         row.original.message ? (
           <span className="line-clamp-1 text-xs text-muted-foreground">
             {row.original.message}
+            {row.original.can_accept_key &&
+              ` ${row.original.can_accept_key} can accept it.`}
           </span>
         ) : (
           dash
@@ -693,6 +761,9 @@ export function credentialSourceLabel(source: string): string {
   return source
 }
 
+const hostKeyState = (k: PendingHostKey) =>
+  k.mismatch ? "mismatch" : k.accepted_for.length ? "moved" : "new"
+
 export function buildPendingHostKeyColumns(): ColumnDef<
   PendingHostKey,
   unknown
@@ -748,12 +819,16 @@ export function buildPendingHostKeyColumns(): ColumnDef<
     },
     {
       id: "state",
-      accessorFn: (k) => (k.mismatch ? "mismatch" : "new"),
+      accessorFn: hostKeyState,
       header: ({ column }) => <SortHeader column={column} label="State" />,
       cell: ({ row }) =>
         row.original.mismatch ? (
           <Badge variant="destructive" className="whitespace-nowrap">
             Differs from accepted key
+          </Badge>
+        ) : row.original.accepted_for.length ? (
+          <Badge variant="warning" className="whitespace-nowrap">
+            Accepted for {row.original.accepted_for.join(", ")}
           </Badge>
         ) : (
           <Badge variant="secondary">New</Badge>
@@ -763,9 +838,14 @@ export function buildPendingHostKeyColumns(): ColumnDef<
         facet: {
           kind: "enum",
           label: "State",
-          get: (k: PendingHostKey) => (k.mismatch ? "mismatch" : "new"),
+          get: hostKeyState,
           formatValue: (v) => ({
-            label: v === "mismatch" ? "Differs from accepted key" : "New",
+            label:
+              v === "mismatch"
+                ? "Differs from accepted key"
+                : v === "moved"
+                  ? "Accepted for another address"
+                  : "New",
           }),
         },
       },
@@ -934,3 +1014,87 @@ export function buildHostPackageColumns(
     },
   ]
 }
+
+/** The hosts that have one program or package (/api/program-hosts/). */
+export function buildProgramHostColumns(): ColumnDef<ProgramHost, unknown>[] {
+  return [
+    {
+      id: "name",
+      accessorFn: (r) => r.host.name,
+      header: ({ column }) => <SortHeader column={column} label="Host" />,
+      cell: ({ row }) => {
+        const { host } = row.original
+        return (
+          <Link
+            to={
+              host.kind === "device" ? "/devices/$id" : "/virtual-machines/$id"
+            }
+            params={{ id: host.id }}
+            search={{ tab: "packages" } as never}
+            className="link font-mono font-medium"
+          >
+            {host.name}
+          </Link>
+        )
+      },
+      meta: { label: "Host" },
+    },
+    {
+      id: "version",
+      accessorFn: (r) => r.version,
+      header: ({ column }) => <SortHeader column={column} label="Version" />,
+      cell: ({ row }) =>
+        row.original.version ? (
+          <span className="font-mono text-xs">{row.original.version}</span>
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Version",
+        facet: {
+          kind: "enum",
+          label: "Version",
+          get: (r: ProgramHost) => r.version || "__none__",
+          formatValue: (v) => ({ label: v === "__none__" ? "Not known" : v }),
+        },
+      },
+    },
+    {
+      id: "arch",
+      accessorFn: (r) => r.arch,
+      header: ({ column }) => (
+        <SortHeader column={column} label="Architecture" />
+      ),
+      cell: ({ row }) => row.original.arch || dash,
+      meta: { label: "Architecture" },
+    },
+    {
+      id: "kind",
+      accessorFn: (r) => HOST_KIND_LABELS[r.host.kind],
+      header: ({ column }) => <SortHeader column={column} label="Type" />,
+      cell: ({ row }) => HOST_KIND_LABELS[row.original.host.kind],
+      meta: {
+        label: "Type",
+        facet: {
+          kind: "enum",
+          label: "Type",
+          get: (r: ProgramHost) => r.host.kind,
+          formatValue: (v) => ({ label: labelOf(HOST_KIND_LABELS, v) }),
+        },
+      },
+    },
+    siteColumn<ProgramHost>({ get: (r) => r.site }),
+    timeAgoColumn<ProgramHost>({
+      id: "first_seen",
+      header: "First seen",
+      get: (r) => r.first_seen,
+    }),
+    timeAgoColumn<ProgramHost>({
+      id: "last_seen",
+      header: "Last seen",
+      get: (r) => r.last_seen,
+    }),
+  ]
+}
+
+const HOST_KIND_LABELS = { device: "Device", virtual_machine: "VM" }

@@ -29,6 +29,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { EmptyState } from "@/components/empty-state"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   toggleInSet,
   type FacetOption,
@@ -296,7 +297,13 @@ export function TaskStatusManager() {
       title="Task statuses"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets(
+            [boardFilter, setBoardFilter],
+            [groupFilter, setGroupFilter],
+            [doneFilter, setDoneFilter]
+          )}
+        >
           <FacetGroup
             label="Board"
             options={boardFacets}

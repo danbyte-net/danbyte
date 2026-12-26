@@ -9,7 +9,6 @@ import {
   sortRulesWorstFirst,
 } from "./compliance-search"
 import { countOf } from "./compliance-shared"
-import { localIsoDate, startOfDay } from "./triage-bar"
 import { matchViolation, sortViolations } from "./violations-tab"
 
 const rule = (
@@ -155,15 +154,5 @@ describe("the violation list", () => {
       "a",
       "b",
     ])
-  })
-})
-
-describe("snooze dates", () => {
-  it("snooze until the local start of the picked day", () => {
-    const d = startOfDay("2026-11-03")
-    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()]).toEqual([
-      2026, 10, 3, 0,
-    ])
-    expect(localIsoDate(d)).toBe("2026-11-03")
   })
 })

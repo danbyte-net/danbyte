@@ -297,6 +297,7 @@ export function SnmpDriftBulkBar({
             const Icon = ICON[action]
             return (
               <Button
+                writes="POST /api/monitoring/snmp-drift/{}/"
                 key={action}
                 size="sm"
                 variant="ghost"

@@ -189,7 +189,11 @@ function FollowUpForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button
+          writes="POST /api/monitoring/sla-incident-follow-ups/"
+          type="submit"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
@@ -346,6 +350,7 @@ function Causes() {
         </div>
       )}
       <ConfirmDialog
+        writes="DELETE /api/monitoring/sla-incident-causes/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete ${deleting?.name ?? "cause"}?`}
@@ -407,7 +412,7 @@ function CauseForm({
         error={fieldErrors.name}
       />
       <FormColor
-        label="Colour"
+        label="Color"
         value={color}
         onChange={setColor}
         error={fieldErrors.color}
@@ -423,7 +428,11 @@ function CauseForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button
+          writes="POST /api/monitoring/sla-incident-causes/"
+          type="submit"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : cause ? "Save" : "Create"}
         </Button>
       </DialogFooter>

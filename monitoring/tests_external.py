@@ -209,4 +209,9 @@ class RegistryTests(SimpleTestCase):
         ):
             out = beat.enqueue_due([on, off], "demo", [task], queue=queue, now=None)
         self.assertEqual(out, {"status": 1})
-        queue.enqueue.assert_called_once_with(job, "c1", job_timeout=60)
+        queue.enqueue.assert_called_once()
+        args, kwargs = queue.enqueue.call_args
+        self.assertEqual(args, (job, "c1"))
+        self.assertEqual(kwargs["job_timeout"], 60)
+        # Its own lane, so a pass that still waits is not queued again.
+        self.assertEqual(kwargs["meta"], {"lane": "demo-status-c1"})

@@ -3,6 +3,7 @@ tenant isolation and RBAC on every endpoint."""
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import time, timedelta
 from pathlib import Path
 from unittest import mock
@@ -23,9 +24,11 @@ from api.models import (
     VirtualMachine,
 )
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import proved
 from core.models import Organization, Tenant
 from danbyte_checks import inventory as inv
 from integrations.models import IntegrationSettings
+from monitoring import host_key_trust
 from monitoring.models import (
     DeviceCredential,
     EventImpact,
@@ -96,9 +99,9 @@ class Base(TestCase):
                 secret_managed=False, secret_provider="local", secret_path=f"x/{name}",
                 **{field: h})
         if key:
-            SSHHostKey.objects.create(tenant=tenant, key_type="ssh-ed25519", public_key=KEY,
-                                      fingerprint_sha256=f"SHA256:{name}", uploaded=True,
-                                      **{field: h})
+            host_key_trust.accept(SSHHostKey.objects.create(
+                tenant=tenant, key_type="ssh-ed25519", public_key=KEY,
+                fingerprint_sha256=f"SHA256:{name}", uploaded=True, **{field: h}))
         return h
 
     def profile(self, tenant=None, **kw):
@@ -216,6 +219,11 @@ class ScopeTests(Base):
                                         secret_managed=False)
         p = self.profile()
         p.sites.add(self.site)
+        # Accepted for port 22 only: the key login stays home.
+        (t,) = scope.resolve(p)
+        self.assertEqual(t.credential.kind, "ssh_password")
+        self.assertIn(scope.MOVED, [s["reason"] for s in t.extra["skipped"]])
+        host_key_trust.accept(SSHHostKey.objects.get(device=h))
         (t,) = scope.resolve(p)
         self.assertEqual(t.credential.kind, "ssh_key")
         self.assertIn(f"[10.0.0.1]:2222 ssh-ed25519 {KEY}\n".encode(), t.known_hosts)
@@ -342,7 +350,7 @@ class RunnerTests(Base):
         return run, fake, "\n".join(logs.output)
 
     def test_ok_run_stores_and_keeps_no_secret(self):
-        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the credential.")
+        refused = inv.InventoryResult(inv.AUTH_FAILED, "The host refused the login.")
         run, fake, logs = self.run_now({"10.0.0.1": result, "10.0.0.2": refused})
         self.assertEqual(run.status, "partial")
         self.assertEqual(run.counts["ok"], 1)
@@ -448,6 +456,38 @@ class RunnerTests(Base):
         at = timezone.make_aware(timezone.datetime(2026, 11, 10, 12, 0))
         self.assertFalse(runner.in_window(p, at))
 
+    def test_the_next_run(self):
+        def at(day, hour, minute, second=0):
+            return timezone.make_aware(timezone.datetime(2026, 11, day, hour, minute, second))
+
+        now = at(10, 12, 1)
+        p = self.p
+        p.interval_hours, p.last_run_at = 24, None
+        self.assertEqual(runner.next_run_at(p, now), at(10, 12, 15))
+        self.assertEqual(runner.next_run_at(p, at(10, 12, 15)), at(10, 12, 15))
+        p.last_run_at = at(10, 11, 22, 58)
+        self.assertEqual(runner.next_run_at(p, now), at(11, 11, 30))
+        p.last_run_at = at(1, 11, 0)  # overdue: the next look
+        self.assertEqual(runner.next_run_at(p, now), at(10, 12, 15))
+        p.window_start, p.window_end = time(22, 0), time(2, 0)
+        self.assertEqual(runner.next_run_at(p, now), at(10, 22, 0))
+        self.assertEqual(runner.next_run_at(p, at(10, 23, 50)), at(11, 0, 0))
+        for name, value in (("interval_hours", 0), ("enabled", False), ("authorisation", "")):
+            with self.subTest(name), mock.patch.object(p, name, value):
+                self.assertIsNone(runner.next_run_at(p, now))
+
+    def test_the_api_says_the_next_run_unless_the_job_is_off(self):
+        self.client.force_login(self.su)
+        session = self.client.session
+        session["current_tenant_id"] = str(self.tenant.pk)
+        session.save()
+        url = f"/api/discovery/profiles/{self.p.pk}/"
+        on, off = mock.Mock(on=True), mock.Mock(on=False)
+        with mock.patch("discovery.api.job_state", return_value=on):
+            self.assertIsNotNone(self.client.get(url).json()["next_run_at"])
+        with mock.patch("discovery.api.job_state", return_value=off):
+            self.assertIsNone(self.client.get(url).json()["next_run_at"])
+
     def test_dispatch_queues_due_profiles(self):
         with mock.patch.object(runner, "enqueue") as enq, \
                 self.captureOnCommitCallbacks(execute=True):
@@ -485,6 +525,7 @@ class RunnerTests(Base):
 class ApiBase(APITestCase, Base):
     def login(self, user, tenant=None):
         self.client.force_login(user)
+        proved(self.client)
         s = self.client.session
         s["current_tenant_id"] = str((tenant or self.tenant).pk)
         s.save()
@@ -563,6 +604,11 @@ class ProfileApiTests(ApiBase):
         self.member("editor", {"inventoryprofile": ["view", "change", "delete"]})
         self.assertEqual(self.client.get(f"{self.URL}{mine.pk}/").json()["permissions"],
                          {"change": True, "delete": True})
+        # Starting its schedule is running it.
+        r = self.client.post(f"{self.URL}bulk-update/",
+                             {"ids": ids, "fields": {"enabled": True}}, format="json")
+        self.assertEqual(r.status_code, 403, r.content)
+        self.member("planner", {"inventoryprofile": ["view", "change", "delete", "scan"]})
         r = self.client.post(f"{self.URL}bulk-update/",
                              {"ids": ids, "fields": {"enabled": True}}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
@@ -949,4 +995,49 @@ class CredentialsForVmsTests(ApiBase):
         r = self.client.post("/api/monitoring/ssh-host-keys/", {
             "virtual_machine": str(theirs.pk), "public_key_line": f"ssh-ed25519 {KEY} v"},
             format="json")
+        self.assertEqual(r.status_code, 400)
+
+
+class BulkRunTests(ApiBase):
+    URL = "/api/discovery/profiles/bulk-run/"
+
+    def run_all(self, *profiles, code=200):
+        with mock.patch("discovery.runner.enqueue"):
+            r = self.client.post(self.URL, {"ids": [str(p.pk) for p in profiles]}, format="json")
+        self.assertEqual(r.status_code, code, r.data)
+        return r.data
+
+    def test_each_that_may_run_starts_and_the_others_say_why(self):
+        self.login(self.su)
+        ok = self.profile(name="ok")
+        scan = self.profile(name="scan", kind="service_scan")
+        off = self.profile(name="off", enabled=False)
+        busy = self.profile(name="busy")
+        InventoryRun.objects.create(tenant=self.tenant, profile=busy, status="running")
+        now = timezone.localtime()
+        late = self.profile(name="late", window_start=(now + timedelta(hours=2)).time(),
+                            window_end=(now + timedelta(hours=3)).time())
+        theirs = self.profile(tenant=self.other, name="theirs")
+        out = self.run_all(ok, scan, off, busy, late, theirs, ok)
+        self.assertEqual([r["profile"]["name"] for r in out["started"]], ["ok", "scan"])
+        self.assertEqual({r["name"]: r["reason"] for r in out["refused"]}, {
+            "off": "The profile is disabled.", "busy": "This profile is already running.",
+            "late": "Outside the profile's window.", "": "Not found."})
+        self.assertEqual(InventoryRun.objects.filter(profile=ok).get().started_by, self.su)
+        self.assertFalse(InventoryRun.objects.filter(profile=theirs).exists())
+
+    def test_the_rights_of_a_single_run(self):
+        inv, scan = self.profile(name="inv"), self.profile(name="scan", kind="service_scan")
+        self.member("look", {"inventoryprofile": ["view"]})
+        self.run_all(scan, code=403)
+        self.member("runs", {"inventoryprofile": ["view", "scan"]})
+        out = self.run_all(inv, scan)
+        self.assertEqual([r["profile"]["name"] for r in out["started"]], ["scan"])
+        self.assertEqual(out["refused"][0]["reason"],
+                         "This reads installed software, so it needs view on Device credentials.")
+
+    def test_a_limit(self):
+        self.login(self.su)
+        r = self.client.post(self.URL, {"ids": [str(uuid.uuid4()) for _ in range(101)]},
+                             format="json")
         self.assertEqual(r.status_code, 400)

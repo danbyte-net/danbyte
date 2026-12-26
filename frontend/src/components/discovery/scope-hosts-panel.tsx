@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { InventoryScopeHost } from "@/lib/api"
+import type { DiscoveryProfileKind, InventoryScopeHost } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
   BatchFailure,
@@ -12,6 +12,7 @@ import {
   sumOf,
 } from "@/lib/bulk-batches"
 import { useMe } from "@/lib/use-me"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -38,15 +39,25 @@ const SLUG: Record<InventoryScopeHost["kind"], string> = {
 
 const plural = (n: number) => `${n} ${n === 1 ? "host" : "hosts"}`
 
-export function ScopeHostsPanel({ id }: { id: string }) {
+export function ScopeHostsPanel({
+  id,
+  kind,
+}: {
+  id: string
+  /** Of a profile with both: its addresses, or its devices and VMs. */
+  kind: DiscoveryProfileKind
+}) {
   const qc = useQueryClient()
   const { canDo } = useMe()
-  const queryKey = useMemo(() => ["discovery", "profile", id, "hosts"], [id])
+  const queryKey = useMemo(
+    () => ["discovery", "profile", id, "hosts", kind],
+    [id, kind]
+  )
   const q = useQuery({
     queryKey,
     queryFn: () =>
       api<{ results: InventoryScopeHost[]; count: number; truncated: boolean }>(
-        `/api/discovery/profiles/${id}/hosts/`
+        `/api/discovery/profiles/${id}/hosts/?kind=${kind}`
       ),
   })
   const canChange = useCallback(
@@ -69,6 +80,7 @@ export function ScopeHostsPanel({ id }: { id: string }) {
         exemptAction: (h) =>
           canChange(h) ? (
             <Button
+              writes="POST /api/discovery/exempt/"
               size="sm"
               variant="ghost"
               className="h-7"
@@ -97,45 +109,47 @@ export function ScopeHostsPanel({ id }: { id: string }) {
     )
   const clear = () => setSelected([])
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        {q.data?.truncated && (
-          <p className="text-xs text-muted-foreground">
-            Only the first 4,096 hosts are read.
-          </p>
-        )}
-        <DataTable
-          data={filteredRows}
-          columns={wired}
-          flexColumn="host"
-          tableId="inventory-scope-hosts"
-          searchable
-          searchPlaceholder="Search hosts…"
-          autoColumns={false}
-          selectedRows={selected}
-          onSelectedRowsChange={setSelected}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {q.data?.truncated && (
+            <p className="text-xs text-muted-foreground">
+              Only the first 4,096 hosts are read.
+            </p>
+          )}
+          <DataTable
+            data={filteredRows}
+            columns={wired}
+            flexColumn="host"
+            tableId="inventory-scope-hosts"
+            searchable
+            searchPlaceholder="Search hosts…"
+            autoColumns={false}
+            selectedRows={selected}
+            onSelectedRowsChange={setSelected}
+          />
+        </div>
+        <SafeBulkDeleteBar
+          selected={selected}
+          endpoint="/api/discovery/exempt/"
+          noun={["host", "hosts"]}
+          invalidate={[queryKey]}
+          onCleared={clear}
+          canDelete={false}
+          actions={
+            <ExemptActions
+              selected={selected}
+              canChange={canChange}
+              onDone={() => {
+                clear()
+                qc.invalidateQueries({ queryKey })
+              }}
+            />
+          }
         />
       </div>
-      <SafeBulkDeleteBar
-        selected={selected}
-        endpoint="/api/discovery/exempt/"
-        noun={["host", "hosts"]}
-        invalidate={[queryKey]}
-        onCleared={clear}
-        canDelete={false}
-        actions={
-          <ExemptActions
-            selected={selected}
-            canChange={canChange}
-            onDone={() => {
-              clear()
-              qc.invalidateQueries({ queryKey })
-            }}
-          />
-        }
-      />
-    </div>
+    </FilterPanelScope>
   )
 }
 
@@ -190,6 +204,7 @@ export function ExemptActions({
     <>
       {([true, false] as const).map((value) => (
         <Button
+          writes="POST /api/discovery/exempt/"
           key={String(value)}
           size="sm"
           variant="ghost"

@@ -21,6 +21,7 @@ import { GripVertical, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, ApiError, itemErrors } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type {
   AutomationTarget,
   DeployPipeline,
@@ -107,6 +108,7 @@ export function DeployPipelineEditor({
   onCancel,
 }: DeployPipelineEditorProps) {
   const isEdit = !!pipeline
+  const opened = useOpened(pipeline)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const [stepErrors, setStepErrors] = useState<StepErrors>([])
@@ -195,15 +197,16 @@ export function DeployPipelineEditor({
           timeout_minutes: Number(s.timeout_minutes) || 30,
         })),
       }
-      return api<DeployPipeline>(
-        isEdit
-          ? `/api/deploy-pipelines/${pipeline.id}/`
-          : "/api/deploy-pipelines/",
-        {
-          method: isEdit ? "PATCH" : "POST",
-          body: JSON.stringify(payload),
-        }
-      )
+      return isEdit
+        ? patchVersioned<DeployPipeline>(
+            `/api/deploy-pipelines/${pipeline.id}/`,
+            payload,
+            opened
+          )
+        : api<DeployPipeline>("/api/deploy-pipelines/", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          })
     },
     onSuccess: (saved) => {
       reset()

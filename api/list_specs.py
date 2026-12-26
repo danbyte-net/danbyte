@@ -19,19 +19,22 @@ from django.db.models import (
     DateField,
     Exists,
     F,
+    Func,
     IntegerField,
+    JSONField,
     OuterRef,
     Prefetch,
     Q,
     Subquery,
+    TextField,
     Value,
     When,
 )
-from django.db.models.functions import Coalesce, Least, NullIf
+from django.db.models.functions import Cast, Coalesce, Least, NullIf
 
 from core.models import TaggedItem
 
-from . import ip_usage, listed, software_target, support_coverage
+from . import arrival, ip_usage, listed, software_target, support_coverage
 from .list_table import TAGS_FACET, Facet, Sort, TableSpec, by, fk, nat, value
 from .natural import natural
 
@@ -218,6 +221,49 @@ def _address_range(kind: str):
     return between
 
 
+def _address_sort(kind: str) -> Sort:
+    """By the number of addresses a row uses: counted once for the filtered
+    list, then looked up per row from the one parameter that holds the
+    counts."""
+
+    def prepare(qs, request):
+        if "_sort_ips" in qs.query.annotations:
+            return qs
+        counts = {str(pk): n for pk, n in ip_usage.address_counts(kind, qs).items()}
+        found = Func(
+            Value(counts, output_field=JSONField()), Cast("pk", TextField()),
+            template="((%(expressions)s)::integer)", arg_joiner=" ->> ",
+            output_field=IntegerField(),
+        )
+        return qs.annotate(_sort_ips=Coalesce(found, Value(0)))
+
+    return Sort(("_sort_ips",), prepare)
+
+
+def _ports_prepare(qs, request):
+    """The stored port counts (api.port_stats), built first where a tenant
+    has none yet."""
+    from . import list_summaries, port_stats
+    from .port_utilization_list import _count_virtual
+    from .views import _get_active_tenant
+
+    tenant = _get_active_tenant(request)
+    if tenant is not None:
+        list_summaries.ensure(port_stats.KIND, tenant)
+    return port_stats.annotate(qs, _count_virtual(request))
+
+
+def _ports_between(qs, request, lo, hi):
+    """The Ports range: devices whose ports are used between ``lo`` and
+    ``hi`` percent. A device without counted ports has no percentage."""
+    qs = _ports_prepare(qs, request).filter(pu_pct__isnull=False)
+    if lo is not None:
+        qs = qs.filter(pu_pct__gte=lo)
+    if hi is not None:
+        qs = qs.filter(pu_pct__lte=hi)
+    return qs
+
+
 def _cooling_prepare(qs, request):
     from .cooling import annotate_devices
 
@@ -239,6 +285,13 @@ def _vuln_facets(kind: str) -> dict:
                           labels={"yes": "Known exploited", "no": "Not in KEV"},
                           classify=vh.kev_classify),
     }
+
+
+def _os_updated() -> Facet:
+    """The day of the newest update on the host (``discovery.host_updates``)."""
+    from discovery import host_updates
+
+    return Facet(kind="buckets", buckets=host_updates.buckets, labels=host_updates.LABELS)
 
 
 def _vuln_sort(kind: str) -> Sort:
@@ -284,7 +337,8 @@ def _device_prefetches():
     from core.tags import TAGS
     from profiles.models import DeviceProfileAssignment
 
-    return (TAGS, "secondary_ip", "oob_ip", "cabinet", _profiles_prefetch(DeviceProfileAssignment))
+    return (TAGS, "secondary_ip", "oob_ip", "cabinet", "station",
+            _profiles_prefetch(DeviceProfileAssignment))
 
 
 def _profiles_prefetch(model):
@@ -325,10 +379,14 @@ DEVICE_TABLE = TableSpec(
         "manufacturer": value("device_type__manufacturer__name"),
         "cooling": value("cooling_effective", prepare=_cooling_prepare),
         "site": fk("site", none_label="No site"),
+        "station": fk("station", none_label="No station"),
         "software_version": value("software_version"),
         "software_target": Facet(kind="buckets", prepare=_software_target_prepare,
                                  buckets=_software_target_buckets),
+        "expected_on": Facet(kind="buckets", buckets=arrival.buckets, labels=arrival.LABELS),
         "ips": Facet(kind="range", between=_address_range("device")),
+        "ports": Facet(kind="range", between=_ports_between),
+        "os_updated": _os_updated(),
         **_vuln_facets("device"),
         "tags": TAGS_FACET,
     },
@@ -346,11 +404,19 @@ DEVICE_TABLE = TableSpec(
         "site": nat("site__name"),
         "rack": nat("rack__name"),
         "cabinet": nat("cabinet__name"),
+        "station": nat("station__name"),
+        "station_slot": by("station_slot"),
+        # Rows without one last, both ways.
+        "serial": Sort((NullIf("serial_number", Value("")),)),
+        "ips": _address_sort("device"),
+        "ports": Sort(("pu_pct",), _ports_prepare),
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("device"),
+        "os_updated": by("os_fact__last_updated_on"),
         "vulnerabilities": _vuln_sort("device"),
         "vuln_score": _vuln_score_sort("device"),
+        "expected_on": by("expected_on"),
         "tags": _tags_sort(),
         "updated": by("updated_at"),
     },
@@ -358,15 +424,15 @@ DEVICE_TABLE = TableSpec(
         "id", "numid", "name", "permissions", "status", "role", "platform",
         "effective_platform", "coverage", "lifecycle_next", "device_type",
         "cooling_method", "effective_cooling_method", "site", "rack", "cabinet",
-        "serial_number", "software_version", "ip_count", "primary_ip",
+        "station", "station_slot", "serial_number", "software_version", "ip_count", "primary_ip",
         "secondary_ip", "oob_ip", "description", "device_profiles", "tags",
         "custom_fields", "created_at", "updated_at", "vulnerabilities",
-        "vulnerability_summary",
+        "vulnerability_summary", "expected_on", "arrival", "os_updated_on",
     ),
     cheap={
         # On the slim base already, or a join of it.
         "asset_tag": None, "comments": None, "airflow": None, "effective_airflow": None,
-        "warranty_end": None, "software_version_seen_at": None,
+        "warranty_end": None, "order_ref": None, "software_version_seen_at": None,
         "software_version_source": None, "position": None, "face": None,
         "rack_side": None, "u_height": None, "rack_width": None, "latitude": None,
         "longitude": None, "icon": None, "vc_position": None, "vc_priority": None,
@@ -500,6 +566,7 @@ VM_TABLE = TableSpec(
         "software_version": value("software_version"),
         "software_target": Facet(kind="buckets", prepare=_software_target_prepare,
                                  buckets=_software_target_buckets),
+        "os_updated": _os_updated(),
         **_vuln_facets("virtual_machine"),
         "tags": TAGS_FACET,
     },
@@ -521,6 +588,7 @@ VM_TABLE = TableSpec(
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("virtual_machine"),
+        "os_updated": by("os_fact__last_updated_on"),
         "vulnerabilities": _vuln_sort("virtual_machine"),
         "vuln_score": _vuln_score_sort("virtual_machine"),
         "tags": _tags_sort(),
@@ -532,7 +600,7 @@ VM_TABLE = TableSpec(
         "memory_mb", "disk_gb", "primary_ip", "site", "role", "platform",
         "lifecycle_next", "software_version", "device_profiles", "tags",
         "description", "custom_fields", "created_at", "updated_at", "vulnerabilities",
-        "vulnerability_summary",
+        "vulnerability_summary", "os_updated_on",
     ),
     cheap={
         "device": None, "represents_device": None, "intended": None, "vmid": None,
@@ -629,6 +697,7 @@ PREFIX_TABLE = TableSpec(
     facets={
         "family": value("_family", prepare=_prefix_family),
         "status": fk("status", color="color", none_label="No status", text=True),
+        "role": fk("role", color="color", none_label="No role", text=True),
         "dhcp": Facet(kind="buckets", buckets=_dhcp_buckets,
                       labels={"scope": "DHCP scope", "__none__": "-"}),
         "vlan": Facet(field="vlan_id", label="_vlan_label", prepare=_vlan_label,
@@ -642,6 +711,7 @@ PREFIX_TABLE = TableSpec(
     sorts={
         "cidr": by("_net"),
         "status": nat("status__name"),
+        "role": nat("role__name"),
         "dhcp": by("dhcp_scope_n"),
         "vlan": Sort(("vlan__vlan_id", natural("vlan__name"))),
         "zone": nat("vlan__zone__name"),
@@ -651,6 +721,17 @@ PREFIX_TABLE = TableSpec(
         "vrfName": nat("vrf__name"),
         "tags": _tags_sort(),
         "updated": by("updated_at"),
+        # The page grouped by site: each site by name, the prefixes without
+        # one last, and in a site the page's own order.
+        "by_site": Sort((
+            Case(When(site__isnull=True, then=Value(1)), default=Value(0),
+                 output_field=IntegerField()),
+            natural("site__name"), "site_id",
+            Case(When(vrf__isnull=True, then=Value(0)), default=Value(1),
+                 output_field=IntegerField()),
+            natural("vrf__name"),
+            "_net",
+        )),
     },
     custom_facets=True,
     # The page groups by VRF and nests each VRF's prefixes by address: the

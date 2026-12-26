@@ -83,8 +83,8 @@ class ResolverParsingTests(TestCase):
     def test_split_resolver(self):
         from .worker import _split_resolver
 
-        self.assertEqual(_split_resolver("10.0.0.45"), ("10.0.0.45", 53))
-        self.assertEqual(_split_resolver("10.0.0.45:5353"), ("10.0.0.45", 5353))
+        self.assertEqual(_split_resolver("10.0.0.65"), ("10.0.0.65", 53))
+        self.assertEqual(_split_resolver("10.0.0.65:5353"), ("10.0.0.65", 5353))
         # A bare IPv6 address is all colons, so it must not be read as host:port.
         self.assertEqual(_split_resolver("2001:db8::1"), ("2001:db8::1", 53))
         self.assertEqual(_split_resolver("[2001:db8::1]:5353"), ("2001:db8::1", 5353))
@@ -123,13 +123,13 @@ class ResolverRoutingTests(DnsSyncTests):
         cfg = {
             self.tenant.id: {"dns_sync": True, "dns_clear_on_missing": False,
                              "dns_preserve_if_alive": True,
-                             "dns_resolvers": ("10.0.0.45",)},
+                             "dns_resolvers": ("10.0.0.65",)},
             self.other.id: {"dns_sync": True, "dns_clear_on_missing": False,
                             "dns_preserve_if_alive": True,
                             "dns_resolvers": ("10.9.9.9",)},
         }
         with patch("monitoring.worker.asyncio.run", return_value={
-            ("10.0.0.45",): {"10.0.0.5": "internal.example.com"},
+            ("10.0.0.65",): {"10.0.0.5": "internal.example.com"},
             ("10.9.9.9",): {"10.0.0.5": "external.example.com"},
         }):
             _sync_dns([mine, theirs], cfg)
@@ -150,8 +150,8 @@ class ResolverRoutingTests(DnsSyncTests):
 
         with patch("monitoring.worker._resolve_batches", _capture), \
                 patch("monitoring.worker._resolve_ptrs") as system:
-            _sync_dns([st], self._cfg(dns_resolvers=("10.0.0.45",)))
-        self.assertEqual(list(groups), [("10.0.0.45",)])
+            _sync_dns([st], self._cfg(dns_resolvers=("10.0.0.65",)))
+        self.assertEqual(list(groups), [("10.0.0.65",)])
         system.assert_not_called()
 
     def test_no_resolvers_uses_the_host_resolver(self):
@@ -179,8 +179,8 @@ class ResolverValidationTests(TestCase):
 
     def test_accepts_addresses_with_and_without_ports(self):
         self.assertEqual(
-            self._clean(["10.0.0.45", "10.0.0.46:5353", "[2001:db8::1]"]),
-            ["10.0.0.45", "10.0.0.46:5353", "[2001:db8::1]"],
+            self._clean(["10.0.0.65", "10.0.0.66:5353", "[2001:db8::1]"]),
+            ["10.0.0.65", "10.0.0.66:5353", "[2001:db8::1]"],
         )
         self.assertEqual(self._clean(["", "  "]), [])  # blanks dropped, not errors
 
@@ -188,7 +188,7 @@ class ResolverValidationTests(TestCase):
         from rest_framework.exceptions import ValidationError
 
         with self.assertRaises(ValidationError) as e:
-            self._clean(["dc1.danbyte.lan"])
+            self._clean(["dc1.example.lan"])
         # The message has to say why, since "put DNS here" is the obvious guess.
         self.assertIn("not an IP address", str(e.exception))
 
@@ -270,9 +270,9 @@ class NoAnswerVsNoPtrTests(TestCase):
 
         # TEST-NET-1 is guaranteed unroutable, so this can only time out.
         got = asyncio.run(
-            resolve_ptrs(["10.0.0.45"], ["192.0.2.1"], timeout=1.0)
+            resolve_ptrs(["10.0.0.65"], ["192.0.2.1"], timeout=1.0)
         )
-        self.assertEqual(got, {})  # absent - not {"10.0.0.45": None}
+        self.assertEqual(got, {})  # absent - not {"10.0.0.65": None}
 
     def test_an_empty_address_list_is_cheap(self):
         import asyncio

@@ -59,6 +59,8 @@ export interface ViewerSource {
    * bay, a right-click opens its menu. */
   deviceId?: string | null
   deviceName?: string
+  /** Its serial number, for the sticker on the model. */
+  serial?: string | null
   /** The chassis' manufacturer: its module types are offered first. */
   manufacturerId?: string | null
   /** A type: its mapping, drawn neutral. */

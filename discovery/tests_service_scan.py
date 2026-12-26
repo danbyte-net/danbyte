@@ -28,7 +28,7 @@ from monitoring.models import (
     MonitoringDenySubnet,
     SSHHostKey,
 )
-from vulnerabilities.models import VulnerabilityMatch, VulnerabilitySettings
+from vulnerabilities.models import ProductMapping, VulnerabilityMatch, VulnerabilitySettings
 
 from . import runner, services
 from .models import (
@@ -238,6 +238,38 @@ class EngineTests(SimpleTestCase):
         self.assertIn(f"User-Agent: {ss.USER_AGENT}\r\n", req)
         self.assertIn("Host: 127.0.0.1\r\n", req)
         self.assertNotIn("Authorization", req)
+
+    def _danbyte(self, health: bytes, title=b"Danbyte"):
+        def handler(conn, peer):
+            asked = conn.recv(4096)
+            peer.received.append(asked)
+            body = health if asked.startswith(b"GET /api/health/ ") else \
+                b"<html><head><title>" + title + b"</title></head></html>"
+            conn.sendall(b"HTTP/1.1 200 OK\r\nServer: nginx/1.28.3\r\n\r\n" + body)
+        p = self.peer(handler)
+        with mock.patch.object(ss, "HTTP_PORTS", frozenset({p.port})):
+            return p, probe(p.port)
+
+    def test_danbyte_is_found_behind_its_proxy(self):
+        p, r = self._danbyte(b'{"status": "ok", "code_behind_db": false, "version": "0.21.1"}')
+        self.assertEqual((r.product, r.version, r.confidence, r.cpe),
+                         ("Danbyte", "0.21.1", "high", ""))
+        self.assertEqual(r.http["server"], "nginx/1.28.3")
+        self.assertEqual([x.split(b" HTTP")[0] for x in p.received],
+                         [b"GET /", b"GET /api/health/"])
+        self.assertNotIn(b"Authorization", p.received[1])
+
+    def test_danbyte_without_a_usable_version(self):
+        for health in (b"not found", b"[1]", b'{"version": "1.2.3"}', b"{" * 5000,
+                       b'{"code_behind_db": false, "version": "<b>9.9.9</b>"}',
+                       b'{"code_behind_db": false, "version": 7}'):
+            with self.subTest(health[:40]):
+                _p, r = self._danbyte(health)
+                self.assertEqual((r.product, r.version, r.confidence), ("Danbyte", "", "medium"))
+
+    def test_another_title_gets_no_second_request(self):
+        p, r = self._danbyte(b"{}", title=b"Danbyte - a blog")
+        self.assertEqual((r.product, len(p.received)), ("nginx", 1))
 
     def test_endless_http_body_is_capped(self):
         p = self.peer(http_endless)
@@ -664,8 +696,9 @@ class ApiTests(ApiBase):
         r = self.client.get("/api/discovery/findings/")
         kinds = sorted(f["kind"] for f in r.data["results"])
         self.assertEqual(kinds, ["service", "service", "software", "software"])
-        self.assertEqual(r.data["totals"], {"service": 2, "software": 2, "cpe": 0,
-                                            "platform": 0, "application": 0, "link": 0})
+        self.assertEqual(r.data["totals"], {"service": 2, "software": 2, "join": 0, "cpe": 0,
+                                            "platform": 0, "version": 0, "serial": 0, "dns_name": 0,
+                                            "application": 0, "link": 0, "eol": 0})
         ev = r.data["results"][0]["evidence"][0]
         self.assertEqual((ev["port"], ev["source"], ev["confidence"]), (22, "danbyte", "high"))
         # A recorded service on the port closes the service finding.
@@ -673,14 +706,14 @@ class ApiTests(ApiBase):
                                device=self.a)
         r = self.client.get("/api/discovery/findings/?kind=service")
         self.assertEqual([f["host"]["name"] for f in r.data["results"]], ["b"])
-        # An address without a host proposes nothing.
+        # An address without a host has it on the address.
         loose = IPAddress.objects.create(tenant=self.tenant, ip_address="10.0.0.50",
                                          prefix=self.prefix)
         ObservedService.objects.create(tenant=self.tenant, ip_address=loose,
                                        address="10.0.0.50", port=8443, service_name="https",
                                        first_seen=timezone.now(), last_seen=timezone.now())
         r = self.client.get("/api/discovery/findings/?kind=service")
-        self.assertEqual(len(r.data["results"]), 1)
+        self.assertEqual([f["host"]["name"] for f in r.data["results"]], ["b", "10.0.0.50"])
 
     def test_cpe_finding_once_the_application_exists(self):
         VulnerabilitySettings.objects.update_or_create(pk=1, defaults={"enabled": True})
@@ -692,7 +725,8 @@ class ApiTests(ApiBase):
         self.assertEqual(len(row["evidence"]), 2)
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [row["id"]]},
                              format="json")
-        self.assertEqual(r.data["created"], [])
+        self.assertEqual([c["kind"] for c in r.data["created"]], ["cpe"])
+        self.assertEqual(ProductMapping.objects.get(tenant=self.tenant).product, "openssh")
 
     def test_accept_creates_change_logged_objects(self):
         self.login(self.su)
@@ -709,10 +743,10 @@ class ApiTests(ApiBase):
         for t, pk in (("api.service", svc.pk), ("api.installedsoftware", inst.pk)):
             self.assertTrue(ChangeLogEntry.objects.filter(object_type=t,
                                                           object_id=str(pk)).exists(), t)
-        # Accepted once: the findings are gone, a second accept is refused.
+        # Accepted once: the findings are gone, a second accept has nothing to do.
         r = self.client.post("/api/discovery/findings/accept/", {"ids": ids}, format="json")
-        self.assertEqual(r.data["created"], [])
-        self.assertEqual(len(r.data["refused"]), 2)
+        self.assertEqual((r.data["created"], r.data["refused"]), ([], []))
+        self.assertCountEqual(r.data["already"], ids)
 
     def test_accept_needs_add_on_the_created_object_and_site(self):
         ids = [f"service:{self.obs[0].pk}", f"service:{self.obs[1].pk}"]
@@ -736,7 +770,7 @@ class ApiTests(ApiBase):
         self.member("inst", {"ipaddress": ["view"], "installedsoftware": ["add", "view"]})
         fid = f"software:{self.obs[0].pk}"
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [fid]}, format="json")
-        self.assertIn("application.add", r.data["refused"][0]["reason"])
+        self.assertIn("add the application OpenSSH", r.data["refused"][0]["reason"])
         self.assertFalse(Application.objects.filter(tenant=self.tenant).exists())
 
     def test_ignore_is_remembered_until_the_evidence_changes(self):

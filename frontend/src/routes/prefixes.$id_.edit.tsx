@@ -22,8 +22,6 @@ function EditPrefixPage() {
   return (
     <EditPageShell
       wide
-      presenceType="prefix"
-      presenceId={id}
       crumbs={[
         { label: "Prefixes", to: "/prefixes" },
         q.data

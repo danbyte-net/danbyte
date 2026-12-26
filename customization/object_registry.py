@@ -136,6 +136,10 @@ for _e in [
                    route="/racks/$id"),
     ReferenceModel("cabinet", "Cabinets", "api.Cabinet", "/api/cabinets/",
                    route="/cabinets/$id"),
+    ReferenceModel("station", "Stations", "api.Station", "/api/stations/",
+                   route="/stations/$id"),
+    ReferenceModel("iosystem", "I/O systems", "api.IoSystem", "/api/io-systems/",
+                   route="/io-systems/$id"),
     ReferenceModel("site", "Sites", "api.Site", "/api/sites/",
                    route="/sites/$id"),
     ReferenceModel("location", "Locations", "api.Location",
@@ -219,6 +223,11 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
     ref = reference_model(slug)
     if ref is None or not ids:
         return []
+    # What a person field reads for somebody the caller may not see.
+    from auth_api.people_scope import ANOTHER
+
+    hidden = ([{"id": ANOTHER, "label": ANOTHER, "route": None, "hidden": True}]
+              if ANOTHER in ids and slug in ("user", "contact") else [])
     # A malformed stored value (not a UUID, not a number) would make the
     # whole batch's query fail; it is only an unknown id.
     pk = ref.model._meta.pk
@@ -229,7 +238,7 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
         except (ValidationError, TypeError, ValueError):
             continue
     if not valid:
-        return []
+        return hidden
     qs = ref.model.objects.filter(pk__in=valid)
     if ref.select_related:
         qs = qs.select_related(*ref.select_related)
@@ -268,4 +277,4 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
             "label": str(label),
             "route": ref.route.replace("$id", str(obj.pk)) if ref.route else None,
         })
-    return out
+    return out + hidden

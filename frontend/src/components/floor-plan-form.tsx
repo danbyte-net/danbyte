@@ -7,6 +7,7 @@ import { apiAll } from "@/lib/api-all"
 import { WHOLE_SITE } from "@/lib/floor-plan-scope"
 import { MAX_GRID } from "@/components/site-map/plan-from-map"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import type {
   FloorPlan,
   FloorPlanWritePayload,
@@ -21,6 +22,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface FloorPlanFormProps {
@@ -43,6 +45,7 @@ export function FloorPlanForm({
   const isEdit = !!plan
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(plan, "/api/floor-plans/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(plan?.name ?? "")
@@ -60,6 +63,12 @@ export function FloorPlanForm({
   const [description, setDescription] = useState(plan?.description ?? "")
 
   const sites = useSiteOptions()
+  useDefaultSite(
+    siteId,
+    setSiteId,
+    sites.options,
+    isEdit || !!initialLocationId
+  )
   // A location prefilled from a Location page names the site.
   const prefill = useQuery({
     queryKey: ["location", initialLocationId],
@@ -103,6 +112,7 @@ export function FloorPlanForm({
         objectType: "api.floorplan",
         endpoint: "/api/floor-plans/",
         id: isEdit ? plan!.id : undefined,
+        base: opened,
         payload,
       }),
     onSuccess: (saved) => {

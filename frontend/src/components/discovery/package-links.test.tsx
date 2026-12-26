@@ -135,7 +135,7 @@ describe("advisory note", () => {
     render(<AdvisoryNote value={{ ...base, mode: "upload" }} />)
     const link = screen.getByText("Import OSV file")
     // The Vulnerability data card, not the top of the page.
-    expect(link.getAttribute("data-to")).toBe("/settings/admin")
+    expect(link.getAttribute("data-to")).toBe("/settings/lifecycle")
     expect(link.getAttribute("hash")).toBe("vulnerability-data")
     cleanup()
     render(
@@ -168,6 +168,8 @@ describe("inventory findings", () => {
     },
     confidence: "high",
     ignored: false,
+    can_accept: true,
+    place: "software",
     evidence: [],
   }
   const app: DiscoveryFinding = {
@@ -193,6 +195,8 @@ describe("inventory findings", () => {
     ],
     confidence: "high",
     ignored: false,
+    can_accept: true,
+    place: "software",
     evidence: [],
   }
 
@@ -213,7 +217,7 @@ describe("inventory findings", () => {
     screen.getByText("Debian GNU/Linux 13 (trixie)")
     cleanup()
     renderCell("source", platform)
-    screen.getByText("Package inventory")
+    screen.getByText("Installed software")
   })
 
   it("keeps the queue's column order", () => {
@@ -223,6 +227,7 @@ describe("inventory findings", () => {
       "host",
       "port",
       "kind",
+      "platform",
       "confidence",
       "source",
       "evidence",

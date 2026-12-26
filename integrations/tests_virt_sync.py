@@ -35,7 +35,7 @@ from integrations.models import (
 from integrations.virt_client import VirtAPIError
 
 CLUSTER_STATUS = [
-    {"type": "cluster", "name": "DB-CLUSTER01"},
+    {"type": "cluster", "name": "PVE-CLUSTER01"},
     {"type": "node", "name": "pve1", "online": 1},
     {"type": "node", "name": "pve2", "online": 1},
 ]
@@ -128,7 +128,7 @@ class ProxmoxSyncTests(TestCase):
         self.assertEqual(counts["vms"], 2)  # the template is skipped
         self.assertEqual(counts["vms_created"], 2)
 
-        cluster = Cluster.objects.get(tenant=self.tenant, name="DB-CLUSTER01")
+        cluster = Cluster.objects.get(tenant=self.tenant, name="PVE-CLUSTER01")
         self.assertEqual(cluster.type.name, "Proxmox VE")
 
         vm = VirtualMachine.objects.get(name="router-vm")
@@ -445,7 +445,7 @@ class ProxmoxSyncTests(TestCase):
         counts = self.sync()
         # router-vm net0 (tag=10) + lxc-dns eth0 (untagged) both on vmbr0.
         self.assertEqual(counts["networks"], 2)
-        cluster = Cluster.objects.get(name="DB-CLUSTER01")
+        cluster = Cluster.objects.get(name="PVE-CLUSTER01")
         sw = VirtualSwitch.objects.get(name="vmbr0", cluster=cluster)
         self.assertEqual(sw.kind, "linux-bridge")
         self.assertEqual(VirtualSwitch.objects.count(), 1)  # one shared bridge
@@ -585,7 +585,7 @@ class ProxmoxSyncTests(TestCase):
         self.source.sync_networks = True
         self.source.save(update_fields=["sync_networks"])
         self.sync()
-        cluster = Cluster.objects.get(tenant=self.tenant, name="DB-CLUSTER01")
+        cluster = Cluster.objects.get(tenant=self.tenant, name="PVE-CLUSTER01")
 
         mine_grp = VLANGroup.objects.create(
             tenant=self.tenant, name="Alpha", slug="alpha2", cluster=cluster
@@ -845,7 +845,7 @@ class ProxmoxModeTests(TestCase):
             tenant=self.tenant, name="Proxmox VE"
         )
         cluster = Cluster.objects.create(
-            tenant=self.tenant, name="DB-CLUSTER01", type=cluster_type
+            tenant=self.tenant, name="PVE-CLUSTER01", type=cluster_type
         )
         VirtualMachine.objects.create(
             tenant=self.tenant, name="router-vm", cluster=cluster,
@@ -880,7 +880,7 @@ class ProxmoxModeTests(TestCase):
             tenant=self.tenant, name="Proxmox VE"
         )
         cluster = Cluster.objects.create(
-            tenant=self.tenant, name="DB-CLUSTER01", type=cluster_type
+            tenant=self.tenant, name="PVE-CLUSTER01", type=cluster_type
         )
         VirtualMachine.objects.create(
             tenant=self.tenant, name="router-vm", cluster=cluster
@@ -1294,7 +1294,7 @@ class VirtChangeApiTests(TestCase):
         self.change = VirtChange.objects.create(
             source=self.source, guest=self.guest, kind="new_guest",
             detail={"name": "router-vm", "vcpus": 4, "memory_mb": 4096,
-                    "cluster": "DB-CLUSTER01"},
+                    "cluster": "PVE-CLUSTER01"},
         )
         self.user = User.objects.create_user("op", password="x")
         UserProfile.objects.create(user=self.user).tenants.add(self.tenant)
@@ -1746,7 +1746,7 @@ class HostDeviceTests(TestCase):
         self.assertEqual(names, {"pve1", "pve2"})
         dev = Device.objects.get(name="pve1")
         self.assertEqual(dev.role.name, "Hypervisor")
-        self.assertEqual(dev.cluster.name, "DB-CLUSTER01")
+        self.assertEqual(dev.cluster.name, "PVE-CLUSTER01")
         self.assertIsNotNone(dev.status)
 
     def test_type_and_site_are_left_to_the_operator(self):
@@ -1779,7 +1779,7 @@ class HostDeviceTests(TestCase):
         self.assertEqual(Device.objects.filter(name__iexact="pve1").count(), 1)
         mine.refresh_from_db()
         self.assertEqual(mine.description, "mine")  # never restyled
-        self.assertEqual(mine.cluster.name, "DB-CLUSTER01")  # blank-filled
+        self.assertEqual(mine.cluster.name, "PVE-CLUSTER01")  # blank-filled
 
     def test_vms_link_to_their_host(self):
         """The payoff: no hand-created Devices needed for host linkage."""
@@ -2239,7 +2239,7 @@ class DuplicateVmNameTests(TestCase):
         mine = self._collide()
         self._sync_vc()
         mine.refresh_from_db()
-        self.assertEqual(mine.cluster.name, "DB-CLUSTER01")
+        self.assertEqual(mine.cluster.name, "PVE-CLUSTER01")
 
     def test_the_clash_is_reported(self):
         self._collide()

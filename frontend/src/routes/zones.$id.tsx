@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useQuery } from "@tanstack/react-query"
@@ -59,6 +60,7 @@ function Body({ zone: z }: { zone: Zone }) {
   const { canDo, editableSites } = useMe()
   const canEdit = canDo("zone", "change")
   const canDelete = canDo("zone", "delete")
+  const { canAssign } = useCatalogScope(z, "zone")
   const canPromote = !!z.owning_site && editableSites === "all" && canEdit
   const [deleting, setDeleting] = useState<Zone | null>(null)
   const goBack = useCallback(() => nav({ to: "/zones" }), [nav])
@@ -83,6 +85,13 @@ function Body({ zone: z }: { zone: Zone }) {
                 <PromoteToGlobalButton
                   url={`/api/zones/${z.id}/promote/`}
                   name={z.name}
+                  invalidate={[["zones"], ["zones-picker"], ["zone", z.id]]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/zones/"
+                  entry={z}
                   invalidate={[["zones"], ["zones-picker"], ["zone", z.id]]}
                 />
               )}

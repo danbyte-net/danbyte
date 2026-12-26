@@ -10,8 +10,9 @@ endpoints of :class:`~api.bulk_edit.BulkEditMixin`:
   its single delete refuses it; a device profile that names it keeps it too
   (``PROTECT``).
 
-Platforms are a tenant-wide catalog: no ``owning_site``, so they are not in
-``CATALOG_SITE_PATHS``.
+Platforms are global, or local to a site under enhanced site separation
+(``CATALOG_SITE_PATHS``): ``promote``, ``assign-site`` and, for a global one,
+``copy-sites`` and ``copy`` (api.catalog_copies), as device roles.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from core.tags import TAGS
 from . import software_versions
 from .bulk_delete import plural_label
 from .bulk_edit import BulkEditMixin, BulkEditSpec
+from .catalog_copies import COPY_ACTIONS
 from .catalog_slug import check_name_and_slug
 from .cf_search import cf_text_q
 from .models import Device, Platform, VirtualMachine
@@ -34,6 +36,7 @@ from .viewsets import (
     TenantScopedViewSet,
     _apply_lifecycle_filter,
     _visible_n,
+    usable_at_filter,
 )
 
 
@@ -44,6 +47,12 @@ class PlatformViewSet(BulkEditMixin, DeviceRoleViewSet):
         "group_id", "manufacturer_id", "config_template_id", "target_version",
         "description",
     ))
+    rbac_action_map = {**BulkEditMixin.rbac_action_map, **COPY_ACTIONS}
+    copy_fields = ("group", "manufacturer", "config_template", "target_version",
+                   "version_pattern", "license", "purl_template", "cpe_template",
+                   "release_date", "end_of_sale", "end_of_security_updates", "end_of_support",
+                   "lifecycle_url",
+                   "description")
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -54,8 +63,9 @@ class PlatformViewSet(BulkEditMixin, DeviceRoleViewSet):
 
     def get_queryset(self):
         qs = TenantScopedViewSet.get_queryset(self).select_related(
-            "manufacturer", "group", "eol_mapping", "config_template"
+            "manufacturer", "group", "eol_mapping", "config_template", "owning_site"
         ).prefetch_related(TAGS)
+        qs = usable_at_filter(self.request, qs)
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:

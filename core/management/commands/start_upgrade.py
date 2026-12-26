@@ -1,6 +1,7 @@
 """Start an upgrade from the host, the way the app does.
 
     manage.py start_upgrade --tag vX.Y.Z   [--skip-backup] [--json]
+    manage.py start_upgrade --newest       [--skip-backup] [--json] [--dry-run]
     manage.py start_upgrade --bundle FILE  [--skip-backup] [--json]
 
 Takes the same single-slot lock as the Updates page and the auto-upgrade
@@ -9,9 +10,12 @@ started over SSH carries on when the session drops and nothing else can
 start one beside it. It returns once the unit runs; follow it in
 ``.upgrade-status.json`` or ``journalctl --user -fu danbyte-upgrade``.
 
-``--tag`` is not checked against the release repo - the operator is on the
-host, and the launcher still requires the tag to exist after a fetch - which
-also lets a local mirror serve as the origin. The bundle launcher deletes the
+On a git checkout ``--tag`` is not checked against the release repo - the
+operator is on the host, and the launcher still requires the tag to exist
+after a fetch - which also lets a local mirror serve as the origin. A bundle
+install downloads the release, so there it must be one of the repo;
+``--newest`` takes the newest of the channel in Settings, Updates, and
+``--dry-run`` only says which. The bundle launcher deletes the
 file it is given once the upgrade succeeds: pass a copy. ``--fault PHASE``
 (for the upgrade tests) makes the stage fail at that phase.
 """
@@ -30,10 +34,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         what = parser.add_mutually_exclusive_group(required=True)
-        what.add_argument("--tag", help="release tag (git install)")
+        what.add_argument("--tag", help="release tag")
+        what.add_argument("--newest", action="store_true",
+                          help="the newest release of the configured channel (bundle install)")
         what.add_argument("--bundle", help="offline bundle .tar.gz (bundle install)")
         parser.add_argument("--skip-backup", action="store_true",
                             help="no pre-upgrade backup (there is then no net)")
+        parser.add_argument("--dry-run", action="store_true",
+                            help="with --newest: only say which release it is")
         parser.add_argument("--json", action="store_true", help="print the result as JSON")
         parser.add_argument("--fault", default="", help=argparse.SUPPRESS)
 
@@ -43,8 +51,20 @@ class Command(BaseCommand):
 
         if not self_upgrade_supported():
             raise CommandError(upgrade._CONTAINER_UPGRADE_MSG)
-        if opts["tag"] and not upgrade._is_git_install():
-            raise CommandError("this is a bundle install (no .git) - use --bundle")
+        git = upgrade._is_git_install()
+        tag = opts["tag"] or ""
+        if opts["newest"] and git:
+            raise CommandError("this is a git checkout - use --tag")
+        if (tag or opts["newest"]) and not git:
+            try:
+                tag = upgrade.find_release(tag)
+            except RuntimeError as exc:
+                raise CommandError(str(exc)) from exc
+            if not tag:
+                raise CommandError("The newest release is already installed.", returncode=4)
+        if opts["dry_run"]:
+            self.stdout.write(json.dumps({"target": tag}) if opts["json"] else tag)
+            return
         bundle = Path(opts["bundle"]).resolve() if opts["bundle"] else None
         if bundle is not None and not bundle.is_file():
             raise CommandError(f"no such bundle: {bundle}")
@@ -53,15 +73,16 @@ class Command(BaseCommand):
             reason = ("an interrupted upgrade must be recovered first: danbyte-admin upgrade "
                       "recover" if upgrade._upgrade_unfinished() else "an upgrade is already running")
             raise CommandError(reason, returncode=3)
-        target = opts["tag"] or bundle.name
+        target = tag or bundle.name
         try:
-            upgrade._write_start_status(target, owner, trigger="admin")
-            # after the seed: the stage keeps its start time
-            env = upgrade._stage_env(trigger="admin", skip_backup=opts["skip_backup"],
-                                     fault=opts["fault"])
-            if opts["tag"]:
-                via = upgrade._launch(opts["tag"], owner, env)
+            if tag:
+                via = upgrade.start_upgrade(tag, owner, trigger="admin",
+                                            skip_backup=opts["skip_backup"], fault=opts["fault"])
             else:
+                upgrade._write_start_status(target, owner, trigger="admin")
+                # after the seed: the stage keeps its start time
+                env = upgrade._stage_env(trigger="admin", skip_backup=opts["skip_backup"],
+                                         fault=opts["fault"])
                 via = upgrade._launch_bundle(str(bundle), owner, extra_env=env)
         except upgrade.UpgradeLaunchUncertain as exc:
             raise CommandError(str(exc)) from exc

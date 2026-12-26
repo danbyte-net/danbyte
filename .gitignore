@@ -46,7 +46,7 @@ staticfiles/
 .upgrade-status.json
 .upgrade-status.json.*
 .upgrade.lock*
-.upgrade-bundle.tar.gz
+.upgrade-bundle.tar.gz*
 .upgrade.log
 .release-files
 .danbyte-upgrade/

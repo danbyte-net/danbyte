@@ -5,6 +5,8 @@ from rest_framework import serializers
 
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
+from core.stored_secret import require_again
+from danbyte_checks import patterns
 
 from .models import (
     ZabbixAdoptionRule,
@@ -29,6 +31,14 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
     token_set = serializers.BooleanField(read_only=True)
     supported = serializers.BooleanField(read_only=True)
     api_url = serializers.CharField(read_only=True)
+    logins_to = serializers.SerializerMethodField()
+
+    def get_logins_to(self, obj) -> str:
+        """What is said back to let a held connection send again."""
+        from core.secret_routes import destination
+
+        return destination(obj)
+
     #: Which monitoring engines read through this connection. Named rather than
     #: nested so the form can render chips without a second round-trip.
     engine_names = serializers.SerializerMethodField()
@@ -159,6 +169,15 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
             )
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        require_again(
+            "token", self.instance, attrs, given=attrs.get("token"),
+            stored=self.instance and (self.instance.credentials or {}).get("token"),
+            urls=("url",), checks=("verify_tls",),
+        )
+        return attrs
+
     def create(self, validated_data):
         token = validated_data.pop("token", "")
         obj = super().create(validated_data)
@@ -207,7 +226,7 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
             "severity_map", "provision_mode", "provision_scope",
             "prune_hosts", "prune_after_days",
             "auto_sync", "sync_interval_minutes", "last_sync_at",
-            "last_sync_summary", "send_snmp_credentials",
+            "last_sync_summary", "send_snmp_credentials", "logins_held", "logins_to",
             "sync_maintenance", "last_maintenance_sync_at", "server_timezone",
             "write_acknowledgements",
             "adopt_hosts", "adopt_site", "adopt_role", "adopt_device_type",
@@ -218,7 +237,7 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
         read_only_fields = [
             "id", "api_url", "token_set", "supported", "engine_names", "version",
             "last_checked_at", "last_error", "last_sync_at", "last_sync_summary",
-            "last_status_sync_at", "created_at", "updated_at",
+            "last_status_sync_at", "last_maintenance_sync_at", "created_at", "updated_at",
         ]
 
 
@@ -418,14 +437,8 @@ class ZabbixAdoptionRuleSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("A pattern is needed.")
         if value.startswith("regex:"):
-            import re
-
-            try:
-                re.compile(value[6:])
-            except re.error as exc:
-                raise serializers.ValidationError(
-                    f"Not a valid regular expression: {exc}"
-                ) from exc
+            if problem := patterns.check(value[6:], patterns.IGNORECASE):
+                raise serializers.ValidationError(problem)
         return value
 
     class Meta:

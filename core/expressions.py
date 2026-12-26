@@ -8,6 +8,14 @@ with two additions for compliance rules (``compliance.fields``)::
     cmp   { kind: "cmp", field, cmp: "in" | "not_in", values: [...] }
     cmp   { kind: "cmp", field, cmp: "matches" | "not_matches", value }
     empty { kind: "empty", field, negated }
+    has   { kind: "has", field, negated, match: {...} }
+
+``has`` asks for related rows that fit several things at once - a program by name
+*and* version - and it can be unknown: a host nobody read has
+neither "TeamViewer" nor "no TeamViewer" (``compliance.installed``). The fields in
+:data:`MAY_BE_UNKNOWN` are the plain ones of that kind.
+:func:`compile_both` therefore gives two conditions, one for true and one for false;
+what is in neither is not checked.
 
 Fields are not model attributes. A caller hands in a lookup from a logical
 key to a :class:`FieldDef` (its kind, its ORM path, and how a many-valued
@@ -37,6 +45,8 @@ MAX_DEPTH = 4
 MAX_LEAVES = 50
 MAX_VALUES = 200
 MAX_STRING = 255
+#: Powers of ten a number may have, either way.
+MAX_EXPONENT = 40
 MAX_JSON = 16 * 1024
 
 SCALAR_CMPS = ("=", "!=", "~", "!~", ">", "<", ">=", "<=")
@@ -55,7 +65,11 @@ OPS: dict[str, tuple[str, ...]] = {
     "ref": ("in", "not_in", "empty", "not_empty"),
     "tags": ("in", "not_in", "empty", "not_empty"),
     "type": ("in", "not_in"),
+    "has": ("has", "has_none"),
 }
+
+#: Fields with an operator that nobody may know of a row (``compliance.os_support``).
+MAY_BE_UNKNOWN = frozenset({"os_support", "extended_support"})
 
 #: Always true / always false, as plain conditions on the primary key: they
 #: negate and nest like any other leaf and need no special SQL.
@@ -79,7 +93,8 @@ class FieldDef:
     #: Narrower operator list than the kind's (a presence-only field).
     ops: tuple[str, ...] | None = None
     #: Many-valued: ``holders(values)`` is a ``values("<pk>")`` queryset of
-    #: the rows holding any of ``values`` (any value at all for ``None``).
+    #: the rows holding any of ``values`` (any value at all for ``None``). On a
+    #: ``bool`` field, the rows it is true for.
     holders: Callable | None = None
     #: The path is a key inside the ``custom_fields`` JSON document.
     json: bool = False
@@ -87,6 +102,17 @@ class FieldDef:
     json_list: bool = False
     #: A text column: "" counts as empty. False for an inet or a number.
     text: bool = True
+    #: Of a ``has`` field: ``clean(match)`` → ``(clean, error)``, and ``sets(match)`` →
+    #: ids of the rows that have it, that it is known of, and that can't be told.
+    clean: Callable | None = None
+    sets: Callable | None = None
+    #: Instead of ``sets``: ``truth(match)`` → ``(true, false)``, each a ``Q`` on the row.
+    truth: Callable | None = None
+    #: Of a field in :data:`MAY_BE_UNKNOWN`: ``both(node, settle)`` → ``(true, false)``.
+    #: ``settle`` as in :func:`compile_both`.
+    both: Callable | None = None
+    #: What the (i) beside the field says.
+    help: str = ""
 
     @property
     def allowed_ops(self) -> tuple[str, ...]:
@@ -110,6 +136,8 @@ def _join(path: str, part) -> str:
 def _op_of(node: dict) -> str:
     if node.get("kind") == "empty":
         return "not_empty" if node.get("negated") else "empty"
+    if node.get("kind") == "has":
+        return "has_none" if node.get("negated") else "has"
     return node.get("cmp", "")
 
 
@@ -128,8 +156,9 @@ def _typed(kind: str, raw) -> tuple[str | None, str | None]:
             n = Decimal(raw.strip())
         except InvalidOperation:
             return None, "Must be a number."
-        if not n.is_finite():
+        if not n.is_finite() or (n and abs(n.adjusted()) > MAX_EXPONENT):
             return None, "Must be a number."
+        n = n or Decimal(0)
         return str(n), None
     if kind == "date":
         try:
@@ -185,7 +214,7 @@ def validate(ast, field_for: Callable[[str], FieldDef | None],
                 return None
             out = [walk(t, _join(path, f"terms.{i}"), depth + 1) for i, t in enumerate(terms)]
             return {"kind": "group", "op": op, "terms": out}
-        if kind not in ("cmp", "empty"):
+        if kind not in ("cmp", "empty", "has"):
             errors.append({"path": path, "detail": "Not a condition."})
             return None
         leaves[0] += 1
@@ -211,6 +240,13 @@ def validate(ast, field_for: Callable[[str], FieldDef | None],
             return None
         if kind == "empty":
             return {"kind": "empty", "field": key, "negated": bool(node.get("negated"))}
+        if kind == "has":
+            match, problem = field.clean(node.get("match"))
+            if problem:
+                errors.append({"path": _join(path, "match"), "detail": problem})
+                return None
+            return {"kind": "has", "field": key, "negated": bool(node.get("negated")),
+                    "match": match}
         if op in LIST_CMPS:
             values = node.get("values")
             if not isinstance(values, list) or not values:
@@ -297,6 +333,12 @@ def regex_error(pattern: str) -> str | None:
 
 def _number(v: str):
     n = Decimal(v)
+    if not n:
+        return 0
+    if abs(n.adjusted()) > MAX_EXPONENT:
+        # Saved before it was refused: ``1e9999999`` written out holds a worker
+        # for minutes. No column comes near this one, so it compares the same.
+        return Decimal(0) if n.adjusted() < 0 else (Decimal(10) ** MAX_EXPONENT).copy_sign(n)
     return int(n) if n == n.to_integral_value() else n
 
 
@@ -329,7 +371,26 @@ _LOOKUP = {"=": "iexact", "~": "icontains", "matches": "regex",
 _NEGATED = {"!=": "=", "!~": "~", "not_matches": "matches"}
 
 
+def _has_qs(field: FieldDef, node: dict) -> tuple[Q, Q]:
+    """``(true, false)`` of a ``has`` leaf."""
+    if field.truth is not None:
+        true, false = field.truth(node["match"])
+        return (false, true) if node["negated"] else (true, false)
+    have, known, unsure = field.sets(node["match"])
+    there = Q(pk__in=have)
+    none = Q(pk__in=known) & ~there & ~Q(pk__in=unsure)
+    return (none, there) if node["negated"] else (there, none)
+
+
 def _leaf_q(field: FieldDef, node: dict, expand) -> Q:
+    if node["kind"] == "has":
+        return _has_qs(field, node)[0]
+    if field.both is not None:
+        return field.both(node)[0]
+    if field.kind == "bool" and field.holders is not None and node["kind"] == "cmp":
+        # Worked out from related rows: always true or false, never empty.
+        q = Q(pk__in=field.holders(None))
+        return q if (node["value"] == "true") == (node["cmp"] == "=") else ~q
     if node["kind"] == "empty":
         q = _empty_q(field)
         return ~q if node["negated"] else q
@@ -364,6 +425,8 @@ def _missing_q(node: dict) -> Q:
     empty, so positive comparisons fail and negative ones hold."""
     if node["kind"] == "empty":
         return FALSE if node["negated"] else TRUE
+    if node["kind"] == "has":
+        return TRUE if node["negated"] else FALSE
     return TRUE if node["cmp"] in ("!=", "!~", "not_in", "not_matches") else FALSE
 
 
@@ -390,3 +453,38 @@ def compile_q(ast, field_on_type: Callable[[str], FieldDef | None], object_type:
     if field is None:
         return _missing_q(ast)
     return _leaf_q(field, ast, expand)
+
+
+def may_be_unknown(ast) -> bool:
+    """Whether ``ast`` asks something that nobody may know of a row."""
+    return any(is_unsure(node) for _path, node in leaves(ast))
+
+
+def is_unsure(node: dict) -> bool:
+    return node.get("kind") == "has" or node.get("field") in MAY_BE_UNKNOWN
+
+
+def compile_both(ast, field_on_type: Callable[[str], FieldDef | None], object_type: str,
+                 rows, expand: Callable[[str, list], list] | None = None,
+                 settle: bool | None = None) -> tuple[Q, Q]:
+    """``ast`` as two ``Q``s, true and false. A row in neither can't be judged: one
+    unknown part is enough for *all of*, unless another part is false already.
+    ``rows``: all rows of the type, so that a condition comparing with nothing is
+    false and not neither. ``settle`` makes a :data:`MAY_BE_UNKNOWN` field true or false
+    where it is neither."""
+    if ast is None:
+        return TRUE, FALSE
+    if ast["kind"] == "group":
+        both = [compile_both(t, field_on_type, object_type, rows, expand, settle)
+                for t in ast["terms"]]
+        true, false = both[0]
+        for t, f in both[1:]:
+            true, false = (true & t, false | f) if ast["op"] == "and" else (true | t, false & f)
+        return true, false
+    field = field_on_type(ast["field"])
+    if ast["kind"] == "has" and field is not None:
+        return _has_qs(field, ast)
+    if field is not None and field.both is not None:
+        return field.both(ast, settle)
+    true = compile_q(ast, field_on_type, object_type, expand)
+    return true, ~Q(pk__in=rows.filter(true).order_by().values("pk"))

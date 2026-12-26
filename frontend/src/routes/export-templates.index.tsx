@@ -5,6 +5,7 @@ import { Download } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 import { toast } from "sonner"
 
+import { fetchWithRetry } from "@/lib/api"
 import type { ExportTemplate } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useMe } from "@/lib/use-me"
@@ -23,9 +24,12 @@ import { useUrlSearch } from "@/lib/url-filters"
 function DownloadButton({ template }: { template: ExportTemplate }) {
   const m = useMutation({
     mutationFn: async () => {
-      const res = await fetch(`/api/export-templates/${template.id}/render/`, {
-        credentials: "include",
-      })
+      const res = await fetchWithRetry(
+        `/api/export-templates/${template.id}/render/`,
+        {
+          credentials: "include",
+        }
+      )
       if (!res.ok) {
         let detail = `HTTP ${res.status}`
         try {

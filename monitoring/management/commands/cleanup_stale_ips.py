@@ -2,7 +2,7 @@
 
 Opt-in + conservative: only tenants with ``cleanup_enabled``, and only IPs
 marked ``discovered`` (user-entered IPs are never removed). Run daily by
-danbyte-cleanup.timer.
+the scheduler's cleanup job.
 
     manage.py cleanup_stale_ips
 """

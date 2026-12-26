@@ -131,6 +131,20 @@ class PrefixListTests(_Base):
         self.assertEqual(self.cidrs("/api/prefixes/?page_size=50")[:2],
                          ["10.0.0.0/16", "10.0.0.0/24"])
 
+    def test_grouped_by_site(self):
+        from api.models import Prefix
+
+        rows = self.get("/api/prefixes/?view=table&page_size=50&ordering=by_site")["results"]
+        sites = [r["site"]["name"] if r["site"] else None for r in rows]
+        seen = list(dict.fromkeys(sites))
+        # One run per site, by name, and the prefixes without one last.
+        self.assertEqual(len([1 for a, b in zip(sites, sites[1:], strict=False) if a != b]),
+                         len(seen) - 1)
+        self.assertEqual(seen, sorted((x for x in seen if x), key=str.lower)
+                         + ([None] if None in seen else []))
+        self.assertEqual(len(rows), Prefix.objects.filter(tenant=self.tenant).count())
+        self.paged_like_whole("/api/prefixes/", "by_site", self.total)
+
     def test_every_column_sorts(self):
         self.sorts_both_ways("/api/prefixes/", PREFIX_TABLE, self.total)
         self.assertEqual(self.cidrs("/api/prefixes/?view=table&ordering=cidr&page_size=3"),

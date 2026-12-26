@@ -4,8 +4,9 @@ import { useQuery } from "@tanstack/react-query"
 import { Search } from "lucide-react"
 
 import { api } from "@/lib/api"
+import { useWorkingSite } from "@/lib/use-working-site"
 import type { SearchHit, SearchResponse } from "@/lib/api"
-import { rememberHit, rememberQuery } from "@/lib/search-recents"
+import { useRecents } from "@/lib/search-recents"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,13 +25,16 @@ import {
   SearchHitStatus,
 } from "@/components/search-hit-context"
 import { usePageTitle } from "@/lib/page-title"
+import { decodeText } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/search")({
   validateSearch: (
     s: Record<string, unknown>
-  ): { q: string; type?: string } => ({
-    q: typeof s.q === "string" ? s.q : "",
+  ): { q: string; type?: string; all?: 1 } => ({
+    q: decodeText(s.q),
     ...(typeof s.type === "string" && s.type ? { type: s.type } : {}),
+    // Every site's results while a working site is chosen.
+    ...(s.all === 1 || s.all === "1" ? { all: 1 as const } : {}),
   }),
   component: SearchResultsPage,
 })
@@ -39,22 +43,29 @@ const PAGE = 50
 
 function SearchResultsPage() {
   usePageTitle("Search")
-  const { q, type: typeParam } = Route.useSearch()
+  const { q, type: typeParam, all } = Route.useSearch()
+  const { filtering } = useWorkingSite()
+  const everywhere = !!filtering && !!all
   const type = typeParam ?? ""
   const navigate = Route.useNavigate()
   const [cursor, setCursor] = useState(0)
 
   useEffect(() => {
     setCursor(0)
-    if (q) rememberQuery(q)
-  }, [q, type])
+  }, [q, type, everywhere])
+  const { whose, rememberQuery, rememberHit } = useRecents()
+  useEffect(() => {
+    rememberQuery(q)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, whose])
 
   const query = useQuery({
-    queryKey: ["search-results", q, type, cursor],
+    queryKey: ["search-results", q, type, cursor, everywhere],
     queryFn: () =>
       api<SearchResponse>(
         `/api/search/?q=${encodeURIComponent(q)}&limit=${PAGE}&cursor=${cursor}` +
-          (type ? `&type=${encodeURIComponent(type)}` : "")
+          (type ? `&type=${encodeURIComponent(type)}` : "") +
+          (everywhere ? "&working_site=all" : "")
       ),
     enabled: q.length >= 1,
     staleTime: 10_000,
@@ -75,6 +86,24 @@ function SearchResultsPage() {
             {total}
             {total >= 300 ? "+" : ""} result{total === 1 ? "" : "s"}
           </Badge>
+        )}
+        {filtering && q && (
+          <SegmentedTabs
+            value={everywhere ? "all" : "site"}
+            onValueChange={(v) =>
+              navigate({
+                search: {
+                  q,
+                  ...(type ? { type } : {}),
+                  ...(v === "all" ? { all: 1 as const } : {}),
+                },
+              })
+            }
+            items={[
+              { value: "site", label: filtering.name },
+              { value: "all", label: "All sites" },
+            ]}
+          />
         )}
       </header>
 
@@ -97,7 +126,11 @@ function SearchResultsPage() {
                 value={type || "all"}
                 onValueChange={(v) =>
                   navigate({
-                    search: v === "all" ? { q } : { q, type: v },
+                    search: {
+                      q,
+                      ...(v === "all" ? {} : { type: v }),
+                      ...(all ? { all } : {}),
+                    },
                   })
                 }
                 items={[
@@ -125,7 +158,12 @@ function SearchResultsPage() {
                   </TableHeader>
                   <TableBody>
                     {query.data.hits.map((h) => (
-                      <HitRow key={`${h.type}-${h.id}`} hit={h} q={q} />
+                      <HitRow
+                        key={`${h.type}-${h.id}`}
+                        hit={h}
+                        q={q}
+                        onOpen={() => rememberHit(h)}
+                      />
                     ))}
                   </TableBody>
                 </Table>
@@ -187,7 +225,15 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{text}</>
 }
 
-function HitRow({ hit, q }: { hit: SearchHit; q: string }) {
+function HitRow({
+  hit,
+  q,
+  onOpen,
+}: {
+  hit: SearchHit
+  q: string
+  onOpen: () => void
+}) {
   return (
     <TableRow>
       <TableCell>
@@ -199,7 +245,7 @@ function HitRow({ hit, q }: { hit: SearchHit; q: string }) {
         <Link
           to={hit.url as never}
           className="link font-mono text-[13px] font-medium"
-          onClick={() => rememberHit(hit)}
+          onClick={onOpen}
         >
           <Highlight text={hit.title} q={q} />
         </Link>

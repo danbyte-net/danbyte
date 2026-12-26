@@ -62,6 +62,7 @@ export function IpRoleForm({ role, onSaved, onCancel }: IpRoleFormProps) {
         objectType: "api.iprole",
         endpoint: "/api/ip-roles/",
         id: isEdit ? role!.id : undefined,
+        base: role,
         payload,
       })
     },

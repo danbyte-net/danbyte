@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -240,9 +241,9 @@ class ReadFeedsModelTests(ApiBase):
         self.assertEqual((inst.version, inst.observed_version, inst.source),
                          ("1.26.3", "1.26.3", "discovery"))
         self.assertTrue(ChangeLogEntry.objects.filter(
-            object_id=str(inst.pk), action="create", cause="Package inventory").exists())
+            object_id=str(inst.pk), action="create", cause="Installed software").exists())
         self.assertTrue(ChangeLogEntry.objects.filter(
-            object_id=str(self.vm.pk), cause="Package inventory",
+            object_id=str(self.vm.pk), cause="Installed software",
             changes__has_key="software_version").exists())
         self.assertIsNotNone(inst.numid)
 
@@ -433,15 +434,15 @@ class InventoryFindingsApiTests(ApiBase):
                              {"ids": [fid, "application:nginx"]}, format="json")
         self.assertEqual(r.data["created"], [])
         reasons = {x["id"]: x["reason"] for x in r.data["refused"]}
-        self.assertIn("virtualmachine.change", reasons[fid])
-        self.assertIn("application.add", reasons["application:nginx"])
+        self.assertIn("permission to change a", reasons[fid])
+        self.assertIn("permission to add applications", reasons["application:nginx"])
         r = self.client.post("/api/discovery/findings/ignore/", {"ids": [fid]}, format="json")
         self.assertEqual(r.data["done"], [])
         # Change on the host, but no platform add: a new platform is refused.
         self.member("chg", {"virtualmachine": ["view", "change"],
                             "installedsoftware": ["view"]}, sites=[self.site])
         r = self.client.post("/api/discovery/findings/accept/", {"ids": [fid]}, format="json")
-        self.assertIn("platform.add", r.data["refused"][0]["reason"])
+        self.assertIn("add the platform Debian 13", r.data["refused"][0]["reason"])
         self.assertFalse(Platform.objects.filter(tenant=self.tenant, name="Debian 13").exists())
         # A host at another site is not found at all.
         other = f"platform:virtual_machine:{self.b.pk}"
@@ -612,6 +613,7 @@ class ScaleTests(Base):
         def run(vms):
             hosts = {"device": set(), "virtual_machine": {v.pk for v in vms}}
             facts = list(HostOsFact.objects.filter(virtual_machine__in=vms))
+            cache.clear()  # else a setting that runs out in between counts as one more
             with CaptureQueriesContext(connection) as ctx:
                 software.sync_installs(self.tenant, hosts)
                 os_platform.record_versions(self.tenant, facts)
@@ -689,6 +691,22 @@ class DedupeTests(Base):
         matching.recompute(self.tenant)
         self.assertTrue(VulnerabilityMatch.objects.filter(
             device=other, via="application", resolved_at__isnull=True).exists())
+
+
+    def test_also_when_the_advisory_is_filed_under_its_own_id(self):
+        """OSV names Debian's record DEBIAN-CVE-…, beside the CVE."""
+        from vulnerabilities import matching
+        from vulnerabilities.tests_matching import make_cve
+
+        cve = Cve.objects.get(vuln_id="CVE-2024-5535")
+        make_cve("DEBIAN-CVE-2024-5535", osv=cve.osv)
+        Cve.objects.filter(pk=cve.pk).update(osv={})
+        CveProduct.objects.filter(cve=cve, kind="purl").delete()
+        matching.recompute(self.tenant)
+        self.assertEqual(self.open(), {"package", "application"})
+        Application.objects.filter(pk=self.app.pk).update(package_names=["deb:libssl3"])
+        matching.recompute(self.tenant)
+        self.assertEqual(self.open(), {"package"})
 
 
 class InventoryFindingsUnitTests(TestCase):

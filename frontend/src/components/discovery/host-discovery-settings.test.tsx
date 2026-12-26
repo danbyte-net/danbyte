@@ -11,9 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 import type { DiscoverySettings, DiscoveryStatus } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { HostDiscoveryBody } from "./host-discovery-settings"
+import { HostDiscoveryForm } from "./host-discovery-settings"
 
-// Host discovery settings (#451, Monitoring → Settings): the deployment
+// Host discovery settings (#451, Settings → Monitoring): the deployment
 // switch in its three states, the tenant switch read-only, the transport
 // switches most secure first, nmap and the deny subnets.
 
@@ -55,6 +55,9 @@ function status(
 
 const SETTINGS: DiscoverySettings = {
   deny_subnets: [],
+  auto_accept: "off",
+  auto_map: "named",
+  logins: true,
   transports: { ssh_key: true, ssh_password: true, winrm: false },
   winrm: { available: true, label: "", reason: "" },
   nmap: {
@@ -74,12 +77,14 @@ function wrap(s: DiscoveryStatus) {
   return render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <HostDiscoveryBody status={s} />
+        <HostDiscoveryForm status={s} />
       </TooltipProvider>
     </QueryClientProvider>
   )
 }
 
+const save = () =>
+  fireEvent.click(screen.getByRole("button", { name: /^Save/ }))
 const sw = (name: string) => screen.getByRole("switch", { name })
 
 beforeEach(() => apiMock.mockReset())
@@ -89,9 +94,11 @@ describe("the deployment switch", () => {
   it("is a switch for a deployment admin when the env is unset", async () => {
     apiMock.mockResolvedValue(status({ enabled: true }))
     wrap(status())
-    const s = sw("This deployment")
+    const s = sw("All tenants")
     expect(s.hasAttribute("disabled")).toBe(false)
     fireEvent.click(s)
+    expect(apiMock).not.toHaveBeenCalled()
+    save()
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         "/api/discovery/deployment/",
@@ -105,17 +112,17 @@ describe("the deployment switch", () => {
 
   it("is disabled for a tenant admin", () => {
     wrap(status({ can_change: false }))
-    expect(sw("This deployment").hasAttribute("disabled")).toBe(true)
+    expect(sw("All tenants").hasAttribute("disabled")).toBe(true)
   })
 
   it("shows locked off and locked on", () => {
     const { unmount } = wrap(status({ source: "env", can_change: false }))
-    expect(screen.getByText("Locked off by the deployment")).toBeTruthy()
-    expect(sw("This deployment").hasAttribute("disabled")).toBe(true)
+    expect(screen.getByText("Off, set on the server")).toBeTruthy()
+    expect(sw("All tenants").hasAttribute("disabled")).toBe(true)
     unmount()
     wrap(status({ source: "env", enabled: true, can_change: false }))
-    expect(screen.getByText("Locked on by the deployment")).toBeTruthy()
-    expect(sw("This deployment").getAttribute("data-state")).toBe("checked")
+    expect(screen.getByText("On, set on the server")).toBeTruthy()
+    expect(sw("All tenants").getAttribute("data-state")).toBe("checked")
   })
 })
 
@@ -137,7 +144,7 @@ describe("the transports", () => {
       .getAllByRole("switch")
       .map((s) => s.getAttribute("aria-label"))
     expect(names).toEqual([
-      "This deployment",
+      "All tenants",
       "SSH key login",
       "SSH password login",
       "WinRM over HTTPS",
@@ -145,6 +152,7 @@ describe("the transports", () => {
     ])
     expect(sw("WinRM over HTTPS").getAttribute("data-state")).toBe("unchecked")
     fireEvent.click(sw("SSH password login"))
+    save()
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         "/api/discovery/settings/",
@@ -161,7 +169,7 @@ describe("the transports", () => {
       winrm: {
         available: false,
         label: "Forbidden by the deployment",
-        reason: "Off for this deployment.",
+        reason: "Off for all tenants.",
       },
     })
     wrap(status({ enabled: true }))
@@ -186,6 +194,7 @@ describe("the nmap switch", () => {
       expect(screen.getByText("nmap 7.98 at /usr/bin/nmap")).toBeTruthy()
     )
     fireEvent.click(sw("nmap"))
+    save()
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         "/api/discovery/settings/",
@@ -215,14 +224,72 @@ describe("the nmap switch", () => {
 describe("with the tenant switch off", () => {
   it("still lets a deployment admin switch the deployment", () => {
     wrap(status({}, false))
-    expect(sw("This deployment").hasAttribute("disabled")).toBe(false)
+    expect(sw("All tenants").hasAttribute("disabled")).toBe(false)
     expect(screen.getByText("Off")).toBeTruthy()
-    expect(screen.getByText("Off for this deployment.")).toBeTruthy()
+    expect(screen.getByText("Off for all tenants.")).toBeTruthy()
     expect(screen.queryByRole("switch", { name: "SSH key login" })).toBeNull()
     expect(
       screen.getByRole("link", { name: "Integrations" }).getAttribute("href")
     ).toBe("/settings/integrations")
     expect(apiMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("the Save button", () => {
+  const button = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: /^Save/ })
+
+  it("sends all changes in one go, and only the changes", async () => {
+    apiMock.mockResolvedValue(SETTINGS)
+    wrap(status({ enabled: true }))
+    await waitFor(() => expect(sw("SSH key login")).toBeTruthy())
+    expect(button().disabled).toBe(true)
+    fireEvent.click(sw("SSH key login"))
+    fireEvent.click(sw("nmap"))
+    fireEvent.click(sw("WinRM over HTTPS"))
+    fireEvent.click(sw("WinRM over HTTPS"))
+    expect(button().disabled).toBe(false)
+    save()
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        "/api/discovery/settings/",
+        expect.objectContaining({
+          body: JSON.stringify({ transports: { ssh_key: false }, nmap: true }),
+        })
+      )
+    )
+    expect(
+      apiMock.mock.calls.filter(([, i]) => i?.method === "PATCH")
+    ).toHaveLength(1)
+  })
+
+  it("is off again when a change is taken back", async () => {
+    apiMock.mockResolvedValue(SETTINGS)
+    wrap(status({ enabled: true }))
+    await waitFor(() => expect(sw("nmap")).toBeTruthy())
+    fireEvent.click(sw("nmap"))
+    fireEvent.click(sw("nmap"))
+    expect(button().disabled).toBe(true)
+  })
+
+  it("saves the settings before it switches Discovery off", async () => {
+    apiMock.mockImplementation((path) =>
+      Promise.resolve(
+        path === "/api/discovery/deployment/" ? status() : SETTINGS
+      )
+    )
+    wrap(status({ enabled: true }))
+    await waitFor(() => expect(sw("nmap")).toBeTruthy())
+    fireEvent.click(sw("All tenants"))
+    fireEvent.click(sw("nmap"))
+    save()
+    await waitFor(() =>
+      expect(
+        apiMock.mock.calls
+          .filter(([, i]) => i?.method === "PATCH")
+          .map(([path]) => path)
+      ).toEqual(["/api/discovery/settings/", "/api/discovery/deployment/"])
+    )
   })
 })
 
@@ -236,9 +303,11 @@ describe("the deny subnets", () => {
       )
     )
     wrap(status({ enabled: true }))
-    const box = await screen.findByRole("textbox", { name: "Deny subnets" })
+    const box = await screen.findByRole("textbox", {
+      name: "Never scan these prefixes",
+    })
     fireEvent.change(box, { target: { value: "10.20.0.0/16" } })
-    fireEvent.click(screen.getByRole("button", { name: "Save subnets" }))
+    save()
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         "/api/discovery/settings/",

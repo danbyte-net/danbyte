@@ -18,9 +18,18 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils.functional import cached_property
 
 from core.models import TimestampedModel
 from monitoring.secrets import EncryptedJSONField
+
+from . import write_modes
+
+
+def avatar_upload_to(instance, filename) -> str:
+    """A random name: the file is reachable only by its path, so the path
+    must not be guessable from the user."""
+    return f"avatars/{uuid.uuid4().hex}.webp"
 
 
 class UserProfile(TimestampedModel):
@@ -59,12 +68,25 @@ class UserProfile(TimestampedModel):
                    "tenant. Empty list on a reader/custom user means no "
                    "tenant access at all."),
     )
+    # Where the working site starts (auth_api.working_site) when a session
+    # opens in this site's tenant. A display filter, never a permission: it
+    # is checked against the user's grants each time it is read.
+    home_site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="+",
+    )
     prefs = models.JSONField(
         default=dict, blank=True,
         help_text=("Free-form user preferences blob (theme, density, default "
                    "page size, confirm-before-delete, etc.). The settings page "
                    "writes here; UI code reads via auth_api.user_prefs.get()."),
     )
+
+    # The time zone their browser had last, as /api/me/ was told: overwritten,
+    # never a history. Mails and bell messages to them are written in it
+    # (auth_api.user_prefs.datetime_prefs).
+    browser_timezone = models.CharField(
+        max_length=64, blank=True, default="", db_default="")
 
     # ─── Auth source + MFA ──────────────────────────────────────────────
     AUTH_SOURCE_CHOICES = [
@@ -115,6 +137,28 @@ class UserProfile(TimestampedModel):
     # shoulder or in a log can't be replayed inside its window.
     totp_last_used_step = models.BigIntegerField(null=True, blank=True, editable=False)
 
+    # ─── Avatar ─────────────────────────────────────────────────────────
+    # A 256px square WebP re-encoded on upload (auth_api.avatars), under a
+    # random name in media/avatars/, served only to signed-in users. Blank =
+    # initials on the colour below.
+    avatar = models.FileField(
+        upload_to=avatar_upload_to, max_length=255, blank=True,
+        default="", db_default="",
+    )
+    # A key of auth_api.avatars.PALETTE; blank = derived from the user id.
+    avatar_color = models.CharField(
+        max_length=16, blank=True, default="", db_default="",
+    )
+
+    # ─── Working hours ──────────────────────────────────────────────────
+    # What the person says themselves, in the shape contacts use
+    # (api.business_hours). Where a contact is linked to the account, that
+    # contact's hours are the ones shown (auth_api.working_hours).
+    working_hours = models.JSONField(default=dict, blank=True, db_default={})
+    working_hours_tz = models.CharField(
+        max_length=63, blank=True, default="", db_default="",
+    )
+
     class Meta:
         ordering = ["user__username"]
         constraints = [
@@ -131,6 +175,25 @@ class UserProfile(TimestampedModel):
         return self.user.get_username()
 
 
+class LastSeen(models.Model):
+    """When a person last used Danbyte: one time, overwritten, at most once a
+    minute (auth_api.last_seen). A table of its own, so no copy of it ends up
+    in a change log entry or an edit's version."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True,
+        related_name="last_seen",
+    )
+    at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "last seen"
+        verbose_name_plural = "last seen"
+
+    def __str__(self) -> str:
+        return f"{self.user_id}: {self.at}"
+
+
 class GroupProfile(TimestampedModel):
     """Sidecar for Django ``auth.Group`` - a description + a built-in flag so the
     seeded Administrator / Operator / Read-only groups can't be deleted."""
@@ -143,6 +206,85 @@ class GroupProfile(TimestampedModel):
 
     class Meta:
         ordering = ["group__name"]
+
+    def __str__(self) -> str:
+        return self.group.name
+
+
+class GroupStartDashboard(TimestampedModel):
+    """The dashboard a group's members start on, in one tenant.
+
+    A sidecar like :class:`GroupProfile`, but one per tenant: groups are
+    deployment-wide and dashboards belong to a tenant. Either a built-in
+    dashboard by its name in ``core.builtin_dashboards`` or a named one. It
+    only says where ``/`` starts and gives nobody access: it is followed while
+    the dashboard is shared with the group (``core.dashboards``).
+    """
+
+    group = models.ForeignKey(
+        "auth.Group", on_delete=models.CASCADE, related_name="start_dashboards"
+    )
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="group_start_dashboards"
+    )
+    built_in = models.CharField(max_length=32, blank=True, default="")
+    dashboard = models.ForeignKey(
+        "core.Dashboard", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        verbose_name = "group starting dashboard"
+        verbose_name_plural = "group starting dashboards"
+        ordering = ["group__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["group", "tenant"], name="uniq_group_start_dashboard"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(dashboard__isnull=True) & ~models.Q(built_in=""))
+                    | models.Q(dashboard__isnull=False, built_in="")
+                ),
+                name="group_start_dashboard_one_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.group.name
+
+
+class SiteAccessGroup(TimestampedModel):
+    """A group made by the local IT setup (``auth_api.site_access``): the group
+    of one site, or the tenant's Head office when ``site`` is null.
+
+    Groups are deployment-wide and found again by this row, never by name: two
+    tenants may each have a site "North", and a group somebody made by hand may
+    already be called "North IT". It gives nobody access; the grants do.
+    """
+
+    group = models.OneToOneField(
+        "auth.Group", on_delete=models.CASCADE, related_name="site_access"
+    )
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="site_access_groups"
+    )
+    # CASCADE, not SET_NULL: a deleted site's group must not read as Head office.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="access_groups",
+    )
+
+    class Meta:
+        verbose_name = "site access group"
+        verbose_name_plural = "site access groups"
+        ordering = ["group__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "site"], nulls_distinct=False,
+                name="uniq_site_access_group",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.group.name
@@ -515,6 +657,14 @@ class SamlLoginState(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
+    # A request that only confirms it is still the same person (auth_api.prove):
+    # its answer never signs anybody in. ``proof_at`` is when it did confirm.
+    proof_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="+")
+    proof_at = models.DateTimeField(null=True, blank=True)
+    # Hash of the ticket the answering browser got; the one that asked hands it in.
+    proof_ticket = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     class Meta:
         indexes = [models.Index(fields=["created_at"])]
@@ -543,12 +693,10 @@ class ApiToken(TimestampedModel):
     last_used_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     # ``read`` refuses every unsafe method at the authentication layer, so it
-    # holds for every view regardless of its own permission classes.
-    scope = models.CharField(
-        max_length=8,
-        choices=[("full", "Full"), ("read", "Read only")],
-        default="full",
-    )
+    # holds for every view regardless of its own permission classes; ``propose``
+    # lets a write only into a change set (planning.proposing). What counts is
+    # ``mode``: the tenant may allow less.
+    scope = models.CharField(max_length=8, choices=write_modes.CHOICES, default="full")
     # ``run`` tokens are minted by the platform for one script run: hidden from
     # the owner's token list, short-lived, purged once expired.
     kind = models.CharField(
@@ -556,6 +704,12 @@ class ApiToken(TimestampedModel):
         choices=[("user", "User"), ("run", "Run")],
         default="user",
     )
+    # The script run a ``run`` token was made for.
+    run_id = models.UUIDField(null=True, blank=True)
+    #: May answer ``reveal`` and its like (auth_api.prove): set by somebody who
+    #: may reveal, after proving it's them. Counts only while it writes live and
+    #: the install allows it.
+    reads_secrets = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-created_at"]
@@ -563,9 +717,16 @@ class ApiToken(TimestampedModel):
     def __str__(self) -> str:
         return f"{self.name} ({self.prefix}…)"
 
+    @cached_property
+    def mode(self) -> str:
+        """``full``, ``propose`` or ``read``: its scope, or less when the tenant
+        allows less."""
+        kind = "script" if self.kind == "run" else "token"
+        return write_modes.lowest(self.scope, write_modes.cap(self.tenant_id, kind))
+
     @property
     def read_only(self) -> bool:
-        return self.scope == "read"
+        return self.mode == write_modes.READ
 
     @property
     def is_expired(self) -> bool:

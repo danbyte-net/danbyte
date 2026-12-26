@@ -20,6 +20,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /**
@@ -62,6 +63,7 @@ export function NATRuleForm({
 }) {
   const isEdit = !!rule
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(rule, "/api/nat-rules/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(rule?.name ?? "")
@@ -122,6 +124,7 @@ export function NATRuleForm({
         objectType: "api.natrule",
         endpoint: "/api/nat-rules/",
         id: isEdit ? rule.id : undefined,
+        base: opened,
         payload: {
           name: name.trim(),
           kind,
@@ -188,6 +191,7 @@ export function NATRuleForm({
               error={fieldErrors.protocol}
             />
             <DevicePicker
+              allSites
               label="Firewall"
               hint="optional - the device enforcing the rule"
               value={deviceId}
@@ -224,6 +228,7 @@ export function NATRuleForm({
 
           <FormSection title="Restrict to" card>
             <PrefixPicker
+              allSites
               label="Source prefix"
               hint="optional - who the rule applies to"
               value={sourcePrefixId}
@@ -231,6 +236,7 @@ export function NATRuleForm({
               error={fieldErrors.source_prefix_id}
             />
             <IpPicker
+              allSites
               label="Source address"
               hint="optional"
               value={sourceIpId}
@@ -243,6 +249,7 @@ export function NATRuleForm({
         <FormColumn>
           <FormSection title="Outside" card>
             <IpPicker
+              allSites
               label="External address"
               hint="the address reached from outside"
               value={externalIpId}
@@ -264,6 +271,7 @@ export function NATRuleForm({
 
           <FormSection title="Inside" card>
             <IpPicker
+              allSites
               label="Internal address"
               hint="what it is translated to"
               value={internalIpId}

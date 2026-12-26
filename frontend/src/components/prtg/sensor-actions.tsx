@@ -199,6 +199,7 @@ export function AcknowledgeDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/prtg/sensors/{}/{}/"
             disabled={act.isPending}
             onClick={() =>
               act.mutate(
@@ -275,6 +276,7 @@ export function SensorActionsMenu({ sensor }: { sensor: PrtgSensor }) {
           )}
           {sensor.paused ? (
             <DropdownMenuItem
+              writes="POST /api/prtg/sensors/{}/{}/"
               disabled={act.isPending}
               onSelect={() =>
                 act.mutate({ sensors: one, act: { kind: "resume" } })
@@ -285,6 +287,7 @@ export function SensorActionsMenu({ sensor }: { sensor: PrtgSensor }) {
           ) : (
             PAUSES.map((p) => (
               <DropdownMenuItem
+                writes="POST /api/prtg/sensors/{}/{}/"
                 key={p.label}
                 disabled={act.isPending}
                 onSelect={() =>
@@ -321,6 +324,7 @@ export function LinkActionsMenu({ link }: { link: PrtgDeviceLink }) {
         </DropdownMenuLabel>
         {paused ? (
           <DropdownMenuItem
+            writes="POST /api/prtg/links/{}/{}/"
             disabled={act.isPending}
             onSelect={() => act.mutate({ link, resume: true })}
           >
@@ -329,6 +333,7 @@ export function LinkActionsMenu({ link }: { link: PrtgDeviceLink }) {
         ) : (
           PAUSES.map((p) => (
             <DropdownMenuItem
+              writes="POST /api/prtg/links/{}/{}/"
               key={p.label}
               disabled={act.isPending}
               onSelect={() => act.mutate({ link, minutes: p.minutes })}
@@ -394,6 +399,7 @@ export function SensorBulkBar({
             <DropdownMenuContent align="center">
               {PAUSES.map((p) => (
                 <DropdownMenuItem
+                  writes="POST /api/prtg/sensors/{}/{}/"
                   key={p.label}
                   onSelect={() =>
                     run(live, { kind: "pause", minutes: p.minutes })
@@ -405,6 +411,7 @@ export function SensorBulkBar({
             </DropdownMenuContent>
           </DropdownMenu>
           <Button
+            writes="POST /api/prtg/sensors/{}/{}/"
             size="sm"
             variant="ghost"
             className="h-7 px-2"

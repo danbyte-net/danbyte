@@ -97,7 +97,8 @@ class Uplink:
     count: int
 
     def payload(self) -> dict:
-        return {"is": self.is_uplink, "mode": self.mode, "reasons": self.reasons}
+        return {"is": self.is_uplink, "mode": self.mode,
+                "reasons": [dict(r) for r in self.reasons]}
 
 
 def _flags_qs(tenant):

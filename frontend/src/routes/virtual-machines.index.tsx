@@ -16,6 +16,7 @@ import { DataTable } from "@/components/data-table"
 import { buildVmColumns } from "@/components/columns/vm-columns"
 import { usePrtgVmStates } from "@/components/columns/prtg-columns"
 import { useEolSettings } from "@/components/cells/eol-cell"
+import { useDiscoveryStatus } from "@/components/discovery/status"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import {
   AvailabilityFramePicker,
@@ -25,6 +26,7 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { wireFacetColumns } from "@/components/table-filters"
 import { VmDeleteDialog } from "@/components/vm-delete-dialog"
 import { VmBulkBar } from "@/components/vm-bulk-bar"
+import { useCanSetLogin } from "@/components/logins/set-login"
 import { useCanApplyProfiles } from "@/components/device-profile-bulk"
 import { useMe } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -73,6 +75,7 @@ const VM_FACETS = [
   "eol",
   "software_version",
   "software_target",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "tags",
@@ -87,14 +90,16 @@ function VirtualMachinesPage() {
   const [deleting, setDeleting] = useState<VirtualMachine | null>(null)
   const [selected, setSelected] = useState<VirtualMachine[]>([])
   const canProfiles = useCanApplyProfiles()
+  const canSetLogin = useCanSetLogin("virtualmachine")
   const { device } = Route.useSearch()
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
+  const updatesOn = !!useDiscoveryStatus().data?.active
 
   // One page at a time from the server (#482).
   const facetColumns = useMemo(
-    () => buildVmColumns({ eol: eolOn, vulns: vulnsOn }),
-    [eolOn, vulnsOn]
+    () => buildVmColumns({ eol: eolOn, vulns: vulnsOn, updates: updatesOn }),
+    [eolOn, vulnsOn, updatesOn]
   )
   const list = useServerList<VirtualMachine>({
     endpoint: "/api/virtual-machines/",
@@ -124,28 +129,26 @@ function VirtualMachinesPage() {
   const sla = useSlaStatus("vm", vmIds)
   const prtg = usePrtgVmStates()
 
-  const columns = useMemo<ColumnDef<VirtualMachine>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<VirtualMachine>[]>(
     () =>
-      wireFacetColumns(
-        buildVmColumns({
-          selection: true,
-          humanIds,
-          eol: eolOn,
-          vulns: vulnsOn,
-          monitoring,
-          prtg,
-          sla: { entries: sla.entries, frame: sla.frame },
-          actions: {
-            editTo: "/virtual-machines/$id/edit",
-            editParams: (vm) => ({ id: vm.id }),
-            canEdit: () => canEdit,
-            onDelete: handleDelete,
-            canDelete: () => canDelete,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
+      buildVmColumns({
+        selection: true,
+        humanIds,
+        eol: eolOn,
+        vulns: vulnsOn,
+        updates: updatesOn,
+        monitoring,
+        prtg,
+        sla: { entries: sla.entries, frame: sla.frame },
+        actions: {
+          editTo: "/virtual-machines/$id/edit",
+          editParams: (vm) => ({ id: vm.id }),
+          canEdit: () => canEdit,
+          onDelete: handleDelete,
+          canDelete: () => canDelete,
+        },
+      }),
     [
       handleDelete,
       canEdit,
@@ -153,13 +156,16 @@ function VirtualMachinesPage() {
       humanIds,
       eolOn,
       vulnsOn,
+      updatesOn,
       monitoring,
       prtg,
       sla.entries,
       sla.frame,
-      selectedValues,
-      toggleValue,
     ]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   const { rail, allIds, total } = list
@@ -215,7 +221,7 @@ function VirtualMachinesPage() {
         vm={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
-      {(canEdit || canDelete || canProfiles) && (
+      {(canEdit || canDelete || canProfiles || canSetLogin) && (
         <VmBulkBar
           selected={selected}
           onCleared={() => setSelected([])}

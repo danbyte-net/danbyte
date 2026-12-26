@@ -29,7 +29,9 @@ export function SyncStatusBadge({
     return <span className="text-xs text-muted-foreground">never synced</span>
 
   const failed = status !== "ok"
-  const notes = failed ? [error || "No error detail recorded."] : skipped ?? []
+  const notes = failed
+    ? [error || "No error detail recorded."]
+    : (skipped ?? [])
   if (!failed && notes.length === 0)
     return (
       <Badge variant="success" className="text-[10px]">
@@ -44,9 +46,7 @@ export function SyncStatusBadge({
           variant={failed ? "destructive" : "warning"}
           className="text-[10px]"
         >
-          {failed
-            ? "failed"
-            : `ok · ${notes.length} skipped`}
+          {failed ? "failed" : `ok · ${notes.length} skipped`}
         </Badge>
       </TooltipTrigger>
       <TooltipContent variant="panel" className="max-w-96">

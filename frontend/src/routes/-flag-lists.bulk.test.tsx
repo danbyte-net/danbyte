@@ -73,6 +73,7 @@ const ROW = {
     on_create: true,
     on_update: true,
     on_delete: false,
+    on_import: false,
     payload_url: "https://hooks.example/x",
     http_method: "POST",
     http_content_type: "application/json",

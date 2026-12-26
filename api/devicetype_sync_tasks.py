@@ -51,43 +51,49 @@ def preview_sync(device_type, user, tenant) -> dict:
     """
     from auth_api import rbac
 
-    from .models import diff_device_components
+    from .component_diff import diffs
+    from .models import IPAddress
 
-    rows: list[dict] = []
-    totals = {"devices": 0, "changing": 0, "skipped": 0, "extra_with_ips": 0}
-    for device in devices_for_sync(device_type):
-        totals["devices"] += 1
-        if not rbac.can_act_on(user, tenant, "device", "change", device):
-            totals["skipped"] += 1
-            continue
-        diff = diff_device_components(device)
-        if not diff:
-            continue
-        totals["changing"] += 1
-        add = sum(len(v.get("add", [])) for v in diff.values())
-        extra = sum(len(v.get("extra", [])) for v in diff.values())
+    devices = devices_for_sync(device_type)
+    total = devices.count()
+    mine = {d.pk: d for d in rbac.restrict_queryset(
+        devices, user, tenant, "device", "change")}
+    changing = [(d, diff) for d, diff in diffs(mine.values(), device_type) if diff]
+    with_ips = _extra_with_ips(changing, IPAddress)
+    rows = [{
+        "id": str(d.id),
+        "name": d.name,
+        "add": sum(len(v["add"]) for v in diff.values()),
+        "extra": sum(len(v["extra"]) for v in diff.values()),
+        "interfaces_with_ips": with_ips.get(d.pk, 0),
+    } for d, diff in changing[:100]]
+    totals = {
+        "devices": total,
+        "changing": len(changing),
+        "skipped": total - len(mine),
         # Deleting an interface that carries addresses drops those links, so
-        # the count is surfaced before anyone ticks "remove extra".
-        with_ips = (
-            device.interfaces.filter(
-                name__in=diff.get("interfaces", {}).get("extra", []),
-                ip_addresses__isnull=False,
-            )
-            .distinct()
-            .count()
-            if diff.get("interfaces", {}).get("extra")
-            else 0
-        )
-        totals["extra_with_ips"] += with_ips
-        if len(rows) < 100:
-            rows.append({
-                "id": str(device.id),
-                "name": device.name,
-                "add": add,
-                "extra": extra,
-                "interfaces_with_ips": with_ips,
-            })
+        # the count is shown before anyone ticks "remove extra".
+        "extra_with_ips": sum(with_ips.values()),
+    }
     return {"totals": totals, "devices": rows}
+
+
+def _extra_with_ips(changing, IPAddress) -> dict:
+    """``{device id: how many of its extra interfaces carry addresses}``."""
+    extra = {(d.pk, name) for d, diff in changing
+             for name in diff.get("interfaces", {}).get("extra", ())}
+    out: dict = {}
+    if not extra:
+        return out
+    ids = list({pk for pk, _ in extra})
+    for i in range(0, len(ids), 1000):
+        used = IPAddress.objects.filter(
+            assigned_interface__device__in=ids[i:i + 1000]).order_by().values_list(
+            "assigned_interface__device", "assigned_interface__name").distinct()
+        for pk, name in used:
+            if (pk, name) in extra:
+                out[pk] = out.get(pk, 0) + 1
+    return out
 
 
 def run_devicetype_component_sync(run_id: str) -> None:
@@ -97,6 +103,7 @@ def run_devicetype_component_sync(run_id: str) -> None:
 
     from auth_api import rbac
 
+    from .component_diff import diffs
     from .models import DeviceType, DeviceTypeImportRun, sync_device_components
 
     run = DeviceTypeImportRun.objects.filter(id=run_id).first()
@@ -124,7 +131,7 @@ def run_devicetype_component_sync(run_id: str) -> None:
         run.progress = dict(progress)
         run.save(update_fields=["progress"])
 
-        for device in devices:
+        for device, diff in diffs(devices, dt):
             try:
                 # Re-checked here, not trusted from enqueue time: the grant or
                 # the device's site may have changed since.
@@ -133,6 +140,8 @@ def run_devicetype_component_sync(run_id: str) -> None:
                 ):
                     progress["skipped"] += 1
                     continue
+                if not diff:
+                    continue  # as the type has it
                 result = sync_device_components(
                     device, remove_extra=remove_extra
                 )

@@ -25,6 +25,9 @@ from rest_framework import serializers
 from core.hidden_fields import PermissionHiddenFieldsMixin, hidden_related_spec
 from core.models import Tag, Tenant, TenantGroup
 from core.tags import tags_of
+from auth_api.people_scope import ANOTHER as ANOTHER_USER
+from auth_api.people_scope import MasksCustomFields, keep_hidden
+from auth_api.people_scope import current as people_now
 from .listed import ListedManySerializer, listed
 from .list_table import TableSerializerMixin
 from customization.models import (
@@ -34,6 +37,8 @@ from routing.models import RoutingKeychain
 from . import raised_floor_geometry as rfg
 from .rooms import reconcile_room
 from .dcim_choices import PLUGGABLE_INTERFACE_TYPES
+from .key_exchange import BY_KEY as KEY_EXCHANGES
+from .key_exchange import assess_profile, assess_tunnel, group_judgement, group_label
 from .models import (
     RackKit,
     Antenna, AntennaTemplate, Application,
@@ -55,7 +60,7 @@ from .models import (
     AreaType, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
     SensitivityLabel,
     FrontPortTemplate, InterfaceTemplate,
-    IPAddress, IPRange, IPRole, Status, Interface, MACAddress, Manufacturer,
+    IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress, Manufacturer,
     AccessoryType,
     DeviceBay, DeviceBayTemplate, InventoryItem, InventoryItemTemplate,
     TopologyView,
@@ -80,7 +85,7 @@ from .models import (
     VRF, Zone,
     WirelessLAN, WirelessLANGroup,
     Tunnel, TunnelGroup, TunnelTermination, IPSecProfile,
-    L2VPN, L2VPNTermination, VirtualChassis,
+    L2VPN, L2VPNTermination, Station, VirtualChassis,
     materialize_device_components,
 )
 from .capacity import (
@@ -262,7 +267,48 @@ def _ip_norm(value):
         return value
 
 
-class NumIdModelSerializer(serializers.ModelSerializer):
+class LocalEntriesMixin:
+    """Keeps a row to the catalog entries its site may use (api.local_use),
+    for every serializer that writes one. In ``run_validation``, as many
+    serializers override ``validate`` without calling super."""
+
+    def run_validation(self, data=empty):
+        attrs = super().run_validation(data)
+        if isinstance(attrs, dict):
+            self._check_local_entries(attrs)
+        return attrs
+
+    def _check_local_entries(self, attrs) -> None:
+        from api import local_use
+        from api.views import _get_active_tenant
+
+        model = getattr(getattr(self, "Meta", None), "model", None)
+        request = self.context.get("request")
+        top = self.parent is None or isinstance(self.parent, serializers.ListSerializer)
+        if model is None or request is None or not top or local_use.uses_of(model) is None:
+            return
+        instance = self.instance if isinstance(self.instance, model) else None
+        tenant = _get_active_tenant(request)
+        user = getattr(request, "user", None)
+        only = getattr(request, "_rbac_editable_sites", None)
+        errors = local_use.check_row(
+            model, attrs, instance, user, tenant,
+            editable=next(iter(only)) if isinstance(only, set) and len(only) == 1 else None)
+        site = attrs.get("owning_site")
+        if (not errors and site is not None and instance is not None
+                and model in local_use.catalogs() and site.pk != instance.owning_site_id
+                and local_use.applies(tenant)):
+            said = local_use.elsewhere_message(
+                instance, local_use.used_elsewhere(instance, site, user, tenant))
+            if said:
+                errors = {"owning_site": said}
+        if errors:
+            names = {f.source: name for name, f in self.fields.items() if not f.read_only}
+            raise serializers.ValidationError(
+                {names.get(k, k): [v] for k, v in errors.items()})
+
+
+class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
     that carries it (``NumIdMixin``), so every object surfaces its per-tenant
     human-readable number without each serializer re-listing the field (#82).
@@ -323,6 +369,8 @@ class NumIdModelSerializer(serializers.ModelSerializer):
         if attrs.get("slug"):
             return attrs
         if self.instance is not None and getattr(self.instance, "slug", ""):
+            # An emptied slug field keeps the slug it had.
+            attrs.pop("slug", None)
             return attrs
         source = (
             attrs.get("name")
@@ -429,6 +477,8 @@ _PARENT_TENANT_PATH = {
     "ModuleBay": "device__tenant",
     "Module": "device__tenant",
     "InventoryItem": "device__tenant",
+    "DeviceBay": "device__tenant",
+    "Antenna": "device__tenant",
 }
 
 # Models whose ownership is not one lookup path: the Q a row of the tenant
@@ -492,8 +542,37 @@ class TenantScopedPrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
             scoped = qs.filter(**{path: tenant})
         return _site_fence(scoped, request, tenant)
 
+    def to_internal_value(self, data):
+        """The row's own value may always be sent back unchanged, also one
+        its reader could not pick: a form sends every field, and a device
+        with another site's local role was not to be saved at all (#610)."""
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError:
+            kept = self._value_kept(data)
+            if kept is None:
+                raise
+            return kept
 
-class TenantScopedModelSerializer(serializers.ModelSerializer):
+    def _value_kept(self, data):
+        from django.db.models import Model
+
+        many = isinstance(self.parent, serializers.ManyRelatedField)
+        field = self.parent if many else self
+        instance = getattr(field.parent, "instance", None)
+        attrs = getattr(field, "source_attrs", None) or []
+        if not isinstance(instance, Model) or len(attrs) != 1 or not data:
+            return None
+        current = getattr(instance, attrs[0], None)
+        if many:
+            current = next((o for o in current.all() if str(o.pk) == str(data)), None) if (
+                hasattr(current, "all")) else None
+        elif not isinstance(current, Model) or str(current.pk) != str(data):
+            return None
+        return current
+
+
+class TenantScopedModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """A ``ModelSerializer`` whose generated relation fields are
     :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
     ``Meta.fields`` resolves only inside the active tenant (and, under site
@@ -559,6 +638,22 @@ class OwningSiteSerializerMixin(serializers.Serializer):
     def get_owning_site(self, obj) -> dict | None:
         s = getattr(obj, "owning_site", None)
         return {"id": str(s.id), "name": s.name} if s else None
+
+
+class CopyOriginSerializerMixin(serializers.Serializer):
+    """A local copy's origin (api.type_copies): ``copied_from`` =
+    ``{id, name} | null``, ``copied_at``. Read only."""
+
+    copied_from = serializers.SerializerMethodField()
+    copied_at = serializers.DateTimeField(read_only=True)
+
+    def get_copied_from(self, obj) -> dict | None:
+        if getattr(obj, "copied_from_id", None) is None:
+            return None
+        name = getattr(obj, "copied_from_name", None)
+        if name is None:
+            name = obj.copied_from.name
+        return {"id": str(obj.copied_from_id), "name": name}
 
 
 class ObjectPermsSerializerMixin(serializers.Serializer):
@@ -675,7 +770,7 @@ class ObjectPermsSerializerMixin(serializers.Serializer):
         return allowed
 
 
-class TaggableSerializerMixin:
+class TaggableSerializerMixin(MasksCustomFields):
     """Persist ``tags`` for serializers backed by django-taggit's
     ``TaggableManager``. Without this, DRF's default ``create()`` /
     ``update()`` silently drops the value because ``tags`` isn't a real
@@ -743,7 +838,7 @@ def resolve_tag_ids(request, value, field: str = "tag_ids") -> list:
     return ser.validated_data["tag_ids"]
 
 
-class CustomFieldsSerializerMixin:
+class CustomFieldsSerializerMixin(MasksCustomFields):
     """Field-level validation of ``custom_fields`` against the active tenant's
     custom-field definitions. Subclasses set ``cf_model`` to the model slug
     (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
@@ -857,7 +952,15 @@ class TenantGroupSerializer(serializers.ModelSerializer):
                             "created_at", "updated_at"]
 
 
-class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
+class TenantPictureMixin(serializers.Serializer):
+    picture = serializers.SerializerMethodField(help_text=(
+        "``{url, ground}``, or null. ``ground`` is ``light`` or ``dark``: what it reads on."))
+
+    def get_picture(self, obj) -> dict | None:
+        return {"url": obj.picture.url, "ground": obj.picture_ground} if obj.picture else None
+
+
+class TenantSerializer(TenantPictureMixin, DocumentCountSerializerMixin, NumIdModelSerializer):
     """Full read+write tenant. Stat counts come back so the list page can
     show rollups without an extra round trip."""
 
@@ -870,6 +973,31 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     prefix_count = serializers.SerializerMethodField()
     vlan_count = serializers.SerializerMethodField()
     ip_count = serializers.SerializerMethodField()
+    #: A background run is deleting it: nobody can work in it.
+    deleting = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField(help_text=(
+        "``{change, delete}``: what you may do with this tenant, by your rights in it."))
+
+    def get_deleting(self, obj) -> bool:
+        return obj.deleting_at is not None
+
+    def get_permissions(self, obj) -> dict[str, bool]:
+        from auth_api import rbac
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not getattr(user, "is_authenticated", False):
+            return {"change": False, "delete": False}
+        if not hasattr(self, "_writable"):
+            self._writable = {}
+        if obj.pk not in self._writable.get("asked", ()):
+            # Asked once for the whole page.
+            page = getattr(self.parent, "instance", None)
+            page = page if isinstance(page, (list, tuple)) and obj in page else [obj]
+            self._writable = {"asked": {t.pk for t in page}, **{
+                action: rbac.writable_tenants(user, page, action, request.auth)
+                for action in ("change", "delete")}}
+        return {action: obj.pk in self._writable[action] for action in ("change", "delete")}
 
     # The list annotates the four counts (``*_n``); a single tenant counts.
     # Either way only the rows the reader may view in that tenant (#448).
@@ -892,7 +1020,8 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     class Meta:
         model = Tenant
         fields = [
-            "id", "name", "slug", "color", "description", "is_active",
+            "id", "name", "slug", "color", "picture", "description", "is_active",
+            "deleting", "permissions",
             "group", "group_id",
             "site_count", "prefix_count", "vlan_count", "ip_count",
             "created_at", "updated_at", "document_count",
@@ -900,12 +1029,12 @@ class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class TenantPickerSerializer(NumIdModelSerializer):
+class TenantPickerSerializer(TenantPictureMixin, NumIdModelSerializer):
     """Light tenant shape - used by the topbar switcher and combo pickers."""
 
     class Meta:
         model = Tenant
-        fields = ["id", "name", "slug", "color", "is_active"]
+        fields = ["id", "name", "slug", "color", "picture", "is_active"]
 
 
 class TagListSerializer(serializers.ListSerializer):
@@ -923,9 +1052,17 @@ class TagSerializer(NumIdModelSerializer):
     # Kept minimal on purpose: this is embedded read-only in every taggable
     # object's serializer (Prefix, IP, VRF, …). Do NOT add a usage count here
     # - it would fire one COUNT per tag per row on every list page.
+    automatic = serializers.SerializerMethodField(help_text=(
+        "Set by a rule: ``{since, rules: [{id, name, kind}]}``, kind ``tag_rule`` or "
+        "``compliance_rule``. null = set by hand."))
+
+    def get_automatic(self, obj) -> dict | None:
+        # Read with the object's tags (core.tag_manager); a tag on its own has none.
+        return getattr(obj, "automatic", None)
+
     class Meta:
         model = Tag
-        fields = ["id", "name", "slug", "color", "text_color"]
+        fields = ["id", "name", "slug", "color", "text_color", "automatic"]
         list_serializer_class = TagListSerializer
 
 
@@ -1035,6 +1172,18 @@ class StatusMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "text_color"]
 
 
+class ArrivalSerializerMixin(serializers.Serializer):
+    """``arrival``: ``due`` or ``late`` while the status is a planned one,
+    else null (api.arrival)."""
+
+    arrival = serializers.SerializerMethodField()
+
+    def get_arrival(self, obj) -> str | None:
+        from .arrival import arrival
+
+        return arrival(obj)
+
+
 def offered_status(value, model, instance):
     """``value`` when the catalog offers it to ``model`` - the pickers show
     only those, and the API holds to it too. An object already wearing
@@ -1140,7 +1289,7 @@ class VLANSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Custom
 
         if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             raise serializers.ValidationError(
-                "Enter a 7-char hex colour like #10b981, or leave it empty."
+                "Enter a 7-char hex color like #10b981, or leave it empty."
             )
         return value.lower()
 
@@ -1341,6 +1490,24 @@ class SiteSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumId
             object_type="api.site", object_id=obj.id
         ).count()
 
+    def validate_code(self, value):
+        value = (value or "").strip()
+        if not value:
+            return ""
+        if self.instance is not None:
+            tenant = self.instance.tenant
+        else:
+            from api.views import _get_active_tenant
+
+            request = self.context.get("request")
+            tenant = _get_active_tenant(request) if request else None
+        qs = Site.objects.filter(tenant=tenant, code__iexact=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if tenant is not None and qs.exists():
+            raise serializers.ValidationError("Another site already uses this short name.")
+        return value
+
     def validate_time_zone(self, value):
         if not value:
             return value
@@ -1359,7 +1526,7 @@ class SiteSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumId
     class Meta:
         model = Site
         fields = [
-            "id", "name", "region", "region_id", "location", "address",
+            "id", "name", "code", "region", "region_id", "location", "address",
             "description",
             "time_zone",
             "latitude", "longitude",
@@ -1460,6 +1627,12 @@ class VRFSerializer(DocumentCountSerializerMixin, OwningSiteSerializerMixin, Obj
         write_only=True, required=False, many=True,
     )
 
+    enforce_unique = serializers.BooleanField(
+        required=False,
+        help_text="Has no effect: a prefix or address is always unique in its VRF. "
+                  "Kept for existing scripts.",
+    )
+
     # The list viewset annotates these once per page (#196); a lone instance
     # (create/update responses) falls back to a live count. Either way only
     # the rows the reader may view: a VRF spans sites (#448).
@@ -1550,6 +1723,14 @@ def prefix_descendant_counts(prefixes, request=None) -> dict:
     return out
 
 
+class PrefixRoleMiniSerializer(NumIdModelSerializer):
+    text_color = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = PrefixRole
+        fields = ["id", "name", "slug", "color", "text_color"]
+
+
 class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write shape for the /prefixes list page in v2.
 
@@ -1571,6 +1752,7 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
     # ── read-only nested projections ────────────────────────────────────
     site = SiteMiniSerializer(read_only=True)
     vlan = VLANMiniSerializer(read_only=True)
+    role = PrefixRoleMiniSerializer(read_only=True)
     # The VLAN says one VRF, the prefix sits in another: worth a warning on
     # the page rather than a silent disagreement.
     vlan_vrf_mismatch = serializers.SerializerMethodField()
@@ -1690,6 +1872,8 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
                 "Include a prefix length in CIDR notation, "
                 "e.g. 10.0.10.0/24 or 2001:db8:1::/64."
             )
+        if "%" in raw:
+            raise serializers.ValidationError("A prefix takes no zone id (%…).")
         try:
             net = ipaddress.ip_network(raw, strict=True)
         except ValueError as exc:
@@ -1823,6 +2007,10 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
         source="location", queryset=Location.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+    role_id = TenantScopedPrimaryKeyRelatedField(
+        source="role", queryset=PrefixRole.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
@@ -1836,18 +2024,18 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
     def validate(self, attrs):
         """Pre-save IPAM checks so a bad CIDR is a clean 400, never a DB 500.
 
-        1. Exact duplicate `(tenant, vrf, cidr)` - the DB unique constraint
-           would otherwise raise an uncaught IntegrityError.
-        2. When the VRF has `enforce_unique` on, a *partial* overlap - two
-           prefixes where neither contains the other (a real collision, not the
-           normal /16 ⊃ /24 nesting). Gated on the flag so existing hierarchies
-           aren't retroactively rejected.
+        An exact duplicate `(tenant, vrf, cidr)`: the DB unique constraint
+        would otherwise raise an uncaught IntegrityError.
         """
         attrs = super().validate(attrs)
         import ipaddress
 
+        from django.db.models import BooleanField
+        from django.db.models.expressions import RawSQL
+
         if self.instance is not None and "cidr" in attrs:
             self._refuse_stranding(attrs["cidr"])
+        self._check_role(attrs)
 
         request = self.context.get("request")
         if request is None:
@@ -1868,28 +2056,55 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
         except (ValueError, TypeError):
             raise serializers.ValidationError({"cidr": f"'{cidr}' is not a valid network."})
 
-        siblings = Prefix.objects.filter(tenant=tenant, vrf=vrf)
+        # The same network however it is stored (an old row can hold host
+        # bits): each contains the other. Two networks nest or are apart, so
+        # nothing else can collide, with ``enforce_unique`` or without.
+        siblings = Prefix.objects.filter(tenant=tenant, vrf=vrf).annotate(
+            _same=RawSQL(
+                '"api_prefix"."cidr"::inet >>= %s::inet '
+                'AND "api_prefix"."cidr"::inet <<= %s::inet',
+                (str(net), str(net)), output_field=BooleanField(),
+            )
+        ).filter(_same=True)
         if self.instance is not None:
             siblings = siblings.exclude(pk=self.instance.pk)
-
-        vrf_label = vrf.name if vrf else "the Global VRF"
-        enforce = vrf.enforce_unique if vrf else False
-        for other in siblings.only("cidr"):
-            on = other.network
-            if on is None:
-                continue
-            if on == net:
-                raise serializers.ValidationError(
-                    {"cidr": f"{cidr} already exists in {vrf_label}."}
-                )
-            if enforce and net.version == on.version and net.overlaps(on):
-                # A real collision only if neither contains the other.
-                if not (net.subnet_of(on) or on.subnet_of(net)):
-                    raise serializers.ValidationError(
-                        {"cidr": f"{cidr} overlaps {other.cidr} in {vrf_label} "
-                                 "(this VRF rejects overlapping prefixes)."}
-                    )
+        if siblings.exists():
+            vrf_label = vrf.name if vrf else "the Global VRF"
+            raise serializers.ValidationError(
+                {"cidr": f"{cidr} already exists in {vrf_label}."}
+            )
         return attrs
+
+    def _check_role(self, attrs):
+        """A role is global or local to the prefix's own site (the site the
+        write leaves it at: a location brings its site)."""
+        from .models import final_prefix_site, prefix_role_error
+
+        if not {"role", "site", "location"} & set(attrs):
+            return
+        inst = self.instance
+        role = attrs["role"] if "role" in attrs else getattr(inst, "role", None)
+        if role is None:
+            return
+        site = attrs["site"] if "site" in attrs else getattr(inst, "site", None)
+        location = (attrs["location"] if "location" in attrs
+                    else getattr(inst, "location", None))
+        site_id = final_prefix_site(location, site.pk if site is not None else None)
+        tenant_id = role.tenant_id
+        if inst is not None:
+            tenant_id = inst.tenant_id
+        else:
+            request = self.context.get("request")
+            if request is not None:
+                from api.views import _get_active_tenant
+
+                tenant = _get_active_tenant(request)
+                tenant_id = tenant.pk if tenant is not None else None
+        err = prefix_role_error(role, tenant_id, site_id)
+        if err:
+            key = ("role_id" if "role" in attrs
+                   else "site_id" if "site" in attrs else "location_id")
+            raise serializers.ValidationError({key: err})
 
     def _refuse_stranding(self, cidr):
         """A new CIDR must still hold every address and range on the prefix
@@ -1949,8 +2164,8 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
             "family", "utilisation_pct", "is_enumerable",
             "ip_count", "child_count", "has_descendants", "dhcp",
             "dns_record_count", "static_route_count",
-            "site", "vlan", "vlan_vrf_mismatch", "vrf", "location",
-            "vrf_id", "site_id", "vlan_id", "location_id", "tag_ids",
+            "site", "vlan", "vlan_vrf_mismatch", "vrf", "location", "role",
+            "vrf_id", "site_id", "vlan_id", "location_id", "role_id", "tag_ids",
             "gateway", "description", "auto_discover", "auto_assign_site",
             "allocate_from_ranges", "allocation", "auto_gateway",
             "monitoring_engine", "scan_exempt",
@@ -1973,11 +2188,16 @@ class VRFPickerSerializer(VRFMiniSerializer):
 
 
 class SitePickerSerializer(SiteMiniSerializer):
-    pass
+    class Meta(SiteMiniSerializer.Meta):
+        fields = [*SiteMiniSerializer.Meta.fields, "code"]
 
 
 class VLANPickerSerializer(VLANMiniSerializer):
-    pass
+    # Several sites have a VLAN 10 of the same name.
+    site = SiteMiniSerializer(read_only=True)
+
+    class Meta(VLANMiniSerializer.Meta):
+        fields = [*VLANMiniSerializer.Meta.fields, "site"]
 
 
 class TagPickerSerializer(TagSerializer):
@@ -2127,7 +2347,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
     # address only - it reads 0 on a list.
     list_columns_exclude = (
         "is_primary_for_device", "is_primary_for_vm", "is_secondary_for_device",
-        "is_oob_for_device", "certificate_count",
+        "is_oob_for_device", "certificate_count", "service_count",
     )
     status = StatusMiniSerializer(read_only=True)
     role = IPRoleMiniSerializer(read_only=True)
@@ -2227,6 +2447,14 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
         return CertificateAssignment.objects.filter(
             object_type="api.ipaddress", object_id=str(obj.id)
         ).count()
+
+    #: For the Services tab; 0 on a list, like the certificates.
+    service_count = serializers.SerializerMethodField()
+
+    def get_service_count(self, obj) -> int:
+        if not isinstance(self.instance, IPAddress):
+            return 0
+        return obj.services.count()
 
     # Write-side ids - same pattern as PrefixSerializer.
     status_id = TenantScopedPrimaryKeyRelatedField(
@@ -2472,7 +2700,7 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
             "is_secondary_for_device",
             "is_oob_for_device",
             "scope",
-            "certificate_count",
+            "certificate_count", "service_count",
             "description", "reservation_note",
             "custom_fields",
             "tags", "tag_ids",
@@ -2516,6 +2744,19 @@ class StatusSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
         """The status page's IPs tab: addresses only, not every object."""
         return _visible_count(self, obj, "ips")
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        inst = self.instance
+        planned = attrs.get("is_planned", inst.is_planned if inst is not None else False)
+        pauses = attrs.get("pauses_checks", inst.pauses_checks if inst is not None else False)
+        if pauses and not planned:
+            if "pauses_checks" in attrs:
+                raise serializers.ValidationError(
+                    {"pauses_checks": "Only a planned status pauses checks."})
+            # Unticking Planned unticks it too.
+            attrs["pauses_checks"] = False
+        return attrs
+
     def validate_monitoring_state(self, value):
         """A check state may be claimed by at most one status per tenant.
 
@@ -2554,8 +2795,8 @@ class StatusSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
             "owning_site", "owning_site_id", "permissions", "id", "name", "slug", "color", "text_color", "description",
                   "weight", "available_to", "default_for",
                   "is_available", "requires_note",
-                  "suppresses_alerts", "is_closed", "is_planned", "monitoring_state",
-                  "usage_count", "ip_count", "created_at", "updated_at"]
+                  "suppresses_alerts", "is_closed", "is_planned", "pauses_checks",
+                  "monitoring_state", "usage_count", "ip_count", "created_at", "updated_at"]
         read_only_fields = ["id", "text_color", "usage_count", "ip_count", "created_at",
                             "updated_at"]
 
@@ -2580,6 +2821,34 @@ class IPRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
         read_only_fields = ["id", "text_color", "usage_count", "created_at", "updated_at"]
 
 
+class PrefixRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, NumIdModelSerializer):
+    """Full read+write PrefixRole for the catalog page."""
+
+    text_color = serializers.CharField(read_only=True)
+    slug = serializers.SlugField(required=False, allow_blank=True)
+    usage_count = serializers.SerializerMethodField()
+
+    def get_usage_count(self, obj) -> int:
+        v = getattr(obj, "usage_count_annotated", None)
+        return v if v is not None else _visible_count(self, obj, "prefixes")
+
+    class Meta:
+        model = PrefixRole
+        fields = [
+            "owning_site", "owning_site_id", "permissions", "id", "name", "slug", "color",
+            "text_color", "description", "weight", "usage_count", "created_at", "updated_at"]
+        read_only_fields = ["id", "text_color", "usage_count", "created_at", "updated_at"]
+
+
+class PrefixRolePickerSerializer(NumIdModelSerializer):
+    text_color = serializers.CharField(read_only=True)
+    owning_site_id = serializers.UUIDField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = PrefixRole
+        fields = ["id", "name", "slug", "color", "text_color", "weight", "owning_site_id"]
+
+
 class StatusPickerSerializer(NumIdModelSerializer):
     text_color = serializers.CharField(read_only=True)
 
@@ -2588,7 +2857,7 @@ class StatusPickerSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "text_color",
                   "available_to", "default_for", "is_available",
                   "requires_note", "suppresses_alerts", "is_closed",
-                  "is_planned", "monitoring_state", "weight"]
+                  "is_planned", "pauses_checks", "monitoring_state", "weight"]
 
 
 class IPRolePickerSerializer(NumIdModelSerializer):
@@ -2981,8 +3250,20 @@ class DeviceTypeTableSerializer(NumIdModelSerializer):
         fields = ["id", "name", "manufacturer", "manufacturer_id", "icon", "lifecycle_state"]
 
 
-class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "devicetype"
+    # A PLC module's channels (#570): its own, written as {di, dq, ai, aq,
+    # voltage}; io_effective adds the model pack's meta.io where it has none.
+    io = serializers.JSONField(required=False, allow_null=True)
+    io_effective = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_io_effective(self, obj):
+        from .stations import io_of, io_summary
+
+        io = io_of(obj)
+        return {**io, "summary": io_summary(io)} if io else None
+
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
@@ -3330,6 +3611,13 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
 
         attrs = super().validate(attrs)
         from .model_ports import follow_frame_change
+        from .stations import clean_io
+
+        if "io" in attrs:
+            try:
+                attrs["io"] = clean_io(attrs["io"])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({"io": exc.detail}) from exc
 
         follow_frame_change(self.instance, attrs)
 
@@ -3374,7 +3662,8 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
     class Meta:
         model = DeviceType
         fields = [
-            "owning_site", "owning_site_id", "permissions", "id", "name", "manufacturer", "manufacturer_id", "model",
+            "owning_site", "owning_site_id", "copied_from", "copied_at",
+            "permissions", "id", "name", "manufacturer", "manufacturer_id", "model",
                   "part_number", "platform", "platform_id",
                   "u_height", "rack_width", "description",
                   "front_image", "rear_image", "faceplate", "image_ports",
@@ -3385,7 +3674,7 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
                   "weight", "weight_unit",
                   "subdevice_role", "exclude_from_utilization",
                   "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-                  "rack_mount",
+                  "rack_mount", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "model_3d_generate",
@@ -3614,12 +3903,12 @@ def _local_context_data(value):
     return value or None
 
 
-class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "device"
     # Render settings and write-back plumbing: real fields, but not columns
     # anyone reads a device list for (see api.list_fields).
     list_columns_exclude = (
-        "vc_renamed_interfaces", "image_ports", "port_labels", "topology_card",
+        "arrival", "vc_renamed_interfaces", "image_ports", "port_labels", "topology_card",
         "topology_photo_size", "topology_port_name",
         "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front", "model_3d_effective",
         "model_ports", "model_3d_far", "model_3d_scan", "local_context_data",
@@ -3635,6 +3924,8 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
         "device_profiles",
         # Its own column, Vulnerabilities (device-columns.tsx, #451).
         "vulnerabilities", "vulnerability_summary",
+        # Its own column, OS last updated.
+        "os_updated_on",
         # The locate beacon: the device page's Locate toggle.
         "locate",
     )
@@ -3718,6 +4009,8 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
     vulnerabilities = serializers.SerializerMethodField()
     # The open-match summary: table row and detail read, else null.
     vulnerability_summary = serializers.SerializerMethodField()
+    # The day of the newest update on it, annotated by the viewset.
+    os_updated_on = serializers.DateField(read_only=True, default=None)
     tags = TagSerializer(many=True, read_only=True)
     rack = serializers.SerializerMethodField()
     u_height = serializers.SerializerMethodField()
@@ -3827,6 +4120,16 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
     virtual_chassis_id = TenantScopedPrimaryKeyRelatedField(
         source="virtual_chassis", queryset=VirtualChassis.objects.all(),
         write_only=True, required=False, allow_null=True,
+    )
+    # The PLC station it is a module of (#570): {id, name, slot,
+    # is_controller}; the slot rides beside it as station_slot.
+    station = serializers.SerializerMethodField()
+    station_id = TenantScopedPrimaryKeyRelatedField(
+        source="station", queryset=Station.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    station_slot = serializers.IntegerField(
+        min_value=0, max_value=999, required=False, allow_null=True,
     )
     config_template = serializers.SerializerMethodField()
     config_template_id = TenantScopedPrimaryKeyRelatedField(
@@ -3968,6 +4271,7 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
         return [
             v for v in super().get_unique_together_validators()
             if "vc_position" not in getattr(v, "fields", ())
+            and "station_slot" not in getattr(v, "fields", ())
         ]
 
     prtg_plan = serializers.SerializerMethodField()
@@ -4013,6 +4317,14 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
         }
 
     @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_station(self, obj):
+        st = obj.station
+        if st is None:
+            return None
+        return {"id": str(st.id), "name": st.name, "slot": obj.station_slot,
+                "is_controller": st.controller_id == obj.pk}
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_config_template(self, obj):
         from .models import resolve_config_template
 
@@ -4026,6 +4338,45 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
             ),
         }
 
+    def _check_stack_rewire(self, attrs):
+        """Joining, leaving or moving within a stack that auto-connects makes
+        and deletes its cables (api.stack_cables.reconcile, run as the
+        system): the caller needs cable add and delete reaching every member
+        of the stacks involved and this device, as switching auto-connect on
+        does (VirtualChassisSerializer._check_auto_connect)."""
+        request = self.context.get("request")
+        if request is None:
+            return
+        old_vc = getattr(self.instance, "virtual_chassis", None)
+        new_vc = attrs.get("virtual_chassis", old_vc)
+        old_pos = getattr(self.instance, "vc_position", None)
+        new_pos = attrs.get("vc_position", old_pos)
+        if self.instance is not None and new_vc == old_vc and new_pos == old_pos:
+            return
+        stacks = [vc for vc in {old_vc, new_vc} if vc is not None and (
+            vc.auto_connect_stack or vc.auto_connect_power)]
+        if not stacks:
+            return
+        from auth_api import rbac
+
+        from .cable_scope import may_cable_between
+        from .views import _get_active_tenant
+
+        user = request.user
+        tenant = _get_active_tenant(request)
+        sites = set(Device.objects.filter(virtual_chassis__in=stacks)
+                    .values_list("site_id", flat=True))
+        site = attrs.get("site", getattr(self.instance, "site", None))
+        sites.add(getattr(site, "pk", None))
+        if self.instance is not None:
+            sites.add(self.instance.site_id)
+        for action in ("add", "delete"):
+            if not (rbac.has_action(user, tenant, "cable", action)
+                    and may_cable_between(user, tenant, action, sites)):
+                raise serializers.ValidationError({"virtual_chassis_id": (
+                    f"This stack connects its members by itself: needs cable "
+                    f"{action} rights at the stack's sites.")})
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         self._reject_nested_relation_inputs()
@@ -4035,6 +4386,7 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
         follow_frame_change(self.instance, attrs)
 
         mark_manual(attrs, self.instance)
+        self._check_stack_rewire(attrs)
 
         vc = attrs.get(
             "virtual_chassis", getattr(self.instance, "virtual_chassis", None)
@@ -4116,6 +4468,13 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
             rack = rack_units.lock_rack(rack)
         if site_changed:
             self._validate_site(attrs, rack)
+        self._validate_station(attrs)
+        if inst is not None and _changes(inst, attrs, "site"):
+            from .io_systems import check_device_site
+            from .visible_ips import named
+
+            check_device_site(inst, attrs["site"], lambda row, slug, fallback: named(
+                row, self.context, slug, fallback))
         if rack is not None and changed("rack", "device_type", "cooling_method"):
             # The rack's cooling takes the device (#434). Judged when the
             # placement, the type or the device's own method changes, so a
@@ -4346,6 +4705,87 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
                 {"mount_pathway_key": "Not a 0U channel of this rack."})
         return pin(rack, key, tenant=rack.tenant)
 
+    def _validate_station(self, attrs) -> None:
+        """A module of a PLC station (#570): in one slot of it, unique there,
+        at the station controller's site. Leaving the station clears the
+        slot; joining without one takes the next free slot. The controller
+        stays in its station, and moves site only on its own."""
+        from . import stations
+        from .visible_ips import may_name, named
+
+        inst = self.instance
+
+        def call(st):
+            return named(st, self.context, "station", "the station")
+
+        def get(f):
+            return attrs.get(f, getattr(inst, f, None))
+
+        if "station" not in attrs and "station_slot" not in attrs and not _changes(
+                inst, attrs, "site"):
+            return
+        station = get("station")
+        if inst is not None and inst.station_id and (
+                station is None or station.pk != inst.station_id):
+            old = inst.station
+            if old.controller_id == inst.pk:
+                raise serializers.ValidationError({"station_id": (
+                    f"{inst.name} is the controller of {call(old)}: give the station "
+                    "another controller first.")})
+        if station is None:
+            if get("station_slot") is not None:
+                if "station_slot" in attrs and "station" not in attrs:
+                    raise serializers.ValidationError(
+                        {"station_slot": "A slot needs a station."})
+            attrs["station_slot"] = None
+            return
+        slot = get("station_slot")
+        joining = inst is None or inst.station_id != station.pk
+        if joining and not may_name(station, self.context, "station"):
+            raise serializers.ValidationError({"station_id": (
+                f'Invalid pk "{station.pk}" - object does not exist.')})
+        if slot is None or (joining and "station_slot" not in attrs):
+            slot = attrs["station_slot"] = stations.next_slot(
+                station, exclude=getattr(inst, "pk", None))
+        if slot < station.first_slot:
+            raise serializers.ValidationError(
+                {"station_slot": f"{call(station)}'s slots start at {station.first_slot}."})
+        if slot > stations.MAX_SLOT:
+            raise serializers.ValidationError(
+                {"station_slot": f"At most {stations.MAX_SLOT}."})
+        clash = station.members.filter(station_slot=slot).exclude(
+            pk=getattr(inst, "pk", None)).first()
+        if clash is not None:
+            raise serializers.ValidationError({"station_slot": (
+                f"Slot {slot} is taken by "
+                f"{named(clash, self.context, 'device', 'another device')}; the next free one is "
+                f"{stations.next_slot(station)}.")})
+        controller = station.controller
+        site = get("site")
+        if controller is not None and inst is not None and controller.pk == inst.pk:
+            others = station.members.exclude(pk=inst.pk)
+            site_id = site.pk if site else None
+            if others.exclude(site_id=site_id).exists():
+                raise serializers.ValidationError({"site_id": (
+                    f"{inst.name} is the controller of {call(station)} and its modules "
+                    "stay at their site: move them with it, or take them out first.")})
+            return
+        # The station's site is its controller's, or where it was when its
+        # controller was deleted.
+        home = controller.site if controller is not None else station.site
+        if controller is None and home is None:
+            return
+        if (site.pk if site else None) != (home.pk if home else None):
+            if site is None and home is not None and "site" not in attrs:
+                attrs["site"] = home
+            else:
+                where = home.name if home else "no site"
+                field = "site_id" if "site" in attrs and "station" not in attrs \
+                    else "station_id"
+                raise serializers.ValidationError({field: (
+                    f"{call(station)[:1].upper()}{call(station)[1:]} is at {where}; "
+                    "its modules must be too.")})
+
     def _validate_cabinet(self, attrs) -> None:
         """A device in a DIN-rail cabinet (#277): never in a rack as well, at
         the cabinet's site, and on one of its rails at an offset where its
@@ -4421,9 +4861,9 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
         annotated = getattr(obj, "ip_count_annotated", None)
         if annotated is not None:
             return annotated
-        from .ip_usage import addresses_of
+        from .ip_usage import address_total
 
-        return addresses_of("device", obj).count()
+        return address_total("device", obj)
 
     # The @detail_only per-tab counts are only for the device detail page;
     # the list doesn't render them, so it skips their queries (no N+1).
@@ -4548,13 +4988,15 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
                   "location", "location_id", "room", "room_id", "cluster", "cluster_id",
                   "virtual_chassis", "virtual_chassis_id",
                   "vc_position", "vc_priority", "vc_renamed_interfaces",
+                  "station", "station_id", "station_slot",
                   "image_ports",
                   "config_template", "config_template_id", "local_context_data",
                   "status", "status_id",  "serial_number", "asset_tag",
                   "software_version", "software_version_seen_at",
                   "software_version_source",
-                  "warranty_end", "coverage", "lifecycle_next", "vulnerabilities",
-                  "vulnerability_summary", "locate",
+                  "warranty_end", "expected_on", "arrival", "order_ref",
+                  "coverage", "lifecycle_next", "vulnerabilities",
+                  "vulnerability_summary", "os_updated_on", "locate",
                   "description", "comments", "airflow", "effective_airflow",
                   "cooling_method", "effective_cooling_method",
                   "width_mm", "height_mm", "depth_mm",
@@ -4712,7 +5154,7 @@ def _point_reservation(point):
         return None
     return {
         "id": str(r.id),
-        "claimed_by": r.claimed_by.username if r.claimed_by_id else "",
+        "claimed_by": people_now().username(r.claimed_by) or "",
         "note": r.note,
         "created_at": r.created_at.isoformat(),
     }
@@ -5881,13 +6323,13 @@ class TopologyViewSerializer(NumIdModelSerializer):
             self._choice(
                 region.get("layout"), self.BAND_LAYOUTS, f"{where}.layout"
             )
-            # A #rrggbb colour, or neutral. Anything else a string can hold
+            # A #rrggbb color, or neutral. Anything else a string can hold
             # saves as neutral rather than refusing the whole view.
             color = region.get("color")
             if color not in (None, ""):
                 if not isinstance(color, str):
                     raise serializers.ValidationError(
-                        f"{where}.color must be a #rrggbb colour or null"
+                        f"{where}.color must be a #rrggbb color or null"
                     )
                 color = color.lower()
                 region["color"] = color if self.REGION_COLOR_RE.match(color) else None
@@ -6101,10 +6543,10 @@ class TopologyViewListSerializer(NumIdModelSerializer):
         read_only_fields = fields
 
     def get_created_by(self, obj) -> str:
-        return getattr(obj, "created_by_name", None) or ""
+        return people_now().stored(getattr(obj, "created_by_name", None))
 
     def get_updated_by(self, obj) -> str:
-        return getattr(obj, "updated_by_name", None) or ""
+        return people_now().stored(getattr(obj, "updated_by_name", None))
 
     def get_is_default(self, obj) -> bool:
         return str(obj.pk) == self.context.get("default_view")
@@ -6117,7 +6559,8 @@ class TopologyDefaultViewSerializer(serializers.Serializer):
     id = serializers.UUIDField(allow_null=True)
 
 
-class ModuleTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
+                           ObjectPermsSerializerMixin,
                            CustomFieldsSerializerMixin, TaggableSerializerMixin,
                            NumIdModelSerializer):
     cf_model = "moduletype"
@@ -6202,6 +6645,7 @@ class ModuleTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
                   "custom_fields",
                   "tags", "tag_ids", "interface_template_count",
                   "module_count", "document_count", "owning_site", "owning_site_id",
+                  "copied_from", "copied_at",
                   "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "model_3d", "model_3d_far", "model_3d_scan",
                             "model_3d_generated", "document_count", "created_at",
@@ -6333,8 +6777,10 @@ class ModuleFrontPortTemplateSerializer(ModulePowerPortTemplateSerializer):
 
 
 class InventoryItemSerializer(
-    CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
+    ArrivalSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin,
+    TaggableSerializerMixin, NumIdModelSerializer,
 ):
+    list_columns_exclude = ("arrival",)
     device = DeviceMiniSerializer(read_only=True)
     # One home (docs/dcim/stock.md): a device, or a stock site and location.
     # Giving one clears the other.
@@ -6522,6 +6968,7 @@ class InventoryItemSerializer(
                   "parent", "parent_id", "name",
                   "manufacturer", "manufacturer_id", "part_id",
                   "serial_number", "asset_tag", "description",
+                  "expected_on", "arrival", "order_ref",
                   "kind", "media", "capacity_bytes", "speed", "slot", "cores",
                   "status", "status_id",
                   "interface", "interface_id", "standard", "wavelength_nm",
@@ -6642,6 +7089,23 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
             cache.update(for_bays(batch))
         return cache.get(obj.id, [])
 
+    # The module type only the device's own interfaces explain, on the bays of
+    # one device (api.module_fit): what the Modules pane offers to install.
+    suggested_type = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_suggested_type(self, obj):
+        request = self.context.get("request")
+        if request is None or request.query_params.get("device") != str(obj.device_id):
+            return None
+        cache = self.context.setdefault("_bay_types", {})
+        if obj.device_id not in cache:
+            from .module_fit import suggest_for_device
+
+            cache[obj.device_id] = suggest_for_device(obj.device)
+        found = cache[obj.device_id].get(obj.id)
+        return {"id": found.id, "name": found.name} if found else None
+
     # The chassis' manufacturer: without suggestions, its module types are
     # offered first.
     chassis_manufacturer = serializers.SerializerMethodField()
@@ -6657,7 +7121,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
     class Meta:
         model = ModuleBay
         fields = ["id", "device", "device_id", "name", "label", "position",
-                  "description", "module", "suggested_modules",
+                  "description", "module", "suggested_modules", "suggested_type",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",
                   "created_at", "updated_at"]
@@ -7127,7 +7591,12 @@ class FrontPortTemplateSerializer(_ComponentTemplateSerializer):
         ]
 
 
-class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+def _version_ends(cable, end: str) -> list[str]:
+    ends = [(_point_kind(t), t) for t in cable.terminations.all() if t.end == end]
+    return sorted(f"{kind}:{getattr(t, f'{kind}_id')}" for kind, t in ends if kind)
+
+
+class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write cable with A/B termination sets (1:1, breakout 1:N, M:N).
 
     Read: ``a_terminations`` / ``b_terminations`` (lists of
@@ -7136,6 +7605,15 @@ class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusS
     """
 
     cf_model = "cable"
+    # Its ends, for the overwrite check (api.edit_version).
+    version_extra = {
+        "a": lambda cable: _version_ends(cable, "A"),
+        "b": lambda cable: _version_ends(cable, "B"),
+    }
+    version_extra_sent = {
+        side: lambda ends: sorted(f"{e.get('kind')}:{e.get('id')}" for e in ends or [])
+        for side in ("a", "b")
+    }
     a_terminations = serializers.SerializerMethodField()
     b_terminations = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
@@ -7429,7 +7907,7 @@ class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusS
                   "length", "length_unit", "length_source", "color", "description",
                   "fiber_count", "strands", "is_fiber", "pve_vnet",
                   "a_terminations", "b_terminations", "a", "b",
-                  "auto_source", "auto_chassis", "ways",
+                  "auto_source", "auto_chassis", "ways", "permissions",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "is_fiber", "length_source",
                             "auto_source", "auto_chassis",
@@ -7467,7 +7945,7 @@ class PortReservationSerializer(NumIdModelSerializer):
         return {"id": str(site.id), "name": site.name} if site else None
 
     def get_claimed_by(self, obj) -> str:
-        return obj.claimed_by.username if obj.claimed_by_id else ""
+        return people_now().username(obj.claimed_by) or ""
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -7544,16 +8022,16 @@ class FiberSettingsSerializer(serializers.ModelSerializer):
         if value is None:
             return value
         if not (1 <= len(value) <= 24):
-            raise serializers.ValidationError("Palette needs 1–24 colours.")
+            raise serializers.ValidationError("Palette needs 1–24 colors.")
         cleaned = []
         for c in value:
             name = str(c.get("name", "")).strip()
             hex_ = str(c.get("hex", "")).strip()
             if not name:
-                raise serializers.ValidationError("Every colour needs a name.")
+                raise serializers.ValidationError("Every color needs a name.")
             if not re.match(r"^#[0-9A-Fa-f]{6}$", hex_):
                 raise serializers.ValidationError(
-                    f"“{hex_}” isn't a 6-digit hex colour."
+                    f"“{hex_}” isn't a 6-digit hex color."
                 )
             cleaned.append({"name": name, "hex": hex_.upper()})
         return cleaned
@@ -7896,7 +8374,9 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
     list_columns_exclude = ("lifecycle_next", "prtg_sync", "prtg_plan", "prtg_host",
                             "device_profiles", "local_context_data",
                             # Its own column, Vulnerabilities (#451).
-                            "vulnerabilities", "vulnerability_summary")
+                            "vulnerabilities", "vulnerability_summary",
+                            # Its own column, OS last updated.
+                            "os_updated_on")
     cluster = ClusterMiniSerializer(read_only=True)
     #: What the PRTG plan made of a save that changed prtg_sync; else null.
     prtg_plan = serializers.SerializerMethodField()
@@ -7936,9 +8416,9 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
         v = getattr(obj, "ip_count_annotated", None)
         if v is not None:
             return v
-        from .ip_usage import addresses_of
+        from .ip_usage import address_total
 
-        return addresses_of("vm", obj).count()
+        return address_total("vm", obj)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device_profiles(self, obj) -> list:
@@ -8036,6 +8516,8 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
     def get_lifecycle_next(self, obj):
         return _lifecycle_next(self, obj, device=False)
 
+    # The day of the newest update on it, annotated by the viewset.
+    os_updated_on = serializers.DateField(read_only=True, default=None)
     # Open vulnerability records (#451), as on the device row.
     vulnerabilities = serializers.SerializerMethodField()
     vulnerability_summary = serializers.SerializerMethodField()
@@ -8157,7 +8639,8 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
         list_serializer_class = _VMListSerializer
         fields = ["id", "name", "cluster", "cluster_id", "group", "group_id",
                   "role", "role_id", "platform", "platform_id", "lifecycle_next",
-                  "vulnerabilities", "vulnerability_summary", "device", "device_id",
+                  "vulnerabilities", "vulnerability_summary", "os_updated_on", "device",
+                  "device_id",
                   "site", "site_id", "status", "status_id",
                   "power_state", "power_state_at",
                   "synced_from", "synced_from_id", "drift_count",
@@ -8401,7 +8884,7 @@ class RackLookSerializerMixin(serializers.Serializer):
         if value in (None, ""):
             if isinstance(self.instance, RackType) or (
                     self.instance is None and self.Meta.model is RackType):
-                raise serializers.ValidationError("Pick a colour.")
+                raise serializers.ValidationError("Pick a color.")
             return None
         try:
             return clean_colour(value)
@@ -9133,7 +9616,17 @@ class DeviceRoleMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "icon", "is_patch_panel", "has_fov"]
 
 
-class DeviceRoleSerializer(TaggableSerializerMixin, CustomFieldsSerializerMixin, NumIdModelSerializer):
+class DeviceRolePickerSerializer(OwningSiteSerializerMixin, DeviceRoleMiniSerializer):
+    """``?picker=1``: the mini shape plus its scope, so a picker tells a
+    global role from a site's local one."""
+
+    class Meta(DeviceRoleMiniSerializer.Meta):
+        fields = [*DeviceRoleMiniSerializer.Meta.fields, "owning_site"]
+
+
+class DeviceRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                           TaggableSerializerMixin, CustomFieldsSerializerMixin,
+                           NumIdModelSerializer):
     cf_model = "devicerole"
     slug = serializers.SlugField(required=False, allow_blank=True)
     config_template = serializers.SerializerMethodField()
@@ -9169,7 +9662,8 @@ class DeviceRoleSerializer(TaggableSerializerMixin, CustomFieldsSerializerMixin,
                   "has_fov", "topology_photo_size",
                   "description", "custom_fields", "tags", "tag_ids",
                   "config_template", "config_template_id",
-                  "device_count", "vm_count", "created_at", "updated_at"]
+                  "device_count", "vm_count", "owning_site", "owning_site_id",
+                  "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "device_count", "vm_count",
                             "created_at", "updated_at"]
 
@@ -9217,16 +9711,19 @@ class PlatformGroupSerializer(NumIdModelSerializer):
                             "created_at", "updated_at"]
 
 
-class PlatformMiniSerializer(NumIdModelSerializer):
+class PlatformMiniSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
+    """The ``?picker=1`` shape, with its scope (Global or a site's local)."""
+
     lifecycle_state = serializers.ReadOnlyField()
 
     class Meta:
         model = Platform
         fields = ["id", "name", "slug",
-                  "release_date", "end_of_support", "lifecycle_state"]
+                  "release_date", "end_of_support", "lifecycle_state", "owning_site"]
 
 
-class PlatformSerializer(TaggableSerializerMixin, NumIdModelSerializer):
+class PlatformSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                         TaggableSerializerMixin, NumIdModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
     group = PlatformGroupMiniSerializer(read_only=True)
     group_id = TenantScopedPrimaryKeyRelatedField(
@@ -9305,7 +9802,8 @@ class PlatformSerializer(TaggableSerializerMixin, NumIdModelSerializer):
                   "version_pattern", "license", "purl_template", "cpe_template",
                   "description", "tags", "tag_ids", *LIFECYCLE_FIELDS,
                   "eol", "effective_release", "effective_end", "effective_source",
-                  "device_count", "vm_count", "created_at", "updated_at"]
+                  "device_count", "vm_count", "owning_site", "owning_site_id",
+                  "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "device_count", "vm_count", "lifecycle_state", "eol",
                             "created_at", "updated_at"]
 
@@ -9392,6 +9890,27 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
     # Ports actually scheduled right now - 0 with monitored=True means no target
     # IP yet (set the service's IP or the parent's primary IP).
     check_count = serializers.SerializerMethodField()
+    # What its checks found: the worst status, and each port. Null while it is
+    # not monitored or nothing has been scheduled for it.
+    check_state = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_check_state(self, obj):
+        from monitoring.service_checks import service_states
+
+        rows = getattr(self.parent, "instance", None) if self.parent else None
+        if not isinstance(rows, (list, tuple)):
+            return service_states([obj]).get(obj.id)
+        # A list: asked once for the page.
+        if getattr(self, "_states", None) is None:
+            self._states = service_states(rows)
+        return self._states.get(obj.id)
+
+    # What answers on it, for a caller who may see installed software.
+    software = serializers.SerializerMethodField()
+    # Where it came from and when a scan last saw its port (discovery.seen):
+    # ``source`` (manual, discovery), ``last_seen``, ``closed``.
+    seen = serializers.SerializerMethodField()
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_device(self, obj):
@@ -9408,6 +9927,33 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
         ip = obj.ip_address
         return {"id": str(ip.id), "ip_address": ip.ip_address} if ip else None
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_software(self, obj):
+        request = self.context.get("request")
+        if request is None:
+            return []
+        if "_sees_software" not in self.context:
+            from auth_api import rbac
+
+            self.context["_sees_software"] = request.user.is_superuser or rbac.has_action(
+                request.user, obj.tenant, "installedsoftware", "view")
+        if not self.context["_sees_software"]:
+            return []
+        return [{"id": str(i.pk), "name": i.application.name, "version": i.version}
+                for i in obj.software.all()]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_seen(self, obj):
+        # One read for the page, on its first row.
+        known = self.context.setdefault("_service_seen", {})
+        if obj.pk not in known:
+            from discovery.seen import of_services
+
+            page = self.parent.instance if self.parent is not None else None
+            page = page if isinstance(page, list) and obj in page else [obj]
+            known.update(of_services(obj.tenant, page))
+        return known[obj.pk]
+
     def get_check_count(self, obj) -> int:
         # Prefetched in ServiceViewSet.get_queryset - len() avoids a per-row query.
         return len(obj.check_assignments.all())
@@ -9418,7 +9964,7 @@ class ServiceSerializer(CustomFieldsSerializerMixin, ProtocolPortsSerializerMixi
                   "protocol_ports",
                   "device", "device_id", "virtual_machine", "virtual_machine_id",
                   "ip_address", "ip_address_id", "monitored", "check_count",
-                  "description",
+                  "check_state", "software", "seen", "description",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "check_count", "created_at", "updated_at"]
 
@@ -10132,10 +10678,40 @@ class ContactRoleSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "assignment_count", "created_at", "updated_at"]
 
 
+class ContactUserSerializer(serializers.Serializer):
+    """The account a contact is linked to: who, and their avatar. No
+    username or address - the contact's own name and email carry those."""
+
+    id = serializers.IntegerField(read_only=True)
+    display_name = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+
+    def get_display_name(self, obj) -> str:
+        from .contact_people import display_name
+
+        return display_name(obj)
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
+    def get_avatar(self, obj):
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj)
+
+
 class ContactMiniSerializer(NumIdModelSerializer):
+    user = ContactUserSerializer(read_only=True, allow_null=True)
+
+    def to_representation(self, obj):
+        """The contact of an account the reader may not see: that there is one,
+        not who."""
+        data = super().to_representation(obj)
+        if people_now().hides(obj):
+            data = {**dict.fromkeys(data), "name": ANOTHER_USER, "hidden": True}
+        return data
+
     class Meta:
         model = Contact
-        fields = ["id", "name", "title", "email", "phone"]
+        fields = ["id", "name", "title", "email", "phone", "user"]
 
 
 class BusinessHoursSerializerMixin(serializers.Serializer):
@@ -10228,14 +10804,32 @@ class ContactSerializer(DocumentCountSerializerMixin,
         write_only=True, required=False, many=True,
     )
 
+    user = ContactUserSerializer(read_only=True, allow_null=True)
+
     def get_assignment_count(self, obj) -> int:
         v = getattr(obj, "assignment_count_annotated", None)
         return v if v is not None else _visible_count(self, obj, "assignments")
 
+    def _follows_account(self, field, value):
+        # A linked contact's name and email are the account's
+        # (api.contact_people); resending the current value is fine.
+        if self.instance is not None and self.instance.user_id and \
+                value != getattr(self.instance, field):
+            raise serializers.ValidationError(
+                "Follows the linked user's account. Change it there."
+            )
+        return value
+
+    def validate_name(self, value):
+        return self._follows_account("name", value)
+
+    def validate_email(self, value):
+        return self._follows_account("email", value)
+
     class Meta:
         model = Contact
         fields = ["id", "name", "title", "phone", "email", "address", "link",
-                  "comments", "group", "group_id", "assignment_count",
+                  "comments", "group", "group_id", "assignment_count", "user",
                   *BusinessHoursSerializerMixin.BUSINESS_HOURS_FIELDS,
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "assignment_count", "business_hours_display",
@@ -10244,6 +10838,7 @@ class ContactSerializer(DocumentCountSerializerMixin,
 
 class ContactAssignmentSerializer(NumIdModelSerializer):
     contact = ContactMiniSerializer(read_only=True)
+
     role = ContactRoleMiniSerializer(read_only=True)
     priority_display = serializers.CharField(
         source="get_priority_display", read_only=True
@@ -10251,11 +10846,32 @@ class ContactAssignmentSerializer(NumIdModelSerializer):
 
     contact_id = TenantScopedPrimaryKeyRelatedField(
         source="contact", queryset=Contact.objects.all(), write_only=True,
+        required=False,
+    )
+    # Instead of contact_id: a person (a /api/people/ id). Their linked
+    # contact is made or reused in the same request - see
+    # ContactAssignmentViewSet._contact_for_person.
+    user_id = serializers.IntegerField(
+        write_only=True, required=False, min_value=1,
+        help_text="Attach this person (a /api/people/ id) instead of a "
+        "contact: their linked contact is made or reused.",
     )
     role_id = TenantScopedPrimaryKeyRelatedField(
         source="role", queryset=ContactRole.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        has_contact = "contact" in attrs
+        has_user = "user_id" in attrs
+        if has_contact and has_user:
+            raise serializers.ValidationError(
+                {"user_id": "Give a contact or a person, not both."}
+            )
+        if self.instance is None and not has_contact and not has_user:
+            raise serializers.ValidationError({"contact_id": "This field is required."})
+        return attrs
 
     def validate_object_type(self, value):
         from .models import CONTACTABLE_TYPES
@@ -10268,7 +10884,7 @@ class ContactAssignmentSerializer(NumIdModelSerializer):
 
     class Meta:
         model = ContactAssignment
-        fields = ["id", "contact", "contact_id", "role", "role_id",
+        fields = ["id", "contact", "contact_id", "user_id", "role", "role_id",
                   "object_type", "object_id", "priority", "priority_display",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -10303,6 +10919,10 @@ class ProviderSerializer(DocumentCountSerializerMixin,
         source="account_manager", queryset=Contact.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+
+    def update(self, instance, validated_data):
+        keep_hidden(instance, validated_data, "account_manager")
+        return super().update(instance, validated_data)
 
     def get_circuit_count(self, obj) -> int:
         v = getattr(obj, "circuit_count_annotated", None)
@@ -10655,7 +11275,7 @@ class PowerFeedSerializer(DocumentCountSerializerMixin, StatusSerializerMixin,
         model = PowerFeed
         fields = ["id", "name", "power_panel", "power_panel_id", "rack", "rack_id",
                   "status", "status_id",  "type", "type_display",
-                  "supply", "supply_display", "phase", "phase_display",
+                  "supply", "supply_display", "phase", "phase_display", "side",
                   "voltage", "amperage", "max_utilization", "comments",
                   "cable_count",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
@@ -10967,7 +11587,104 @@ class IPSecProfileMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name"]
 
 
+class QuantumSafetySerializer(serializers.Serializer):
+    """The key exchange a profile documents, as one label (api.key_exchange).
+    Worked out on read; documented, not measured."""
+
+    value = serializers.ChoiceField(
+        choices=["quantum_safe", "may_fall_back", "classical", "unknown"])
+    label = serializers.CharField()
+    reason = serializers.CharField()
+
+
 class IPSecProfileSerializer(SecretPSKSerializerMixin, NumIdModelSerializer):
+    ppk = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=True,
+        style={"input_type": "password"},
+        help_text="The post-quantum pre-shared key. Stored in the deployment's secret "
+                  "store, never in this row. Blank keeps the stored key, null clears it.",
+    )
+    ppk_set = serializers.BooleanField(read_only=True)
+    additional_key_exchanges = serializers.JSONField(
+        required=False,
+        help_text="Additional key exchanges in order, IKEv2 only: a list of ml-kem-512, "
+                  "ml-kem-768 and ml-kem-1024.",
+    )
+    ipsec_encryption_display = serializers.CharField(
+        source="get_ipsec_encryption_display", read_only=True
+    )
+    ipsec_authentication_display = serializers.CharField(
+        source="get_ipsec_authentication_display", read_only=True
+    )
+    kem_policy_display = serializers.CharField(
+        source="get_kem_policy_display", read_only=True
+    )
+    ppk_policy_display = serializers.CharField(
+        source="get_ppk_policy_display", read_only=True
+    )
+    dh_group_display = serializers.SerializerMethodField()
+    dh_group_judgement = serializers.SerializerMethodField()
+    pfs_group_display = serializers.SerializerMethodField()
+    pfs_group_judgement = serializers.SerializerMethodField()
+    additional_key_exchanges_display = serializers.SerializerMethodField()
+    quantum_safety = serializers.SerializerMethodField()
+
+    def get_dh_group_display(self, obj) -> str:
+        return group_label(obj.dh_group)
+
+    def get_dh_group_judgement(self, obj) -> str:
+        return group_judgement(obj.dh_group)
+
+    def get_pfs_group_display(self, obj) -> str:
+        return group_label(obj.pfs_group)
+
+    def get_pfs_group_judgement(self, obj) -> str:
+        return group_judgement(obj.pfs_group)
+
+    def get_additional_key_exchanges_display(self, obj) -> list[str]:
+        return [
+            KEY_EXCHANGES[k].name if k in KEY_EXCHANGES else str(k)
+            for k in obj.additional_key_exchanges
+        ]
+
+    @extend_schema_field(QuantumSafetySerializer)
+    def get_quantum_safety(self, obj):
+        return assess_profile(obj)
+
+    def validate_ppk(self, value):
+        return require_store_for_key(value, "a post-quantum pre-shared key")
+
+    def validate(self, attrs):
+        """The model's rules, on the profile as it would be saved. Turning
+        the PPK off clears its stored key, as an FHRP group's does; a key sent
+        with it off is refused."""
+        attrs = super().validate(attrs)
+        names = {f.name for f in IPSecProfile._meta.concrete_fields}
+        values = {k: v for k, v in attrs.items() if k in names}
+        probe = IPSecProfile(**{
+            **({f.name: getattr(self.instance, f.attname) for f in
+                IPSecProfile._meta.concrete_fields if not f.is_relation}
+               if self.instance is not None else {}),
+            **values,
+        })
+        probe._state.adding = self.instance is None
+        try:
+            probe.clean()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        # What clean() tidied, for a create or a change.
+        for name in ("kem_policy", "ppk_id"):
+            if name in attrs or getattr(self.instance, name, "") != getattr(probe, name):
+                attrs[name] = getattr(probe, name)
+        if not probe.ppk_policy:
+            if attrs.get("ppk"):
+                raise serializers.ValidationError({
+                    "ppk": "Set the post-quantum pre-shared key to required or optional first."
+                })
+            if self.instance is not None and self.instance.ppk_set:
+                attrs["ppk"] = None
+        return attrs
+
     ike_version_display = serializers.CharField(
         source="get_ike_version_display", read_only=True
     )
@@ -10988,7 +11705,15 @@ class IPSecProfileSerializer(SecretPSKSerializerMixin, NumIdModelSerializer):
         fields = ["id", "name", "ike_version", "ike_version_display",
                   "encryption", "encryption_display", "authentication",
                   "authentication_display", "dh_group", "pfs_group",
-                  "sa_lifetime", "psk", "psk_set", "description",
+                  "dh_group_display", "dh_group_judgement",
+                  "pfs_group_display", "pfs_group_judgement",
+                  "sa_lifetime", "psk", "psk_set",
+                  "ipsec_encryption", "ipsec_encryption_display",
+                  "ipsec_authentication", "ipsec_authentication_display",
+                  "ipsec_lifetime", "additional_key_exchanges",
+                  "additional_key_exchanges_display", "kem_policy",
+                  "kem_policy_display", "ppk_policy", "ppk_policy_display",
+                  "ppk_id", "ppk", "ppk_set", "quantum_safety", "description",
                   "tunnel_count", "created_at", "updated_at"]
         read_only_fields = ["id", "ike_version_display", "encryption_display",
                             "authentication_display", "psk_set", "tunnel_count",
@@ -11125,7 +11850,19 @@ class TunnelSerializer(StatusSerializerMixin,
     encapsulation_display = serializers.CharField(
         source="get_encapsulation_display", read_only=True
     )
+    quantum_safety = serializers.SerializerMethodField()
+    sign_in = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
+
+    @extend_schema_field(QuantumSafetySerializer)
+    def get_quantum_safety(self, obj):
+        return assess_tunnel(obj)
+
+    def get_sign_in(self, obj) -> str:
+        """How the two ends prove who they are: ``Pre-shared key`` when the
+        profile stores one, empty when nothing says."""
+        profile = obj.ipsec_profile
+        return "Pre-shared key" if profile is not None and profile.psk_set else ""
 
     group_id = TenantScopedPrimaryKeyRelatedField(
         source="group", queryset=TunnelGroup.objects.all(),
@@ -11144,7 +11881,8 @@ class TunnelSerializer(StatusSerializerMixin,
         model = Tunnel
         fields = ["id", "name", "status", "status_id",  "encapsulation",
                   "encapsulation_display", "tunnel_id", "group", "group_id",
-                  "ipsec_profile", "ipsec_profile_id", "terminations",
+                  "ipsec_profile", "ipsec_profile_id", "quantum_safety", "sign_in",
+                  "terminations",
                   "capacity_kbps", "description", "comments",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id",  "encapsulation_display",
@@ -11235,7 +11973,7 @@ def hex_color_or_blank(value: str) -> str:
 
     if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
         raise serializers.ValidationError(
-            "Enter a 7-char hex colour like #10b981, or leave it empty."
+            "Enter a 7-char hex color like #10b981, or leave it empty."
         )
     return (value or "").lower()
 
@@ -11280,7 +12018,7 @@ def area_name_style(value) -> dict:
             out["color"] = hex_color_or_blank(c)
         except serializers.ValidationError:
             raise serializers.ValidationError(
-                "color must be a #rrggbb colour, or blank for Auto."
+                "color must be a #rrggbb color, or blank for Auto."
             ) from None
     if "plate" in value:
         if not isinstance(value["plate"], bool):
@@ -11457,6 +12195,29 @@ class LocationSerializer(StatusSerializerMixin, NumIdModelSerializer):
             if site is not None and parent.site_id != site.id:
                 raise serializers.ValidationError(
                     {"parent_id": "Parent location must be in the same site."}
+                )
+        if self.instance is not None and site is not None:
+            from .models import location_move_error
+
+            err = location_move_error(self.instance, site.pk)
+            if err:
+                raise serializers.ValidationError({"site_id": err})
+        # Short names are unique among siblings - the same site and parent -
+        # on write only: two buildings may each have an "F1", and existing
+        # data may already repeat one.
+        code = (attrs.get("code", getattr(self.instance, "code", "")) or "").strip()
+        if "code" in attrs:
+            attrs["code"] = code
+        code_moved = "code" in attrs or "parent" in attrs or "site" in attrs
+        if code and site is not None and code_moved:
+            clash = Location.objects.filter(
+                site=site, parent=parent, code__iexact=code,
+            )
+            if self.instance is not None:
+                clash = clash.exclude(pk=self.instance.pk)
+            if clash.exists():
+                raise serializers.ValidationError(
+                    {"code": "Another location here already uses this short name."}
                 )
         return attrs
 
@@ -11809,7 +12570,8 @@ class ConfigBundleSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "numid", "created_at", "updated_at"]
 
 
-class LabelTemplateSerializer(NumIdModelSerializer):
+class LabelTemplateSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                              NumIdModelSerializer):
     """A printable per-object label template (Jinja2 HTML + QR, sized in mm)."""
 
     object_type_label = serializers.SerializerMethodField()
@@ -11854,21 +12616,24 @@ class LabelTemplateSerializer(NumIdModelSerializer):
             raise serializers.ValidationError("This type cannot be labelled by template.")
         return value
 
-    def _check_jinja(self, value):
-        from jinja2 import TemplateSyntaxError
-        from jinja2.sandbox import SandboxedEnvironment
+    def _check_jinja(self, value, html=True):
+        from jinja2 import TemplateError
+
+        from .label_templates import label_env
 
         try:
-            SandboxedEnvironment(autoescape=True).from_string(value or "")
-        except TemplateSyntaxError as exc:
-            raise serializers.ValidationError(f"Template syntax error: {exc}")
+            # What it is rendered in: compiling works out constant sums, and
+            # here within the limits of a render.
+            label_env(html=html).from_string(value or "")
+        except TemplateError as exc:
+            raise serializers.ValidationError(f"Template syntax error: {exc}") from None
         return value
 
     def validate_template_html(self, value):
         return self._check_jinja(value)
 
     def validate_qr_content(self, value):
-        return self._check_jinja(value)
+        return self._check_jinja(value, html=False)
 
     def create(self, validated_data):
         request = self.context.get("request")
@@ -11885,6 +12650,7 @@ class LabelTemplateSerializer(NumIdModelSerializer):
                   "qr_enabled", "qr_content", "qr_size_mm", "is_default",
                   "device_type_ids", "role_ids",
                   "device_types_detail", "roles_detail",
+                  "owning_site", "owning_site_id", "permissions",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "object_type_label", "device_types_detail",
                             "roles_detail", "created_at", "updated_at"]
@@ -11985,15 +12751,23 @@ class VirtualChassisSerializer(
         request = self.context.get("request")
         if not changed or request is None:
             return
+        from .cable_scope import may_cable_between
+
         user = request.user
         tenant = _get_active_tenant(request)
         sites = set()
         if self.instance is not None:
-            sites = {s for s in self.instance.members.values_list("site_id", flat=True) if s}
+            sites = set(self.instance.members.values_list("site_id", flat=True))
+            # Switching off deletes every auto cable, ones still ending on a
+            # former member too: their ends' sites count as well.
+            from .cable_scope import auto_cable_end_sites
+
+            sites |= auto_cable_end_sites(self.instance)
         for action in ("add", "delete"):
-            scope = rbac.site_scope(user, tenant, "cable", action)
+            # The cables run between the members: one grant must reach
+            # every member's site, as every end of a cable must be inside.
             ok = rbac.has_action(user, tenant, "cable", action) and (
-                scope is None or sites <= scope)
+                may_cable_between(user, tenant, action, sites))
             if not ok:
                 raise serializers.ValidationError({changed[0]: (
                     f"Needs cable {action} rights at the stack's sites.")})
@@ -12016,6 +12790,236 @@ class VirtualChassisSerializer(
                   "tags", "tag_ids", "custom_fields",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "members", "member_count",
+                            "created_at", "updated_at"]
+
+
+# ─── PLC stations (#570) ─────────────────────────────────────────────────────
+class StationMiniSerializer(NumIdModelSerializer):
+    class Meta:
+        model = Station
+        fields = ["id", "name"]
+
+
+class StationSerializer(
+    CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
+):
+    """A PLC station: its controller, its slots and how they hang. The
+    members are Device rows; this lists them by slot with what the station
+    page draws beside the device itself - its I/O summary and order number.
+
+    ``controller_id`` is required on create: the controller joins the
+    station in ``controller_slot`` (its first slot plus one, the slot after
+    a power supply, unless given). A new controller on update joins in the
+    next free slot unless it is a member already; the old one stays a
+    module."""
+
+    cf_model = "station"
+    controller = serializers.SerializerMethodField()
+    controller_id = TenantScopedPrimaryKeyRelatedField(
+        source="controller", queryset=Device.objects.all(),
+        write_only=True, required=False, allow_null=False,
+    )
+    controller_slot = serializers.IntegerField(
+        write_only=True, required=False, min_value=0, max_value=999,
+    )
+    #: There is a controller, one the caller may not view.
+    controller_hidden = serializers.SerializerMethodField()
+    site = serializers.SerializerMethodField()
+    members = serializers.SerializerMethodField()
+    member_count = serializers.SerializerMethodField()
+    layout = serializers.SerializerMethodField()
+    tags = TagSerializer(many=True, read_only=True)
+    tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="tags", queryset=Tag.objects.all(),
+        write_only=True, required=False, many=True,
+    )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_controller(self, obj):
+        from .visible_ips import may_name
+
+        c = obj.controller
+        if not may_name(c, self.context, "device"):
+            return None
+        return {"id": str(c.id), "name": c.name, "slot": c.station_slot}
+
+    def get_controller_hidden(self, obj) -> bool:
+        from .visible_ips import may_name
+
+        c = obj.controller
+        return c is not None and not may_name(c, self.context, "device")
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_site(self, obj):
+        site = obj.site
+        return {"id": str(site.id), "name": site.name} if site else None
+
+    def _members(self, obj):
+        """The members the caller may view; ``member_count`` counts them
+        all."""
+        from .stations import members
+        from .visible_ips import may_name
+
+        if "members" in getattr(obj, "_prefetched_objects_cache", {}):
+            rows = list(obj.members.all())
+        else:
+            rows = members(obj)
+        return [d for d in rows if may_name(d, self.context, "device")]
+
+    def get_member_count(self, obj) -> int:
+        n = getattr(obj, "member_n", None)
+        if n is not None:
+            return n
+        return obj.members.count()
+
+    @extend_schema_field(serializers.ListField())
+    @detail_only(None)
+    def get_members(self, obj):
+        from .stations import io_of, io_summary
+
+        return [
+            {
+                "id": str(d.id), "name": d.name, "slot": d.station_slot,
+                "is_controller": obj.controller_id == d.pk,
+                "device_type": (
+                    {"id": str(d.device_type_id), "name": d.device_type.name,
+                     "part_number": d.device_type.part_number,
+                     "width_mm": d.device_type.width_mm,
+                     "io": io_of(d.device_type),
+                     "io_summary": io_summary(io_of(d.device_type))}
+                    if d.device_type_id else None
+                ),
+                "role": (
+                    {"id": str(d.role_id), "name": d.role.name, "color": d.role.color}
+                    if d.role_id else None
+                ),
+                "status": (
+                    {"id": str(d.status_id), "name": d.status.name,
+                     "color": d.status.color, "text_color": d.status.text_color}
+                    if d.status_id else None
+                ),
+                "serial_number": d.serial_number,
+                "software_version": d.software_version,
+                "cabinet": ({"id": str(d.cabinet_id), "name": d.cabinet.name}
+                            if d.cabinet_id else None),
+                "din_rail": ({"id": str(d.din_rail_id), "label": d.din_rail.label}
+                             if d.din_rail_id else None),
+                "din_offset_mm": d.din_offset_mm,
+            }
+            for d in self._members(obj)
+        ]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_layout(self, obj):
+        from .stations import layout
+
+        return layout(self._members(obj))
+
+    def validate_controller_id(self, value):
+        from .visible_ips import may_name, named
+
+        inst = self.instance
+        if not may_name(value, self.context, "device"):
+            raise serializers.ValidationError(
+                f'Invalid pk "{value.pk}" - object does not exist.')
+        if inst is not None and inst.controller_id not in (None, value.pk) and not may_name(
+                inst.controller, self.context, "device"):
+            raise serializers.ValidationError(
+                "The station has a controller you may not view.")
+        if inst is not None and inst.controller_id is None and inst.site_id is not None \
+                and value.site_id != inst.site_id:
+            raise serializers.ValidationError(
+                f"The station is at {inst.site.name}: pick a controller there.")
+        if value.station_id and (self.instance is None or value.station_id != self.instance.pk):
+            raise serializers.ValidationError(
+                f"{value.name} is in "
+                f"{named(value.station, self.context, 'station', 'another station')} "
+                "already: take it out there first.")
+        if self.instance is not None and value.station_id != self.instance.pk:
+            others = self.instance.members.exclude(site_id=value.site_id)
+            if others.exists():
+                raise serializers.ValidationError(
+                    f"{value.name} is at another site than the station's modules.")
+        return value
+
+    def validate_name(self, value):
+        from .views import _get_active_tenant
+
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request else None
+        taken = Station.objects.filter(tenant=tenant, name=value).exclude(
+            pk=getattr(self.instance, "pk", None))
+        if tenant is not None and taken.exists():
+            raise serializers.ValidationError(f"{value} is taken.")
+        return value
+
+    def validate(self, attrs):
+        from .visible_ips import named
+
+        attrs = super().validate(attrs)
+        inst = self.instance
+        if inst is None and attrs.get("controller") is None:
+            raise serializers.ValidationError({"controller_id": "Pick the controller."})
+        first = attrs.get("first_slot", getattr(inst, "first_slot", 0))
+        if inst is not None and "first_slot" in attrs:
+            low = inst.members.filter(station_slot__lt=first).order_by("station_slot").first()
+            if low is not None:
+                raise serializers.ValidationError({"first_slot": (
+                    f"{named(low, self.context, 'device', 'A module')} is in slot {low.station_slot}: renumber it first.")})
+        slot = attrs.get("controller_slot")
+        if slot is not None and slot < first:
+            raise serializers.ValidationError(
+                {"controller_slot": f"The slots start at {first}."})
+        if slot is not None and inst is not None:
+            controller = attrs.get("controller", inst.controller)
+            clash = inst.members.filter(station_slot=slot).exclude(
+                pk=getattr(controller, "pk", None)).first()
+            if clash is not None:
+                raise serializers.ValidationError(
+                    {"controller_slot": f"Slot {slot} is taken by "
+                     f"{named(clash, self.context, 'device', 'another device')}."})
+        return attrs
+
+    def _seat_controller(self, station, slot):
+        """The controller joins its station - a Device save, so its change
+        log has the entry."""
+        from .stations import next_slot
+
+        c = station.controller
+        if c is None:
+            return
+        if c.station_id == station.pk:
+            if slot is None or slot == c.station_slot:
+                return
+        elif slot is None:
+            slot = next_slot(station)
+        c.station, c.station_slot = station, slot
+        c.save(update_fields=["station", "station_slot", "updated_at"])
+
+    def create(self, validated_data):
+        slot = validated_data.pop("controller_slot", None)
+        station = super().create(validated_data)
+        if slot is None:
+            # A controller sits after the power supply: S7-1500 CPU in 1.
+            slot = station.first_slot + 1
+        self._seat_controller(station, slot)
+        return station
+
+    def update(self, instance, validated_data):
+        slot = validated_data.pop("controller_slot", None)
+        station = super().update(instance, validated_data)
+        self._seat_controller(station, slot)
+        return station
+
+    class Meta:
+        model = Station
+        fields = ["id", "numid", "name", "controller", "controller_hidden",
+                  "controller_id", "controller_slot",
+                  "first_slot", "site", "members", "member_count", "layout",
+                  "description", "comments", "tags", "tag_ids", "custom_fields",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "members", "member_count", "layout",
                             "created_at", "updated_at"]
 
 

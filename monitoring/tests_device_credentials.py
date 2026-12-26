@@ -13,6 +13,7 @@ from rest_framework.test import APITestCase
 from api.models import Device
 from auth_api import rbac
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import DeviceCredential, StoredSecret
@@ -49,6 +50,8 @@ class _Mixin:
 
 
 class DeviceCredentialCrudTests(_Mixin, APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="One", slug="one")
@@ -128,6 +131,8 @@ class DeviceCredentialCrudTests(_Mixin, APITestCase):
 
 
 class DeviceCredentialTenantIsolationTests(_Mixin, APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="One", slug="one")
@@ -151,6 +156,8 @@ class DeviceCredentialTenantIsolationTests(_Mixin, APITestCase):
 
 
 class DeviceCredentialRevealRbacTests(_Mixin, APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="One", slug="one")
@@ -279,6 +286,8 @@ class DeviceCredentialRevealRbacTests(_Mixin, APITestCase):
 class RbacVerbVocabularyTests(_Mixin, APITestCase):
     """The verb extension is additive: connect/reveal are grantable and
     independent, and the existing four verbs still resolve unchanged."""
+
+    client_class = ProvedClient
 
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")

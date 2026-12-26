@@ -54,8 +54,10 @@ class SecretPathError(SecretStoreError):
 MANAGED_REF_PREFIXES = (
     "device-credentials/",
     "shared-credentials/",
+    "personal-logins/",
     "wireless-lans/",
     "ipsec-profiles/",
+    "ipsec-ppks/",
     "routing-keychains/",
     "routing-rpki-caches/",
     "fhrp-groups/",
@@ -307,19 +309,19 @@ register_secret_store(
     "local",
     "Local",
     LocalFernetSecretStore,
-    description="Encrypted at rest in Danbyte's own database under MONITORING_SECRET_KEY.",
+    description="Encrypted in the database of Danbyte, with MONITORING_SECRET_KEY from the server.",
 )
 register_secret_store(
     "vault",
     "HashiCorp Vault / OpenBao",
     _vault_factory,
-    description="An external Vault / OpenBao KV v2 mount; Danbyte holds only a reference.",
+    description="In your own Vault or OpenBao, as KV v2. Danbyte saves only where to find them.",
     fields=(
         {
             "name": "vault_addr",
             "label": "Vault address",
             "type": "text",
-            "placeholder": "https://vault.danbyte.lan:8200",
+            "placeholder": "https://vault.example.com:8200",
             # http:// also needs "Allow plain HTTP" below (#569).
             "warn_http": "Plain HTTP: the token and secrets are not encrypted in transit.",
         },
@@ -342,14 +344,14 @@ register_secret_store(
             "label": "Allow plain HTTP",
             "type": "checkbox",
             "default": False,
-            "hint": "The token and secrets cross the network unencrypted.",
+            "hint": "Passwords and the token are then sent unencrypted.",
         },
         {
             "name": "vault_verify_tls",
             "label": "Verify TLS certificate",
             "type": "checkbox",
             "default": True,
-            "hint": "Turn off only for a Vault with a self-signed cert on a trusted network.",
+            "hint": "Turn off only for a self-signed certificate in a network you trust.",
         },
     ),
 )
@@ -357,8 +359,7 @@ register_secret_store(
     "azure",
     "Azure Key Vault",
     _azure_factory,
-    description="An external Azure Key Vault, reached with an app registration; "
-    "Danbyte holds only a reference.",
+    description="In your own Azure Key Vault. Danbyte saves only where to find them.",
     fields=(
         {
             "name": "azure_vault_url",
@@ -389,7 +390,7 @@ register_secret_store(
             "label": "Sign-in endpoint",
             "type": "text",
             "placeholder": "https://login.microsoftonline.com",
-            "hint": "Blank is the public cloud. Set it for Azure Government.",
+            "hint": "Empty uses the public Azure cloud. Change it for Azure Government.",
         },
     ),
 )
@@ -453,6 +454,21 @@ def stores_to_discard(provider: str) -> list[tuple[str, SecretStore]]:
 def provider_label(kind: str) -> str:
     prov = _REGISTRY.get((kind or "").strip())
     return prov.label if prov is not None else (kind or "unknown")
+
+
+#: As a form says it: "In …".
+_KEPT_IN = {"local": "Danbyte's encrypted store", "vault": "Vault", "azure": "Azure Key Vault"}
+
+
+def kept_in(kind: str) -> str:
+    return _KEPT_IN.get(kind) or provider_label(kind)
+
+
+def where_kept() -> dict:
+    """For the forms that take a secret: ``in`` names the store in use, "" when
+    none is set up; ``stores`` names all, for a secret written to another."""
+    return {"in": kept_in(_provider()) if secret_store_enabled() else "",
+            "stores": {kind: kept_in(kind) for kind in sorted(_REGISTRY)}}
 
 
 # ─── reading from the store a secret was written to (#511) ─────────────────

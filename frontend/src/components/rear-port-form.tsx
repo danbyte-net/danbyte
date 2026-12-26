@@ -14,6 +14,7 @@ import {
 } from "@/components/forms"
 import { NameRangeHint } from "@/components/name-range-hint"
 import { createEach, expandNameRange } from "@/lib/name-range"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidatePortCounts } from "@/lib/port-utilization"
@@ -36,6 +37,7 @@ export function RearPortForm({
   const isEdit = !!port
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/rear-ports/", port)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
 
@@ -88,6 +90,7 @@ export function RearPortForm({
           objectType: "api.rearport",
           endpoint: "/api/rear-ports/",
           id: port!.id,
+          base: port,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "Rear[1-12]" adds a whole panel

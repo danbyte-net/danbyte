@@ -24,6 +24,8 @@ import tarfile
 import time
 import uuid
 
+from auth_api.people_scope import current as people_now
+
 from .export_templates import render_device_config, render_device_files
 from .models import ConfigBundle, ExportTemplate
 
@@ -185,7 +187,7 @@ def attach_push_state(device, files: dict) -> dict:
             "pushed": {
                 "sha256": push.sha256,
                 "at": push.pushed_at.isoformat(),
-                "by": push.pushed_by.username if push.pushed_by_id else "",
+                "by": people_now().username(push.pushed_by) or "",
                 "source": push.source,
                 "note": push.note,
                 "has_output": bool(push.output),

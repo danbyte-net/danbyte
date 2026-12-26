@@ -1,3 +1,4 @@
+import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useQuery } from "@tanstack/react-query"
@@ -48,6 +49,7 @@ function TagDetailBody({ tag: t }: { tag: Tag }) {
   >("overview")
   const nav = useNavigate()
   const { canDo, editableSites } = useMe()
+  const { canAssign } = useCatalogScope(t, "tag")
   const canPromote =
     !!t.owning_site && editableSites === "all" && canDo("tag", "change")
   const [deleting, setDeleting] = useState<Tag | null>(null)
@@ -72,6 +74,17 @@ function TagDetailBody({ tag: t }: { tag: Tag }) {
                 <PromoteToGlobalButton
                   url={`/api/tags/${t.id}/promote/`}
                   name={t.name}
+                  invalidate={[
+                    ["tags"],
+                    ["tags-picker"],
+                    ["tag", String(t.id)],
+                  ]}
+                />
+              )}
+              {canAssign && (
+                <AssignToSiteButton
+                  endpoint="/api/tags/"
+                  entry={t}
                   invalidate={[
                     ["tags"],
                     ["tags-picker"],

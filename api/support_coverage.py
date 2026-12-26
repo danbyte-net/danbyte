@@ -415,6 +415,25 @@ def _contract_text(contract, state: str, today: date) -> tuple[str, str, str]:
     return severity, subject, text
 
 
+def contract_about(c, state: str, subject: str, today: date):
+    """What a mail about a contract that ends says."""
+    from monitoring.notify import About
+
+    n, days = c.coverage.count(), (c.end_date - today).days
+    left = "ended" if days < 0 else "ends today" if days == 0 else (
+        f"ends in {days} day{'s' if days != 1 else ''}")
+    return About(
+        subject=subject,
+        lead=f"This contract {left}. " + (
+            "Its devices have no support until it is renewed or replaced." if days < 0
+            else "Renew it, or decide what replaces it."),
+        facts=[("Manufacturer", c.manufacturer.name), ("Contract", c.contract_number),
+               ("Ends" if days >= 0 else "Ended",
+                lambda clock: clock.day(c.end_date), "expired" if days < 0 else ""),
+               ("Covers", f"{n} device{'s' if n != 1 else ''}")],
+        path=f"/support-contracts/{c.pk}", action="Open the contract", kicker="Coverage")
+
+
 def notify_contracts(now=None) -> int:
     """Announce each contract that entered its tenant's warning window or
     expired since the last run, to the contract's channels. Returns how many
@@ -463,7 +482,7 @@ def notify_contracts(now=None) -> int:
                 "dedup_key": f"support-contract:{c.pk}:{state}:{c.end_date}",
                 "contract": str(c.pk), "state": state,
                 "end_date": c.end_date.isoformat(),
-            })
+            }, about=contract_about(c, state, subject, today))
         sent += 1
     return sent
 

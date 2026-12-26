@@ -42,7 +42,7 @@ class PrtgConfig(AppConfig):
         register_window_listener("prtg", maintenance.window_changed)
         # What PRTG's system information says reaches the drift inbox the
         # SNMP poller fills, below the poller itself.
-        register_observation_source("prtg", "PRTG", facts.observed_state)
+        register_observation_source("prtg", "PRTG", facts.observed_state, facts.observed_states)
         register_monitoring_engine(
             KIND,
             "PRTG",

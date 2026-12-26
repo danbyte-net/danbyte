@@ -43,9 +43,16 @@ const NOT_OBJECT_SAVES = [
  *  The assertion is **directional**: the scan must be a SUBSET of this list, so
  *  migrating a form needs no edit here (the scan just shrinks). */
 const UNMIGRATED_FORMS = new Set<string>([
+  // Not planned through a form: a blueprint and a pipeline are recipes, no
+  // objects in the inventory. Both write with `patchVersioned`.
+  "components/blueprints/blueprint-form.tsx",
+  "components/deploy-pipeline-editor.tsx",
   // Multi-step wizards: they create several objects in sequence, which is not a
   // single-object save and has no meaning as one planned change.
   "components/automation-target-wizard.tsx",
+  // How a check runs in one prefix. Monitoring can't be planned, and the button
+  // that opens it is off inside a change set.
+  "components/monitoring/edit-prefix-check-dialog.tsx",
   // Seats a transceiver in a port: creates the item, takes the old one out
   // and seats the new one - several writes in sequence, not one object's
   // form, and no plan path leads to the interface page's Transceiver row.
@@ -54,6 +61,15 @@ const UNMIGRATED_FORMS = new Set<string>([
   // port and files it at a site, or the reverse - several writes in
   // sequence, not one object's form.
   "components/stock-place.tsx",
+  // Accepts, ignores or links one proposal of the ServiceNow review: actions
+  // on a queue row, checked against the version shown, not an object's form.
+  "components/servicenow/change-dialog.tsx",
+  // Saves a connection's import setup and schedule (and may start a sync):
+  // integration settings, never planned.
+  "components/servicenow/import-setup-dialog.tsx",
+  // The Catalyst Center review and import setup: as the ServiceNow ones.
+  "components/catalyst/change-dialog.tsx",
+  "components/catalyst/import-setup-dialog.tsx",
   // Marks a release's change list as read: a per-user note, not an object.
   "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and
@@ -70,8 +86,18 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/model-pack-install-dialog.tsx",
   // Row action, not the object's form: flips `monitored` on one service.
   "routes/services.$id.tsx",
+  // A delivery's date, carrier and tracking: it moves its rows' dates and
+  // tells the destination, a workflow step with no planned change.
+  "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
-  "routes/settings.sso.tsx",
+  "components/settings/single-sign-on.tsx",
+  // Picks from a list and makes several rules at once.
+  "components/tag-rules/ready-made.tsx",
+  // A rule that starts to set tags at once: it can't wait in a plan.
+  "components/tag-rules/tag-rule-form.tsx",
+  // Rules on change sets, not objects a change set can hold.
+  "components/change-sets/approval-rules.tsx",
+  "routes/settings.email.tsx",
   "routes/settings.backups.tsx",
   // External-sync writes: saving pushes to a live Windows server over WinRM
   // (Add/Set/Remove-DhcpServerv4Reservation, Add-DhcpServerv4Scope) - replaying
@@ -82,6 +108,8 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/integrations/dhcp-scope-dialog.tsx",
   "components/integrations/dns-zone-dialog.tsx",
   "components/integrations/windows-connection-dialog.tsx",
+  // A hypervisor connection: it carries a login, which no plan may hold.
+  "routes/virtualization-sources.index.tsx",
 ])
 
 function walk(dir: string): string[] {

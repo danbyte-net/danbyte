@@ -12,9 +12,14 @@ import uuid
 
 from django.db import transaction
 
+from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
 
 logger = logging.getLogger("danbyte.deploy")
+
+#: The event of the scheduled drift check. A run with it only looks: it is
+#: always a dry run, and only a target marked for it takes it.
+DRIFT = "drift"
 
 
 def _device_payload(tenant, device_ids):
@@ -31,6 +36,16 @@ def _device_payload(tenant, device_ids):
 # plugin can add more (or override) via integrations.providers.
 
 
+def _awx_asks_for_job_type(url, headers, target) -> bool:
+    """Whether the job template lets a launch choose its job type (*Prompt on
+    launch*). AWX starts one that doesn't as the template says, and only lists
+    ``job_type`` under ``ignored_fields``, so it is read before."""
+    resp = safe_get(url, headers=headers, timeout=15, verify=target.ssl_verify)
+    if resp.status_code != 200:
+        raise RuntimeError(f"AWX did not show the job template ({resp.status_code}).")
+    return bool(resp.json().get("ask_job_type_on_launch"))
+
+
 def _awx_provider(target, payload, event):
     if not target.job_template_id:
         return "failed", "No job_template_id set."
@@ -38,10 +53,19 @@ def _awx_provider(target, payload, event):
         target.base_url.rstrip("/")
         + f"/api/v2/job_templates/{target.job_template_id}/launch/"
     )
+    headers = {"Authorization": f"Bearer {target.token or ''}"}
+    body = {"extra_vars": payload}
+    how = ""
+    if event == DRIFT:
+        if _awx_asks_for_job_type(url, headers, target):
+            body["job_type"] = "check"
+            how = " in check mode"
+        else:
+            how = " with the job type of its template"
     resp = safe_post(
         url,
-        json={"extra_vars": payload},
-        headers={"Authorization": f"Bearer {target.token or ''}"},
+        json=body,
+        headers=headers,
         timeout=15,
         verify=target.ssl_verify,
     )
@@ -51,7 +75,7 @@ def _awx_provider(target, payload, event):
             job = f" (job {resp.json().get('id')})"
         except Exception:  # noqa: BLE001
             pass
-        return "launched", f"AWX job launched{job}."
+        return "launched", f"AWX job launched{how}{job}."
     return "failed", f"AWX returned {resp.status_code}: {resp.text[:300]}"
 
 
@@ -156,6 +180,11 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
 
     if target is None or not target.enabled:
         return finish("failed", "Target missing or disabled.")
+    if event == DRIFT:
+        # Read now: the job may have waited, and a failed run can be retried.
+        if not target.drift_check:
+            return finish("failed", "This target is not used for drift checks.")
+        dry_run = True
 
     if object_type == "virtualmachine":
         base = _vm_payload(target.tenant, device_ids)
@@ -175,6 +204,8 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
         payload.update(pipeline)
     elif dry_run:
         payload["dry_run"] = True
+    if event == DRIFT:
+        payload["event"] = DRIFT  # not the target's extra vars' to change
 
     # Select the provider by kind; an unknown kind degrades to the generic
     # webhook rather than crashing (plugins register their own via
@@ -215,10 +246,11 @@ def enqueue_deploy(target, device_ids, *, event="manual", attempt=1, retry_of=No
         attempt=attempt, retry_of=retry_of, object_type=object_type, dry_run=bool(dry_run),
     )
     try:
-        import django_rq
+        from jobs import followups
 
-        django_rq.get_queue("low").enqueue(
+        followups.enqueue(
             dispatch_deploy, str(target.id), [str(d) for d in device_ids],
+            kind="deploy", tenant_id=target.tenant_id,
             event=event, run_id=str(run.id), object_type=object_type, user_id=user_id,
             dry_run=bool(dry_run),
         )
@@ -266,13 +298,11 @@ def auto_fire(instance, slug: str | None = None) -> None:
             return
         from .models import AutomationTarget
 
-        targets = [
-            t
-            for t in AutomationTarget.objects.filter(
-                tenant_id=tenant_id, enabled=True, auto_on_change=True
-            )
-            if target_covers(t, slug)
-        ]
+        on_change = remember(
+            ("auto targets", tenant_id), [AutomationTarget],
+            lambda: list(AutomationTarget.objects.filter(
+                tenant_id=tenant_id, enabled=True, auto_on_change=True)))
+        targets = [t for t in on_change if target_covers(t, slug)]
         from .pipelines import auto_pipelines
 
         pipelines = auto_pipelines(tenant_id, slug)

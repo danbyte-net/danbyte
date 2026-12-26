@@ -309,7 +309,7 @@ function RackView({
           />
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
           <ModeMenu
-            label="Cable ways"
+            label="Cable routes"
             value={waysMode}
             modes={CABLE_WAYS_MODES}
             labels={CABLE_WAYS_LABEL}

@@ -78,15 +78,6 @@ export function notifyPatch(
   return out
 }
 
-export function VulnerabilityPolicyCard() {
-  return (
-    <>
-      <PriorityCard />
-      <NotificationsCard />
-    </>
-  )
-}
-
 function usePolicy() {
   const settings = useVulnSettings()
   const q = useQuery({
@@ -97,7 +88,7 @@ function usePolicy() {
   return { settings, q }
 }
 
-function NotificationsCard() {
+export function VulnerabilityNotificationsCard() {
   const { settings, q } = usePolicy()
   const qc = useQueryClient()
   const [form, setForm] = useState<NotifyForm | null>(null)
@@ -116,7 +107,7 @@ function NotificationsCard() {
       }),
     onSuccess: (p) => {
       qc.setQueryData(["vulnerability-policy"], p)
-      toast.success("Notifications saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -126,11 +117,10 @@ function NotificationsCard() {
   return (
     <SettingsCard
       title="Vulnerability notifications"
-      description="One message per recompute to the tenant's notification channels."
+      description="One message with all new matches, to the notification channels of the tenant."
       onSave={p.can_change ? () => save.mutate(patch) : undefined}
       dirty={Object.keys(patch).length > 0}
       saving={save.isPending}
-      saveLabel="Save notifications"
     >
       <FormCheckbox
         label="Send notifications"
@@ -139,9 +129,9 @@ function NotificationsCard() {
         disabled={!p.can_change}
       />
       <Field
-        label="New matches that are"
+        label="Which matches"
         group
-        info="Matches an exception covers are never named."
+        info="Matches with an exception are not sent."
       >
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {NOTIFY_ON.map((o) => (
@@ -170,7 +160,7 @@ function NotificationsCard() {
   )
 }
 
-function PriorityCard() {
+export function VulnerabilityPriorityCard() {
   const { settings, q } = usePolicy()
   const qc = useQueryClient()
   const [form, setForm] = useState<Form | null>(null)
@@ -186,7 +176,7 @@ function PriorityCard() {
     onSuccess: (p) => {
       qc.setQueryData(["vulnerability-policy"], p)
       qc.invalidateQueries({ queryKey: ["vulnerabilities"] })
-      toast.success("Priority thresholds saved")
+      toast.success("Saved")
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -217,11 +207,10 @@ function PriorityCard() {
   return (
     <SettingsCard
       title="Vulnerability priority"
-      description="When a matched record reads as Fix first, High or Medium. Anything below is Low."
+      description="When a vulnerability is Fix first, High or Medium. All others are Low."
       onSave={p.can_change && patch ? () => save.mutate(patch) : undefined}
       dirty={!!patch && Object.keys(patch).length > 0}
       saving={save.isPending}
-      saveLabel="Save thresholds"
     >
       <FormCheckbox
         label="CISA KEV entries are Fix first"
@@ -236,13 +225,13 @@ function PriorityCard() {
           "fix_first_epss",
           "Fix first EPSS",
           1,
-          "Fix first also when EPSS and CVSS both reach these."
+          "Both this EPSS score and the CVSS score below are needed."
         )}
         {field(
           "fix_first_cvss",
           "Fix first CVSS",
           10,
-          "Fix first also when EPSS and CVSS both reach these."
+          "Both this CVSS score and the EPSS score above are needed."
         )}
       </FormRow>
       <FormRow>
@@ -250,27 +239,22 @@ function PriorityCard() {
           "high_cvss",
           "High CVSS",
           10,
-          "High from this CVSS score on, whatever the EPSS."
+          "From this CVSS score, with any EPSS score."
         )}
-        {field(
-          "medium_cvss",
-          "Medium CVSS",
-          10,
-          "Medium from this CVSS score on."
-        )}
+        {field("medium_cvss", "Medium CVSS", 10, "From this CVSS score.")}
       </FormRow>
       <FormRow>
         {field(
           "high_epss_cvss",
           "High CVSS with EPSS",
           10,
-          "High also when CVSS and EPSS both reach these."
+          "Both this CVSS score and the EPSS score below are needed."
         )}
         {field(
           "high_epss",
           "High EPSS",
           1,
-          "High also when CVSS and EPSS both reach these."
+          "Both this EPSS score and the CVSS score above are needed."
         )}
       </FormRow>
     </SettingsCard>

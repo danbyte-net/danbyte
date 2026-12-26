@@ -15,7 +15,7 @@ export function PlanModeBanner() {
   const q = useQuery({
     queryKey: ["planning-task", plan?.taskId],
     queryFn: () => api<PlanningTask>(`/api/planning/tasks/${plan!.taskId}/`),
-    enabled: !!plan,
+    enabled: !!plan?.taskId,
     staleTime: 60_000,
   })
   if (!plan) return null
@@ -24,20 +24,23 @@ export function PlanModeBanner() {
     <div className="mb-4 flex flex-wrap items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
       <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-[13px] font-medium">
-          Planning a change for{" "}
-          <Link
-            to="/planning/$boardId"
-            params={{ boardId: plan.boardId }}
-            search={{ task: plan.taskId }}
-            className="link"
-          >
-            «{q.data?.title ?? "this task"}»
-          </Link>
-        </p>
+        {plan.taskId && plan.boardId ? (
+          <p className="text-[13px] font-medium">
+            Planning a change for{" "}
+            <Link
+              to="/planning/$boardId"
+              params={{ boardId: plan.boardId }}
+              search={{ task: plan.taskId }}
+              className="link"
+            >
+              «{q.data?.title ?? "this task"}»
+            </Link>
+          </p>
+        ) : (
+          <p className="text-[13px] font-medium">Planning a change</p>
+        )}
         <p className="text-[12px] text-muted-foreground">
-          Saving records what you changed on the task. Nothing is written to
-          this object now - someone applies it when the work is done.
+          Nothing is written now.
         </p>
       </div>
     </div>

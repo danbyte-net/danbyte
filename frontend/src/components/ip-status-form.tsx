@@ -70,6 +70,9 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
   )
   const [isClosed, setIsClosed] = useState(status?.is_closed ?? false)
   const [isPlanned, setIsPlanned] = useState(status?.is_planned ?? false)
+  const [pausesChecks, setPausesChecks] = useState(
+    status?.pauses_checks ?? false
+  )
   const [monitoringState, setMonitoringState] = useState(
     status?.monitoring_state ?? ""
   )
@@ -87,6 +90,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
     setSuppressesAlerts(status.suppresses_alerts)
     setIsClosed(status.is_closed)
     setIsPlanned(status.is_planned ?? false)
+    setPausesChecks(status.pauses_checks ?? false)
     setMonitoringState(status.monitoring_state)
     reset()
   }, [status, reset])
@@ -120,12 +124,14 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
         suppresses_alerts: suppressesAlerts,
         is_closed: isClosed,
         is_planned: isPlanned,
+        pauses_checks: isPlanned && pausesChecks,
         monitoring_state: monitoringState,
       }
       return saveObject<Status>({
         objectType: "api.status",
         endpoint: "/api/statuses/",
         id: isEdit ? status!.id : undefined,
+        base: status,
         payload,
       })
     },
@@ -227,7 +233,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
       <FormSection title="Monitoring" card>
         <FormCheckbox
           label="Speaks for a check state"
-          hint="renames and recolours it"
+          hint="renames and recolors it"
           checked={!!monitoringState}
           // Ticking lands on Down: the state an estate most often wants in its
           // own words is the bad one.
@@ -236,7 +242,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
         {!!monitoringState && (
           <FormSelect
             label="Check state"
-            info="One status per state. It replaces the state's shipped name and colour everywhere monitoring is shown."
+            info="One status per state. It replaces the state's shipped name and color everywhere monitoring is shown."
             value={monitoringState}
             onChange={(v) => setMonitoringState(v ?? "")}
             options={MONITORING_STATES.map((m) => ({
@@ -251,7 +257,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
       <FormSection title="Behaviour" card>
         <FormCheckbox
           label="Counts as available"
-          hint="Treated as 'free' in utilisation maths"
+          hint="Treated as 'free' in utilization"
           checked={isAvailable}
           onChange={setIsAvailable}
         />
@@ -279,6 +285,14 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
           checked={isPlanned}
           onChange={setIsPlanned}
         />
+        {isPlanned && (
+          <FormCheckbox
+            label="Pauses checks"
+            hint="no checks or alerts while it is on its way"
+            checked={pausesChecks}
+            onChange={setPausesChecks}
+          />
+        )}
       </FormSection>
       <FormFooter
         onCancel={onCancel}

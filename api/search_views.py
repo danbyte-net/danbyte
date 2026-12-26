@@ -14,6 +14,9 @@ notation finds every row carrying it plus the port it is located on (#284).
 ``key:value`` tokens narrow the query: ``type:device site:esbjerg
 role:firewall status:active tag:core``. Every hit is re-checked against the
 caller's RBAC row scope for its type before it is returned.
+
+Programs, packages and Windows updates that a read found are no rows of the
+index: ``discovery.search`` answers for them, one hit per name.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 from auth_api.object_types import model_for, registry_payload
 
 from .search_index import SPECS, fold
@@ -72,7 +75,9 @@ def _resolve_type(value: str) -> str | None:
             return slug
     if v.endswith("s") and v[:-1] in SPECS:
         return v[:-1]
-    return None
+    from discovery.search import TYPES
+
+    return TYPES.get(v)
 
 
 def parse_query(raw: str) -> tuple[str, dict[str, list[str]]]:
@@ -177,8 +182,10 @@ def _term_params(fq: str) -> dict:
     }
 
 
-def ranked_candidates(q: str, tokens: dict, tenant) -> list[dict]:
-    """Top candidates from the index, before RBAC."""
+def ranked_candidates(q: str, tokens: dict, tenant, site=None) -> list[dict]:
+    """Top candidates from the index, before RBAC. ``site``: the working
+    site - rows indexed under another one are left out here so they don't
+    take the places of its own; ``_allowed`` decides by the stored rows."""
     types = []
     for t in tokens.get("type", []):
         slug = _resolve_type(t)
@@ -204,6 +211,12 @@ def ranked_candidates(q: str, tokens: dict, tenant) -> list[dict]:
             )
             params[f"{name}_key"] = key
             params[name] = f"{_like(v)}%"
+    if site is not None:
+        facet_bits.append(
+            "AND (e.object_type = 'site' OR e.facets->'site' IS NULL "
+            "OR e.facets->'site' @> to_jsonb(%(working_site)s::text))"
+        )
+        params["working_site"] = fold(site.name)
     facet_clause = " ".join(facet_bits)
     fq = _folded_term(q)
     if not fq:
@@ -292,12 +305,12 @@ def mac_query(q: str) -> str | None:
     return ":".join(key[i:i + 2] for i in range(0, 12, 2))
 
 
-def _mac_hits(mac: str, tokens: dict, tenant, user) -> list[dict]:
+def _mac_hits(mac: str, tokens: dict, tenant, user, site=None) -> list[dict]:
     """Extra candidates for a MAC query: the same address in the notation the
     other indexes carry, and the port the MAC is located on - the first thing
     somebody pasting a MAC wants. The port is an ``interface`` row, so
     ``_allowed`` applies the caller's interface scope to it like any hit."""
-    rows = ranked_candidates(mac.replace(":", ""), tokens, tenant)
+    rows = ranked_candidates(mac.replace(":", ""), tokens, tenant, site)
     types = {_resolve_type(t) for t in tokens.get("type", [])}
     if types and "interface" not in types:
         return rows
@@ -320,8 +333,9 @@ def _mac_hits(mac: str, tokens: dict, tenant, user) -> list[dict]:
     return rows
 
 
-def _allowed(rows: list[dict], user, tenant) -> list[dict]:
-    """Keep the candidates the caller may view, per type, in one query each."""
+def _allowed(rows: list[dict], user, tenant, site=None) -> list[dict]:
+    """Keep the candidates the caller may view - of those, the ones at the
+    working site or shared - per type, in one query each."""
     by_type: dict[str, list] = {}
     for r in rows:
         by_type.setdefault(r["object_type"], []).append(r["object_id"])
@@ -337,6 +351,7 @@ def _allowed(rows: list[dict], user, tenant) -> list[dict]:
             ok[slug] = {tenant.id} & set(ids)
             continue
         qs = rbac.restrict_queryset(model.objects.filter(pk__in=ids), user, tenant, slug, "view")
+        qs = working_site.narrow_to(qs, site, slug)
         ok[slug] = set(qs.values_list("pk", flat=True))
     return [r for r in rows if r["object_id"] in ok.get(r["object_type"], set())]
 
@@ -545,6 +560,27 @@ def _mask_names(rows: list[dict], q: str, user, tenant) -> list[dict]:
     return [r for r in rows if (r["object_type"], r["object_id"]) not in dropped]
 
 
+def _redact_controllers(rows: list[dict], user, tenant) -> None:
+    """A station's and an I/O system's line names its controller (#570): only
+    to a reader who may view that device."""
+    if getattr(user, "is_superuser", False):
+        return
+    hits = [r for r in rows if r["object_type"] in ("station", "iosystem") and r["subtitle"]]
+    if not hits:
+        return
+    viewable = rbac.ViewableRows(user, tenant)
+    controllers: dict = {}
+    for slug in {r["object_type"] for r in hits}:
+        controllers.update(model_for(slug)._default_manager.filter(
+            pk__in=[r["object_id"] for r in hits if r["object_type"] == slug]
+        ).values_list("pk", "controller_id"))
+    viewable.prime("device", controllers.values())
+    for r in hits:
+        pk = controllers.get(r["object_id"])
+        if pk is None or not viewable.may_view("device", pk):
+            r["subtitle"] = ""
+
+
 @extend_schema(
     summary="Global tenant-scoped search: one ranked list across every object type",
     tags=["search"],
@@ -591,11 +627,13 @@ def search(request):
     if tenant is None:
         raise PermissionDenied("No active tenant selected.")
 
+    # ``site:`` in the query names the place itself.
+    site = working_site.active_site(request, whole=bool(tokens.get("site")))
     mac = mac_query(q)
-    rows = ranked_candidates(mac or q, tokens, tenant)
+    rows = ranked_candidates(mac or q, tokens, tenant, site)
     if mac:
         by_key = {(r["object_type"], r["object_id"]): r for r in rows}
-        for h in _mac_hits(mac, tokens, tenant, request.user):
+        for h in _mac_hits(mac, tokens, tenant, request.user, site):
             # Found by the MAC itself, never by a related row's name.
             h["injected"] = True
             cur = by_key.get((h["object_type"], h["object_id"]))
@@ -620,11 +658,20 @@ def search(request):
             elif float(cur["score"]) < h["score"]:
                 cur["score"], cur["subtitle"] = h["score"], h["subtitle"]
         rows.sort(key=lambda r: (-float(r["score"]), r["title"]))
-    rows = _allowed(rows, request.user, tenant)
+    rows = _allowed(rows, request.user, tenant, site)
     rows = _drop_hidden_matches(rows, mac or q, request.user, tenant)
     rows = _mask_names(rows, mac or q, request.user, tenant)
 
-    labels = _type_labels()
+    from discovery import search as found_software
+
+    # They have no role or status, and a site only through their hosts: with
+    # such a token somebody looks for objects.
+    if q and not mac and not set(tokens) - {"type"}:
+        types = {t for t in map(_resolve_type, tokens.get("type", [])) if t}
+        if more := found_software.hits(request, tenant, q, types):
+            rows = sorted(rows + more, key=lambda r: (-float(r["score"]), r["title"]))
+
+    labels = {**_type_labels(), **found_software.LABELS}
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["object_type"]] = counts.get(r["object_type"], 0) + 1
@@ -636,6 +683,8 @@ def search(request):
     }
     page = rows[offset : offset + limit]
     _redact_context(page, request.user, tenant)
+    _redact_controllers(page, request.user, tenant)
+    found_software.count_hosts(request, tenant, page)
     hits = [
         {
             "type": r["object_type"],

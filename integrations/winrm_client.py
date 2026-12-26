@@ -11,28 +11,39 @@ Two hard rules:
   script goes through :func:`ps_str`, which emits a PowerShell single-quoted
   literal (the only escape inside is doubling ``'``).
 * **The SSRF allowlist applies.** Internal hosts must be allow-listed under
-  Settings → Deployment (or ``DANBYTE_SSRF_ALLOWLIST``), exactly like the
+  Settings → Network (or ``DANBYTE_SSRF_ALLOWLIST``), exactly like the
   NetBox importer's targets; :func:`run_ps` checks before any socket opens
   and pins every request to the address it checked.
 """
 from __future__ import annotations
 
 import json
+import re
 from urllib.parse import urlparse
 
 from requests.exceptions import TooManyRedirects
 from requests.utils import should_bypass_proxies
 
 from core.ssrf import SSRFError, mount_pinned_adapter, pinned_url, resolve_public_ip
+from core.storable import loads
+from core.trial import leaving
 
 
 class WinRMError(RuntimeError):
     """A WinRM transport failure or a non-zero PowerShell exit."""
 
 
+#: Output that isn't what the script prints (#584).
+NOT_POWERSHELL = "The server's answer isn't from Windows PowerShell. Check the address."
+
+
+#: What PowerShell takes for a single quote: the plain one and four curly ones.
+_QUOTES = re.compile("(['\u2018\u2019\u201a\u201b])")
+
+
 def ps_str(value: str) -> str:
     """Render ``value`` as a PowerShell single-quoted string literal."""
-    return "'" + str(value).replace("'", "''") + "'"
+    return "'" + _QUOTES.sub(r"\1\1", str(value)) + "'"
 
 
 def _session(conn, ip: str):
@@ -88,6 +99,7 @@ def run_ps(conn, script: str) -> str:
     non-zero exit - with the remote stderr in the message so sync logs are
     actionable.
     """
+    leaving("a Windows server")
     try:
         ip = resolve_public_ip(conn.host, conn.port)
     except SSRFError as exc:
@@ -109,6 +121,28 @@ def run_ps(conn, script: str) -> str:
     return (result.std_out or b"").decode("utf-8", "replace")
 
 
+def rows_of(value, *need: str) -> list[dict]:
+    """The objects ``ConvertTo-Json`` printed, every value as text but a
+    DHCP option's ``value``, which is a list.
+
+    It collapses a one-element array to the bare element. Anything that is no
+    object, or lacks a field in ``need``, is an error: a row left out would
+    read as one deleted on the server."""
+    rows = [] if value is None else value if isinstance(value, list) else [value]
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or any(key not in row for key in need):
+            raise WinRMError(NOT_POWERSHELL)
+        if any(isinstance(row[key], dict | list | bool) for key in need):
+            raise WinRMError(NOT_POWERSHELL)
+        out.append({
+            k: v if v is None or k == "value" or isinstance(v, str)
+            else None if isinstance(v, dict | list) else str(v)
+            for k, v in row.items()
+        })
+    return out
+
+
 def run_json(conn, script: str):
     """Run a script whose last expression is piped to ``ConvertTo-Json``.
 
@@ -120,6 +154,6 @@ def run_json(conn, script: str):
     if not out:
         return None
     try:
-        return json.loads(out)
+        return loads(out)
     except json.JSONDecodeError as exc:
         raise WinRMError(f"Remote output was not valid JSON: {out[:500]}") from exc

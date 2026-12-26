@@ -2,9 +2,13 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ShieldOff } from "lucide-react"
 
+import { Link } from "@tanstack/react-router"
+import { toSetting } from "@/lib/settings-catalog"
+import { useMe } from "@/lib/use-me"
 import { api } from "@/lib/api"
-import type { Paginated, VulnMatch } from "@/lib/api"
+import type { Paginated, VulnComparison, VulnMatch } from "@/lib/api"
 import { useUrlSet } from "@/lib/url-filters"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable, selectionColumn } from "@/components/data-table"
 import { Button } from "@/components/ui/button"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -12,6 +16,8 @@ import {
   ExceptionDialog,
   useExceptionPerms,
 } from "@/components/vulnerabilities/exception-dialog"
+import { NotCompared } from "@/components/vulnerabilities/not-compared"
+import { versionOnlyText } from "@/components/vulnerabilities/badges"
 import { EmptyState } from "@/components/empty-state"
 import { FacetGroup } from "@/components/filter-rail"
 import { Loading } from "@/components/loading"
@@ -37,11 +43,14 @@ const PATH: Record<Exclude<VulnSubject, "record">, string> = {
   application: "applications",
 }
 
+/** Named, or the server leaves out those by a banner's version alone. */
+const EVERY = "exact,range,partial,banner"
+
 /** Every match row of the object, open and resolved. */
 export function matchesUrl(kind: VulnSubject, id: string): string {
   if (kind === "record")
-    return `/api/vulnerabilities/matches/?cve=${encodeURIComponent(id)}&status=all&excepted=all&page_size=1000`
-  return `/api/${PATH[kind]}/${id}/vulnerabilities/?status=all&excepted=all&page_size=500`
+    return `/api/vulnerabilities/matches/?cve=${encodeURIComponent(id)}&status=all&excepted=all&confidence=${EVERY}&page_size=1000`
+  return `/api/${PATH[kind]}/${id}/vulnerabilities/?status=all&excepted=all&confidence=${EVERY}&page_size=500`
 }
 
 const OMIT: Record<VulnSubject, VulnMatchColumnId[]> = {
@@ -86,13 +95,22 @@ export function vulnTabSearch(
   return out
 }
 
-const STATUS_LABELS = { open: "Open", resolved: "Resolved" } as const
+const STATUS_LABELS = {
+  open: "Open",
+  version: "Possible",
+  resolved: "Resolved",
+} as const
 type MatchStatus = keyof typeof STATUS_LABELS
+
+/** Where a match stands: one by a banner's version alone is not known to be
+ * open, so it has a place of its own. */
+export const statusOf = (r: VulnMatch): MatchStatus =>
+  r.resolved_at ? "resolved" : r.confidence === "banner" ? "version" : "open"
 
 /** Nothing ticked reads as Open: history is one tick away. */
 export function effectiveStatus(param: Set<string>): Set<MatchStatus> {
   const s = new Set(
-    [...param].filter((v): v is MatchStatus => v === "open" || v === "resolved")
+    [...param].filter((v): v is MatchStatus => Object.hasOwn(STATUS_LABELS, v))
   )
   return s.size ? s : new Set<MatchStatus>(["open"])
 }
@@ -106,17 +124,24 @@ export function VulnerabilitiesTab({
 }) {
   const q = useQuery({
     queryKey: ["vulnerabilities", kind, id],
-    queryFn: () => api<Paginated<VulnMatch>>(matchesUrl(kind, id)),
+    queryFn: () =>
+      api<
+        Paginated<VulnMatch> & {
+          advisories_missing?: string[]
+        } & Partial<VulnComparison>
+      >(matchesUrl(kind, id)),
   })
   const [statusParam, setStatusParam] = useUrlSet("vstatus")
   const status = useMemo(() => effectiveStatus(statusParam), [statusParam])
   const [pkgParam, setPkgParam] = useUrlSet("vpackage")
   const all = q.data?.results
+  const missing = q.data?.advisories_missing
+  const { canManageDeployment } = useMe()
   const rows = useMemo(
     () =>
       (all ?? []).filter(
         (r) =>
-          status.has(r.resolved_at ? "resolved" : "open") &&
+          status.has(statusOf(r)) &&
           (pkgParam.size === 0 ||
             (!!r.host_package && pkgParam.has(r.host_package.id)))
       ),
@@ -138,6 +163,7 @@ export function VulnerabilitiesTab({
               extra: (r) =>
                 r.resolved_at ? null : (
                   <Button
+                    writes="POST /api/vulnerability-exceptions/"
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -156,8 +182,8 @@ export function VulnerabilitiesTab({
   )
   const openSelected = selected.filter((r) => !r.resolved_at)
   const counts = useMemo(() => {
-    const c = { open: 0, resolved: 0 }
-    for (const r of all ?? []) c[r.resolved_at ? "resolved" : "open"]++
+    const c = { open: 0, version: 0, resolved: 0 }
+    for (const r of all ?? []) c[statusOf(r)]++
     return c
   }, [all])
 
@@ -221,10 +247,37 @@ export function VulnerabilitiesTab({
         {packageFacet}
       </>
     ),
+    extrasOn: {
+      active: [statusParam, pkgParam].filter((s) => s.size > 0).length,
+      onClear: () => {
+        setStatusParam(new Set())
+        setPkgParam(new Set())
+      },
+    },
   })
 
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
+  const doubts = (q.data?.not_compared ?? []).map((n) => (
+    <NotCompared key={n.mapping} value={n} scheme={n.scheme} name={n.name} />
+  ))
+  if ((all ?? []).length === 0 && doubts.length > 0)
+    return (
+      <EmptyState title="Not everything could be compared">
+        No match so far, but that doesn't mean there are none.
+        <div className="mt-3 grid justify-items-center gap-1.5 text-left">
+          {doubts}
+        </div>
+      </EmptyState>
+    )
+  if ((all ?? []).length === 0 && q.data?.compared === false)
+    return (
+      <EmptyState title="Nothing to compare yet">
+        {kind === "platform" || kind === "application"
+          ? "Map it to a product under Vulnerability data on its overview."
+          : "Neither its platform nor its software is mapped to a product with a known version."}
+      </EmptyState>
+    )
   if ((all ?? []).length === 0)
     return kind === "record" ? (
       <EmptyState title="Nothing affected">
@@ -241,40 +294,73 @@ export function VulnerabilitiesTab({
     )
 
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        {canAdd && openSelected.length > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              {openSelected.length} selected
-            </span>
-            <Button size="sm" onClick={() => setExcepting(openSelected)}>
-              Add exception
-            </Button>
-          </div>
-        )}
-        <DataTable
-          onSelectedRowsChange={setSelected}
-          selectedRows={selected}
-          tableId={TABLE_ID[kind]}
-          data={filteredRows}
-          columns={wired}
-          flexColumn={kind === "record" ? "host" : "summary"}
-          searchable
-          searchPlaceholder={
-            kind === "record" ? "Search hosts…" : "Search records…"
-          }
-          exportName={TABLE_ID[kind]}
-          autoColumns={false}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {doubts}
+          {counts.version > 0 && !status.has("version") && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="num">{versionOnlyText(counts.version)}</span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setStatusParam(new Set(["version"]))}
+              >
+                Show
+              </Button>
+            </div>
+          )}
+          {counts.version > 0 && !!missing?.length && (
+            <p className="text-xs text-muted-foreground">
+              {missing.join(" and ")} advisories aren't loaded, so what is fixed
+              there is still listed by version.{" "}
+              {canManageDeployment && (
+                <Link
+                  {...toSetting("lifecycle.vulnerabilities")}
+                  className="link text-foreground"
+                >
+                  Vulnerability data
+                </Link>
+              )}
+            </p>
+          )}
+          {canAdd && openSelected.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {openSelected.length} selected
+              </span>
+              <Button
+                writes="POST /api/vulnerability-exceptions/"
+                size="sm"
+                onClick={() => setExcepting(openSelected)}
+              >
+                Add exception
+              </Button>
+            </div>
+          )}
+          <DataTable
+            onSelectedRowsChange={setSelected}
+            selectedRows={selected}
+            tableId={TABLE_ID[kind]}
+            data={filteredRows}
+            columns={wired}
+            flexColumn={kind === "record" ? "host" : "summary"}
+            searchable
+            searchPlaceholder={
+              kind === "record" ? "Search hosts…" : "Search records…"
+            }
+            exportName={TABLE_ID[kind]}
+            autoColumns={false}
+          />
+        </div>
+        <ExceptionDialog
+          open={!!excepting}
+          onOpenChange={(o) => !o && setExcepting(null)}
+          matches={excepting ?? []}
+          kind={kind}
         />
       </div>
-      <ExceptionDialog
-        open={!!excepting}
-        onOpenChange={(o) => !o && setExcepting(null)}
-        matches={excepting ?? []}
-        kind={kind}
-      />
-    </div>
+    </FilterPanelScope>
   )
 }

@@ -13,15 +13,19 @@ depth behind the serializers' own ``write_only``.
 """
 from __future__ import annotations
 
+import json
 import logging
 from functools import lru_cache
-from typing import Any
+from typing import Any, NamedTuple
 
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from auth_api import rbac
 from auth_api.object_types import model_for
 from core.secret_fields import is_secret_field
+
+from . import write_types
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +36,7 @@ _factory = APIRequestFactory()
 # also drops shapes an assistant has no use for.
 _ALWAYS_STRIP = {
     "permissions", "password", "secret", "secrets", "token", "api_key",
-    "private_key", "secret_params", "psk", "key_hash",
+    "private_key", "secret_params", "psk", "ppk", "key_hash",
 }
 _DROP_SUFFIXES = ("_thumbnail",)
 
@@ -52,6 +56,7 @@ _ROUTER_MODULES = (
     ("planning/", "planning.api_urls"),
     ("backups/", "backups.api_urls"),
     ("scripts/", "scripting.api_urls"),
+    ("", "blueprints.api_urls"),
 )
 
 
@@ -121,6 +126,16 @@ def resolve(slug: str, settings_row=None) -> tuple[str, str, Any]:
     return resolved, entry[0], entry[1]
 
 
+def resolve_for_write(slug: str, settings_row, payload=None) -> tuple[str, str, Any]:
+    """:func:`resolve`, for a type a tool may write. Live or into a change set
+    makes no difference (:mod:`agents.write_types`)."""
+    resolved, prefix, viewset = resolve(slug, settings_row)
+    reason = write_types.why_not(resolved, payload)
+    if reason:
+        raise ToolError(reason)
+    return resolved, prefix, viewset
+
+
 # ─── result cleaning ────────────────────────────────────────────────────────
 
 @lru_cache(maxsize=256)
@@ -177,14 +192,31 @@ def count_of(payload, rows: list) -> int:
 
 # ─── the calls ──────────────────────────────────────────────────────────────
 
+class Principal(NamedTuple):
+    """Who a tool acts as, and what it may write. Every field is asked for, so
+    a caller that leaves the mode out does not run."""
+
+    user: Any
+    token: Any
+    tenant: Any
+    #: ``read``, ``propose`` or ``full`` (auth_api.write_modes).
+    mode: str
+    #: Who proposes, and the set a person chose for it (planning.proposing).
+    proposer: Any = None
+    into: str | None = None
+
+
 def _dispatch(principal, viewset, actions: dict, request, **kwargs):
     from django.core.exceptions import ValidationError
     from django.db.utils import DataError
 
-    user, token = principal
-    force_authenticate(request, user=user, token=token)
+    force_authenticate(request, user=principal.user, token=principal.token)
+    if principal.token is None:
+        # No session came with the request: the tenant the person is in, not
+        # their home one.
+        request.session = {"current_tenant_id": str(principal.tenant.pk)}
     try:
-        response = viewset.as_view(actions)(request, **kwargs)
+        response = _answer(principal, viewset, actions, request, kwargs)
         if hasattr(response, "render") and not getattr(response, "is_rendered", True):
             response.render()
     except (ValidationError, DataError, ValueError) as exc:
@@ -197,6 +229,33 @@ def _dispatch(principal, viewset, actions: dict, request, **kwargs):
         )]
         raise ToolError("; ".join(str(m) for m in detail)[:300]) from exc
     return response.status_code, getattr(response, "data", None)
+
+
+def _answer(principal, viewset, actions, request, kwargs):
+    """The view's answer, or that of the change set the write goes into. These
+    calls go straight to the view, so what the middleware does for a request
+    is done here."""
+    from auth_api.write_modes import FULL, PROPOSE
+    from planning.proposing import decide, only_asks, with_its_set
+
+    view = viewset.as_view(actions)
+    if principal.mode == PROPOSE and request.method in SAFE_METHODS:
+        # What it proposed a moment ago can be found again, marked in_change_set.
+        got = with_its_set(request, principal.proposer, view, kwargs, into=principal.into)
+        if got is not None:
+            return got
+    if request.method not in SAFE_METHODS and principal.mode != FULL:
+        if only_asks(viewset, actions[request.method.lower()]):
+            return view(request, **kwargs)
+        if principal.mode != PROPOSE or principal.proposer is None:
+            raise ToolError("Nothing may be written from here.")
+        got = decide(request, principal.proposer, viewset, actions[request.method.lower()],
+                     kwargs, into=principal.into)
+        if got is not None:
+            if not hasattr(got, "data"):
+                got.data = json.loads(got.content)
+            return got
+    return view(request, **kwargs)
 
 
 def _refuse(status: int, payload, *, slug: str, what: str) -> None:
@@ -391,6 +450,7 @@ _ROUTES_UI = {
     "tenant": "tenants", "interface": "interfaces", "cable": "cables",
     "tunnel": "tunnels", "aggregate": "aggregates", "region": "regions",
     "contact": "contacts", "platform": "platforms", "script": "scripts",
+    "blueprint": "blueprints", "blueprintdeployment": "blueprint-deployments",
 }
 
 
@@ -491,41 +551,103 @@ def _looks_like_id(text: str) -> bool:
     return True
 
 
+def _refuse_masked(payload, slug: str) -> None:
+    """"•••" is how Danbyte shows a secret it hides, never one to store."""
+    from .redact import hidden_values
+
+    names = hidden_values(payload, slug)
+    if names:
+        raise ToolError(
+            f"{', '.join(names)}: ••• stands for a hidden value and can't be saved. Leave "
+            "the field out to keep what is stored, or ask the person for the real value."
+        )
+
+
+def _proposal(body, what: str = "") -> dict | None:
+    """What a tool answers for a write that went into a change set. It never
+    says created, updated or deleted, so a model can't take it for done."""
+    cs = body.get("change_set") if isinstance(body, dict) else None
+    if not cs:
+        return None
+    return {
+        "proposed": what, "saved": False,
+        "change_set": {"id": cs["id"], "name": cs["name"], "url": f"/change-sets/{cs['id']}"},
+        "tell_the_person": (
+            f"I've put this in change set [{cs['name']}](/change-sets/{cs['id']}) for review. "
+            "Nothing is live until it is merged."),
+    }
+
+
+def _done(body, viewset, slug: str, what: str) -> dict:
+    model = viewset.queryset.model
+    proposal = _proposal(body, what.removesuffix("d"))
+    if proposal is None:
+        return {"type": slug, "object": _with_url(clean(body, model), slug), what: True}
+    # No link to the object: a new one has no page before the merge.
+    shown = {k: v for k, v in body.items() if k not in ("change_set", "proposed")}
+    new = what == "created"
+    return {"type": slug,
+            "object": clean(shown, model) if new else _with_url(clean(shown, model), slug),
+            **proposal}
+
+
 def create_object(principal, slug: str, payload: dict, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
+    _refuse_masked(payload, resolved)
     request = _factory.post(f"/api/{prefix}/", payload or {}, format="json")
     status, body = _dispatch(principal, viewset, {"post": "create"}, request)
     _refuse(status, body, slug=resolved, what="that payload")
-    return {"type": resolved,
-            "object": _with_url(clean(body, viewset.queryset.model), resolved),
-            "created": True}
+    return _done(body, viewset, resolved, "created")
+
+
+def post_action(principal, slug: str, action: str, payload: dict, *,
+                settings_row=None) -> dict:
+    """A list-level POST action of a type's viewset (``check`` on
+    blueprints), as the caller: the action's own RBAC and validation."""
+    resolved, prefix, viewset = resolve(slug, settings_row)
+    url_path = getattr(getattr(viewset, action, None), "url_path", None)
+    if not url_path:
+        raise ToolError(f"{resolved} has no {action} action.")
+    request = _factory.post(f"/api/{prefix}/{url_path}/", payload or {}, format="json")
+    status, body = _dispatch(principal, viewset, {"post": action}, request)
+    _refuse(status, body, slug=resolved, what="that request")
+    return body
 
 
 def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
+    _refuse_masked(payload, resolved)
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     request = _factory.patch(f"/api/{prefix}/{pk}/", payload or {}, format="json")
     status, body = _dispatch(
         principal, viewset, {"patch": "partial_update"}, request, pk=pk
     )
     _refuse(status, body, slug=resolved, what=ident)
-    return {"type": resolved,
-            "object": _with_url(clean(body, viewset.queryset.model), resolved),
-            "updated": True}
+    return _done(body, viewset, resolved, "updated")
 
 
-def delete_object(principal, slug: str, ident: str, confirm: str, *, settings_row=None) -> dict:
-    resolved, prefix, viewset = resolve(slug, settings_row)
+def label_of(row: dict) -> str:
+    """What a person calls an object: a delete has to repeat it."""
+    return str(row.get("name") or row.get("address") or row.get("prefix") or "")
+
+
+def delete_object(principal, slug: str, ident: str, confirm: str, *, settings_row=None,
+                  sure: bool = False) -> dict:
+    """``sure``: a person pressed Delete under the object's name, which may be
+    empty for a cable (``assistant.asking``)."""
+    resolved, prefix, viewset = resolve_for_write(slug, settings_row)
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     current = get_object(principal, resolved, pk, settings_row=settings_row)["object"]
-    label = str(current.get("name") or current.get("address") or current.get("prefix") or "")
-    if not confirm or confirm.strip() != label:
+    label = label_of(current)
+    if (confirm or "").strip() != label.strip() or not (confirm or sure):
         raise ToolError(
             f"To delete this {resolved}, pass confirm={label!r} - the object's own name."
         )
     request = _factory.delete(f"/api/{prefix}/{pk}/")
     status, body = _dispatch(principal, viewset, {"delete": "destroy"}, request, pk=pk)
     _refuse(status, body, slug=resolved, what=ident)
+    if _proposal(body):
+        return {"type": resolved, "id": pk, "was": label, **_proposal(body, "delete")}
     return {"type": resolved, "id": pk, "deleted": True, "was": label}
 
 

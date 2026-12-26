@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { SlidersHorizontal } from "lucide-react"
+import { MapPin, SlidersHorizontal } from "lucide-react"
 
 import { api, type Paginated } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import {
+  allSites as allSitesUrl,
+  atWorkingSite,
+  useWorkingSite,
+} from "@/lib/use-working-site"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Combobox } from "@/components/ui/combobox"
+import { Combobox, valueNote } from "@/components/ui/combobox"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import {
   Dialog,
@@ -135,7 +140,30 @@ export interface ObjectPickerProps {
   /** Bulk mode: the most that can be ticked at once (a widget's remaining
    *  room, say); select-all and further ticks stop there. */
   pickLimit?: number
+  /** Offer every site's objects whatever the working site is - for a far end
+   * (the other side of a cable) or a relation that crosses sites. */
+  allSites?: boolean
 }
+
+/** The working site on a picker's requests: the chosen site's options, every
+ * site's (`allSites`), or - with nothing chosen, or a URL that already names
+ * a site - the URL as it is. */
+function useSiteScope(all: boolean | undefined) {
+  const { filtering } = useWorkingSite()
+  const mode = !filtering ? "" : all ? "all" : "current"
+  return {
+    /** Query-key parts; none while nothing is chosen. */
+    key: mode ? [`working-site:${mode}`] : [],
+    url: (u: string) =>
+      !mode || /[?&]site=/.test(u)
+        ? u
+        : mode === "all"
+          ? allSitesUrl(u)
+          : atWorkingSite(u),
+  }
+}
+
+const plural = (noun: string) => (noun.endsWith("x") ? `${noun}es` : `${noun}s`)
 
 /**
  * Generic object selector: a searchable combobox (compact ?picker=1 list)
@@ -170,11 +198,30 @@ export function ObjectPicker<
   onPickLabel,
   onPickMany,
   pickLimit,
+  allSites,
 }: ObjectPickerProps & { spec: ObjectPickerSpec<T, O> }) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   // Only a list that applies a custom field's scope is sent the field.
   const scopeField = spec.customFieldScope ? customFieldId : undefined
   const server = !!spec.serverSearch
+  // The working site narrows the options; one click widens this picker
+  // alone, so a relation to another site's object needs no site switch.
+  const [wide, setWide] = useState(false)
+  const { filtering } = useWorkingSite()
+  const scope = useSiteScope(allSites || wide)
+  const siteFooter =
+    filtering && !allSites ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground"
+        onClick={() => setWide((w) => !w)}
+      >
+        <MapPin className="size-3.5" />
+        {wide ? `Only ${filtering.name}` : "Show all sites"}
+      </Button>
+    ) : undefined
   // A server-searched list loads when its combobox opens, for what is typed.
   const [comboOpen, setComboOpen] = useState(false)
   const [typed, setTyped] = useState("")
@@ -192,12 +239,20 @@ export function ObjectPicker<
 
   const compact = useQuery({
     queryKey: server
-      ? [...spec.pickerQueryKey, scopeField ?? "", "search", search]
-      : [...spec.pickerQueryKey, scopeField ?? ""],
+      ? [
+          ...spec.pickerQueryKey,
+          scopeField ?? "",
+          "search",
+          search,
+          ...scope.key,
+        ]
+      : [...spec.pickerQueryKey, scopeField ?? "", ...scope.key],
     queryFn: () =>
       server
-        ? api<Paginated<O>>(searched("page=1"))
-        : apiAll<O>(withCustomField(spec.pickerEndpoint, scopeField)),
+        ? api<Paginated<O>>(scope.url(searched("page=1")))
+        : apiAll<O>(
+            scope.url(withCustomField(spec.pickerEndpoint, scopeField))
+          ),
     enabled: !server || comboOpen,
     placeholderData: server ? keepPreviousData : undefined,
     staleTime: 10 * 60_000,
@@ -210,11 +265,14 @@ export function ObjectPicker<
       "prefer",
       preferQuery ?? "",
       ...(server ? [search] : []),
+      ...scope.key,
     ],
     queryFn: () =>
       server
-        ? api<Paginated<{ id: string }>>(searched(preferQuery ?? ""))
-        : apiAll<{ id: string }>(`${spec.pickerEndpoint}${sep}${preferQuery}`),
+        ? api<Paginated<{ id: string }>>(scope.url(searched(preferQuery ?? "")))
+        : apiAll<{ id: string }>(
+            scope.url(`${spec.pickerEndpoint}${sep}${preferQuery}`)
+          ),
     enabled: !!preferQuery && (!server || comboOpen),
     staleTime: 10 * 60_000,
   })
@@ -265,7 +323,7 @@ export function ObjectPicker<
     <Field
       label={label}
       labelHidden={labelHidden}
-      hint={hint}
+      hint={valueNote(mergedOptions, value) ?? hint}
       info={info}
       error={error}
       required={required}
@@ -281,11 +339,14 @@ export function ObjectPicker<
               onAdd={(picked) =>
                 onPickMany(picked.map((o) => ({ id: o.value, label: o.label })))
               }
-              placeholder={placeholder ?? `Pick ${spec.noun}s`}
-              searchPlaceholder={searchPlaceholder ?? `Search ${spec.noun}s…`}
-              emptyText={emptyText ?? `No ${spec.noun}s.`}
+              placeholder={placeholder ?? `Pick ${plural(spec.noun)}`}
+              searchPlaceholder={
+                searchPlaceholder ?? `Search ${plural(spec.noun)}…`
+              }
+              emptyText={emptyText ?? `No ${plural(spec.noun)}.`}
               max={pickLimit}
               disabled={disabled}
+              listFooter={siteFooter}
               {...(server && {
                 onOpenChange: setComboOpen,
                 onSearchChange: setTyped,
@@ -305,9 +366,17 @@ export function ObjectPicker<
               options={mergedOptions}
               noneLabel={noneLabel}
               placeholder={placeholder ?? `Pick a ${spec.noun}`}
-              searchPlaceholder={searchPlaceholder ?? `Search ${spec.noun}s…`}
-              emptyText={emptyText ?? `No ${spec.noun}s.`}
+              searchPlaceholder={
+                searchPlaceholder ?? `Search ${plural(spec.noun)}…`
+              }
+              emptyText={
+                emptyText ??
+                (filtering && !allSites && !wide
+                  ? `No ${plural(spec.noun)} at ${filtering.name}.`
+                  : `No ${plural(spec.noun)}.`)
+              }
               disabled={disabled}
+              listFooter={siteFooter}
               {...(server && {
                 onOpenChange: setComboOpen,
                 onSearchChange: setTyped,
@@ -336,6 +405,7 @@ export function ObjectPicker<
         onOpenChange={setAdvancedOpen}
         exclude={exclude}
         customFieldId={scopeField}
+        allSites={allSites || wide}
         initialFilters={initialFilters}
         onSelect={(id, row) => {
           onChange(id)
@@ -435,6 +505,7 @@ function ObjectSearchDialog<T extends { id: string }>({
   exclude,
   customFieldId,
   initialFilters,
+  allSites,
 }: {
   spec: ObjectPickerSpec<T>
   open: boolean
@@ -447,7 +518,9 @@ function ObjectSearchDialog<T extends { id: string }>({
   exclude: Set<string>
   customFieldId?: string
   initialFilters?: Record<string, string>
+  allSites?: boolean
 }) {
+  const scope = useSiteScope(allSites)
   const [search, setSearch] = useState("")
   const [debounced, setDebounced] = useState("")
   const [filters, setFilters] = useState<Record<string, string | null>>(
@@ -504,10 +577,12 @@ function ObjectSearchDialog<T extends { id: string }>({
   // The richer result columns need the standard list serializer, so this
   // deliberately does NOT pass ?picker=1 (that shape is only {id, name}).
   const results = useQuery({
-    queryKey: [`${spec.noun}-picker-advanced`, query],
+    queryKey: [`${spec.noun}-picker-advanced`, query, ...scope.key],
     queryFn: () =>
       api<Paginated<T>>(
-        `${spec.listEndpoint}${spec.listEndpoint.includes("?") ? "&" : "?"}${query}`
+        scope.url(
+          `${spec.listEndpoint}${spec.listEndpoint.includes("?") ? "&" : "?"}${query}`
+        )
       ),
     enabled: open,
     placeholderData: keepPreviousData,
@@ -531,7 +606,7 @@ function ObjectSearchDialog<T extends { id: string }>({
       >
         <DialogHeader>
           <DialogTitle>
-            {multi ? `Find ${spec.noun}s` : `Find a ${spec.noun}`}
+            {multi ? `Find ${plural(spec.noun)}` : `Find a ${spec.noun}`}
           </DialogTitle>
         </DialogHeader>
 
@@ -648,7 +723,9 @@ function ObjectSearchDialog<T extends { id: string }>({
                     colSpan={spec.columns.length + (multi ? 1 : 0)}
                     className="py-8 text-center text-muted-foreground"
                   >
-                    {results.isLoading ? "Loading…" : `No ${spec.noun}s match.`}
+                    {results.isLoading
+                      ? "Loading…"
+                      : `No ${plural(spec.noun)} match.`}
                   </TableCell>
                 </TableRow>
               )}

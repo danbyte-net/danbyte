@@ -5,6 +5,7 @@
 #   unit-hardening.sh remove    take Danbyte's drop-ins away again
 #   unit-hardening.sh status    what each unit has now
 #   unit-hardening.sh paths SET the paths drop-in of SET (tree, logs, frontend, docs, data)
+#   unit-hardening.sh forget U… take Danbyte's drop-ins off units that are gone
 #
 # Run as the service user, from the app tree: `make link-units`,
 # `make install-services` and `make install-prod-services` call it after they
@@ -30,7 +31,7 @@ PROBE=danbyte-hardening-probe.service
 MARK="# Written by Danbyte's scripts/unit-hardening.sh"
 
 # Long-running app units; the timers' services come from the Makefile.
-SERVICES="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-docs danbyte-workers danbyte-fastlane"
+SERVICES="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-docs danbyte-workers danbyte-fastlane danbyte-scheduler"
 # They write the app tree itself, or start what does: the baseline only.
 CODE_UNITS="danbyte-auto-upgrade danbyte-acme-renew"
 
@@ -107,7 +108,7 @@ EXTRA=$(env_value DANBYTE_UNIT_WRITABLE_PATHS | tr ':,' '  ')
 FONTS="$HOME/.cache/fontconfig"
 # What the web unit writes in the app directory itself (core/upgrade.py,
 # core/site_tls.py, core/housekeeping.py); everything else there is code.
-TREE_WRITES=".upgrade-status.json .upgrade.lock .upgrade.lock.guard .upgrade-bundle.tar.gz media plugins_local .danbyte-upgrade"
+TREE_WRITES=".upgrade-status.json .upgrade.lock .upgrade.lock.guard .upgrade-bundle.tar.gz .upgrade-bundle.tar.gz.part .upgrade-bundle.tar.gz.part.json media plugins_local .danbyte-upgrade"
 
 # Entries with a leading "-": a path that does not exist is skipped, not an error.
 rw() { for _p in "$@"; do [ -n "$_p" ] && printf 'ReadWritePaths="-%s"\n' "$(esc "$_p")"; done; }
@@ -282,6 +283,9 @@ apply() {
     elif [ "$_tier" = base ] || [ "$_tier" = workers ]; then   # no filesystem lines
       rm -f "$_d/20-hardening-paths.conf"
     else
+      # A path that does not exist is skipped, so on a new installation the
+      # docs could not make their two folders and never started.
+      [ "$_ps" != docs ] || mkdir -p "$APP/.cache" "$APP/site" 2>/dev/null || :
       paths_conf "$_ps" >"$_d/20-hardening-paths.conf.tmp" && mv -f "$_d/20-hardening-paths.conf.tmp" "$_d/20-hardening-paths.conf"
     fi
     case " $_show " in *" $_tier "*) ;; *) _show="$_show $_tier" ;; esac
@@ -307,7 +311,8 @@ case "${1:-apply}" in
   apply) apply ;;
   remove) remove_all; systemctl --user daemon-reload >/dev/null 2>&1 || : ;;
   status) status ;;
+  forget) shift; for _u in "$@"; do remove_unit "$_u"; done ;;
   paths)  # paths <tree|logs|frontend|docs|data>: the paths drop-in this install would get
     EFFECT="not tried" paths_conf "${2:-data}" ;;
-  *) echo "usage: $0 [apply|remove|status|paths SET]" >&2; exit 2 ;;
+  *) echo "usage: $0 [apply|remove|status|paths SET|forget UNIT...]" >&2; exit 2 ;;
 esac

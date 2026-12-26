@@ -31,6 +31,7 @@
 #   DANBYTE_UPGRADE_TARBALL   bundle: the upload, deleted on success
 #   DANBYTE_UPGRADE_TRIGGER   button|upload|auto|admin|installer|manual
 #   DANBYTE_UPGRADE_ATTEMPT   which try this is (auto-upgrade retries)
+#   DANBYTE_UPGRADE_PCT_BASE  the part of the progress bar a download used
 #   DANBYTE_UPGRADE_BACKUP    backup id the launcher made, or "skipped"
 #   DANBYTE_UPGRADE_BACKUP_T0, _T1   when that backup started and ended (epoch s)
 #   DANBYTE_SKIP_BACKUP=1     no pre-upgrade backup (ignored for auto)
@@ -205,8 +206,8 @@ if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p
   warn "linger is off for $(id -un): the services stop when the last session ends (sudo loginctl enable-linger $(id -un))"
 fi
 _known=" danbyte-upgrade.service danbyte-upgrade-recover.service danbyte-upgrade-recover.timer danbyte-infra.service danbyte-mockups.service "
-for _u in $UNITS_WEB $UNITS_WORK; do _known="$_known$_u.service "; done
-for _t in $(tree_timers "$APP") $(tree_timers "$SRC"); do _known="$_known$_t.service $_t.timer "; done
+for _u in $UNITS_WEB $UNITS_WORK $UNITS_BEAT; do _known="$_known$_u.service "; done
+for _t in $(tree_timers "$APP") $(tree_timers "$SRC") $(tree_retired "$SRC"); do _known="$_known$_t.service $_t.timer "; done
 for _u in $(sc list-unit-files --no-legend 'danbyte-*' 2>/dev/null | awk '{print $1}'); do
   case "$_known" in *" $_u "*) ;; *) warn "$_u is not a Danbyte unit this upgrade knows; it is left running" ;; esac
 done
@@ -361,7 +362,7 @@ if [ "$KIND" = git ]; then
   fi
 else
   run 600 "$APP/vendor/python/bin/python3" -m venv "$APP/.venv" || warn "venv refresh: $(tail_out)"
-  run 1800 "$PY" -m pip install -q --no-index --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
+  run 900 "$PY" -m pip install -q --no-index --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
     || fail "offline dependency install failed: $(tail_out)"
 fi
 fault deps && fail "fault injected: deps"
@@ -527,11 +528,12 @@ step_end ok
 step_begin resume 95
 j_set resumed 1
 run 120 "$PY" manage.py upgrade_maintenance off || warn "the maintenance flag could not be cleared; it expires by itself: $(tail_out)"
-# shellcheck disable=SC2046
-start_units 0 $(wanted timer) || warn "some timers did not start"
+# shellcheck disable=SC2046,SC2086
+start_units 0 $(wanted service $UNITS_BEAT) $(wanted timer) || warn "some timers did not start"
 for _u in $(new_units timer) $(new_units service); do
   sc enable --now "$_u" >/dev/null 2>&1 || warn "$_u could not be enabled"
 done
+retire_timers
 if prod_host; then
   for _u in $UNITS_DEV; do
     _en=$(sc is-enabled "$_u.service" 2>/dev/null)
@@ -549,7 +551,14 @@ step_end ok
 step_begin "done" 100
 trap - EXIT
 trap '' INT TERM HUP
-unit_loaded danbyte-search-reindex.service && sc start --no-block danbyte-search-reindex.service
+# The search index and list summaries, rebuilt for the new code by the
+# scheduler (a timer of their own before 0.22).
+if unit_loaded danbyte-search-reindex.service; then
+  sc start --no-block danbyte-search-reindex.service
+elif [ "$(sc is-active danbyte-scheduler.service 2>/dev/null)" = active ]; then
+  run 120 "$PY" manage.py run_scheduler --request search-reindex ||
+    run 1800 "$PY" manage.py run_scheduler --run search-reindex || warn "the search index was not rebuilt: $(tail_out)"
+fi
 run 900 "$PY" manage.py housekeeping || warn "housekeeping: $(tail_out)"
 run 120 "$PY" manage.py upgrade_notes || :
 # install.sh's root unit takes over now and does the steps that need root;

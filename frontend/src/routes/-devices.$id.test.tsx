@@ -171,9 +171,9 @@ beforeEach(() => {
           perms: [],
           permissions: {},
         })
-      if (path === `/api/compliance/devices/${ID}/`)
+      if (path === `/api/compliance/objects/device/${ID}/`)
         return json({
-          device: { id: ID, name: "core-big" },
+          object: { id: ID, name: "core-big", object_type: "device" },
           all_clear: false,
           total: 1,
           violations: [

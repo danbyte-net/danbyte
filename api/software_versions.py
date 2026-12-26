@@ -10,7 +10,8 @@ Sources (``software_version_source``):
 ``virtualization``  reported by a hypervisor sync;
 ``oxidized``        read from a configuration backup held by Oxidized;
 ``discovery``       read by built-in discovery from the host itself
-                    (``/etc/os-release``, the Windows CurrentVersion key).
+                    (``/etc/os-release``, the Windows CurrentVersion key);
+``catalyst``        reported by a Cisco Catalyst Center.
 
 A manual or imported value is the operator's and is never overwritten. An
 automatic source may replace a blank value or one an automatic source wrote
@@ -36,9 +37,14 @@ the ``show version`` comments Oxidized puts on top).
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from django.core.exceptions import ValidationError
+
+from danbyte_checks import patterns
+
+log = logging.getLogger(__name__)
 
 #: How much of ``sysDescr`` a pattern reads.
 MAX_TEXT = 512
@@ -46,10 +52,11 @@ MAX_VERSION = 64
 
 #: Sources a person owns: no automatic writer replaces them.
 OWNED_SOURCES = frozenset({"manual", "import"})
-AUTOMATIC_SOURCES = frozenset({"snmp", "virtualization", "oxidized", "discovery"})
+AUTOMATIC_SOURCES = frozenset(
+    {"snmp", "virtualization", "oxidized", "discovery", "catalyst"})
 #: Between automatic sources: a higher rank replaces a lower one, never the
 #: other way round; equal ranks follow the read-last rule.
-RANK = {"snmp": 0, "virtualization": 0, "oxidized": 0, "discovery": 1}
+RANK = {"snmp": 0, "virtualization": 0, "oxidized": 0, "catalyst": 0, "discovery": 1}
 
 _V = r"([0-9][0-9A-Za-z.()\-]*)"
 
@@ -75,13 +82,13 @@ def _clean(raw: str) -> str:
     return raw.strip().rstrip(".-,;")[:MAX_VERSION]
 
 
-def compile_pattern(pattern: str) -> re.Pattern | None:
+def compile_pattern(pattern: str) -> patterns.Pattern | None:
     """The compiled platform pattern, or None when blank or broken."""
     if not pattern:
         return None
     try:
-        rx = re.compile(pattern)
-    except re.error:
+        rx = patterns.compile(pattern)
+    except patterns.PatternError:
         return None
     if "version" not in rx.groupindex and rx.groups != 1:
         return None
@@ -93,14 +100,23 @@ def validate_version_pattern(value: str) -> None:
     ``version``, or exactly one capture group."""
     if not value:
         return
-    try:
-        rx = re.compile(value)
-    except re.error as exc:
-        raise ValidationError(f"Not a valid regular expression: {exc}.") from None
+    if problem := patterns.check(value):
+        raise ValidationError(problem)
+    rx = patterns.compile(value)
     if "version" not in rx.groupindex and rx.groups != 1:
         raise ValidationError(
             "Needs one capture group, or a group named version."
         )
+
+
+def _found(rx: patterns.Pattern, text: str):
+    """The match, or None: a pattern that is too slow reads as one that finds
+    nothing, and the built-in ones are tried."""
+    try:
+        return rx.search(text)
+    except patterns.PatternError as exc:
+        log.warning("software version pattern %r: %s", rx.pattern, exc)
+        return None
 
 
 def extract(text: str | None, pattern: str = "") -> tuple[str, str] | None:
@@ -111,7 +127,7 @@ def extract(text: str | None, pattern: str = "") -> tuple[str, str] | None:
         return None
     rx = compile_pattern(pattern)
     if rx is not None:
-        m = rx.search(text)
+        m = _found(rx, text)
         if m:
             raw = m.group("version") if "version" in rx.groupindex else m.group(1)
             version = _clean(raw or "")
@@ -294,8 +310,8 @@ def version_sort_key(version: str):
 
 # ─── List filters ──────────────────────────────────────────────────────────
 
-SOURCE_FILTER_VALUES = ("manual", "snmp", "virtualization", "oxidized", "discovery", "import",
-                        "none")
+SOURCE_FILTER_VALUES = ("manual", "snmp", "virtualization", "oxidized", "discovery", "catalyst",
+                        "import", "none")
 
 
 def apply_list_filters(qs, request):
@@ -368,6 +384,9 @@ def _apply(obj, read, source: str, now=None) -> list[str]:
         fresh.save(update_fields=[*changed, "updated_at"])
         for name in changed:
             setattr(obj, name, getattr(fresh, name))
+    from core.host_reads import report
+
+    report(fresh, source, now, software_version=got[0])
     return changed
 
 

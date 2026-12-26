@@ -85,6 +85,7 @@ export function DenySubnetsPanel() {
       },
       actionsColumn<MonitoringDenySubnet>({
         onDelete: (row) => remove.mutate(row.id),
+        removes: "DELETE /api/monitoring/deny-subnets/{}/",
         deleteLabel: "Remove prefix deny",
       }),
     ],
@@ -127,7 +128,12 @@ export function DenySubnetsPanel() {
           emptyText="No VRFs."
           className="h-8 w-36 shrink-0"
         />
-        <Button type="submit" size="sm" disabled={create.isPending}>
+        <Button
+          writes="POST /api/monitoring/deny-subnets/"
+          type="submit"
+          size="sm"
+          disabled={create.isPending}
+        >
           <ShieldOff data-icon="inline-start" />
           Add prefix deny
         </Button>

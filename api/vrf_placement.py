@@ -233,8 +233,9 @@ def place(tenant, ip, placement: Placement, *, prefixes=None) -> Placed:
     )
 
 
-def existing_row(tenant, ip, placement: Placement):
+def existing_row(tenant, ip, placement: Placement, *, rows=None):
     """The address's IPAM row under ``placement``, plus a warning if odd.
+    ``rows`` may carry the address's rows pre-fetched, with ``vrf`` loaded.
 
     Returns ``(row_or_None, warning)``. The same literal address legitimately
     exists once per VRF, so "found it" has to mean "found it *here*" - adopting
@@ -242,10 +243,11 @@ def existing_row(tenant, ip, placement: Placement):
     """
     from api.models import IPAddress
 
-    rows = list(
-        IPAddress.objects.filter(tenant=tenant, ip_address=str(ip))
-        .select_related("vrf")[:8]
-    )
+    if rows is None:
+        rows = list(
+            IPAddress.objects.filter(tenant=tenant, ip_address=str(ip))
+            .select_related("vrf")[:8]
+        )
     if not rows:
         return None, ""
 

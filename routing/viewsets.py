@@ -750,17 +750,20 @@ class BGPSessionViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
     def get_queryset(self):
         qs = (
             super().get_queryset()
+            # Not all of them as joins: PostgreSQL then plans for seconds.
             .select_related(
                 "instance__device", "instance__virtual_machine", "instance__vrf",
-                "instance__asn", "vm_interface__vm",
+                "instance__asn", "status",
+            )
+            .prefetch_related(
+                TAGS, *_AF_PREFETCH, "interface__device", "vm_interface__vm",
                 "peer_group__import_policy", "peer_group__export_policy",
                 "peer_group__keychain", "peer_group__local_asn",
-                "local_asn", "local_address__assigned_interface", "interface__device",
+                "local_asn", "local_address__assigned_interface",
                 "remote_address_obj", "peer_device", "peer_session__instance__device",
                 "peer_session__instance__virtual_machine",
-                "import_policy", "export_policy", "keychain", "status",
+                "import_policy", "export_policy", "keychain",
             )
-            .prefetch_related(TAGS, *_AF_PREFETCH)
         )
         if not self.request:
             return qs

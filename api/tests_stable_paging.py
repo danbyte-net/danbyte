@@ -84,6 +84,7 @@ class VlanWalkTests(_Tenant):
 class ChangeLogWalkTests(_Tenant):
     def test_entries_written_at_one_instant_page_once_each(self):
         at = timezone.now()
+        ChangeLogEntry.objects.filter(access=True)._raw_delete("default")
         ChangeLogEntry.objects.bulk_create([
             ChangeLogEntry(tenant=self.tenant, timestamp=at, action="update",
                            object_type="api.vlan", object_id=str(i), object_repr=f"v{i}")

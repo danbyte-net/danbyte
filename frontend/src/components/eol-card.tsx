@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   Application,
@@ -53,6 +54,53 @@ import { QueryError } from "@/components/query-error"
 /** The source a mapping without one names - the first built-in source. */
 const DEFAULT_SOURCE = "endoflife_date"
 
+/** The clear suggestion for an unmapped platform or application, read
+ * only for one who may map it. The server decides what is clear. */
+function useClearSuggestion(
+  kind: "platform" | "application",
+  id: string,
+  enabled: boolean
+): EolSuggestion | undefined {
+  const q = useQuery({
+    queryKey: ["eol-products", "clear", kind, id],
+    queryFn: () =>
+      api<{ suggestions: EolSuggestion[] }>(
+        `/api/eol/products/?limit=1&${kind}=${id}`
+      ),
+    enabled,
+    staleTime: 5 * 60_000,
+  })
+  return enabled ? q.data?.suggestions.find((s) => s.clear) : undefined
+}
+
+/** "Suggested: nginx  Use" under the empty Product. */
+function suggestedRow(
+  s: EolSuggestion,
+  use: {
+    writes: string
+    isPending: boolean
+    mutate: (s: EolSuggestion) => void
+  }
+): KvRow {
+  return {
+    label: "Suggested",
+    value: (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap">
+        {[s.label || s.name, s.cycle].filter(Boolean).join(" ")}
+        <Button
+          writes={use.writes}
+          size="xs"
+          variant="outline"
+          disabled={use.isPending}
+          onClick={() => use.mutate(s)}
+        >
+          {use.isPending ? "Saving…" : "Use"}
+        </Button>
+      </span>
+    ),
+  }
+}
+
 // "End of life" overview card on the platform page (#8): the endoflife.date
 // (or the tenant's own) product + cycle the platform is mapped to and the
 // cycle's facts. Only rendered while a deployment admin has the feature on
@@ -75,6 +123,27 @@ export function EolCard({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["platform", platform.id] })
       toast.success("Mapping removed")
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  const suggested = useClearSuggestion(
+    "platform",
+    platform.id,
+    canEdit && !!info && !info.product
+  )
+  const use = useMutation({
+    mutationFn: (s: EolSuggestion) =>
+      api(`/api/eol/platforms/${platform.id}/`, {
+        method: "PUT",
+        body: JSON.stringify({
+          source: s.source,
+          product: s.name,
+          cycle: s.cycle,
+        }),
+      }),
+    onSuccess: () => {
+      toast.success(`Mapped ${platform.name}`)
+      return qc.invalidateQueries({ queryKey: ["platform", platform.id] })
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -120,6 +189,14 @@ export function EolCard({
             label: "Product",
             value: <span className="text-muted-foreground">Not mapped</span>,
           },
+          ...(suggested
+            ? [
+                suggestedRow(suggested, {
+                  writes: "PUT /api/eol/platforms/{}/",
+                  ...use,
+                }),
+              ]
+            : []),
         ]),
   ]
   return (
@@ -127,11 +204,17 @@ export function EolCard({
       <KvCard title="End of life" rows={rows} />
       {canEdit && (
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Button
+            writes="PUT /api/eol/platforms/{}/"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen(true)}
+          >
             <Pencil className="h-3.5 w-3.5" /> {mapped ? "Change" : "Map"}
           </Button>
           {mapped && (
             <Button
+              writes="DELETE /api/eol/platforms/{}/"
               variant="ghost"
               size="sm"
               disabled={unmap.isPending}
@@ -165,17 +248,24 @@ function EolMappingDialog({
 }) {
   const qc = useQueryClient()
   const { formatDate } = useDateFormat()
-  const [product, setProduct] = useState<string | null>(
-    info.product
-      ? productKey(info.source ?? DEFAULT_SOURCE, info.product)
-      : null
-  )
-  const [cycle, setCycle] = useState<string | null>(info.cycle ?? null)
-
-  const { catalog, suggestions, productOptions } = useProductOptions(
+  const { catalog, suggestions, clear, productOptions } = useProductOptions(
     "platform",
     platform.id
   )
+  // Until something is picked: what is mapped, else the clear suggestion.
+  const [chosen, setChosen] = useState<{
+    product: string | null
+    cycle: string | null
+  }>()
+  const start = info.product
+    ? {
+        product: productKey(info.source ?? DEFAULT_SOURCE, info.product),
+        cycle: info.cycle ?? null,
+      }
+    : clear
+      ? { product: productKey(clear.source, clear.name), cycle: clear.cycle }
+      : { product: null, cycle: null }
+  const { product, cycle } = chosen ?? start
   const picked = product ? splitProductKey(product) : null
   const releases = useQuery({
     queryKey: ["eol-product", product],
@@ -229,11 +319,10 @@ function EolMappingDialog({
             required
             value={product}
             onChange={(v) => {
-              setProduct(v)
               const s = suggestions.find(
                 (x) => productKey(x.source, x.name) === v
               )
-              setCycle(s?.cycle || null)
+              setChosen({ product: v, cycle: s?.cycle || null })
             }}
             options={productOptions}
             placeholder={catalog.isLoading ? "Loading…" : "Pick a product"}
@@ -244,7 +333,7 @@ function EolMappingDialog({
             label="Cycle"
             required
             value={cycle}
-            onChange={setCycle}
+            onChange={(v) => setChosen({ product, cycle: v })}
             options={cycleOptions}
             disabled={!product}
             placeholder={releases.isLoading ? "Loading…" : "Pick a cycle"}
@@ -252,6 +341,7 @@ function EolMappingDialog({
             emptyText="No cycles."
           />
           <FormFooter
+            writes="PUT /api/eol/platforms/{}/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel="Save mapping"
@@ -263,8 +353,8 @@ function EolMappingDialog({
 }
 
 /** The cached catalog and the tenant's own products as combobox options,
- * the subject's suggestions first under their own heading. Offered, never
- * applied: nothing maps until the form is saved. */
+ * the subject's suggestions first under their own heading; `clear` is the one
+ * to start with. Nothing maps until the form is saved. */
 function useProductOptions(kind: "platform" | "application", id: string) {
   const catalog = useQuery({
     queryKey: ["eol-products", kind, id],
@@ -282,7 +372,12 @@ function useProductOptions(kind: "platform" | "application", id: string) {
     () => eolProductOptions(catalog.data?.results ?? [], suggestions),
     [catalog.data, suggestions]
   )
-  return { catalog, suggestions, productOptions }
+  return {
+    catalog,
+    suggestions,
+    clear: suggestions.find((s) => s.clear),
+    productOptions,
+  }
 }
 
 // ─── applications (#436) ─────────────────────────────────────────────────
@@ -294,9 +389,6 @@ type CycleRow = ApplicationEolDetailCycle & {
   /** A catalog cycle nothing runs. */
   idle?: boolean
 }
-
-/** The settings card where the end-of-life source is configured. */
-const EOL_SETTINGS_HASH = "end-of-life-data"
 
 /** "End of life" card on the application page: the product the application
  * is mapped to, linked to the source's page, and a table of its cycles -
@@ -337,6 +429,23 @@ export function ApplicationEolCard({
     },
     onError: (err) => apiErrorToast(err),
   })
+  const suggested = useClearSuggestion(
+    "application",
+    application.id,
+    canEdit && !!info && !info.product
+  )
+  const use = useMutation({
+    mutationFn: (s: EolSuggestion) =>
+      api(`/api/applications/${application.id}/eol/`, {
+        method: "PUT",
+        body: JSON.stringify({ source: s.source, product: s.name }),
+      }),
+    onSuccess: () => {
+      invalidate()
+      toast.success(`Mapped ${application.name}`)
+    },
+    onError: (err) => apiErrorToast(err),
+  })
   const refresh = useMutation({
     mutationFn: () => api("/api/eol/refresh/", { method: "POST" }),
     onSuccess: () => {
@@ -366,7 +475,7 @@ export function ApplicationEolCard({
       value: d.custom ? (
         <Badge variant="secondary">Custom</Badge>
       ) : canManageDeployment ? (
-        <Link to="/settings/admin" hash={EOL_SETTINGS_HASH} className="link">
+        <Link {...toSetting("lifecycle.eol")} className="link">
           {d.source_label ?? d.source}
         </Link>
       ) : (
@@ -382,6 +491,13 @@ export function ApplicationEolCard({
       <ProductLink detail={d} product={(d?.product ?? info.product)!} />
     ),
   })
+  if (suggested && !mapped)
+    rows.push(
+      suggestedRow(suggested, {
+        writes: "PUT /api/applications/{}/eol/",
+        ...use,
+      })
+    )
   const onCycles = (d?.cycles ?? []).reduce((n, c) => n + c.install_count, 0)
   const note = !d
     ? null
@@ -433,13 +549,19 @@ export function ApplicationEolCard({
       )}
       <div className="flex flex-wrap gap-2">
         {canEdit && (
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Button
+            writes="PUT /api/eol/platforms/{}/"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen(true)}
+          >
             <Pencil className="h-3.5 w-3.5" />
             {mapped ? "Change product" : "Map"}
           </Button>
         )}
         {canEdit && mapped && (
           <Button
+            writes="DELETE /api/applications/{}/eol/"
             variant="ghost"
             size="sm"
             disabled={unmap.isPending}
@@ -451,6 +573,7 @@ export function ApplicationEolCard({
         )}
         {canManageDeployment && mapped && !d?.custom && (
           <Button
+            writes="POST /api/eol/refresh/"
             variant="ghost"
             size="sm"
             disabled={refresh.isPending}
@@ -648,15 +771,18 @@ function ApplicationEolDialog({
   onSaved: () => void
 }) {
   const current = application.eol
-  const [product, setProduct] = useState<string | null>(
-    current?.product
-      ? productKey(current.source ?? DEFAULT_SOURCE, current.product)
-      : null
-  )
-  const { catalog, productOptions } = useProductOptions(
+  const { catalog, clear, productOptions } = useProductOptions(
     "application",
     application.id
   )
+  // Until something is picked: what is mapped, else the clear suggestion.
+  const [chosen, setChosen] = useState<string | null>()
+  const start = current?.product
+    ? productKey(current.source ?? DEFAULT_SOURCE, current.product)
+    : clear
+      ? productKey(clear.source, clear.name)
+      : null
+  const product = chosen === undefined ? start : chosen
   const save = useMutation({
     mutationFn: () =>
       api<ApplicationEol>(`/api/applications/${application.id}/eol/`, {
@@ -687,13 +813,14 @@ function ApplicationEolDialog({
             label="Product"
             required
             value={product}
-            onChange={setProduct}
+            onChange={setChosen}
             options={productOptions}
             placeholder={catalog.isLoading ? "Loading…" : "Pick a product"}
             searchPlaceholder="Search products…"
             emptyText="No products - refresh or import the catalog."
           />
           <FormFooter
+            writes="PUT /api/applications/{}/eol/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel="Save mapping"

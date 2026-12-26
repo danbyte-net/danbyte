@@ -3,6 +3,7 @@
 // the selected rows - and renders CSV, a self-contained shareable HTML page, or
 // a print view (Save-as-PDF in the browser). Cells export off each column's
 // accessor, with a `meta.export` escape hatch for rich cells.
+import { savedName } from "@/lib/change-set-request"
 import { type Table } from "@tanstack/react-table"
 
 import { htmlEscape, xmlEscape } from "@/lib/xml"
@@ -184,7 +185,7 @@ export function downloadBlob(
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
-  a.download = filename
+  a.download = savedName(filename)
   a.click()
   URL.revokeObjectURL(url)
 }

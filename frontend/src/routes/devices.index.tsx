@@ -18,6 +18,7 @@ import { usePrtgDeviceStates } from "@/components/columns/prtg-columns"
 import { usePlannedChangeMap } from "@/components/planning/planned-change-badge"
 import { buildDeviceColumns } from "@/components/columns/device-columns"
 import { useEolSettings } from "@/components/cells/eol-cell"
+import { useDiscoveryStatus } from "@/components/discovery/status"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { wireFacetColumns } from "@/components/table-filters"
 import {
@@ -27,6 +28,7 @@ import {
 import { ListPageShell } from "@/components/list-page-shell"
 import { DeviceDeleteDialog } from "@/components/device-delete-dialog"
 import { DeviceBulkBar } from "@/components/device-bulk-bar"
+import { useCanSetLogin } from "@/components/logins/set-login"
 import { useCanApplyProfiles } from "@/components/device-profile-bulk"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -53,6 +55,7 @@ export const Route = createFileRoute("/devices/")({
     platform?: string
     role?: string
     software_version?: string
+    expected_on?: string
   } => {
     const out: {
       type?: string
@@ -63,6 +66,7 @@ export const Route = createFileRoute("/devices/")({
       platform?: string
       role?: string
       software_version?: string
+      expected_on?: string
     } = {}
     if (typeof search.type === "string") out.type = search.type
     if (typeof search.status === "string") out.status = search.status
@@ -76,6 +80,9 @@ export const Route = createFileRoute("/devices/")({
     if (typeof search.role === "string") out.role = search.role
     if (typeof search.software_version === "string")
       out.software_version = search.software_version
+    // Sites → Overview: what is on its way, late, or installed.
+    if (typeof search.expected_on === "string")
+      out.expected_on = search.expected_on
     return out
   },
   component: DevicesPage,
@@ -86,6 +93,9 @@ export const Route = createFileRoute("/devices/")({
 // would rebuild the columns each render and retrigger DataTable's selection
 // effect in a loop (devices pass onSelectedRowsChange for bulk deploy).
 const EMPTY_MON: Record<string, BulkStatusEntry> = {}
+
+// The Ports column for the rail: its range needs no figures.
+const NO_PORTS = new Map<string, number>()
 
 /** The rail's facets, counted and filtered by the server over every device
  * (api/list_specs.py). Monitoring, SLA and PRTG come from other requests for
@@ -103,9 +113,12 @@ const DEVICE_FACETS = [
   "site",
   "software_version",
   "software_target",
+  "expected_on",
+  "os_updated",
   "vulnerabilities",
   "vuln_kev",
   "ips",
+  "ports",
   "tags",
 ]
 
@@ -122,13 +135,22 @@ function DevicesPage() {
   // see targets (the backend re-checks on the target itself).
   const canDeploy = canDo("automationtarget", "view")
   const canProfiles = useCanApplyProfiles()
+  const canSetLogin = useCanSetLogin("device")
+  const canSend = canDo("delivery", "add")
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
+  const updatesOn = !!useDiscoveryStatus().data?.active
 
   // The rail's facets, from the factory's own columns (no row data needed).
   const facetColumns = useMemo(
-    () => buildDeviceColumns<Device>({ eol: eolOn, vulns: vulnsOn }),
-    [eolOn, vulnsOn]
+    () =>
+      buildDeviceColumns<Device>({
+        eol: eolOn,
+        vulns: vulnsOn,
+        updates: updatesOn,
+        portUtil: NO_PORTS,
+      }),
+    [eolOn, vulnsOn, updatesOn]
   )
   // One page at a time from the server (#482).
   const list = useServerList<Device>({
@@ -160,7 +182,6 @@ function DevicesPage() {
   const prtg = usePrtgDeviceStates()
 
   const handleDelete = useCallback((d: Device) => setDeleting(d), [])
-  const driftMap = useDriftMap()
   const plannedMap = usePlannedChangeMap()
   // The "Ports" bars for the rows on screen only (#488): the whole roll-up
   // was ~1.5 MB on a big tenant. A page past the id limit (a long or grouped
@@ -170,6 +191,7 @@ function DevicesPage() {
     (rows: Device[]) => setPageIds(rows.map((r) => r.id).sort()),
     []
   )
+  const driftMap = useDriftMap(pageIds)
   const portUtilQuery = useQuery({
     queryKey: ["port-utilization-rollup", pageIds],
     queryFn: () =>
@@ -190,32 +212,30 @@ function DevicesPage() {
     [portUtilQuery.data]
   )
   const { selectedValues, toggleValue } = list
-  const columns = useMemo<ColumnDef<Device>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Device>[]>(
     () =>
-      wireFacetColumns(
-        buildDeviceColumns<Device>({
-          selection: true,
-          humanIds,
-          eol: eolOn,
-          vulns: vulnsOn,
-          violations: true,
-          drift: driftMap,
-          planned: plannedMap,
-          monitoring,
-          prtg,
-          sla: { entries: sla.entries, frame: sla.frame },
-          portUtil,
-          actions: {
-            editTo: "/devices/$id/edit",
-            editParams: (d) => ({ id: d.id }),
-            canEdit: (d) => objCan(d, "change", canEdit),
-            onDelete: handleDelete,
-            canDelete: (d) => objCan(d, "delete", canDelete),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
+      buildDeviceColumns<Device>({
+        selection: true,
+        humanIds,
+        eol: eolOn,
+        vulns: vulnsOn,
+        updates: updatesOn,
+        violations: true,
+        drift: driftMap,
+        planned: plannedMap,
+        monitoring,
+        prtg,
+        sla: { entries: sla.entries, frame: sla.frame },
+        portUtil,
+        actions: {
+          editTo: "/devices/$id/edit",
+          editParams: (d) => ({ id: d.id }),
+          canEdit: (d) => objCan(d, "change", canEdit),
+          onDelete: handleDelete,
+          canDelete: (d) => objCan(d, "delete", canDelete),
+        },
+      }),
     [
       handleDelete,
       canEdit,
@@ -225,12 +245,17 @@ function DevicesPage() {
       humanIds,
       eolOn,
       vulnsOn,
+      updatesOn,
       portUtil,
       sla.entries,
       sla.frame,
-      selectedValues,
-      toggleValue,
+      driftMap,
+      plannedMap,
     ]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
   const { rail, allIds, search, total } = list
   // The SBOM covers every device the list's filters match, on any page.
@@ -295,7 +320,9 @@ function DevicesPage() {
           oob_ip: false,
         }}
         onSelectedRowsChange={
-          canDeploy || canDelete || canProfiles ? setSelected : undefined
+          canDeploy || canDelete || canProfiles || canSend
+            ? setSelected
+            : undefined
         }
         selectedRows={selected}
         onPageRowsChange={onPageRowsChange}
@@ -305,13 +332,14 @@ function DevicesPage() {
         device={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
-      {(canDeploy || canDelete || canProfiles) && (
+      {(canDeploy || canDelete || canProfiles || canSend || canSetLogin) && (
         <DeviceBulkBar
           selected={selected}
           onCleared={() => setSelected([])}
           canDeploy={canDeploy}
           canDelete={canDelete}
           profiles={canProfiles}
+          canSend={canSend}
         />
       )}
     </ListPageShell>

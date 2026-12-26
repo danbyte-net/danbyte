@@ -104,7 +104,7 @@ class UserBulkTests(_Base):
         self.assertFalse(User.objects.filter(pk__in=[self.a.pk, self.b.pk],
                                              is_active=True).exists())
         self.assertEqual(ChangeLogEntry.objects.filter(
-            object_type="auth.user", object_id__in=[str(self.a.pk), str(self.b.pk)]).count(), 2)
+            object_type="auth.user", changes__has_key="is_active", object_id__in=[str(self.a.pk), str(self.b.pk)]).count(), 2)
         self.ok(self.post(USERS, "bulk-update", [self.a.id], fields={"is_active": True}))
         self.a.refresh_from_db()
         self.assertTrue(self.a.is_active)

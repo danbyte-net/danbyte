@@ -39,7 +39,7 @@ export interface ListField {
   options?: { value: string | number; label: string }[]
   /** A /api/dcim/choices/ list key, for long taxonomies. */
   choices?: string
-  /** The device-field switch (Settings → Device fields) that hides it. */
+  /** The device-field switch (Settings → Devices & maps → Devices → Device fields) that hides it. */
   setting?: keyof DeviceFieldVisibility
 }
 

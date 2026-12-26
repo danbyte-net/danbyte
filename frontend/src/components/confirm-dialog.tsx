@@ -34,6 +34,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   progress = null,
   batches = 1,
+  writes,
   onConfirm,
   children,
 }: {
@@ -48,6 +49,8 @@ export function ConfirmDialog({
   confirmDisabled?: boolean
   progress?: BatchProgress | null
   batches?: number
+  /** The request confirming makes (change-sets/write-gate.tsx). */
+  writes?: string
   onConfirm: () => void
   children?: React.ReactNode
 }) {
@@ -72,6 +75,7 @@ export function ConfirmDialog({
           <AlertDialogAction
             variant={destructive ? "destructive" : "default"}
             disabled={pending || confirmDisabled}
+            writes={writes}
             onClick={(e) => {
               e.preventDefault()
               onConfirm()

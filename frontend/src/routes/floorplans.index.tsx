@@ -110,6 +110,7 @@ export function FloorPlanStackDeleteDialog({
   const floors = stack?.floor_count ?? 0
   return (
     <ConfirmDialog
+      writes="DELETE /api/floor-plan-stacks/{}/"
       open={!!stack}
       onOpenChange={onOpenChange}
       title={`Delete ${stack?.name ?? ""}?`}

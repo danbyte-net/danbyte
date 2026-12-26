@@ -1,18 +1,18 @@
-import { createContext, useContext, useMemo, useState } from "react"
+import { createContext, useContext, useState } from "react"
 import { Search } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
-import { matchCards, matchPages, SETTINGS_PAGES } from "@/lib/settings-catalog"
-import type { SettingsCardEntry, SettingsPage } from "@/lib/settings-catalog"
+import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
+import { searchSettings } from "@/lib/settings-catalog"
+import type { SettingsHit } from "@/lib/settings-catalog"
+import { useMe } from "@/lib/use-me"
 
 /**
  * One search box for the settings section (#51).
  *
- * The layout owns the query and the hub reads it back, so typing filters the
- * rail and the tiles at once rather than each surface carrying its own box.
- * Matching is over the catalog - label, description and keywords - which is
- * the point of having a catalog: someone types "relay", or "587", or their
- * vendor's word for a thing, and lands on the right page.
+ * The layout owns the query; what it finds takes the place of the page list
+ * under the box, on every settings page. Matching is over the catalog - name,
+ * fields and the words people use for a thing.
  */
 const SettingsFilterContext = createContext<{
   query: string
@@ -36,10 +36,12 @@ export function useSettingsFilter() {
   return useContext(SettingsFilterContext)
 }
 
-/** The pages the section's search box keeps, in catalog order. */
-export function useFilteredPages(pages: SettingsPage[]): SettingsPage[] {
+/** What the section's search box finds, best first. */
+export function useSettingsHits(): SettingsHit[] {
   const { query } = useSettingsFilter()
-  return useMemo(() => matchPages(pages, query), [pages, query])
+  const held = useSettingsScopes()
+  const { canDo } = useMe()
+  return searchSettings(held, query, (type) => canDo(type, "view"))
 }
 
 export function SettingsSearch({ className }: { className?: string }) {
@@ -58,15 +60,4 @@ export function SettingsSearch({ className }: { className?: string }) {
       </div>
     </div>
   )
-}
-
-/** How many pages exist at all - the "n of m" the hub shows while filtering. */
-export const SETTINGS_PAGE_COUNT = SETTINGS_PAGES.length
-
-/** The cards the section's search box matches, with their page. */
-export function useMatchingCards(
-  pages: SettingsPage[]
-): { card: SettingsCardEntry; page: SettingsPage }[] {
-  const { query } = useSettingsFilter()
-  return useMemo(() => matchCards(pages, query), [pages, query])
 }

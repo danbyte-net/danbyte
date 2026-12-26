@@ -10,7 +10,7 @@ dashboard layout is ``{v: 2, items: [{id, x, y, w, h}]}``.
     (own row → ``null``; the tenant default rides in the dashboard payload).
   * ``PUT    /api/prefs/dashboard/`` - save the user's layout.
   * ``DELETE /api/prefs/dashboard/`` - reset: next read falls back to the
-    tenant default, then the built-in layout.
+    group's starting dashboard, the tenant default, then the built-in layout.
 
 Widget ids are not validated here - the catalog is a frontend concept, and
 the client drops unknown ids on read anyway. Geometry is: a span outside
@@ -30,6 +30,8 @@ from .column_prefs import _effective_pref
 from .models import UserPreference
 
 TABLE_ID = "dashboard"
+#: The row that says which dashboard ``/`` opens (``core.dashboards``).
+HOME_PREF = "home-dashboard"
 _MAX_ITEMS = 100
 _MAX_SPAN = 12
 
@@ -88,6 +90,10 @@ def dashboard_pref(request):
     if request.method == "DELETE":
         UserPreference.objects.filter(
             user=request.user, tenant=tenant, table_id=TABLE_ID
+        ).delete()
+        # "My own layout" said of the layout just dropped goes with it.
+        UserPreference.objects.filter(
+            user=request.user, tenant=tenant, table_id=HOME_PREF, data__id=None
         ).delete()
         return JsonResponse({"ok": True, "deleted": True})
 

@@ -13,6 +13,7 @@ in automation:
     danbyte-admin services restart danbyte-web
     danbyte-admin tls install --cert new.crt --key new.key
     danbyte-admin tls install /etc/letsencrypt/live/example.com/
+    danbyte-admin harden status         # all options go to danbyte-harden
 
 Standard library only, no shell: every command is an argv list, so a path with
 a space or a password with a quote in it cannot turn into something else.
@@ -55,7 +56,7 @@ from pathlib import Path
 # hand-written copies and locals that the repo's services/ directory does not.
 UNIT_ORDER = [
     "danbyte-web", "danbyte-backend", "danbyte-ws", "danbyte-frontend-prod",
-    "danbyte-frontend", "danbyte-workers", "danbyte-fastlane", "danbyte-docs",
+    "danbyte-frontend", "danbyte-workers", "danbyte-fastlane", "danbyte-scheduler", "danbyte-docs",
     "danbyte-infra",
     "danbyte-mockups",
 ]
@@ -481,6 +482,10 @@ def cmd_status(ctx: Ctx, _args) -> int:
     else:
         warn(f"could not read system info ({err[:160]})")
 
+    if ctx.shape == "systemd":
+        level, text = harden_line(harden_state())
+        {GOOD: ok, WARN: warn}.get(level, out)(f"hardened {text}" if level else f"  hardened {text}")
+
     h, where = health(ctx)
     if h:
         status = h.get("status")
@@ -648,11 +653,50 @@ def _upgrade_busy(ctx: Ctx) -> str:
     fires every 20 minutes. Starting one here regardless is how two upgrades
     race.
     """
-    if (ctx.app / ".upgrade.lock").exists():
-        return "an upgrade lock is held (.upgrade.lock)"
-    if systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5).out.strip() == "active":
+    unit = systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5).out.strip()
+    if unit in ("active", "activating", "deactivating"):
         return "danbyte-upgrade.service is running"
+    if (ctx.app / ".upgrade.lock").exists() and not _lock_left_over(ctx, unit):
+        return "an upgrade lock is held (.upgrade.lock)"
     return ""
+
+
+def _lock_left_over(ctx: Ctx, unit: str) -> bool:
+    """The lock is one of an upgrade that is over: its status says how it
+    ended, it was a download that was killed, or its unit is long gone. An
+    upgrade from the web app leaves its lock behind. start_upgrade looks again
+    and takes over such a lock, or says that an upgrade must be recovered."""
+    if unit not in ("inactive", "failed"):
+        return False
+    lock = _read_owned(ctx, ctx.app / ".upgrade.lock")
+    if not lock.get("launch_confirmed"):
+        return False
+    if lock.get("download"):
+        return True
+    # The same two minutes as LOCK_LAUNCH_GRACE_SECONDS in core/upgrade.py.
+    if lock.get("via") == "systemd-run" and time.time() - (lock.get("launched_at") or 0) > 120:
+        return True
+    status = _read_owned(ctx, ctx.app / ".upgrade-status.json")
+    try:
+        return status.get("state") in ("done", "failed") \
+            and int(status["started_at"]) == int(lock["status_started_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _read_owned(ctx: Ctx, path: Path) -> dict:
+    """A JSON file of the app, also one only the service account can read."""
+    try:
+        text = path.read_text()
+    except PermissionError:
+        text = sh(_as_owner(ctx, ["cat", str(path)]), timeout=5).out
+    except OSError:
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def git(ctx: Ctx, *args: str, timeout: float = 5) -> str:
@@ -688,6 +732,15 @@ def newest_tag(ctx: Ctx, *, fetch: bool = False) -> str:
     return (finals or tags or [""])[0]
 
 
+def newest_release(ctx: Ctx) -> str:
+    """The newest release a bundle install can take, of the channel in
+    Settings, Updates. Asks the release source."""
+    r = manage(ctx, ["start_upgrade", "--newest", "--dry-run"])
+    if not r.ok:
+        die((r.err or r.out).strip()[-600:] or "the newest release could not be found")
+    return r.out.strip().splitlines()[-1]
+
+
 def stage_bundle(ctx: Ctx, bundle: Path) -> Path:
     """A copy of the tarball for the upgrader, which deletes the file it is
     given on success - never the operator's only copy. Written as the
@@ -710,10 +763,9 @@ def stage_bundle(ctx: Ctx, bundle: Path) -> Path:
     return scratch
 
 
-DOCKER_UPGRADE = ("a container install is upgraded from the host - rebuild, stop what\n"
-                  "  depends on the backend, then start it all on the new image:\n"
-                  "  docker compose build && docker compose stop scheduler workers fastlane ws"
-                  " && docker compose up -d")
+DOCKER_UPGRADE = ("a container install is upgraded from the host. The steps, with a copy of the\n"
+                  "  database to go back to, are in the docs under Docker, Upgrade:\n"
+                  "  docs/getting-started/docker.md")
 
 
 def _upgrade_roots(ctx: Ctx) -> list[Path]:
@@ -721,21 +773,52 @@ def _upgrade_roots(ctx: Ctx) -> list[Path]:
     return [ctx.app.parent / ".danbyte-upgrade", ctx.app / ".danbyte-upgrade"]
 
 
+class _DownloadLine:
+    """The download's progress: one line that counts on a terminal, a line
+    for every tenth part in a file."""
+
+    def __init__(self):
+        self.open = False
+        self.tenth = -1
+
+    def show(self, d: dict) -> None:
+        done, total = d.get("done") or 0, d.get("total") or 0
+        if not total:
+            return
+        text = f"  Downloading {done / 1e6:.0f} of {total / 1e6:.0f} MB"
+        if d.get("retrying"):
+            text += ". The connection was lost, trying again"
+        if sys.stdout.isatty():
+            sys.stdout.write(f"\r{text}\x1b[K")
+            sys.stdout.flush()
+            self.open = True
+        elif done * 10 // total != self.tenth:
+            self.tenth = done * 10 // total
+            out(text)
+
+    def close(self) -> None:
+        if self.open:
+            sys.stdout.write("\n")
+            self.open = False
+
+
 def _follow_upgrade(ctx: Ctx) -> int:
     """Print each step the running upgrade reaches until it ends: 0 when it
     is done. Ctrl-C stops following, not the upgrade."""
     status_file = ctx.app / ".upgrade-status.json"
     last = ""
+    gone = 0
     st: dict = {}
+    line = _DownloadLine()
     try:
         while True:
             time.sleep(2)
-            try:
-                st = json.loads(status_file.read_text())
-            except (OSError, ValueError):
-                st = {}
+            st = _read_owned(ctx, status_file)
             step, state = st.get("step") or "", st.get("state") or ""
-            if step and step != last:
+            if step == "download" and state == "running":
+                line.show(st.get("download") or {})
+            elif step and step != last:
+                line.close()
                 out(f"  {step}")
                 last = step
             unit = systemctl(ctx, ["is-active", "danbyte-upgrade.service"], timeout=5,
@@ -748,14 +831,29 @@ def _follow_upgrade(ctx: Ctx) -> int:
                 warn("the upgrade stopped part-way; its recovery finishes or rolls it back within"
                      " five minutes (or now: danbyte-admin upgrade recover)")
                 return 1
+            # The last status can be written just before the unit ends.
+            gone += unit in ("inactive", "failed")
+            if gone > 2 and state == "running":
+                line.close()
+                bad("the download stopped. Nothing was changed. Start the upgrade again."
+                    if step == "download" else f"the upgrade stopped in {step}")
+                return 1
     except KeyboardInterrupt:
+        line.close()
         out(f"\n{DIM}still running as danbyte-upgrade.service{OFF}")
         return 0
+    line.close()
     if st.get("state") == "done":
         ok(f"now on {st.get('version_to', '?')}")
         for w in st.get("warnings") or []:
             warn(w)
         return 0
+    if st.get("cancelled"):
+        warn("the download was cancelled. Nothing was changed.")
+        return 1
+    if st.get("step") == "download":
+        bad(f"the download failed: {st.get('error', '')} Nothing was changed.")
+        return 1
     bad(f"upgrade failed in {st.get('step', '?')}: {st.get('error', '')}")
     out(f"{DIM}log: {st.get('log') or ctx.app / '.upgrade.log'}{OFF}")
     return 1
@@ -804,9 +902,13 @@ def cmd_upgrade(ctx: Ctx, args) -> int:
         sh(rm)
 
     argv = ["start_upgrade"]
-    if args.action == "online":
-        if not (ctx.app / ".git").exists():
-            die("this is a bundle install (no .git) - use: danbyte-admin upgrade bundle <file>")
+    if args.action == "online" and not (ctx.app / ".git").exists():
+        # The app downloads the bundle itself, as its Updates page does.
+        tag = args.tag or newest_release(ctx)
+        if not args.tag:
+            out(f"{DIM}newest release is {tag}{OFF}")
+        argv += ["--tag", tag]
+    elif args.action == "online":
         tag = args.tag or newest_tag(ctx, fetch=True)
         if not tag:
             die("no release tag to upgrade to - pass --tag")
@@ -1698,6 +1800,9 @@ MAINTENANCE_JOBS = {
     "reindex": (["rebuild_search_index"], "rebuild the global search index"),
     "prune": (["prune_check_results"], "prune monitoring history"),
     "prune-changelog": (["prune_changelog"], "prune the audit change log"),
+    "count-records": (["vuln_record_ids", "--dry-run"],
+                      "count vulnerability records to file under their CVE"),
+    "file-records": (["vuln_record_ids"], "file vulnerability records under their CVE"),
     "collectstatic": (["collectstatic", "--noinput"], "collect static files"),
 }
 
@@ -1774,6 +1879,100 @@ def cmd_diagnostics(ctx: Ctx, args) -> int:
 
 # ── menu ────────────────────────────────────────────────────────────────────
 
+# ── harden ──────────────────────────────────────────────────────────────────
+
+#: The copy that root owns. This program lives in the app's directory, which
+#: the service account can write, so it never starts the script beside it.
+HARDEN = "/usr/local/libexec/danbyte/danbyte-harden"
+HARDEN_STATE = "/var/lib/danbyte-harden/state.json"
+HARDEN_MISSING = ("danbyte-harden is not on this server yet. Get it from the unpacked bundle of "
+                  "this release:\n  sudo ./install.sh --host-only")
+#: The words of `danbyte-harden status`, and a colour (GOOD, WARN) of the console.
+HARDEN_WORDS = {"on": ("ok", 1), "differs": ("differs", 3), "warning": ("look", 3),
+                "skipped": ("left out", 0)}
+
+
+def harden_state() -> dict:
+    """What danbyte-harden last wrote, or {}. Only root writes it, but a file
+    is a file: what doesn't have the expected shape is left out."""
+    try:
+        d = json.loads(Path(HARDEN_STATE).read_text())
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+
+    def rows(key: str, *texts: str) -> list[dict]:
+        got = d.get(key)
+        return [r for r in got if isinstance(r, dict) and all(isinstance(r.get(t), str) for t in texts)] \
+            if isinstance(got, list) else []
+
+    def number(key: str) -> float | None:
+        v = d.get(key)
+        return v if type(v) in (int, float) and 0 < v < 1e11 else None
+
+    return {
+        "hardened": d.get("hardened") is True, "checked": number("checked_at"),
+        "keep_before": number("keep_before"), "put_back": number("put_back_at"),
+        "parts": [{**r, "details": [t for t in r.get("details") or [] if isinstance(t, str)]}
+                  for r in rows("parts", "title", "state")
+                  if isinstance(r.get("details") or [], list)],
+        "ports": [r for r in rows("ports", "protocol", "name")
+                  if isinstance(r.get("port"), int) and isinstance(r.get("from"), list)
+                  and all(isinstance(a, str) for a in r["from"])],
+        "bans": rows("bans", "jail", "address", "until"),
+    }
+
+
+def harden_line(st: dict) -> tuple[int, str]:
+    """The one line for the overview and ``status``: a colour and the text."""
+    if not st.get("hardened"):
+        return 0, "no"
+    if st["keep_before"]:
+        if st["keep_before"] > time.time():
+            return WARN, f"not kept yet, put back at {_local_at(st['keep_before'])[11:]}"
+        return WARN, "not kept yet"
+    parts = st["parts"]
+    good = sum(p["state"] in ("on", "skipped") for p in parts)
+    text = f"yes, {good} of {len(parts)} parts"
+    if not st["checked"] or time.time() - st["checked"] > 7200:
+        return WARN, f"{text}, last looked {_local_at(st['checked']) if st['checked'] else 'never'}"
+    # The checks are advice, and most servers have some; a part that differs is a fault.
+    return (WARN if any(p["state"] == "differs" for p in parts) else GOOD), text
+
+
+def _local_at(stamp: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+
+
+def run_harden(argv: list[str]) -> int:
+    """danbyte-harden as root, with everything that was typed after it."""
+    try:
+        info = os.stat(HARDEN)
+    except OSError:
+        bad(HARDEN_MISSING)
+        return 1
+    if info.st_uid != 0 or info.st_mode & 0o022:
+        bad(f"{HARDEN} can be changed by others than root, so it is not started. "
+            "Put it back:\n  sudo ./install.sh --host-only")
+        return 1
+    if os.geteuid() == 0:
+        return sh([HARDEN, *argv], capture=False).code
+    account = _service_account()
+    if account and os.geteuid() == account[1] and not sh(["sudo", "-n", "true"], timeout=5).ok:
+        bad("The account danbyte can't use sudo. Run it from your own account:\n"
+            f"  sudo danbyte-harden {' '.join(argv)}".rstrip())
+        return 1
+    return sh(["sudo", HARDEN, *argv], capture=False).code
+
+
+def cmd_harden(argv: list[str]) -> int:
+    if resolve().shape == "docker":
+        bad("Danbyte runs in Docker here. danbyte-harden is for a server with Danbyte on it.")
+        return 1
+    return run_harden(argv)
+
+
 MENU = [
     ("Status", lambda ctx: cmd_status(ctx, None)),
     ("Services", lambda ctx: _menu_services(ctx)),
@@ -1782,6 +1981,7 @@ MENU = [
     ("Users", lambda ctx: _menu_users(ctx)),
     ("Maintenance", lambda ctx: _menu_maintenance(ctx)),
     ("TLS", lambda ctx: _menu_tls(ctx)),
+    ("Harden", lambda ctx: _menu_harden(ctx)),
     ("Diagnostics", lambda ctx: cmd_diagnostics(ctx, argparse.Namespace(deploy=False, url=""))),
 ]
 
@@ -1912,6 +2112,22 @@ def _menu_tls(ctx: Ctx) -> int:
         action=action, cert=None, key=None, host=host, source=None, chain=None))
 
 
+def _menu_harden(ctx: Ctx) -> int:
+    action = _pick("Harden", ["status", "harden or change the answers", "allow", "remove", "unban",
+                              "keep", "undo", "update"])
+    if not action:
+        return 0
+    argv = [] if action.startswith("harden") else [action]
+    if action in {"allow", "remove", "unban"}:
+        address = _ask("Address")
+        if not address:
+            return 0
+        argv.append(address)
+        if action != "unban" and _ask("For danbyte or ssh", "danbyte").lower() == "ssh":
+            argv.append("--ssh")
+    return cmd_harden(argv)
+
+
 def _menu_upgrade(ctx: Ctx) -> int:
     if ctx.shape == "docker":
         out(DOCKER_UPGRADE)
@@ -1923,7 +2139,7 @@ def _menu_upgrade(ctx: Ctx) -> int:
         return cmd_upgrade_recover(ctx, None)
     tag = bundle = ""
     if action == "online":
-        newest = newest_tag(ctx)
+        newest = newest_tag(ctx) if (ctx.app / ".git").exists() else newest_release(ctx)
         tag = _ask("Release tag", newest)
         if not tag:
             return 0
@@ -2169,7 +2385,7 @@ class Facts(threading.Thread):
         self.sources = [
             ("proc", 1, self._proc), ("units", slow, self._units), ("redis", 2, self._redis),
             ("flags", 2, self._flags), ("health", 5, self._health), ("slow", 60, self._slow),
-            ("ports", 30, self._ports),
+            ("ports", 30, self._ports), ("harden", 2, harden_state),
         ]
 
     def _rq_db(self) -> int:
@@ -2360,9 +2576,9 @@ class Facts(threading.Thread):
         for label, host, port in targets:
             try:
                 with socket.create_connection((host, port), timeout=0.3):
-                    res[label] = "open"
+                    res[label] = "up"
             except OSError:
-                res[label] = "optional" if label in optional else "closed"
+                res[label] = "optional" if label in optional else "down"
         nginx_t = None
         if shutil.which("sudo") and sh(["sudo", "-n", "true"], timeout=5).ok:
             nginx_t = sh(["sudo", "-n", "nginx", "-t"], timeout=10).ok
@@ -2403,6 +2619,8 @@ class Journal(threading.Thread):
     systemd-journal reads days-old entries and nothing newer), so the first
     read is checked against the units' own start times and the follower
     runs through ``sudo -n`` when that is what it takes."""
+
+    POLL = 3.0      # seconds between two reads when it can't follow
 
     def __init__(self, ctx: Ctx):
         super().__init__(daemon=True, name="journal")
@@ -2456,39 +2674,84 @@ class Journal(threading.Thread):
                 ["+", f"_UID={uid}"] + [f"USER_UNIT={u}" for u in units]
         self.mode = "user"
         if stale:
-            when = time.strftime("%Y-%m-%d", time.localtime(last)) if last else "ever"
-            self.note = f"stale since {when}, needs sudo"
+            when = f"stale since {time.strftime('%Y-%m-%d', time.localtime(last))}, " if last else ""
+            self.note = f"{when}needs sudo, ! asks for the password"
         return plain
 
     def run(self) -> None:
         newest = None
         while True:
             self.restart.clear()
+            argv = self._argv(newest)
+            if argv[0] == "sudo" and not self._sudo_alone():
+                self._poll(argv)
+                self.restart.wait()
+                if self.stopping:
+                    return
+                newest = time.time()
+                continue
             try:
                 self.proc = subprocess.Popen(
-                    self._argv(newest), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True)
             except OSError as exc:
                 self.note = str(exc)[:60]
                 return
             assert self.proc.stdout is not None
             for raw in self.proc.stdout:
-                entry = self._parse(raw)
-                if entry:
-                    with self.lock:
-                        self._insert(entry)
-                    self.dirty.set()
+                self._take(raw)
                 if self.restart.is_set():
                     break
             self.stop_proc()
             if self.stopping:
                 return
+            if not self.restart.is_set() and not self.note:
+                self.note = "stopped, ! starts it again"
+                self.dirty.set()
             # The follower ended on its own (sudo revoked, journald restarted):
             # wait for a reopen rather than leaving the console blind for good.
             self.restart.wait()
             if self.stopping:
                 return
             newest = time.time()
+
+    @staticmethod
+    def _sudo_alone() -> bool:
+        """Whether sudo also works in a session of its own, as the follower
+        needs. A password typed in this terminal counts only here; a NOPASSWD
+        rule counts everywhere."""
+        try:
+            return subprocess.run(
+                ["sudo", "-n", "true"], stdin=subprocess.DEVNULL, capture_output=True,
+                timeout=5, start_new_session=True).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def _poll(self, argv: list[str]) -> None:
+        """Read what is new every few seconds, from this session, where the
+        typed password counts. Until a reopen, or until sudo asks again."""
+        argv = [a for a in argv if a != "-f"]
+        at = argv.index("-n", argv.index("journalctl"))
+        cursor = ""
+        while not self.restart.is_set():
+            since = ["--after-cursor", cursor] if cursor else argv[at:at + 2]
+            r = sh([*argv[:at], *since, *argv[at + 2:]], timeout=20)
+            if not r.ok and not sh(["sudo", "-n", "true"], timeout=5).ok:
+                self.note = "needs sudo, ! asks for the password"
+                self.dirty.set()
+                return
+            for line in r.out.splitlines():
+                with contextlib.suppress(ValueError, AttributeError):
+                    cursor = json.loads(line).get("__CURSOR") or cursor
+                self._take(line.encode())
+            self.restart.wait(self.POLL)
+
+    def _take(self, raw: bytes) -> None:
+        entry = self._parse(raw)
+        if entry:
+            with self.lock:
+                self._insert(entry)
+            self.dirty.set()
 
     def _insert(self, entry) -> None:
         """Append, or slot a late line in behind its neighbours - a follower
@@ -2777,10 +3040,11 @@ class Screen:
 
 TABS = [("1", "overview", "home"), ("2", "logs", "logs"), ("3", "backups", "backups"),
         ("4", "upgrade", "upgrade"), ("5", "tls", "tls"), ("6", "users", "users"),
-        ("7", "maintenance", "maintenance"), ("8", "diagnostics", "diagnostics")]
+        ("7", "maintenance", "maintenance"), ("8", "diagnostics", "diagnostics"),
+        ("9", "harden", "harden")]
 #: Letters that also reach a tab, for fingers that learned the CLI's verbs.
 TAB_LETTERS = {"l": "logs", "b": "backups", "U": "upgrade", "t": "tls", "u": "users",
-               "m": "maintenance", "d": "diagnostics"}
+               "m": "maintenance", "d": "diagnostics", "h": "harden"}
 KEY_W = 13      # the key column of a key/value panel
 
 
@@ -2817,7 +3081,7 @@ class Console:
             curses.set_escdelay(25)
         self.screens = {s.name: s for s in (
             Home(self), Logs(self), Backups(self), Upgrade(self), Tls(self), Users(self),
-            Maintenance(self), Diagnostics(self))}
+            Maintenance(self), Diagnostics(self), Harden(self))}
         self.screen: Screen = self.screens["home"]
         global SINK
         SINK = self.sink
@@ -3021,7 +3285,7 @@ class Console:
         cap = self.keycap
         rows = [
             ("everywhere", ""),
-            ("  1-8", f"the tabs; also l b {cap('U')} t u m d when the screen does not use the letter"),
+            ("  1-9", f"the tabs; also l b {cap('U')} t u m d h when the screen does not use the letter"),
             (f"  {cap('R')}", "re-read the Django facts (version, migrations, last backup)"),
             ("  !", "authenticate sudo on the terminal, then come back"),
             ("  q / esc", "back to overview; on overview, quit"),
@@ -3109,6 +3373,8 @@ class Console:
 
     def sudo_validate(self) -> None:
         if self.sudo == "sudo ok":
+            if self.journal.note:
+                self.journal.reopen()
             self.say("sudo already runs without a prompt", self.A[DIMA])
             return
 
@@ -3552,6 +3818,9 @@ class Home(Screen):
                                   A[BAD] if left < 7 else A[WARN] if left < 30 else 0)]))
         elif slow and not cf:
             rows.append(("tls", [("nginx config unreadable", A[WARN])]))
+        if con.ctx.shape == "systemd":
+            level, text = harden_line(con.facts.get("harden") or {})
+            host_rows.append(("hardened", [(text + (" - press h" if not level else ""), A.get(level, 0))]))
         top = y
         y = con.panel(y, x, w, "host")
         for key, parts in host_rows:
@@ -3785,6 +4054,9 @@ class Logs(Screen):
         height = y1 - y0 - 1
         con.log_rows(y0 + 1, y1, rows[max(0, end - height * (3 if self.wrap else 1)):end],
                      wide=True, wrap=self.wrap)
+        if not rows and y0 + 2 < y1:
+            con.put(y0 + 2, 1, f"No log lines: {j.note}." if j.note else
+                    "No log lines match." if j.snapshot() else "No log lines yet.", A[DIMA])
 
     def key(self, ch) -> bool:
         con, c = self.con, self.con.curses
@@ -3988,7 +4260,7 @@ class Backups(Screen):
 # -- upgrade -------------------------------------------------------------------
 
 #: The upgrade stage's phases (scripts/upgrade/stage.sh), git and bundle alike.
-STAGE_STEPS = ["preflight", "backup", "prepare", "quiesce", "swap", "deps", "check", "snapshot",
+STAGE_STEPS = ["download", "preflight", "backup", "prepare", "quiesce", "swap", "deps", "check", "snapshot",
                "migrate", "static", "verify", "start", "resume", "done"]
 #: What an upgrader from before the stage reported.
 ONLINE_STEPS = ["preflight", "backup", "checkout", "deps", "migrate", "frontend", "restart",
@@ -4008,6 +4280,7 @@ class Upgrade(Screen):
         self.log_lines: list[str] = []
         self.log_at = 0.0
         self.fetched = ""
+        self.newest = ""
         self.kind = "online"
 
     def enter(self) -> None:
@@ -4125,7 +4398,8 @@ class Upgrade(Screen):
         cur = (st or {}).get("step", "")
         bundle_run = (not git_install) or self.kind == "bundle" or cur in {"deploy", "static"} \
             or (st or {}).get("version_to", "").endswith(".tar.gz")
-        steps = STAGE_STEPS if (st or {}).get("stage_api") or not st \
+        steps = (STAGE_STEPS if bundle_run else STAGE_STEPS[1:]) \
+            if (st or {}).get("stage_api") or not st \
             else BUNDLE_STEPS if bundle_run else ONLINE_STEPS
         state = (st or {}).get("state", "")
         x = 2
@@ -4145,6 +4419,10 @@ class Upgrade(Screen):
         fill = pct * width // 100
         con.put(y, 2, "[" + "#" * fill + " " * (width - fill) + "]", 0)
         con.put(y, 4 + width, f"{pct:3d}%")
+        got = (st or {}).get("download") or {}
+        if cur == "download" and got.get("total"):
+            y += 1
+            con.put(y, 2, f"downloading {got['done'] / 1e6:.0f} of {got['total'] / 1e6:.0f} MB")
         y += 2
         self._tail()
         y = con.panel(y, 0, con.cols, "output  upgrade log")
@@ -4161,16 +4439,26 @@ class Upgrade(Screen):
             self.skip_backup = not self.skip_backup
         elif ch == "f":
             def go():
-                newest_tag(ctx, fetch=True)
+                if (ctx.app / ".git").exists():
+                    newest_tag(ctx, fetch=True)
+                else:
+                    try:
+                        self.newest = newest_release(ctx)
+                    except SystemExit:
+                        return
+                    self.note("ok", f"newest release is {self.newest} - o installs it")
                 self.fetched = time.strftime("%H:%M")
                 con.facts.kick("slow")
             con.run("fetching", go)
         elif ch == "o":
             g = (con.facts.get("slow") or {}).get("git") or {}
-            if not g:
-                con.say("not a git install - use b for a bundle", con.A[WARN])
+            if (ctx.app / ".git").exists():
+                tags = g.get("tags") or []
+            elif self.newest:
+                tags = [self.newest]
+            else:
+                con.say("press f first to look for the newest release", con.A[WARN])
                 return True
-            tags = g.get("tags") or []
 
             def picked(tag):
                 if not tag:
@@ -5010,8 +5298,8 @@ class Users(Screen):
 
 # -- maintenance and diagnostics ------------------------------------------------
 
-JOB_TIMERS = {"reindex": "danbyte-search-reindex", "prune": "danbyte-prune",
-              "prune-changelog": "danbyte-prune"}
+# The reindex has no timer of its own: danbyte-scheduler runs it nightly.
+JOB_TIMERS = {"prune": "danbyte-prune", "prune-changelog": "danbyte-prune"}
 #: What the tab lists: the rebuild first, then the scheduled jobs on demand.
 CONSOLE_JOBS = {"rebuild": "deps, migrate, frontend build, restart what runs",
                 **{k: v[1] for k, v in MAINTENANCE_JOBS.items()}}
@@ -5127,12 +5415,16 @@ class Diagnostics(Screen):
             y += 1
         row = []
         for label, state in (probes.get("ports") or {}).items():
-            if state is True or state is False:      # an older snapshot
-                state = "open" if state else "closed"
-            attr = A[GOOD] if state == "open" else A[DIMA] if state == "optional" else A[WARN]
+            attr = A[GOOD] if state == "up" else A[DIMA] if state == "optional" else A[WARN]
             row += [(f"{label} ", 0), (state, attr), ("   ", 0)]
-        con.kv(y, 0, "ports", row)
-        y += 2
+        # Seen from the server itself. What the network reaches is on the harden tab.
+        con.kv(y, 0, "listening", row)
+        y += 1
+        if con.ctx.shape == "systemd":
+            level, text = harden_line(con.facts.get("harden") or {})
+            con.kv(y, 0, "hardened", [(text, A.get(level, 0)), ("   h shows more", A[DIMA])])
+            y += 1
+        y += 1
         self.pane(y, y1)
 
     def key(self, ch) -> bool:
@@ -5143,6 +5435,126 @@ class Diagnostics(Screen):
             self.run_checks(True)
         elif ch == "/":
             con.ask("url:", lambda v: self.run_checks(False, v) if v else None)
+        else:
+            return False
+        return True
+
+
+class Harden(Screen):
+    """What danbyte-harden last wrote. Every change hands the terminal to the
+    root copy, which asks and checks for itself."""
+
+    name = "harden"
+    keys = [("enter", "harden / change"), ("a", "add address"), ("x", "remove address"),
+            ("u", "unban"), ("K", "keep"), ("Z", "undo")]
+
+    def footer(self):
+        st = self.con.facts.get("harden") or {}
+        if self.con.ctx.shape == "docker":
+            return []
+        if not st.get("hardened"):
+            return [("enter", "harden")]
+        first = [("K", "keep")] if st["keep_before"] else []
+        return [*first, *(k for k in self.keys if k[0] != "K" and (k[0] != "u" or st["bans"]))]
+
+    def draw(self, y0: int, y1: int) -> None:
+        import textwrap
+        con, A, c = self.con, self.con.A, self.con.curses
+        st = con.facts.get("harden") or {}
+        if con.ctx.shape == "docker":
+            con.panel(y0, 0, con.cols, "harden")
+            con.put(y0 + 1, 2, "Not available with Docker.")
+            return
+        level, text = harden_line(st)
+        looked = f"last look {_local_at(st['checked'])}" if st.get("checked") else ""
+        y = con.panel(y0, 0, con.cols, "harden", looked, A[DIMA])
+        if not st.get("hardened"):
+            lines = ["This server is not hardened."]
+            if st.get("put_back"):
+                lines.append(f"The last try was put back on {_local_at(st['put_back'])}.")
+            lines += ["", "Hardening sets up a firewall, fail2ban, SSH and security updates.",
+                      "It asks who may connect and shows the plan before it changes anything."]
+            if not os.path.exists(HARDEN):
+                lines += ["", *HARDEN_MISSING.splitlines()]
+            for line in lines:
+                con.put(y, 2, line)
+                y += 1
+            if self.out:
+                self.pane(y + 1, y1)
+            return
+        con.put(y, 2, f"Hardened: {text}", A.get(level, 0))
+        y += 1
+        if st["keep_before"]:
+            con.put(y, 2, "Open a new SSH session and run there: danbyte harden keep", c.A_BOLD)
+            y += 1
+        y += 1
+        for p in st["parts"]:
+            word, colour = HARDEN_WORDS.get(p["state"], (p["state"], 0))
+            con.put(y, 2, p["title"][:18])
+            con.put(y, 21, word[:9], A.get(colour, 0))
+            wrapped = [w for d in p["details"][:6]
+                       for w in textwrap.wrap(d, max(20, con.cols - 33)) or [""]]
+            for i, w in enumerate(wrapped or [""]):
+                con.put(y + i, 31, w)
+            y += max(1, len(wrapped))
+        y = con.panel(y + 1, 0, con.cols, "open ports")
+        for p in st["ports"]:
+            con.put(y, 2, f"{p['port']}/{p['protocol']}"[:12])
+            con.put(y, 15, p["name"][:27])
+            who = "every address" if p["from"] == ["any"] else ", ".join(p["from"])
+            for w in textwrap.wrap(who, max(20, con.cols - 45)) or [""]:
+                con.put(y, 43, w)
+                y += 1
+        bans = st["bans"]
+        y = con.panel(y + 1, 0, con.cols, f"blocked now  {len(bans) or 'nobody'}")
+        room = max(1, min(len(bans), y1 - y - 4))
+        self.cursor = min(self.cursor, max(0, len(bans) - 1))
+        self.scroll = max(min(self.scroll, self.cursor), self.cursor - room + 1, 0)
+        for i, b in enumerate(bans[self.scroll:self.scroll + room]):
+            sel = i + self.scroll == self.cursor
+            con.put(y, 0, ">" if sel else " ", c.A_REVERSE if sel else 0)
+            con.put(y, 2, f"{b['address'][:39]:<40}", c.A_REVERSE if sel else 0)
+            con.put(y, 43, f"{b['jail'][:15]:<16}until {b['until'][:16]}")
+            y += 1
+        if self.out:
+            self.pane(y + 1, y1)
+
+    def start(self, argv: list[str]) -> None:
+        self.con.on_terminal(lambda: run_harden(argv))
+        self.con.facts.kick("harden")
+
+    def _list(self, verb: str) -> None:
+        def which(address):
+            if address:
+                self.con.ask("for danbyte or ssh:", lambda v: self.start(
+                    [verb, address, *(["--ssh"] if v == "ssh" else [])]) if v in ("danbyte", "ssh") else None,
+                    default="danbyte", completer=complete_words(["danbyte", "ssh"]))
+        self.con.ask(f"{verb} address:", which)
+
+    def key(self, ch) -> bool:
+        con, c = self.con, self.con.curses
+        st = con.facts.get("harden") or {}
+        bans = st.get("bans") or []
+        if con.ctx.shape == "docker":
+            return False
+        if ch in (10, 13, "\n", "\r", c.KEY_ENTER):
+            self.start([])
+        elif not st.get("hardened"):
+            return False
+        elif ch in ("j", c.KEY_DOWN):
+            self.move(1, len(bans))
+        elif ch in ("k", c.KEY_UP):
+            self.move(-1, len(bans))
+        elif ch == "a":
+            self._list("allow")
+        elif ch == "x":
+            self._list("remove")
+        elif ch == "u" and bans:
+            self.start(["unban", bans[min(self.cursor, len(bans) - 1)]["address"]])
+        elif ch == "K":
+            self.start(["keep"])
+        elif ch == "Z":
+            self.start(["undo"])
         else:
             return False
         return True
@@ -5192,7 +5604,7 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("upgrade", help="online, from an uploaded bundle, or recover one")
     u.add_argument("action", choices=["online", "bundle", "recover"])
     u.add_argument("bundle", nargs="?", help="path to a .tar.gz bundle")
-    u.add_argument("--tag", help="release tag for an online upgrade")
+    u.add_argument("--tag", help="release tag for an online upgrade (without it: the newest)")
     u.add_argument("--skip-backup", action="store_true",
                    help="skip the pre-upgrade backup (there is then no net)")
     u.add_argument("--force", action="store_true", help="ignore a held upgrade lock")
@@ -5223,6 +5635,10 @@ def build_parser() -> argparse.ArgumentParser:
     m = sub.add_parser("maintenance", help="reindex, prune, collectstatic")
     m.add_argument("action", choices=["list", *MAINTENANCE_JOBS])
 
+    # Only for --help: main() hands over what follows before anything is parsed.
+    sub.add_parser("harden", add_help=False,
+                   help="lock down this server: status, allow, remove, unban, keep, undo")
+
     d = sub.add_parser("diagnostics", help="config check, health, outbound guard")
     d.add_argument("--deploy", action="store_true", help="include deployment warnings")
     d.add_argument("--url", default="", help="test the outbound guard against this URL")
@@ -5230,6 +5646,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["harden"]:
+        return cmd_harden(argv[1:])
     parser = build_parser()
     args = parser.parse_args(argv)
     ctx = resolve()

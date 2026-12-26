@@ -17,6 +17,8 @@ const INTEGRATION_NAMES: Record<string, string> = {
   zabbix: "Zabbix",
   prtg: "PRTG",
   oxidized: "Oxidized",
+  servicenow: "ServiceNow",
+  catalyst: "Catalyst Center",
 }
 
 /** Nav URL → the toggles that open it, from the same sidebar model that hides

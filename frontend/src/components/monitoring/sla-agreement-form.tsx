@@ -31,8 +31,10 @@ import {
 } from "@/components/forms"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { TimePicker } from "@/components/ui/time-picker"
+import { FromTo } from "@/components/ui/from-to"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
+import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 import { PERIOD_LABEL } from "./sla-figure"
 import { BurnRulesEditor, DEFAULT_BURN_RULES } from "./sla-burn-rules"
@@ -93,9 +95,11 @@ export function SlaAgreementForm({
   const a: Source | undefined = asTemplate ? template : agreement
   const editing = asTemplate ? template : agreement
   const qc = useQueryClient()
+  const opened = useOpened(editing)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
+  const { formatDate } = useDateFormat()
   const [name, setName] = useState(a?.name ?? "")
   const [description, setDescription] = useState(a?.description ?? "")
   const [providedFor, setProvidedFor] = useState(a?.provided_for ?? "tenant")
@@ -116,7 +120,12 @@ export function SlaAgreementForm({
     a?.holiday_calendar ?? null
   )
   const [degraded, setDegraded] = useState(a?.count_degraded_as ?? "up")
-  const [stale, setStale] = useState(a?.count_stale_as ?? "unmeasured")
+  // Until it changes by itself the form shows what it will be; only a choice
+  // made here is sent.
+  const waits = agreement?.stale_down_from ?? null
+  const [stale, setStale] = useState(
+    waits ? "down" : (a?.count_stale_as ?? "down")
+  )
   const [unknown, setUnknown] = useState(a?.count_unknown_as ?? "unmeasured")
   const [maint, setMaint] = useState(a?.exclude_maintenance ?? true)
   const [grace, setGrace] = useState(String(a?.min_outage_seconds ?? 0))
@@ -228,7 +237,11 @@ export function SlaAgreementForm({
         service_hours,
         holiday_calendar: calendar,
         count_degraded_as: degraded,
-        count_stale_as: stale,
+        ...(!waits
+          ? { count_stale_as: stale }
+          : stale === "unmeasured"
+            ? { count_stale_as: stale, stale_down_from: null }
+            : {}),
         count_unknown_as: unknown,
         exclude_maintenance: maint,
         min_outage_seconds: Number(grace) || 0,
@@ -248,12 +261,14 @@ export function SlaAgreementForm({
           objectType: "monitoring.slatemplate",
           endpoint: "/api/monitoring/sla-templates/",
           id: editing?.id,
+          base: opened,
           payload: rules,
         })
       return saveObject<SlaAgreement>({
         objectType: "monitoring.slaagreement",
         endpoint: "/api/monitoring/sla-agreements/",
         id: editing?.id,
+        base: opened,
         payload: {
           ...rules,
           template: tier,
@@ -362,7 +377,11 @@ export function SlaAgreementForm({
                       value: c.id,
                       label: c.name,
                     }))}
-                    placeholder="Pick a contact"
+                    placeholder={
+                      a?.customer_detail?.hidden
+                        ? a.customer_detail.name
+                        : "Pick a contact"
+                    }
                     searchPlaceholder="Search contacts…"
                     emptyText="No contacts."
                     error={fieldErrors.customer}
@@ -479,18 +498,15 @@ export function SlaAgreementForm({
                       />
                       {label}
                     </label>
-                    <TimePicker
-                      className="h-8 w-28"
-                      value={hours[d].from}
+                    <FromTo
+                      kind="time"
+                      label={label}
+                      from={hours[d].from}
+                      to={hours[d].to}
                       disabled={!hours[d].on}
-                      onChange={(v) => v && setDay(d, { from: v })}
-                    />
-                    <span className="text-muted-foreground">to</span>
-                    <TimePicker
-                      className="h-8 w-28"
-                      value={hours[d].to}
-                      disabled={!hours[d].on}
-                      onChange={(v) => v && setDay(d, { to: v })}
+                      onChange={(from, to) => setDay(d, { from, to })}
+                      clearable={false}
+                      pickerClassName="h-8 w-28"
                     />
                   </div>
                 ))}
@@ -517,7 +533,7 @@ export function SlaAgreementForm({
                 error={fieldErrors.holiday_calendar}
               />
               <FormText
-                label="Timezone"
+                label="Time zone"
                 value={tz}
                 onChange={setTz}
                 placeholder="Europe/Copenhagen"
@@ -539,14 +555,21 @@ export function SlaAgreementForm({
                 ]}
               />
               <FormSelect
-                label="Stale counts as"
+                label="Down for long counts as"
                 value={stale}
                 onChange={(v) => setStale(v as typeof stale)}
                 options={[
-                  { value: "unmeasured", label: "Not measured" },
                   { value: "down", label: "Down" },
+                  { value: "unmeasured", label: "Not measured" },
                 ]}
-                info="Stale means the probe could not see the target - usually the probe's fault, not the service's."
+                hint={
+                  stale === "unmeasured"
+                    ? "A host that is down for long stops counting."
+                    : waits
+                      ? `From ${formatDate(waits)}. Not measured until then.`
+                      : undefined
+                }
+                info="Down for long is the status Stale: a host that failed its checks many times in a row."
               />
               <FormSelect
                 label="Unknown counts as"

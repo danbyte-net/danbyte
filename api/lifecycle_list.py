@@ -60,7 +60,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 from compliance.eol import config_for
 from core.models import Tag, TaggedItem
 
@@ -384,8 +384,9 @@ def _parse_site(raw: str | None):
         raise ValidationError({"site": "A valid UUID."}) from None
 
 
-def scoped(request, tenant):
-    """The tenant's rows the caller may see, by the source's own grants."""
+def scoped(request, tenant, *, at_working_site: bool = True):
+    """The tenant's rows the caller may see, by the source's own grants -
+    cut to the working site, unless the caller compares sites."""
     user = request.user
     qs = LifecycleEntry.objects.filter(tenant=tenant)
     params = request.query_params
@@ -395,8 +396,11 @@ def scoped(request, tenant):
     def visible(model, slug):
         if not rbac.has_action(user, tenant, slug, "view"):
             return None
-        return rbac.restrict_queryset(model.objects.filter(tenant=tenant), user, tenant, slug,
-                                      "view").values("pk")
+        rows = rbac.restrict_queryset(model.objects.filter(tenant=tenant), user, tenant, slug,
+                                      "view")
+        if at_working_site:
+            rows = working_site.narrow(rows, request, slug)
+        return rows.values("pk")
 
     devices = visible(Device, "device")
     vms = visible(VirtualMachine, "virtualmachine")

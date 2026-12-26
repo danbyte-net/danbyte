@@ -1,11 +1,12 @@
+import { useSwitchTenant } from "@/lib/use-switch-tenant"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import { useQuery } from "@tanstack/react-query"
+import type { ColumnDef } from "@tanstack/react-table"
 import { ArrowRightLeft } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
-import { toast } from "sonner"
 
-import { api, type Tenant, type TenantPicker } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { Tenant, TenantPicker } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -16,10 +17,10 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
 import { TenantBulkBar } from "@/components/tenant-bulk-bar"
+import { TenantTile } from "@/components/tenant-tile"
 import { TenantGroupsSection } from "@/components/tenant-groups-section"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
-import { apiErrorToast } from "@/lib/api-toast"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/tenants/")({ component: TenantsPage })
@@ -28,11 +29,8 @@ function TenantsPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Tenant | null>(null)
   const [selected, setSelected] = useState<Tenant[]>([])
-  const qc = useQueryClient()
   const { canDo } = useMe()
   const canAdd = canDo("tenant", "add")
-  const canEdit = canDo("tenant", "change")
-  const canDelete = canDo("tenant", "delete")
 
   const query = useQuery({
     queryKey: ["tenants", q],
@@ -40,6 +38,8 @@ function TenantsPage() {
       apiAll<Tenant>(
         `/api/tenants/?${new URLSearchParams({ search: q }).toString()}`
       ),
+    refetchInterval: (now) =>
+      now.state.data?.results.some((t) => t.deleting) ? 5000 : false,
   })
   const active = useQuery({
     queryKey: ["tenant-active"],
@@ -48,19 +48,7 @@ function TenantsPage() {
   })
   const activeId = active.data && "id" in active.data ? active.data.id : null
 
-  const switchMutation = useMutation({
-    mutationFn: (id: string) =>
-      api<TenantPicker>(`/api/tenants/${id}/switch/`, { method: "POST" }),
-    onSuccess: (t) => {
-      // Hard boundary: full document load so NO previous-tenant data survives.
-      // invalidateQueries leaves mounted observers rendering stale rows until
-      // each refetch resolves - a cross-tenant flash. (Same as the sidebar.)
-      toast.success(`Switched to ${t.name}`)
-      qc.clear()
-      window.location.assign("/")
-    },
-    onError: (err) => apiErrorToast(err),
-  })
+  const switchMutation = useSwitchTenant()
 
   const handleDelete = useCallback((t: Tenant) => setDeleting(t), [])
   // Depend on `mutate` (stable), never the mutation object - that object is a
@@ -68,23 +56,27 @@ function TenantsPage() {
   // from it - change every render.
   const switchTenant = switchMutation.mutate
   const handleSwitch = useCallback(
-    (t: Tenant) => switchTenant(t.id),
+    (t: Tenant) => switchTenant({ id: t.id }),
     [switchTenant]
   )
 
+  const pictures = !!query.data?.results.some((t) => t.picture)
   const columns = useMemo<ColumnDef<Tenant>[]>(
     () =>
       buildTenantColumns({
         activeId,
         onDelete: handleDelete,
         onSwitch: handleSwitch,
-        canEdit,
-        canDelete,
+        pictures,
       }),
-    [activeId, handleDelete, handleSwitch, canEdit, canDelete]
+    [activeId, handleDelete, handleSwitch, pictures]
   )
 
   const allRows = query.data?.results ?? []
+  // By the rights in each tenant, whichever one is open now.
+  const canWrite = allRows.some(
+    (t) => t.permissions?.change || t.permissions?.delete
+  )
   const {
     rail,
     filteredRows,
@@ -122,9 +114,9 @@ function TenantsPage() {
         columns={wiredColumns}
         flexColumn="description"
         tableId="tenants"
-        onSelectedRowsChange={canDelete || canEdit ? setSelected : undefined}
+        onSelectedRowsChange={canWrite ? setSelected : undefined}
       />
-      {(canDelete || canEdit) && (
+      {canWrite && (
         <TenantBulkBar selected={selected} onCleared={() => setSelected([])} />
       )}
       <TenantGroupsSection />
@@ -136,20 +128,22 @@ function TenantsPage() {
   )
 }
 
+const tenantStatus = (t: Tenant) =>
+  t.deleting ? "deleting" : t.is_active ? "active" : "inactive"
+
 interface ColumnOpts {
   activeId: string | null
   onDelete: (t: Tenant) => void
   onSwitch: (t: Tenant) => void
-  canEdit: boolean
-  canDelete: boolean
+  /** One of the tenants has a picture: each gets its tile, in line. */
+  pictures?: boolean
 }
 
 export function buildTenantColumns({
   activeId,
   onDelete,
   onSwitch,
-  canEdit,
-  canDelete,
+  pictures = false,
 }: ColumnOpts): ColumnDef<Tenant>[] {
   return [
     selectionColumn<Tenant>(),
@@ -164,8 +158,9 @@ export function buildTenantColumns({
             <Link
               to="/tenants/$id"
               params={{ id: row.original.id }}
-              className="hover:opacity-90"
+              className="flex items-center gap-2 hover:opacity-90"
             >
+              {pictures && <TenantTile tenant={row.original} size="sm" />}
               <ColorBadge
                 name={row.original.name}
                 color={row.original.color || undefined}
@@ -176,7 +171,7 @@ export function buildTenantColumns({
                 active
               </Badge>
             )}
-            {!row.original.is_active && (
+            {!row.original.is_active && !row.original.deleting && (
               <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
                 inactive
               </Badge>
@@ -215,10 +210,12 @@ export function buildTenantColumns({
     },
     {
       id: "status",
-      accessorFn: (t) => (t.is_active ? "active" : "inactive"),
+      accessorFn: tenantStatus,
       header: ({ column }) => <SortHeader column={column} label="Status" />,
       cell: ({ row }) =>
-        row.original.is_active ? (
+        row.original.deleting ? (
+          <Badge variant="warning">Being deleted</Badge>
+        ) : row.original.is_active ? (
           <Badge variant="secondary">Active</Badge>
         ) : (
           <Badge variant="outline">Inactive</Badge>
@@ -227,9 +224,14 @@ export function buildTenantColumns({
         facet: {
           kind: "enum",
           label: "Status",
-          get: (r: Tenant) => (r.is_active ? "active" : "inactive"),
+          get: tenantStatus,
           formatValue: (v) => ({
-            label: v === "active" ? "Active" : "Inactive",
+            label:
+              v === "deleting"
+                ? "Being deleted"
+                : v === "active"
+                  ? "Active"
+                  : "Inactive",
           }),
         },
       },
@@ -299,6 +301,21 @@ export function buildTenantColumns({
       enableHiding: false,
       cell: ({ row }) => {
         const isActive = row.original.id === activeId
+        const canEdit = !!row.original.permissions?.change
+        const canDelete = !!row.original.permissions?.delete
+        if (row.original.deleting)
+          return canDelete ? (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => onDelete(row.original)}
+              >
+                Progress
+              </Button>
+            </div>
+          ) : null
         return (
           <RowActions
             editTo={canEdit ? "/tenants/$id/edit" : undefined}

@@ -207,6 +207,7 @@ export function DeviceSyncTypeDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/devices/{}/sync-from-type/"
             variant={removeExtra ? "destructive" : "default"}
             disabled={apply.isPending || inSync || preview.isLoading}
             onClick={() => apply.mutate()}

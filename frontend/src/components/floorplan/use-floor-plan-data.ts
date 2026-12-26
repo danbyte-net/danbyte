@@ -83,7 +83,7 @@ export function useFloorPlanData(
     queryFn: () => api<FloorPlanLiveState>(`/api/floor-plans/${id}/state/`),
     refetchInterval: 30_000,
   })
-  // Which rows the tile popover shows (Settings → Deployment → Floor plans,
+  // Which rows the tile popover shows (Settings → Devices & maps → Floor plans,
   // resolved per tenant). Any member may read it; falls back to the built-in
   // set while it loads or if it's unset.
   const popoverCfg = useQuery({

@@ -217,6 +217,17 @@ class GenericTests(OrderingMixin, SimpleTestCase):
         self.assertUnreadable("none")
 
 
+class DottedTests(OrderingMixin, SimpleTestCase):
+    scheme = "dotted"
+
+    def test_plain_numbers_only(self):
+        self.assertOrdered("7.2", "7.2.5", "7.10", "7.10.0.1")
+        self.assertSame("7.2", "7.2.0")
+        self.assertSame("v7.2.5,build1517,230606 (GA)", "7.2.5")
+        # Before or after 10.1.6? The maker knows.
+        self.assertUnreadable("10.1.6-h3", "13.2-RELEASE-p3", "5.15.0-91-generic", "9.8(4)20")
+
+
 class AutoSchemeTests(SimpleTestCase):
     def test_auto(self):
         cases = [
@@ -226,7 +237,10 @@ class AutoSchemeTests(SimpleTestCase):
             (("cpe", "o", "juniper", "junos"), "junos"),
             (("cpe", "o", "arista", "eos"), "arista_eos"),
             (("cpe", "a", "postgresql", "postgresql"), "semver"),
-            (("cpe", "o", "fortinet", "fortios"), "generic"),
+            (("cpe", "o", "fortinet", "fortios"), "dotted"),
+            (("cpe", "o", "microsoft", "windows_11_26h2"), "winbuild"),
+            (("cpe", "o", "microsoft", "windows_server_2022"), "winbuild"),
+            (("cpe", "o", "microsoft", "ms-dos"), "dotted"),
             (("purl", "", "pypi", "django"), "pep440"),
             (("purl", "", "npm", "lodash"), "semver"),
             (("purl", "", "deb", "debian/openssl"), "dpkg"),

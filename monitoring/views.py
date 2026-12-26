@@ -6,6 +6,7 @@ history/state read endpoints land in later milestones.
 from __future__ import annotations
 
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import serializers
@@ -20,6 +21,7 @@ from drf_spectacular.types import OpenApiTypes
 
 import ipaddress as _ip
 import re
+import uuid
 
 from api.models import (
     VirtualChassis,
@@ -34,13 +36,16 @@ from api.models import (
     VirtualMachine,
 )
 from api.views import _get_active_tenant
-from auth_api import rbac
+from auth_api import rbac, working_site
+from core.secret_routes import decides_outpost
+from core.stored_secret import require_again
 
 from django.db.models import BooleanField, Count, F, Func, Q
 from django.db.models.functions import Coalesce
 
 from django.utils import timezone
 
+from . import drift_facts
 from .models import (
     Alert,
     CheckResult,
@@ -51,7 +56,9 @@ from .models import (
     SnmpProfile,
     SnmpProfileBinding,
     StateTransition,
+    WatchedEndpoint,
 )
+from .neighbors import find_port
 from .resolver import resolve_effective_checks
 from .rollup import status_counts, status_rank, worst_status
 from .runner import check_now
@@ -71,12 +78,11 @@ from .snmp_resolve import resolve_device_profile
 from .snmp_poll import poll_target
 from .snmp_util import compute_device_utilization
 from .snmp_drift import (
-    _skip_not_present,
     apply_drift_action,
     compute_device_drift,
     sync_device_from_snmp,
 )
-from .vc_stack import stack_members, stack_owner, stack_state
+from .vc_stack import stack_owner, stack_state
 
 # Cap the per-IP grid on a prefix page so a huge prefix can't return 100k rows.
 GRID_CAP = 1000
@@ -295,10 +301,26 @@ def _scope_device_keyed(request, tenant, qs, field="device"):
     )
 
 
+def _at_working_site(request, qs, field="target_ip"):
+    """``qs`` cut to the addresses at the working site (a display filter on
+    top of ``_scope_ip_keyed``). For the lists and figures only - never the
+    views about one object or one page's ids."""
+    return working_site.narrow_linked(qs, request, field, IPAddress, "ipaddress")
+
+
 def _alert_base(request, tenant):
-    """Tenant alerts scoped to the IPs the caller may view (site-aware, via the
-    alert's target_ip). None grant → no alerts; unscoped grant → all."""
-    return _scope_ip_keyed(request, tenant, Alert.objects.filter(tenant=tenant))
+    """Tenant alerts on what the caller may view: the addresses (site-aware, via
+    the alert's target_ip), and the endpoints watched by a host name, which have
+    no site and go by the right to view watched endpoints."""
+    alerts = Alert.objects.filter(tenant=tenant)
+    on_ips = _scope_ip_keyed(request, tenant, alerts.filter(target_ip__isnull=False))
+    q = rbac.row_filter(request.user, tenant, "watchedendpoint", "view")
+    if q is None:
+        return on_ips
+    endpoints = WatchedEndpoint.objects.filter(tenant=tenant)
+    return alerts.filter(
+        Q(pk__in=on_ips.values("pk"))
+        | Q(watched_endpoint__in=endpoints if q is True else endpoints.filter(q)))
 
 
 def _can_discover_into_prefix(request, tenant, prefix) -> bool:
@@ -609,8 +631,10 @@ def prefix_checks_view(request, prefix_id):
     if prefix is None:
         return Response({"detail": "Not found."}, status=404)
 
-    from .models import CheckAssignment
+    from .address_rows import inherited_checks, runs_every
+    from .models import CheckAssignment, MonitoringSettings
 
+    every_of = runs_every(tenant)
     assignments = (
         CheckAssignment.objects.filter(tenant=tenant, prefix=prefix)
         .select_related("template")
@@ -636,6 +660,8 @@ def prefix_checks_view(request, prefix_id):
             "interval_seconds": (a.overrides or {}).get(
                 "interval_seconds", a.template.interval_seconds
             ),
+            # What it comes to: a check that follows the tenant ignores that.
+            "runs_every": every_of(a.template, a),
             "exclusions": _viewable_exclusion_ids(request, tenant, a),
         }
         for a in assignments
@@ -674,7 +700,7 @@ def prefix_checks_view(request, prefix_id):
             }
             for e in by_ip.values()
         ),
-        key=lambda r: r["ip_address"],
+        key=lambda r: _ip.ip_address(r["ip_address"]),
     )
     # The roll-up is over monitored addresses: an excluded one is not.
     counted = [g for g in grid if not g.get("excluded")]
@@ -695,7 +721,10 @@ def prefix_checks_view(request, prefix_id):
                 "is_local": engine.is_local,
             },
             "last_discovered_at": prefix.last_discovered_at,
+            "tenant_interval": MonitoringSettings.for_tenant(tenant).default_interval_seconds,
             "assignments": assignment_rows,
+            "inherited": inherited_checks(
+                request, tenant, [a.id for a in assignments], child_ids),
             "rollup": {
                 "status": rollup_status,
                 "counts": status_counts([g["status"] for g in counted]),
@@ -832,8 +861,6 @@ def prefix_discover_view(request, prefix_id):
     ``{"queued": true, "scanned": <host_count>}`` - a synchronous sweep of a
     /16 takes minutes and would blow past the proxy timeout (502). Cheap guards
     (bad CIDR / IPv6 / too-large) still resolve synchronously."""
-    import ipaddress
-
     from django.conf import settings as dj_settings
 
     from .discovery import discover_prefix, enqueue_prefix_discovery
@@ -869,30 +896,24 @@ def prefix_discover_view(request, prefix_id):
 
     msettings = MonitoringSettings.for_tenant(tenant)
 
-    # Cheap guards mirror discover_prefix so skips return instantly (no sweep).
-    try:
-        net = ipaddress.ip_network(prefix.cidr, strict=False)
-    except ValueError:
-        return Response({"skipped": "bad_cidr", "created": 0})
-    if net.version != 4:
-        return Response({"skipped": "ipv6", "created": 0})
-    if net.prefixlen < msettings.discovery_min_prefix_length:
-        return Response({"skipped": "too_large", "created": 0})
-
-    # A prefix served by a remote Outpost is swept **there**, not on the core
-    # (the core can't reach the remote subnet). Flag it + poke the Outpost to
-    # sweep on its next poll; the UI then waits for the result.
-    from django.utils import timezone
-
     from .engines import engine_for_prefix
     from .models import MonitoringEngine
+    from .next_discovery import cannot_by_hand
 
+    net = prefix.network
+    if net is None:
+        return Response({"skipped": "bad_cidr", "created": 0})
     engine = engine_for_prefix(prefix)
+    # What can't be swept is said at once, with why.
+    if why := cannot_by_hand(prefix, msettings, engine):
+        return Response({"skipped": why["code"], "why": why, "created": 0,
+                         "engine": {"id": str(engine.id), "name": engine.name}})
+
+    # A prefix served by a remote Outpost is swept **there**, not on the core
+    # (the core can't reach the remote subnet): the Outpost gets it at its next
+    # contact, whether the prefix is on auto-discover or not.
     if engine.kind == MonitoringEngine.REMOTE:
-        Prefix.objects.filter(pk=prefix.pk).update(last_discovered_at=None)
-        MonitoringEngine.objects.filter(pk=engine.pk).update(
-            sweep_requested_at=timezone.now()
-        )
+        _ask_outpost([prefix], engine)
         return Response(
             {"queued_on_outpost": True,
              "engine": {"id": str(engine.id), "name": engine.name}},
@@ -913,6 +934,45 @@ def prefix_discover_view(request, prefix_id):
         )
 
     return Response(discover_prefix(prefix, msettings))
+
+
+def _ask_outpost(prefixes, engine) -> None:
+    from . import sweeps
+    from .models import MonitoringEngine
+
+    for prefix in prefixes:
+        sweeps.ask(prefix)
+    # Told at its next poll that there is something to sweep.
+    MonitoringEngine.objects.filter(pk=engine.pk).update(sweep_requested_at=timezone.now())
+
+
+@extend_schema(
+    summary="When discovery sweeps a prefix next, or why it doesn't",
+    tags=["monitoring"], request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="``state``: off, blocked (with ``why``), running, waiting or planned "
+        "(with ``next_at``), and what the ``last`` sweep found."),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def prefix_discovery_view(request, prefix_id):
+    """What the prefix's Auto-discover button says (monitoring.next_discovery)."""
+    from . import next_discovery
+
+    prefix, tenant = _scoped_get(request, Prefix, "prefix", "view", prefix_id)
+    if tenant is None:
+        return Response({"detail": "No active tenant."}, status=403)
+    if prefix is None:
+        return Response({"detail": "Not found."}, status=404)
+    said = next_discovery.describe(prefix)
+    around = said["through"]
+    if around and around["by"] == "parent" and not rbac.restrict_queryset(
+            Prefix.objects.filter(pk=around["id"]), request.user, tenant, "prefix",
+            "view").exists():
+        said["through"] = {"by": "parent"}
+    said["why"] = next_discovery.for_reader(said["why"], request.user)
+    return Response(said)
 
 
 @extend_schema(
@@ -960,14 +1020,31 @@ def bulk_discover_view(request):
     ]
     if not prefixes:
         return Response({"queued": False, "scanned": 0, "shards": 0, "skipped": 0})
-    res = enqueue_bulk_discovery(
-        prefixes,
-        MonitoringSettings.for_tenant(tenant),
-        owner_id=request.user.pk,
-    )
+    from .engines import engines_for_prefixes
+    from .models import MonitoringEngine
+    from .next_discovery import cannot_by_hand
+
+    # An Outpost's prefixes are swept there: from here the same addresses may be
+    # somebody else's.
+    conf = MonitoringSettings.for_tenant(tenant)
+    engines = engines_for_prefixes(prefixes)
+    here, away, refused = [], {}, 0
+    for p in prefixes:
+        engine = engines[p.id]
+        if engine.kind != MonitoringEngine.REMOTE:
+            here.append(p)
+        elif cannot_by_hand(p, conf, engine):
+            refused += 1
+        else:
+            away.setdefault(engine.pk, (engine, []))[1].append(p)
+    for engine, theirs in away.values():
+        _ask_outpost(theirs, engine)
+    res = enqueue_bulk_discovery(here, conf, owner_id=request.user.pk)
+    res["skipped"] += refused
+    on_outposts = sum(len(theirs) for _engine, theirs in away.values())
     return Response(
-        {"queued": bool(res["run_id"]), **res},
-        status=202 if res["run_id"] else 200,
+        {"queued": bool(res["run_id"]), **res, "on_outposts": on_outposts},
+        status=202 if res["run_id"] or on_outposts else 200,
     )
 
 
@@ -1036,7 +1113,7 @@ def settings_view(request):
     if request.method == "GET":
         return Response(MonitoringSettingsSerializer(obj).data)
     # Monitoring settings are a tenant-wide admin setting - only admins may
-    # change them (matches the Settings → Admin UI placement).
+    # change them (matches the Settings → General UI placement).
     from auth_api.permissions import can_manage_admin
 
     if not can_manage_admin(request.user, tenant):
@@ -1064,6 +1141,8 @@ def settings_view(request):
         return Response(
             {"default_engine": "Not in the active tenant."}, status=400
         )
+    if engine is not None and engine.kind == "remote" and engine.pk != obj.default_engine_id:
+        decides_outpost(request, tenant, "make this Outpost the default")
     for arp_src in ser.validated_data.get("arp_source_devices") or []:
         if arp_src.tenant_id != tenant.id:
             return Response(
@@ -1223,6 +1302,13 @@ def engine_binding_view(request, scope, object_id):
         engine = MonitoringEngine.objects.filter(id=eid, tenant=tenant).first()
         if engine is None:
             return Response({"engine_id": "Not found."}, status=400)
+    # An Outpost is handed the logins of what it is put in front of. Clearing
+    # a binding counts: the next one up may be an Outpost.
+    if str(engine.id if engine else "") != (binding_engine_id(tenant, scope, object_id) or "") \
+            and (engine.kind == MonitoringEngine.REMOTE if engine else
+                 MonitoringEngine.objects.filter(
+                     tenant=tenant, kind=MonitoringEngine.REMOTE).exists()):
+        decides_outpost(request, tenant, "put this behind another Outpost")
     set_binding(tenant, scope, object_id, engine)
     return Response({"engine_id": str(engine.id) if engine else None})
 
@@ -1303,7 +1389,7 @@ def check_kinds_view(request):
 
 
 @extend_schema(
-    summary="Check-state names and colours the tenant has overridden",
+    summary="Check-state names and colors the tenant has overridden",
     tags=["monitoring"],
     request=None,
     responses=OpenApiResponse(
@@ -1351,9 +1437,8 @@ def stats_view(request):
     # Excluded addresses are not monitored, so they are not counted.
     from .exclusion import monitored
 
-    states = monitored(
-        _scope_ip_keyed(request, tenant, CheckState.objects.filter(tenant=tenant)), tenant.id
-    )
+    states = monitored(_at_working_site(request, _scope_ip_keyed(
+        request, tenant, CheckState.objects.filter(tenant=tenant))), tenant.id)
     by_status = {
         row["status"]: row["n"]
         for row in states.values("status").annotate(n=Count("id"))
@@ -1366,7 +1451,8 @@ def stats_view(request):
     monitored_ips = states.values("target_ip_id").distinct().count()
 
     recent = (
-        _scope_ip_keyed(request, tenant, StateTransition.objects.filter(tenant=tenant))
+        _at_working_site(request, _scope_ip_keyed(
+            request, tenant, StateTransition.objects.filter(tenant=tenant)))
         .select_related("template", "target_ip", "engine")
         .order_by("-at")[:20]
     )
@@ -1395,14 +1481,19 @@ def stats_view(request):
     since = timezone.now() - timedelta(hours=hours)
     from .counting import trim_results
 
-    scoped_results = trim_results(_scope_ip_keyed(
+    scoped_results = trim_results(_at_working_site(request, _scope_ip_keyed(
         request, tenant, CheckResult.objects.filter(tenant=tenant)
-    ), since=since, tenant_id=tenant.id)
+    )), since=since, tenant_id=tenant.id)
     tz = viewer_tz(request, tenant)
     q = rbac.row_filter(request.user, tenant, "ipaddress", "view")
     ip_filter = None if q is True else (
         IPAddress.objects.filter(tenant=tenant).filter(q) if q else IPAddress.objects.none()
     )
+    site = working_site.active_site(request)
+    if site is not None:
+        ip_filter = working_site.narrow_to(
+            IPAddress.objects.filter(tenant=tenant) if ip_filter is None else ip_filter,
+            site, "ipaddress")
 
     return Response(
         {
@@ -1466,10 +1557,10 @@ def _result_series(request, tenant, hours: int = 24) -> tuple[list[dict], str]:
     since = timezone.now() - timedelta(hours=hours)
     hourly = hours <= 72
     rows = (
-        trim_results(_scope_ip_keyed(
+        trim_results(_at_working_site(request, _scope_ip_keyed(
             request, tenant,
             CheckResult.objects.filter(tenant=tenant, timestamp__gte=since),
-        ), since=since, tenant_id=tenant.id)
+        )), since=since, tenant_id=tenant.id)
         .annotate(h=TruncHour("timestamp") if hourly else TruncDay("timestamp"))
         .values("h", "status")
         .annotate(n=Count("id"))
@@ -1515,7 +1606,9 @@ def bulk_check_now_view(request):
     and dispatches through the worker so state + results update properly."""
     from django.utils import timezone
 
-    from .scheduler import dispatch, materialise_ip
+    from core.batch_memo import batch_memo
+
+    from .scheduler import IP_NEEDS, dispatch, materialise_ips
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -1555,8 +1648,9 @@ def bulk_check_now_view(request):
     from .resolver import PrefixIndex
 
     index = PrefixIndex(tenant.id)
-    for ip in ips:
-        materialise_ip(ip, now=now, prefix_index=index)
+    with batch_memo():
+        materialise_ips(IPAddress.objects.filter(pk__in=[ip.pk for ip in ips])
+                        .select_related(*IP_NEEDS), now=now, prefix_index=index)
     # Re-read at each step: an address excluded since the read above stays
     # parked - never re-armed, where an Outpost's /work would claim it.
     states = CheckState.objects.filter(
@@ -1741,7 +1835,7 @@ def alerts_view(request):
     if tenant is None:
         return Response({"counts": {}, "results": []})
 
-    base = _alert_base(request, tenant)
+    base = _at_working_site(request, _alert_base(request, tenant))
     counts = {
         "firing": base.filter(status="firing").count(),
         "resolved": base.filter(status="resolved").count(),
@@ -1757,7 +1851,8 @@ def alerts_view(request):
     counts["held"] = base.filter(status="firing", notify_state="held").count()
 
     qs = base.select_related(
-        "target_ip", "template", "acknowledged_by", "root_cause__device"
+        "target_ip", "template", "acknowledged_by", "root_cause__device",
+        "watched_endpoint",
     ).prefetch_related("target_ip__tags")
     explained = request.query_params.get("explained", "include")
     if explained == "exclude":
@@ -1786,6 +1881,7 @@ def alerts_view(request):
             Q(target_ip__ip_address__icontains=q)
             | Q(target_ip__description__icontains=q)
             | Q(template__name__icontains=q)
+            | Q(watched_endpoint__host__icontains=q)
         )
     site = request.query_params.get("site")
     if site:
@@ -1870,6 +1966,11 @@ def flapping_view(request):
     if q is None:
         return Response({"results": []})
     viewable = None if q is True else IPAddress.objects.filter(q)
+    site = working_site.active_site(request)
+    if site is not None:
+        viewable = working_site.narrow_to(
+            IPAddress.objects.filter(tenant=tenant) if viewable is None else viewable,
+            site, "ipaddress")
     return Response({"results": flapping_ips(tenant, viewable_ips=viewable)})
 
 
@@ -2120,7 +2221,7 @@ def alert_ack_view(request, alert_id):
         return Response({"detail": "No active tenant."}, status=403)
     alert = (
         _alert_base(request, tenant)
-        .select_related("target_ip", "template")
+        .select_related("target_ip", "template", "watched_endpoint")
         .filter(id=alert_id)
         .first()
     )
@@ -2203,7 +2304,8 @@ def checks_list_view(request):
 
     params = request.query_params
     base = (
-        _scope_ip_keyed(request, tenant, CheckState.objects.filter(tenant=tenant))
+        _at_working_site(request, _scope_ip_keyed(
+            request, tenant, CheckState.objects.filter(tenant=tenant)))
         .annotate(source=SOURCE_EXPR)
     )
 
@@ -2236,6 +2338,11 @@ def checks_list_view(request):
         excluded = (p.get("excluded") or "").strip()
         if excluded in ("1", "0"):
             qs = qs.filter(target_ip__monitoring_excluded=excluded == "1")
+        if (p.get("sign_in") or "").strip() == "waiting":
+            # SSH checks that keep their login to themselves.
+            from .host_key_trust import waiting_checks
+
+            qs = qs.filter(pk__in=waiting_checks(tenant_id=tenant.id))
         return qs
 
     qs = apply(base, params)
@@ -2791,6 +2898,16 @@ def _resolve_device(request, device_id, action="view"):
     return (device, tenant), None
 
 
+def _snmp_data(request, state) -> dict:
+    """An SNMP state as this caller may read it: each neighbour says which
+    device it is, and no more than that it is one they can't view when so."""
+    from .neighbors import describe
+
+    data = dict(DeviceSnmpSerializer(state).data)
+    data["neighbors"] = describe(state, request.user)
+    return data
+
+
 def _empty_snmp(device):
     return {
         "device": str(device.id), "profile": None, "profile_name": None,
@@ -2816,7 +2933,7 @@ def device_snmp_view(request, device_id):
         return err
     device, tenant = resolved
     state = stack_state(device, tenant)
-    data = _empty_snmp(device) if state is None else DeviceSnmpSerializer(state).data
+    data = _empty_snmp(device) if state is None else _snmp_data(request, state)
     # A stack member reads the stack owner's observation (#148).
     if state is not None and state.device_id and state.device_id != device.id:
         data["polled_via"] = {"id": str(state.device_id), "name": state.device.name}
@@ -2941,7 +3058,7 @@ def _snmp_poll(request, target, tenant):
         return Response({"detail": target.no_profile_detail()}, status=400)
     if reason == "no_target":
         return Response({"detail": target.no_target_detail()}, status=400)
-    return Response({**DeviceSnmpSerializer(state).data, "poll_outpost": None})
+    return Response({**_snmp_data(request, state), "poll_outpost": None})
 
 
 @extend_schema(
@@ -2998,7 +3115,7 @@ def vm_snmp_view(request, vm_id):
             "polled_at": None, "fdb_polled_at": None, "fdb_meta": {},
         }
     else:
-        data = DeviceSnmpSerializer(state).data
+        data = _snmp_data(request, state)
     data["poll_outpost"] = _poll_outpost_name(vm)
     return Response(data)
 
@@ -3065,6 +3182,21 @@ _INTERFACE_DRIFT_KINDS = (
 )
 
 
+#: Ids one page may ask about.
+_MAX_PAGE_IDS = 5000
+
+
+def _uuid_set(raw, name) -> set:
+    if raw is None:
+        return set()
+    if not isinstance(raw, list) or len(raw) > _MAX_PAGE_IDS:
+        raise ValidationError({name: f"A list of up to {_MAX_PAGE_IDS} ids."})
+    try:
+        return {uuid.UUID(str(i)) for i in raw}
+    except ValueError:
+        raise ValidationError({name: "Not all of these are ids."}) from None
+
+
 @extend_schema(
     summary="Tenant-wide SNMP drift summary, one row per polled device",
     tags=["monitoring"],
@@ -3093,7 +3225,7 @@ _INTERFACE_DRIFT_KINDS = (
         description="A count and per-device drift summary rows.",
     ),
 )
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def snmp_drift_list_view(request):
     """Tenant-wide SNMP drift: one summary row per polled device, so the
@@ -3110,100 +3242,47 @@ def snmp_drift_list_view(request):
     drift items this view already computes and discards, so it costs no extra
     query, and it is scoped by exactly the same device filter as the rows: a
     caller who cannot see a device learns nothing about its interfaces.
+
+    A page of a list asks with ``POST {"devices": [ids]}``, or ``{"interfaces":
+    [ids]}`` for a table of ports, and gets the same for those devices only. The
+    queries are the same for one device as for a few hundred.
     """
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=403)
 
+    asked = request.data if request.method == "POST" else {}
+    only = None
+    if asked:
+        only = _uuid_set(asked.get("devices"), "devices")
+        ports = _uuid_set(asked.get("interfaces"), "interfaces")
+        if ports:
+            only |= set(Interface.objects.filter(
+                pk__in=ports, device__tenant=tenant).values_list("device_id", flat=True))
+
     # Site-aware: only devices the caller may view appear in the fleet drift list.
-    states = list(
-        _scope_device_keyed(
-            request, tenant,
-            DeviceSnmp.objects.filter(tenant=tenant, polled_at__isnull=False),
-        )
-        .select_related("device", "profile")
-        .order_by("-polled_at")
-    )
-
-    # Only list devices that have SNMP *deliberately configured* - an explicit
-    # binding (device / role / type) or a tenant default profile. A device that
-    # was only polled because it's the tenant's single fallback profile has no
-    # real SNMP intent, so showing it as "unreachable" here would be noise.
-    bindings = SnmpProfileBinding.objects.filter(tenant=tenant).values_list(
-        "scope", "object_id"
-    )
-    bound = {SnmpProfileBinding.SCOPE_DEVICE: set(),
-             SnmpProfileBinding.SCOPE_ROLE: set(),
-             SnmpProfileBinding.SCOPE_TYPE: set()}
-    for scope, object_id in bindings:
-        if scope in bound:
-            bound[scope].add(object_id)
-    has_default = SnmpProfile.objects.filter(tenant=tenant, is_default=True).exists()
-
-    def _is_configured(device) -> bool:
-        return (
-            has_default
-            or device.id in bound[SnmpProfileBinding.SCOPE_DEVICE]
-            or device.role_id in bound[SnmpProfileBinding.SCOPE_ROLE]
-            or device.device_type_id in bound[SnmpProfileBinding.SCOPE_TYPE]
-        )
-
-    states = [s for s in states if _is_configured(s.device)]
-
-    # A stack owner's observation covers every member: one row per member,
-    # each compared against its own slice (#148). A member polled in its own
-    # right keeps its own row instead.
-    polled_ids = {s.device_id for s in states}
-    targets_by_state: dict = {}
-    for state in states:
-        targets = [state.device]
-        if state.device.virtual_chassis_id:
-            targets = [
-                m for m in (stack_members(state.device) or [state.device])
-                if m.id == state.device_id or m.id not in polled_ids
-            ]
-        targets_by_state[state.id] = targets
-
-    # Pre-fetch every listed device's intended interfaces in one query (grouped
-    # by device) so the per-device drift compare below doesn't issue an N+1.
-    ifaces_by_device: dict = {}
-    for iface in Interface.objects.filter(
-        device_id__in=[t.id for ts in targets_by_state.values() for t in ts]
-    ).select_related("vlan"):
-        ifaces_by_device.setdefault(iface.device_id, []).append(iface)
+    states = working_site.narrow_linked(_scope_device_keyed(
+        request, tenant,
+        DeviceSnmp.objects.filter(tenant=tenant, polled_at__isnull=False),
+    ), request, "device", Device, "device").filter(drift_facts.configured(tenant))
+    if only is not None:
+        states = states.filter(Q(device_id__in=only) | Q(
+            device__virtual_chassis_id__in=Device.objects.filter(
+                pk__in=only, virtual_chassis__isnull=False).values("virtual_chassis_id")))
 
     want = request.query_params.get("status")
     # Opt-in per-interface lookup (see the docstring). Built from the same items,
     # never from another query.
-    want_ifaces = (request.query_params.get("interfaces") or "").lower() in (
-        "1", "true", "yes",
-    )
+    want_ifaces = bool(asked.get("interfaces")) or (
+        request.query_params.get("interfaces") or "").lower() in ("1", "true", "yes")
     iface_drift: dict[str, dict] = {}
     rows = []
-    # One policy read for the whole fleet, not one per device.
-    skip_absent = _skip_not_present(tenant)
-    for state, target in (
-        (st, t) for st in states for t in targets_by_state[st.id]
-    ):
-        # Only a confirmed-reachable poll has observed state worth comparing;
-        # reachable False *or* None gets its own bucket, never a misleading
-        # "in sync". (A reachable device can't match ?status=unreachable, so skip
-        # it before doing the comparison work.)
-        if state.reachable is not True:
-            if want and want != "unreachable":
-                continue
-            status_, items = "unreachable", []
-        else:
-            if want == "unreachable":
-                continue
-            items = compute_device_drift(
-                target, tenant, state=state,
-                intended_interfaces=ifaces_by_device.get(target.id, []),
-                skip_absent=skip_absent,
-            )
-            status_ = "drift" if items else "in_sync"
-            if want and want != status_:
-                continue
+    for state, target, items in drift_facts.fleet_drift(
+            states, tenant, only, answered=want != "unreachable" if want else None):
+        status_ = "unreachable" if items is None else "drift" if items else "in_sync"
+        items = items or []
+        if want and want != status_:
+            continue
 
         by_kind = {k: 0 for k in _DRIFT_KINDS}
         ifaces_drifted = set()
@@ -3312,39 +3391,6 @@ def snmp_topology_ghosts_view(request):
     return Response({"edges": ghost_edges(tenant, list(devices))})
 
 
-def _iface_for_discovered_name(devices, device_id, reported):
-    """Resolve a port name as an agent REPORTS it to the interface record.
-
-    An exact match is not enough: LLDP hands back whatever the neighbour's
-    firmware prints - "Port #1" for a port recorded as "Port 1",
-    "GigabitEthernet1/0/25" for "Gi1/0/25", different case or padding. So try,
-    in order: the exact name, the SNMP link name (which exists precisely to
-    tie a discovered name to a port), then a normalised comparison that
-    ignores case, whitespace and punctuation. Ambiguous normalised matches
-    are refused rather than guessed at.
-    """
-    if not device_id or not reported:
-        return None
-    base = Interface.objects.filter(
-        device__in=devices, device_id=device_id
-    ).select_related("device")
-    exact = base.filter(name=reported).first()
-    if exact is not None:
-        return exact
-    linked = base.filter(snmp_name__iexact=reported).first()
-    if linked is not None:
-        return linked
-
-    def squash(v: str) -> str:
-        return re.sub(r"[^a-z0-9/]+", "", (v or "").lower())
-
-    target = squash(reported)
-    if not target:
-        return None
-    hits = [i for i in base if squash(i.name) == target]
-    return hits[0] if len(hits) == 1 else None
-
-
 @extend_schema(
     summary="Turn an LLDP ghost link into a real Cable",
     tags=["monitoring"],
@@ -3388,12 +3434,8 @@ def materialize_cable_view(request):
         Device.objects.filter(tenant=tenant),
         request.user, tenant, "device", "view",
     )
-    local = _iface_for_discovered_name(
-        viewable_devices, d.get("source_device"), d.get("local_port")
-    )
-    remote = _iface_for_discovered_name(
-        viewable_devices, d.get("remote_device"), d.get("remote_port")
-    )
+    local = find_port(viewable_devices, d.get("source_device"), d.get("local_port"))
+    remote = find_port(viewable_devices, d.get("remote_device"), d.get("remote_port"))
     if local is None or remote is None:
         missing = []
         if local is None:
@@ -3877,8 +3919,15 @@ def device_redfish_view(request, device_id):
         return Response({"host": "Provide the BMC address."}, status=400)
     if ep is None:
         ep = RedfishEndpoint(device=device, tenant=tenant, secret_params={})
-    ep.host = host
-    ep.port = int(request.data.get("port") or ep.port or 443)
+    edit = {"host": host, "port": int(request.data.get("port") or ep.port or 443)}
+    if "verify_tls" in request.data:
+        edit["verify_tls"] = bool(request.data["verify_tls"])
+    require_again(
+        "password", ep if ep.host else None, edit, given=request.data.get("password"),
+        stored=(ep.secret_params or {}).get("password"),
+        address=("host", "port"), checks=("verify_tls",),
+    )
+    ep.host, ep.port = edit["host"], edit["port"]
     if "verify_tls" in request.data:
         ep.verify_tls = bool(request.data["verify_tls"])
     if "enabled" in request.data:

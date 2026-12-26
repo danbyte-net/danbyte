@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -15,6 +16,7 @@ import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
+import { RevealSecret } from "@/components/reveal-secret"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,6 +31,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/certificate-requests/$id")({
   component: RequestDetail,
@@ -47,7 +50,7 @@ function download(name: string, text: string) {
   )
   const a = document.createElement("a")
   a.href = url
-  a.download = name
+  a.download = savedName(name)
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -93,15 +96,7 @@ function Body({ req }: { req: CertificateRequest }) {
     onError: (err) => apiErrorToast(err),
   })
 
-  const fetchKey = useMutation({
-    mutationFn: () =>
-      api<{ private_key: string }>(
-        `/api/monitoring/certificate-requests/${req.id}/private-key/`
-      ),
-    onSuccess: (d) =>
-      download(`${req.common_name || "request"}.key`, d.private_key),
-    onError: (err) => apiErrorToast(err),
-  })
+  const [showKey, setShowKey] = useState(false)
 
   const subject: KvRow[] = [
     { label: "Common name", value: req.common_name },
@@ -149,7 +144,14 @@ function Body({ req }: { req: CertificateRequest }) {
         dash
       ),
     },
-    { label: "Requested by", value: req.created_by_name || dash },
+    {
+      label: "Requested by",
+      value: req.created_by_name ? (
+        <PersonLink name={req.created_by_name} username={req.created_by_name} />
+      ) : (
+        dash
+      ),
+    },
     { label: "Created", value: <TimeCell iso={req.created_at} /> },
   ]
 
@@ -161,7 +163,11 @@ function Body({ req }: { req: CertificateRequest }) {
       actions={
         canDo("certificaterequest", "change") &&
         req.status !== "issued" && (
-          <Button size="sm" onClick={() => setImportOpen(true)}>
+          <Button
+            writes="POST /api/monitoring/certificate-requests/{}/import-issued/"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
             <Upload className="h-3.5 w-3.5" /> Import issued
           </Button>
         )
@@ -176,10 +182,7 @@ function Body({ req }: { req: CertificateRequest }) {
             <Download className="h-3.5 w-3.5" /> CSR
           </DropdownMenuItem>
           {canDo("certificaterequest", "change") && (
-            <DropdownMenuItem
-              disabled={fetchKey.isPending}
-              onSelect={() => fetchKey.mutate()}
-            >
+            <DropdownMenuItem onSelect={() => setShowKey(true)}>
               <KeyRound className="h-3.5 w-3.5" /> Private key
             </DropdownMenuItem>
           )}
@@ -243,6 +246,19 @@ function Body({ req }: { req: CertificateRequest }) {
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={req.id} />
       </DetailTab>
 
+      <RevealSecret
+        title={`Private key of ${req.common_name || "this request"}`}
+        objectType={OBJECT_TYPE}
+        open={showKey}
+        onOpenChange={setShowKey}
+        filename={`${req.common_name || "request"}.key`}
+        load={async () => {
+          const r = await api<{ private_key: string }>(
+            `/api/monitoring/certificate-requests/${req.id}/private-key/`
+          )
+          return [{ label: "Private key", value: r.private_key }]
+        }}
+      />
       <ImportIssuedDialog
         req={req}
         open={importOpen}
@@ -266,6 +282,7 @@ function Body({ req }: { req: CertificateRequest }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificate-requests/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}
@@ -411,6 +428,7 @@ function AcmeTab({
               <div className="flex gap-2 sm:col-span-2">
                 {selected?.dns_provider ? (
                   <Button
+                    writes="POST /api/monitoring/certificate-requests/{}/acme-issue/"
                     size="sm"
                     disabled={
                       !issuerId ||
@@ -423,6 +441,7 @@ function AcmeTab({
                   </Button>
                 ) : (
                   <Button
+                    writes="POST /api/monitoring/certificate-requests/{}/acme-order/"
                     size="sm"
                     disabled={
                       !issuerId ||
@@ -511,6 +530,7 @@ function OrderCard({
         </div>
         {canFinalize && (
           <Button
+            writes="POST /api/monitoring/certificate-requests/{}/acme-finalize/"
             size="sm"
             variant="outline"
             disabled={finalize.isPending}
@@ -627,6 +647,7 @@ function ImportIssuedDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/certificate-requests/{}/import-issued/"
             type="button"
             disabled={!pem.trim() || imp.isPending}
             onClick={() => imp.mutate()}

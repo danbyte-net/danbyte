@@ -116,7 +116,10 @@ class Command(BaseCommand):
                         continue
                     model.objects.filter(pk=obj.pk).update(**{name: new})
                     if new != old:
-                        field.storage.delete(old)
+                        from api.type_copies import release_file
+
+                        # A local copy of a type may still show the old file.
+                        release_file(field.storage, old)
                     self.stdout.write(f"stripped {new}")
         verb = "carry" if dry_run else "carried"
         self.stdout.write(f"{found} photo(s) {verb} metadata.")

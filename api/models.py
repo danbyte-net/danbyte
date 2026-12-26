@@ -4,12 +4,24 @@ import re
 import uuid
 
 from django.contrib.contenttypes.fields import GenericForeignKey
-from django.core.validators import MaxValueValidator, MinValueValidator
 from django.contrib.postgres.indexes import GinIndex, GistIndex, OpClass
-from django.db.models.functions import Cast, Greatest, Least, Lower, Trim, Upper
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models.functions import Cast, Greatest, Least, Lower, Trim, Upper
 from django.utils import timezone
 
+from core import numbers
+from core.batch_memo import remember
+from core.models import (
+    CustomFieldsMixin,
+    TaggableMixin,
+    Tenant,
+    SettingsRow,
+    TimestampedModel,
+)
+from core.reserved_ids import stamp
+
+from .config_context import validate_context_object
 from .dcim_choices import (
     AIRFLOW_CHOICES,
     ANTENNA_BAND_CHOICES,
@@ -34,16 +46,16 @@ from .dcim_choices import (
     VIRTUAL_INTERFACE_TYPES,
 )
 from .fields import HostAddressField, split_host_mask
-from .config_context import validate_context_object
 from .led_state import validate_model_leds
 from .natural import natural
-from .software_versions import validate_version_pattern
 from .package_ids import validate_cpe, validate_purl
-from .spdx import validate_license_expression
-from .speed import normalize_speed
 from .pve_vnet import validate_pve_vnet
 from .rack_look import (
-    BASE_CHOICES, DOOR_CHOICES, FRAME_CHOICES, HINGE_CHOICES, TOP_CHOICES,
+    BASE_CHOICES,
+    DOOR_CHOICES,
+    FRAME_CHOICES,
+    HINGE_CHOICES,
+    TOP_CHOICES,
     validate_rack_colour,
 )
 from .rack_pathways import FACE_CHOICES as PATHWAY_FACE_CHOICES
@@ -51,14 +63,9 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
-from core.models import (
-    CustomFieldsMixin,
-    Organization,
-    TaggableMixin,
-    Tenant,
-    TimestampedModel,
-)
-
+from .software_versions import validate_version_pattern
+from .spdx import validate_license_expression
+from .speed import normalize_speed
 
 # ─── Human-readable per-tenant object numbers (numid) ──────────────────────
 #
@@ -96,17 +103,29 @@ class NumIdSequence(models.Model):
 
     @classmethod
     def next_value(cls, tenant_id, model_label: str) -> int:
-        """Allocate and return the next numid for ``(tenant_id, model_label)``."""
-        with transaction.atomic():
-            # Ensure the counter row exists (get_or_create swallows the race on
-            # first concurrent create), then lock it for the read-modify-write.
-            cls.objects.get_or_create(tenant_id=tenant_id, model_label=model_label)
-            row = cls.objects.select_for_update().get(
-                tenant_id=tenant_id, model_label=model_label
-            )
-            row.last_value = (row.last_value or 0) + 1
+        """Allocate and return the next numid for ``(tenant_id, model_label)``.
+        A trial, or a run that took its numbers beforehand, answers from
+        memory (:mod:`core.numbers`)."""
+        first = numbers.ask(tenant_id, model_label)
+        return cls.take(tenant_id, model_label, 1) if first is None else first
+
+    @classmethod
+    def take(cls, tenant_id, model_label: str, n: int) -> int:
+        """The first of ``n`` numbers in a row, from the counter itself."""
+        with transaction.atomic(savepoint=False):
+            # Lock the counter row for the read-modify-write. The first number
+            # of a type has none yet: make it (get_or_create swallows the race
+            # on a concurrent first create), then lock it.
+            rows = cls.objects.select_for_update().filter(
+                tenant_id=tenant_id, model_label=model_label)
+            row = rows.first()
+            if row is None:
+                cls.objects.get_or_create(tenant_id=tenant_id, model_label=model_label)
+                row = rows.get()
+            first = (row.last_value or 0) + 1
+            row.last_value = first + n - 1
             row.save(update_fields=["last_value"])
-            return row.last_value
+            return first
 
 
 class NumIdMixin(models.Model):
@@ -338,6 +357,12 @@ class Site(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         Tenant, on_delete=models.CASCADE, related_name="sites"
     )
     name = models.CharField(max_length=255)
+    # Short name ("KBH") that generated names (blueprints, labels) use in
+    # place of the full name. Unique per tenant when set.
+    code = models.CharField(
+        max_length=32, blank=True, default="", db_default="",
+        help_text="Short name the site is known by (e.g. KBH).",
+    )
     region = models.ForeignKey(
         "Region", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="sites",
@@ -401,9 +426,21 @@ class Site(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     class Meta:
         unique_together = ("tenant", "name")
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"],
+                condition=~models.Q(code=""),
+                name="uniq_site_tenant_code",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def short_name(self) -> str:
+        """The name generated names use: the short name, else the name."""
+        return self.code or self.name
 
 
 class Manufacturer(NumIdMixin, TimestampedModel, TaggableMixin):
@@ -747,6 +784,14 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         validators=[MinValueValidator(0), MaxValueValidator(5000)],
         help_text="The rail's centreline below the body's top edge; empty = the middle.",
     )
+    # What a PLC module brings (#570): {di, dq, ai, aq, voltage}, drawn on
+    # a station's schematic as "16 DI 24 V DC". Null takes a pack's
+    # meta.io (pack_state), else shows nothing.
+    io = models.JSONField(
+        "I/O", null=True, blank=True, default=None,
+        help_text="Channels of a PLC module: digital and analog inputs and "
+                  "outputs, and their voltage.",
+    )
     # How it sits on a rack's rails (api.rack_mount, the export spec §8):
     # {ears, positions: {front|mid|rear: mm}, default, rails}. Null = not
     # recorded: ears in front, flush with the faceplate.
@@ -762,6 +807,19 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Set = local to that site (enhanced site separation); "
         "empty = global to the tenant.",
     )
+    # A site's local copy of a global type (api.type_copies): the type it was
+    # copied from, and that type as it was then (fields and templates), so
+    # the copy's page can tell what it changed from what its origin changed.
+    copied_from = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="local_copies", editable=False,
+        help_text="The global type this local copy was made from.",
+    )
+    copy_base = models.JSONField(
+        null=True, blank=True, default=None, editable=False,
+        help_text="The origin's fields and templates when the copy was made.",
+    )
+    copied_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         unique_together = ("tenant", "name")
@@ -1229,6 +1287,19 @@ class ModuleType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Set = local to that site (enhanced site separation); "
         "empty = global to the tenant.",
     )
+    # A site's local copy of a global type (api.type_copies): the type it was
+    # copied from, and that type as it was then (fields and templates), so
+    # the copy's page can tell what it changed from what its origin changed.
+    copied_from = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="local_copies", editable=False,
+        help_text="The global type this local copy was made from.",
+    )
+    copy_base = models.JSONField(
+        null=True, blank=True, default=None, editable=False,
+        help_text="The origin's fields and templates when the copy was made.",
+    )
+    copied_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         unique_together = ("tenant", "name")
@@ -1529,6 +1600,19 @@ def rename_components(device, model, rows) -> tuple[int, list[str]]:
     return done, sorted(c.name for c, _new in pending.values())
 
 
+class _LazyNames:
+    """The names a device's components of one kind have, read on first use."""
+
+    def __init__(self, manager):
+        self.manager = manager
+        self.names = None
+
+    def __contains__(self, name) -> bool:
+        if self.names is None:
+            self.names = set(self.manager.values_list("name", flat=True))
+        return name in self.names
+
+
 @transaction.atomic
 def materialize_device_components(device) -> dict[str, int]:
     """Stamp a device's components out of its device type's templates -
@@ -1544,8 +1628,16 @@ def materialize_device_components(device) -> dict[str, int]:
         return {}
     created: dict[str, int] = {}
 
-    def _names(manager) -> set[str]:
-        return set(manager.values_list("name", flat=True))
+    def _names(manager):
+        # Read when first asked: a type without templates of a kind asks not.
+        return _LazyNames(manager)
+
+    def templates(name, *related) -> list:
+        # Many devices of one type in a row share one read of its templates.
+        manager = getattr(dt, name)
+        return remember(
+            ("type templates", name, dt.pk), [manager.model],
+            lambda: list(manager.select_related(*related) if related else manager.all()))
 
     pos = device.vc_position
 
@@ -1560,30 +1652,30 @@ def materialize_device_components(device) -> dict[str, int]:
                   stack_port=t.stack_port,
                   poe_mode=t.poe_mode, poe_type=t.poe_type,
                   description=t.description)
-        for t in dt.interface_templates.all()
+        for t in templates("interface_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    Interface.objects.bulk_create(made)
+    Interface.objects.bulk_create(stamp(made))
     created["interfaces"] = len(made)
 
     have = _names(device.console_ports)
     made = [
         ConsolePort(device=device, name=n, type=t.type,
                     description=t.description)
-        for t in dt.console_port_templates.all()
+        for t in templates("console_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ConsolePort.objects.bulk_create(made)
+    ConsolePort.objects.bulk_create(stamp(made))
     created["console_ports"] = len(made)
 
     have = _names(device.console_server_ports)
     made = [
         ConsoleServerPort(device=device, name=n, type=t.type,
                           description=t.description)
-        for t in dt.console_server_port_templates.all()
+        for t in templates("console_server_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ConsoleServerPort.objects.bulk_create(made)
+    ConsoleServerPort.objects.bulk_create(stamp(made))
     created["console_server_ports"] = len(made)
 
     have = _names(device.power_ports)
@@ -1591,14 +1683,15 @@ def materialize_device_components(device) -> dict[str, int]:
         PowerPort(device=device, name=n, type=t.type,
                   maximum_draw=t.maximum_draw, allocated_draw=t.allocated_draw,
                   description=t.description)
-        for t in dt.power_port_templates.all()
+        for t in templates("power_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    PowerPort.objects.bulk_create(made)
+    PowerPort.objects.bulk_create(stamp(made))
     created["power_ports"] = len(made)
 
     # Outlets after ports: resolve each outlet's feeding inlet by name.
-    ports_by_name = {p.name: p for p in device.power_ports.all()}
+    ports_by_name = {p.name: p for p in device.power_ports.all()} if templates(
+        "power_outlet_templates", "power_port_template") else {}
     have = _names(device.power_outlets)
     made = [
         PowerOutlet(
@@ -1611,10 +1704,10 @@ def materialize_device_components(device) -> dict[str, int]:
             ),
             description=t.description,
         )
-        for t in dt.power_outlet_templates.all()
+        for t in templates("power_outlet_templates", "power_port_template")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    PowerOutlet.objects.bulk_create(made)
+    PowerOutlet.objects.bulk_create(stamp(made))
     created["power_outlets"] = len(made)
 
     # Cooling intakes before outflows: an outflow names its intake by name.
@@ -1625,13 +1718,14 @@ def materialize_device_components(device) -> dict[str, int]:
             diameter_mm=t.diameter_mm, max_flow_lpm=t.max_flow_lpm,
             description=t.description,
         )
-        for t in dt.cooling_intake_templates.all()
+        for t in templates("cooling_intake_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    CoolingIntake.objects.bulk_create(made)
+    CoolingIntake.objects.bulk_create(stamp(made))
     created["cooling_intakes"] = len(made)
 
-    intakes_by_name = {i.name: i for i in device.cooling_intakes.all()}
+    intakes_by_name = {i.name: i for i in device.cooling_intakes.all()} if templates(
+        "cooling_outflow_templates", "intake_template") else {}
     have = _names(device.cooling_outflows)
     made = [
         CoolingOutflow(
@@ -1643,10 +1737,10 @@ def materialize_device_components(device) -> dict[str, int]:
             ),
             description=t.description,
         )
-        for t in dt.cooling_outflow_templates.select_related("intake_template")
+        for t in templates("cooling_outflow_templates", "intake_template")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    CoolingOutflow.objects.bulk_create(made)
+    CoolingOutflow.objects.bulk_create(stamp(made))
     created["cooling_outflows"] = len(made)
 
     # Rear ports before front ports (front ports map onto rear positions).
@@ -1655,13 +1749,14 @@ def materialize_device_components(device) -> dict[str, int]:
         RearPort(device=device, name=n, marker_key=n, type=t.type,
                  positions=t.positions,
                  is_splitter=t.is_splitter, description=t.description)
-        for t in dt.rear_port_templates.all()
+        for t in templates("rear_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    RearPort.objects.bulk_create(made)
+    RearPort.objects.bulk_create(stamp(made))
     created["rear_ports"] = len(made)
 
-    rears_by_name = {r.name: r for r in device.rear_ports.all()}
+    rears_by_name = {r.name: r for r in device.rear_ports.all()} if templates(
+        "front_port_templates", "rear_port_template") else {}
     have = _names(device.front_ports)
     made = [
         FrontPort(
@@ -1673,20 +1768,20 @@ def materialize_device_components(device) -> dict[str, int]:
             positions=t.positions,
             description=t.description,
         )
-        for t in dt.front_port_templates.select_related("rear_port_template")
+        for t in templates("front_port_templates", "rear_port_template")
         if (n := render_component_name(t.name, pos)) not in have
         and render_component_name(t.rear_port_template.name, pos) in rears_by_name
     ]
-    FrontPort.objects.bulk_create(made)
+    FrontPort.objects.bulk_create(stamp(made))
     created["front_ports"] = len(made)
 
     have = _names(device.aux_ports)
     made = [
         AuxPort(device=device, name=n, type=t.type, description=t.description)
-        for t in dt.aux_port_templates.all()
+        for t in templates("aux_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    AuxPort.objects.bulk_create(made)
+    AuxPort.objects.bulk_create(stamp(made))
     created["aux_ports"] = len(made)
 
     have = _names(device.antennas)
@@ -1697,10 +1792,10 @@ def materialize_device_components(device) -> dict[str, int]:
             polarization=t.polarization, connector=t.connector,
             direct_mount=t.direct_mount, description=t.description,
         )
-        for t in dt.antenna_templates.all()
+        for t in templates("antenna_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    Antenna.objects.bulk_create(made)
+    Antenna.objects.bulk_create(stamp(made))
     created["antennas"] = len(made)
 
     have = _names(device.inventory_items)
@@ -1711,35 +1806,36 @@ def materialize_device_components(device) -> dict[str, int]:
             kind=t.kind, media=t.media, capacity_bytes=t.capacity_bytes,
             speed=t.speed,
         )
-        for t in dt.inventory_item_templates.select_related("manufacturer")
+        for t in templates("inventory_item_templates", "manufacturer")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    InventoryItem.objects.bulk_create(made)
+    InventoryItem.objects.bulk_create(stamp(made))
     created["inventory_items"] = len(made)
 
     have = _names(device.device_bays)
     made = [
         DeviceBay(device=device, name=n, description=t.description)
-        for t in dt.device_bay_templates.all()
+        for t in templates("device_bay_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    DeviceBay.objects.bulk_create(made)
+    DeviceBay.objects.bulk_create(stamp(made))
     created["device_bays"] = len(made)
 
     have = _names(device.module_bays)
     made = [
         ModuleBay(device=device, name=n, label=t.label, position=t.position,
                   description=t.description)
-        for t in dt.module_bay_templates.all()
+        for t in templates("module_bay_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ModuleBay.objects.bulk_create(made)
+    ModuleBay.objects.bulk_create(stamp(made))
     created["module_bays"] = len(made)
 
     # Seat each bay template's default module into a matching *empty* bay - the
     # ones just stamped, and any pre-existing empty ones (so sync-from-type fills
     # them on existing devices too). Idempotent: occupied bays are left alone.
-    seated = _seat_default_modules(device, pos)
+    seated = (_seat_default_modules(device, pos)
+              if templates("module_bay_templates") else 0)
     if seated:
         created["modules"] = seated
 
@@ -1750,7 +1846,7 @@ def materialize_device_components(device) -> dict[str, int]:
                 protocol=t.protocol, ports=list(t.ports or []),
                 protocol_ports=dict(t.protocol_ports or {}),
                 monitored=t.monitor, description=t.description)
-        for t in dt.service_templates.all()
+        for t in templates("service_templates")
         if t.name not in have
     ]
     # bulk_create skips save(), so mirror the legacy pair here - a template
@@ -1758,7 +1854,7 @@ def materialize_device_components(device) -> dict[str, int]:
     # every block but the first.
     for svc in made:
         svc._mirror_protocol_ports()
-    Service.objects.bulk_create(made)
+    Service.objects.bulk_create(stamp(made))
     created["services"] = len(made)
     # Wire up any monitored ones. No-ops on a fresh device with no IP yet; the
     # checks activate when a primary IP appears (DeviceViewSet.perform_update).
@@ -2003,40 +2099,9 @@ def diff_device_components(device) -> dict[str, dict[str, list[str]]]:
     dt = device.device_type
     if dt is None:
         return {}
-    pos = device.vc_position
-    markers = marker_referenced_names(dt)
-    # Installed modules' interfaces and power ports belong to the modules, not the type: they
-    # are never extras (#333). Owned ones are matched by FK; the rendered
-    # names also cover module interfaces from before ownership was recorded.
-    module_names: dict[str, set[str]] = {k.key: set() for k in _module_kinds()}
-    for module in device.modules.select_related(
-        "device", "module_bay", "module_type"
-    ):
-        for key, names in module_component_names(module).items():
-            module_names[key].update(names)
-    out: dict[str, dict[str, list[str]]] = {}
-    for dev_rel, tmpl_rel, positional in _SYNC_KINDS:
-        expected = {
-            render_component_name(t.name, pos) if positional else t.name
-            for t in getattr(dt, tmpl_rel).all()
-        }
-        # Faceplate/photo markers are expectations too: a marked port with no
-        # template still means "this device has that port".
-        for raw in markers.get(dev_rel, ()):
-            expected.add(render_component_name(raw, pos) if positional else raw)
-        manager = getattr(device, dev_rel)
-        actual = set(manager.values_list("name", flat=True))
-        add = sorted(expected - actual)
-        if dev_rel in module_names:
-            own = set(
-                manager.filter(module__isnull=True).values_list("name", flat=True)
-            )
-            extra = sorted(own - expected - module_names[dev_rel])
-        else:
-            extra = sorted(actual - expected)
-        if add or extra:
-            out[dev_rel] = {"add": add, "extra": extra}
-    return out
+    from .component_diff import diffs
+
+    return next(diffs([device], dt))[1]
 
 
 def sync_device_components(device, *, remove_extra: bool = False) -> dict:
@@ -2474,7 +2539,7 @@ def install_module_report(module, *, adopt=False) -> dict:
         made = [k.build(module, t, n)
                 for t, n in _module_template_names(module, k).items() if n not in have]
         made = [c for c in made if c is not None]
-        k.model.objects.bulk_create(made)
+        k.model.objects.bulk_create(stamp(made))
         created[k.key] = len(made)
     _ports_changed(module.device)
     return {"created": created, "adopted": sorted(adopted)}
@@ -2832,6 +2897,7 @@ SOFTWARE_VERSION_SOURCES = (
     ("oxidized", "Oxidized"),
     ("import", "Import"),
     ("discovery", "Discovery"),
+    ("catalyst", "Catalyst Center"),
 )
 
 
@@ -2983,6 +3049,14 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
         null=True, blank=True,
         help_text="Last day of the hardware warranty.",
     )
+    expected_on = models.DateField(
+        "expected on", null=True, blank=True,
+        help_text="When it should arrive, while its status is a planned one.",
+    )
+    order_ref = models.CharField(
+        "order reference", max_length=128, blank=True, default="", db_default="",
+        help_text="The purchase order or order number it came on.",
+    )
     description = models.TextField(blank=True)
     primary_ip = models.ForeignKey(
         "IPAddress",
@@ -3037,6 +3111,18 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
     vc_priority = models.PositiveSmallIntegerField(
         null=True, blank=True,
         help_text="Master-election priority within the stack.",
+    )
+    # ── OT station (PLC) membership (#570) ───────────────────────────────
+    # A module in a PLC station: its slot, numbered as its vendor numbers
+    # them. Unlike a stack member it is no network device of its own.
+    station = models.ForeignKey(
+        "Station", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="members",
+        help_text="The PLC station this device is a module of.",
+    )
+    station_slot = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(999)],
+        help_text="Its slot in the station, unique per station.",
     )
     # ── Intended-config rendering ────────────────────────────────────────
     config_template = models.ForeignKey(
@@ -3167,6 +3253,19 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
                 condition=models.Q(virtual_chassis__isnull=False,
                                    vc_position__isnull=False),
                 name="uniq_device_vc_position",
+            ),
+            models.UniqueConstraint(
+                fields=["station", "station_slot"],
+                condition=models.Q(station__isnull=False),
+                name="uniq_device_station_slot",
+            ),
+            # A slot is a place in a station: both or neither.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(station__isnull=True, station_slot__isnull=True)
+                    | models.Q(station__isnull=False, station_slot__isnull=False)
+                ),
+                name="device_station_slot",
             ),
             models.CheckConstraint(
                 condition=models.Q(rack__isnull=True) | models.Q(cabinet__isnull=True),
@@ -3535,6 +3634,164 @@ class VirtualChassis(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMi
         return self.name
 
 
+class AtControllersSite(models.Model):
+    """A row that is where its controller is (#570). The site is kept on the
+    row, so one whose controller was deleted is still that site's: its own
+    people see and repair it, and no other site does. Every save takes the
+    controller's; ``api.controller_site`` follows the controller when it
+    moves."""
+
+    site = models.ForeignKey(
+        Site, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name="+",
+        help_text="The controller's site, kept when the controller is deleted.",
+    )
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if self.controller_id is not None:
+            self.site_id = self.controller.site_id
+            fields = kwargs.get("update_fields")
+            if fields is not None and "controller" in fields:
+                kwargs["update_fields"] = {*fields, "site"}
+        super().save(*args, **kwargs)
+
+
+class Station(AtControllersSite, NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """A PLC station (#570): one controller and the modules beside it in
+    slot order - power supply, CPU or interface module, I/O and
+    communication modules. Each module stays a Device of its own (serial,
+    firmware, placement) and points back here via ``Device.station`` +
+    ``station_slot``. Unlike a virtual chassis the modules are no network
+    devices: nothing here polls, cables or renames them.
+
+    The station is its controller's: it is at the controller's site, and
+    every member is at that site too. Deleting the station releases its
+    members; deleting the controller leaves the station without one, at the
+    site it was at."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="stations"
+    )
+    name = models.CharField(max_length=128)
+    controller = models.ForeignKey(
+        Device, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="controlled_stations",
+        help_text="The CPU or interface module the station is built round.",
+    )
+    FIRST_SLOT_CHOICES = [(0, "0"), (1, "1")]
+    first_slot = models.PositiveSmallIntegerField(
+        choices=FIRST_SLOT_CHOICES, default=0, db_default=0,
+        help_text="The number of the leftmost slot, as the vendor counts.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+    comments = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"], name="uniq_station_tenant_name"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class IoSystem(AtControllersSite, NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """The I/O devices one controller talks to over one bus (#570): a
+    PROFINET IO system, a PROFIBUS DP master system, an EtherNet/IP or
+    Modbus TCP scan list.
+
+    Like a station it is its controller's: it is at the controller's site,
+    and so is every I/O device in it. Deleting the controller leaves the
+    system, and its device list, at its site without one."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="io_systems"
+    )
+    name = models.CharField(max_length=128)
+    controller = models.ForeignKey(
+        Device, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="io_systems",
+        help_text="The CPU or interface module that runs the I/O system.",
+    )
+
+    class Protocol(models.TextChoices):
+        PROFINET = "profinet", "PROFINET"
+        PROFIBUS = "profibus", "PROFIBUS"
+        ETHERNET_IP = "ethernet_ip", "EtherNet/IP"
+        MODBUS_TCP = "modbus_tcp", "Modbus TCP"
+        OTHER = "other", "Other"
+
+    protocol = models.CharField(
+        max_length=16, choices=Protocol.choices, default=Protocol.PROFINET,
+    )
+    number = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="The I/O system's number in the PLC project.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "I/O system"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class IoDevice(TimestampedModel):
+    """A device in an I/O system (#570), with the number and the name its
+    controller knows it by: the PROFINET device number and name, or the
+    PROFIBUS address. A remote station joins by its interface module.
+
+    Read and written with its I/O system's permission; each change is in
+    the I/O system's change log (api.signals)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    io_system = models.ForeignKey(
+        IoSystem, on_delete=models.CASCADE, related_name="devices"
+    )
+    device = models.ForeignKey(
+        Device, on_delete=models.CASCADE, related_name="io_memberships"
+    )
+    device_number = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="PROFINET device number or PROFIBUS address, unique per I/O system.",
+    )
+    device_name = models.CharField(
+        max_length=240, blank=True, default="",
+        help_text="PROFINET device name, unique per I/O system.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["io_system", "device_number", "device_name"]
+        verbose_name = "I/O device"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["io_system", "device"], name="uniq_iodevice_system_device"
+            ),
+            models.UniqueConstraint(
+                fields=["io_system", "device_number"], name="uniq_iodevice_system_number"
+            ),
+            models.UniqueConstraint(
+                "io_system", Lower("device_name"),
+                condition=~models.Q(device_name=""),
+                name="uniq_iodevice_system_name",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.device} in {self.io_system}"
+
+
 class VLAN(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """User-defined VLAN. Not VRF-scoped - VLAN IDs are an L2 namespace."""
 
@@ -3671,6 +3928,12 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     site = models.ForeignKey(
         Site, on_delete=models.SET_NULL, null=True, blank=True, related_name="prefixes"
     )
+    role = models.ForeignKey(
+        "PrefixRole", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="prefixes",
+        help_text="What the block is for (IT, OT, ...). Global, or local to "
+        "the prefix's own site.",
+    )
     location = models.ForeignKey(
         "Location", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="prefixes",
@@ -3757,12 +4020,23 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
             self.cidr = str(ipaddress.ip_network(raw, strict=True))
         except ValueError as exc:
             raise ValidationError({"cidr": f"Not a valid prefix: {exc}."}) from None
+        if self.role_id:
+            err = prefix_role_error(
+                self.role, self.tenant_id, final_prefix_site(self.location, self.site_id))
+            if err:
+                raise ValidationError({"role": err})
 
     def save(self, *args, **kwargs):
         # A location implies its site - keep the prefix's site in sync so
         # site-scoped queries (and auto_assign_site) have a single source.
-        if self.location_id and self.location.site_id:
-            self.site_id = self.location.site_id
+        self.site_id = final_prefix_site(self.location, self.site_id)
+        # Every checked write refuses another site's local role. A save that
+        # checks nothing (the NetBox import, or a location that moved under
+        # the prefix) drops it rather than carry it to the wrong site.
+        if self.role_id and self.role.owning_site_id not in (None, self.site_id):
+            self.role = None
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "role"}
         # The prefix owns the routing context, and its addresses and ranges
         # denormalise it. Those rows only re-derive it on their own save, so
         # moving a prefix between VRFs would otherwise strand every child in
@@ -4286,6 +4560,58 @@ class IPRole(_LabeledChoice):
         ]
 
 
+class PrefixRole(_LabeledChoice):
+    """What a block of address space is for at a site (IT, OT, Management,
+    Guest, ...): the label of a site's address plan.
+
+    Global to the tenant, or local to one site (``owning_site``, enhanced
+    site separation). A prefix may only carry a global role or one local to
+    its own site (``Prefix.clean``). No rows are seeded.
+    """
+
+    class Meta(_LabeledChoice.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "slug"],
+                                    name="uniq_prefixrole_tenant_slug"),
+        ]
+
+
+def final_prefix_site(location, site_id):
+    """The site a prefix ends up at: its location's, else its own."""
+    if location is not None and location.site_id:
+        return location.site_id
+    return site_id
+
+
+def location_move_error(location, site_id) -> str | None:
+    """Why ``location`` may not move to ``site_id``, or None. Its prefixes
+    follow it to the new site, where another site's local role is not
+    allowed."""
+    if location.pk is None or site_id is None:
+        return None
+    was = Location.objects.filter(pk=location.pk).values_list("site_id", flat=True).first()
+    if was is None or was == site_id:
+        return None
+    stuck = (
+        Prefix.objects.filter(location_id=location.pk, role__owning_site__isnull=False)
+        .exclude(role__owning_site_id=site_id).exists()
+    )
+    return "Prefixes here carry a role local to another site." if stuck else None
+
+
+def prefix_role_error(role, tenant_id, site_id) -> str | None:
+    """Why ``role`` may not label a prefix of ``tenant_id`` at ``site_id``,
+    or None: a role must be the tenant's, and global or local to the
+    prefix's own site."""
+    if role is None:
+        return None
+    if role.tenant_id != tenant_id:
+        return "Not a prefix role of this tenant."
+    if role.owning_site_id is not None and role.owning_site_id != site_id:
+        return f"{role.name} is local to another site."
+    return None
+
+
 class Status(_LabeledChoice):
     """User-defined operational status, shared across object types.
 
@@ -4339,6 +4665,13 @@ class Status(_LabeledChoice):
         help_text=("Marks the status as planned work, not yet built - a cable "
                    "in it draws as a planned run (long dash) on floor plans."),
     )
+    pauses_checks = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text=("A planned status whose devices are not monitored: checks "
+                   "on their addresses are skipped and raise no alerts, as "
+                   "for equipment on its way (docs/features/deliveries.md)."),
+    )
     excludes_capacity = models.BooleanField(
         default=False,
         help_text=("Ports carrying this status don't count as capacity in "
@@ -4376,9 +4709,9 @@ class Status(_LabeledChoice):
 
     def clean(self):
         super().clean()
-        from .status_registry import STATUSABLE_MODEL_VALUES
-
         from django.core.exceptions import ValidationError
+
+        from .status_registry import STATUSABLE_MODEL_VALUES
 
         bad = [m for m in (self.available_to or []) if m not in STATUSABLE_MODEL_VALUES]
         if bad:
@@ -5238,6 +5571,14 @@ class InventoryItem(TimestampedModel, CustomFieldsMixin, TaggableMixin):
         "AccessoryType", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="inventory_items",
     )
+    expected_on = models.DateField(
+        "expected on", null=True, blank=True,
+        help_text="When it should arrive, while its status is a planned one.",
+    )
+    order_ref = models.CharField(
+        "order reference", max_length=128, blank=True, default="", db_default="",
+        help_text="The purchase order or order number it came on.",
+    )
 
     class Meta:
         unique_together = ("device", "name")
@@ -6040,7 +6381,7 @@ class PortReservation(TimestampedModel):
         return f"reservation: {self.point}"
 
 
-class FiberSettings(TimestampedModel):
+class FiberSettings(SettingsRow):
     """Per-tenant fibre-strand colour palette. One row per tenant, created on
     demand with the TIA-598-C default (see ``api/fiber_colors.py``). Editable on
     the Fibre settings page - a tenant can reorder / recolour the 12 entries."""
@@ -6680,7 +7021,7 @@ class DeviceTypeImportRun(TimestampedModel):
 
 
 class ModelPack(TimestampedModel):
-    """A 3D model pack brought in through Settings → Device library
+    """A 3D model pack brought in through DCIM → Device library
     (api.model_pack_install, docs/dcim/model-packs.md).
 
     One row per upload or download: it is checked (the pack checker plus a
@@ -7692,6 +8033,14 @@ class DeviceRole(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         related_name="+",
         help_text="Default config template for devices with this role.",
     )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
     description = models.TextField(blank=True)
 
     class Meta:
@@ -7788,6 +8137,14 @@ class Platform(NumIdMixin, TimestampedModel, LifecycleMixin, TaggableMixin):
     )
     cpe_template = models.CharField(
         max_length=255, blank=True, default="", db_default="", validators=[validate_cpe],
+    )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
     )
     description = models.TextField(blank=True)
 
@@ -7906,6 +8263,10 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
     version = models.CharField(max_length=64, blank=True, default="", db_default="")
     cycle = models.CharField(max_length=64, blank=True, default="", db_default="")
     cycle_manual = models.BooleanField(default=False, db_default=False)
+    #: What it answers on: nginx on 80 and 443. All on its own device or VM.
+    services = models.ManyToManyField("Service", blank=True, related_name="software")
+    #: The first of ``services`` (``api.software_services``), for scripts and
+    #: imports from before there could be several. Goes in a later release.
     service = models.ForeignKey(
         "Service", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="installed_software",
@@ -7916,6 +8277,12 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="manual",
                               db_default="manual")
     last_seen = models.DateTimeField(null=True, blank=True)
+    #: ``banner``: the version is what the program says on its port, so what a
+    #: distribution fixed since does not show (``vulnerabilities.matching``).
+    #: ``outpost``: what the Outpost on the host says (``discovery.outpost_findings``).
+    #: Blank once somebody sets the version.
+    version_source = models.CharField(max_length=8, blank=True, default="", db_default="",
+                                      editable=False)
     #: The version discovery's package inventory reads for this install
     #: (#451): kept current on every read, never written over ``version``
     #: of an install a person made. Blank when no linked package is there.
@@ -7998,25 +8365,49 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
 
         return self._package_id(self.cpe, self.application.cpe_template, render_cpe)
 
+    #: Set by the scan that writes a new version from the banner.
+    from_banner = False
+
     def save(self, *args, **kwargs):
         """Derive the cycle and point at the (application, cycle) mapping;
         a mapping no install uses any more goes."""
         from .applications import drop_unused_mappings, sync_install
 
         with transaction.atomic():
-            before = None
+            before = service = None
             if not self._state.adding:
-                before = (
+                before, version, source, service = (
                     type(self).objects.filter(pk=self.pk)
-                    .values_list("eol_mapping_id", flat=True).first()
+                    .values_list("eol_mapping_id", "version", "version_source", "service_id")
+                    .first() or (None, "", "", None)
                 )
+                if source and source == self.version_source and version != self.version \
+                        and not self.from_banner:
+                    self.version_source = ""
+                    if kwargs.get("update_fields") is not None:
+                        kwargs["update_fields"] = {*kwargs["update_fields"], "version_source"}
             sync_install(self)
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = {
                     *kwargs["update_fields"], "cycle", "eol_mapping"}
             super().save(*args, **kwargs)
+            if self.service_id != service and (
+                    kwargs.get("update_fields") is None or "service" in kwargs["update_fields"]
+                    or "service_id" in kwargs["update_fields"]):
+                self.services.set([self.service_id] if self.service_id else [])
             if before and before != self.eol_mapping_id:
                 drop_unused_mappings([before])
+
+    def set_services(self, services) -> None:
+        """Exactly these, in the change log as one change of the list."""
+        from audit.bulk import log_field_change
+
+        was = sorted(str(s) for s in self.services.all())
+        self.services.set(services)
+        log_field_change(self, "services", was, sorted(str(s) for s in services))
+
+    def add_service(self, service) -> None:
+        self.set_services([*self.services.all(), service])
 
 
 class ApplicationGroup(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
@@ -9116,35 +9507,13 @@ class SecretBackedPSK(models.Model):
         stamping which provider took it. Fail-closed: raises
         :class:`SecretStoreDisabled` when no store is configured, because the
         alternative is a key sitting in the database in the clear."""
-        from monitoring.secret_store import write_managed
-
-        # Always re-derived: a path on the row, however it got there, never
-        # decides where the key is written (#315).
-        ref = f"{self.psk_secret_prefix}/{self.id}"
-        before = self.psk_secret_provider if self.psk_secret_path == ref else ""
-        self.psk_secret_provider = write_managed(before, self.tenant_id, ref, {"psk": value})
-        self.psk_secret_path = ref
+        self._store_key("psk", self.psk_secret_prefix, value)
 
     def resolve_psk(self) -> str:
         """Read the PSK back at use-time, from the store stamped on the row
         while it is configured (#511). Only the reveal action calls this -
         never list or detail serialization."""
-        from monitoring.secret_store import (
-            SecretStoreError,
-            read_managed,
-            require_secret_store,
-        )
-
-        if not self.psk_secret_path:
-            raise SecretStoreError("No PSK is set.")
-        require_secret_store()
-        value = read_managed(self.psk_secret_provider, self.tenant_id, self.psk_secret_path)
-        if value is None:
-            raise SecretStoreError(
-                f"No secret found at '{self.psk_secret_path}' in the "
-                "configured store."
-            )
-        return value.get("psk", "")
+        return self._resolve_key("psk")
 
     def clear_psk(self) -> None:
         """Forget the PSK, removing it from the store as well as the reference.
@@ -9153,9 +9522,45 @@ class SecretBackedPSK(models.Model):
         goes, because leaving a row pointing at a key nobody can read is worse
         than an orphaned entry an operator can prune. An external store's key
         goes when the transaction commits (``monitoring.secret_refs``)."""
-        path, provider = self.psk_secret_path, self.psk_secret_provider
-        self.psk_secret_path = ""
-        self.psk_secret_provider = ""
+        self._clear_key("psk")
+
+    # One key per ``<name>_secret_path`` / ``<name>_secret_provider`` pair, so
+    # a subclass with a second key (an IPsec profile's PPK) shares the code.
+    def _store_key(self, name: str, prefix: str, value: str) -> None:
+        from monitoring.secret_store import write_managed
+
+        # Always re-derived: a path on the row, however it got there, never
+        # decides where the key is written (#315).
+        ref = f"{prefix}/{self.id}"
+        stored = getattr(self, f"{name}_secret_path") == ref
+        before = getattr(self, f"{name}_secret_provider") if stored else ""
+        provider = write_managed(before, self.tenant_id, ref, {name: value})
+        setattr(self, f"{name}_secret_provider", provider)
+        setattr(self, f"{name}_secret_path", ref)
+
+    def _resolve_key(self, name: str) -> str:
+        from monitoring.secret_store import (
+            SecretStoreError,
+            read_managed,
+            require_secret_store,
+        )
+
+        path = getattr(self, f"{name}_secret_path")
+        if not path:
+            raise SecretStoreError(f"No {name.upper()} is set.")
+        require_secret_store()
+        value = read_managed(getattr(self, f"{name}_secret_provider"), self.tenant_id, path)
+        if value is None:
+            raise SecretStoreError(
+                f"No secret found at '{path}' in the configured store."
+            )
+        return value.get(name, "")
+
+    def _clear_key(self, name: str) -> None:
+        path = getattr(self, f"{name}_secret_path")
+        provider = getattr(self, f"{name}_secret_provider")
+        setattr(self, f"{name}_secret_path", "")
+        setattr(self, f"{name}_secret_provider", "")
         from monitoring.secret_refs import discard_secret
 
         discard_secret(self.tenant_id, path, provider)
@@ -9385,13 +9790,34 @@ class Contact(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         help_text="IANA zone the working hours are stated in.",
     )
     comments = models.TextField(blank=True, default="")
+    # A Danbyte account this contact is (api.contact_people). Its name and
+    # email follow the account; the other fields stay the contact's own. Set
+    # only by the attach picker's People tab, never by a form or a file, and
+    # cleared when the account is deactivated or deleted, which leaves a
+    # plain contact behind.
+    user = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True,
+        editable=False, related_name="linked_contacts",
+    )
+    # The id of the account it was, once ``user`` is cleared: whoever could
+    # not see that person's name still can't (auth_api.people_scope). A number,
+    # not a link, so it outlives a deleted account.
+    account_was = models.BigIntegerField(null=True, blank=True, editable=False)
+
+    #: Columns the round-trip export/import leaves out (api.bulk_import).
+    IO_SKIP_FIELDS = ("user", "account_was")
 
     class Meta:
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tenant", "name"], name="uniq_contact_tenant_name"
-            )
+            ),
+            # One linked contact per person per tenant. NULLs stay distinct,
+            # so any number of plain contacts.
+            models.UniqueConstraint(
+                fields=["tenant", "user"], name="uniq_contact_tenant_user"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -9824,6 +10250,7 @@ class PowerFeed(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     TYPE_CHOICES = [("primary", "Primary"), ("redundant", "Redundant")]
     SUPPLY_CHOICES = [("ac", "AC"), ("dc", "DC")]
     PHASE_CHOICES = [("single", "Single phase"), ("three", "Three phase")]
+    SIDE_CHOICES = [("A", "A"), ("B", "B")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -9845,6 +10272,12 @@ class PowerFeed(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     supply = models.CharField(max_length=4, choices=SUPPLY_CHOICES, default="ac")
     phase = models.CharField(
         max_length=8, choices=PHASE_CHOICES, default="single"
+    )
+    # Which half of a redundant supply it belongs to. Not an outlet's feed leg,
+    # which is the phase.
+    side = models.CharField(
+        max_length=1, choices=SIDE_CHOICES, blank=True, default="", db_default="",
+        help_text="The A or B side of a redundant supply. Blank = not recorded.",
     )
     voltage = models.IntegerField(null=True, blank=True, help_text="Volts.")
     amperage = models.PositiveIntegerField(null=True, blank=True, help_text="Amps.")
@@ -10168,6 +10601,7 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
     key (#168) lives in the secret store, like an SSID's."""
 
     psk_secret_prefix = "ipsec-profiles"
+    ppk_secret_prefix = "ipsec-ppks"
 
     IKE_VERSION_CHOICES = [(1, "IKEv1"), (2, "IKEv2")]
     ENCRYPTION_CHOICES = [
@@ -10185,6 +10619,7 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
         ("hmac-sha512", "HMAC-SHA512"),
         ("hmac-md5", "HMAC-MD5"),
     ]
+    KEY_POLICY_CHOICES = [("required", "Required"), ("optional", "Optional")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -10210,6 +10645,48 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
     sa_lifetime = models.PositiveIntegerField(
         null=True, blank=True, help_text="Security-association lifetime, seconds."
     )
+    # ── IPsec (phase 2), where it differs from IKE. Empty means "same as
+    # IKE", which is what every profile from before 0.22 meant (#583). The
+    # PFS group above is already phase 2 only.
+    ipsec_encryption = models.CharField(
+        max_length=16, choices=ENCRYPTION_CHOICES, blank=True, default="", db_default="",
+        help_text="IPsec encryption; empty = same as IKE.",
+    )
+    ipsec_authentication = models.CharField(
+        max_length=16, choices=AUTH_CHOICES, blank=True, default="", db_default="",
+        help_text="IPsec authentication; empty = same as IKE.",
+    )
+    ipsec_lifetime = models.PositiveIntegerField(
+        null=True, blank=True, help_text="IPsec SA lifetime, seconds; empty = same as IKE.",
+    )
+    # ── Post-quantum, IKEv2 only (the rules are in ``api.key_exchange``).
+    #: Done after the DH group, in this order (RFC 9370): ``["ml-kem-768"]``.
+    additional_key_exchanges = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="Additional key exchanges in order: ml-kem-512, ml-kem-768, ml-kem-1024.",
+    )
+    kem_policy = models.CharField(
+        max_length=8, choices=KEY_POLICY_CHOICES, blank=True, default="", db_default="",
+        help_text="Whether the additional key exchanges are required or optional.",
+    )
+    #: Post-quantum pre-shared key (RFC 8784); empty = off. The key itself is
+    #: in the secret store, like the PSK.
+    ppk_policy = models.CharField(
+        max_length=8, choices=KEY_POLICY_CHOICES, blank=True, default="", db_default="",
+        help_text="Post-quantum pre-shared key: required, optional, or empty for off.",
+    )
+    ppk_id = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="The ID both ends know the post-quantum pre-shared key by.",
+    )
+    ppk_secret_provider = models.CharField(
+        max_length=8, blank=True, default="", db_default="",
+        help_text="Which secret store holds the PPK, stamped at write-time.",
+    )
+    ppk_secret_path = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Reference to the PPK inside that store. Empty: no PPK set.",
+    )
     description = models.TextField(blank=True, default="")
 
     class Meta:
@@ -10222,6 +10699,35 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def ppk_set(self) -> bool:
+        return bool(self.ppk_secret_path)
+
+    def store_ppk(self, value: str) -> None:
+        self._store_key("ppk", self.ppk_secret_prefix, value)
+
+    def resolve_ppk(self) -> str:
+        return self._resolve_key("ppk")
+
+    def clear_ppk(self) -> None:
+        self._clear_key("ppk")
+
+    def clean(self):
+        """The groups and post-quantum settings go together. What a stored
+        profile already said keeps saving (#583)."""
+        from django.core.exceptions import ValidationError
+
+        from .key_exchange import normalise, problems
+
+        before = None
+        if not self._state.adding:
+            before = type(self)._default_manager.filter(pk=self.pk).first()
+        self.ppk_id = (self.ppk_id or "").strip()
+        normalise(self, before)
+        errors = problems(self, before)
+        if errors:
+            raise ValidationError(errors)
 
 
 class Tunnel(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
@@ -10657,6 +11163,11 @@ class Location(NumIdMixin, TimestampedModel):
         return self.name
 
     @property
+    def short_name(self) -> str:
+        """The name generated names use: the short name, else the name."""
+        return self.code or self.name
+
+    @property
     def display_color(self) -> str:
         """The colour a location is drawn in: its own, else its type's."""
         if self.color:
@@ -10677,6 +11188,9 @@ class Location(NumIdMixin, TimestampedModel):
             raise ValidationError(
                 {"parent": "Parent location must be in the same site."}
             )
+        err = location_move_error(self, self.site_id)
+        if err:
+            raise ValidationError({"site": err})
         node = self.parent
         while node is not None:
             if node.pk == self.pk:
@@ -10898,6 +11412,14 @@ class LabelTemplate(NumIdMixin, TimestampedModel):
     roles = models.ManyToManyField(
         "DeviceRole", blank=True, related_name="label_templates"
     )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
     created_by = models.ForeignKey(
         "auth.User", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
@@ -10932,11 +11454,14 @@ class LabelTemplate(NumIdMixin, TimestampedModel):
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
-        # One default per (tenant, object_type): marking this default demotes any
-        # sibling, so print never has to choose between two "Default" templates.
+        # One default per (tenant, object_type) and scope: marking this default
+        # demotes a sibling of the same scope - a global template demotes the
+        # global default, a site's local one that site's local default - so a
+        # site never changes a global row or another site's by this.
         if self.is_default:
             LabelTemplate.objects.filter(
-                tenant=self.tenant, object_type=self.object_type, is_default=True
+                tenant=self.tenant, object_type=self.object_type, is_default=True,
+                owning_site_id=self.owning_site_id,
             ).exclude(pk=self.pk).update(is_default=False)
 
 
@@ -12768,6 +13293,9 @@ class InventoryEntry(models.Model):
     description = models.CharField(max_length=255)
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
+    #: An item's arrival (a module in a bay has none).
+    expected_on = models.DateField(null=True)
+    order_ref = models.CharField(max_length=128, default="", db_default="")
 
     class Meta:
         managed = False

@@ -47,8 +47,8 @@ export function HistoryHeatmap({
       <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
         By weekday and hour
         <InfoTip>
-          Status changes by weekday and hour, in your timezone, over the current
-          filter. Click a cell to narrow the table to it.
+          Status changes by weekday and hour, in your time zone, over the
+          current filter. Click a cell to narrow the table to it.
         </InfoTip>
         {selected && (
           <Button

@@ -102,7 +102,11 @@ export function OidExplorer({
               suggestions={COMMON_BASES}
             />
           </div>
-          <Button type="submit" disabled={!oid.trim() || run.isPending}>
+          <Button
+            writes="POST /api/monitoring/devices/{}/oid-walk/"
+            type="submit"
+            disabled={!oid.trim() || run.isPending}
+          >
             <Search className="h-3.5 w-3.5" />
             {run.isPending ? "Reading..." : "Go"}
           </Button>
@@ -125,6 +129,7 @@ export function OidExplorer({
             {parent && (
               <div className="flex items-center gap-2">
                 <Button
+                  writes="POST /api/monitoring/devices/{}/oid-walk/"
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2"

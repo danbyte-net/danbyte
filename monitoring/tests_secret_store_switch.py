@@ -12,6 +12,7 @@ from rest_framework.test import APITestCase
 from api.models import Device, WirelessLAN
 from audit.models import ChangeLogEntry
 from auth_api.models import UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import CertificateRequest, DeviceCredential, StoredSecret
@@ -52,6 +53,8 @@ def _provider(kind):
 
 
 class _Base(APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         MemStore.data = {}
         register_secret_store("mem", "Memory", MemStore)
@@ -83,6 +86,8 @@ class _Base(APITestCase):
 
 
 class ReadFromTheStampedStoreTests(_Base):
+    client_class = ProvedClient
+
     def test_a_secret_stays_readable_after_a_switch(self):
         cred = self._managed()
         self.assertEqual(cred.secret_provider, "local")
@@ -186,6 +191,8 @@ class ReadFromTheStampedStoreTests(_Base):
 
 
 class MigrateCommandTests(_Base):
+    client_class = ProvedClient
+
     def _run(self, *args):
         out, err = io.StringIO(), io.StringIO()
         call_command("migrate_secret_store", *args, stdout=out, stderr=err)

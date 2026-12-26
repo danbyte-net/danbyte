@@ -45,7 +45,7 @@ function PackLine({ id }: { id: string }) {
       </Badge>
       {s.label === "Needs review" && p && (
         <Link
-          to="/settings/device-library/packs/$id"
+          to="/device-library/packs/$id"
           params={{ id: p.id }}
           className="link text-xs whitespace-nowrap"
         >
@@ -85,6 +85,8 @@ export function DoneStep({ c }: { c: SetupController }) {
       draft.createdSite.name +
         (draft.createdLocation ? ` · ${draft.createdLocation}` : ""),
     ])
+  if (draft.madeGroups.length)
+    summary.push(["Groups", draft.madeGroups.join(", ")])
   if (turnedOn.length) summary.push(["Integrations", turnedOn.join(", ")])
   const started = Object.values(draft.startedPacks)
 

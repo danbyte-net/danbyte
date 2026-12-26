@@ -55,6 +55,7 @@ from .mac_location import (
 )
 from .mac_tables import canon_mac, hexkey, is_stale, mac_settings, stack_of
 from .models import DeviceSnmp, MacSighting
+from .neighbors import hide_reasons
 
 _MAX_PAGE = 500
 
@@ -223,6 +224,7 @@ def device_macs_payload(tenant, device, user, *, view="member", limit=None) -> d
             "located": located,
             "macs": mac_rows,
         })
+    hide_reasons(tenant, user, [p["uplink"] for p in out_ports])
     read_at = state.fdb_polled_at if state else None
     return {
         "device": {"id": str(device.id), "name": device.name},
@@ -389,12 +391,14 @@ def interface_macs_view(request, interface_id):
             "location": None if is_here or loc is None else location_ref(loc),
         })
     read_at = state.fdb_polled_at if state else None
+    uplink = uplink.payload()
+    hide_reasons(tenant, request.user, [uplink])
     return Response({
         "interface": {
             "id": str(iface.id), "name": iface.name,
             "device": {"id": str(iface.device_id), "name": iface.device.name},
         },
-        "uplink": uplink.payload(),
+        "uplink": uplink,
         "counts": counts,
         "read_at": read_at,
         "stale": read_at is not None and is_stale(read_at, now),

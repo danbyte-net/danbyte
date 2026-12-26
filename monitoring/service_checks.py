@@ -102,3 +102,48 @@ def sync_service_checks(service, *, created_by=None) -> dict:
     for ip in IPAddress.objects.filter(id__in=restale - {target.id}):
         materialise_ip(ip)
     return {"monitored": n, "ip": target.ip_address}
+
+
+def service_states(services) -> dict:
+    """``{service id: what its ports are in}`` for the monitored ones among
+    ``services``, in one query for all of them.
+
+    Read from the effective check of the target address, not from the service's
+    own assignments: the same port check may come from the prefix or from a
+    person, and then the service owns none."""
+    from .models import CheckState
+    from .rollup import worst_status
+
+    wanted = {}
+    for service in services:
+        if service.monitored and (target := service_target_ip(service)) is not None:
+            for kind, ports in service.port_map().items():
+                for port in ports or ():
+                    wanted.setdefault((target.id, f"{kind}-{port}"), []).append(
+                        (service.id, target, kind, port))
+    if not wanted:
+        return {}
+    states = CheckState.objects.filter(
+        target_ip_id__in={ip for ip, _ in wanted},
+        template__slug__in={slug for _, slug in wanted},
+    ).values("target_ip_id", "template__slug", "status", "since", "last_checked",
+             "last_latency_ms", "flapping_since")
+    found = {}
+    for state in states:
+        for sid, target, kind, port in wanted.get(
+                (state["target_ip_id"], state["template__slug"]), ()):
+            found.setdefault(sid, (target, []))[1].append({
+                "protocol": kind, "port": port,
+                "status": "flapping" if state["flapping_since"] else state["status"],
+                "since": state["since"], "last_checked": state["last_checked"],
+                "latency_ms": state["last_latency_ms"], "_real": state["status"]})
+    out = {}
+    for sid, (target, ports) in found.items():
+        ports.sort(key=lambda p: (p["protocol"], p["port"]))
+        worst = worst_status(p.pop("_real") for p in ports)
+        if target.monitoring_excluded:
+            worst = "excluded"
+        elif worst == "up" and any(p["status"] == "flapping" for p in ports):
+            worst = "flapping"
+        out[sid] = {"status": worst, "ports": ports}
+    return out

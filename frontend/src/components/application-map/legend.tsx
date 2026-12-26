@@ -26,7 +26,7 @@ const DASH_PLANNED = "6 4"
 const DASH_INSTALL = "4 3"
 /** The Tree's one colour note: each application's colour (its first
  * coloured tag, else its own pick) on its card's edge and its lines. */
-const LINE_COLOUR = "Line colour follows the application"
+const LINE_COLOUR = "Line color follows the application"
 
 /** The statuses on the map's flows, once each, in the catalog's order of
  * first appearance. */

@@ -169,6 +169,7 @@ export function CoolingFeedForm({
         objectType: "api.coolingfeed",
         endpoint: "/api/cooling-feeds/",
         id: isEdit ? feed.id : undefined,
+        base: feed,
         payload,
       })
     },
@@ -282,7 +283,7 @@ export function CoolingFeedForm({
                 error={fieldErrors.rated_capacity_w}
               />
               <FormText
-                label="Max utilisation (%)"
+                label="Max utilization (%)"
                 info="The share of the rated capacity a rack may load."
                 type="number"
                 min={1}

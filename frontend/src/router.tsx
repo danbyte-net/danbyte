@@ -2,6 +2,7 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router"
 import { getGlobalStartContext } from "@tanstack/react-start"
 import { routeTree } from "./routeTree.gen"
 import { reloadForNewBuild } from "@/lib/lazy-chunk"
+import { parseSearch, stringifySearch } from "@/lib/search-params"
 
 // Recover from stale asset graphs after a redeploy/upgrade.
 //
@@ -50,6 +51,8 @@ export function getRouter() {
     routeTree,
     ssr: { nonce: requestNonce() },
 
+    parseSearch,
+    stringifySearch,
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,

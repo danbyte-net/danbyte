@@ -61,6 +61,12 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     short: "Cloud Director",
     owner: "Broadcom Inc.",
   },
+  datalix: {
+    key: "datalix",
+    display: "Datalix",
+    short: "Datalix",
+    owner: "Datalix",
+  },
   windows: {
     key: "windows",
     display: "Windows Server®",
@@ -85,6 +91,18 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     short: "PRTG",
     owner: "Paessler GmbH",
     notice: "PRTG is a trademark of Paessler GmbH.",
+  },
+  servicenow: {
+    key: "servicenow",
+    display: "ServiceNow",
+    short: "ServiceNow",
+    owner: "ServiceNow, Inc.",
+  },
+  catalyst: {
+    key: "catalyst",
+    display: "Cisco Catalyst Center",
+    short: "Catalyst Center",
+    owner: "Cisco Systems, Inc.",
   },
 }
 

@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from django.db import transaction
 from django.utils import timezone
 
+from auth_api.people_scope import current as people_now
+
 from .models import DeviceProfileAssignment, DeviceProfileItemLink
 
 KIND_GROUP = "application_group"
@@ -404,6 +406,11 @@ def check_applies(profile, host) -> None:
         raise ProfileError(f"{profile.name} is not for devices.")
     if host_slug(host) == "virtualmachine" and not profile.applies_to_vms:
         raise ProfileError(f"{profile.name} is not for virtual machines.")
+    from .locality import host_problem
+
+    why = host_problem(profile, host)
+    if why:
+        raise ProfileError(why)
 
 
 def assign(profile, host, *, position=None, user=None):
@@ -525,7 +532,7 @@ def missing_text(missing: list[dict]) -> str:
 def _item_ref(item: Item, reason: str = "") -> dict:
     out = {"key": item.key, "label": item.label, "from": item.source.name}
     if item.kind == KIND_CF:
-        out["value"] = item.value
+        out["value"] = people_now().custom_value(item.label, item.value)
     if reason:
         out["reason"] = reason
     return out

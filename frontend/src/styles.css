@@ -4,6 +4,9 @@
 @import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
+/* Preferences > Navigation > Menu spacing: Compact (#589). Not for the menu
+   folded to icons, whose buttons are square. */
+@custom-variant menu-compact (&:is([data-menu-spacing="compact"] *):not([data-collapsible="icon"] *));
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -202,12 +205,19 @@
   }
 }
 
+/* The tint of a table row's stuck cell (below). */
+@property --row-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 @layer components {
   /* Opt-in zebra striping - a table renders `data-stripes="on"` when the
      user's `table_stripes` preference is set. Lives in the components layer
      so Tailwind's `hover:` / `data-[state=selected]:` utilities (utilities
      layer) always win over the static even-row tint. */
-  table[data-stripes="on"] tbody tr:nth-child(even) {
+  :where(table[data-stripes="on"]) tbody tr:nth-child(even) {
     background-color: color-mix(in oklab, var(--muted) 45%, transparent);
   }
 
@@ -252,26 +262,51 @@
     }
   }
 
-  /* Pinned columns (DataTable, lib/column-pins.ts). A stuck body cell is
-     opaque - the page background with the row's own tint laid over it, the
-     same stripe / hover / selected tint the row has - so cells scrolling
-     under it never show through. The right-most column that is actually
-     stuck (data-pin-last, set from the scroll position) carries a hairline in
-     the border colour, and while one is stuck the frame's left-edge hint
-     gives way to it. */
-  td[data-pinned] {
-    --pin-tint: transparent;
+  /* What a change set does, on a page that shows it (lib/change-set.ts
+     useSetMarks): one mark in every list, rack, map and plan. */
+  [data-set-mark] {
+    outline: 2px solid var(--color-amber-500);
+    outline-offset: -1px;
+  }
+  tr[data-set-mark] {
+    outline: none;
+  }
+  tr[data-set-mark] > td:first-child {
+    box-shadow: inset 2px 0 0 var(--color-amber-500);
+  }
+
+  /* Pinned columns (DataTable, lib/column-pins.ts) and the row actions at the
+     right edge. A stuck body cell is opaque: the page background with the
+     row's own tint laid over it, so cells scrolling under it never show
+     through. The `:where()`s make the tints below weigh the same, so the last
+     that applies wins, as it does for the row itself: a ticked row takes one
+     colour, stripes or not. Each rule names the stuck cell, and the tint is
+     not inherited (above): either way round, a row hovered or ticked would
+     restyle all that is in it. The right-most column that is actually stuck
+     (data-pin-last, set from the scroll position) carries a hairline in the
+     border colour, and while one is stuck the frame's left-edge hint gives
+     way to it. */
+  .stuck-cell {
+    --row-tint: transparent;
     background-color: var(--background);
-    background-image: linear-gradient(var(--pin-tint), var(--pin-tint));
+    background-image: linear-gradient(var(--row-tint), var(--row-tint));
   }
-  table[data-stripes="on"] tbody tr:nth-child(even) > td[data-pinned] {
-    --pin-tint: color-mix(in oklab, var(--muted) 45%, transparent);
+  :where(table[data-stripes="on"]) tbody tr:nth-child(even) > .stuck-cell {
+    --row-tint: color-mix(in oklab, var(--muted) 45%, transparent);
   }
-  tbody tr:hover > td[data-pinned] {
-    --pin-tint: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* A row with a colour of its own (DataTable's `rowStyle`). */
+  tbody tr[data-tinted] {
+    background-color: var(--row-color);
   }
-  tbody tr[data-state="selected"] > td[data-pinned] {
-    --pin-tint: var(--muted);
+  tbody tr[data-tinted] > .stuck-cell {
+    --row-tint: var(--row-color);
+  }
+  tbody tr:hover > .stuck-cell,
+  tbody tr[data-open-in] > .stuck-cell {
+    --row-tint: color-mix(in oklab, var(--muted) 50%, transparent);
+  }
+  tbody tr[data-ticked] > .stuck-cell {
+    --row-tint: var(--muted);
   }
   [data-pin-last]::after {
     content: "";
@@ -284,6 +319,28 @@
   }
   [data-pins][data-scroll-left]::before {
     content: none;
+  }
+}
+
+/* A table column with a set width (DataTable, lib/column-widths.ts). Its header
+   cell alone holds the width; the body cells follow. Outside the layers, so it
+   wins over the cell's own width utilities. Paper keeps automatic widths. */
+@media screen {
+  th[data-sized] {
+    width: var(--cw);
+    min-width: var(--cw);
+    max-width: var(--cw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The one that also takes the free space. */
+  th[data-sized="fill"] {
+    width: 100%;
+    max-width: none;
+  }
+  /* A sort button starts 0.75rem left of the cell's text. */
+  th[data-sized] button {
+    max-width: calc(100% + 0.75rem);
   }
 }
 
@@ -945,5 +1002,46 @@ path.leaflet-interactive:focus:not(:focus-visible) {
 @media (prefers-reduced-motion: reduce) {
   [data-led-blink] {
     animation: none;
+  }
+}
+
+/* A field the assistant just wrote in (components/assist/form-assistant.tsx): a soft
+   ring that fades. With reduced motion it is there and then gone. */
+@layer components {
+  [data-filled] {
+    border-radius: var(--radius-md);
+    outline: 1px solid color-mix(in oklab, var(--ring) 70%, transparent);
+    outline-offset: 5px;
+    animation: filled-mark 2.5s ease-out;
+  }
+  @keyframes filled-mark {
+    60% {
+      outline-color: color-mix(in oklab, var(--ring) 70%, transparent);
+    }
+    100% {
+      outline-color: transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-filled] {
+      animation: none;
+    }
+  }
+}
+
+/* The settings card a link leads to (components/settings/use-card-link.ts):
+   ringed for a moment, so it is found among the others. */
+@layer components {
+  [data-marked] {
+    animation: card-mark 2.5s ease-out;
+  }
+  @keyframes card-mark {
+    0%,
+    60% {
+      box-shadow: 0 0 0 2px var(--ring);
+    }
+    100% {
+      box-shadow: 0 0 0 2px transparent;
+    }
   }
 }

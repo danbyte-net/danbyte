@@ -2,6 +2,7 @@ import { useMemo } from "react"
 
 import type { DateFormat, DateTimeSettings, TimeStyle } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
+import { browserZone, zoneSaid } from "@/lib/zones"
 
 // Date/time formatting per the user's EFFECTIVE display settings (user pref →
 // tenant default → deployment default), resolved server-side and read from
@@ -16,7 +17,7 @@ export function defaultDateTimeSettings(): DateTimeSettings {
   return {
     date_format: "YYYY-MM-DD",
     time_style: "24h",
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timezone: browserZone(),
   }
 }
 
@@ -43,10 +44,27 @@ function zoneFor(value: DateInput, timezone: string): string {
     : timezone
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+/** One formatter per locale and options. Building one is slow, and a list
+ * formats a date in every row. */
+function formatter(
+  locale: string,
+  options: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+  const key = locale + JSON.stringify(options)
+  let fmt = formatters.get(key)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options)
+    formatters.set(key, fmt)
+  }
+  return fmt
+}
+
 function dateParts(d: Date, timeZone: string) {
   let fmt: Intl.DateTimeFormat
   try {
-    fmt = new Intl.DateTimeFormat("en-GB", {
+    fmt = formatter("en-GB", {
       timeZone,
       year: "numeric",
       month: "2-digit",
@@ -54,7 +72,7 @@ function dateParts(d: Date, timeZone: string) {
     })
   } catch {
     // Unknown zone from an older backend/browser - fall back to local.
-    fmt = new Intl.DateTimeFormat("en-GB", {
+    fmt = formatter("en-GB", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -67,12 +85,12 @@ function dateParts(d: Date, timeZone: string) {
 
 function monthShort(d: Date, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return formatter("en-GB", {
       timeZone,
       month: "short",
     }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-GB", { month: "short" }).format(d)
+    return formatter("en-GB", { month: "short" }).format(d)
   }
 }
 
@@ -99,9 +117,9 @@ function assembleTime(d: Date, style: TimeStyle, timeZone: string): string {
       ? { hour: "numeric", minute: "2-digit", hour12: true }
       : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(d)
+    return formatter("en-US", { ...opts, timeZone }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-US", opts).format(d)
+    return formatter("en-US", opts).format(d)
   }
 }
 
@@ -127,6 +145,20 @@ export function formatDateTime(value: DateInput, s: DateTimeSettings): string {
   return `${assembleDate(d, s.date_format, tz)} ${assembleTime(d, s.time_style, tz)}`
 }
 
+/** "2026-12-23 23:00 to 23:30", the day once when it is the same one. In a
+ * zone that isn't the computer's it says whose time it is: "… Kyiv time". For
+ * a time somebody acts on - a planned change, a maintenance window. */
+export function formatSpan(
+  from: string,
+  to: string | null | undefined,
+  s: DateTimeSettings
+): string {
+  const sameDay = to && formatDate(from, s) === formatDate(to, s)
+  const end = to && (sameDay ? formatTime(to, s) : formatDateTime(to, s))
+  const zone = zoneSaid(from, s.timezone)
+  return `${formatDateTime(from, s)}${end ? ` to ${end}` : ""}${zone && ` ${zone}`}`
+}
+
 /** A caller-shaped Intl format - a chart axis wants "14:00" or "3 Feb", not
  * a full timestamp - rendered in the EFFECTIVE timezone. The options are the
  * caller's; the zone never is, so an axis and the rows beside it agree on
@@ -141,9 +173,9 @@ export function formatCustom(
   const timeZone = zoneFor(value, s.timezone)
   opts = withClock(opts, s.time_style)
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(d)
+    return formatter("en-US", { ...opts, timeZone }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-US", opts).format(d)
+    return formatter("en-US", opts).format(d)
   }
 }
 
@@ -164,7 +196,12 @@ function withClock(
  * the effective display zone (not the browser's) keeps a Copenhagen team and a
  * Denver team agreeing on which cell is today. */
 export function todayIso(timezone: string): string {
-  const { y, m, d } = dateParts(new Date(), timezone)
+  return dayIn(Date.now(), timezone)
+}
+
+/** The day a moment falls on in a timezone, as `YYYY-MM-DD`. */
+export function dayIn(at: number, timezone: string): string {
+  const { y, m, d } = dateParts(new Date(at), timezone)
   return `${y}-${m}-${d}`
 }
 
@@ -207,6 +244,7 @@ export function useDateFormat() {
       formatDate: (v: DateInput) => formatDate(v, s),
       formatTime: (v: DateInput) => formatTime(v, s),
       formatDateTime: (v: DateInput) => formatDateTime(v, s),
+      formatSpan: (from: string, to?: string | null) => formatSpan(from, to, s),
       /** Intl options of your own, the effective timezone regardless. */
       formatCustom: (v: DateInput, opts: Intl.DateTimeFormatOptions) =>
         formatCustom(v, opts, s),

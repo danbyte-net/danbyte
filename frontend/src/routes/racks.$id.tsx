@@ -53,6 +53,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { KvCard, dash, mono, type KvRow } from "@/components/kv-card"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { HScroll } from "@/components/table-scroll"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -124,7 +125,9 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
         )
       }
       actions={<ShowOnFloorPlan rackId={r.id} />}
-      exports={<PrintLabelMenuItem objectType="rack" ids={[r.id]} />}
+      exports={
+        <PrintLabelMenuItem objectType="rack" ids={[r.id]} siteId={r.site.id} />
+      }
       more={
         (syncType.item || move.item) && (
           <>
@@ -150,10 +153,15 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
         { value: "devices", label: "Devices", count: r.device_count },
         { value: "power", label: "Power feeds" },
         { value: "cooling", label: "Cooling feeds" },
-        { value: "documents", label: "Documents", count: r.document_count },
         { value: "pathways", label: "Pathways" },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: r.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}

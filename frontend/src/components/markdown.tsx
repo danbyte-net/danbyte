@@ -155,7 +155,7 @@ type Block =
   | { kind: "code"; text: string }
   | { kind: "ul"; items: ListItem[] }
   | { kind: "ol"; items: ListItem[] }
-  | { kind: "quote"; blocks: Block[] }
+  | { kind: "quote"; title?: string; blocks: Block[] }
   | { kind: "hr" }
   | { kind: "table"; header: string[]; align: string[]; rows: string[][] }
   | { kind: "p"; text: string }
@@ -220,7 +220,15 @@ function parseBlocks(src: string): Block[] {
       const buf: string[] = []
       while (i < lines.length && /^\s*>/.test(lines[i]))
         buf.push(lines[i++].replace(/^\s*>\s?/, ""))
-      blocks.push({ kind: "quote", blocks: parseBlocks(buf.join("\n")) })
+      // GitHub's notes: `> [!NOTE]` on the first line.
+      const note = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(
+        buf[0]?.trim() ?? ""
+      )?.[1]
+      blocks.push({
+        kind: "quote",
+        title: note && note[0].toUpperCase() + note.slice(1).toLowerCase(),
+        blocks: parseBlocks(buf.slice(note ? 1 : 0).join("\n")),
+      })
       continue
     }
     if (
@@ -383,6 +391,9 @@ function Blocks({
                 key={idx}
                 className="space-y-2 border-l-2 border-border pl-3 text-muted-foreground"
               >
+                {b.title && (
+                  <p className="font-semibold text-foreground">{b.title}</p>
+                )}
                 <Blocks blocks={b.blocks} issueBase={issueBase} />
               </blockquote>
             )

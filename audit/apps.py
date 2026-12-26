@@ -1,6 +1,8 @@
 from django.apps import AppConfig
 
 # Models whose single-object create/update/delete are recorded in the change log.
+# Columns such as ``last_sync_at`` are placed in audit/bookkeeping.py: a test
+# asks for it.
 AUDITED_MODELS = [
     "api.RouteTarget",
     "api.VRF",
@@ -48,6 +50,9 @@ AUDITED_MODELS = [
     "api.L2VPN",
     "api.L2VPNTermination",
     "api.VirtualChassis",
+    "api.Station",
+    # Its I/O devices are logged on it (api.signals.log_io_device_*).
+    "api.IoSystem",
     "api.TunnelTermination",
     "api.Region",
     "api.Location",
@@ -108,6 +113,7 @@ AUDITED_MODELS = [
     "api.FiberSettings",
     "api.Status",
     "api.IPRole",
+    "api.PrefixRole",
     "api.SensitivityLabel",
     "api.ClusterType",
     "api.ClusterGroup",
@@ -239,7 +245,14 @@ AUDITED_MODELS = [
     "planning.TaskLink",
     "planning.Milestone",
     "planning.PlannedChange",
+    "planning.ChangeSet",
+    "planning.ApprovalRule",
+    "deliveries.Delivery",
+    "blueprints.Blueprint",
+    "blueprints.BlueprintDeployment",
+    "blueprints.BlueprintDeploymentRevision",
     "monitoring.MonitoringEngine",
+    "monitoring.MonitoringGap",
     "monitoring.MonitoringEngineBinding",
     "monitoring.OutpostRelease",
     "monitoring.SnmpSensor",
@@ -257,14 +270,27 @@ AUDITED_MODELS = [
     "core.TenantGroup",
     "core.Tag",
     "core.DeploymentSettings",
+    "core.ScheduledJob",
     "core.SiteCertificate",
     "core.TenantSettings",
     "core.SiteSettings",
     "core.Dashboard",
     "auth_api.LayoutPreset",
+    "auth_api.GroupStartDashboard",
+    "auth_api.SiteAccessGroup",
     "integrations.NetBoxImportRun",
     "integrations.WindowsServerConnection",
     "integrations.VirtualizationSource",
+    "integrations.ServiceNowConnection",
+    "integrations.ServiceNowLocationMap",
+    "integrations.ServiceNowFieldMap",
+    "integrations.ServiceNowColumnMap",
+    "integrations.ServiceNowLink",
+    "integrations.ServiceNowAsset",
+    "integrations.CatalystConnection",
+    "integrations.CatalystSiteMap",
+    "integrations.CatalystFieldMap",
+    "integrations.CatalystLink",
     "integrations.IntegrationSettings",
     "integrations.DhcpScope",
     "integrations.DhcpReservation",
@@ -274,6 +300,9 @@ AUDITED_MODELS = [
     "integrations.DeviceConfigVersion",
     # Governance config.
     "compliance.ComplianceRule",
+    "compliance.TagRule",
+    "compliance.CompliancePack",
+    "compliance.CompliancePlace",
     "compliance.ComplianceTriage",
     "compliance.EolSettings",
     "compliance.EolMapping",
@@ -315,3 +344,17 @@ class AuditConfig(AppConfig):
             except LookupError:
                 continue
         signals.connect(models)
+
+        from . import access
+
+        access.connect()
+
+        from django.db.models.signals import post_migrate, post_save, pre_migrate
+
+        from . import bookkeeping, upgrades
+
+        post_save.connect(bookkeeping.forget, sender="core.DeploymentSettings",
+                          dispatch_uid="audit:detail")
+
+        pre_migrate.connect(upgrades.before, sender=self, dispatch_uid="access:upgrade:before")
+        post_migrate.connect(upgrades.after, sender=self, dispatch_uid="access:upgrade:after")

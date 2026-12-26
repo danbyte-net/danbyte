@@ -15,6 +15,7 @@ Never manages the database. The set of manageable units is configurable via
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -33,12 +34,13 @@ WORKER_MIN, WORKER_MAX = 1, 64
 # Overridable via settings.MANAGEABLE_SERVICES; only units that exist on the box
 # are surfaced. Deliberately no database entry - never restart Postgres from here.
 DEFAULT_MANAGEABLE_SERVICES: dict[str, dict] = {
-    "web": {"unit": "danbyte-web", "label": "Web / API (gunicorn)", "core": True},
+    "web": {"unit": "danbyte-web", "label": "Web server", "core": True},
     "backend": {"unit": "danbyte-backend", "label": "Backend (dev runserver)", "core": True},
-    "workers": {"unit": "danbyte-workers", "label": "Workers (RQ)", "core": True},
-    "fastlane": {"unit": "danbyte-fastlane", "label": "Fast lane (sub-minute checks)", "core": False},
-    "ws": {"unit": "danbyte-ws", "label": "WebSocket (presence)", "core": True},
-    "frontend": {"unit": "danbyte-frontend-prod", "label": "Frontend (SSR)", "core": False},
+    "workers": {"unit": "danbyte-workers", "label": "Workers", "core": True},
+    "fastlane": {"unit": "danbyte-fastlane", "label": "Checks under a minute", "core": False},
+    "scheduler": {"unit": "danbyte-scheduler", "label": "Scheduler", "core": True},
+    "ws": {"unit": "danbyte-ws", "label": "WebSocket", "core": True},
+    "frontend": {"unit": "danbyte-frontend-prod", "label": "Web pages", "core": False},
     "frontend-dev": {"unit": "danbyte-frontend", "label": "Frontend (dev server)", "core": False},
     "docs": {"unit": "danbyte-docs", "label": "Docs", "core": False},
 }
@@ -131,7 +133,7 @@ def _launch_detached(script, unit_args: list[str], *, extra_setenv: dict | None 
 #: What a service action answers while an upgrade holds the units: the
 #: upgrade stops and starts them itself, and a restart or a migrate in the
 #: middle of it would run half-swapped code.
-UPGRADE_BUSY = "An upgrade is running; it restarts the services itself when it is done."
+UPGRADE_BUSY = "An upgrade is running. It restarts the services when it is done."
 
 
 def _upgrade_busy() -> dict | None:
@@ -150,10 +152,10 @@ def restart_services(keys: list[str]) -> dict:
         return busy
     units = _resolve_units(keys)
     if not units:
-        return {"ok": False, "detail": "No matching installed services.", "units": []}
+        return {"ok": False, "detail": "This service is not installed.", "units": []}
     ok = _launch_detached(RESTART_SCRIPT, units)
     return {"ok": ok, "units": units,
-            "detail": "Restart scheduled." if ok else "Could not reach user systemd."}
+            "detail": "Restart scheduled." if ok else "Could not restart the service (no connection to systemd)."}
 
 
 def restart_danbyte() -> dict:
@@ -175,13 +177,28 @@ def _worker_dropin_path() -> Path:
     return base / "override.conf"
 
 
+def _unit_worker_count() -> int | None:
+    """The number the unit starts, whichever file sets it: the unit itself or
+    a drop-in, also one made by hand. None when systemd can't tell."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", f"{WORKERS_UNIT}.service", "-p", "Environment",
+             "--value"],
+            capture_output=True, text=True, timeout=5, env=_systemd_env(),
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.findall(r"(?:^|\s)\"?RQ_WORKERS=(\d+)", out)
+    return int(found[-1]) if found else None
+
+
 def worker_config() -> dict:
-    """Configured worker count + bounds + whether this environment manages it."""
+    """The worker count in use + bounds + whether this environment manages it."""
     from core.models import DeploymentSettings
 
     managed = "workers" in {s["key"] for s in list_services()}
     return {
-        "rq_workers": DeploymentSettings.load().rq_workers,
+        "rq_workers": (managed and _unit_worker_count()) or DeploymentSettings.load().rq_workers,
         "min": WORKER_MIN,
         "max": WORKER_MAX,
         "managed": managed,
@@ -196,9 +213,9 @@ def set_worker_count(n: int) -> dict:
     try:
         n = int(n)
     except (TypeError, ValueError):
-        return {"ok": False, "detail": "Worker count must be a whole number."}
+        return {"ok": False, "detail": "Enter a whole number of workers."}
     if n < WORKER_MIN or n > WORKER_MAX:
-        return {"ok": False, "detail": f"Worker count must be {WORKER_MIN}–{WORKER_MAX}."}
+        return {"ok": False, "detail": f"Enter {WORKER_MIN} to {WORKER_MAX} workers."}
 
     ds = DeploymentSettings.load()
     ds.rq_workers = n
@@ -206,7 +223,7 @@ def set_worker_count(n: int) -> dict:
 
     if "workers" not in {s["key"] for s in list_services()}:
         return {"ok": False, "saved": True, "rq_workers": n,
-                "detail": "Saved, but the workers service isn't managed in this environment."}
+                "detail": "Saved, but Danbyte does not manage the workers on this server."}
 
     try:
         path = _worker_dropin_path()

@@ -17,7 +17,8 @@ export type BulkFieldSpec =
   | {
       key: string
       label: string
-      kind: "text" | "int" | "bool" | "vlan" | "vrf"
+      /** `date`: an ISO `YYYY-MM-DD`, null clears. */
+      kind: "text" | "int" | "date" | "bool" | "vlan" | "vrf"
       /** Common values offered as a dropdown; the field stays free text. */
       suggestions?: string[]
       hint?: string
@@ -98,6 +99,7 @@ export interface EditableFieldSpec {
   kind:
     | "text"
     | "int"
+    | "date"
     | "bool"
     | "choice"
     | "options"

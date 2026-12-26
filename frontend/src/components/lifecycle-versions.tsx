@@ -4,11 +4,12 @@ import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import { atWorkingSite } from "@/lib/use-working-site"
 import type { SoftwareVersionFacet, SoftwareVersionSummary } from "@/lib/api"
 import { encodeList, useUrlSearch, useUrlSet } from "@/lib/url-filters"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
-import { FacetGroup, FilterRail } from "@/components/filter-rail"
+import { FacetGroup, FilterRail, facetSets } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildSoftwareVersionColumns } from "@/components/columns/software-version-columns"
 import type { VersionLinkScope } from "@/components/columns/software-version-columns"
@@ -54,7 +55,9 @@ export function LifecycleVersions({ viewSwitch }: { viewSwitch: ReactNode }) {
     queryKey: ["lifecycle-versions", qs],
     queryFn: () =>
       api<SoftwareVersionSummary>(
-        qs ? `/api/lifecycle/versions/?${qs}` : "/api/lifecycle/versions/"
+        qs
+          ? atWorkingSite(`/api/lifecycle/versions/?${qs}`)
+          : "/api/lifecycle/versions/"
       ),
     staleTime: 60_000,
     placeholderData: (prev) => prev,
@@ -96,7 +99,13 @@ export function LifecycleVersions({ viewSwitch }: { viewSwitch: ReactNode }) {
 
   const facets = q.data?.facets
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets(
+        [sites, setSites],
+        [platforms, setPlatforms],
+        [roles, setRoles]
+      )}
+    >
       <FacetGroup
         label="Site"
         facetId="versions-site"

@@ -118,6 +118,7 @@ export function MapPaletteRail({
         {tab === "devices" && (
           <div className="px-1 py-1">
             <DevicePicker
+              allSites
               value={deviceId}
               onChange={setDeviceId}
               info="Pick a device (the sliders open the advanced filter), then click its spot on the map. Picking a placed device moves it."

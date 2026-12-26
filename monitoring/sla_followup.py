@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from auth_api.people_scope import current as people_now
+
 #: The label for incidents nobody has given a cause.
 NO_CAUSE = "No cause"
 
@@ -44,7 +46,7 @@ def serialize(fu) -> dict | None:
         "cause_detail": {"id": str(c.id), "name": c.name, "color": c.color} if c else None,
         "ticket_url": fu.ticket_url, "note": fu.note, "disputed": fu.disputed,
         "updated_at": fu.updated_at.isoformat() if fu.updated_at else None,
-        "updated_by": getattr(fu.updated_by, "username", None),
+        "updated_by": people_now().username(fu.updated_by),
     }
 
 

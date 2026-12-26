@@ -6,6 +6,10 @@ from __future__ import annotations
 
 from rest_framework import permissions, serializers, viewsets
 
+from api.edit_version import EditVersionMixin
+from core.stored_secret import require_again
+
+from . import superuser_guard
 from .models import IdentityProvider, SsoGroupMapping
 from .permissions import can_manage_deployment
 
@@ -14,7 +18,7 @@ class DeploymentAdmin(permissions.BasePermission):
     """Only deployment admins (superuser / global users.manage) manage SSO -
     a tenant-narrowed admin grant does not qualify, same as the LDAP config."""
 
-    message = "Deployment admin (users.manage) required."
+    message = "Only administrators can do this."
 
     def has_permission(self, request, view):
         u = request.user
@@ -31,6 +35,15 @@ class IdentityProviderSerializer(serializers.ModelSerializer):
     acs_url = serializers.SerializerMethodField()
     metadata_url = serializers.SerializerMethodField()
     sp_entity_id = serializers.SerializerMethodField()
+    #: Superusers sign in through it and the caller can't make one, so whom it
+    #: trusts stays as it is.
+    server_locked = serializers.SerializerMethodField()
+
+    def _may_give(self) -> bool:
+        return superuser_guard.may_give(getattr(self.context.get("request"), "user", None))
+
+    def get_server_locked(self, obj) -> bool:
+        return not self._may_give() and superuser_guard.provider_is_strong(obj)
 
     def get_client_secret_set(self, obj) -> bool:
         return bool((obj.secrets or {}).get("client_secret"))
@@ -70,13 +83,36 @@ class IdentityProviderSerializer(serializers.ModelSerializer):
             "jit_provisioning", "default_tenant", "default_group",
             "client_secret", "client_secret_set", "callback_url",
             "login_url", "acs_url", "metadata_url", "sp_entity_id",
-            "created_at", "updated_at",
+            "server_locked", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "client_secret_set", "callback_url", "login_url",
             "acs_url", "metadata_url", "sp_entity_id", "created_at",
             "updated_at",
         ]
+
+    def validate(self, attrs):
+        if not self._may_give():
+            problems = {}
+            if self.instance is not None:
+                problems = superuser_guard.moved(
+                    self.instance, attrs, superuser_guard.SSO_FIELDS)
+                if problems and not superuser_guard.provider_is_strong(self.instance):
+                    problems = {}
+            group = attrs.get("default_group")
+            if group is not None:
+                names = superuser_guard.new_strong_groups(
+                    [group], [getattr(self.instance, "default_group_id", None)])
+                if names:
+                    problems["default_group"] = [superuser_guard.group_refused(names)]
+            if problems:
+                raise serializers.ValidationError(problems)
+        # The secret is posted to the token endpoint the issuer names.
+        require_again(
+            "client_secret", self.instance, attrs, given=attrs.get("client_secret"),
+            stored=self.instance and self.instance.client_secret, urls=("oidc_issuer",),
+        )
+        return attrs
 
     def _store_secret(self, obj, secret):
         if secret is not None:  # blank on edit → leave the stored one untouched
@@ -129,7 +165,7 @@ class IdentityProviderSerializer(serializers.ModelSerializer):
         return obj
 
 
-class IdentityProviderViewSet(viewsets.ModelViewSet):
+class IdentityProviderViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = IdentityProvider.objects.all()
     serializer_class = IdentityProviderSerializer
     permission_classes = [DeploymentAdmin]
@@ -161,27 +197,18 @@ class SsoGroupMappingSerializer(serializers.ModelSerializer):
                 {"grants_superuser":
                  "Not available on a tenant-scoped provider."}
             )
-        # A mapping that mints superusers IS a superuser grant - turning it on
-        # takes the same power as flipping the flag directly. Without this a
-        # deployment admin below that bar could map their own IdP group to
-        # superuser and promote themselves at next login.
-        turning_on = bool(attrs.get("grants_superuser")) and not bool(
-            getattr(self.instance, "grants_superuser", False)
-        )
-        if turning_on:
-            from .permissions import can_grant_superuser
-
-            actor = getattr(self.context.get("request"), "user", None)
-            if actor is None or not can_grant_superuser(actor):
-                raise serializers.ValidationError(
-                    {"grants_superuser":
-                     "Granting superuser via a mapping needs the "
-                     "grant-superuser permission."}
-                )
+        # A mapping that makes superusers, or puts people in a group that can,
+        # is that right given away at the next sign-in.
+        actor = getattr(self.context.get("request"), "user", None)
+        if not superuser_guard.may_give(actor):
+            problems = superuser_guard.mapping_problems(
+                self.instance, attrs, group="group", names=("idp_group", "provider"))
+            if problems:
+                raise serializers.ValidationError(problems)
         return attrs
 
 
-class SsoGroupMappingViewSet(viewsets.ModelViewSet):
+class SsoGroupMappingViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = SsoGroupMapping.objects.select_related("group").all()
     serializer_class = SsoGroupMappingSerializer
     permission_classes = [DeploymentAdmin]

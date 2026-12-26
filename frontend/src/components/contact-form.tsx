@@ -34,6 +34,8 @@ export interface ContactFormProps {
 
 export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
   const isEdit = !!contact
+  // A contact that is a Danbyte account: name and email follow the account.
+  const fromAccount = !!contact?.user
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
@@ -102,6 +104,7 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
         objectType: "api.contact",
         endpoint: "/api/contacts/",
         id: isEdit ? contact!.id : undefined,
+        base: contact,
         payload,
       })
     },
@@ -131,7 +134,9 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
           <FormSection title="Contact" card>
             <FormText
               label="Name"
-              required
+              required={!fromAccount}
+              hint={fromAccount ? "From account" : undefined}
+              readOnly={fromAccount}
               autoFocus={!isEdit}
               placeholder="Jane Doe"
               value={name}
@@ -200,6 +205,8 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
               <FormText
                 label="Email"
                 type="email"
+                hint={fromAccount ? "From account" : undefined}
+                readOnly={fromAccount}
                 placeholder="jane@acme.io"
                 value={email}
                 onChange={setEmail}
@@ -232,7 +239,9 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
               tz={hoursTz}
               onChange={setHours}
               onTzChange={setHoursTz}
-              error={fieldErrors.business_hours ?? fieldErrors.business_hours_tz}
+              error={
+                fieldErrors.business_hours ?? fieldErrors.business_hours_tz
+              }
             />
           </FormSection>
 

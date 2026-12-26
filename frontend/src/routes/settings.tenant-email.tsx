@@ -1,9 +1,8 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 
-/** Deployment, tenant and site email are one page with a scope switch now
- * (#51). Kept so old links and bookmarks keep working. */
+import { forward } from "@/lib/moved-route"
+
 export const Route = createFileRoute("/settings/tenant-email")({
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/email", search: { scope: "tenant" } })
-  },
+  ssr: false,
+  beforeLoad: forward("/settings/tenant-email", "/settings/email"),
 })

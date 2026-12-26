@@ -10,9 +10,9 @@ Reachable but banner mismatch → ``degraded``; connect refused/timeout → ``do
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 
+from . import patterns
 from .base import CheckConfigError, CheckOutcome, register
 
 
@@ -37,10 +37,8 @@ class TelnetChecker:
     def validate_params(self, params: dict) -> None:
         expect = params.get("expect")
         if expect is not None:
-            try:
-                re.compile(expect)
-            except re.error as e:
-                raise CheckConfigError(f"'expect' is not a valid regex: {e}") from None
+            if problem := patterns.check(expect):
+                raise CheckConfigError(f"'expect': {problem}")
 
     async def run(
         self, target: str, params: dict, secret_params: dict, timeout_ms: int
@@ -68,7 +66,7 @@ class TelnetChecker:
                     banner = _strip_iac(raw)
                 except asyncio.TimeoutError:
                     banner = ""
-            if expect is not None and not re.search(expect, banner or ""):
+            if expect is not None and not patterns.compile(expect).search(banner or ""):
                 return CheckOutcome(
                     "degraded",
                     latency,

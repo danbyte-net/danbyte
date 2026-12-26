@@ -36,7 +36,8 @@ import { useDcimChoices } from "@/lib/use-dcim-choices"
 import { useMe } from "@/lib/use-me"
 import { useRegisterAddActions } from "@/components/device-add-actions"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped, useOpened } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /** A device's radiating elements (#111) - pure L1 inventory.
  *
@@ -298,6 +299,7 @@ export function AntennaDialog({
 }) {
   const qc = useQueryClient()
   const choices = useDcimChoices()
+  const opened = useOpened(antenna, "/api/antennas/")
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const isEdit = !!antenna
@@ -330,6 +332,7 @@ export function AntennaDialog({
         objectType: "api.antenna",
         endpoint: "/api/antennas/",
         id: isEdit ? antenna.id : undefined,
+        base: opened,
         payload,
       })
     },
@@ -339,7 +342,7 @@ export function AntennaDialog({
       onClose()
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

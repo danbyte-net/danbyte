@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { NamedDashboard, Paginated } from "@/lib/api"
+import type { DashboardList, HomeDashboard, NamedDashboard } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { normalizeLayout, packItems } from "@/lib/dashboard-layout"
 import type { DashItem } from "@/lib/dashboard-layout"
@@ -51,12 +51,11 @@ export function DashboardSwitcher({ name = "Dashboard" }: { name?: string }) {
   const [open, setOpen] = useState(false)
   const q = useQuery({
     queryKey: ["dashboards"],
-    queryFn: () =>
-      api<Paginated<NamedDashboard>>("/api/dashboards/?page_size=200"),
+    queryFn: () => api<DashboardList>("/api/dashboards/?page_size=200"),
     staleTime: 60_000,
     enabled: open,
   })
-  const rows = q.data?.results ?? []
+  const rows = [...(q.data?.built_in ?? []), ...(q.data?.results ?? [])]
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -130,6 +129,7 @@ export function NamedBoard({
         "prtg-history",
       ])
         qc.invalidateQueries({ queryKey: [key] })
+      qc.invalidateQueries({ queryKey: ["sites", "overview"] })
     }, board.refresh_seconds * 1000)
     return () => clearInterval(t)
   }, [board?.refresh_seconds, qc])
@@ -217,7 +217,7 @@ export function NamedBoard({
   })
   const homePick = useQuery({
     queryKey: ["dashboard-home"],
-    queryFn: () => api<{ id: string | null }>("/api/dashboards/home/"),
+    queryFn: () => api<HomeDashboard>("/api/dashboards/home/"),
     staleTime: 60_000,
   })
   const isHome = homePick.data?.id === id
@@ -287,8 +287,14 @@ export function NamedBoard({
             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               {board.description}
               {scoped && <Badge variant="secondary">Scoped</Badge>}
-              <Badge variant="outline">{board.frame}</Badge>
-              {!board.mine && <span>by {board.owner_name}</span>}
+              {board.built_in ? (
+                <Badge variant="outline">Built-in</Badge>
+              ) : (
+                <Badge variant="outline">{board.frame}</Badge>
+              )}
+              {!board.mine && !board.built_in && (
+                <span>by {board.owner_name}</span>
+              )}
             </p>
           </div>
           {tv ? (

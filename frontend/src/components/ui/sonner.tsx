@@ -2,6 +2,7 @@
 // of next-themes so toasts match the rest of the app from first paint.
 import { useTheme } from "@/components/theme-provider"
 import { Spinner } from "@/components/ui/spinner"
+import { CHANGE_SET_TOAST, justCollected } from "@/lib/change-set"
 import { toast, Toaster as Sonner, type ToasterProps } from "sonner"
 import {
   CircleCheckIcon,
@@ -9,6 +10,23 @@ import {
   TriangleAlertIcon,
   OctagonXIcon,
 } from "lucide-react"
+
+// ── In a change set nothing was "created" ───────────────────────────────────
+// Some hundred pages say "Device created" when a save comes back. While the tab
+// works in a change set the save went there, so that toast is left out; the
+// change set's own ("Added to Office Utrecht") stands for it.
+const _said = toast as unknown as {
+  success: typeof toast.success
+  __changeSetPatched?: boolean
+}
+if (!_said.__changeSetPatched) {
+  const orig = toast.success.bind(toast)
+  _said.success = ((message, data) =>
+    justCollected() && data?.id !== CHANGE_SET_TOAST
+      ? CHANGE_SET_TOAST
+      : orig(message, data)) as typeof toast.success
+  _said.__changeSetPatched = true
+}
 
 // ── Global "Copy" action on every error toast ───────────────────────────────
 // Error toasts almost always carry an API/exception message worth copying

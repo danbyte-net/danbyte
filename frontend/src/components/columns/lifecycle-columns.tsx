@@ -272,9 +272,9 @@ export function buildLifecycleColumns<T extends LifecycleRow = LifecycleRow>(
         facet: {
           kind: "enum",
           label: "Application",
-          get: (r: T) => applicationOf(r)?.id ?? null,
+          get: (r: T) => applicationOf(r)?.id ?? "__none__",
           formatValue: (_v, sample) => ({
-            label: applicationOf(sample)?.name ?? "",
+            label: applicationOf(sample)?.name ?? "No application",
           }),
         },
       },

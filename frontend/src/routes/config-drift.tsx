@@ -221,7 +221,9 @@ function SnmpTab() {
         results: d.results.map((r) => ({ ...r, id: r.device })),
       }))
     },
-    refetchInterval: 30_000,
+    // Every port of every device is compared: seconds on a large install.
+    refetchInterval: ({ state }) =>
+      (state.data?.count ?? 0) > 500 ? 5 * 60_000 : 30_000,
   })
 
   const rows = query.data?.results ?? []

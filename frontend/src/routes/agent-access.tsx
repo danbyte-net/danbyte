@@ -9,6 +9,7 @@ import {
 import { Check, Copy } from "lucide-react"
 import { toast } from "sonner"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   AgentCall,
@@ -33,6 +34,7 @@ import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Field } from "@/components/forms/field"
 import { FormText } from "@/components/forms/text"
+import { WriteModeBadge } from "@/components/write-mode"
 import { CheckList } from "@/components/forms/check-list"
 
 export const Route = createFileRoute("/agent-access")({
@@ -69,10 +71,11 @@ function AgentAccessPage() {
           <Badge variant={data.enabled ? "success" : "secondary"}>
             {data.enabled ? "On" : "Off"}
           </Badge>
-          <Badge variant={data.writes_enabled ? "warning" : "secondary"}>
-            {data.writes_enabled ? "Reading and writing" : "Reading only"}
-          </Badge>
-          <Link to="/settings/integrations" className="link text-xs">
+          <WriteModeBadge mode={data.mode} />
+          <Link
+            {...toSetting("integrations.agent-writes")}
+            className="link text-xs"
+          >
             Change in Settings → Integrations
           </Link>
         </div>
@@ -173,7 +176,7 @@ function TokenCard() {
         <li>Revoke a token to cut an assistant off immediately.</li>
       </ul>
       <Button size="sm" variant="outline" asChild>
-        <Link to="/settings/preferences">Manage API tokens</Link>
+        <Link {...toSetting("prefs.api-tokens")}>Manage API tokens</Link>
       </Button>
     </SettingsCard>
   )

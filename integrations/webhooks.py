@@ -23,7 +23,9 @@ from django.db import transaction
 from django.db.models.fields.files import FieldFile
 from django.db.models.signals import post_delete, post_save
 
+from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
+from core.tenant_delete import going
 
 logger = logging.getLogger("danbyte.webhooks")
 
@@ -82,32 +84,70 @@ def _fire(instance, event: str) -> None:
         slug = _slug_for(instance)
         if not slug:
             return
-        from .models import Webhook
-
-        hooks = [
-            h
-            for h in Webhook.objects.filter(tenant_id=tenant_id, enabled=True)
-            if h.matches(slug, event)
-        ]
-        if not hooks:
-            return
-        data = _field_dict(instance)
-        object_id = str(getattr(instance, "pk", ""))
-        hook_ids = [str(h.id) for h in hooks]
-        transaction.on_commit(lambda: _enqueue(hook_ids, event, slug, object_id, data))
+        hook_ids = _listening(tenant_id, slug, event)
+        if hook_ids:
+            transaction.on_commit(_Delivery(
+                hook_ids, event, slug, str(getattr(instance, "pk", "")), _field_dict(instance),
+                str(tenant_id)))
     except Exception:  # noqa: BLE001 - never break the originating save
         logger.exception("webhook dispatch failed (%s)", event)
 
 
-def _enqueue(hook_ids, event, slug, object_id, data) -> None:
+def _listening(tenant_id, slug, event) -> list[str]:
+    from .models import Webhook
+
+    enabled = remember(
+        ("webhooks", tenant_id), [Webhook],
+        lambda: list(Webhook.objects.filter(tenant_id=tenant_id, enabled=True)))
+    return [str(h.id) for h in enabled if h.matches(slug, event)]
+
+
+def import_finished(tenant_id, slug, object_id, data) -> None:
+    """Tell the webhooks that ask for it that an import of ``slug`` is
+    through, once the surrounding transaction commits. Never raises."""
+    try:
+        hook_ids = _listening(tenant_id, slug, "import_finished")
+        if hook_ids:
+            transaction.on_commit(
+                _Delivery(hook_ids, "import_finished", slug, str(object_id), data,
+                          str(tenant_id)))
+    except Exception:  # noqa: BLE001 - never break the import
+        logger.exception("webhook dispatch failed (import_finished)")
+
+
+class _Delivery:
+    """A call waiting for the commit. An object and not a closure, so that
+    :func:`waiting` can write it down."""
+
+    def __init__(self, *args):
+        self.args = args
+
+    def __call__(self):
+        _enqueue(*self.args)
+
+
+def waiting() -> list[list]:
+    """The deliveries the open transaction will queue when it commits. A long
+    run saves them with its rows: a worker that dies between the commit and
+    the queue would lose them (``jobs.models.RunOutbox``)."""
+    return [list(call[1].args) for call in transaction.get_connection().run_on_commit
+            if isinstance(call[1], _Delivery)]
+
+
+def send_again(calls) -> None:
+    for args in calls:
+        _enqueue(*args)
+
+
+def _enqueue(hook_ids, event, slug, object_id, data, tenant_id="") -> None:
     """Queue one delivery per webhook. Runs after commit, so a failure here
     (a down Redis) is logged and never reaches the committed request."""
-    try:
-        import django_rq
+    from jobs import followups
 
-        queue = django_rq.get_queue("low")
+    try:
         for hook_id in hook_ids:
-            queue.enqueue(deliver_webhook, hook_id, event, slug, object_id, data)
+            followups.enqueue(deliver_webhook, hook_id, event, slug, object_id, data,
+                              kind="webhook", tenant_id=tenant_id)
     except Exception:  # noqa: BLE001
         logger.exception("webhook enqueue failed (%s)", event)
 
@@ -117,6 +157,8 @@ def _on_save(sender, instance, created, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    if going():
+        return  # its webhooks go too
     _fire(instance, "deleted")
 
 

@@ -2,7 +2,9 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { RBACUser } from "@/lib/api"
+import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
+import { UserAvatar, UserName } from "@/components/user-avatar"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -33,6 +35,14 @@ export interface UserColumnOpts {
 
 const fullName = (u: RBACUser) => `${u.first_name} ${u.last_name}`.trim()
 
+/** Leads to the person's page when they work in the active tenant; for
+ * anybody else on this install-wide list there is none. */
+function Name({ user, name }: { user: RBACUser; name: string }) {
+  const tenant = useMe().me.active_tenant?.id
+  const here = user.is_superuser || user.tenants.some((t) => t.id === tenant)
+  return <UserName name={name} id={here ? user.id : null} className="text-xs" />
+}
+
 export function buildUserColumns(
   opts: UserColumnOpts = {}
 ): ColumnDef<RBACUser, unknown>[] {
@@ -49,6 +59,15 @@ export function buildUserColumns(
           params={{ id: String(row.original.id) }}
           className="link flex items-center gap-2 font-mono text-xs font-medium"
         >
+          <UserAvatar
+            name={
+              `${row.original.first_name} ${row.original.last_name}`.trim() ||
+              row.original.username
+            }
+            avatar={row.original.avatar}
+            id={row.original.id}
+            size="sm"
+          />
           {row.original.username}
           {row.original.is_superuser && (
             <Badge variant="warning" className="text-[10px]">
@@ -70,7 +89,7 @@ export function buildUserColumns(
       cell: ({ row }) => {
         const name = fullName(row.original)
         return name ? (
-          <span className="text-xs">{name}</span>
+          <Name user={row.original} name={name} />
         ) : (
           <span className="text-muted-foreground">-</span>
         )
@@ -120,7 +139,7 @@ export function buildUserColumns(
     last_login: () =>
       timeAgoColumn<RBACUser>({
         id: "last_login",
-        header: "Last login",
+        header: "Last sign-in",
         get: (r) => r.last_login,
         align: "right",
       }),

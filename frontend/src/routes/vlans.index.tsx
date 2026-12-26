@@ -49,26 +49,27 @@ function VlansPage() {
 
   const handleDelete = useCallback((v: VLAN) => setDeleting(v), [])
 
-  const columns = useMemo<ColumnDef<VLAN>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<VLAN>[]>(
     () =>
-      wireFacetColumns(
-        buildVlanColumns<VLAN>({
-          selection: true,
-          humanIds,
-          omit: [...OMIT],
-          violations: true,
-          actions: {
-            editTo: "/vlans/$id/edit",
-            editParams: (v) => ({ id: v.id }),
-            canEdit: () => canEdit,
-            onDelete: handleDelete,
-            canDelete: () => canDelete,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [handleDelete, canEdit, canDelete, humanIds, selectedValues, toggleValue]
+      buildVlanColumns<VLAN>({
+        selection: true,
+        humanIds,
+        omit: [...OMIT],
+        violations: true,
+        actions: {
+          editTo: "/vlans/$id/edit",
+          editParams: (v) => ({ id: v.id }),
+          canEdit: () => canEdit,
+          onDelete: handleDelete,
+          canDelete: () => canDelete,
+        },
+      }),
+    [handleDelete, canEdit, canDelete, humanIds]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (

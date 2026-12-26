@@ -1,13 +1,20 @@
+import { Fragment } from "react"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { Service } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { AddressStateBadge } from "@/components/monitoring/address-state"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
-import { timeAgoColumn } from "@/components/cells/time-ago"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -25,13 +32,97 @@ function formatProtocolPorts(svc: Service): string {
   return `${svc.protocol.toUpperCase()} ${svc.ports.join(", ")}`
 }
 
+/** The worst of its ports; each port, since when and how fast on hover. */
+function ServiceState({
+  state,
+}: {
+  state: NonNullable<Service["check_state"]>
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <AddressStateBadge state={state.status} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent variant="panel">
+        <div className="grid grid-cols-[auto_auto_1fr] items-center gap-x-3 gap-y-1">
+          {state.ports.map((p) => (
+            <Fragment key={`${p.protocol}/${p.port}`}>
+              <span className="font-mono text-xs">
+                {p.protocol}/{p.port}
+              </span>
+              <AddressStateBadge state={p.status} />
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                {p.since && (
+                  <span>
+                    since <TimeCell iso={p.since} />
+                  </span>
+                )}
+                {p.latency_ms != null && (
+                  <span>{p.latency_ms.toFixed(1)} ms</span>
+                )}
+              </span>
+            </Fragment>
+          ))}
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** What answers on a service, linked to the Software tab of its host. */
+export function ServiceSoftware({ service }: { service: Service }) {
+  if (service.software.length === 0) return dash
+  const text = service.software
+    .map((i) => [i.name, i.version].filter(Boolean).join(" "))
+    .join(", ")
+  if (service.device)
+    return (
+      <Link
+        to="/devices/$id"
+        params={{ id: service.device.id }}
+        search={{ tab: "software" }}
+        className="link whitespace-nowrap"
+      >
+        {text}
+      </Link>
+    )
+  if (service.virtual_machine)
+    return (
+      <Link
+        to="/virtual-machines/$id"
+        params={{ id: service.virtual_machine.id }}
+        search={{ tab: "software" }}
+        className="link whitespace-nowrap"
+      >
+        {text}
+      </Link>
+    )
+  return <span className="whitespace-nowrap">{text}</span>
+}
+
+/** When a scan last saw the port open; a badge once it was closed. */
+export function ServiceSeen({ seen }: { seen: Service["seen"] }) {
+  if (!seen.last_seen) return dash
+  if (!seen.closed) return <TimeCell iso={seen.last_seen} />
+  return (
+    <Badge variant="warning" className="gap-1 whitespace-nowrap">
+      Not seen since <TimeCell iso={seen.last_seen} />
+    </Badge>
+  )
+}
+
 export type ServiceColumnId =
   | "numid"
   | "name"
   | "ports"
   | "parent"
   | "ip"
+  | "software"
   | "monitored"
+  | "source"
+  | "last_seen"
   | "description"
   | "updated"
 
@@ -41,7 +132,10 @@ const CANONICAL_ORDER: ServiceColumnId[] = [
   "ports",
   "parent",
   "ip",
+  "software",
   "monitored",
+  "source",
+  "last_seen",
   "description",
   "updated",
 ]
@@ -170,6 +264,7 @@ export function buildServiceColumns<T extends Service = Service>(
         const svc = row.original
         if (!svc.monitored)
           return <span className="text-muted-foreground">Off</span>
+        if (svc.check_state) return <ServiceState state={svc.check_state} />
         return svc.check_count > 0 ? (
           <Badge variant="success" title={`${svc.check_count} port check(s)`}>
             Monitored
@@ -183,6 +278,41 @@ export function buildServiceColumns<T extends Service = Service>(
           </Badge>
         )
       },
+    }),
+    software: () => ({
+      id: "software",
+      accessorFn: (r) => r.software.map((i) => i.name).join(", "),
+      header: ({ column }) => <SortHeader column={column} label="Software" />,
+      cell: ({ row }) => <ServiceSoftware service={row.original} />,
+      meta: { label: "Software" },
+    }),
+    source: () => ({
+      id: "source",
+      accessorFn: (r) => r.seen.source,
+      header: ({ column }) => <SortHeader column={column} label="Source" />,
+      cell: ({ row }) => (
+        <Badge variant="secondary">
+          {row.original.seen.source === "discovery" ? "Discovery" : "Manual"}
+        </Badge>
+      ),
+      meta: {
+        label: "Source",
+        facet: {
+          kind: "enum",
+          label: "Source",
+          get: (r: T) => r.seen.source,
+          formatValue: (v) => ({
+            label: v === "discovery" ? "Discovery" : "Manual",
+          }),
+        },
+      },
+    }),
+    last_seen: () => ({
+      id: "last_seen",
+      accessorFn: (r) => r.seen.last_seen ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Last seen" />,
+      cell: ({ row }) => <ServiceSeen seen={row.original.seen} />,
+      meta: { label: "Last seen" },
     }),
     description: () => ({
       id: "description",

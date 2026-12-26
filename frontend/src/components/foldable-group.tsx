@@ -14,6 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { readKept, writeKept } from "@/lib/kept-here"
 import { cn } from "@/lib/utils"
 
 /**
@@ -23,27 +24,13 @@ import { cn } from "@/lib/utils"
  * the same.
  */
 function readFold(storageId: string, name: string): boolean | undefined {
-  try {
-    const v = JSON.parse(localStorage.getItem(storageId)!)[name]
-    return typeof v === "boolean" ? v : undefined
-  } catch {
-    return undefined
-  }
+  const v = readKept<Record<string, unknown>>(storageId)?.[name]
+  return typeof v === "boolean" ? v : undefined
 }
 
 function writeFold(storageId: string, name: string, open: boolean) {
-  let map: Record<string, boolean> = {}
-  try {
-    map = JSON.parse(localStorage.getItem(storageId)!) ?? {}
-  } catch {
-    /* first write */
-  }
-  map[name] = open
-  try {
-    localStorage.setItem(storageId, JSON.stringify(map))
-  } catch {
-    /* private mode - the fold just doesn't stick */
-  }
+  const map = readKept<Record<string, unknown>>(storageId)
+  writeKept(storageId, { ...map, [name]: open })
 }
 
 /** Show/hide this group's objects on the map. Separate from folding: folding
@@ -160,7 +147,7 @@ export function FoldableGroup({
   /** Adds the eye toggle to the header. Omit for a group that is only a list. */
   visibility?: GroupVisibility
   defaultOpen?: boolean
-  /** localStorage key of a {name: open} map; set it and the fold survives
+  /** Key (lib/kept-here.ts) of a {name: open} map; set it and the fold survives
    * the visit (per browser, like the other sidebar prefs). */
   storageId?: string
   children: React.ReactNode

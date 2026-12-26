@@ -61,7 +61,7 @@
 <g><rect x="777.79" y="65.5" width="104.42" height="16" rx="3" fill="#ffffff" stroke="#e4e4e7" stroke-width="0.75"/><text x="830" y="77.14" text-anchor="middle" font-size="10" fill="#3f3f46">AS65001 – AS64500</text></g>
 </g>
 <g id="notes">
-<g><g transform="translate(1036 515) scale(2.0000)" fill="none" stroke="#71717b" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></g><text x="1060" y="580.73" text-anchor="middle" font-size="13" font-weight="500" fill="#3f3f46">Internet · DC02</text></g>
+<g><g transform="translate(1036 515) scale(2.0000)" fill="none" stroke="#71717b" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></g><text x="1060" y="580.73" text-anchor="middle" font-size="13" font-weight="500" fill="#3f3f46">Internet · DC02</text></g>
 <g><rect x="361.99" y="517.5" width="76.02" height="45" rx="5.5" fill="#ffffff" stroke="#e4e4e7"/><text x="400" y="535.09" text-anchor="middle" font-size="14" font-weight="500" fill="#3f3f46">Rack A12</text><text x="400" y="555.09" text-anchor="middle" font-size="14" font-weight="500" fill="#3f3f46">row 3</text></g>
 <g><g transform="translate(384 584) scale(1.3333)" fill="none" stroke="#71717b" stroke-width="1.13" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12h4"/><path d="M10 8h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/></g><text x="400" y="632.37" text-anchor="middle" font-size="12" font-weight="500" fill="#3f3f46">Oslo DC1</text></g>
 </g>

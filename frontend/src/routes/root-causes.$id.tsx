@@ -19,6 +19,7 @@ import {
   RootCauseStatusBadge,
   rootCauseDuration,
 } from "@/components/columns/root-cause-columns"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/root-causes/$id")({
   component: RootCausePage,
@@ -176,7 +177,11 @@ function overviewRows(data: RootCauseDetail, total: number): KvRow[] {
   if (r.acknowledged)
     rows.push({
       label: "Acknowledged",
-      value: r.acknowledged_by_name ?? "Yes",
+      value: r.acknowledged_by_name ? (
+        <PersonLink name={r.acknowledged_by_name} id={r.acknowledged_by_id} />
+      ) : (
+        "Yes"
+      ),
     })
   return rows
 }

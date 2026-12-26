@@ -14,6 +14,7 @@ import { tagsColumn } from "@/components/cells/tag-list"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -145,7 +146,12 @@ function RtsPage() {
       title="Route Targets"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets(
+            [usageFilter, setUsageFilter],
+            [tagFilter, setTagFilter]
+          )}
+        >
           <FacetGroup
             label="Usage"
             options={facets.usage}

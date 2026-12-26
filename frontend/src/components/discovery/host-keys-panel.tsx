@@ -4,7 +4,8 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { HostKeyAcceptResult, PendingHostKey } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { InfoTip } from "@/components/ui/info-tip"
 import { DataTable } from "@/components/data-table"
@@ -43,10 +44,12 @@ export function HostKeysPanel({
   } = useUrlTableFilters(columns, rows)
   const accept = useMutation({
     mutationFn: () =>
-      api<HostKeyAcceptResult>("/api/discovery/host-keys/accept/", {
-        method: "POST",
-        body: JSON.stringify({ ids: acceptable.map((k) => k.id) }),
-      }),
+      proven(() =>
+        api<HostKeyAcceptResult>("/api/discovery/host-keys/accept/", {
+          method: "POST",
+          body: JSON.stringify({ ids: acceptable.map((k) => k.id) }),
+        })
+      ),
     onSuccess: (r) => {
       const n = r.accepted.length
       toast.success(`${n} ${n === 1 ? "key" : "keys"} accepted`)
@@ -56,7 +59,7 @@ export function HostKeysPanel({
       qc.invalidateQueries({ queryKey })
       qc.invalidateQueries({ queryKey: ["discovery"] })
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   if (q.isLoading) return <Loading />
@@ -69,38 +72,42 @@ export function HostKeysPanel({
     )
   const n = acceptable.length
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            disabled={n === 0 || accept.isPending}
-            onClick={() => accept.mutate()}
-          >
-            {accept.isPending
-              ? "Accepting…"
-              : `Accept ${n} ${n === 1 ? "key" : "keys"}`}
-          </Button>
-          <InfoTip>
-            Compare each fingerprint with the host's own (ssh-keygen -lf on the
-            host) before accepting. A key that differs from one already accepted
-            for its host may mean the host was reinstalled - or that something
-            else answers in its place - and is never accepted from this list.
-          </InfoTip>
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex items-center gap-2">
+            <Button
+              writes="POST /api/discovery/host-keys/accept/"
+              size="sm"
+              disabled={n === 0 || accept.isPending}
+              onClick={() => accept.mutate()}
+            >
+              {accept.isPending
+                ? "Accepting…"
+                : `Accept ${n} ${n === 1 ? "key" : "keys"}`}
+            </Button>
+            <InfoTip>
+              Compare each fingerprint with the host's own (ssh-keygen -lf on
+              the host) before accepting. A key that differs from one already
+              accepted for its host may mean the host was reinstalled - or that
+              something else answers in its place - and is never accepted from
+              this list.
+            </InfoTip>
+          </div>
+          <DataTable
+            data={filteredRows}
+            columns={wired}
+            flexColumn="fingerprint"
+            tableId="inventory-host-keys"
+            searchable
+            searchPlaceholder="Search hosts…"
+            autoColumns={false}
+            selectedRows={selected}
+            onSelectedRowsChange={setSelected}
+          />
         </div>
-        <DataTable
-          data={filteredRows}
-          columns={wired}
-          flexColumn="fingerprint"
-          tableId="inventory-host-keys"
-          searchable
-          searchPlaceholder="Search hosts…"
-          autoColumns={false}
-          selectedRows={selected}
-          onSelectedRowsChange={setSelected}
-        />
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

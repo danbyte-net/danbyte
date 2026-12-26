@@ -17,9 +17,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+import uuid
 
 from django.core.exceptions import FieldError, ValidationError
 from django.db import DatabaseError, transaction
+from django.db.models import UniqueConstraint
+
+from core import batch_memo
 
 # Field names never set from import input (managed by the system).
 _SKIP = {"id", "created_at", "updated_at", "tenant"}
@@ -41,17 +45,22 @@ _NON_SCOPE_MODELS = {"api.status", "auth.user", "auth.group", "contenttypes.cont
 # an ACME account key). Danbyte derives these and the API never shows them; a
 # file that set one could point a row at another row's key, and the reveal
 # would read that one (#365, #383).
-_SECRET_REF_FIELDS = {"psk_secret_path", "psk_secret_provider", "key_ref", "account_ref"}
+_SECRET_REF_FIELDS = {
+    "psk_secret_path", "psk_secret_provider", "ppk_secret_path", "ppk_secret_provider",
+    "key_ref", "account_ref",
+}
 
 
 def _exportable_fields(model):
     """Concrete fields a round-trip file carries: everything but the system
-    columns and secrets. Includes read-only columns such as ``numid``."""
+    columns, secrets and a model's ``IO_SKIP_FIELDS``. Includes read-only
+    columns such as ``numid``."""
     from core.secret_fields import is_secret_field
 
     out = []
+    skip = getattr(model, "IO_SKIP_FIELDS", ())
     for f in model._meta.concrete_fields:
-        if f.name in _SKIP or f.auto_created:
+        if f.name in _SKIP or f.name in skip or f.auto_created:
             continue
         # Credentials never round-trip through spreadsheets: no export
         # column (EncryptedJSONField decrypts on read!) and no import
@@ -147,16 +156,20 @@ def scope_fields(field) -> list:
 
 
 def _candidates(field, value, tenant, user=None):
-    """The objects ``value`` names, by the first lookup that matches any."""
+    """``(queryset, its first two rows)`` of the objects ``value`` names, by
+    the first lookup that matches any; ``(None, [])`` when none does.
+    Unordered: two are enough to tell one from many, and a model's
+    natural-name order would sort every match first."""
     base = fk_base_queryset(field, tenant, user)
     for lookup in _FK_LOOKUPS:
         try:
             qs = base.filter(**{lookup: value})
-            if qs.exists():
-                return qs
+            rows = list(qs.order_by()[:2])
+            if rows:
+                return qs, rows
         except (ValueError, TypeError, ValidationError, FieldError):
             continue
-    return None
+    return None, []
 
 
 # More same-named objects than this are not ranked in Python; the reference
@@ -164,7 +177,45 @@ def _candidates(field, value, tenant, user=None):
 _MAX_RANKED = 100
 
 
-def _resolve_fk(field, value, tenant, user=None, scope=None):
+def _only_match(related, obj, value, tenant, scope) -> bool:
+    """Whether the database's own constraints make ``obj`` the one row named
+    ``value`` in ``scope``: an interface's name is unique on its device, so
+    asking which one is meant would be a query per row of an export."""
+    names = {f.name for f in related._meta.concrete_fields}
+    if "name" not in names or "slug" in names or obj.name != value:
+        return False  # another lookup may come first (_FK_LOOKUPS)
+    try:
+        uuid.UUID(value)
+        return False  # read as an id
+    except ValueError:
+        pass
+    if "tenant" in names:
+        if str(obj.tenant_id) != str(getattr(tenant, "pk", tenant)):
+            return False
+    else:
+        from .serializers import _PARENT_TENANT_PATH
+
+        if _PARENT_TENANT_PATH.get(related.__name__, "").split("__")[0] not in scope:
+            return False
+    for name, val in scope.items():
+        have = getattr(obj, related._meta.get_field(name).attname)
+        if have is None or have != getattr(val, "pk", val):
+            return False
+    fixed = {"name", "tenant", *scope}
+    return any(s and set(s) <= fixed for s in _unique_sets(related))
+
+
+def _unique_sets(model) -> list[tuple[str, ...]]:
+    """The model's unconditional unique field sets."""
+    sets = [tuple(ut) for ut in model._meta.unique_together or ()]
+    sets += [
+        tuple(c.fields) for c in model._meta.constraints
+        if isinstance(c, UniqueConstraint) and c.fields and c.condition is None
+    ]
+    return sets
+
+
+def _resolve_fk(field, value, tenant, user=None, scope=None, memo=None, known=None):
     """The related object a cell names, or a ``ValidationError`` in plain
     words.
 
@@ -174,33 +225,56 @@ def _resolve_fk(field, value, tenant, user=None, scope=None):
     the row on the most of them wins, and a nullable one left empty counts as
     a near match, so a global VLAN still fits a site's prefix. A tie is an
     error, never a guess (#330).
+
+    ``memo`` is a dict kept over many calls that write nothing (an export):
+    what a name matches before the scope is then looked up once, not once per
+    device that has an ``eth0``. ``known`` is the object the caller expects,
+    returned without a query when no other could match.
     """
     related = field.related_model
     noun = related._meta.verbose_name
-    qs = _candidates(field, value, tenant, user)
+    memo_key = (field, str(value), str(getattr(tenant, "pk", tenant)))
+    if memo is not None and memo_key in memo:
+        qs, rows = memo[memo_key]
+    else:
+        # Within a batch of an import, what a name matches is asked once; a
+        # row that writes one of those objects makes it be asked again.
+        qs, rows = batch_memo.remember(
+            ("name", *memo_key, getattr(user, "pk", None)), [related],
+            lambda: _candidates(field, value, tenant, user))
+        if memo is not None:
+            memo[memo_key] = (qs, rows)
     if qs is None:
         raise ValidationError(f"{field.name}: no {noun} matching '{value}'.")
     scope = scope or {}
-    rows = list(qs[:2])
     if len(rows) == 1:
         return rows[0]
+    if known is not None and scope and _only_match(related, known, value, tenant, scope):
+        return known
     if scope:
-        exact = {}
-        for name, val in scope.items():
-            exact[name if val is not None else f"{name}__isnull"] = (
-                val if val is not None else True
-            )
-        rows = list(qs.filter(**exact)[:2])
-        if len(rows) == 1:
-            return rows[0]
-        if not rows:
-            ranked = _rank(qs, related, scope)
-            if ranked is not None:
-                return ranked
+        found = batch_memo.remember(
+            ("in scope", *memo_key, getattr(user, "pk", None),
+             tuple(sorted((k, str(getattr(v, "pk", v))) for k, v in scope.items()))),
+            [related], lambda: _in_scope(qs, related, scope))
+        if found is not None:
+            return found
     raise ValidationError(
         f"{field.name}: '{value}' matches more than one {noun} here; "
         "use its id to say which."
     )
+
+
+def _in_scope(qs, related, scope):
+    """The one of ``qs`` that fits ``scope``, else ``None``."""
+    exact = {}
+    for name, val in scope.items():
+        exact[name if val is not None else f"{name}__isnull"] = (
+            val if val is not None else True
+        )
+    rows = list(qs.filter(**exact).order_by()[:2])
+    if len(rows) == 1:
+        return rows[0]
+    return None if rows else _rank(qs, related, scope)
 
 
 def _rank(qs, related, scope):
@@ -263,7 +337,10 @@ def parse_json_cell(field, value):
 
 
 #: JSON list columns whose cell may also be written as ``a, b, c``.
-_CSV_LIST_FIELDS = {("api.tunneltermination", "allowed_ips")}
+_CSV_LIST_FIELDS = {
+    ("api.tunneltermination", "allowed_ips"),
+    ("api.ipsecprofile", "additional_key_exchanges"),
+}
 
 
 def _coerce(field, value, tenant, user=None, scope=None):
@@ -277,7 +354,13 @@ def _coerce(field, value, tenant, user=None, scope=None):
         return None if field.null else ""
     if field.is_relation:
         return _resolve_fk(field, value, tenant, user, scope=scope)
+    if isinstance(value, str) and field.get_internal_type() == "BooleanField":
+        value = _BOOLEANS.get(value.lower(), value)
     return field.to_python(value)
+
+
+#: How people and spreadsheets write a yes or a no, any case.
+_BOOLEANS = {"true": True, "yes": True, "1": True, "false": False, "no": False, "0": False}
 
 
 def plain_db_error(exc: BaseException) -> str:
@@ -332,6 +415,20 @@ def _build(model, tenant, row, fields, user=None):
     return obj
 
 
+def _check_local(obj, tenant, user) -> None:
+    """A new row names no entry local to another site (api.local_use)."""
+    from . import local_use
+
+    uses = local_use.uses_of(type(obj))
+    if uses is None:
+        return
+    errors = local_use.check_row(
+        type(obj), {f.name: getattr(obj, f.name) for f in obj._meta.concrete_fields},
+        None, user, tenant)
+    if errors:
+        raise ValidationError(list(errors.values()))
+
+
 def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
     fields = {f.name: f for f in _importable_fields(model)}
     created, errors = 0, []
@@ -342,6 +439,7 @@ def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
                 # The tenant is set, so uniqueness that includes it is checked
                 # here rather than surfacing as a database error (#353).
                 obj.full_clean()
+                _check_local(obj, tenant, user)
                 if not dry_run:
                     obj.save()
                 created += 1
@@ -356,6 +454,14 @@ def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
             "dry_run": dry_run}
 
 
+def sniff_delimiter(head: str) -> str:
+    """What separates the cells of a CSV file, by its header line."""
+    try:
+        return csv.Sniffer().sniff(head, delimiters=",;\t|").delimiter
+    except csv.Error:
+        return ","
+
+
 def parse_rows(content: str, fmt: str) -> list[dict]:
     """Parse uploaded text into a list of row dicts."""
     content = content or ""
@@ -368,12 +474,7 @@ def parse_rows(content: str, fmt: str) -> list[dict]:
         return [d for d in data if isinstance(d, dict)]
     # CSV - Excel writes ";" in half of Europe, so take the delimiter from
     # the header line rather than assuming a comma.
-    head = content.lstrip("\ufeff").split("\n", 1)[0]
-    try:
-        dialect = csv.Sniffer().sniff(head, delimiters=",;\t|")
-        delimiter = dialect.delimiter
-    except csv.Error:
-        delimiter = ","
+    delimiter = sniff_delimiter(content.lstrip("\ufeff").split("\n", 1)[0])
     reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff")), delimiter=delimiter)
     from .spreadsheet import csv_unescape
 

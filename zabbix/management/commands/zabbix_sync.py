@@ -1,6 +1,6 @@
 """Enqueue due Zabbix syncs.
 
-Run on a timer by danbyte-zabbix-sync.timer.
+Run every minute by the scheduler's zabbix-sync job.
 
     manage.py zabbix_sync
 """
@@ -14,6 +14,8 @@ from zabbix.sync_tasks import enqueue_due_syncs
 
 class Command(BaseCommand):
     help = "Enqueue due Zabbix provisioning syncs."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("zabbix-sync", "Zabbix sync") as run:
