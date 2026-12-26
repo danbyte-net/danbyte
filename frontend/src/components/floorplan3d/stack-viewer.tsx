@@ -25,6 +25,7 @@ import {
   useDeviceModel,
   useDeviceModels,
 } from "./device-model"
+import { ModelPortMarkers } from "./device-model-port-markers"
 import { DEVICE_SELECTED, sharedBox, sharedEdges } from "./device-mesh"
 import { FittedContent, ViewerFailed, ViewerLoading } from "./model-viewer"
 import type { ModelViewerProps, Pickers } from "./model-viewer"
@@ -49,8 +50,9 @@ import { modelTargetM } from "./world"
  * out, with the stack cables and their heads as the room draws them
  * (stack-scene; the Stacks choice shows, ghosts or hides them). The
  * current device is the viewer's own - its markers, bays, menus and
- * selection - outlined; the others are drawn plain, with a hover card
- * each and a click that selects them (the viewer's panel opens them).
+ * selection - outlined; the others have a hover card each and a click that
+ * selects them (the viewer's panel opens them), and show their ports'
+ * colours while Ports is on.
  *
  * The members come from the device's own `/api/device-leds/` answer (its
  * stack's visible members), then one request for all of them (their
@@ -352,6 +354,14 @@ function Member({
           showPlugs={!x.far}
           pluggables={pluggables}
           deviceId={x.device}
+        />
+      )}
+      {!x.current && props.outlineAll && props.markers !== false && (
+        <ModelPortMarkers
+          deviceId={x.device}
+          size={fit.size}
+          selectedPort={null}
+          outlineAll
         />
       )}
       {/* The pointer's target: one invisible box the model's size. The

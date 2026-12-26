@@ -58,7 +58,7 @@ Drag to turn, right-drag to move and scroll to zoom. See
 | **3D** | At an angle |
 | **Fit** | Shows all of it |
 | **Ports** | Marks every port |
-| **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables |
+| **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables. With **Ports** on, every member shows its port colours |
 | **Fullscreen** | |
 
 Installed modules show in their bays. Click one to see it, or right-click to change it.

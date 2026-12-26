@@ -145,7 +145,9 @@ export function ModelPortMarkers({
   transceivers?: ReadonlyMap<string, PortTransceiver>
   /** The mapped port selected in the room (its marker name), if any. */
   selectedPort: string | null
-  onSelect: (pick: MappedPortPick) => void
+  /** Without it the markers only show state and leave the pointer alone
+   * (another member of a stack). */
+  onSelect?: (pick: MappedPortPick) => void
   onFly?: (pick: MappedPortPick) => void
   /** Right-click on a port, at the pointer. */
   onMenu?: (pick: MappedPortPick, at: PointerMenuAt) => void
@@ -253,6 +255,7 @@ export function ModelPortMarkers({
       lookOf={lookOf}
       forward={ghosting}
       thickRim={outlineAll || ghosting}
+      passive={!onSelect}
       onHoverChange={(pk) => setHovered(pk?.port.name ?? null)}
       selected={selected >= 0 ? selected : null}
       onSelect={onSelect}
@@ -413,6 +416,7 @@ function MarkerMesh<TPick extends Shaped>({
   lookOf,
   forward = false,
   thickRim = false,
+  passive = false,
   onHoverChange,
   selected = null,
   onSelect,
@@ -426,6 +430,8 @@ function MarkerMesh<TPick extends Shaped>({
   forward?: boolean
   /** The thicker rim (rimWidth). */
   thickRim?: boolean
+  /** Colours only: no hover, no pick. */
+  passive?: boolean
   /** The hovered marker, or null, on a change. */
   onHoverChange?: (pick: TPick | null) => void
   /** The selected marker's index, if any. */
@@ -525,66 +531,68 @@ function MarkerMesh<TPick extends Shaped>({
     e.instanceId != null ? placed[e.instanceId] : null
   return (
     <>
-      <instancedMesh
-        // A new count needs a new buffer.
-        key={`hit-${placed.length}`}
-        ref={hitRef}
-        args={[HIT_BOX, undefined, placed.length]}
-        userData={{ [PORT_MARKERS_KEY]: true }}
-        onPointerMove={(e) => {
-          e.stopPropagation()
-          if (e.instanceId == null) return
-          // Every move, not only a new port's: crossing a quad's diagonal
-          // is a new hit to r3f, which outs the port first.
-          setHover(e.instanceId)
-          if (onSelect) document.body.style.cursor = "pointer"
-        }}
-        onPointerOut={() => {
-          setHover(null)
-          document.body.style.cursor = ""
-        }}
-        onClick={(e) => {
-          const pk = pick(e)
-          if (!pk || !onSelect) return
-          e.stopPropagation()
-          onSelect(pk)
-        }}
-        onDoubleClick={(e) => {
-          const pk = pick(e)
-          if (!pk || !onFly) return
-          e.stopPropagation()
-          onFly(pk)
-        }}
-        onPointerDown={
-          onMenu
-            ? (e) => {
-                if (e.nativeEvent.button !== 2) return
-                rightDown.current = {
-                  x: e.nativeEvent.clientX,
-                  y: e.nativeEvent.clientY,
+      {!passive && (
+        <instancedMesh
+          // A new count needs a new buffer.
+          key={`hit-${placed.length}`}
+          ref={hitRef}
+          args={[HIT_BOX, undefined, placed.length]}
+          userData={{ [PORT_MARKERS_KEY]: true }}
+          onPointerMove={(e) => {
+            e.stopPropagation()
+            if (e.instanceId == null) return
+            // Every move, not only a new port's: crossing a quad's diagonal
+            // is a new hit to r3f, which outs the port first.
+            setHover(e.instanceId)
+            if (onSelect) document.body.style.cursor = "pointer"
+          }}
+          onPointerOut={() => {
+            setHover(null)
+            document.body.style.cursor = ""
+          }}
+          onClick={(e) => {
+            const pk = pick(e)
+            if (!pk || !onSelect) return
+            e.stopPropagation()
+            onSelect(pk)
+          }}
+          onDoubleClick={(e) => {
+            const pk = pick(e)
+            if (!pk || !onFly) return
+            e.stopPropagation()
+            onFly(pk)
+          }}
+          onPointerDown={
+            onMenu
+              ? (e) => {
+                  if (e.nativeEvent.button !== 2) return
+                  rightDown.current = {
+                    x: e.nativeEvent.clientX,
+                    y: e.nativeEvent.clientY,
+                  }
                 }
-              }
-            : undefined
-        }
-        onPointerUp={
-          onMenu
-            ? (e) => {
-                const from = rightDown.current
-                rightDown.current = null
-                if (e.nativeEvent.button !== 2 || !from) return
-                const { clientX: x, clientY: y } = e.nativeEvent
-                if (Math.hypot(x - from.x, y - from.y) > MENU_SLOP_PX) return
-                const pk = pick(e)
-                if (!pk) return
-                e.stopPropagation()
-                onMenu(pk, { x, y })
-              }
-            : undefined
-        }
-      >
-        {/* Takes the pointer, draws nothing. */}
-        <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
-      </instancedMesh>
+              : undefined
+          }
+          onPointerUp={
+            onMenu
+              ? (e) => {
+                  const from = rightDown.current
+                  rightDown.current = null
+                  if (e.nativeEvent.button !== 2 || !from) return
+                  const { clientX: x, clientY: y } = e.nativeEvent
+                  if (Math.hypot(x - from.x, y - from.y) > MENU_SLOP_PX) return
+                  const pk = pick(e)
+                  if (!pk) return
+                  e.stopPropagation()
+                  onMenu(pk, { x, y })
+                }
+              : undefined
+          }
+        >
+          {/* Takes the pointer, draws nothing. */}
+          <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
+        </instancedMesh>
+      )}
       {groups.map((g) => (
         <OpeningGroup
           key={g.key}
