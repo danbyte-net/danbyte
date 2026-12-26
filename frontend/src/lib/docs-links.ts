@@ -149,6 +149,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/monitoring/checks": "features/monitoring/#the-monitoring-dashboard",
   "/monitoring/performance": "features/monitoring/#the-monitoring-dashboard",
   "/monitoring/policies": "monitoring/checks/#where-checks-apply",
+  "/monitoring/on-call": "monitoring/on-call/",
   "/monitoring/sla": "features/sla/",
   "/monitoring-engines": "monitoring/outposts/",
   "/watched-endpoints": "monitoring/certificates/",

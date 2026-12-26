@@ -1,5 +1,5 @@
 import { Combobox, valueNote } from "@/components/ui/combobox"
-import type { ComboboxOption } from "@/components/ui/combobox"
+import type { ComboboxOption, ComboboxProps } from "@/components/ui/combobox"
 import { Field, type FieldProps } from "./field"
 
 type Base = Omit<FieldProps, "children">
@@ -14,6 +14,8 @@ export interface FormComboboxProps extends Base {
   searchPlaceholder?: string
   emptyText?: string
   disabled?: boolean
+  /** Split the list by kind, as in `Combobox`. */
+  tabs?: ComboboxProps["tabs"]
   /** Optional trailing control - e.g. a <QuickAddDialog/> "+" button to create
    * the related object inline. Rendered to the right of the combobox. */
   quickAdd?: React.ReactNode
@@ -30,6 +32,7 @@ export function FormCombobox({
   searchPlaceholder,
   emptyText,
   disabled,
+  tabs,
   quickAdd,
   ...field
 }: FormComboboxProps) {
@@ -43,6 +46,7 @@ export function FormCombobox({
       searchPlaceholder={searchPlaceholder}
       emptyText={emptyText}
       disabled={disabled}
+      tabs={tabs}
     />
   )
   return (

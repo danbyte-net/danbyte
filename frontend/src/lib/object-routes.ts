@@ -174,6 +174,7 @@ const EDIT_ROUTES: Record<string, string> = {
   "monitoring.notificationchannel": "/channels/$id",
   "monitoring.maintenanceevent": "/maintenance/$id",
   "monitoring.silence": "/silences/$id",
+  "oncall.oncallteam": "/monitoring/on-call/$id",
   "monitoring.slaagreement": "/monitoring/sla/$id",
   "monitoring.slatemplate": "/monitoring/sla/templates/$id",
   "api.dependencymedium": "/dependency-media/$id",

@@ -14,6 +14,7 @@ import {
 } from "@/components/monitoring/settings-cards"
 import { MacVendorsCard } from "@/components/settings/general-cards"
 import { ConfigDriftCard } from "@/components/settings/monitoring-deployment"
+import { OnCallCard } from "@/components/settings/on-call-card"
 import { SettingsGrid } from "@/components/settings/settings-card"
 import { SettingsPage, Shown } from "@/components/settings/settings-page"
 import { HostDiscoveryCard } from "@/components/discovery/host-discovery-settings"
@@ -53,6 +54,9 @@ export const Route = createFileRoute("/settings/monitoring")({
               </Shown>
               <Shown card="monitoring.flapping">
                 <FlappingCard />
+              </Shown>
+              <Shown card="monitoring.oncall">
+                <OnCallCard />
               </Shown>
               <Shown card="monitoring.certificates">
                 <CertificateAlertsCard />

@@ -1,0 +1,99 @@
+import { useState } from "react"
+import { Link } from "@tanstack/react-router"
+
+import { badgeState, reachNow, sortNow } from "@/lib/oncall"
+import type { OnCallNowTeam } from "@/lib/oncall"
+import { useMe } from "@/lib/use-me"
+import { ColorBadge } from "@/components/cells/color-badge"
+import { Button } from "@/components/ui/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { OnCallStateBadge, ReachButtons } from "./person"
+import { useOnCallNow, useWhen } from "./use-oncall"
+
+/** Teams the pop-up lists; the page has them all. */
+const SHOWN = 5
+
+/** The top bar's word on whether somebody is on call, and who, one press
+ * away. Not there for who may not see teams, without a team, or when the
+ * tenant turned it off. */
+export function OnCallBadge() {
+  const { canDo } = useMe()
+  const { data } = useOnCallNow()
+  const [open, setOpen] = useState(false)
+  const state = canDo("oncallteam", "view") ? badgeState(data) : null
+  if (!state || !data) return null
+  return (
+    // Not there on a narrow header. Else, without room beside the search, it
+    // wraps onto a second line, which this one-line box clips, as the badges
+    // on the left do.
+    <div className="hidden h-8 min-w-0 flex-wrap items-center justify-end overflow-clip @xl:flex">
+      <span aria-hidden className="h-8" />
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2">
+            On-call
+            <OnCallStateBadge state={state} />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-88 gap-0 p-0">
+          <div className="border-b border-border px-3 py-2 text-[12px] font-semibold">
+            On call now
+          </div>
+          <ul>
+            {sortNow(data.teams)
+              .slice(0, SHOWN)
+              .map((t) => (
+                <TeamRow key={t.id} team={t} />
+              ))}
+          </ul>
+          <div className="border-t border-border p-2">
+            <Button
+              asChild
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={() => setOpen(false)}
+            >
+              <Link to="/monitoring/on-call">See all</Link>
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
+function TeamRow({ team }: { team: OnCallNowTeam }) {
+  const when = useWhen()
+  const reach = reachNow(team)
+  const on = team.state === "on"
+  return (
+    <li className="flex min-h-14 items-center gap-2 border-b border-border px-3 py-2 last:border-b-0">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <ColorBadge name={team.name} color={team.color} />
+          {on ? (
+            <span className="truncate text-[13px] font-medium">
+              {team.contact?.name}
+            </span>
+          ) : (
+            <OnCallStateBadge state={team.state} />
+          )}
+        </div>
+        {!on && reach && (
+          <p className="truncate text-xs">Fallback: {reach.name}</p>
+        )}
+        {team.end && (
+          <p className="truncate text-xs text-muted-foreground">
+            Until {when(team.end)}
+          </p>
+        )}
+      </div>
+      {reach && <ReachButtons contact={reach} />}
+    </li>
+  )
+}

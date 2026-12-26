@@ -329,6 +329,7 @@ const ROWS: Row[] = [
   ["certificate-issuers", "Certificate authorities", "Monitoring", "/api/monitoring/issuers/"],
   ["certificate-assignments", "Certificate · Assignments", "Monitoring", "/api/monitoring/certificate-assignments/", sub],
   ["certificate-bindings", "Certificate · Bindings", "Monitoring", "/api/monitoring/certificate-bindings/", sub],
+  ["oncall-teams", "On-call teams", "Monitoring", "/api/oncall/teams/"],
   ["sla-agreements", "SLA agreements", "Monitoring", "/api/monitoring/sla-agreements/"],
   ["sla-members", "SLA · Members", "Monitoring", "/api/monitoring/sla-members/", sub],
   ["sla-exclusions", "SLA · Exclusions", "Monitoring", "/api/monitoring/sla-exclusions/", sub],

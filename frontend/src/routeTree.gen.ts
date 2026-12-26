@@ -626,6 +626,9 @@ import { Route as ManufacturersIdEditRouteImport } from './routes/manufacturers.
 import { Route as ModuleTypesIdEditRouteImport } from './routes/module-types.$id_.edit'
 import { Route as MonitoringChecksIndexRouteImport } from './routes/monitoring_.checks.index'
 import { Route as MonitoringChecksIdRouteImport } from './routes/monitoring_.checks.$id'
+import { Route as MonitoringOnCallIndexRouteImport } from './routes/monitoring_.on-call.index'
+import { Route as MonitoringOnCallIdRouteImport } from './routes/monitoring_.on-call.$id'
+import { Route as MonitoringOnCallNewRouteImport } from './routes/monitoring_.on-call.new'
 import { Route as MonitoringSlaIndexRouteImport } from './routes/monitoring_.sla.index'
 import { Route as MonitoringSlaIdRouteImport } from './routes/monitoring_.sla.$id'
 import { Route as MonitoringSlaNewRouteImport } from './routes/monitoring_.sla.new'
@@ -685,6 +688,7 @@ import { Route as WirelessLanGroupsIdEditRouteImport } from './routes/wireless-l
 import { Route as WirelessLansIdEditRouteImport } from './routes/wireless-lans.$id_.edit'
 import { Route as ZonesIdEditRouteImport } from './routes/zones.$id_.edit'
 import { Route as LTenantTypeNumidRouteImport } from './routes/l.$tenant.$type.$numid'
+import { Route as MonitoringOnCallIdEditRouteImport } from './routes/monitoring_.on-call.$id_.edit'
 import { Route as MonitoringSlaIdEditRouteImport } from './routes/monitoring_.sla.$id_.edit'
 import { Route as MonitoringSlaTemplatesIdRouteImport } from './routes/monitoring_.sla.templates.$id'
 import { Route as MonitoringSlaTemplatesNewRouteImport } from './routes/monitoring_.sla.templates.new'
@@ -3781,6 +3785,21 @@ const MonitoringChecksIdRoute = MonitoringChecksIdRouteImport.update({
   path: '/monitoring/checks/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MonitoringOnCallIndexRoute = MonitoringOnCallIndexRouteImport.update({
+  id: '/monitoring_/on-call/',
+  path: '/monitoring/on-call/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitoringOnCallIdRoute = MonitoringOnCallIdRouteImport.update({
+  id: '/monitoring_/on-call/$id',
+  path: '/monitoring/on-call/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitoringOnCallNewRoute = MonitoringOnCallNewRouteImport.update({
+  id: '/monitoring_/on-call/new',
+  path: '/monitoring/on-call/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MonitoringSlaIndexRoute = MonitoringSlaIndexRouteImport.update({
   id: '/monitoring_/sla/',
   path: '/monitoring/sla/',
@@ -4077,6 +4096,11 @@ const ZonesIdEditRoute = ZonesIdEditRouteImport.update({
 const LTenantTypeNumidRoute = LTenantTypeNumidRouteImport.update({
   id: '/l/$tenant/$type/$numid',
   path: '/l/$tenant/$type/$numid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitoringOnCallIdEditRoute = MonitoringOnCallIdEditRouteImport.update({
+  id: '/monitoring_/on-call/$id_/edit',
+  path: '/monitoring/on-call/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MonitoringSlaIdEditRoute = MonitoringSlaIdEditRouteImport.update({
@@ -4732,6 +4756,8 @@ export interface FileRoutesByFullPath {
   '/manufacturers/$id/edit': typeof ManufacturersIdEditRoute
   '/module-types/$id/edit': typeof ModuleTypesIdEditRoute
   '/monitoring/checks/$id': typeof MonitoringChecksIdRoute
+  '/monitoring/on-call/$id': typeof MonitoringOnCallIdRoute
+  '/monitoring/on-call/new': typeof MonitoringOnCallNewRoute
   '/monitoring/sla/$id': typeof MonitoringSlaIdRoute
   '/monitoring/sla/new': typeof MonitoringSlaNewRoute
   '/ospf-areas/$id/edit': typeof OspfAreasIdEditRoute
@@ -4790,8 +4816,10 @@ export interface FileRoutesByFullPath {
   '/wireless-lans/$id/edit': typeof WirelessLansIdEditRoute
   '/zones/$id/edit': typeof ZonesIdEditRoute
   '/monitoring/checks/': typeof MonitoringChecksIndexRoute
+  '/monitoring/on-call/': typeof MonitoringOnCallIndexRoute
   '/monitoring/sla/': typeof MonitoringSlaIndexRoute
   '/l/$tenant/$type/$numid': typeof LTenantTypeNumidRoute
+  '/monitoring/on-call/$id/edit': typeof MonitoringOnCallIdEditRoute
   '/monitoring/sla/$id/edit': typeof MonitoringSlaIdEditRoute
   '/monitoring/sla/templates/$id': typeof MonitoringSlaTemplatesIdRoute
   '/monitoring/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
@@ -5331,6 +5359,8 @@ export interface FileRoutesByTo {
   '/manufacturers/$id/edit': typeof ManufacturersIdEditRoute
   '/module-types/$id/edit': typeof ModuleTypesIdEditRoute
   '/monitoring/checks/$id': typeof MonitoringChecksIdRoute
+  '/monitoring/on-call/$id': typeof MonitoringOnCallIdRoute
+  '/monitoring/on-call/new': typeof MonitoringOnCallNewRoute
   '/monitoring/sla/$id': typeof MonitoringSlaIdRoute
   '/monitoring/sla/new': typeof MonitoringSlaNewRoute
   '/ospf-areas/$id/edit': typeof OspfAreasIdEditRoute
@@ -5389,8 +5419,10 @@ export interface FileRoutesByTo {
   '/wireless-lans/$id/edit': typeof WirelessLansIdEditRoute
   '/zones/$id/edit': typeof ZonesIdEditRoute
   '/monitoring/checks': typeof MonitoringChecksIndexRoute
+  '/monitoring/on-call': typeof MonitoringOnCallIndexRoute
   '/monitoring/sla': typeof MonitoringSlaIndexRoute
   '/l/$tenant/$type/$numid': typeof LTenantTypeNumidRoute
+  '/monitoring/on-call/$id/edit': typeof MonitoringOnCallIdEditRoute
   '/monitoring/sla/$id/edit': typeof MonitoringSlaIdEditRoute
   '/monitoring/sla/templates/$id': typeof MonitoringSlaTemplatesIdRoute
   '/monitoring/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
@@ -6016,6 +6048,8 @@ export interface FileRoutesById {
   '/manufacturers/$id_/edit': typeof ManufacturersIdEditRoute
   '/module-types/$id_/edit': typeof ModuleTypesIdEditRoute
   '/monitoring_/checks/$id': typeof MonitoringChecksIdRoute
+  '/monitoring_/on-call/$id': typeof MonitoringOnCallIdRoute
+  '/monitoring_/on-call/new': typeof MonitoringOnCallNewRoute
   '/monitoring_/sla/$id': typeof MonitoringSlaIdRoute
   '/monitoring_/sla/new': typeof MonitoringSlaNewRoute
   '/ospf-areas/$id_/edit': typeof OspfAreasIdEditRoute
@@ -6074,8 +6108,10 @@ export interface FileRoutesById {
   '/wireless-lans/$id_/edit': typeof WirelessLansIdEditRoute
   '/zones/$id_/edit': typeof ZonesIdEditRoute
   '/monitoring_/checks/': typeof MonitoringChecksIndexRoute
+  '/monitoring_/on-call/': typeof MonitoringOnCallIndexRoute
   '/monitoring_/sla/': typeof MonitoringSlaIndexRoute
   '/l/$tenant/$type/$numid': typeof LTenantTypeNumidRoute
+  '/monitoring_/on-call/$id_/edit': typeof MonitoringOnCallIdEditRoute
   '/monitoring_/sla/$id_/edit': typeof MonitoringSlaIdEditRoute
   '/monitoring_/sla/templates/$id': typeof MonitoringSlaTemplatesIdRoute
   '/monitoring_/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
@@ -6702,6 +6738,8 @@ export interface FileRouteTypes {
     | '/manufacturers/$id/edit'
     | '/module-types/$id/edit'
     | '/monitoring/checks/$id'
+    | '/monitoring/on-call/$id'
+    | '/monitoring/on-call/new'
     | '/monitoring/sla/$id'
     | '/monitoring/sla/new'
     | '/ospf-areas/$id/edit'
@@ -6760,8 +6798,10 @@ export interface FileRouteTypes {
     | '/wireless-lans/$id/edit'
     | '/zones/$id/edit'
     | '/monitoring/checks/'
+    | '/monitoring/on-call/'
     | '/monitoring/sla/'
     | '/l/$tenant/$type/$numid'
+    | '/monitoring/on-call/$id/edit'
     | '/monitoring/sla/$id/edit'
     | '/monitoring/sla/templates/$id'
     | '/monitoring/sla/templates/new'
@@ -7301,6 +7341,8 @@ export interface FileRouteTypes {
     | '/manufacturers/$id/edit'
     | '/module-types/$id/edit'
     | '/monitoring/checks/$id'
+    | '/monitoring/on-call/$id'
+    | '/monitoring/on-call/new'
     | '/monitoring/sla/$id'
     | '/monitoring/sla/new'
     | '/ospf-areas/$id/edit'
@@ -7359,8 +7401,10 @@ export interface FileRouteTypes {
     | '/wireless-lans/$id/edit'
     | '/zones/$id/edit'
     | '/monitoring/checks'
+    | '/monitoring/on-call'
     | '/monitoring/sla'
     | '/l/$tenant/$type/$numid'
+    | '/monitoring/on-call/$id/edit'
     | '/monitoring/sla/$id/edit'
     | '/monitoring/sla/templates/$id'
     | '/monitoring/sla/templates/new'
@@ -7985,6 +8029,8 @@ export interface FileRouteTypes {
     | '/manufacturers/$id_/edit'
     | '/module-types/$id_/edit'
     | '/monitoring_/checks/$id'
+    | '/monitoring_/on-call/$id'
+    | '/monitoring_/on-call/new'
     | '/monitoring_/sla/$id'
     | '/monitoring_/sla/new'
     | '/ospf-areas/$id_/edit'
@@ -8043,8 +8089,10 @@ export interface FileRouteTypes {
     | '/wireless-lans/$id_/edit'
     | '/zones/$id_/edit'
     | '/monitoring_/checks/'
+    | '/monitoring_/on-call/'
     | '/monitoring_/sla/'
     | '/l/$tenant/$type/$numid'
+    | '/monitoring_/on-call/$id_/edit'
     | '/monitoring_/sla/$id_/edit'
     | '/monitoring_/sla/templates/$id'
     | '/monitoring_/sla/templates/new'
@@ -8336,6 +8384,8 @@ export interface RootRouteChildren {
   IpsIdEditRoute: typeof IpsIdEditRoute
   MaintenanceIdEditRoute: typeof MaintenanceIdEditRoute
   MonitoringChecksIdRoute: typeof MonitoringChecksIdRoute
+  MonitoringOnCallIdRoute: typeof MonitoringOnCallIdRoute
+  MonitoringOnCallNewRoute: typeof MonitoringOnCallNewRoute
   MonitoringSlaIdRoute: typeof MonitoringSlaIdRoute
   MonitoringSlaNewRoute: typeof MonitoringSlaNewRoute
   PSlugSplatRoute: typeof PSlugSplatRoute
@@ -8352,8 +8402,10 @@ export interface RootRouteChildren {
   VmGroupsIdEditRoute: typeof VmGroupsIdEditRoute
   VulnerabilitiesExceptionsIdRoute: typeof VulnerabilitiesExceptionsIdRoute
   MonitoringChecksIndexRoute: typeof MonitoringChecksIndexRoute
+  MonitoringOnCallIndexRoute: typeof MonitoringOnCallIndexRoute
   MonitoringSlaIndexRoute: typeof MonitoringSlaIndexRoute
   LTenantTypeNumidRoute: typeof LTenantTypeNumidRoute
+  MonitoringOnCallIdEditRoute: typeof MonitoringOnCallIdEditRoute
   MonitoringSlaIdEditRoute: typeof MonitoringSlaIdEditRoute
   MonitoringSlaTemplatesIdRoute: typeof MonitoringSlaTemplatesIdRoute
   MonitoringSlaTemplatesNewRoute: typeof MonitoringSlaTemplatesNewRoute
@@ -12682,6 +12734,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MonitoringChecksIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/monitoring_/on-call/': {
+      id: '/monitoring_/on-call/'
+      path: '/monitoring/on-call'
+      fullPath: '/monitoring/on-call/'
+      preLoaderRoute: typeof MonitoringOnCallIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitoring_/on-call/$id': {
+      id: '/monitoring_/on-call/$id'
+      path: '/monitoring/on-call/$id'
+      fullPath: '/monitoring/on-call/$id'
+      preLoaderRoute: typeof MonitoringOnCallIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitoring_/on-call/new': {
+      id: '/monitoring_/on-call/new'
+      path: '/monitoring/on-call/new'
+      fullPath: '/monitoring/on-call/new'
+      preLoaderRoute: typeof MonitoringOnCallNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/monitoring_/sla/': {
       id: '/monitoring_/sla/'
       path: '/monitoring/sla'
@@ -13093,6 +13166,13 @@ declare module '@tanstack/react-router' {
       path: '/l/$tenant/$type/$numid'
       fullPath: '/l/$tenant/$type/$numid'
       preLoaderRoute: typeof LTenantTypeNumidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitoring_/on-call/$id_/edit': {
+      id: '/monitoring_/on-call/$id_/edit'
+      path: '/monitoring/on-call/$id/edit'
+      fullPath: '/monitoring/on-call/$id/edit'
+      preLoaderRoute: typeof MonitoringOnCallIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/monitoring_/sla/$id_/edit': {
@@ -15000,6 +15080,8 @@ const rootRouteChildren: RootRouteChildren = {
   IpsIdEditRoute: IpsIdEditRoute,
   MaintenanceIdEditRoute: MaintenanceIdEditRoute,
   MonitoringChecksIdRoute: MonitoringChecksIdRoute,
+  MonitoringOnCallIdRoute: MonitoringOnCallIdRoute,
+  MonitoringOnCallNewRoute: MonitoringOnCallNewRoute,
   MonitoringSlaIdRoute: MonitoringSlaIdRoute,
   MonitoringSlaNewRoute: MonitoringSlaNewRoute,
   PSlugSplatRoute: PSlugSplatRoute,
@@ -15016,8 +15098,10 @@ const rootRouteChildren: RootRouteChildren = {
   VmGroupsIdEditRoute: VmGroupsIdEditRoute,
   VulnerabilitiesExceptionsIdRoute: VulnerabilitiesExceptionsIdRoute,
   MonitoringChecksIndexRoute: MonitoringChecksIndexRoute,
+  MonitoringOnCallIndexRoute: MonitoringOnCallIndexRoute,
   MonitoringSlaIndexRoute: MonitoringSlaIndexRoute,
   LTenantTypeNumidRoute: LTenantTypeNumidRoute,
+  MonitoringOnCallIdEditRoute: MonitoringOnCallIdEditRoute,
   MonitoringSlaIdEditRoute: MonitoringSlaIdEditRoute,
   MonitoringSlaTemplatesIdRoute: MonitoringSlaTemplatesIdRoute,
   MonitoringSlaTemplatesNewRoute: MonitoringSlaTemplatesNewRoute,
