@@ -117,6 +117,7 @@ def _counts(layout: dict) -> dict:
         "shown": len([c for c in order if c not in hidden]),
         "hidden": len(hidden),
         "pinned": len(layout.get("pinned", [])),
+        "widths": len(layout.get("widths") or {}),
     }
 
 

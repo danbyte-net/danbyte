@@ -12,6 +12,8 @@ export interface PresetTableCounts {
   shown: number
   hidden: number
   pinned: number
+  /** Columns with a set width. */
+  widths: number
 }
 
 export interface LayoutPreset {

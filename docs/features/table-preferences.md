@@ -30,6 +30,14 @@ Every list in Danbyte works the same way. Here is how to choose the columns, fil
 
 Press the pin beside a column to keep it at the left when you scroll sideways.
 
+### Change the width {#column-width}
+
+Drag the right edge of a column head to make the column wider or narrower. Double-click the edge to go back to the automatic width.
+**Reset** in the **Columns** menu does this for all columns.
+
+With the keyboard: go to the edge with ++tab++, press ++left++ or ++right++ to change the width, and ++enter++ for the automatic width. ++up++ and
+++down++ go to the edge of another column.
+
 
 ## Filter {#filter-rail}
 

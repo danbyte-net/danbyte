@@ -19,6 +19,7 @@ Other lists load at most 10,000 rows, and IP addresses 1,000 (`lib/list-cap.ts`)
 - The list of extra columns is made from what the rows hold (`GET /api/list-fields/`, `lib/list-fields.ts`). Nobody keeps it up by hand. It adds no data: only what the list already sends.
 - A saved layout remembers which columns it knew and which were hidden. A column that is new since then gets its own default: built-in ones are shown, fields and custom fields are hidden.
 - Pinned columns (`lib/column-pins.ts`) take at most 60 % of the width, so that there is always something left to scroll. Under 640 px they are ignored.
+- Column widths (`lib/column-widths.ts`) are kept in the saved layout, for the resized columns only. The other columns stay automatic. Printing and downloads don't use them.
 - Hidden filters are stored like a layout, as `facets-<list>`.
 
 ## Filters in the address

@@ -184,7 +184,7 @@ Your columns as the default for some users, groups or everyone.
 | **Weight** | If two presets apply to a user, the lower weight is used, then the name. | 100 |
 | **Description** |  | Empty |
 | **Assigned to** | Users, groups or everyone. | Nobody |
-| **Tables** | Copies the columns, order and pinned columns of each table you choose. | None |
+| **Tables** | Copies the columns, order, widths and pinned columns of each table you choose. | None |
 
 More: [Layout presets (administrators)](../features/table-preferences.md#shared-defaults-administrators).
 

@@ -26,6 +26,12 @@ from django.views.decorators.http import require_http_methods
 from api.views import _get_active_tenant
 from .models import UserPreference
 
+# The same limits as frontend/src/lib/column-widths.ts.
+MIN_WIDTH = 48
+MAX_WIDTH = 2000
+MAX_WIDTHS = 500
+MAX_COLUMN_ID = 200
+
 
 @login_required
 @require_http_methods(["GET"])
@@ -98,7 +104,30 @@ def _validate_payload(raw_body: bytes) -> dict:
         ):
             raise ValueError("pinned must be a list of strings")
         out["pinned"] = list(dict.fromkeys(pinned))
+    # Column id → width in pixels, for the columns someone resized. Optional,
+    # like pins.
+    if "widths" in data:
+        widths = data["widths"]
+        if not isinstance(widths, dict):
+            raise ValueError("widths must be an object of column id to pixels")
+        if len(widths) > MAX_WIDTHS:
+            raise ValueError(f"widths holds at most {MAX_WIDTHS} columns")
+        if not all(_is_width(k, v) for k, v in widths.items()):
+            raise ValueError(
+                f"widths must be whole pixels from {MIN_WIDTH} to {MAX_WIDTH}"
+            )
+        out["widths"] = widths
     return out
+
+
+def _is_width(column, px) -> bool:
+    return (
+        isinstance(column, str)
+        and 0 < len(column) <= MAX_COLUMN_ID
+        and isinstance(px, int)
+        and not isinstance(px, bool)
+        and MIN_WIDTH <= px <= MAX_WIDTH
+    )
 
 
 def _effective_pref(user, tenant, table_id):
@@ -146,6 +175,9 @@ def clean_layout(raw) -> dict | None:
         if not isinstance(val, list):
             return None
         out[key] = [x for x in val if isinstance(x, str)]
+    widths = raw.get("widths")
+    if isinstance(widths, dict):
+        out["widths"] = {k: v for k, v in widths.items() if _is_width(k, v)}
     if "order" not in out and "hidden" not in out:
         return None
     out.setdefault("order", [])
@@ -286,6 +318,14 @@ def column_pref(request, table_id):
         payload = _validate_payload(request.body)
     except ValueError as e:
         return HttpResponseBadRequest(str(e))
+    # A page from before pins or widths existed does not send them. It must not
+    # take them away: what is left out stays as the user has it now. To clear
+    # them, send them empty.
+    if not {"pinned", "widths"} <= payload.keys():
+        now = clean_layout(resolve_pref(request.user, tenant, table_id)[0]) or {}
+        payload = {
+            **{k: now[k] for k in ("pinned", "widths") if k in now}, **payload,
+        }
     obj, _ = UserPreference.objects.update_or_create(
         user=request.user, tenant=tenant, table_id=table_id,
         defaults={"data": payload},
