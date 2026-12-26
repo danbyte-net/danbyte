@@ -104,7 +104,8 @@ Two workers can't send a step twice: the lock is held while a step is planned an
 | The process dies between claim and result | After 5 minutes the message is sent again. **If it died after the mail server took the mail, the person gets it twice.** That is on purpose: the other choice is an alert that nobody gets. After 3 times it has failed |
 | The mail server refuses the address or the mail for good (5xx) | `failed`. The next person is asked at once |
 | It refuses it for now (4xx), or something unknown goes wrong | Again the next minute, 3 times. Then `failed` |
-| The server can't be reached, or refuses the login | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once |
+| The server can't be reached, refuses the login, or doesn't support the encryption that is set | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once |
+| Nobody of the team could be reached | The steps start again after an hour, until somebody got the alert or it is over |
 
 The ordinary recipients of the channel get their mail as before. An address that just got the same alert as the person on call is left out of it.
 

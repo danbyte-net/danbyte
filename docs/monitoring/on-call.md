@@ -53,7 +53,7 @@ A line on top of the on-call page says when no mails can go out, with a link to 
 
 The mails stop when somebody acknowledges the alert, when it is resolved, and while it is silenced or in maintenance.
 When a silence ends and the alert is still open, they start again with the person on call.
-When a mail can't be sent, the next person gets it at once.
+When a mail can't be sent, the next person gets it at once. If it reaches nobody, Danbyte tries again every hour.
 
 ### Acknowledge from the mail
 

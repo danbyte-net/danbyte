@@ -461,11 +461,43 @@ class FailureTests(Alerts):
         self.assertEqual(row.status, "failed")
         self.assertIn("no such user", row.error)
 
-    def test_everybody_refused_stops(self):
-        with self.failing(smtplib.SMTPRecipientsRefused({"a": (550, b"no")})):
+    def test_everybody_refused_starts_again_after_an_hour(self):
+        with self.failing(smtplib.SMTPRecipientsRefused({"a": (550, b"relay denied")})):
             self.begin(self.alert())
-        self.assertEqual(self.rows(), [("Anna", "on_call", "failed"), ("Bo", "second", "failed"),
-                                       ("Boss", "fallback", "failed")])
+            self.assertEqual(self.rows(), [
+                ("Anna", "on_call", "failed"), ("Bo", "second", "failed"),
+                ("Boss", "fallback", "failed")])
+            self.later(50)
+        self.assertEqual(AlertDelivery.objects.count(), 3)
+        self.later(62)
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_nobody_there_is_looked_at_again(self):
+        """Nobody has an address, and then somebody gets one."""
+        Contact.objects.update(email="")
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), [])
+        Contact.objects.filter(pk=self.anna.pk).update(email="anna@example.com")
+        self.later(30)
+        self.assertEqual(self.to(), [])
+        self.later(62)
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_once_somebody_has_it_the_last_failure_ends_it(self):
+        no = smtplib.SMTPRecipientsRefused({"a": (550, b"no such user")})
+        with self.failing(no, "boss"):
+            self.begin(self.alert())
+            for m in (16, 32, 95, 200):
+                self.later(m)
+        self.assertEqual(self.to(), ["anna", "bo"])
+        self.assertEqual(OnCallAlert.objects.get().state, "done")
+
+    def test_what_the_server_does_not_support_is_not_the_persons_fault(self):
+        for text, whose in (("STARTTLS extension not supported by server.", steps.THE_SERVER),
+                            ("SMTP AUTH extension not supported by server.", steps.THE_SERVER),
+                            ("SMTPUTF8 not supported by server", steps.FOR_GOOD)):
+            self.assertEqual(steps.failure(smtplib.SMTPNotSupportedError(text)), whose, text)
 
     def test_refused_for_now_is_tried_three_times(self):
         later = smtplib.SMTPRecipientsRefused({"a": (451, b"try later")})

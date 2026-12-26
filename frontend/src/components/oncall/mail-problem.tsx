@@ -24,7 +24,10 @@ export function MailProblem() {
           <>
             No alert mails: there is no mail server.{" "}
             {canManage && (
-              <Link {...toSetting("email.server")} className="link">
+              <Link
+                {...toSetting("email.server")}
+                className="underline underline-offset-2"
+              >
                 Mail server
               </Link>
             )}
@@ -36,7 +39,7 @@ export function MailProblem() {
               <Link
                 to="/alerts"
                 search={{ tab: "channels" } as never}
-                className="link"
+                className="underline underline-offset-2"
               >
                 Channels
               </Link>

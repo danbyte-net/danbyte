@@ -52,6 +52,8 @@ LEASE = dt.timedelta(minutes=5)
 #: How often one message is tried when it is this message that fails. A mail
 #: server that doesn't answer is tried for as long as the alert is open.
 MAX_TRIES = 3
+#: When nobody could be reached, the steps start again after this.
+NOBODY = dt.timedelta(hours=1)
 #: How far back a turn may have begun for a handover mail.
 HANDOVER_WINDOW = dt.timedelta(minutes=60)
 #: A mail to the person on call this fresh keeps the same alert out of the
@@ -355,7 +357,9 @@ def _ask(due, tenant_id, now) -> list:
         r.state = r.DONE if ask.step == 3 else r.WAITING
         r.next_at = None if ask.step == 3 else now + dt.timedelta(minutes=r.team.step_minutes)
         if ask.contact is None:
-            log.warning("alert %s: nobody of team %s can be reached", r.alert_id, r.team_id)
+            if not asked:
+                log.warning("alert %s: nobody of team %s was reached", r.alert_id, r.team_id)
+                _again(r, now, now + NOBODY)
             continue
         out.append(_message(
             tenant_id, r.team, book.contacts, ask.contact, ask.reason, step=ask.step,
@@ -487,17 +491,24 @@ class Mail:
 
 def _advance(messages, now, *, sent: bool) -> None:
     """The clock of a step runs from the moment its mail was sent. When it
-    can't be sent, the next step is due at once."""
+    can't be sent, the next step is due at once. After the last one the steps
+    start again later, unless somebody got the alert."""
     steps = {(d.alert_id, d.team_id, d.round, d.step) for d in messages if d.step}
     if not steps:
         return
     rows = [r for r in OnCallAlert.objects.filter(
                 alert__in={s[0] for s in steps}, team__in={s[1] for s in steps},
-                state=OnCallAlert.WAITING).select_related("team")
+                state__in=[OnCallAlert.WAITING] if sent else [OnCallAlert.WAITING, OnCallAlert.DONE],
+            ).select_related("team")
             if (r.alert_id, r.team_id, r.round, r.step) in steps]
+    past = _Past([r for r in rows if r.state == r.DONE])
     for r in rows:
-        r.next_at = now + dt.timedelta(minutes=r.team.step_minutes) if sent else now
-    OnCallAlert.objects.bulk_update(rows, ["next_at"], batch_size=500)
+        if r.state == r.WAITING:
+            r.next_at = now + dt.timedelta(minutes=r.team.step_minutes) if sent else now
+        elif not past.of(r)[0]:
+            _again(r, now, now + NOBODY)
+    OnCallAlert.objects.bulk_update(
+        rows, ["state", "step", "round", "round_at", "next_at"], batch_size=500)
 
 
 def _give_up(messages, now, status, text) -> None:
@@ -579,7 +590,10 @@ def failure(exc: Exception) -> str:
         return FOR_GOOD if codes and min(codes) >= 500 else THIS_MAIL
     if isinstance(exc, smtplib.SMTPDataError):
         return FOR_GOOD if exc.smtp_code >= 500 else THIS_MAIL
-    if isinstance(exc, (UnicodeError, smtplib.SMTPNotSupportedError)):
+    # The server can't take this address. What else it doesn't support, such as
+    # STARTTLS or a login, is the same for everybody.
+    if isinstance(exc, UnicodeError) or (
+            isinstance(exc, smtplib.SMTPNotSupportedError) and "SMTPUTF8" in str(exc)):
         return FOR_GOOD
     # The guard on addresses of mail servers raises a ValueError of its own.
     from core.ssrf import SSRFError
