@@ -806,6 +806,20 @@ When a check that goes up and down counts as flapping.
 
 More: [Flapping](../monitoring/alerts.md#flapping).
 
+### On-call {#monitoring-oncall}
+
+**Settings → Monitoring → Alerts → On-call**  
+Level: tenant. Who: administrators of the tenant.
+
+The badge appears when the tenant has an on-call team, for people who may view teams.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Show On-call in the top bar** |  | On |
+| **Hide it when nobody is on call** |  | Off |
+
+More: [The badge in the top bar](../monitoring/on-call.md#the-badge-in-the-top-bar).
+
 ### Certificates {#monitoring-certificates}
 
 **Settings → Monitoring → Alerts → Certificates**  

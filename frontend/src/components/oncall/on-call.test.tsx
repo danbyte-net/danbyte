@@ -1,0 +1,350 @@
+// @vitest-environment jsdom
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router"
+import type { ReactNode } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import type {
+  OnCallContact,
+  OnCallGap,
+  OnCallNow,
+  OnCallTeam,
+  ShiftDraft,
+} from "@/lib/oncall"
+import { OnCallBadge } from "./on-call-badge"
+import { GapList } from "./on-call-now"
+import { ShiftDialog } from "./shift-dialog"
+import { OnCallTeamForm } from "./team-form"
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+;(globalThis as unknown as Record<string, unknown>).ResizeObserver ??=
+  ResizeObserverStub
+if (!("scrollIntoView" in Element.prototype))
+  (Element.prototype as unknown as Record<string, unknown>).scrollIntoView =
+    () => {}
+
+const { apiMock, denied } = vi.hoisted(() => ({
+  apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
+  denied: new Set<string>(),
+}))
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  api: (await import("@/lib/test-page-size")).stripPageSize(apiMock),
+}))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({
+    me: { username: "alice", perms: [], permissions: {}, datetime: null },
+    canDo: (type: string, action: string) => !denied.has(`${type}.${action}`),
+    humanIds: false,
+  }),
+}))
+
+const person = (id: string, name: string, over = {}): OnCallContact => ({
+  id,
+  name,
+  phone: "+45 20 11 22 33",
+  email: `${id}@example.org`,
+  user_id: null,
+  ...over,
+})
+const ANN = person("ann", "Ann Holm")
+const BEN = person("ben", "Ben Keller")
+const EVE = person("eve", "Eve Madsen", { phone: "+45 70 10 10 10" })
+
+const NOW: OnCallNow = {
+  enabled: true,
+  hide_when_empty: false,
+  active: true,
+  teams: [
+    {
+      id: "t1",
+      name: "Network",
+      color: "#2563eb",
+      state: "on",
+      contact: ANN,
+      start: "2026-12-21T07:00:00Z",
+      end: "2099-12-28T07:00:00Z",
+      reason: null,
+      uses_fallback: false,
+      fallback: EVE,
+      next: null,
+    },
+    {
+      id: "t2",
+      name: "Servers",
+      color: "#16a34a",
+      state: "gap",
+      contact: null,
+      start: "2026-12-21T07:00:00Z",
+      end: null,
+      reason: "nobody",
+      uses_fallback: false,
+      fallback: EVE,
+      next: null,
+    },
+  ],
+}
+
+const list = (results: unknown[]) => ({
+  count: results.length,
+  next: null,
+  previous: null,
+  results,
+})
+
+let now: OnCallNow
+let sent: { path: string; method: string; body: Record<string, unknown> }[]
+/** What a write answers; throws to refuse. */
+let write: (path: string) => unknown
+
+beforeEach(() => {
+  now = NOW
+  sent = []
+  denied.clear()
+  write = () => ({ id: "t9", name: "New" })
+  apiMock.mockImplementation((path, init) => {
+    if (init?.method) {
+      sent.push({
+        path,
+        method: init.method,
+        body: init.body ? JSON.parse(init.body as string) : {},
+      })
+      return Promise.resolve().then(() => write(path))
+    }
+    if (path === "/api/oncall/current/") return Promise.resolve(now)
+    if (path.startsWith("/api/contacts/"))
+      return Promise.resolve(
+        list([ANN, BEN, EVE, { ...person("dea", "Dea Friis"), email: "" }])
+      )
+    if (path.startsWith("/api/timezones/"))
+      return Promise.resolve({ timezones: ["UTC"] })
+    return Promise.resolve(list([]))
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+function show(ui: ReactNode) {
+  const root = createRootRoute()
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => ui,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>
+  )
+}
+
+describe("the badge", () => {
+  it("says Active and lists who to call, gaps first", async () => {
+    show(<OnCallBadge />)
+    fireEvent.click(await screen.findByRole("button", { name: /Active/ }))
+    const rows = await screen.findAllByRole("listitem")
+    expect(rows[0].textContent).toContain("ServersNobodyFallback: Eve Madsen")
+    expect(rows[1].textContent).toContain("NetworkAnn Holm")
+    expect(
+      screen.getByRole("link", { name: "Call Eve Madsen" }).getAttribute("href")
+    ).toBe("tel:+4570101010")
+    expect(
+      screen.getByRole("link", { name: "Email Ann Holm" }).getAttribute("href")
+    ).toBe("mailto:ann@example.org")
+  })
+
+  it("says Nobody when no team has anybody", async () => {
+    now = { ...NOW, active: false, teams: [NOW.teams[1]] }
+    show(<OnCallBadge />)
+    await screen.findByRole("button", { name: /Nobody/ })
+  })
+
+  it("is not there, and asks nothing, without the right to view", async () => {
+    denied.add("oncallteam.view")
+    show(
+      <>
+        <p>bar</p>
+        <OnCallBadge />
+      </>
+    )
+    await screen.findByText("bar")
+    expect(screen.queryByText("On-call")).toBeNull()
+    expect(apiMock).not.toHaveBeenCalledWith("/api/oncall/current/")
+  })
+})
+
+it("fills a gap with a shift for its team and time", async () => {
+  const gap: OnCallGap = {
+    team: { id: "t2", name: "Servers", color: "#16a34a" },
+    start: "2099-12-28T07:00:00.000Z",
+    end: "2099-12-29T07:00:00.000Z",
+    reason: "no_email",
+    contact: ANN,
+    fallback: EVE,
+  }
+  const onFill = vi.fn<(d: ShiftDraft) => void>()
+  const list_ = show(<GapList gaps={[gap]} onFill={onFill} />)
+  await screen.findByText("Ann Holm: no email")
+  fireEvent.click(screen.getByRole("button", { name: "Fill" }))
+  const draft = onFill.mock.calls[0][0]
+  list_.unmount()
+
+  const onClose = vi.fn()
+  show(<ShiftDialog draft={draft} teams={[gap.team]} onClose={onClose} />)
+  fireEvent.click(await screen.findByRole("combobox", { name: /Person/ }))
+  // Somebody who can't be reached says why.
+  await screen.findByRole("option", { name: /^Dea Friis.*No email$/ })
+  fireEvent.click(screen.getByText("Ben Keller"))
+  fireEvent.click(screen.getByRole("button", { name: "Add" }))
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  expect(sent).toEqual([
+    {
+      path: "/api/oncall/shifts/",
+      method: "POST",
+      body: {
+        team_id: "t2",
+        contact_id: "ben",
+        start: gap.start,
+        end: gap.end,
+        is_cover: true,
+        note: "",
+      },
+    },
+  ])
+})
+
+const TEAM: OnCallTeam = {
+  id: "t1",
+  name: "Network",
+  color: "#2563eb",
+  description: "",
+  site: null,
+  timezone: "UTC",
+  fallback: EVE,
+  hours: {},
+  outside_hours: "wait",
+  step_minutes: 15,
+  second: null,
+  rotations: [
+    {
+      id: "r1",
+      team_id: "t1",
+      starts_on: "2099-01-05",
+      handover_time: "08:00",
+      turn_days: 7,
+      members: [ANN, BEN],
+    },
+  ],
+  now: null,
+}
+
+describe("the team form", () => {
+  it("leaves the rotation alone when it didn't change", async () => {
+    const onSaved = vi.fn()
+    show(<OnCallTeamForm team={TEAM} onSaved={onSaved} onCancel={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: "Net" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      "PATCH /api/oncall/teams/t1/",
+    ])
+    expect(sent[0].body).toMatchObject({ name: "Net", fallback_id: "eve" })
+  })
+
+  it("changes a rotation that has not begun, in the new order", async () => {
+    const onSaved = vi.fn()
+    show(<OnCallTeamForm team={TEAM} onSaved={onSaved} onCancel={vi.fn()} />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Move Ben Keller up" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(sent[1]).toMatchObject({
+      method: "PATCH",
+      path: "/api/oncall/rotations/r1/",
+      body: { starts_on: "2099-01-05", member_ids: ["ben", "ann"] },
+    })
+  })
+
+  it("adds a new rotation from the next handover to one that runs", async () => {
+    const begun = { ...TEAM.rotations[0], starts_on: "2020-01-06" }
+    show(
+      <OnCallTeamForm
+        team={{ ...TEAM, rotations: [begun] }}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: /^Move .* down$/ }))[0]
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toMatchObject({
+      method: "POST",
+      path: "/api/oncall/rotations/",
+    })
+    const start = Date.parse(`${sent[1].body.starts_on as string}T08:00:00Z`)
+    expect(start).toBeGreaterThan(Date.now())
+    expect(start - Date.now()).toBeLessThanOrEqual(7 * 86_400_000)
+  })
+
+  it("does not add the team twice when its rotation was refused", async () => {
+    write = (path) => {
+      if (path.includes("rotations")) throw new Error("refused")
+      return { id: "t9", name: "New" }
+    }
+    show(<OnCallTeamForm onSaved={vi.fn()} onCancel={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: "New" },
+    })
+    for (const [field, who] of [
+      ["Add a person", "Ann Holm"],
+      [/Fallback/, "Eve Madsen"],
+    ] as const) {
+      fireEvent.click(screen.getByRole("combobox", { name: field }))
+      fireEvent.click(await screen.findByRole("option", { name: who }))
+    }
+    const save = screen.getByRole("button", { name: "Create team" })
+    fireEvent.click(save)
+    await waitFor(() => expect(sent).toHaveLength(2))
+    await waitFor(() => expect(save).toHaveProperty("disabled", false))
+    fireEvent.click(save)
+    await waitFor(() => expect(sent).toHaveLength(4))
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      "POST /api/oncall/teams/",
+      "POST /api/oncall/rotations/",
+      "PATCH /api/oncall/teams/t9/",
+      "POST /api/oncall/rotations/",
+    ])
+  })
+})

@@ -1,0 +1,383 @@
+import { useState } from "react"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { CalendarDays, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+
+import { api } from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
+import { apiErrorToast } from "@/lib/api-toast"
+import { useDateFormat } from "@/lib/datetime"
+import {
+  WEEKDAY_NAMES,
+  hoursText,
+  rotationOn,
+  turnText,
+  weekdayOf,
+} from "@/lib/oncall"
+import type { OnCallRotation, OnCallShift, OnCallTeam } from "@/lib/oncall"
+import { useMe } from "@/lib/use-me"
+import { useUrlTab } from "@/lib/use-url-tab"
+import { DeleteButton, EditButton } from "@/components/action-ribbon"
+import { ChangeLogPanel } from "@/components/audit/change-log-panel"
+import { JournalPanel } from "@/components/audit/journal-panel"
+import { TagList } from "@/components/cells/tag-list"
+import { secondText } from "@/components/columns/oncall-team-columns"
+import { ConfirmDialog } from "@/components/confirm-dialog"
+import { CustomFieldValues } from "@/components/custom-field-display"
+import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { KvCard, dash } from "@/components/kv-card"
+import { Loading } from "@/components/loading"
+import {
+  OnCallNowPerson,
+  OnCallPerson,
+  OnCallStateBadge,
+} from "@/components/oncall/person"
+import { EditShiftDialog } from "@/components/oncall/shift-dialog"
+import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
+import {
+  onCallKey,
+  useRefreshOnCall,
+  useWhen,
+} from "@/components/oncall/use-oncall"
+import { QueryError } from "@/components/query-error"
+import { RowActions } from "@/components/row-actions"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Section } from "@/components/ui/section"
+import { SimpleTable } from "@/components/ui/simple-table"
+
+export const Route = createFileRoute("/monitoring_/on-call/$id")({
+  component: OnCallTeamPage,
+})
+
+const OBJECT_TYPE = "oncall.oncallteam"
+
+function OnCallTeamPage() {
+  const { id } = Route.useParams()
+  const q = useQuery({
+    queryKey: onCallKey("team", id),
+    queryFn: () => api<OnCallTeam>(`/api/oncall/teams/${id}/`),
+  })
+  if (q.isLoading) return <Loading />
+  if (q.isError)
+    return (
+      <div className="p-6">
+        <QueryError error={q.error} />
+      </div>
+    )
+  if (!q.data) return null
+  return <Body team={q.data} />
+}
+
+function Body({ team: t }: { team: OnCallTeam }) {
+  const [tab, setTab] = useUrlTab<
+    "overview" | "shifts" | "journal" | "history"
+  >("overview")
+  const nav = useNavigate()
+  const { canDo } = useMe()
+  const when = useWhen()
+  const { today, formatDate } = useDateFormat()
+  const refresh = useRefreshOnCall()
+  const [deleting, setDeleting] = useState(false)
+  const [dropping, setDropping] = useState<OnCallRotation | null>(null)
+  const canChange = canDo("oncallteam", "change")
+  const drop = useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/api/oncall/rotations/${id}/`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success("Rotation deleted")
+      setDropping(null)
+      void refresh()
+    },
+    onError: (e) => apiErrorToast(e),
+  })
+  const counts = rotationOn(t.rotations, today)
+  const rotations = [...t.rotations].sort((a, b) =>
+    b.starts_on.localeCompare(a.starts_on)
+  )
+
+  return (
+    <DetailShell
+      backTo="/monitoring/on-call"
+      backLabel="On-call"
+      title={t.name}
+      presence={{ type: "oncallteam", id: t.id }}
+      edit={
+        canChange && (
+          <EditButton to="/monitoring/on-call/$id/edit" params={{ id: t.id }} />
+        )
+      }
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/monitoring/on-call" search={{ team: t.id } as never}>
+            <CalendarDays className="h-3.5 w-3.5" /> Schedule
+          </Link>
+        </Button>
+      }
+      remove={
+        canDo("oncallteam", "delete") && (
+          <DeleteButton onClick={() => setDeleting(true)} />
+        )
+      }
+      hero={
+        <DetailHero
+          title={t.name}
+          badges={t.now && <OnCallStateBadge state={t.now.state} />}
+          description={t.description}
+          tags={
+            !!t.tags?.length && (
+              <TagList tags={t.tags} listTo="/monitoring/on-call" />
+            )
+          }
+        />
+      }
+      tabs={[
+        { value: "overview", label: "Overview" },
+        { value: "shifts", label: "Shifts" },
+        { value: "journal", label: "Journal" },
+        { value: "history", label: "Change log" },
+      ]}
+      tab={tab}
+      onTabChange={setTab}
+    >
+      <DetailTab value="overview">
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <KvCard
+              title="Team"
+              rows={[
+                {
+                  label: "On call now",
+                  value: t.now ? <OnCallNowPerson team={t.now} /> : dash,
+                },
+                {
+                  label: "Next handover",
+                  value: t.now?.next ? (
+                    <span className="num">
+                      {when(t.now.next.start)}
+                      {t.now.next.contact && ` · ${t.now.next.contact.name}`}
+                    </span>
+                  ) : (
+                    dash
+                  ),
+                },
+                { label: "Site", value: t.site?.name ?? "All sites" },
+                { label: "Time zone", value: t.timezone || "The tenant's" },
+              ]}
+            />
+            <KvCard
+              title="Alerts"
+              rows={[
+                { label: "Hours", value: hoursText(t.hours) },
+                ...(Object.keys(t.hours).length > 0
+                  ? [
+                      {
+                        label: "Outside the hours",
+                        value:
+                          t.outside_hours === "fallback"
+                            ? "Go to the fallback"
+                            : "Wait until the hours start",
+                      },
+                    ]
+                  : []),
+                { label: "If nobody acknowledges", value: secondText(t) },
+                {
+                  label: "If nobody is on call",
+                  value: <OnCallPerson contact={t.fallback} />,
+                },
+              ]}
+            />
+            <CustomFieldValues
+              model="oncallteam"
+              values={t.custom_fields ?? {}}
+              layout="cards"
+            />
+          </div>
+          <Section title="Rotation">
+            <SimpleTable
+              data={rotations}
+              getRowKey={(r) => r.id}
+              empty="No rotation. This team has shifts only."
+              columns={[
+                {
+                  id: "from",
+                  header: "From",
+                  className: "num",
+                  cell: (r) => (
+                    <span className="inline-flex items-center gap-2">
+                      {formatDate(r.starts_on)}
+                      {r.id === counts?.id && (
+                        <Badge variant="success">Now</Badge>
+                      )}
+                      {r.starts_on > today && (
+                        <Badge variant="secondary">Later</Badge>
+                      )}
+                    </span>
+                  ),
+                },
+                {
+                  id: "members",
+                  header: "People",
+                  flex: true,
+                  cell: (r) => r.members.map((m) => m.name).join(", "),
+                },
+                {
+                  id: "turn",
+                  header: "Turn",
+                  cell: (r) => turnText(r.turn_days),
+                },
+                {
+                  id: "handover",
+                  header: "Handover",
+                  className: "num",
+                  cell: (r) =>
+                    `${r.turn_days % 7 === 0 ? `${WEEKDAY_NAMES[weekdayOf(r.starts_on)]} ` : ""}${r.handover_time.slice(0, 5)}`,
+                },
+                {
+                  id: "actions",
+                  header: "",
+                  align: "right",
+                  cell: (r) =>
+                    canChange && (
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Delete rotation"
+                        writes="DELETE /api/oncall/rotations/{}/"
+                        onClick={() => setDropping(r)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+          </Section>
+        </div>
+      </DetailTab>
+      <DetailTab value="shifts">
+        <Shifts team={t} canChange={canChange} />
+      </DetailTab>
+      <DetailTab value="journal">
+        <JournalPanel objectType={OBJECT_TYPE} objectId={t.id} />
+      </DetailTab>
+      <DetailTab value="history">
+        <ChangeLogPanel objectType={OBJECT_TYPE} objectId={t.id} />
+      </DetailTab>
+
+      <OnCallTeamDeleteDialog
+        team={deleting ? t : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() =>
+          nav({ to: "/monitoring/on-call", search: { tab: "teams" } as never })
+        }
+      />
+      <ConfirmDialog
+        open={!!dropping}
+        onOpenChange={(o) => !o && setDropping(null)}
+        title={`Delete the rotation from ${dropping && formatDate(dropping.starts_on)}?`}
+        description={
+          t.rotations.length > 1
+            ? "The other rotations then count for its time."
+            : "The team then has shifts only."
+        }
+        pending={drop.isPending}
+        writes="DELETE /api/oncall/rotations/{}/"
+        onConfirm={() => dropping && drop.mutate(dropping.id)}
+      />
+    </DetailShell>
+  )
+}
+
+/** The shifts planned by hand, from today on. */
+function Shifts({ team, canChange }: { team: OnCallTeam; canChange: boolean }) {
+  const when = useWhen()
+  const { today } = useDateFormat()
+  const refresh = useRefreshOnCall()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<OnCallShift | null>(null)
+  const q = useQuery({
+    queryKey: onCallKey("shifts", team.id, today),
+    queryFn: () =>
+      apiAll<OnCallShift>(`/api/oncall/shifts/?team=${team.id}&from=${today}`),
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/api/oncall/shifts/${id}/`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success("Shift deleted")
+      setRemoving(null)
+      void refresh()
+    },
+    onError: (e) => apiErrorToast(e),
+  })
+  if (q.isError) return <QueryError error={q.error} />
+  if (!q.data) return <Loading />
+  return (
+    <>
+      <SimpleTable
+        data={q.data.results}
+        getRowKey={(s) => s.id}
+        empty="No shifts from today on."
+        columns={[
+          {
+            id: "person",
+            header: "Person",
+            cell: (s) => <OnCallPerson contact={s.contact} />,
+          },
+          {
+            id: "from",
+            header: "From",
+            className: "num",
+            cell: (s) => when(s.start),
+          },
+          {
+            id: "to",
+            header: "To",
+            className: "num",
+            cell: (s) => when(s.end),
+          },
+          {
+            id: "kind",
+            header: "Type",
+            cell: (s) => (s.is_cover ? "Cover" : "Shift"),
+          },
+          {
+            id: "note",
+            header: "Note",
+            flex: true,
+            cell: (s) => s.note || dash,
+          },
+          {
+            id: "actions",
+            header: "",
+            align: "right",
+            cell: (s) =>
+              canChange && (
+                <RowActions
+                  onEdit={() => setEditing(s.id)}
+                  onDelete={() => setRemoving(s)}
+                  edits="PATCH /api/oncall/shifts/{}/"
+                  removes="DELETE /api/oncall/shifts/{}/"
+                />
+              ),
+          },
+        ]}
+      />
+      <EditShiftDialog
+        id={editing}
+        teams={[team]}
+        onClose={() => setEditing(null)}
+      />
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={`Delete the shift of ${removing?.contact.name}?`}
+        pending={remove.isPending}
+        writes="DELETE /api/oncall/shifts/{}/"
+        onConfirm={() => removing && remove.mutate(removing.id)}
+      />
+    </>
+  )
+}

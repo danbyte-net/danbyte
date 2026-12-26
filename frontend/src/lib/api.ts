@@ -13235,6 +13235,9 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  /** The On-call badge in the top bar, and none while nobody is on call. */
+  oncall_badge?: boolean
+  oncall_badge_hide_empty?: boolean
   /** Whether there are approval rules (`/api/change-sets/rules/`). */
   change_sets_need_approval?: boolean
   /** Null: the default choice. */

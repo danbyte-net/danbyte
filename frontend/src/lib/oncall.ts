@@ -1,0 +1,389 @@
+import type { BusinessHours, Tag } from "@/lib/api"
+import { momentsOf } from "@/lib/date-input"
+import { addDays, dayIn, daysBetween } from "@/lib/datetime"
+import { naturalCompare } from "@/lib/natural-sort"
+import { joinNights } from "@/lib/nights"
+import type { Wall } from "@/lib/date-input"
+
+// On-call schedules (#245): what `/api/oncall/` answers, and the parts of the
+// pages that are only arithmetic and words.
+
+export interface OnCallContact {
+  id: string
+  name: string
+  phone: string
+  email: string
+  user_id: number | null
+  /** Its account is turned off. */
+  account_off?: boolean
+}
+
+export type OnCallState = "on" | "gap" | "off_hours"
+export type OnCallReason = "account_off" | "no_email" | "away" | "nobody"
+export type OnCallSource = "rotation" | "shift" | "cover" | "away_cover"
+
+export interface OnCallNext {
+  contact: OnCallContact | null
+  start: string
+}
+
+export interface OnCallRotation {
+  id: string
+  team_id: string
+  /** The day of the first handover, `YYYY-MM-DD`. */
+  starts_on: string
+  /** "08:00", on the clock of the team's zone. */
+  handover_time: string
+  turn_days: number
+  members: OnCallContact[]
+}
+
+export interface OnCallTeam {
+  id: string
+  numid?: number | null
+  name: string
+  color: string
+  description: string
+  site: { id: string; name: string } | null
+  /** Empty: the tenant's. */
+  timezone: string
+  /** The zone that counts, when the server says it. */
+  effective_timezone?: string
+  fallback: OnCallContact
+  /** Empty: always. */
+  hours: BusinessHours
+  outside_hours: "wait" | "fallback"
+  step_minutes: number
+  /** Null: the next in the rotation. */
+  second: OnCallContact | null
+  rotations: OnCallRotation[]
+  now: {
+    state: OnCallState
+    contact: OnCallContact | null
+    start: string | null
+    end: string | null
+    reason: OnCallReason | null
+    next: OnCallNext | null
+  } | null
+  tags?: Tag[]
+  custom_fields?: Record<string, unknown>
+  created_at?: string
+  updated_at?: string
+}
+
+export interface OnCallShift {
+  id: string
+  team_id: string
+  contact: OnCallContact
+  start: string
+  end: string
+  is_cover: boolean
+  note: string
+}
+
+export interface OnCallAbsence {
+  id: string
+  contact: OnCallContact
+  start: string
+  end: string
+  cover: OnCallContact | null
+  note: string
+}
+
+export interface OnCallTeamMini {
+  id: string
+  name: string
+  color: string
+}
+
+export interface OnCallSpan {
+  team_id: string
+  state: OnCallState
+  contact: OnCallContact | null
+  start: string
+  end: string
+  source: OnCallSource | null
+  reason: OnCallReason | null
+  shift_id: string | null
+  instead_of: OnCallContact | null
+}
+
+export interface OnCallSchedule {
+  teams: (OnCallTeamMini & { timezone: string })[]
+  spans: OnCallSpan[]
+}
+
+export interface OnCallGap {
+  team: OnCallTeamMini
+  start: string
+  end: string
+  reason: OnCallReason
+  contact: OnCallContact | null
+  fallback: OnCallContact
+}
+
+export interface OnCallNowTeam extends OnCallTeamMini {
+  state: OnCallState
+  contact: OnCallContact | null
+  start: string | null
+  end: string | null
+  reason: OnCallReason | null
+  /** Outside the hours, and alerts go to the fallback. */
+  uses_fallback: boolean
+  fallback: OnCallContact
+  next: OnCallNext | null
+}
+
+export interface OnCallNow {
+  enabled: boolean
+  hide_when_empty: boolean
+  active: boolean
+  teams: OnCallNowTeam[]
+}
+
+// ─── Words ──────────────────────────────────────────────────────────────
+
+const REASONS: Record<OnCallReason, string> = {
+  account_off: "Account turned off",
+  no_email: "No email",
+  away: "Away",
+  nobody: "Nobody planned",
+}
+
+export function reasonText(reason: OnCallReason | null): string {
+  return reason ? REASONS[reason] : ""
+}
+
+/** "Cover for Jonas Keller", "Rotation", "Shift". */
+export function sourceText(
+  span: Pick<OnCallSpan, "source" | "instead_of">
+): string {
+  if (span.source === "rotation") return "Rotation"
+  if (span.source === "shift") return "Shift"
+  if (!span.source) return ""
+  return span.instead_of ? `Cover for ${span.instead_of.name}` : "Cover"
+}
+
+/** "Every day", "Every week", "Every 10 days". */
+export function turnText(days: number): string {
+  if (days === 1) return "Every day"
+  if (days === 7) return "Every week"
+  return days % 7 === 0 ? `Every ${days / 7} weeks` : `Every ${days} days`
+}
+
+export const WEEKDAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+]
+
+/** 0 for Monday. */
+export function weekdayOf(day: string): number {
+  return (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
+}
+
+/** "Mon-Fri 08:00-17:00, Sat 09:00-12:00"; "Always" without hours. */
+export function hoursText(hours: BusinessHours): string {
+  const shown = joinNights(hours)
+  const runs: { from: number; to: number; spans: string }[] = []
+  for (let day = 0; day < 7; day++) {
+    if (!Object.hasOwn(shown, String(day))) continue
+    const spans = shown[String(day)].map((s) => s.join("-")).join(" and ")
+    const last = runs.at(-1)
+    if (last && last.to === day - 1 && last.spans === spans) last.to = day
+    else runs.push({ from: day, to: day, spans })
+  }
+  const short = (d: number) => WEEKDAY_NAMES[d].slice(0, 3)
+  return (
+    runs
+      .map(
+        (r) =>
+          `${short(r.from)}${r.to > r.from ? `-${short(r.to)}` : ""} ${r.spans}`
+      )
+      .join(", ") || "Always"
+  )
+}
+
+// ─── Who is on call now ─────────────────────────────────────────────────
+
+export type BadgeState = "active" | "nobody" | "off_hours"
+
+/** What the badge in the top bar says; null when it is not shown. */
+export function badgeState(now: OnCallNow | undefined): BadgeState | null {
+  if (!now?.enabled || now.teams.length === 0) return null
+  if (now.active) return "active"
+  if (now.hide_when_empty) return null
+  return now.teams.some((t) => t.state === "gap") ? "nobody" : "off_hours"
+}
+
+const ORDER: Record<OnCallState, number> = { gap: 0, on: 1, off_hours: 2 }
+
+/** Teams with nobody on call first, those outside their hours last. */
+export function sortNow(teams: readonly OnCallNowTeam[]): OnCallNowTeam[] {
+  return [...teams].sort(
+    (a, b) => ORDER[a.state] - ORDER[b.state] || naturalCompare(a.name, b.name)
+  )
+}
+
+/** Who to call for a team now: the person on call, or the fallback when
+ * there is nobody. Null while alerts wait for the hours to start. */
+export function reachNow(
+  t: Pick<OnCallNowTeam, "state" | "contact" | "fallback" | "uses_fallback">
+): OnCallContact | null {
+  if (t.state === "on") return t.contact
+  return t.state === "gap" || t.uses_fallback ? t.fallback : null
+}
+
+const MINUTE = 60_000
+
+/** When to ask again, in ms: at the next handover, and once a minute. */
+export function refreshIn(now: OnCallNow | undefined, at: number): number {
+  const ends = (now?.teams ?? [])
+    .map((t) => (t.end ? Date.parse(t.end) - at : NaN))
+    .filter((ms) => ms > 0)
+  // A second late, so that the server is past it too.
+  return Math.min(MINUTE, ...ends.map((ms) => ms + 1000))
+}
+
+// ─── Shifts ─────────────────────────────────────────────────────────────
+
+/** What the shift form starts from. */
+export interface ShiftDraft {
+  /** Set: an existing shift. */
+  id?: string
+  team_id: string | null
+  contact_id: string | null
+  start: string
+  end: string
+  is_cover: boolean
+  note: string
+}
+
+/** From now on when it has begun already. */
+function fromNowOn(start: string, now: number): string {
+  const floor = Math.floor(now / MINUTE) * MINUTE
+  return Date.parse(start) < floor ? new Date(floor).toISOString() : start
+}
+
+/** The shift that fills a gap. One that somebody was planned for is a cover,
+ * or it would not go before that person's own shift. */
+export function gapDraft(gap: OnCallGap, now: number): ShiftDraft {
+  return {
+    team_id: gap.team.id,
+    contact_id: null,
+    start: fromNowOn(gap.start, now),
+    end: gap.end,
+    is_cover: gap.reason !== "nobody",
+    note: "",
+  }
+}
+
+/** The shift that covers a turn. */
+export function coverDraft(span: OnCallSpan, now: number): ShiftDraft {
+  return {
+    team_id: span.team_id,
+    contact_id: null,
+    start: fromNowOn(span.start, now),
+    end: span.end,
+    is_cover: true,
+    note: "",
+  }
+}
+
+// ─── Turns ──────────────────────────────────────────────────────────────
+
+/** The moment a zone's clock says this: the first when it says it twice, and
+ * just after when it skips it. */
+export function atWall(wall: Wall, zone: string): string {
+  let { date, time } = wall
+  // A zone skips an hour, or once in a while a whole day.
+  for (let i = 0; i <= 25 * 60; i++) {
+    const at = momentsOf({ date, time }, zone).at(0)
+    if (at) return at
+    const next = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 1
+    if (next === 24 * 60) date = addDays(date, 1)
+    const m = next % (24 * 60)
+    time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`
+  }
+  return ""
+}
+
+export interface TurnRule {
+  starts_on: string
+  handover_time: string
+  turn_days: number
+}
+
+export function turnStart(r: TurnRule, n: number, zone: string): string {
+  return atWall(
+    {
+      date: addDays(r.starts_on, n * r.turn_days),
+      time: r.handover_time.slice(0, 5),
+    },
+    zone
+  )
+}
+
+/** The number of the turn at a moment; 0 before the first. */
+function turnAt(r: TurnRule, zone: string, now: number): number {
+  const days = daysBetween(r.starts_on, dayIn(now, zone))
+  let n = Math.max(0, Math.floor(days / r.turn_days) - 1)
+  while (Date.parse(turnStart(r, n + 1, zone)) <= now) n++
+  return n
+}
+
+export interface Turn<T> {
+  member: T
+  start: string
+  end: string
+}
+
+/** The turn at a moment and the ones after it, by the rotation alone: no
+ * shifts, no time away. */
+export function nextTurns<T>(
+  r: TurnRule & { members: readonly T[] },
+  zone: string,
+  now: number,
+  count: number
+): Turn<T>[] {
+  if (r.members.length === 0 || !(r.turn_days >= 1) || !r.starts_on) return []
+  const first = turnAt(r, zone, now)
+  return Array.from({ length: count }, (_, i) => ({
+    member: r.members[(first + i) % r.members.length],
+    start: turnStart(r, first + i, zone),
+    end: turnStart(r, first + i + 1, zone),
+  }))
+}
+
+/** The day of the first handover after a moment. */
+export function nextHandoverDay(
+  r: TurnRule,
+  zone: string,
+  now: number
+): string {
+  if (Date.parse(turnStart(r, 0, zone)) > now) return r.starts_on
+  return addDays(r.starts_on, (turnAt(r, zone, now) + 1) * r.turn_days)
+}
+
+/** The rotation a form changes: the newest, which may start later. */
+export function newestRotation(
+  rotations: readonly OnCallRotation[]
+): OnCallRotation | null {
+  return (
+    [...rotations]
+      .sort((a, b) => a.starts_on.localeCompare(b.starts_on))
+      .at(-1) ?? null
+  )
+}
+
+/** The rotation that counts on a day. */
+export function rotationOn(
+  rotations: readonly OnCallRotation[],
+  day: string
+): OnCallRotation | null {
+  return newestRotation(rotations.filter((r) => r.starts_on <= day))
+}

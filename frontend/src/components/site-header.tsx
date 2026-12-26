@@ -5,6 +5,7 @@ import { ModeToggle } from "@/components/mode-toggle"
 import { SearchPalette } from "@/components/search-palette"
 import { BookmarkButton } from "@/components/bookmark-button"
 import { NotificationBell } from "@/components/notification-bell"
+import { OnCallBadge } from "@/components/oncall/on-call-badge"
 import { DocsButton } from "@/components/docs-button"
 import {
   ChangeSetButton,
@@ -38,7 +39,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
   const { brandName } = useMe()
   const { site } = useWorkingSite()
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear">
+    <header className="@container flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear">
       {/* On a narrow window the search box gives up its width first (it only
           grows into spare room, from its icon up to 14rem), then the badges
           drop out, then the name truncates. The icon buttons never shrink, so
@@ -118,6 +119,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
         <TerminalsButton />
         <ChangeSetChip />
         <SearchPalette />
+        <OnCallBadge />
         <ChangeSetButton />
         <DocsButton />
         <ChatButton />

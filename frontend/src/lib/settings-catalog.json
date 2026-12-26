@@ -1517,6 +1517,29 @@
       "docs": "monitoring/alerts/#flapping"
     },
     {
+      "key": "monitoring.oncall",
+      "label": "On-call",
+      "description": "The On-call badge in the top bar",
+      "page": "monitoring",
+      "keywords": [
+        "on call",
+        "oncall",
+        "schedule",
+        "rotation",
+        "rota",
+        "duty",
+        "badge",
+        "top bar"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Show On-call in the top bar",
+        "Hide it when nobody is on call"
+      ],
+      "tab": "alerts",
+      "docs": "monitoring/on-call/#the-badge-in-the-top-bar"
+    },
+    {
       "key": "monitoring.certificates",
       "label": "Certificates",
       "description": "Days before a certificate alert",

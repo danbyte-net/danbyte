@@ -74,6 +74,7 @@ import {
   Plus,
   Printer,
   Puzzle,
+  PhoneCall,
   Radio,
   RefreshCw,
   Rocket,
@@ -1437,6 +1438,12 @@ export const sections: NavSection[] = [
             url: "/alerts",
             icon: BellRing,
             anyOf: ["alertrule", "notificationchannel", "silence"],
+          },
+          {
+            title: "On-call",
+            url: "/monitoring/on-call",
+            icon: PhoneCall,
+            objectType: "oncallteam",
           },
           {
             title: "SLAs",
