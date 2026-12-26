@@ -17,7 +17,7 @@ curl -fsSL https://danbyte.net/install.sh | bash -s -- --host danbyte.example.co
 | `--host <name>` | The name or address of the server. Goes into `ALLOWED_HOSTS`, nginx, the certificate and the admin's mail address | – |
 | `--service-home <path>` | Where it is installed. Danbyte is in `<path>/danbyte`. Found by itself on a second run | `/opt/danbyte` |
 | `--no-nginx` | Leaves out nginx and TLS, for your own proxy. Sets `DANBYTE_HTTPS=False` | nginx is on |
-| `--redis-password` | Gives Redis a random password. Only on a new installation, and not when `redis.conf` has one. See [Redis](../getting-started/hardening.md#redis-authentication) | off |
+| `--redis-password` | Gives a Redis that was on the server before a random password too. Only on a new installation, and not when `redis.conf` has one. See [Redis](../getting-started/hardening.md#redis-authentication) | off |
 | `--without-bubblewrap` | Doesn't install `bubblewrap`. DWG files are then refused, and scripts run with less separation | installs it |
 | `--harden` | Also sets up a firewall, fail2ban, SSH and security updates. See [Harden the server](#harden) | off |
 | `--unattended`, `-y` | Asks nothing | asks |

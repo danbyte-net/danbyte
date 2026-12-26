@@ -36,9 +36,10 @@
 # then refused and scripts run under Landlock alone. An existing install that
 # gains bubblewrap here keeps its scripts on Landlock unless .env already
 # chose a script sandbox. --with-script-sandbox is still accepted.
-# --redis-password (fresh installs only) gives the distro's Redis a random
-# password and writes it to .env; without it the distro's Redis is left as
-# it is, and an upgrade never changes it (docs: Hardening).
+# A fresh install that puts Redis on the server gives it a random password
+# and writes it to .env. A Redis that was there before may have other users:
+# it is left as it is unless --redis-password (fresh installs only) says so.
+# An upgrade never changes it (docs: Hardening).
 # --harden also locks down the server (scripts/danbyte-harden): it asks its
 # questions before anything is installed and does the work at the end.
 set -euo pipefail
@@ -59,6 +60,7 @@ HOST_ONLY=0
 ADOPT=0
 SCRIPT_SANDBOX=1
 REDIS_AUTH=0
+REDIS_CONF="${REDIS_CONF:-/etc/redis/redis.conf}"
 HARDEN=0
 HARDEN_ARGS=()
 # Root-only: the copy of this bundle's files the root steps of an upgrade
@@ -208,6 +210,14 @@ else
   PKGS="postgresql redis-server make"
   CHECK_BINS="psql redis-server make"
 fi
+# Nothing else can use a Redis that isn't there yet. With danbyte-auth.conf an
+# installer was stopped halfway: it gets a new password, one .env knows too.
+if [ "$EXISTING" -eq 0 ]; then
+  if [ -e "$(dirname "$REDIS_CONF")/danbyte-auth.conf" ] \
+      || { ! command -v redis-server >/dev/null 2>&1 && [ ! -e "$REDIS_CONF" ]; }; then
+    REDIS_AUTH=1
+  fi
+fi
 need_pkg=0
 for b in $CHECK_BINS; do command -v "$b" >/dev/null 2>&1 || need_pkg=1; done
 if [ "$need_pkg" -eq 1 ]; then
@@ -313,12 +323,10 @@ env_backfill() {  # <key> <value>: appends KEY=VALUE when .env has no KEY
     _ "$APP/.env" "$1" \
     || warn "could not add $1 to $APP/.env as $SERVICE_USER - add it yourself"
 }
-# --redis-password (fresh installs only, #502): the distro's Redis asks for a
-# password. Its redis.conf gains one include line at the end and nothing
+# Fresh installs only (#502): the distro's Redis asks for a password. Its redis.conf gains one include line at the end and nothing
 # else; the password is in a file of its own, readable by root and the redis
 # group only. A redis.conf that already sets a password or ACL users is left
 # alone. The password comes on stdin, never on a command line.
-REDIS_CONF="${REDIS_CONF:-/etc/redis/redis.conf}"
 REDIS_GROUP="${REDIS_GROUP:-redis}"
 redis_require_password() {
   local pw inc _
@@ -332,7 +340,7 @@ redis_require_password() {
   chgrp "$REDIS_GROUP" "$inc.tmp" && chmod 640 "$inc.tmp" && mv -f "$inc.tmp" "$inc" \
     || { rm -f "$inc.tmp"; warn "could not write $inc"; return 1; }
   grep -qxF "include $inc" "$REDIS_CONF" \
-    || printf '\n# Danbyte (install.sh --redis-password): the password is in its own file.\ninclude %s\n' \
+    || printf '\n# Danbyte (install.sh): the password is in its own file.\ninclude %s\n' \
          "$inc" >>"$REDIS_CONF" || return 1
   systemctl restart redis-server || { warn "redis-server did not restart"; return 1; }
   command -v redis-cli >/dev/null 2>&1 || return 0
@@ -596,10 +604,10 @@ else
   if [ "$REDIS_AUTH" -eq 1 ]; then
     REDIS_PASSWORD="$("$PYGEN" -c 'import secrets;print(secrets.token_hex(32))')"
     printf '%s' "$REDIS_PASSWORD" | redis_require_password \
-      || die "--redis-password: Redis was not given a password (see above). Re-run without the flag, or set one yourself as the Hardening page describes."
+      || die "Redis was not given a password (see above). Solve that and run the installer again."
     echo "  Redis asks for a password ($REDIS_CONF includes $(dirname "$REDIS_CONF")/danbyte-auth.conf)"
     REDIS_ENV="$REDIS_ENV
-# The Redis password (install.sh --redis-password); the same as in
+# The Redis password; the same as in
 # $(dirname "$REDIS_CONF")/danbyte-auth.conf.
 REDIS_PASSWORD=$REDIS_PASSWORD"
   fi

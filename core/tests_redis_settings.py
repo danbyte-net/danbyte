@@ -4,6 +4,7 @@ from it, and that the password never shows."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -376,8 +377,6 @@ class InstallerRedisPasswordTests(SimpleTestCase):
             subprocess.run(["kill", self.pid.read_text().strip()], capture_output=True)
 
     def _step(self):
-        import re
-
         text = (Path(settings.BASE_DIR) / "scripts" / "install.sh").read_text()
         funcs = [re.search(r"^redis_require_password\(\) \{.*?^\}$", text, re.M | re.S).group(0),
                  re.search(r"^warn\(\) \{.*\}$", text, re.M).group(0)]
@@ -420,6 +419,22 @@ class InstallerRedisPasswordTests(SimpleTestCase):
     def test_only_a_fresh_install_takes_the_flag(self):
         text = (Path(settings.BASE_DIR) / "scripts" / "install.sh").read_text()
         self.assertIn("--redis-password) REDIS_AUTH=1; shift ;;", text)
+        # By itself only for a Redis this very install brings, or one an
+        # installer was stopped at.
+        block = re.search(r'^if \[ "\$EXISTING" -eq 0 \]; then\n  if \[ -e .*?^fi$', text, re.M | re.S).group(0)
+        for existing, conf, auth, binary, want in (
+                (0, 0, 0, 0, 1), (0, 1, 1, 1, 1), (0, 1, 0, 1, 0), (0, 1, 0, 0, 0),
+                (0, 0, 0, 1, 0), (1, 1, 1, 1, 0), (1, 0, 0, 0, 0)):
+            with tempfile.TemporaryDirectory() as d:
+                for name, on in (("redis.conf", conf), ("danbyte-auth.conf", auth)):
+                    if on:
+                        (Path(d) / name).touch()
+                out = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c",
+                     f'EXISTING={existing}; REDIS_AUTH=0; REDIS_CONF={d}/redis.conf\n'
+                     f'command() {{ return {0 if binary else 1}; }}\n{block}\necho "$REDIS_AUTH"'],
+                    capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, str(want), (existing, conf, auth, binary))
         self.assertRegex(text, r'\[ "\$REDIS_AUTH" -eq 0 \] \|\| \[ "\$EXISTING" -eq 0 \] \\\n'
                                r'\s+\|\| die "--redis-password is for a fresh install')
         # the password reaches .env through the heredoc on stdin, as the others

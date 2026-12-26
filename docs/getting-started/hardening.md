@@ -15,7 +15,7 @@ What the installation does to protect the server, and what you can add. Start wi
 | No terminal in the browser | Yes, and you can [forbid it](#terminal) |
 | Password for a stored password | Yes, [Confirm it's you](../access/prove-its-you.md) |
 | Firewall, fail2ban and security updates | No, [turn them on](#firewall) |
-| Password for Redis | No, [turn it on](#redis-authentication) on a shared server |
+| Password for Redis | Yes, when the installer put Redis on the server. Else [turn it on](#redis-authentication) |
 | Two-factor sign-in | No, [require it](../features/sign-in.md#two-factor-sign-in-mfa) for each user |
 
 After an upgrade from the application, run the [steps that need root](upgrading.md#after-an-upgrade). Otherwise nginx keeps its old site. With a site of your own, compare it with `deploy/nginx/danbyte.prod.conf.template`.
@@ -118,9 +118,9 @@ If a page stops working and the browser's console says *Refused to execute … C
 
 ## A password for Redis {#redis-authentication}
 
-Give Redis a password when others can log in to the server too. Without one, every account there can use it.
+Without a password, every account on the server can use Redis.
 
-**New installation:** use [`--redis-password`](../reference/installer.md).
+**New installation:** Redis gets a random password when the installer puts it on the server. If Redis was there before, it stays as it is, because other programs may use it. Add [`--redis-password`](../reference/installer.md) to give it one anyway.
 
 **Later:** choose a time when nothing runs under **Jobs**, and run this as root:
 
