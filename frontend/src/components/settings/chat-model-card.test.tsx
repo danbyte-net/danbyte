@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
 import { ChatModelCard } from "./chat-model-card"
 
+Element.prototype.scrollIntoView = () => {}
 afterEach(cleanup)
 
 const api = vi.fn()
