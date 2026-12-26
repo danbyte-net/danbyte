@@ -172,6 +172,8 @@ const PUBLIC_ROUTES = new Set([
   "/reset-password",
   // The identity provider's window after "Sign in again".
   "/confirmed",
+  // The button in an on-call mail.
+  "/acknowledge",
 ])
 
 // AppLayout - every page hangs off this. Sidebar + header + outlet.

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AcknowledgeRouteImport } from './routes/acknowledge'
 import { Route as AgentAccessRouteImport } from './routes/agent-access'
 import { Route as AggregatesRouteImport } from './routes/aggregates'
 import { Route as AlertsRouteImport } from './routes/alerts'
@@ -699,6 +700,11 @@ import { Route as MonitoringSlaTemplatesIdEditRouteImport } from './routes/monit
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcknowledgeRoute = AcknowledgeRouteImport.update({
+  id: '/acknowledge',
+  path: '/acknowledge',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgentAccessRoute = AgentAccessRouteImport.update({
@@ -4141,6 +4147,7 @@ const MonitoringSlaTemplatesIdEditRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/acknowledge': typeof AcknowledgeRoute
   '/agent-access': typeof AgentAccessRoute
   '/aggregates': typeof AggregatesRouteWithChildren
   '/alerts': typeof AlertsRoute
@@ -4829,6 +4836,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/acknowledge': typeof AcknowledgeRoute
   '/agent-access': typeof AgentAccessRoute
   '/alerts': typeof AlertsRoute
   '/application-map': typeof ApplicationMapRoute
@@ -5433,6 +5441,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/acknowledge': typeof AcknowledgeRoute
   '/agent-access': typeof AgentAccessRoute
   '/aggregates': typeof AggregatesRouteWithChildren
   '/alerts': typeof AlertsRoute
@@ -6123,6 +6132,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/acknowledge'
     | '/agent-access'
     | '/aggregates'
     | '/alerts'
@@ -6811,6 +6821,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/acknowledge'
     | '/agent-access'
     | '/alerts'
     | '/application-map'
@@ -7414,6 +7425,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/acknowledge'
     | '/agent-access'
     | '/aggregates'
     | '/alerts'
@@ -8103,6 +8115,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AcknowledgeRoute: typeof AcknowledgeRoute
   AgentAccessRoute: typeof AgentAccessRoute
   AggregatesRoute: typeof AggregatesRouteWithChildren
   AlertsRoute: typeof AlertsRoute
@@ -8420,6 +8433,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/acknowledge': {
+      id: '/acknowledge'
+      path: '/acknowledge'
+      fullPath: '/acknowledge'
+      preLoaderRoute: typeof AcknowledgeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agent-access': {
@@ -14799,6 +14819,7 @@ const ZonesRouteWithChildren = ZonesRoute._addFileChildren(ZonesRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AcknowledgeRoute: AcknowledgeRoute,
   AgentAccessRoute: AgentAccessRoute,
   AggregatesRoute: AggregatesRouteWithChildren,
   AlertsRoute: AlertsRoute,
