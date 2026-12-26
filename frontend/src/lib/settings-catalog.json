@@ -1720,6 +1720,9 @@
         "llm",
         "anthropic",
         "openai",
+        "azure openai",
+        "microsoft",
+        "entra id",
         "ollama",
         "local model",
         "chat",
@@ -1734,6 +1737,12 @@
         "Endpoint",
         "API key",
         "Server address",
+        "Deployment name",
+        "Sign-in",
+        "Directory (tenant) ID",
+        "Application (client) ID",
+        "Client secret",
+        "Sign-in endpoint",
         "Check the TLS certificate"
       ],
       "scopes": ["deployment"],
@@ -2160,7 +2169,13 @@
       "label": "Security problems",
       "description": "Known security problems of the version you run",
       "page": "updates",
-      "keywords": ["security update", "vulnerability", "advisory", "cve", "ghsa"],
+      "keywords": [
+        "security update",
+        "vulnerability",
+        "advisory",
+        "cve",
+        "ghsa"
+      ],
       "scopes": ["deployment"],
       "docs": "getting-started/upgrading/#security-problems"
     },

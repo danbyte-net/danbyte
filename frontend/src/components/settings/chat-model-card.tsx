@@ -26,6 +26,11 @@ export function ChatModelCard() {
   const [baseUrl, setBaseUrl] = useState("")
   const [verify, setVerify] = useState(true)
   const [key, setKey] = useState("")
+  const [auth, setAuth] = useState<ChatConnection["ai_auth"]>("entra")
+  const [directory, setDirectory] = useState("")
+  const [client, setClient] = useState("")
+  const [authority, setAuthority] = useState("")
+  const [secret, setSecret] = useState("")
 
   useEffect(() => {
     if (!q.data) return
@@ -33,9 +38,15 @@ export function ChatModelCard() {
     setModel(q.data.ai_model)
     setBaseUrl(q.data.ai_base_url)
     setVerify(q.data.ai_verify_tls)
+    setAuth(q.data.ai_auth)
+    setDirectory(q.data.ai_directory_id)
+    setClient(q.data.ai_client_id)
+    setAuthority(q.data.ai_authority)
   }, [q.data])
 
   const chosen = q.data?.providers.find((p) => p.kind === provider)
+  const azure = provider === "azure"
+  const signsIn = azure && auth === "entra"
 
   const patch = changedOnly(
     {
@@ -43,7 +54,16 @@ export function ChatModelCard() {
       ai_model: model,
       ai_base_url: baseUrl,
       ai_verify_tls: verify,
-      ...(key ? { ai_api_key: key } : {}),
+      ...(key && !signsIn ? { ai_api_key: key } : {}),
+      ...(azure ? { ai_auth: auth } : {}),
+      ...(signsIn
+        ? {
+            ai_directory_id: directory,
+            ai_client_id: client,
+            ai_authority: authority,
+          }
+        : {}),
+      ...(signsIn && secret ? { ai_client_secret: secret } : {}),
     },
     q.data
   )
@@ -58,6 +78,7 @@ export function ChatModelCard() {
     onSuccess: () => {
       toast.success("Saved")
       setKey("")
+      setSecret("")
       reset()
       void qc.invalidateQueries({ queryKey: ["chat-connection"] })
       void qc.invalidateQueries({ queryKey: ["chat-status"] })
@@ -104,6 +125,9 @@ export function ChatModelCard() {
         onChange={(v) => {
           const next = v ?? ""
           setProvider(next)
+          setKey("")
+          setSecret("")
+          reset()
           const spec = q.data?.providers.find((p) => p.kind === next)
           if (spec) {
             setModel(spec.default_model)
@@ -119,26 +143,102 @@ export function ChatModelCard() {
       {chosen && <p className="text-xs text-muted-foreground">{chosen.hint}</p>}
       {provider && (
         <>
-          <FormText
-            label="Model"
-            value={model}
-            onChange={setModel}
-            placeholder={chosen?.default_model}
-            mono
-          />
-          <FormText
-            label="Server address"
-            hint={
-              provider === "local"
-                ? "Your own model server, for example http://127.0.0.1:11434"
-                : "Empty uses the address of the provider."
-            }
-            value={baseUrl}
-            onChange={setBaseUrl}
-            placeholder={chosen?.default_base_url}
-            mono
-          />
-          {chosen?.needs_key && (
+          {azure ? (
+            <>
+              <FormText
+                label="Server address"
+                info="The endpoint of your resource in Azure. You can paste the whole address, Danbyte keeps the part it needs."
+                error={fieldErrors.ai_base_url}
+                value={baseUrl}
+                onChange={setBaseUrl}
+                placeholder="https://name.openai.azure.com"
+                mono
+              />
+              <FormText
+                label="Deployment name"
+                info="The name you gave the model in Azure. It can differ from the name of the model."
+                error={fieldErrors.ai_model}
+                value={model}
+                onChange={setModel}
+                mono
+              />
+              <FormSelect
+                label="Sign-in"
+                info="Entra ID: Danbyte signs in as an application, which you can limit to this one resource. API key: a key of the resource."
+                error={fieldErrors.ai_auth}
+                value={auth}
+                onChange={(v) => setAuth(v === "key" ? "key" : "entra")}
+                options={[
+                  { value: "entra", label: "Entra ID" },
+                  { value: "key", label: "API key" },
+                ]}
+              />
+            </>
+          ) : (
+            <>
+              <FormText
+                label="Model"
+                value={model}
+                onChange={setModel}
+                placeholder={chosen?.default_model}
+                mono
+              />
+              <FormText
+                label="Server address"
+                hint={
+                  provider === "local"
+                    ? "Your own model server, for example http://127.0.0.1:11434"
+                    : "Empty uses the address of the provider."
+                }
+                value={baseUrl}
+                onChange={setBaseUrl}
+                placeholder={chosen?.default_base_url}
+                mono
+              />
+            </>
+          )}
+          {signsIn && (
+            <>
+              <FormText
+                label="Directory (tenant) ID"
+                error={fieldErrors.ai_directory_id}
+                value={directory}
+                onChange={setDirectory}
+                mono
+              />
+              <FormText
+                label="Application (client) ID"
+                error={fieldErrors.ai_client_id}
+                value={client}
+                onChange={setClient}
+                mono
+              />
+              <FormText
+                label="Client secret"
+                info="The value of the secret, not its ID."
+                error={fieldErrors.ai_client_secret}
+                type="password"
+                value={secret}
+                onChange={setSecret}
+                placeholder={
+                  q.data?.ai_client_secret_set
+                    ? "Leave empty to keep the saved value"
+                    : ""
+                }
+                autoComplete="off"
+              />
+              <FormText
+                label="Sign-in endpoint"
+                info="Empty uses the public Azure cloud."
+                error={fieldErrors.ai_authority}
+                value={authority}
+                onChange={setAuthority}
+                placeholder="https://login.microsoftonline.com"
+                mono
+              />
+            </>
+          )}
+          {chosen?.needs_key && !signsIn && (
             <FormText
               label="API key"
               error={fieldErrors.ai_api_key}
@@ -153,11 +253,13 @@ export function ChatModelCard() {
               autoComplete="off"
             />
           )}
-          <FormCheckbox
-            label="Check the TLS certificate"
-            checked={verify}
-            onChange={setVerify}
-          />
+          {!azure && (
+            <FormCheckbox
+              label="Check the TLS certificate"
+              checked={verify}
+              onChange={setVerify}
+            />
+          )}
         </>
       )}
     </SettingsCard>
