@@ -283,6 +283,9 @@ apply() {
     elif [ "$_tier" = base ] || [ "$_tier" = workers ]; then   # no filesystem lines
       rm -f "$_d/20-hardening-paths.conf"
     else
+      # A path that does not exist is skipped, so on a new installation the
+      # docs could not make their two folders and never started.
+      [ "$_ps" != docs ] || mkdir -p "$APP/.cache" "$APP/site" 2>/dev/null || :
       paths_conf "$_ps" >"$_d/20-hardening-paths.conf.tmp" && mv -f "$_d/20-hardening-paths.conf.tmp" "$_d/20-hardening-paths.conf"
     fi
     case " $_show " in *" $_tier "*) ;; *) _show="$_show $_tier" ;; esac

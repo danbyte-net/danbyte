@@ -201,6 +201,12 @@ class UnitHardeningTests(SimpleTestCase):
         self.assertNotIn("/media", out)
         self.assertIn(f'ReadWritePaths="-{REPO}/site"', out)
 
+    def test_the_folders_of_the_docs_are_made_first(self):
+        text = SCRIPT.read_text()
+        made = '[ "$_ps" != docs ] || mkdir -p "$APP/.cache" "$APP/site"'
+        self.assertIn(made, text)
+        self.assertLess(text.index(made), text.index('paths_conf "$_ps" >"$_d/20-hardening-paths.conf.tmp"'))
+
     def test_home_under_home_is_not_hidden(self):
         out = self.paths("data", HOME="/home/someone")
         self.assertNotIn("InaccessiblePaths", out)
