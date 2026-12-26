@@ -234,7 +234,7 @@ def _totp_consume(profile: UserProfile, secret: str, code: str, *, first=False) 
             step = base + offset
             if last is not None and step <= last:
                 continue
-            if strings_equal(code, totp.at(now, offset)):
+            if strings_equal(code, totp.at(now, counter_offset=offset)):
                 row.totp_last_used_step = step
                 row.save(update_fields=["totp_last_used_step"])
                 profile.totp_last_used_step = step

@@ -102,7 +102,7 @@ class LoginFlowTests(TestCase):
 
         ver = _post(
             self.c, "/api/auth/mfa/verify/", method="totp",
-            code=pyotp.TOTP(secret).at(datetime.now(UTC), 1),
+            code=pyotp.TOTP(secret).at(datetime.now(UTC), counter_offset=1),
         )
         self.assertEqual(ver.status_code, 200)
         self.assertTrue(self._authed())
@@ -132,7 +132,7 @@ class LoginFlowTests(TestCase):
 
         ver = _post(
             self.c, "/api/auth/mfa/verify/", method="totp",
-            code=pyotp.TOTP(secret).at(datetime.now(UTC), 1),
+            code=pyotp.TOTP(secret).at(datetime.now(UTC), counter_offset=1),
         )
         self.assertEqual(ver.status_code, 200)
         self.assertTrue(self._authed())
@@ -381,10 +381,20 @@ class TotpHardeningTests(TestCase):
         # The next time step is a new code and is accepted.
         from datetime import UTC, datetime
 
-        nxt = self.totp.at(datetime.now(UTC), 1)
+        nxt = self.totp.at(datetime.now(UTC), counter_offset=1)
         r = self._login_totp(nxt, c=other)
         self.assertEqual(r.status_code, 200, r.content)
         self.assertTrue(self._authed(other))
+
+    def test_a_pyotp_that_takes_the_offset_by_name_only(self):
+        # pyotp 2.12.5 (#627); requirements.txt allows it, the lock is older.
+        at = pyotp.TOTP.at
+
+        def by_name(totp, for_time, *, counter_offset=0):
+            return at(totp, for_time, counter_offset)
+
+        with mock.patch.object(pyotp.TOTP, "at", by_name):
+            self.assertEqual(self._login_totp(self.totp.now()).status_code, 200)
 
     def test_confirm_code_cannot_be_replayed_at_login(self):
         self.profile.require_mfa = False
