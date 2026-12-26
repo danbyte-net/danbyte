@@ -6,7 +6,7 @@ icon: lucide/store
 
 With [site separation](site-separation.md) on, a site can have its own device types, tags, roles and so on, beside the common ones. A site then can't change by mistake what all the others use.
 
-It holds for device types, module types, manufacturers, platforms, device roles, device profiles, statuses, IP roles, prefix roles, tags, custom fields, VRFs, route targets, zones, label templates and blueprints.
+It holds for device types, module types, manufacturers, platforms, device roles, device profiles, statuses, IP roles, prefix roles, tags, custom fields, VRFs, route targets, zones, label templates, blueprints and on-call teams.
 
 | | **Global** | **Local** |
 |---|---|---|
