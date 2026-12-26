@@ -602,6 +602,22 @@ class SshTransportTests(_Base):
         self.assertEqual(kw["known_hosts"], b"10.8.0.1 ssh-ed25519 AAAAC3Nz\n")
         self.assertEqual(kw["password"], "pw")
 
+    def test_known_hosts_takes_a_key_as_it_is_pasted(self):
+        from monitoring.outpost_ssh import _known_hosts_entry
+
+        want = b"10.8.0.1 ssh-ed25519 AAAAC3Nz\n"
+        for text in ("ssh-ed25519 AAAAC3Nz root@outpost",
+                     "10.8.0.1 ssh-ed25519 AAAAC3Nz",
+                     "[ssh-host.example]:2222 ssh-ed25519 AAAAC3Nz",
+                     "# 10.8.0.1:22 SSH-2.0-OpenSSH_9.6\n10.8.0.1 ssh-ed25519 AAAAC3Nz\n"):
+            self.engine.ssh_host_key = text
+            self.assertEqual(_known_hosts_entry(self.engine), want, text)
+        self.engine.ssh_host_key = "h ssh-ed25519 AAAA\nh ecdsa-sha2-nistp256 BBBB="
+        self.assertEqual(_known_hosts_entry(self.engine).count(b"10.8.0.1 "), 2)
+        # What is no key must not turn into trust in anything.
+        self.engine.ssh_host_key = "SHA256:abc"
+        self.assertEqual(_known_hosts_entry(self.engine), b"10.8.0.1 SHA256:abc\n")
+
     def test_known_hosts_tofu_when_key_unset(self):
         from monitoring.outpost_ssh import _known_hosts_entry
 
