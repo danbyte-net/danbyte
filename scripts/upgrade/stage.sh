@@ -362,7 +362,10 @@ if [ "$KIND" = git ]; then
   fi
 else
   run 600 "$APP/vendor/python/bin/python3" -m venv "$APP/.venv" || warn "venv refresh: $(tail_out)"
-  run 900 "$PY" -m pip install -q --no-index --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
+  # --upgrade, eager: the versions this release was tested with, also where an
+  # older one still meets requirements.txt.
+  run 900 "$PY" -m pip install -q --upgrade --upgrade-strategy eager --no-index \
+    --find-links "$APP/vendor/wheels" -r "$APP/requirements.txt" \
     || fail "offline dependency install failed: $(tail_out)"
 fi
 fault deps && fail "fault injected: deps"

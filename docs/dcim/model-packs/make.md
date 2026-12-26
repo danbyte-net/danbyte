@@ -77,7 +77,7 @@ Over the limit for a chassis or module is an error. The others are warnings. A m
 
 | | |
 |---|---|
-| The zip | 200 MB (`MODEL_PACK_MAX_BYTES`) |
+| The zip | 512 MB (`MODEL_PACK_MAX_BYTES`) |
 | Files | 5,000, and 1 GB when unpacked |
 | A model | 25 MB (`DEVICE_MODEL_MAX_BYTES`) |
 | A photo | 8 MB, and 4,096 pixels a side |

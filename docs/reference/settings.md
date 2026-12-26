@@ -233,7 +233,7 @@ nginx has a limit of its own, `client_max_body_size`: 512 MB as installed, 100 M
 | Variable | Default | What it is |
 |---|---|---|
 | `DEVICE_MODEL_MAX_BYTES` | `26214400` (25 MB) | A [3D model](../dcim/device-catalog/3d.md#3d-models) {: #device-3d-models-device_model_max_bytes } |
-| `MODEL_PACK_MAX_BYTES` | `209715200` (200 MB) | A [model pack](../dcim/model-packs.md) |
+| `MODEL_PACK_MAX_BYTES` | `536870912` (512 MB) | A [model pack](../dcim/model-packs.md) |
 | `DANBYTE_VULN_IMPORT_MAX_BYTES` | `536870912` (512 MB) | A file with [vulnerability data](../features/vulnerabilities/data.md#upload-airgapped-installs) {: #vulnerability-data-uploads-danbyte_vuln_import_max_bytes } |
 
 ## Where the device library comes from {#3d-model-packs-model_pack_}
