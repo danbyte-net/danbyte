@@ -47,7 +47,8 @@ export function ChangesCell({ e }: { e: ChangeLogEntry }) {
   if (!fields.length && !facts.length && !e.cause)
     return <span className="text-muted-foreground">-</span>
   return (
-    <div className="space-y-1.5">
+    // A long reason wraps, so that the table does not scroll sideways for it.
+    <div className="min-w-64 space-y-1.5 whitespace-normal">
       {/* Why a derived write happened ("Requirement 'WMS to Broker': …"). */}
       {e.cause && (
         <div className="text-xs text-muted-foreground">{e.cause}</div>
