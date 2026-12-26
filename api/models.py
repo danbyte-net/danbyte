@@ -9807,6 +9807,11 @@ class Contact(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     #: Columns the round-trip export/import leaves out (api.bulk_import).
     IO_SKIP_FIELDS = ("user", "account_was")
 
+    @property
+    def account_off(self) -> bool:
+        """Was an account that is turned off or deleted."""
+        return self.user_id is None and self.account_was is not None
+
     class Meta:
         ordering = ["name"]
         constraints = [

@@ -10690,28 +10690,10 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         uid = serializer.validated_data.pop("user_id", None)
         if uid is None:
             return
-        from auth_api import rbac
-        from auth_api.people_api import may_pick_people, named_members
+        from .contact_people import picked_contact
 
-        from .contact_people import contact_for_user
-
-        tenant = self._tenant_or_403()
-        if not may_pick_people(self.request.user, tenant):
-            raise PermissionDenied("You can't pick people in this tenant.")
-        # Members only, whoever asks: a superuser's people picker lists every
-        # account, but a contact belongs to this tenant.
-        person = named_members(tenant, self.request.user).filter(pk=uid).first()
-        if person is None:
-            raise ValidationError({"user_id": "Not a member of this tenant."})
-        from .models import Contact
-
-        if not Contact.objects.filter(tenant=tenant, user=person).exists() and \
-                not rbac.has_action(self.request.user, tenant, "contact", "add"):
-            raise PermissionDenied(
-                "This person has no contact yet, and you can't add contacts."
-            )
-        contact, _ = contact_for_user(tenant, person)
-        serializer.validated_data["contact"] = contact
+        serializer.validated_data["contact"] = picked_contact(
+            self.request.user, self._tenant_or_403(), uid)
 
     def perform_create(self, serializer):
         self._check_target(serializer)

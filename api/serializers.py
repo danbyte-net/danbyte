@@ -10700,6 +10700,8 @@ class ContactUserSerializer(serializers.Serializer):
 
 class ContactMiniSerializer(NumIdModelSerializer):
     user = ContactUserSerializer(read_only=True, allow_null=True)
+    #: Its account was turned off or deleted (on-call says so in its pickers).
+    account_off = serializers.BooleanField(read_only=True)
 
     def to_representation(self, obj):
         """The contact of an account the reader may not see: that there is one,
@@ -10711,7 +10713,7 @@ class ContactMiniSerializer(NumIdModelSerializer):
 
     class Meta:
         model = Contact
-        fields = ["id", "name", "title", "email", "phone", "user"]
+        fields = ["id", "name", "title", "email", "phone", "user", "account_off"]
 
 
 class BusinessHoursSerializerMixin(serializers.Serializer):

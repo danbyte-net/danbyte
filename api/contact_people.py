@@ -109,6 +109,30 @@ def contact_for_user(tenant, user):
     return contact, True
 
 
+def picked_contact(picker, tenant, uid: int):
+    """The contact of the person ``picker`` picked by the id of the account,
+    made when there is none. Refused as a field error or a 403, so nobody links
+    an account that isn't this tenant's or that they may not see."""
+    from rest_framework.exceptions import PermissionDenied, ValidationError
+
+    from auth_api import rbac
+    from auth_api.people_api import may_pick_people, named_members
+
+    from .models import Contact
+
+    if not may_pick_people(picker, tenant):
+        raise PermissionDenied("You can't pick people in this tenant.")
+    # Members only, whoever asks: a superuser's people picker lists every
+    # account, but a contact belongs to this tenant.
+    person = named_members(tenant, picker).filter(pk=uid).first()
+    if person is None:
+        raise ValidationError({"user_id": "Not a member of this tenant."})
+    if not Contact.objects.filter(tenant=tenant, user=person).exists() and \
+            not rbac.has_action(picker, tenant, "contact", "add"):
+        raise PermissionDenied("This person has no contact yet, and you can't add contacts.")
+    return contact_for_user(tenant, person)[0]
+
+
 def _take_hours(contact, user) -> list[str]:
     """A newly linked contact without hours gets those the person stated
     (auth_api.working_hours); the fields it set."""
