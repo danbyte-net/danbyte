@@ -832,7 +832,7 @@ DEVICE_MODEL_MAX_BYTES = int(os.getenv("DEVICE_MODEL_MAX_BYTES", str(25 * 1024 *
 # device library's host by default). A download may redirect only to those, or
 # to a host in MODEL_PACK_REDIRECT_HOSTS (GitHub's release-asset hosts by
 # default).
-MODEL_PACK_MAX_BYTES = int(os.getenv("MODEL_PACK_MAX_BYTES", str(200 * 1024 * 1024)))
+MODEL_PACK_MAX_BYTES = int(os.getenv("MODEL_PACK_MAX_BYTES", str(512 * 1024 * 1024)))
 MODEL_PACK_SOURCE_URL = os.getenv(
     "MODEL_PACK_SOURCE_URL", "https://github.com/danbyte-net/device-models/releases/download/")
 MODEL_PACK_ALLOWED_HOSTS = [

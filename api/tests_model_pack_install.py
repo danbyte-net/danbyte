@@ -756,7 +756,7 @@ class InstallFlowTests(_AppBase):
         r = self.client.get("/api/model-packs/limits/")
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["can_install"])
-        self.assertEqual(r.json()["max_bytes"], 200 * 1024 * 1024)
+        self.assertEqual(r.json()["max_bytes"], 512 * 1024 * 1024)
         self.assertEqual(self.client.get("/api/model-packs/?status=bogus").status_code, 400)
         self.assertEqual(self.client.get("/api/model-packs/?foo=1").status_code, 400)
 

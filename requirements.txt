@@ -5,7 +5,7 @@ drf-spectacular-sidecar         # bundles Swagger UI / ReDoc assets (offline / a
 django-filter>=24.3
 django-cors-headers>=4.4
 django-redis>=5.4
-django-rq>=2.10
+django-rq>=4.2
 channels[daphne]>=4.1        # ASGI + WebSockets for real-time presence
 channels-redis>=4.2          # Redis channel layer (presence group fan-out)
 gunicorn>=22                 # production WSGI HTTP server (daphne handles WS only)
@@ -14,7 +14,7 @@ regex>=2024.4                    # user-supplied patterns run under a timeout (b
 python-dotenv>=1.0.1
 packaging>=23             # release version ordering (0.17.0-dev1 < 0.17.0-dev2 < 0.17.0)
 redis>=5.0.0
-rq>=1.16
+rq>=3.0,<4                   # jobs/pool.py builds on its WorkerPool
 djangorestframework-simplejwt>=5.3.1
 django-taggit>=5.1
 reportlab>=4.0
