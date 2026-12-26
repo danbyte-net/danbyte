@@ -728,7 +728,7 @@ export function InterfaceForm({
               )}
               <FormCheckbox
                 label="EVPN MH uplink"
-                hint="evpn mh uplink - fabric-facing on a multihomed leaf"
+                info="Turn on for a port to the fabric, on a leaf that shares its servers with another leaf (EVPN multihoming). A routing template can then write evpn mh uplink on it."
                 checked={evpnUplink}
                 onChange={setEvpnUplink}
               />
