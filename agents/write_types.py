@@ -50,6 +50,9 @@ BY_HAND: dict[str, tuple[str, str]] = {
     # Where Danbyte sends things by itself
     **_of("Webhooks", "/webhooks", "webhook"),
     **_of("Notification channels", "/alerts?tab=channels", "notificationchannel"),
+    # Whom an alert reaches
+    **_of("On-call teams", "/monitoring/on-call",
+          "oncallteam", "oncallrotation", "oncallshift", "oncallabsence"),
     **_of("SLA report schedules", "/monitoring/sla", "slareportschedule"),
 }
 

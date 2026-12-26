@@ -190,6 +190,13 @@ def effective_datetime_values(tenant) -> dict:
     }
 
 
+def oncall_badge(tenant) -> tuple[bool, bool]:
+    """Whether the tenant shows the on-call badge, and hides it while nobody is
+    on call. On its own row only: there is no deployment value."""
+    ts = _tenant_row(tenant)
+    return (True, False) if ts is None else (ts.oncall_badge, ts.oncall_badge_hide_empty)
+
+
 def one_timezone(tenant) -> bool:
     """Whether everybody sees times in one zone, or each person in their own."""
     return bool(effective_datetime(tenant).one_timezone)

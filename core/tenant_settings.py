@@ -82,6 +82,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "allow_site_editor_delegation",
             # deliveries between sites
             "sites_may_send",
+            # the on-call badge in the top bar (#245)
+            "oncall_badge",
+            "oncall_badge_hide_empty",
             # whether change sets need approval (the rules: change-sets/rules/),
             # and what one must say before a business approval
             "change_sets_need_approval",

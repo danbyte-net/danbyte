@@ -57,6 +57,7 @@ _ROUTER_MODULES = (
     ("backups/", "backups.api_urls"),
     ("scripts/", "scripting.api_urls"),
     ("", "blueprints.api_urls"),
+    ("oncall/", "oncall.urls"),
 )
 
 

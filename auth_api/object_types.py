@@ -402,6 +402,10 @@ _ENTRIES: list[tuple[str, str, str]] = [
     # risk accepted, for a device, VM, platform, application or the tenant.
     # Site scope follows the host; the rest is tenant-wide.
     ("vulnerabilities.VulnerabilityException", "Vulnerability exceptions", "Governance"),
+    # On-call (#245). A team covers its rotations and shifts, and shows name,
+    # phone and email of its people, also without the right on contacts.
+    ("oncall.OnCallTeam", "On-call teams", "Monitoring"),
+    ("oncall.OnCallAbsence", "On-call absences", "Monitoring"),
     # ─── Customize ──────────────────────────────────────────────────
     ("api.Status", "Statuses", "Customize"),
     ("api.SensitivityLabel", "Sensitivity labels", "Customize"),

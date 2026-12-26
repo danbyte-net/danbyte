@@ -248,6 +248,9 @@ AUDITED_MODELS = [
     "planning.ChangeSet",
     "planning.ApprovalRule",
     "deliveries.Delivery",
+    # Rotations and shifts are logged on their team (oncall.api).
+    "oncall.OnCallTeam",
+    "oncall.OnCallAbsence",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",
     "blueprints.BlueprintDeploymentRevision",

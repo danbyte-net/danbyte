@@ -283,6 +283,7 @@ SITE_LIMIT_READ_ONLY: dict[str, str] = {
     "windowsserverconnection": "integration configuration; holds credentials",
     "webhook": "sends the tenant's changes to an outside URL",
     "modelpack": "installs device types for the whole tenant",
+    "oncallabsence": "takes a person out of every team, also those of other sites",
 }
 
 #: Organisation-wide types: a grant limited to some tenants reads them but
@@ -332,6 +333,8 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "dependencymedium": "owning_site",
     # Blueprints (#542): global, or local to the site they deploy at.
     "blueprint": "owning_site",
+    # An on-call team (#245), with its rotations and shifts.
+    "oncallteam": "owning_site",
     # Component templates inherit the locality of their owning DeviceType.
     "interfacetemplate": "device_type__owning_site",
     "consoleporttemplate": "device_type__owning_site",

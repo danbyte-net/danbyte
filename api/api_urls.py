@@ -902,6 +902,8 @@ urlpatterns = [
     path("", include("discovery.api_urls")),
     path("planning/", include("planning.api_urls")),
     path("deliveries/", include("deliveries.urls")),
+    # Who is on call (#245).
+    path("oncall/", include("oncall.urls")),
     path("", include("blueprints.api_urls")),
     path("", include("planning.change_set_urls")),
     path("outpost/", include("monitoring.outpost_urls")),

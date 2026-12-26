@@ -217,6 +217,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         stops="Alerts are late: no reminders and no escalation.",
     ),
     ScheduledTask(
+        unit="danbyte-oncall",
+        commands=("oncall_turns",),
+        every=MINUTE,
+        title="On-call turns",
+        does="Writes down who is on call, for the past in the schedule.",
+        stops="A changed rotation then also changes the past in the schedule.",
+    ),
+    ScheduledTask(
         unit="danbyte-external-sync",
         commands=("external_sync",),
         every=MINUTE,

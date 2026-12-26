@@ -1543,6 +1543,10 @@ class TenantSettings(SettingsRow):
     # rights there (docs/features/deliveries.md); off leaves sending to
     # people who may change devices at both ends. Tenant-only, no mirror.
     sites_may_send = models.BooleanField(default=True, db_default=True)
+    # The on-call badge in the top bar (#245), and whether it goes away while
+    # nobody is on call. Without a team there is no badge. Tenant-only, no mirror.
+    oncall_badge = models.BooleanField(default=True, db_default=True)
+    oncall_badge_hide_empty = models.BooleanField(default=False, db_default=False)
     # Whether change sets need approval at all. The rules say which and by whom
     # (planning.ApprovalRule); this follows them, and on without any rule it
     # asks for one technical approval on every set, as it did before the rules.
