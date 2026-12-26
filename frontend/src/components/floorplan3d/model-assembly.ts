@@ -7,7 +7,7 @@ import {
   substituteModule,
 } from "@/lib/model-assembly"
 
-import { printBayLabel } from "./bay-label"
+import { printBayLabel, printSerial } from "./bay-label"
 
 /**
  * A device's model put together (docs/dcim/model-packs.md): the chassis,
@@ -19,7 +19,8 @@ import { printBayLabel } from "./bay-label"
  * chassis' fit (scale, up/front turn) carries both. The `-kn` layout - a
  * named node with its mesh on a child - needs nothing special: hiding a
  * cover node hides its child mesh with it. A part with a `label:bay` field
- * gets its bay's label printed in it (bay-label).
+ * gets its bay's label printed in it, and one with a `label:serial` field
+ * its serial number (bay-label).
  */
 
 /** A loaded scene's anchor nodes by their exact glTF name (kept in
@@ -68,6 +69,8 @@ export interface AssemblyPart {
   /** What its `label:bay` field prints (lib/model-assembly bayLabelText);
    * none: nothing printed. */
   label?: string
+  /** The installed module's serial number, for its `label:serial` field. */
+  serial?: string
   scene: THREE.Object3D
 }
 
@@ -77,15 +80,17 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0)
  * The chassis copy with its parts in place and its covers set. `bays` null
  * (no assembly data) leaves every cover as authored. `up` is the world's
  * up in the chassis' own frame (bay-label upInModel of its fit), which way
- * the bay labels stand; glTF's +Y when not given. Returns the new root and
- * the bays a part was posed in.
+ * the bay labels stand; glTF's +Y when not given. `serial` is the device's
+ * own serial number, for the chassis' sticker. Returns the new root and the
+ * bays a part was posed in.
  */
 export function assembleModel(
   chassis: THREE.Object3D,
   parts: readonly AssemblyPart[],
   bays: readonly ModelBay[] | null | undefined,
   mode: ModelEmptyMode = "filler",
-  up: THREE.Vector3 = WORLD_UP
+  up: THREE.Vector3 = WORLD_UP,
+  serial?: string | null
 ): { root: THREE.Object3D; drawn: Set<string> } {
   const root = chassis.clone(true)
   const named = namedNodes(root)
@@ -98,11 +103,15 @@ export function assembleModel(
     part.userData = { ...part.userData, danbyteBay: p.bay }
     node.add(part)
     drawn.add(p.bay)
-    if (p.label) labelled.push([part, p])
+    if (p.label || p.serial) labelled.push([part, p])
   }
-  if (labelled.length) {
+  if (labelled.length || serial) {
     root.updateMatrixWorld(true)
-    for (const [part, p] of labelled) printBayLabel(part, p.label!, up, p.scene)
+    for (const [part, p] of labelled) {
+      if (p.label) printBayLabel(part, p.label, up, p.scene)
+      printSerial(part, p.serial)
+    }
+    printSerial(root, serial)
   }
   const covers = [...named.keys()]
     .map((n) => parseAnchor(n)!)

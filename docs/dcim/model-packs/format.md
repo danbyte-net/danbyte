@@ -78,6 +78,7 @@ The kinds of links are `datasheet`, `install-guide`, `config-guide`, `product-pa
 | `led:port:<interface>:<n>` | A lane of a breakout port, 1 to 8 |
 | `cover:port:<name>` | A dust cap or blank. Hidden when the port is in use |
 | `label:bay` | On a module: where the bay's number is printed |
+| `label:serial` | On a device or module: where its serial number is printed |
 
 - Names must be the same as in the YAML, letter for letter.
 - On a device, a short name such as `Gi1/0/1` also matches `GigabitEthernet1/0/1`. The check compares exactly.
@@ -100,6 +101,10 @@ Without them, the usual size for the type of port is used. The check warns when 
 
 `label:bay` is an empty in the middle of the field, 0.1 to 0.25 mm in front of it, with `danbyte_w` and `danbyte_h`. Its +Z points out and its +X in the direction you read. Danbyte prints the bay's label there, else its position,
 else its name.
+
+### Serial number {#serial-labels}
+
+`label:serial` is an empty like `label:bay`, on the sticker of a device or a module, with `danbyte_w` and `danbyte_h`. Danbyte prints the serial number there, from the left edge and as large as fits. Leave that part of the sticker empty in the model, and paint fixed text such as `SN:` beside it. Without a serial number, nothing is printed. The numbers show on the device's page, not in the 3D room.
 
 ## Lights {#status-leds}
 

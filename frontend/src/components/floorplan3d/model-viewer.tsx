@@ -36,7 +36,7 @@ import {
   useDeviceModel,
   useDeviceModels,
 } from "./device-model"
-import type { ModelEntry, ReadyPart } from "./device-model"
+import type { ModelEntry, ModelSerials, ReadyPart } from "./device-model"
 import {
   ModelPortMarkers,
   TemplatePortMarkers,
@@ -111,6 +111,8 @@ export interface ModelViewerProps {
   deviceId?: string | null
   /** For the cable dialog's title. */
   deviceName?: string
+  /** The device's serial number, printed on the model's sticker. */
+  serial?: string | null
   /** The chassis' manufacturer: its module types are offered first. */
   manufacturerId?: string | null
   /** A type: its mapping, drawn neutral. */
@@ -241,6 +243,23 @@ export function FittedContent({
   const size = fit.size
   const bays = props.model.bays?.length ? props.model.bays : null
   const { selection } = pickers
+  const bayRows = useDeviceBays(bays ? props.deviceId : null).data?.results
+  const serials = useMemo<ModelSerials | null>(
+    () =>
+      props.deviceId
+        ? {
+            device: props.serial,
+            bays: Object.fromEntries(
+              (bayRows ?? []).flatMap((b) =>
+                b.module?.serial_number
+                  ? [[b.name, b.module.serial_number]]
+                  : []
+              )
+            ),
+          }
+        : null,
+    [props.deviceId, props.serial, bayRows]
+  )
   // The parts in the ports: the viewer's choice, ghosted while Ports is on.
   const pluggables = effectivePluggables(
     usePluggablesMode(),
@@ -259,6 +278,7 @@ export function FittedContent({
         showPlugs
         pluggables={pluggables}
         deviceId={deviceId}
+        serials={serials}
         overlay={
           pickBays
             ? (root, drawn) => (

@@ -63,6 +63,14 @@ class LabelFindingsTests(SimpleTestCase):
                                "module-type")
         self.assertEqual([lv for lv, _ in found], ["warning", "warning"], found)
 
+    def test_a_serial_label_is_for_both_kinds(self):
+        serial = dict(FIELD, name="label:serial")
+        for kind in ("module-type", "device-type"):
+            self.assertEqual(label_findings(_doc([_body(), serial]), kind), [])
+        self.assertEqual(label_findings(_doc([_body(), FIELD, serial]), "module-type"), [])
+        found = label_findings(_doc([_body(), dict(serial, extras={})]), "device-type")
+        self.assertEqual([lv for lv, _ in found], ["error", "error"])
+
     def test_a_node_outside_the_scene_is_not_read(self):
         found = label_findings(_doc([_body(), dict(FIELD, extras={})]), "module-type")
         self.assertTrue(found)
