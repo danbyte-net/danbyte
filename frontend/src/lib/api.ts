@@ -19356,6 +19356,12 @@ export interface ChatConnection {
   ai_base_url: string
   ai_verify_tls: boolean
   ai_api_key_set: boolean
+  /** Only for Azure OpenAI, whose `ai_model` is the name of a deployment. */
+  ai_auth: "entra" | "key"
+  ai_directory_id: string
+  ai_client_id: string
+  ai_authority: string
+  ai_client_secret_set: boolean
   providers: ChatProviderOption[]
 }
 

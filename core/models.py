@@ -681,7 +681,7 @@ class DeploymentSettings(SettingsRow):
     # (it is RFC1918 by definition), same rationale as vault_addr above.
     ai_provider = models.CharField(
         max_length=16, blank=True, default="",
-        help_text="anthropic, openai (any OpenAI-compatible API) or local. "
+        help_text="anthropic, openai (any OpenAI-compatible API), azure or local. "
         "Blank leaves the in-app assistant unconfigured.",
     )
     ai_model = models.CharField(max_length=120, blank=True, default="")
@@ -691,6 +691,27 @@ class DeploymentSettings(SettingsRow):
         "gateway or a local model server.",
     )
     ai_verify_tls = models.BooleanField(default=True)
+    # Only for "azure": ``ai_model`` is the name of the deployment, and the
+    # client secret is in ``secrets["ai_client_secret"]``. Its own application,
+    # not Key Vault's: one for both would let the chat's credential read the
+    # stored secrets.
+    AI_AUTH_CHOICES = [("entra", "Entra ID"), ("key", "API key")]
+    ai_auth = models.CharField(
+        max_length=8, choices=AI_AUTH_CHOICES, default="entra", db_default="entra",
+        help_text="How Danbyte signs in to Azure OpenAI.",
+    )
+    ai_directory_id = models.CharField(
+        max_length=64, blank=True, default="", db_default="",
+        help_text="Entra ID directory (tenant) ID the app registration lives in.",
+    )
+    ai_client_id = models.CharField(
+        max_length=64, blank=True, default="", db_default="",
+        help_text="Application (client) ID of the app registration.",
+    )
+    ai_authority = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Sign-in endpoint. Blank uses login.microsoftonline.com.",
+    )
 
     # ─── site map tiles ──────────────────────────────────────────────────
     # Blank = OpenStreetMap's donated tile servers (light use only, per

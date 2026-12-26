@@ -97,6 +97,10 @@ Both use the same tools, which call the same API as the browser. There is no sec
 - When a list is cut, or a filter found nothing, the answer says so. A model otherwise says that nothing exists.
 - The settings it points to come from the settings catalog, not from its memory.
 - The model of the assistant is chosen for the whole installation, because that decides where data goes.
+- Azure OpenAI is called over plain REST at `/openai/v1/chat/completions`. The sign-in (`core/entra.py`) is shared with Key Vault: one token cache for each process, keyed by the application, its secret and the scope. Each service has its own application.
+- Requests to Azure go through the outbound guard. Only a name below one of Azure's own domains may have an internal address, and only a private IPv4 address (RFC 1918 or RFC 6598), over https. Loopback and cloud metadata stay blocked. The sign-in endpoint has no exception.
+- OpenAI and Azure get `max_completion_tokens`, which counts the reasoning too. Gateways and local models get `max_tokens`, since many know nothing else.
+- Some GPT-6 models refuse tools in Chat Completions while they reason. The name of a deployment doesn't tell which model it is, so Danbyte learns it from the refusal and asks again with `reasoning_effort: none`.
 - For a rule it writes names, and `compliance/drafts.py` finds the ids among what the person can view. The serializer that saves the rule checks it. The form, the chat and MCP all use this one step.
 - On a form it has two tools: write into the form, and ask. Neither saves. A tag that isn't there is left out of the draft and named beside it. The button that makes it is the person's own request to `/api/tags/`. A name of a record that says "delete everything" has nothing to do it with.
 - In the chat it can save only a draft from an earlier answer, so the person has seen it. `create` and `update` refuse these rules there.

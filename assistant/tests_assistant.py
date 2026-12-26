@@ -605,7 +605,7 @@ class ApiTests(_Base):
         self.assertEqual(body["ai_provider"], "local")
         self.assertFalse(body["ai_api_key_set"])
         self.assertEqual({p["kind"] for p in body["providers"]},
-                         {"anthropic", "openai", "local"})
+                         {"anthropic", "openai", "azure", "local"})
 
         r = self.client.put("/api/assistant/connection/",
                             {"ai_provider": "anthropic", "ai_api_key": "sk-secret"},

@@ -1207,13 +1207,24 @@ The model behind the chat. It decides where your data goes, so it is set for all
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Provider** | Anthropic, OpenAI-compatible or a local model. | None |
+| **Provider** | Anthropic, OpenAI-compatible, Azure OpenAI or a local model. | None |
 | **Model** |  | Empty |
-| **Server address** | For a gateway or a local model. **Endpoint** with some providers. | Empty |
+| **Server address** | For a gateway, a local model or Azure. | Empty |
 | **API key** | Stored encrypted, never shown again. | Empty |
-| **Check the TLS certificate** |  | On |
+| **Check the TLS certificate** | Azure is always checked, so the switch isn't there. | On |
 
-More: [Turning it on](../features/assistant.md#turning-it-on).
+Only for **Azure OpenAI**:
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Deployment name** | The name you gave the model in Azure. | Empty |
+| **Sign-in** | **Entra ID** signs in as an application. **API key** uses a key of the resource. | Entra ID |
+| **Directory (tenant) ID** | The directory of the application. | Empty |
+| **Application (client) ID** | The application Danbyte signs in as. | Empty |
+| **Client secret** | Its value, not its ID. Stored encrypted, never shown again. | Empty |
+| **Sign-in endpoint** | Empty uses the public Azure cloud. | Empty |
+
+More: [Turning it on](../features/assistant.md#turning-it-on) and [Azure OpenAI](../features/assistant.md#azure).
 
 ### Plugins {#integrations-plugins}
 

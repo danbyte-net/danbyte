@@ -393,7 +393,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     def validate_azure_vault_url(self, value):
         """Blank = not configured. Otherwise https only: the bearer token and
         the secret values travel to it (#512)."""
-        from monitoring.secret_store_azure import https_url_problem
+        from .entra import https_url_problem
 
         value = (value or "").strip()
         if value:
@@ -405,7 +405,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     def validate_azure_authority(self, value):
         """Blank = the public cloud. Otherwise https only: the client secret
         is posted to it (#512)."""
-        from monitoring.secret_store_azure import https_url_problem
+        from .entra import https_url_problem
 
         value = (value or "").strip()
         if value:
