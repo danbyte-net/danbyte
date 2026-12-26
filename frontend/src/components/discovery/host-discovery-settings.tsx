@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import type { DiscoverySettings, DiscoveryStatus } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { changedOnly } from "@/lib/changed-only"
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { Badge } from "@/components/ui/badge"
 import { InfoTip } from "@/components/ui/info-tip"
 import { Switch } from "@/components/ui/switch"
@@ -401,12 +402,16 @@ export function HostDiscoveryForm({ status }: { status: DiscoveryStatus }) {
               : "Off for all tenants."}
           </p>
         ) : settings && saved ? (
-          <TenantSettings
-            settings={settings}
-            draft={{ ...saved, ...edits }}
-            set={(edit) => setEdits((e) => ({ ...e, ...edit }))}
-            denyError={fieldErrors.deny_subnets}
-          />
+          <WriteGate writes="PATCH /api/discovery/settings/" className="block">
+            <div className="space-y-2">
+              <TenantSettings
+                settings={settings}
+                draft={{ ...saved, ...edits }}
+                set={(edit) => setEdits((e) => ({ ...e, ...edit }))}
+                denyError={fieldErrors.deny_subnets}
+              />
+            </div>
+          </WriteGate>
         ) : q.error ? (
           <QueryError error={q.error} />
         ) : (
