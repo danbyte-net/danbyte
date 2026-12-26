@@ -10,6 +10,7 @@ The first time an administrator signs in, Danbyte asks a few questions. It takes
 
 | Step | What you choose |
 |---|---|
+| **Welcome** | Light or dark, and the [style of the menu](preferences.md#side-panel). Only for you |
 | **Connectivity** | **Online** or **Offline**. Offline stops the [connections below](#connectivity) that say so |
 | **Use** | What you will use Danbyte for. It only changes the list of next steps |
 | **First site** | A name, and a location in it if you want |

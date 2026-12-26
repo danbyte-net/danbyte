@@ -9,6 +9,8 @@ export interface Choice<T extends string> {
   label: string
   line?: string
   icon: LucideIcon
+  /** A drawing of the choice, above its name. */
+  picture?: React.ReactNode
 }
 
 function Card({
@@ -39,11 +41,12 @@ function Card({
       onClick={onSelect}
       onKeyDown={onKeyDown}
       className={cn(
-        "group relative flex min-w-0 items-start gap-3 rounded-lg border bg-card p-3 text-left transition-colors outline-none",
+        "group relative flex min-w-0 flex-wrap items-start gap-3 rounded-lg border bg-card p-3 text-left transition-colors outline-none",
         "hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         selected ? "border-primary bg-primary/5" : "border-border"
       )}
     >
+      {choice.picture && <span className="w-full">{choice.picture}</span>}
       <span
         className={cn(
           "flex size-8 shrink-0 items-center justify-center rounded-md border",
