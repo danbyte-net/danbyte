@@ -1077,6 +1077,17 @@ Level: tenant. Who: administrators of the tenant.
 
 More: [Datalix sync](../features/virt-datalix.md).
 
+### Azure sync {#integrations-azure}
+
+**Settings → Integrations → Integrations → Azure sync**  
+Level: tenant. Who: administrators of the tenant.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **On** | Import virtual networks as prefixes, and virtual machines with their addresses. | Off |
+
+More: [Microsoft Azure](../features/virt-azure.md).
+
 ### DHCP sync {#integrations-dhcp}
 
 **Settings → Integrations → Integrations → DHCP sync**  
