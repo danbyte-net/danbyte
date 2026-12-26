@@ -688,6 +688,8 @@ fi
 # the app drops (Settings → Network → Site certificate). Rendered from this
 # bundle as root; nothing from the app directory runs as root. (An upgrade
 # never gets here: its root unit does this once the stage is done.)
+# Danbyte and the server's users read what the root steps write; .env is done.
+umask 022
 step "Host: logrotate$( [ "$DO_NGINX" -eq 1 ] && echo ", nginx + TLS for $HOST, certificate unit")"
 set -- --app "$APP" --user "$SERVICE_USER" --host "$HOST" --log-dir "$LOG_DIR" --fresh
 [ "$DO_NGINX" -eq 1 ] || set -- "$@" --no-nginx

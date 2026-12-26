@@ -1181,6 +1181,7 @@ def take_stock(cfg: dict | None = None, **extra) -> dict:
         state["others_rules"] = wider_rules(cfg)
         state["bans"] = bans()
     real(VAR).mkdir(mode=0o755, parents=True, exist_ok=True)
+    real(VAR).chmod(0o755)
     write_json(STATE, state)
     return state
 
@@ -2126,6 +2127,9 @@ def main(argv: list[str]) -> int:
     args = options(argv)
     asker = Asker(args.yes)
     root = os.geteuid() == 0 or bool(R)
+    # The installer calls this with a closed umask. Danbyte and everybody on
+    # the server read the state; what is secret gets its own mode.
+    os.umask(0o022)
     if args.command == "status" and not root:
         state = read_json(STATE)
         if args.json:

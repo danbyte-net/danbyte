@@ -550,6 +550,17 @@ class HardenTests(Server):
             "checks": "warning"})      # .env can be read by others here
         self.assertEqual((self.root / "etc/danbyte/harden.json").stat().st_mode & 0o777, 0o644)
 
+    def test_everybody_can_read_the_state_after_an_installer_with_a_closed_umask(self):
+        old = os.umask(0o077)
+        try:
+            self.ok(self.run_it("-y", *self.LISTS))
+        finally:
+            os.umask(old)
+        folder = self.root / "var/lib/danbyte-harden"
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+        self.assertEqual((folder / "state.json").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((folder / "answers.json").stat().st_mode & 0o777, 0o600)
+
     def test_the_way_back_runs_before_the_first_change(self):
         self.ok(self.run_it("-y", *self.LISTS))
         calls = self.calls.read_text()
