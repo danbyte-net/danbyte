@@ -3509,18 +3509,23 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         return Response({"run": run_json(run, request)}, status=drf_status.HTTP_202_ACCEPTED)
 
     def _delete(self, request, tenant, now=True):
-        """Delete a small tenant (None), or start the run that does it. Asked
-        again meanwhile: the run that is going on."""
+        """Delete a small tenant (None), or start the run that does it, also when
+        something wrote in a small one meanwhile: the run closes it first. Asked
+        again: the run that is going on."""
         from core import tenant_delete_run as big
         from core.tenant_delete import force_delete_tenant, rows_of
         from jobs.runs_api import visible
 
         if not tenant.deleting_at:
             if now and rows_of(tenant, big.LARGE + 1) <= big.LARGE:
-                with transaction.atomic():
-                    log_bulk_delete([tenant])
-                    force_delete_tenant(tenant)
-                return None
+                try:
+                    with transaction.atomic():
+                        log_bulk_delete([tenant])
+                        force_delete_tenant(tenant)
+                    return None
+                except DatabaseError as exc:
+                    if not big.disturbed(exc):
+                        raise
             return big.start(request, tenant)
         run = big.run_of(tenant)
         if run is None or not visible(request).filter(pk=run.pk).exists():

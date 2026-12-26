@@ -158,7 +158,7 @@ class TenantDeleteRun(Handler):
                 raise Stop(f"Something still needs it: {', '.join(kinds[:5])}.") from None
             except DatabaseError as exc:
                 # Something still wrote in it, or holds a row of it.
-                if not (runs.is_lock_conflict(exc) or _points_at_gone(exc)):
+                if not disturbed(exc):
                     raise self._broke(run) from None
                 if turn + 1 == TRIES:
                     raise Stop("Something kept saving in this tenant.") from None
@@ -228,6 +228,12 @@ class TenantDeleteRun(Handler):
         if run.state == run.FAILED:
             return f"{run.title}: not deleted", run.detail
         return f"{run.title}: deleted", f"{run.total:,} objects"
+
+
+def disturbed(exc) -> bool:
+    """Whether a delete failed only because something, such as a check that just
+    finished, wrote in the tenant at the same time."""
+    return runs.is_lock_conflict(exc) or _points_at_gone(exc)
 
 
 def _points_at_gone(exc) -> bool:

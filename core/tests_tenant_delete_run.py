@@ -10,7 +10,7 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
@@ -548,6 +548,26 @@ class BulkTests(_Runs):
         self.assertEqual([f["name"] for f in out["failed"]], ["Small"])
         self.assertNotIn("secret", out["failed"][0]["detail"])
         self.assertTrue(Tenant.objects.filter(pk=small.pk, deleting_at=None).exists())
+
+    def test_a_small_one_that_is_written_in_gets_a_run(self):
+        small = Tenant.objects.create(org=self.org, name="Small", slug="small")
+        real, turns = tenant_delete.force_delete_tenant, []
+
+        def tangled(tenant, **kw):
+            turns.append(tenant.deleting_at is not None)
+            if len(turns) == 1:
+                exc = OperationalError("deadlock detected")
+                exc.__cause__ = type("E", (Exception,), {"sqlstate": "40P01"})()
+                raise exc
+            return real(tenant, **kw)
+
+        with mock.patch.object(tenant_delete, "force_delete_tenant", tangled), \
+                mock.patch.object(tenant_delete_run, "force_delete_tenant", tangled):
+            self.assertEqual(runs.work(self.ask(small)), "done")
+        self.assertEqual(turns, [False, True])  # closed for the second
+        self.assertFalse(Tenant.objects.filter(pk=small.pk).exists())
+        self.assertEqual(ChangeLogEntry.objects.filter(
+            object_type="core.tenant", object_id=small.pk, action="delete").count(), 1)
 
     def test_no_time_left_for_more_at_once(self):
         small = Tenant.objects.create(org=self.org, name="Small", slug="small")
