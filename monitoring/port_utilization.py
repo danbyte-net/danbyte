@@ -137,7 +137,7 @@ def _evaluate_rule(rule, count_virtual: bool) -> tuple[int, int]:
                     **(row or {}),
                     "count_virtual": count_virtual,
                 },
-                site_id=device.site_id,
+                site_id=device.site_id, target=device,
                 about=_about(rule, device, pct, row, count_virtual),
             )
         elif not hit and already:

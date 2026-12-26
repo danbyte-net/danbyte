@@ -82,7 +82,8 @@ def evaluate_utilization(tenant=None) -> dict:
                     "threshold": threshold,
                 },
                 # Site-bound event → the site's SMTP override (if any) applies.
-                site_id=prefix.site_id, about=prefix_about(prefix, pct, threshold),
+                site_id=prefix.site_id, target=prefix,
+                about=prefix_about(prefix, pct, threshold),
             )
         elif pct <= clear and already:
             cache.delete(key)  # re-arm for the next time it climbs

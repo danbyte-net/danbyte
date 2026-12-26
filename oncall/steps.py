@@ -1,0 +1,743 @@
+"""Alerts to the person on call (#245): who is asked, when, and the sending.
+
+An alert that passes a mail channel with on-call teams gets an
+:class:`~oncall.models.OnCallAlert` per team. Step 1 asks the person on call,
+step 2 the second, step 3 the fallback; a gap starts at step 3.
+
+Two parts, so that nothing is sent while the database is held:
+
+* **Planning** (:func:`_plan`) decides under one lock per tenant and writes each
+  message as a queued :class:`~oncall.models.AlertDelivery`. A database
+  constraint keeps a step from being written twice.
+* **Sending** (:func:`deliver`) claims all that is queued for one person in a
+  short transaction, sends one mail outside of it, and writes down what became
+  of it. Nobody gets a second mail within :data:`SPACING`.
+
+A process that dies between the two leaves a claimed message. After
+:data:`LEASE` it is sent again: rather one mail twice than none.
+
+:func:`begin` and :func:`settle` are called by the alert engine, :func:`run_all`
+every minute by the alert_maintenance job. docs/architecture/on-call.md
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+
+from django.db import connection, transaction
+from django.db.models import Exists, F, OuterRef, Q, prefetch_related_objects
+from django.utils import timezone
+
+from core.models import Tenant
+from core.tags import TAGS
+from core.tenant_lock import leave_out
+
+from . import roster
+from . import schedule as sc
+from .models import AlertDelivery as Delivery
+from .models import OnCallAlert, OnCallTeam, OnCallTurn
+
+log = logging.getLogger("oncall.steps")
+
+#: One mail per person and minute. A little less, so that a job that starts a
+#: moment early doesn't wait for the next one.
+SPACING = dt.timedelta(seconds=55)
+#: After this a claimed message counts as left behind by a process that died.
+#: Longer than any mail server may take.
+LEASE = dt.timedelta(minutes=5)
+#: How often one message is tried when it is this message that fails. A mail
+#: server that doesn't answer is tried for as long as the alert is open.
+MAX_TRIES = 3
+#: How far back a turn may have begun for a handover mail.
+HANDOVER_WINDOW = dt.timedelta(minutes=60)
+#: A mail to the person on call this fresh keeps the same alert out of the
+#: ordinary mail of the channel to the same address.
+FRESH = dt.timedelta(minutes=2)
+#: The longest wait for the hours of a team to start before looking again.
+AHEAD = dt.timedelta(days=8)
+
+ASKING = (Delivery.ON_CALL, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
+WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address."}
+ALREADY = "Already has this alert from another team."
+
+_told_already: ContextVar[bool] = ContextVar("oncall_told_already", default=False)
+
+
+# ─── what every part asks ────────────────────────────────────────────────────
+
+@contextmanager
+def _locked(tenant_id):
+    """One planner or claimer per tenant at a time. Held for a few queries,
+    never while a mail is sent."""
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 245))",
+                        [str(tenant_id)])
+        yield
+
+
+def mail_on(tenant_id) -> bool:
+    from core.effective_settings import effective_email
+
+    return bool(effective_email(tenant_id).email_enabled)
+
+
+def _open_tenant(tenant_id) -> bool:
+    return leave_out(Tenant.objects.filter(pk=tenant_id, is_active=True), "pk").exists()
+
+
+def teams_with_mail(tenant_id):
+    """The teams on an enabled mail channel."""
+    from monitoring.models import NotificationChannel
+
+    return OnCallTeam.objects.filter(tenant_id=tenant_id).filter(Exists(
+        NotificationChannel.objects.filter(
+            tenant_id=tenant_id, enabled=True, kind="email", oncall_teams=OuterRef("pk"))))
+
+
+def _channels(tenant_id) -> list:
+    from monitoring.channel_filters import ids_of, with_filters
+    from monitoring.models import NotificationChannel
+
+    rows = with_filters(NotificationChannel.objects.filter(
+        tenant_id=tenant_id, enabled=True, kind="email", oncall_teams__isnull=False,
+    ).distinct().select_related("match_prefix", "match_ip"))
+    return [c for c in rows if ids_of(c, "team_ids")]
+
+
+def who_now(team, span) -> tuple | None:
+    """``(contact id, reason)`` a message to ``team`` goes to now. None outside
+    the hours of a team that waits."""
+    if span.state == sc.ON:
+        return span.contact, Delivery.ON_CALL
+    if span.state == sc.GAP:
+        return team.fallback_id, Delivery.GAP
+    return (team.fallback_id, Delivery.FALLBACK) if team.outside_hours == team.FALLBACK else None
+
+
+def _message(tenant_id, team, contacts, contact_id, reason, **more) -> Delivery:
+    contact = contacts.get(contact_id)
+    return Delivery(
+        tenant_id=tenant_id, team=team, contact=contact, reason=reason,
+        contact_name=getattr(contact, "name", ""), address=getattr(contact, "email", ""), **more)
+
+
+# ─── the next step of one alert ──────────────────────────────────────────────
+
+@dataclass
+class Ask:
+    """Whom the next step asks. ``skipped``: who should have been, but can't be
+    reached, as ``(step, contact id, reason, why)``. No ``contact``: nobody is
+    left. ``wait``: not before this moment."""
+
+    contact: object = None
+    step: int = 3
+    reason: str = Delivery.FALLBACK
+    skipped: list = field(default_factory=list)
+    wait: dt.datetime | None = None
+
+
+class Book:
+    """The rules of some teams, asked about many alerts at a few moments."""
+
+    def __init__(self, teams, now):
+        self.now = now
+        self.roster = roster.load(teams, now, now + AHEAD)
+        self._spans: dict = {}
+
+    @property
+    def contacts(self) -> dict:
+        return self.roster.contacts
+
+    def span(self, team, moment) -> sc.Span:
+        key = (team.pk, moment)
+        if key not in self._spans:
+            self._spans[key] = self.roster.rules[team.pk].spans(moment, self.now + AHEAD * 2)[0]
+        return self._spans[key]
+
+    def next(self, team, step: int, asked: set, failed: set, moment) -> Ask:
+        """After ``step``, with ``asked`` who has the alert in this round, and
+        ``failed`` who couldn't be reached."""
+        rules, span = self.roster.rules[team.pk], self.span(team, moment)
+        skipped = []
+
+        def can(contact, at_step, reason) -> bool:
+            why = rules.unreachable.get(contact) if contact in self.contacts else sc.NO_EMAIL
+            if why:
+                skipped.append((at_step, contact, reason, WHY_NOT[why]))
+            return not why
+
+        reason = Delivery.FALLBACK
+        if span.state == sc.OFF_HOURS:
+            if team.outside_hours == team.WAIT:
+                return Ask(wait=span.end)
+        elif span.state == sc.GAP:
+            reason = Delivery.GAP
+            if span.reason in WHY_NOT and span.contact not in failed | asked:
+                can(span.contact, step + 1 if step < 2 else 2, Delivery.ON_CALL)
+        elif step == 0:
+            return Ask(span.contact, 1, Delivery.ON_CALL)
+        elif step == 1:
+            # A handover since step 1: the person on call now comes first.
+            second = team.second_id or next(
+                (c for c in rules.order(moment) if c != span.contact and c not in asked), None)
+            for who, why in ((span.contact, Delivery.ON_CALL), (second, Delivery.SECOND)):
+                if who is not None and who not in asked | failed and can(who, 2, why):
+                    return Ask(who, 2, why, skipped)
+        # The fallback is asked also when they were before: nobody acknowledged.
+        who = team.fallback_id
+        if who in failed or not can(who, 3, reason):
+            who = None
+        return Ask(who, 3, reason, skipped)
+
+
+class _Past:
+    """Who was asked about these alerts before."""
+
+    def __init__(self, rows):
+        self.round = defaultdict(lambda: (set(), set()))
+        self.got: dict = {}
+        if not rows:
+            return
+        for d in Delivery.objects.filter(
+                alert__in={r.alert_id for r in rows}, step__isnull=False).only(
+                "alert", "team", "round", "step", "contact", "status", "error", "created_at"):
+            asked, failed = self.round[d.alert_id, d.team_id, d.round]
+            reached = d.status in Delivery.LIVE or d.error == ALREADY
+            (asked if reached else failed).add(d.contact_id)
+            if d.status in (Delivery.SENDING, Delivery.SENT):
+                key = (d.alert_id, d.contact_id, d.step)
+                self.got[key] = max(d.created_at, self.got.get(key, d.created_at))
+
+    def of(self, row) -> tuple[set, set]:
+        return self.round[row.alert_id, row.team_id, row.round]
+
+    def has(self, row, ask: Ask) -> bool:
+        """Whether this person got this alert at this step from another team."""
+        at = self.got.get((row.alert_id, ask.contact, ask.step))
+        return at is not None and at >= (row.round_at or row.alert.opened_at)
+
+
+# ─── planning ────────────────────────────────────────────────────────────────
+
+_ALERT = ("alert__target_ip__assigned_device__site", "alert__target_ip__prefix__site",
+          "alert__template", "alert__watched_endpoint", "alert__root_cause")
+
+
+def _stopped(rows, tenant_id, now) -> dict:
+    """``{row id: why}`` for the rows whose steps stand still now."""
+    from monitoring.exclusion import paused_ip_ids
+    from monitoring.models import Alert, RootCauseIncident
+    from monitoring.notify import open_silences, silence_covers
+
+    if not rows:
+        return {}
+    silences = open_silences(tenant_id, now)
+    if any(s.match_tag_slugs for s in silences):
+        prefetch_related_objects([r.alert.target_ip for r in rows if r.alert.target_ip], TAGS)
+    paused = paused_ip_ids({r.alert.target_ip_id for r in rows})
+    teams = set(teams_with_mail(tenant_id).values_list("pk", flat=True))
+    out = {}
+    for r in rows:
+        a = r.alert
+        if a.acknowledged_at is not None:
+            why = "acknowledged"
+        elif a.notify_state != Alert.NOTIFY_SENT or (
+                a.root_cause_id and a.root_cause.status != RootCauseIncident.RESOLVED):
+            why = "explained by a root cause"
+        elif a.flapping:
+            why = "flapping"
+        elif any(silence_covers(s, a) for s in silences):
+            why = "silenced or in maintenance"
+        elif a.target_ip_id in paused:
+            why = "monitoring is paused"
+        elif r.team_id not in teams:
+            why = "the team is on no mail channel"
+        else:
+            continue
+        out[r.pk] = why
+    return out
+
+
+def _drop(rows, why: dict) -> None:
+    """Messages of these rows that aren't on their way yet are not needed."""
+    by_why = defaultdict(Q)
+    for r in rows:
+        by_why[why[r.pk]] |= Q(alert=r.alert_id, team=r.team_id)
+    for text, which in by_why.items():
+        Delivery.objects.filter(which, status=Delivery.QUEUED, step__isnull=False).update(
+            status=Delivery.SKIPPED, error=f"Not sent: {text}.")
+
+
+def _close(rows, now) -> list:
+    """The alerts of these rows are resolved: those who got one hear of it."""
+    from monitoring.notify import open_silences, silence_covers
+
+    if not rows:
+        return []
+    _drop(rows, {r.pk: "resolved" for r in rows})
+    silences = open_silences(rows[0].tenant_id, now)
+    loud = {r.alert_id: r for r in rows if not r.alert.flapping
+            and not any(silence_covers(s, r.alert) for s in silences)}
+    told, out = set(), []
+    for d in Delivery.objects.filter(
+            alert__in=loud, step__isnull=False, contact__isnull=False,
+            status__in=(Delivery.SENDING, Delivery.SENT)).select_related("contact", "team"):
+        if (d.alert_id, d.contact_id) not in told:
+            told.add((d.alert_id, d.contact_id))
+            out.append(_message(d.tenant_id, d.team, {d.contact_id: d.contact}, d.contact_id,
+                                Delivery.RESOLVED, alert_id=d.alert_id, created_at=now))
+    for r in rows:
+        r.state, r.next_at = r.OVER, None
+    return out
+
+
+def _plan(tenant_id, now) -> None:
+    """Look at every open alert of the tenant that has steps: stop, start again,
+    take the next step, or close. The number of queries doesn't depend on how
+    many there are."""
+    with _locked(tenant_id):
+        rows = list(OnCallAlert.objects.filter(tenant_id=tenant_id).exclude(
+            state=OnCallAlert.OVER).select_related("team__tenant", *_ALERT))
+        if not rows:
+            return
+        over = [r for r in rows if r.alert.status != "firing"]
+        firing = [r for r in rows if r.alert.status == "firing"]
+        messages, changed = _close(over, now), list(over)
+        why = _stopped(firing, tenant_id, now)
+        stop = [r for r in firing if r.pk in why and r.state != r.STOPPED]
+        if stop:
+            _drop(stop, why)
+        for r in stop:
+            r.state, r.next_at = r.STOPPED, None
+        due = []
+        for r in firing:
+            if r.pk in why:
+                continue
+            if r.state == r.STOPPED:
+                _again(r, now, now)
+            if r.state == r.WAITING and r.next_at is not None and r.next_at <= now:
+                due.append(r)
+        if due:
+            messages += _ask(due, tenant_id, now)
+        OnCallAlert.objects.bulk_update(
+            changed + stop + due, ["state", "step", "round", "round_at", "next_at"],
+            batch_size=500)
+        Delivery.objects.bulk_create(messages, batch_size=500)
+
+
+def _again(row, now, when) -> None:
+    """Back to step 1. A new round only when somebody could have been asked."""
+    row.state, row.next_at = row.WAITING, when
+    row.step, row.round, row.round_at = 0, row.round + 1, now
+
+
+def _ask(due, tenant_id, now) -> list:
+    book = Book(list({r.team_id: r.team for r in due}.values()), now)
+    past, out = _Past(due), []
+    for r in due:
+        asked, failed = past.of(r)
+        ask = book.next(r.team, r.step, asked, failed, now)
+        about = {"alert_id": r.alert_id, "round": r.round, "created_at": now}
+        for step, contact, reason, text in ask.skipped:
+            out.append(_message(tenant_id, r.team, book.contacts, contact, reason, step=step,
+                                status=Delivery.SKIPPED, error=text, **about))
+        if ask.wait is not None:
+            if r.step:
+                _again(r, now, ask.wait)
+            r.next_at = ask.wait
+            continue
+        r.step = ask.step
+        r.state = r.DONE if ask.step == 3 else r.WAITING
+        r.next_at = None if ask.step == 3 else now + dt.timedelta(minutes=r.team.step_minutes)
+        if ask.contact is None:
+            log.warning("alert %s: nobody of team %s can be reached", r.alert_id, r.team_id)
+            continue
+        out.append(_message(
+            tenant_id, r.team, book.contacts, ask.contact, ask.reason, step=ask.step,
+            **({"status": Delivery.SKIPPED, "error": ALREADY} if past.has(r, ask) else {}),
+            **about))
+    return out
+
+
+# ─── what the alert engine calls ─────────────────────────────────────────────
+
+@contextmanager
+def told_already():
+    """Around messages about alerts that were given to :func:`begin` before."""
+    token = _told_already.set(True)
+    try:
+        yield
+    finally:
+        _told_already.reset(token)
+
+
+def begin(tenant_id, alerts, now=None) -> None:
+    """Start the steps of ``alerts`` in every team whose channel takes them. An
+    alert that has steps keeps them."""
+    if _told_already.get():
+        return
+    channels = _channels(tenant_id) if alerts else []
+    if channels and _open_tenant(tenant_id):
+        _begin(tenant_id, alerts, channels, now or timezone.now())
+    settle(tenant_id, now)
+
+
+def _begin(tenant_id, alerts, channels, now) -> None:
+    from monitoring.channel_filters import ids_of, share_places
+    from monitoring.notify import _scope_allows, _wants
+
+    prefetch_related_objects(alerts, "target_ip__assigned_device__site",
+                             "target_ip__prefix__site", "watched_endpoint", "template")
+    share_places(channels, {a.target_ip_id for a in alerts})
+    pairs = {
+        (a.pk, team) for a in alerts for c in channels
+        if _wants(c, a.check_status, a.severity)
+        and _scope_allows(c, a.address, a.target_ip_id)
+        for team in ids_of(c, "team_ids")}
+    OnCallAlert.objects.bulk_create(
+        [OnCallAlert(tenant_id=tenant_id, alert_id=a, team_id=t, next_at=now) for a, t in pairs],
+        ignore_conflicts=True, batch_size=500)
+
+
+def settle(tenant_id, now=None) -> None:
+    """Look at the tenant's alerts now instead of within a minute, and send what
+    is decided once the caller's transaction is through."""
+    if _told_already.get() or not OnCallAlert.objects.filter(tenant_id=tenant_id).exclude(
+            state=OnCallAlert.OVER).exists():
+        return
+    if not _open_tenant(tenant_id) or not mail_on(tenant_id):
+        return
+    _plan(tenant_id, now or timezone.now())
+    _deliver_after(tenant_id)
+
+
+def _deliver_after(tenant_id) -> None:
+    def go():
+        try:
+            deliver(tenant_id)
+        except Exception:  # noqa: BLE001 - the job of the next minute tries again
+            log.exception("on-call mails of tenant %s failed", tenant_id)
+
+    transaction.on_commit(go)
+
+
+def told(alerts=(), incident=None) -> set:
+    """The addresses, in lower case, that get all of ``alerts`` (or the message
+    about ``incident``) from here just now."""
+    since = timezone.now() - FRESH
+    rows = Delivery.objects.filter(status__in=Delivery.LIVE, created_at__gte=since)
+    if incident is not None:
+        rows = rows.filter(incident=incident)
+        return {a.lower() for a in rows.values_list("address", flat=True)}
+    wanted, got = {a.pk for a in alerts}, defaultdict(set)
+    for address, alert in rows.filter(alert__in=wanted).values_list("address", "alert"):
+        got[address.lower()].add(alert)
+    return {address for address, has in got.items() if has >= wanted}
+
+
+def root_cause(incident, event: str, team_ids) -> None:
+    """The message about a root cause: to whoever is on call, and at the end to
+    those who got the first one. The steps are those of the root's own alert."""
+    tenant_id, now = incident.tenant_id, timezone.now()
+    if not _open_tenant(tenant_id) or not mail_on(tenant_id):
+        return
+    messages = []
+    if event == "resolved":
+        seen = set()
+        for d in Delivery.objects.filter(
+                incident=incident, reason=Delivery.ROOT_CAUSE, contact__isnull=False,
+                status__in=Delivery.LIVE).select_related("contact", "team"):
+            if d.contact_id not in seen:
+                seen.add(d.contact_id)
+                messages.append(_message(tenant_id, d.team, {d.contact_id: d.contact},
+                                         d.contact_id, Delivery.RESOLVED, incident=incident))
+    else:
+        teams = list(OnCallTeam.objects.filter(
+            tenant_id=tenant_id, pk__in=team_ids).select_related("tenant"))
+        book = Book(teams, now)
+        for team in teams:
+            who = who_now(team, book.span(team, now))
+            if who is None:
+                continue
+            why = book.roster.rules[team.pk].unreachable.get(who[0])
+            messages.append(_message(
+                tenant_id, team, book.contacts, who[0], Delivery.ROOT_CAUSE, incident=incident,
+                **({"status": Delivery.SKIPPED, "error": WHY_NOT[why]} if why else {})))
+    Delivery.objects.bulk_create(messages)
+    _deliver_after(tenant_id)
+
+
+# ─── sending ─────────────────────────────────────────────────────────────────
+
+@dataclass
+class Mail:
+    contact: object
+    rows: list
+    token: str
+    link_hash: str
+    #: Filled in by :func:`oncall.mail.prepare`.
+    next_minutes: int | None = None
+    turns: dict = field(default_factory=dict)
+
+
+def _advance(messages, now, *, sent: bool) -> None:
+    """The clock of a step runs from the moment its mail was sent. When it
+    can't be sent, the next step is due at once."""
+    steps = {(d.alert_id, d.team_id, d.round, d.step) for d in messages if d.step}
+    if not steps:
+        return
+    rows = [r for r in OnCallAlert.objects.filter(
+                alert__in={s[0] for s in steps}, team__in={s[1] for s in steps},
+                state=OnCallAlert.WAITING).select_related("team")
+            if (r.alert_id, r.team_id, r.round, r.step) in steps]
+    for r in rows:
+        r.next_at = now + dt.timedelta(minutes=r.team.step_minutes) if sent else now
+    OnCallAlert.objects.bulk_update(rows, ["next_at"], batch_size=500)
+
+
+def _give_up(messages, now, status, text) -> None:
+    Delivery.objects.filter(pk__in=[d.pk for d in messages]).update(
+        status=status, error=text[:300])
+    _advance(messages, now, sent=False)
+
+
+def _recover(tenant_id, now) -> bool:
+    """Take back what a process that died had claimed. True when a step is due
+    because of it."""
+    with _locked(tenant_id):
+        left = list(Delivery.objects.filter(
+            tenant_id=tenant_id, status=Delivery.SENDING, claimed_at__lt=now - LEASE))
+        if not left:
+            return False
+        log.warning("on-call: %d message(s) of tenant %s were left while sending",
+                    len(left), tenant_id)
+        lost = [d for d in left if d.tries >= MAX_TRIES or d.reason == Delivery.TEST]
+        Delivery.objects.filter(pk__in=[d.pk for d in left if d not in lost]).update(
+            status=Delivery.QUEUED,
+            error="Danbyte stopped while it sent this. It is sent again.")
+        _give_up(lost, now, Delivery.FAILED, "Danbyte stopped while it sent this.")
+        return bool(lost)
+
+
+def _claim(tenant_id, now) -> Mail | bool | None:
+    """All that waits for the person who waits longest, as one mail. None:
+    nothing to send now. True: something was given up, look again."""
+    from .links import make_token
+
+    # Durable: the claim is in the database before the mail goes out.
+    with transaction.atomic(durable=True), _locked(tenant_id):
+        waiting = Delivery.objects.filter(tenant_id=tenant_id, status=Delivery.QUEUED)
+        busy = Delivery.objects.filter(
+            tenant_id=tenant_id, contact__isnull=False, claimed_at__gt=now - SPACING,
+        ).exclude(reason=Delivery.TEST).values("contact")
+        first = waiting.exclude(contact__in=busy).order_by("created_at", "pk").first()
+        if first is None:
+            return None
+        if first.contact_id is None:
+            _give_up([first], now, Delivery.SKIPPED, "The contact was deleted.")
+            return True
+        rows = list(waiting.filter(contact=first.contact_id).select_related(
+            "team", "contact__user", "incident__device__site", *_ALERT).order_by("created_at", "pk"))
+        contact = rows[0].contact
+        why = roster.unreachable(contact)
+        if why:
+            _give_up(rows, now, Delivery.SKIPPED, WHY_NOT[why])
+            return True
+        # Acknowledged or resolved while other mails were sent.
+        late = [d for d in rows if d.step
+                and (d.alert.acknowledged_at is not None or d.alert.status != "firing")]
+        if late:
+            Delivery.objects.filter(pk__in=[d.pk for d in late]).update(
+                status=Delivery.SKIPPED, error="Not sent: acknowledged or resolved.")
+            rows = [d for d in rows if d not in late]
+            if not rows:
+                return True
+        token, link_hash = make_token()
+        for d in rows:
+            d.status, d.claimed_at, d.link_hash = Delivery.SENDING, now, link_hash
+            d.address, d.tries = contact.email, d.tries + 1
+        Delivery.objects.bulk_update(
+            rows, ["status", "claimed_at", "link_hash", "address", "tries"], batch_size=500)
+    return Mail(contact, rows, token, link_hash)
+
+
+FOR_GOOD, THIS_MAIL, THE_SERVER = "for_good", "this_mail", "the_server"
+
+
+def failure(exc: Exception) -> str:
+    """What went wrong: this address or mail for good, this mail for now, or the
+    way to the mail server, which is the same for everybody."""
+    import smtplib
+
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = [answer[0] for answer in exc.recipients.values()]
+        return FOR_GOOD if codes and min(codes) >= 500 else THIS_MAIL
+    if isinstance(exc, smtplib.SMTPDataError):
+        return FOR_GOOD if exc.smtp_code >= 500 else THIS_MAIL
+    if isinstance(exc, (UnicodeError, smtplib.SMTPNotSupportedError)):
+        return FOR_GOOD
+    # The guard on addresses of mail servers raises a ValueError of its own.
+    from core.ssrf import SSRFError
+
+    return THE_SERVER if isinstance(exc, (OSError, SSRFError)) else THIS_MAIL
+
+
+def error_text(exc: Exception) -> str:
+    from core.email import smtp_error_text
+
+    return smtp_error_text(exc)[:300] or "The mail could not be sent. See the server log."
+
+
+def deliver(tenant_id, now=None) -> int:
+    """Send what is queued, one mail per person. Returns how many went out."""
+    if not _open_tenant(tenant_id) or not mail_on(tenant_id):
+        return 0
+    from .mail import compose, prepare, send
+
+    sent, fixed = 0, now
+    while True:
+        now = fixed or timezone.now()
+        mail = _claim(tenant_id, now)
+        if mail is None:
+            return sent
+        if mail is True:
+            _plan(tenant_id, now)
+            continue
+        mine = Delivery.objects.filter(link_hash=mail.link_hash, status=Delivery.SENDING)
+        try:
+            prepare(mail)
+            send(compose(mail), mail.contact, tenant_id)
+        except Exception as exc:  # noqa: BLE001 - every failure is written down
+            kind, text = failure(exc), error_text(exc)
+            log.warning("on-call mail to contact %s failed (%s): %s", mail.contact.pk, kind, text,
+                        exc_info=kind == THIS_MAIL)
+            with _locked(tenant_id):
+                over = [d for d in mail.rows
+                        if kind == FOR_GOOD or kind == THIS_MAIL and d.tries >= MAX_TRIES]
+                # Unless the lease ran out and another process has it by now.
+                if mine.exclude(pk__in=[d.pk for d in over]).update(
+                        status=Delivery.QUEUED, error=text) + mine.count():
+                    _give_up(over, now, Delivery.FAILED, text)
+            if over:
+                _plan(tenant_id, now)
+            if kind == THE_SERVER:
+                # Not the fault of this mail, and the next person's won't go either.
+                Delivery.objects.filter(pk__in=[d.pk for d in mail.rows], tries__gt=0).update(
+                    tries=F("tries") - 1)
+                return sent
+            continue
+        done = fixed or timezone.now()
+        with _locked(tenant_id):
+            if mine.update(status=Delivery.SENT, sent_at=done, error=""):
+                _advance(mail.rows, done, sent=True)
+        sent += 1
+
+
+# ─── handover ────────────────────────────────────────────────────────────────
+
+def _handovers(tenant_id, now) -> None:
+    """A mail to the person whose turn just began, from the turns that were
+    written down (:mod:`oncall.turns`). Somebody who goes on gets none, also
+    when the hours of the team were in between."""
+    since = now - HANDOVER_WINDOW
+    with _locked(tenant_id):
+        teams = {t.pk: t for t in teams_with_mail(tenant_id).filter(
+            handover_mail=True).select_related("tenant")}
+        begun = {r.team_id: r for r in OnCallTurn.objects.filter(
+            team__in=teams, state=sc.ON, start__gte=since, start__lte=now,
+        ).order_by("start")}  # the newest of each team stays
+        if not begun:
+            return
+        done = {(d.team_id, d.contact_id): d.created_at for d in Delivery.objects.filter(
+            team__in=begun, reason=Delivery.HANDOVER, created_at__gte=since).order_by("created_at")}
+        book = roster.load([teams[pk] for pk in begun], now - sc.LOOK, now + sc.LOOK)
+        messages = []
+        for pk, turn in begun.items():
+            span = book.rules[pk].at(now)[0]
+            if span.state != sc.ON or span.contact != turn.contact_id:
+                continue
+            at = done.get((pk, turn.contact_id))
+            if at is not None and at >= turn.start:
+                continue
+            before = OnCallTurn.objects.filter(
+                team=pk, state=sc.ON, start__lt=turn.start).order_by("-start").first()
+            # The first turn of a team counts when it begins now, not when the
+            # team was made in the middle of it.
+            if before.contact_id == turn.contact_id if before else span.start < since:
+                continue
+            messages.append(_message(tenant_id, teams[pk], book.contacts, turn.contact_id,
+                                     Delivery.HANDOVER, created_at=now))
+        Delivery.objects.bulk_create(messages)
+
+
+# ─── every minute ────────────────────────────────────────────────────────────
+
+def run(tenant_id, now=None) -> int:
+    """Everything that is due for one tenant. Returns how many mails went out."""
+    if not _open_tenant(tenant_id) or not mail_on(tenant_id):
+        return 0
+    when = now or timezone.now()
+    _recover(tenant_id, when)
+    _handovers(tenant_id, when)
+    _plan(tenant_id, when)
+    return deliver(tenant_id, now)
+
+
+def run_all(now=None) -> dict:
+    from monitoring.models import NotificationChannel
+
+    tenants = set(OnCallAlert.objects.exclude(state=OnCallAlert.OVER).values_list(
+        "tenant_id", flat=True).distinct())
+    tenants |= set(Delivery.objects.filter(
+        status__in=[Delivery.QUEUED, Delivery.SENDING]).values_list("tenant_id", flat=True))
+    tenants |= set(NotificationChannel.objects.filter(
+        enabled=True, kind="email", oncall_teams__handover_mail=True).values_list(
+        "tenant_id", flat=True))
+    out = {"mails": 0, "failed": 0}
+    for tenant_id in tenants:
+        try:
+            out["mails"] += run(tenant_id, now)
+        except Exception:  # noqa: BLE001 - one tenant must not stop the others
+            log.exception("on-call steps of tenant %s", tenant_id)
+            out["failed"] += 1
+    return out
+
+
+# ─── for the pages ───────────────────────────────────────────────────────────
+
+_RANK = {OnCallAlert.WAITING: 0, OnCallAlert.STOPPED: 1, OnCallAlert.DONE: 2}
+
+
+def outlook(alerts, teams, now=None) -> dict:
+    """``{alert id: {state, next_at, next_contact}}`` for the firing alerts with
+    steps in one of ``teams`` (a queryset). A few queries for any number."""
+    firing = {a.pk: a for a in alerts if a.status == "firing"}
+    rows = list(OnCallAlert.objects.filter(alert__in=firing, team__in=teams).exclude(
+        state=OnCallAlert.OVER).select_related("team__tenant", "alert")) if firing else []
+    if not rows:
+        return {}
+    now = now or timezone.now()
+    first: dict = {}
+    for r in sorted(rows, key=lambda r: (_RANK[r.state], r.next_at or now)):
+        first.setdefault(r.alert_id, r)
+    waiting = [r for r in first.values()
+               if r.state == r.WAITING and firing[r.alert_id].acknowledged_at is None]
+    book = Book(list({r.team_id: r.team for r in waiting}.values()), now)
+    past = _Past(waiting)
+    out = {}
+    for pk, r in first.items():
+        said = {"state": r.state, "next_at": None, "next_contact": None}
+        if firing[pk].acknowledged_at is not None:
+            said["state"] = "acknowledged"
+        elif r.state == r.WAITING and r.next_at is not None:
+            moment = min(max(r.next_at, now), now + AHEAD)
+            who = book.contacts.get(book.next(r.team, r.step, *past.of(r), moment).contact)
+            said |= {"next_at": r.next_at,
+                     "next_contact": who and {"id": str(who.pk), "name": who.name}}
+        out[pk] = said
+    return out

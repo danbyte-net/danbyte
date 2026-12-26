@@ -30,6 +30,18 @@ from django.conf import settings
 
 from core.ssrf import safe_post  # SSRF-guarded outbound
 
+from .channel_filters import (
+    Place,
+    ids_of,
+    limited,
+    place_of_device,
+    place_of_prefix,
+    share_places,
+    takes,
+    takes_address,
+    with_filters,
+)
+
 log = logging.getLogger("monitoring.notify")
 
 
@@ -409,8 +421,11 @@ def _scope_allows(channel, ip_addr, ip_id=None) -> bool:
     """Whether a channel's scope admits this IP. A channel may be scoped to a
     single IP (``match_ip``), a device (``match_device`` - any IP assigned to
     it), or a subnet (``match_prefix``); with none it matches everything.
-    Applies to both status changes and alerts, so a scoped channel only ever
-    fires for its own target."""
+    Sites, device roles and tags (:mod:`monitoring.channel_filters`) must match
+    too. Applies to both status changes and alerts, so a scoped channel only
+    ever fires for its own target."""
+    if not takes_address(channel, ip_id):
+        return False
     if channel.match_ip_id:
         if ip_id is not None:
             return str(ip_id) == str(channel.match_ip_id)
@@ -437,7 +452,7 @@ def _status_channels(tenant_id, mode=None):
     ).select_related("match_prefix", "match_ip")
     if mode:
         qs = qs.filter(status_change_mode=mode)
-    return qs
+    return with_filters(qs)
 
 
 def flapping_pairs(tenant_id) -> set:
@@ -484,8 +499,10 @@ def _pending_rows(ch, since, now):
 
     qs = qs.exclude(detail__contains={"reason": REASON})
     flapping = flapping_pairs(ch.tenant_id)
+    rows = list(qs)
+    share_places([ch], {t.target_ip_id for t in rows})
     return [
-        t for t in qs
+        t for t in rows
         if (t.target_ip_id, t.template_id) not in flapping
         # Down that goes on as stale was told as down, if that is wanted.
         and not (goes_on(t.from_status, t.to_status)
@@ -597,10 +614,10 @@ def run_due_status_change_digests(now=None) -> int:
     # Instant channels that held changes inside their spacing window, or
     # whose last send failed: the batch that would have sent them is gone,
     # so the beat delivers them.
-    for ch in NotificationChannel.objects.filter(
+    for ch in with_filters(NotificationChannel.objects.filter(
         enabled=True, send_status_changes=True, status_change_mode="instant",
         status_change_last_run__isnull=False,
-    ).select_related("match_prefix", "match_ip"):
+    ).select_related("match_prefix", "match_ip")):
         if not _instant_due(ch, now):
             continue
         try:
@@ -609,10 +626,10 @@ def run_due_status_change_digests(now=None) -> int:
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("status channel %s (%s) failed", ch.name, ch.kind)
 
-    channels = NotificationChannel.objects.filter(
+    channels = with_filters(NotificationChannel.objects.filter(
         enabled=True, send_status_changes=True,
         status_change_mode="batched",
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip"))
     for ch in channels:
         interval = timedelta(minutes=ch.status_change_interval_minutes or 30)
         if ch.status_change_last_run and now - ch.status_change_last_run < interval:
@@ -797,7 +814,8 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
 
 
 def notify_event(
-    tenant_id, subject: str, body: str, payload: dict, site_id=None, about: About | None = None
+    tenant_id, subject: str, body: str, payload: dict, site_id=None, about: About | None = None,
+    target=None,
 ) -> None:
     """Send a one-off alert (not a status transition) to a tenant's enabled
     channels - e.g. a prefix-utilization warning. Best-effort per channel.
@@ -806,12 +824,20 @@ def notify_event(
     site so the email transport resolves the SITE's SMTP override
     (site → tenant → deployment). Channels and recipients stay tenant-level.
     ``about``: the facts and the page the mail shows, instead of ``body``.
+    ``target``: the device or prefix it is about. A channel limited to sites,
+    roles or tags gets the event only when that, or else ``site_id``, matches.
     """
     from .models import NotificationChannel
 
-    channels = NotificationChannel.objects.filter(
-        tenant_id=tenant_id, enabled=True).select_related("tenant")
+    channels = with_filters(NotificationChannel.objects.filter(
+        tenant_id=tenant_id, enabled=True).select_related("tenant"))
+    place = None
     for ch in channels:
+        if limited(ch):
+            if place is None:
+                place = _event_place(target, site_id)
+            if not takes(ch, place):
+                continue
         try:
             if ch.kind == "webhook":
                 url = ch.transport_config().get("url")
@@ -832,6 +858,14 @@ def notify_event(
                                  tenant=tenant_id, site=site_id)
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("notify_event channel %s (%s) failed", ch.name, ch.kind)
+
+
+def _event_place(target, site_id):
+    from uuid import UUID
+
+    if target is None:
+        return Place(UUID(str(site_id)) if site_id else None)
+    return (place_of_prefix if target._meta.model_name == "prefix" else place_of_device)(target)
 
 
 def _filled(about: About | None, subject: str, text: str) -> About:
@@ -1205,6 +1239,33 @@ def alert_group_about(alerts: list, event: str) -> About:
         path="/alerts", action="Open the alerts", kicker="Monitoring alerts")
 
 
+def _on_call(tenant_id, alerts: list, event: str) -> None:
+    """Tell :mod:`oncall.steps`, for the channels with on-call teams. A silence
+    counts there, not here: the steps begin when it ends. Never raises."""
+    from oncall import steps
+
+    try:
+        if event in ("firing", "escalated"):
+            steps.begin(tenant_id, alerts)
+        elif event == "resolved":
+            steps.settle(tenant_id)
+    except Exception:  # noqa: BLE001 - the other channels must not wait for this
+        log.exception("on-call steps for tenant %s failed", tenant_id)
+
+
+def _alert_recipients(channel, alerts: list, event: str) -> list[str]:
+    """The channel's addresses, without the people who get these alerts as the
+    person on call: theirs is a mail of its own, and one is enough. Reminders
+    are for whoever subscribed, also when that person is on call."""
+    recipients = resolve_recipients(channel)
+    if not recipients or event == "reminder" or not ids_of(channel, "team_ids"):
+        return recipients
+    from oncall.steps import told
+
+    already = told(alerts)
+    return [r for r in recipients if r.lower() not in already]
+
+
 def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     import requests
 
@@ -1222,8 +1283,8 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
         from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
-        recipients = resolve_recipients(channel)
-        if recipients and eff.email_enabled:
+        recipients = _alert_recipients(channel, [alert], event) if eff.email_enabled else []
+        if recipients:
             send_mail(channel_mail(channel, alert_about(alert, event, ip)), recipients,
                       tenant=channel.tenant_id)
     elif kind == "slack":
@@ -1324,18 +1385,23 @@ def silence_covers_ip(silence, ip, ip_id=None) -> bool:
     return _ip_matches(s, ip)
 
 
-def active_silence(alert, now=None):
-    """The active Silence covering this alert, or None. A silence mutes
-    notifications while its window is open and its matchers cover the alert."""
+def open_silences(tenant_id, now=None) -> list:
+    """The tenant's silences whose window is open."""
     from django.utils import timezone
 
     from .models import Silence
 
     now = now or timezone.now()
-    silences = Silence.objects.filter(
-        tenant_id=alert.tenant_id, starts_at__lte=now, ends_at__gt=now
-    ).select_related("match_prefix", "match_ip").prefetch_related("match_devices")
-    return next((s for s in silences if silence_covers(s, alert)), None)
+    return list(Silence.objects.filter(
+        tenant_id=tenant_id, starts_at__lte=now, ends_at__gt=now
+    ).select_related("match_prefix", "match_ip").prefetch_related("match_devices"))
+
+
+def active_silence(alert, now=None):
+    """The active Silence covering this alert, or None. A silence mutes
+    notifications while its window is open and its matchers cover the alert."""
+    return next((s for s in open_silences(alert.tenant_id, now)
+                 if silence_covers(s, alert)), None)
 
 
 def _wants(ch, status: str, severity: str, event: str = "firing") -> bool:
@@ -1363,14 +1429,15 @@ def notify_alert(alert, event: str, was: tuple | None = None) -> None:
     """
     from .models import NotificationChannel
 
+    _on_call(alert.tenant_id, [alert], event)
     if active_silence(alert) is not None:
         log.info("alert %s suppressed by active silence", alert.dedup_key)
         return
 
     ip = alert.where
-    channels = NotificationChannel.objects.filter(
+    channels = with_filters(NotificationChannel.objects.filter(
         tenant_id=alert.tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip"))
     for ch in channels:
         if not _wants(ch, alert.check_status, alert.severity, event) or (
                 was is not None and _wants(ch, *was)):
@@ -1474,8 +1541,8 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
         from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
-        recipients = resolve_recipients(channel)
-        if recipients and eff.email_enabled:
+        recipients = _alert_recipients(channel, alerts, event) if eff.email_enabled else []
+        if recipients:
             send_mail(channel_mail(channel, alert_group_about(alerts, event)), recipients,
                       tenant=channel.tenant_id)
     elif channel.kind == "slack":
@@ -1516,13 +1583,16 @@ def notify_alert_group(tenant_id, alerts: list, event: str) -> None:
     alerts are dropped; each channel only sees alerts that pass its gates."""
     from .models import NotificationChannel
 
-    live = [a for a in alerts if active_silence(a) is None]
+    _on_call(tenant_id, alerts, event)
+    silences = open_silences(tenant_id)
+    live = [a for a in alerts if not any(silence_covers(s, a) for s in silences)]
     if not live:
         return
     dep = _deployment()
-    channels = NotificationChannel.objects.filter(
+    channels = list(with_filters(NotificationChannel.objects.filter(
         tenant_id=tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip")))
+    share_places(channels, {a.target_ip_id for a in live})
     for ch in channels:
         matched = [
             a
@@ -1604,7 +1674,7 @@ def _passes(ch, severity, check_status, ip_addr, ip_id) -> bool:
 
 
 def _scoped(ch) -> bool:
-    return bool(ch.match_ip_id or ch.match_device_id or ch.match_prefix_id)
+    return bool(ch.match_ip_id or ch.match_device_id or ch.match_prefix_id or limited(ch))
 
 
 def _ago(delta) -> str:
@@ -1725,17 +1795,28 @@ def notify_root_cause(incident, event: str) -> None:
     pd_key = detail.get("pd_dedup_key") or f"rootcause:{incident.pk}"
     url = _root_cause_url(incident)
     payload = _root_cause_payload(incident, event, explained)
-    channels = NotificationChannel.objects.filter(
+    channels = list(with_filters(NotificationChannel.objects.filter(
         tenant_id=incident.tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip")))
+    share_places(channels, {g[3] for g in gates} | {a.target_ip_id for a in explained})
+    matched = []
     for ch in channels:
         root_ok = any(_passes(ch, *g) for g in gates)
         in_scope = sum(
             1 for a in explained
             if _passes(ch, a.severity, a.check_status, a.target_ip.ip_address, a.target_ip_id)
         )
-        if not root_ok and not in_scope:
-            continue
+        if root_ok or in_scope:
+            matched.append((ch, in_scope))
+    teams = {t for ch, _n in matched if ch.kind == "email" for t in ids_of(ch, "team_ids")}
+    if teams:
+        from oncall import steps
+
+        try:
+            steps.root_cause(incident, event, teams)
+        except Exception:  # noqa: BLE001 - the other channels must not wait for this
+            log.exception("on-call root cause %s failed", incident.pk)
+    for ch, in_scope in matched:
         text = _root_cause_text(incident, event, worst, in_scope if _scoped(ch) else None)
         try:
             _dispatch_root_cause(ch, incident, event, text, url, payload, explained,
@@ -1756,6 +1837,11 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
 
         eff = effective_email(ch.tenant_id)
         recipients = resolve_recipients(ch)
+        if ids_of(ch, "team_ids"):
+            from oncall.steps import told
+
+            already = told(incident=incident)
+            recipients = [r for r in recipients if r.lower() not in already]
         if not (recipients and eff.email_enabled):
             return
         ek.send_mail(channel_mail(ch, root_cause_about(incident, event, text, explained)),

@@ -126,6 +126,9 @@ def process_transitions(transitions, now) -> dict:
     # Newly-opened alerts are grouped per tenant (a burst → one digest);
     # updates + resolves stay individual.
     opened_by_tenant: dict = {}
+    # Opened while flapping: no channel hears of them, but whoever is on call
+    # does once the check settles and is still down (oncall.steps).
+    quiet_by_tenant: dict = {}
     # (alert, "firing" | "resolved", what it was when it goes on as stale)
     individual: list[tuple] = []
     for tr in bad:
@@ -176,6 +179,8 @@ def process_transitions(transitions, now) -> dict:
             opened += 1
             if not _quiet(tr) and sent:
                 opened_by_tenant.setdefault(tr.tenant_id, []).append(alert)
+            elif sent:
+                quiet_by_tenant.setdefault(tr.tenant_id, []).append(alert)
         elif alert.check_status != tr.to_status or alert.severity != severity:
             # Down that goes on as stale is the same outage: only a channel that
             # asked for stale and not for down hears of it, for the first time.
@@ -227,6 +232,10 @@ def process_transitions(transitions, now) -> dict:
                 individual.append((alert, "resolved", None))
 
     _dispatch_notifications(opened_by_tenant, individual)
+    from .notify import _on_call
+
+    for tid, alerts in quiet_by_tenant.items():
+        _on_call(tid, alerts, "firing")
     # Held alerts that are due, incident messages and recoveries.
     after_batch(plan, now)
 
@@ -253,7 +262,8 @@ def _announced(alert) -> bool:
     return announced(alert)
 
 
-def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", source=None):
+def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", source=None,
+                     contact=None):
     """Acknowledge or clear the acknowledgement on one alert, and announce it.
 
     The one place an acknowledgement is written, whoever makes it: an
@@ -262,12 +272,14 @@ def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", s
     names that system, ``actor`` is usually None). ``source`` travels on the
     ``alert_acknowledged`` signal so the write-back to that same system is
     skipped - an acknowledgement read from a remote system must never be
-    echoed back to it.
+    echoed back to it. ``contact`` did it from an on-call mail, without an
+    account (:mod:`oncall.links`).
     """
     from django.utils import timezone
 
     from .signals import alert_acknowledged
 
+    alert.acknowledged_by_contact = contact if acknowledged else None
     if not acknowledged:
         alert.acknowledged_at = None
         alert.acknowledged_by = None
@@ -276,7 +288,8 @@ def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", s
         alert.acknowledged_at = timezone.now()
         alert.acknowledged_by = actor
         alert.ack_note = (note or "")[:255]
-    alert.save(update_fields=["acknowledged_at", "acknowledged_by", "ack_note"])
+    alert.save(update_fields=["acknowledged_at", "acknowledged_by", "acknowledged_by_contact",
+                              "ack_note"])
     alert_acknowledged.send(
         sender=type(alert), alert=alert, acknowledged=acknowledged, actor=actor,
         source=source,
@@ -287,6 +300,24 @@ def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", s
 def _dispatch_notifications(opened_by_tenant: dict, individual: list) -> None:
     """Route freshly-opened alerts (grouped per tenant when a burst exceeds the
     tenant's threshold) and the individual update/resolve notifications."""
+    from oncall import steps
+
+    from .notify import _on_call
+
+    # Once for all of them, before the channels: 200 alerts are one look at the
+    # teams, and the other recipients are known without who is on call.
+    changed: dict = {tid: list(alerts) for tid, alerts in opened_by_tenant.items()}
+    for alert, event, _was in individual:
+        rows = changed.setdefault(alert.tenant_id, [])
+        if event != "resolved":
+            rows.append(alert)
+    for tid, alerts in changed.items():
+        _on_call(tid, alerts, "firing")
+    with steps.told_already():
+        _dispatch_each(opened_by_tenant, individual)
+
+
+def _dispatch_each(opened_by_tenant: dict, individual: list) -> None:
     from .models import MonitoringSettings
     from .notify import notify_alert, notify_alert_group
 

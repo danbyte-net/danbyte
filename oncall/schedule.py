@@ -241,6 +241,27 @@ class Rules:
         reason = self.unreachable.get(who)
         return (GAP if reason else ON, who, source, reason, made, instead_of)
 
+    def order(self, moment: dt.datetime) -> list:
+        """The people of the rotation at ``moment`` from the one whose turn it is
+        on, without those who are away."""
+        starts, rows = self._rotations
+        i = bisect_right(starts, moment) - 1
+        if i < 0 or not rows[i].members:
+            return []
+        members = rows[i].members
+        n = rows[i].number(moment, self.zone) % len(members)
+        return [m for m in (*members[n:], *members[:n]) if self._absence(m, moment) is None]
+
+    def part_of(self, moment: dt.datetime) -> set:
+        """Everybody in the rotation that counts at ``moment`` or a later one, in
+        a shift that was loaded, or covering for one of them."""
+        starts, rows = self._rotations
+        people = {m for i, r in enumerate(rows)
+                  if i + 1 == len(rows) or starts[i + 1] > moment for m in r.members}
+        people |= {s.contact for s in self.shifts}
+        return people | {a.cover for a in self.absences
+                         if a.contact in people and a.cover is not None}
+
     # ── what is asked ──────────────────────────────────────────────────
     def spans(self, start: dt.datetime, end: dt.datetime) -> list[Span]:
         """Who is on call from ``start`` to ``end``, all of it."""
