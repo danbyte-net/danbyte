@@ -825,11 +825,12 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # a deployment with no sites and no rules isn't using this, and
             # nagging it every pass would be noise. Duplicates collapse in
             # record_skipped, so this is one line per distinct location.
-            if not place.ok and source.kind == "datalix":
-                # Somebody has to say where it is; until then it waits.
+            if not place.ok and source.kind in PROVIDERS:
+                # Somebody has to say where it is. A rented server waits for
+                # that; one in a cloud needs no site.
                 if guest.vm_id is None or guest.vm.site_id is None:
                     nowhere[guest_path.asked] += 1
-                if guest.vm_id is None:
+                if guest.vm_id is None and source.kind == "datalix":
                     return
             elif not place.ok and (rules or site_by_name):
                 warnings.append(placement.unplaced_warning(guest_path))
@@ -911,7 +912,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                     counts.get("vms_missing_intended", 0) + 1
                 )
                 continue
-            if source.kind == "datalix" and (gone.vm_id or gone.device_id):
+            if source.kind in PROVIDERS and (gone.vm_id or gone.device_id):
                 # A cancelled service: marked in every mode, never deleted.
                 _queue_change(gone, "gone", {}, now, fresh_changes)
                 counts["vms_missing"] = counts.get("vms_missing", 0) + 1
@@ -1546,16 +1547,21 @@ def _prune_changes(source, fresh_changes) -> None:
     """Drop change rows that no longer reproduce (resolved on the hypervisor)."""
     from .models import VirtChange
 
-    for row in VirtChange.objects.filter(source=source).select_related("guest"):
-        if (row.guest_id, row.kind) not in fresh_changes:
+    for row in VirtChange.objects.filter(source=source):
+        if (row.guest_id or row.network_id, row.kind) not in fresh_changes:
             row.delete()
 
+
+#: Sources where servers are rented: what is gone there is marked and never
+#: deleted here, and a place without a site is a question.
+PROVIDERS = ("datalix", "azure")
 
 _CLUSTER_TYPE = {
     "proxmox": ("Proxmox VE", "proxmox-ve"),
     "vcenter": ("VMware vCenter", "vmware-vcenter"),
     "vcloud": ("VMware Cloud Director", "vmware-cloud-director"),
     "datalix": ("Datalix", "datalix"),
+    "azure": ("Microsoft Azure", "microsoft-azure"),
 }
 
 

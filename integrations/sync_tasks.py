@@ -84,6 +84,7 @@ def enqueue_due_syncs() -> dict:
 
 def run_virt_sync(source_id: str) -> dict:
     """RQ job: sync one virtualization source (Proxmox or vCenter)."""
+    from .azure_sync import sync_azure
     from .datalix_sync import sync_datalix
     from .models import VirtualizationSource
     from .virt_sync import (
@@ -107,6 +108,7 @@ def run_virt_sync(source_id: str) -> dict:
         "vcenter": sync_vcenter,
         "vcloud": sync_vcloud,
         "datalix": sync_datalix,
+        "azure": sync_azure,
     }.get(source.kind, sync_proxmox)
     from .synclog import capture_sync_log, text_of
     from .virt_client import VirtAPIError
@@ -140,7 +142,8 @@ def run_virt_sync(source_id: str) -> dict:
     return result
 
 
-#: A Datalix account is read at the pace of its request limit.
+#: Datalix and Azure are read at the pace of a request limit, which can take
+#: minutes: never inside a web request.
 BACKGROUND_TIMEOUT = 60 * 60
 
 
@@ -161,6 +164,7 @@ def ask_for_virt_sync(source_id) -> str:
 
 def enqueue_due_virt_syncs() -> int:
     from .models import VirtualizationSource
+    from .virt_sync import PROVIDERS
 
     now = timezone.now()
     queued = 0
@@ -177,6 +181,6 @@ def enqueue_due_virt_syncs() -> int:
         ) and not sync_lanes.resting(key, now=now):
             queued += sync_lanes.submit(
                 key, run_virt_sync, str(source.id), queue=q,
-                timeout=BACKGROUND_TIMEOUT if source.kind == "datalix" else 600,
+                timeout=BACKGROUND_TIMEOUT if source.kind in PROVIDERS else 600,
             ) == sync_lanes.QUEUED
     return queued

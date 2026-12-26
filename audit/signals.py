@@ -86,7 +86,7 @@ _SUMMARISED_JSON_FIELDS: dict[str, frozenset[str]] = {
     "compliance.compliancerule": frozenset({"pack_state"}),
     # The call log behind the diagnostics file, and where a run stands.
     "integrations.catalystconnection": frozenset({"diagnostics", "progress"}),
-    # The same for a Datalix source, and its account's list of services.
+    # The same for a Datalix or Azure source, and its list of services.
     "integrations.virtualizationsource": frozenset({"diagnostics", "services"}),
 }
 
