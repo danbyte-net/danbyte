@@ -10,8 +10,10 @@ import importlib.util
 import io
 import json
 import shutil
+import socketserver
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -211,6 +213,43 @@ class AdminStatusTests(SimpleTestCase):
             ADMIN.cmd_status(ctx, None)
         self.assertNotIn(("ok", "migrations up to date"), lines)
         self.assertTrue(any(k == "warn" and "cannot be loaded" in m for k, m in lines), lines)
+
+
+class RedisProbeTests(SimpleTestCase):
+    """The console's own Redis client signs in the way Danbyte does."""
+
+    def ask(self, url: str, *login) -> list:
+        """The first command a probe of ``url`` sends."""
+        seen = []
+
+        class Server(socketserver.StreamRequestHandler):
+            def handle(self):
+                while line := self.rfile.readline():
+                    parts = []
+                    for _ in range(int(line[1:])):
+                        size = int(self.rfile.readline()[1:])
+                        parts.append(self.rfile.read(size + 2)[:-2].decode())
+                    seen.append(parts)
+                    self.wfile.write({"GET": b"$-1\r\n", "SMEMBERS": b"*0\r\n", "AUTH": b"+OK\r\n",
+                                      "SELECT": b"+OK\r\n"}.get(parts[0], b":0\r\n"))
+
+        with socketserver.TCPServer(("127.0.0.1", 0), Server) as server:
+            thread = threading.Thread(target=server.handle_request)
+            thread.start()
+            ADMIN.redis_probe(url.format(port=server.server_address[1]), 0, *login)
+            thread.join(5)
+        return seen[0]
+
+    def test_the_password_beside_the_address_is_used(self):
+        self.assertEqual(self.ask("redis://127.0.0.1:{port}/0", "", "s3cret"), ["AUTH", "s3cret"])
+        self.assertEqual(self.ask("redis://127.0.0.1:{port}/0", "danbyte", "s3cret"),
+                         ["AUTH", "danbyte", "s3cret"])
+
+    def test_the_one_in_the_address_still_is(self):
+        self.assertEqual(self.ask("redis://:in%40url@127.0.0.1:{port}/0"), ["AUTH", "in@url"])
+
+    def test_no_password_signs_in_nowhere(self):
+        self.assertEqual(self.ask("redis://127.0.0.1:{port}/0"), ["SELECT", "0"])
 
 
 class AdminStaticTests(SimpleTestCase):

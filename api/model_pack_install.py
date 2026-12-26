@@ -54,7 +54,7 @@ STALE_DRAFT = timedelta(days=1)
 MAX_DRAFTS = 10
 MAX_REDIRECTS = 3
 JOB_TIMEOUT = 3600
-DEFAULT_MAX_BYTES = 200 * 1024 * 1024
+DEFAULT_MAX_BYTES = 512 * 1024 * 1024
 ACTIVE = ("checking", "installing")
 DRAFT = ("checking", "checked", "refused", "failed")
 

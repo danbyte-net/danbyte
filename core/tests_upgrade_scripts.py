@@ -610,7 +610,8 @@ class BundleStageTests(StageTestCase):
             r"^systemctl --user stop .*danbyte-web\.service",
             r"^make -s -C .* link-units",
             r"^systemctl --user daemon-reload",
-            r"^py -m pip install -q --no-index",
+            # Eager: an older version that still meets requirements.txt goes up too.
+            r"^py -m pip install -q --upgrade --upgrade-strategy eager --no-index",
             r"^py manage.py check",
             r"^py dbtool snapshot ",
             r"^py manage.py upgrade_migrate$",

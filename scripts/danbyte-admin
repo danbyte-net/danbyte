@@ -2331,12 +2331,14 @@ def _resp_read(f):
     raise RuntimeError("bad reply")
 
 
-def redis_probe(url: str, rq_db: int) -> dict:
+def redis_probe(url: str, rq_db: int, username: str = "", password: str = "") -> dict:
+    """What Redis holds. ``username`` and ``password`` are REDIS_USERNAME and
+    REDIS_PASSWORD, used when the address has none (danbyte/redis_conf.py)."""
     u = urllib.parse.urlsplit(url or "redis://127.0.0.1:6379/0")
     host, port = u.hostname or "127.0.0.1", u.port or 6379
     cache_db = int((u.path or "/0").strip("/") or 0)
-    password = urllib.parse.unquote(u.password) if u.password else ""
-    username = urllib.parse.unquote(u.username) if u.username else ""
+    password = urllib.parse.unquote(u.password) if u.password else password
+    username = urllib.parse.unquote(u.username) if u.username else username
     with socket.create_connection((host, port), timeout=0.5) as sock:
         f = sock.makefile("rb")
         if password:
@@ -2528,7 +2530,8 @@ class Facts(threading.Thread):
         return {"services": services, "timers": {}, "jobs": {}}
 
     def _redis(self) -> dict:
-        return redis_probe(self.env.get("REDIS_URL", ""), self.rq_db)
+        return redis_probe(self.env.get("REDIS_URL", ""), self.rq_db,
+                           self.env.get("REDIS_USERNAME", ""), self.env.get("REDIS_PASSWORD", ""))
 
     def _flags(self) -> dict:
         app = self.ctx.app
