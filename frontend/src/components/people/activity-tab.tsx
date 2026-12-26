@@ -104,7 +104,7 @@ export function PersonActivityTab({ person }: { person: PersonPage }) {
           total={total}
           columns={columns}
           embedded
-          flexColumn="object"
+          flexColumn="changes"
           tableId="person-activity"
           exportName={`changes-${person.username}`}
           exportAll={async () =>

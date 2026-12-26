@@ -281,7 +281,7 @@ function AuditLogPage() {
             const r = await apiAll<ChangeLogEntry>(`/api/changelog/?${all}`)
             return r.results
           }}
-          flexColumn="object"
+          flexColumn="changes"
           tableId="audit-log"
           exportName="audit-log"
           exportTitle="Change log"

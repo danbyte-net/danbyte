@@ -132,7 +132,7 @@ export function buildChangeLogColumns(
         const listRoute =
           alive && !route ? objectListRoute(e.object_type) : undefined
         return (
-          <span className="block truncate">
+          <span className="block max-w-[32rem] truncate">
             <span className="text-[11px] text-muted-foreground">
               {e.object_label}
             </span>{" "}
