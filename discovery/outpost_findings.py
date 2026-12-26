@@ -93,7 +93,8 @@ def hosts(tenant_id) -> dict:
 
 
 def _short(name: str) -> str:
-    return name.strip().lower().partition(".")[0]
+    # "Core Switch 1" is the machine that calls itself core-switch-1.
+    return slugify(name.partition(".")[0].replace("_", "-"))
 
 
 def build(request, tenant, *, include_ignored=False, only=None) -> list[dict]:

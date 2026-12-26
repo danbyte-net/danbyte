@@ -75,6 +75,13 @@ class FindingTests(OutpostCase):
         # The address may be a router's: the name says otherwise.
         self.assertEqual(row["confidence"], "medium")
 
+    def test_a_name_with_a_space_is_the_host_name_with_a_dash(self):
+        from .outpost_findings import _short
+
+        for name in ("Danbyte Testing", "danbyte_testing", "DANBYTE-TESTING.example.com"):
+            self.assertEqual(_short(name), "danbyte-testing")
+        self.assertEqual(_short("  "), "")
+
     def test_what_is_no_outpost_or_not_seen(self):
         M = MonitoringEngine
         for kw in ({"kind": M.LOCAL}, {"kind": "zabbix"}, {"enabled": False},

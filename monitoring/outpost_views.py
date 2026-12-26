@@ -987,7 +987,7 @@ if [ -r /proc/sys/net/ipv4/ping_group_range ]; then
   if [ -n "$HI" ] && {{ [ "$SVC_GID" -lt "$LO" ] || [ "$SVC_GID" -gt "$HI" ]; }}; then
     echo "install: net.ipv4.ping_group_range is $LO $HI and leaves out gid $SVC_GID:" >&2
     echo "  ICMP checks will report unknown. To allow it:" >&2
-    echo "  echo 'net.ipv4.ping_group_range = 0 2147483647' >/etc/sysctl.d/60-danbyte-outpost.conf && sysctl --system" >&2
+    echo "  echo 'net.ipv4.ping_group_range = 0 2147483647' >/etc/sysctl.d/99-danbyte-outpost.conf && sysctl --system" >&2
   fi
 fi
 
