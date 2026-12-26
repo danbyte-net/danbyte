@@ -51,6 +51,9 @@ class OwnAdvisoryTests(TestCase):
         self.assertEqual(
             set(VulnerabilityMatch.objects.values_list("device__name", flat=True)),
             {"host 0.18.0", "host 0.18.1-dev1"})
+        # High without a score is not low.
+        self.assertEqual(set(VulnerabilityMatch.objects.values_list("priority", flat=True)),
+                         {"medium"})
 
     def test_a_corrected_range_and_a_cve_number_move_the_record(self):
         self.map()

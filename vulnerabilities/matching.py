@@ -101,11 +101,12 @@ LOCK_CLASS = 451
 #: Raised when a release judges differently: a tenant whose matches were made by
 #: older rules is matched again once (``record_ids.catch_up``). 1: versions read
 #: from a banner, patch levels (9.3p2), distribution records by CVE. 2: Windows
-#: by its build, other systems and firmware by plain numbers.
-RULES = 2
+#: by its build, other systems and firmware by plain numbers. 3: a severity
+#: without a score counts.
+RULES = 3
 CHUNK = 2000
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,127}$")
-_CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "epss",
+_CVE_FIELDS = ("id", "vuln_id", "configurations", "osv", "cvss_score", "cvss_severity", "epss",
                "kev_added", "rejected")
 
 
@@ -224,7 +225,8 @@ def _package_candidates(tenant, objects, cves) -> dict:
     return {k: _once([found[i] for i in v if i in found]) for k, v in by_key.items()}
 
 
-_MSRC_CVE_FIELDS = ("id", "vuln_id", "msrc", "cvss_score", "epss", "kev_added", "rejected")
+_MSRC_CVE_FIELDS = ("id", "vuln_id", "msrc", "cvss_score", "cvss_severity", "epss", "kev_added",
+                    "rejected")
 
 
 def os_build_hosts(tenant, objects=None) -> list[tuple]:
@@ -757,7 +759,8 @@ def reprioritise(tenant) -> int:
     rows = VulnerabilityMatch.objects.filter(tenant=tenant, resolved_at__isnull=True)
     cve_ids = set(rows.order_by().values_list("cve_id", flat=True).distinct())
     by_level: dict[str, list] = defaultdict(list)
-    for cve in Cve.objects.filter(pk__in=cve_ids).only("id", "cvss_score", "epss", "kev_added"):
+    for cve in Cve.objects.filter(pk__in=cve_ids).only(
+            "id", "cvss_score", "cvss_severity", "epss", "kev_added"):
         by_level[priority.of_cve(cve, policy)].append(cve.pk)
     n = 0
     with transaction.atomic():

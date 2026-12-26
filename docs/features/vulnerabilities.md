@@ -82,7 +82,7 @@ The priority says what to patch first. It uses three public figures:
 | **Fix first** | It is in KEV, or EPSS is 0.5 or more and CVSS 9.0 or more |
 | **High** | CVSS is 9.0 or more, or CVSS is 7.0 or more and EPSS 0.1 or more |
 | **Medium** | CVSS is 4.0 or more |
-| **Low** | All others, also those without a score |
+| **Low** | All others. Without a score its severity counts, and without a severity it is low |
 
 A tenant administrator can change the limits under
 [**Settings → Vulnerabilities & lifecycle → Vulnerability priority**](../reference/app-settings.md#lifecycle-priority).

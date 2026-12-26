@@ -71,7 +71,8 @@ class MatchFacet:
     group: object = None
     labels: Callable | dict | None = None
     #: The group's empty bucket is offered (``__none__``).
-    none: bool = False
+    #: What an empty value is called; "" when it is not offered.
+    none: str = ""
     uuid: bool = False
     #: A number between two bounds (``min..max``), no buckets.
     range_field: str = ""
@@ -121,7 +122,7 @@ class MatchFacet:
         for r in rows:
             if r["key"] is None:
                 if self.none:
-                    out.append({"value": NONE, "label": None, "count": r["n"]})
+                    out.append({"value": NONE, "label": self.none, "count": r["n"]})
                 continue
             out.append({"value": str(r["key"]), "label": names.get(r["key"]),
                         "count": r["n"]})
@@ -188,7 +189,8 @@ RECORD_FACETS: dict[str, MatchFacet] = {
     "epss": MatchFacet(range_field="cve__epss"),
     "excepted": MatchFacet(values=_excepted_values,
                            labels={"yes": "Excepted", "no": "Not excepted"}),
-    "site": MatchFacet(group=_SITE, labels=_names("api.Site"), none=True, uuid=True),
+    "site": MatchFacet(group=_SITE, labels=_names("api.Site"), none="No site",
+                      uuid=True),
     "platform": MatchFacet(group="mapping__platform_id", labels=_names("api.Platform"),
                            uuid=True),
     "application": MatchFacet(group="installed_software__application_id",
@@ -442,7 +444,7 @@ def _count_groups(fid, facet, groups, cves, records: bool, tenant) -> list[dict]
     for k, n in top:
         if k is None:
             if facet.none:
-                out.append({"value": NONE, "label": None, "count": n})
+                out.append({"value": NONE, "label": facet.none, "count": n})
             continue
         out.append({"value": k, "label": names.get(k), "count": n})
     return out
