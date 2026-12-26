@@ -1295,7 +1295,7 @@ More: [Internal addresses](settings.md#outbound-requests-ssrf-guard).
 
 In the group *This installation*. `/settings/updates`
 
-At the top is the version that runs and **Upgrade to** when there is a newer one. During an upgrade its progress is there.
+At the top is the version that runs and **Upgrade to** when there is a newer one. [**Security problems**](../getting-started/upgrading.md#security-problems) is there when your version has any. During an upgrade its progress is there.
 
 ### Release source {#install-source}
 

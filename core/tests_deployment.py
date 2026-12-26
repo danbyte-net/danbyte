@@ -2,12 +2,22 @@
 from __future__ import annotations
 
 import time
+import unittest
 
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APITestCase
 
 from .models import DeploymentSettings
+
+
+def setUpModule():
+    """No test here asks GitHub for the security advisories."""
+    from unittest import mock
+
+    patcher = mock.patch("core.advisories.fetch", return_value=[])
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class DeploymentSettingsApiTests(APITestCase):
@@ -989,6 +999,7 @@ class SystemUpgradeApiTests(APITestCase):
     def test_containerized_refuses_bundle_upload(self):
         from io import BytesIO
         from unittest.mock import patch
+
         from django.core.files.uploadedfile import SimpleUploadedFile
         bundle = SimpleUploadedFile("danbyte-0.1.0.tar.gz", b"x", "application/gzip")
         with patch("core.version.deployment_method", return_value="docker"), \

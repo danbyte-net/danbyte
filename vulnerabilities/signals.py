@@ -71,7 +71,7 @@ def _add(mutate) -> None:
 
 
 def _flush() -> None:
-    from . import jobs
+    from . import jobs, own_advisories
     from .models import ProductMapping, VulnerabilitySettings
 
     p = getattr(_local, "pending", None)
@@ -95,6 +95,8 @@ def _flush() -> None:
             jobs.enqueue_objects(tenant_id, objects)
     if p["products"]:
         _fetch_products(p["products"])
+        if own_advisories.KEY in {tuple(k) for k in p["products"]}:
+            jobs._push(own_advisories.store_cached)
 
 
 def _flush_stats(tenants) -> None:

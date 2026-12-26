@@ -66,6 +66,10 @@ no redirects.
 - A distribution qualifier such as `distro=debian-12` is never sent. OSV answers nothing for it. The ecosystem and name
   are sent instead.
 
+Danbyte's own advisories come with the [update check](upgrades.md#knowing-about-releases), whatever the source is
+(`own_advisories.py`). They are stored as OSV records of `pkg:github/danbyte-net/danbyte`, and only when that package is
+mapped. OSV itself has no answer for it.
+
 Answers have a size limit: an NVD page 256 MB, an OSV batch 32 MB, KEV 64 MB, EPSS 4 MB and a Microsoft month 192 MB.
 Files are read as a stream, so that a large feed doesn't have to fit in memory. Uploads wait in
 `MEDIA_ROOT/vuln-imports/`, which isn't served, and are deleted after the run.

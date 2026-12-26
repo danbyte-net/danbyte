@@ -1557,7 +1557,7 @@ def system_updates(request):
     if not _require_manage(request):
         return Response({"detail": "Only administrators can do this."}, status=403)
 
-    from . import update_check
+    from . import advisories, update_check
     from .auto_upgrade import newest_release
     from .version import DEFAULT_RELEASE_REPO, compare_versions, system_version
 
@@ -1598,6 +1598,7 @@ def system_updates(request):
         "newest": newest,
         "badge_hidden": dep.hide_update_badge,
         "checked_at": entry.get("checked_at"),
+        "advisories": advisories.affecting(cur["version"], entry.get("advisories")),
     }
     if entry.get("error"):
         out["error"] = entry["error"]

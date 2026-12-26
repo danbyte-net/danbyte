@@ -433,6 +433,7 @@ _PURL_SCHEMES = {
     "npm": "semver",
     "cargo": "semver",
     "golang": "semver",
+    "github": "semver",
     "deb": "dpkg",
     "apk": "apk",
     "rpm": "rpm",

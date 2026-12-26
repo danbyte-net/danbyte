@@ -29,6 +29,12 @@ The download has no time limit. If the connection drops, it goes on where it sto
 !!! warning "From 0.21.1 or older, with a line slower than about 100 Mbit/s"
     There the button stops after a minute and nothing happens. Run the [install command](installation.md) on the server again instead. It finds your installation and upgrades it.
 
+### Security problems in your version {#security-problems}
+
+When your version has a security problem that Danbyte has published, the badge at the top says **Security update** in red. **Settings → Updates** lists the problems under **Security problems**, with how serious they are and the release that fixes them. Click one to read about it.
+
+The list comes from [Danbyte's security page](https://github.com/danbyte-net/danbyte/security/advisories) every 6 hours. A server without internet access doesn't get it.
+
 ### Take a test release {#test-releases}
 
 A test release, such as `v0.22.0-dev6`, is only for an installation you can lose, and can't be taken back without a backup. The page doesn't list them at first. Use the [command](#terminal) or the [bundle](#with-a-bundle) of that release. It goes the same way from the last finished release and from an earlier test release.

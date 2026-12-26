@@ -10828,6 +10828,20 @@ export interface SystemUpdates {
   checking?: boolean
   /** When the cached list was fetched (ISO). */
   checked_at?: string | null
+  /** Published security problems the running version has, worst first. */
+  advisories?: DanbyteAdvisory[]
+}
+
+export interface DanbyteAdvisory {
+  /** GHSA-… */
+  id: string
+  cve: string
+  title: string
+  severity: "" | "critical" | "high" | "medium" | "low"
+  url: string
+  published_at: string | null
+  /** The release that fixes it, or "" when none is named. */
+  fixed_in: string
 }
 
 /** Releases available in the configured Outpost repo (for the version dropdown). */

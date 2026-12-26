@@ -27,6 +27,7 @@ import { UpgradeBar, showsUpgrade } from "@/components/upgrade-bar"
 import {
   LastUpgradeCard,
   ReleasesCard,
+  SecurityCard,
   StepsCard,
   VersionStatus,
 } from "@/components/settings/upgrade-cards"
@@ -340,6 +341,12 @@ function UpdatesSettingsPage() {
             notes={pending}
             busy={ackNotes.isPending}
             onDone={(ids) => ackNotes.mutate(ids)}
+          />
+        )}
+        {!!updates.data?.advisories?.length && (
+          <SecurityCard
+            version={updates.data.current.version}
+            advisories={updates.data.advisories}
           />
         )}
         {/* Without internet access there is no list. */}

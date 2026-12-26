@@ -81,6 +81,8 @@ owner or `pg_restore` is missing. A person may still go on, with a warning.
 
 The list of releases is never fetched while a page loads. The job `update-check` does it every 6 hours, so the page is quick on a server without internet access too.
 
+The same job reads Danbyte's published security advisories from GitHub (`core/advisories.py`). The whole list is read, and the running version is compared on the server, so the version is never sent. Only advisories with the state `published` are kept, because GitHub also shows drafts to a token with enough rights. When the list can't be read, the last one is kept and the release list isn't affected. A version range that isn't understood is left out.
+
 ## Code and database apart
 
 `/api/health/` says `code_behind_db` when the database has migrations that the running code doesn't know, and `db_behind_code` for the opposite. Both are otherwise hard to understand from the errors they give. The check is cached only while the migrations stay the same.

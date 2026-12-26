@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 from collections import namedtuple
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,6 +34,15 @@ TAG = "v99.1.0"
 NAME = "danbyte-99.1.0-linux-x86_64.tar.gz"
 REPO = "https://github.com/acme/danbyte"
 BODY = os.urandom(3_000_000)
+
+
+def setUpModule():
+    """No test here asks GitHub for the security advisories."""
+    from unittest import mock
+
+    patcher = mock.patch("core.advisories.fetch", return_value=[])
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class ReleaseServer:

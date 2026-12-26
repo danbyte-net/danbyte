@@ -25,14 +25,19 @@ export function UpdateBadge() {
   const d = q.data
   if (!canManageDeployment || !d?.update_available || d.badge_hidden)
     return null
+  const security = !!d.advisories?.length
   return (
     <Link
       {...toSetting("install.releases")}
       title={`Update available - you're on ${d.current.version}`}
     >
-      <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">
-        Update available
-      </Badge>
+      {security ? (
+        <Badge variant="destructive">Security update</Badge>
+      ) : (
+        <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">
+          Update available
+        </Badge>
+      )}
     </Link>
   )
 }

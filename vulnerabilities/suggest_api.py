@@ -44,7 +44,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from auth_api import rbac
 
-from . import fetch, fetch_api, known_products, versions
+from . import fetch, fetch_api, known_products, own_advisories, versions
 from .match_api import (
     _bool,
     _paginate,
@@ -118,10 +118,16 @@ def scan_candidates(request, tenant, apps) -> dict:
         by_name.setdefault(a.name.strip().lower(), a.pk)
         by_name.setdefault(a.slug, a.pk)
     out: dict = {}
-    for product, cpe, rule, source in findings.visible_observations(request, tenant).exclude(
-            cpe="").select_related(None).order_by().values_list(
+    # Danbyte itself has no CPE: its advisories go by a package URL.
+    named = ~Q(cpe="") | Q(source="danbyte", rule="Danbyte")
+    for product, cpe, rule, source in findings.visible_observations(request, tenant).filter(
+            named).select_related(None).order_by().values_list(
             "product", "cpe", "rule", "source").distinct()[:5000]:
         pk = by_name.get(product.strip().lower()) or by_name.get(slugify(product))
+        if pk and not cpe:
+            out.setdefault(pk, []).append(_candidate(
+                *own_advisories.KEY, "scan", "high", "Danbyte", checked=True))
+            continue
         parts = cpe.split(":")
         if pk is None or len(parts) < 5 or parts[2] not in PARTS["application"]:
             continue
@@ -307,6 +313,8 @@ def _row(t, obj, n, blank, local: LocalIndex, scanned=()) -> dict:
     cands += scanned
     if t != "device_type":
         cands += known_candidates(names, maker, t)
+    if t == "application" and obj.name.strip().lower() == "danbyte":
+        cands.append(_candidate(*own_advisories.KEY, "known", "high", "Danbyte"))
     cands += local.find(names, maker, t)
     every = rank(cands, None)
     # Before the best source of each is kept: the table must be heard too.

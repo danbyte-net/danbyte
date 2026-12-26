@@ -3,6 +3,7 @@ how the admins hear about an upgrade nobody watched."""
 from __future__ import annotations
 
 import time
+import unittest
 from unittest.mock import patch
 
 from django.core import mail
@@ -15,6 +16,15 @@ from core.models import DeploymentSettings, ScheduledRun
 def _rel(tag: str, prerelease: bool = False) -> dict:
     return {"tag": tag, "name": tag, "body": "", "published_at": None,
             "prerelease": prerelease, "has_binary": False}
+
+
+def setUpModule():
+    """No test here asks GitHub for the security advisories."""
+    from unittest import mock
+
+    patcher = mock.patch("core.advisories.fetch", return_value=[])
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TickTestCase(TestCase):

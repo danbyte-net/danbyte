@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { ChevronDown, ChevronRight } from "lucide-react"
 
 import type {
+  DanbyteAdvisory,
   SystemInfo,
   SystemUpdates,
   SystemUpgradeStatus,
@@ -20,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Loading } from "@/components/loading"
+import { SeverityBadge } from "@/components/vulnerabilities/badges"
 import { Markdown } from "@/components/markdown"
 import { FirstRows, FoldRow } from "@/components/settings/fold-row"
 import { SettingsCard } from "@/components/settings/settings-card"
@@ -55,7 +57,10 @@ export function VersionStatus({
             {newest ? (
               <Badge variant="info">Update available</Badge>
             ) : (
-              known && <Badge variant="success">Up to date</Badge>
+              known &&
+              !d.advisories?.length && (
+                <Badge variant="success">Up to date</Badge>
+              )
             )}
           </p>
           <p className="text-[13px] text-muted-foreground">
@@ -96,6 +101,57 @@ export function VersionStatus({
       </div>
       {docker && <DockerUpgrade version={newest?.tag} />}
     </section>
+  )
+}
+
+/** Danbyte's own published security problems that the running version has. */
+export function SecurityCard({
+  version,
+  advisories,
+}: {
+  version: string
+  advisories: DanbyteAdvisory[]
+}) {
+  const n = advisories.length
+  return (
+    <SettingsCard
+      title="Security problems"
+      description={`Danbyte ${version} has ${n} known security ${n === 1 ? "problem" : "problems"}.`}
+      layout="flush"
+    >
+      <FirstRows rows={advisories} few={6}>
+        {(a) => (
+          <div
+            key={a.id}
+            className="flex items-center gap-3 px-4 py-2.5 text-[13px]"
+          >
+            <span className="flex w-16 shrink-0">
+              <SeverityBadge value={a.severity} />
+            </span>
+            <span className="min-w-0 flex-1">
+              {a.url ? (
+                <a
+                  className="link"
+                  href={a.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {a.title}
+                </a>
+              ) : (
+                a.title
+              )}
+              <span className="block font-mono text-xs text-muted-foreground">
+                {a.cve || a.id}
+              </span>
+            </span>
+            <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+              {a.fixed_in ? `Fixed in ${a.fixed_in}` : "No fix yet"}
+            </span>
+          </div>
+        )}
+      </FirstRows>
+    </SettingsCard>
   )
 }
 

@@ -31,6 +31,10 @@ never are.
 EPSS, KEV and Microsoft can be turned off. With **Use own mirrors** you name your own servers instead. A mirror must use
 `https://`.
 
+Vulnerabilities in Danbyte itself come with the [update check](../../getting-started/upgrading.md#security-problems),
+whichever source you choose. Map the application *Danbyte* to see them on the servers it runs on. **Suggest mappings**
+has it ready.
+
 ## The server gets it {#server-mode}
 
 1. Let the server reach the five addresses above. `HTTPS_PROXY` and `NO_PROXY` in the server's settings are used.

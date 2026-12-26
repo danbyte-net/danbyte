@@ -247,6 +247,17 @@ class SuggestionTests(Base):
         self.assertEqual(body["totals"]["subjects"], 5)
         self.assertEqual(body["nvd_status"], "off")
 
+    def test_danbyte_itself_is_suggested_by_its_package(self):
+        app = Application.objects.create(tenant=self.tenant, name="Danbyte", slug="danbyte")
+        InstalledSoftware.objects.create(tenant=self.tenant, application=app,
+                                         device=Device.objects.get(name="u1"),
+                                         version="0.21.1")
+        self.login(self.admin)
+        rows, _ = self.rows("&subject_type=application")
+        [c] = rows["Danbyte"]["candidates"]
+        self.assertEqual((c["identifier"], c["scheme"], c["confidence"]),
+                         ("pkg:github/danbyte-net/danbyte", "semver", "high"))
+
     def test_disabled_mapping_is_still_suggested(self):
         ProductMapping.objects.filter(platform=self.mapped).update(enabled=False)
         self.login(self.admin)

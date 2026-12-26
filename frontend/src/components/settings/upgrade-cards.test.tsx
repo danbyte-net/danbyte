@@ -3,7 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 
-import { ReleasesCard, StepsCard, VersionStatus } from "./upgrade-cards"
+import {
+  ReleasesCard,
+  SecurityCard,
+  StepsCard,
+  VersionStatus,
+} from "./upgrade-cards"
 import type { SystemInfo, SystemUpdates, UpgradeNote } from "@/lib/api"
 
 vi.mock("@/lib/use-me", () => ({
@@ -130,4 +135,46 @@ it("shows one line a step, the first one open", () => {
   expect(onDone).toHaveBeenLastCalledWith(["b"])
   fireEvent.click(screen.getByRole("button", { name: "Mark all done" }))
   expect(onDone).toHaveBeenLastCalledWith("all")
+})
+
+it("lists the security problems of the running version with their fix", () => {
+  const one = {
+    id: "GHSA-aaaa-bbbb-cccc",
+    cve: "",
+    title: "A problem",
+    severity: "high" as const,
+    url: "https://github.com/danbyte-net/danbyte/security/advisories/GHSA-aaaa-bbbb-cccc",
+    published_at: null,
+    fixed_in: "0.22.0",
+  }
+  show(
+    <SecurityCard
+      version="0.21.1"
+      advisories={[one, { ...one, id: "b", title: "Another", fixed_in: "" }]}
+    />
+  )
+  expect(
+    screen.getByText("Danbyte 0.21.1 has 2 known security problems.")
+  ).toBeTruthy()
+  expect(screen.getByRole("link", { name: "A problem" })).toBeTruthy()
+  expect(screen.getByText("Fixed in 0.22.0")).toBeTruthy()
+  expect(screen.getByText("No fix yet")).toBeTruthy()
+})
+
+it("does not say up to date while a problem is known", () => {
+  status({
+    newest: "",
+    advisories: [
+      {
+        id: "a",
+        cve: "",
+        title: "A problem",
+        severity: "low",
+        url: "",
+        published_at: null,
+        fixed_in: "",
+      },
+    ],
+  })
+  expect(screen.queryByText("Up to date")).toBeNull()
 })
