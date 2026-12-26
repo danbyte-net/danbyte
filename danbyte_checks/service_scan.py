@@ -19,6 +19,8 @@ What is sent to a host - nothing else:
     ``Connection: close``; the status line, ``Server``, ``X-Powered-By`` and
     the ``<title>`` are read from at most :data:`HTTP_READ_MAX` bytes.
     A redirect is recorded, never followed;
+  - a page with the title "Danbyte": one more request, ``GET /api/health/``.
+    It is open to everybody and says which version runs there;
   - every other port: nothing - the greeting the server sends by itself is
     read for up to :data:`GREETING_SECONDS` (the "NULL probe");
   - an SSH greeting: the server's host key, read with a key exchange only
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import re
 import ssl
 import time
@@ -70,6 +73,12 @@ BANNER_READ_MAX = 2048
 HTTP_READ_MAX = 64 * 1024
 BANNER_KEEP = 512
 TITLE_KEEP = 200
+
+#: The title of every page of the Danbyte web interface, and where it says its
+#: version. A proxy in front answers with its own name in ``Server``.
+DANBYTE_TITLE = "Danbyte"
+DANBYTE_HEALTH = "/api/health/"
+_DANBYTE_VERSION = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-.+][0-9A-Za-z.]{1,24})?$")
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _SPACE = re.compile(r"[ \t\r\n]+")
@@ -255,6 +264,20 @@ def parse_http(raw: bytes) -> dict:
             "location": headers.get("location", ""), "title": title}
 
 
+def danbyte_version(raw: bytes) -> str | None:
+    """The version in the answer of Danbyte's health address; ``None`` when it
+    is some other answer."""
+    _head, _sep, body = raw.partition(b"\r\n\r\n")
+    try:
+        data = json.loads(body[body.index(b"{"):body.rindex(b"}") + 1])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or "code_behind_db" not in data:
+        return None
+    version = data.get("version")
+    return version if isinstance(version, str) and _DANBYTE_VERSION.match(version) else ""
+
+
 def _mysql_greeting(raw: bytes) -> tuple[str, str] | None:
     """(product, version) from a MySQL/MariaDB handshake packet."""
     if len(raw) < 6 or raw[4] != 10:
@@ -323,6 +346,36 @@ def identify(port: int, banner_raw: bytes, http: dict | None) -> dict:
     return out
 
 
+def _get(address: str, path: str) -> bytes:
+    return (f"GET {path} HTTP/1.1\r\nHost: {_host_header(address)}\r\n"
+            f"User-Agent: {USER_AGENT}\r\nAccept: */*\r\n"
+            "Connection: close\r\n\r\n").encode("ascii")
+
+
+async def _danbyte(address: str, port: int, limiter: RateLimiter, *, tls: bool,
+                   connect_timeout: float, http_seconds: float) -> dict:
+    """What to record for a page that says it is Danbyte: the program behind
+    the proxy, and its version when the health address gives one."""
+    await limiter.acquire()
+    writer, version = None, None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(address, port, ssl=_tls_context() if tls else None,
+                                    server_hostname="" if tls else None),
+            connect_timeout + (3 if tls else 0))
+        writer.write(_get(address, DANBYTE_HEALTH))
+        await asyncio.wait_for(writer.drain(), http_seconds)
+        version = danbyte_version(await _read_capped(reader, HTTP_READ_MAX, http_seconds))
+    except (OSError, TimeoutError, ssl.SSLError, ValueError):
+        pass
+    finally:
+        if writer is not None:
+            await _close(writer)
+    return {"product": "Danbyte", "vendor": "Danbyte", "version": version or "", "cpe": "",
+            "os": "", "source": "danbyte", "rule": "Danbyte",
+            "confidence": "high" if version else "medium"}
+
+
 async def probe_port(address: str, port: int, limiter: RateLimiter, *,
                      connect_timeout: float = CONNECT_TIMEOUT,
                      greeting_seconds: float = GREETING_SECONDS,
@@ -356,10 +409,7 @@ async def probe_port(address: str, port: int, limiter: RateLimiter, *,
         http = None
         banner = b""
         if port in HTTP_PORTS or port in HTTPS_PORTS:
-            request = (f"GET / HTTP/1.1\r\nHost: {_host_header(address)}\r\n"
-                       f"User-Agent: {USER_AGENT}\r\nAccept: */*\r\n"
-                       "Connection: close\r\n\r\n").encode("ascii")
-            writer.write(request)
+            writer.write(_get(address, "/"))
             await asyncio.wait_for(writer.drain(), http_seconds)
             raw = await _read_capped(reader, HTTP_READ_MAX, http_seconds)
             if raw.startswith(b"HTTP/"):
@@ -370,6 +420,10 @@ async def probe_port(address: str, port: int, limiter: RateLimiter, *,
             banner = await _read_capped(reader, BANNER_READ_MAX, greeting_seconds,
                                         until=b"\n")
         found = identify(port, banner, http)
+        if http and http["title"] == DANBYTE_TITLE:
+            found.update(await _danbyte(address, port, limiter, tls=tls,
+                                        connect_timeout=connect_timeout,
+                                        http_seconds=http_seconds))
         for k, v in found.items():
             setattr(result, k, v)
         result.http = http

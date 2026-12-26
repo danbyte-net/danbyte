@@ -40,6 +40,7 @@ Reading packages gives [other findings](discovery-packages.md#what-a-read-feeds)
   name fits one product.
 - An ignored finding comes back when the port shows something else. **Show ignored** lists them.
 - When a port is closed later, its service stays and says *Not seen since*.
+- Danbyte itself is found too, with its version, also behind a proxy such as nginx.
 - Software that answers on several ports, such as nginx on 80 and 443, is linked to the service of each.
 
 ### How sure it is {#how-a-product-is-named}

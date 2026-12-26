@@ -218,6 +218,8 @@ An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan
 | Kept of a banner | 512 characters |
 
 - A redirect is written down and never followed.
+- A page with the title *Danbyte* gets one more request, for `/api/health/`. That address is open to everybody and says
+  the version. So Danbyte is found behind nginx, whose name is the one in the `Server` header. nmap doesn't do this.
 - A certificate isn't checked. Judging it is the certificate inventory's work.
 - What a host sends is stored as plain text and never run.
 

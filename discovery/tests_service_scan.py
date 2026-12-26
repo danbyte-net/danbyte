@@ -239,6 +239,38 @@ class EngineTests(SimpleTestCase):
         self.assertIn("Host: 127.0.0.1\r\n", req)
         self.assertNotIn("Authorization", req)
 
+    def _danbyte(self, health: bytes, title=b"Danbyte"):
+        def handler(conn, peer):
+            asked = conn.recv(4096)
+            peer.received.append(asked)
+            body = health if asked.startswith(b"GET /api/health/ ") else \
+                b"<html><head><title>" + title + b"</title></head></html>"
+            conn.sendall(b"HTTP/1.1 200 OK\r\nServer: nginx/1.28.3\r\n\r\n" + body)
+        p = self.peer(handler)
+        with mock.patch.object(ss, "HTTP_PORTS", frozenset({p.port})):
+            return p, probe(p.port)
+
+    def test_danbyte_is_found_behind_its_proxy(self):
+        p, r = self._danbyte(b'{"status": "ok", "code_behind_db": false, "version": "0.21.1"}')
+        self.assertEqual((r.product, r.version, r.confidence, r.cpe),
+                         ("Danbyte", "0.21.1", "high", ""))
+        self.assertEqual(r.http["server"], "nginx/1.28.3")
+        self.assertEqual([x.split(b" HTTP")[0] for x in p.received],
+                         [b"GET /", b"GET /api/health/"])
+        self.assertNotIn(b"Authorization", p.received[1])
+
+    def test_danbyte_without_a_usable_version(self):
+        for health in (b"not found", b"[1]", b'{"version": "1.2.3"}', b"{" * 5000,
+                       b'{"code_behind_db": false, "version": "<b>9.9.9</b>"}',
+                       b'{"code_behind_db": false, "version": 7}'):
+            with self.subTest(health[:40]):
+                _p, r = self._danbyte(health)
+                self.assertEqual((r.product, r.version, r.confidence), ("Danbyte", "", "medium"))
+
+    def test_another_title_gets_no_second_request(self):
+        p, r = self._danbyte(b"{}", title=b"Danbyte - a blog")
+        self.assertEqual((r.product, len(p.received)), ("nginx", 1))
+
     def test_endless_http_body_is_capped(self):
         p = self.peer(http_endless)
         t = time.monotonic()
