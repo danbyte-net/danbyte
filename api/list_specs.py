@@ -19,15 +19,18 @@ from django.db.models import (
     DateField,
     Exists,
     F,
+    Func,
     IntegerField,
+    JSONField,
     OuterRef,
     Prefetch,
     Q,
     Subquery,
+    TextField,
     Value,
     When,
 )
-from django.db.models.functions import Coalesce, Least, NullIf
+from django.db.models.functions import Cast, Coalesce, Least, NullIf
 
 from core.models import TaggedItem
 
@@ -218,6 +221,49 @@ def _address_range(kind: str):
     return between
 
 
+def _address_sort(kind: str) -> Sort:
+    """By the number of addresses a row uses: counted once for the filtered
+    list, then looked up per row from the one parameter that holds the
+    counts."""
+
+    def prepare(qs, request):
+        if "_sort_ips" in qs.query.annotations:
+            return qs
+        counts = {str(pk): n for pk, n in ip_usage.address_counts(kind, qs).items()}
+        found = Func(
+            Value(counts, output_field=JSONField()), Cast("pk", TextField()),
+            template="((%(expressions)s)::integer)", arg_joiner=" ->> ",
+            output_field=IntegerField(),
+        )
+        return qs.annotate(_sort_ips=Coalesce(found, Value(0)))
+
+    return Sort(("_sort_ips",), prepare)
+
+
+def _ports_prepare(qs, request):
+    """The stored port counts (api.port_stats), built first where a tenant
+    has none yet."""
+    from . import list_summaries, port_stats
+    from .port_utilization_list import _count_virtual
+    from .views import _get_active_tenant
+
+    tenant = _get_active_tenant(request)
+    if tenant is not None:
+        list_summaries.ensure(port_stats.KIND, tenant)
+    return port_stats.annotate(qs, _count_virtual(request))
+
+
+def _ports_between(qs, request, lo, hi):
+    """The Ports range: devices whose ports are used between ``lo`` and
+    ``hi`` percent. A device without counted ports has no percentage."""
+    qs = _ports_prepare(qs, request).filter(pu_pct__isnull=False)
+    if lo is not None:
+        qs = qs.filter(pu_pct__gte=lo)
+    if hi is not None:
+        qs = qs.filter(pu_pct__lte=hi)
+    return qs
+
+
 def _cooling_prepare(qs, request):
     from .cooling import annotate_devices
 
@@ -339,6 +385,7 @@ DEVICE_TABLE = TableSpec(
                                  buckets=_software_target_buckets),
         "expected_on": Facet(kind="buckets", buckets=arrival.buckets, labels=arrival.LABELS),
         "ips": Facet(kind="range", between=_address_range("device")),
+        "ports": Facet(kind="range", between=_ports_between),
         "os_updated": _os_updated(),
         **_vuln_facets("device"),
         "tags": TAGS_FACET,
@@ -359,6 +406,10 @@ DEVICE_TABLE = TableSpec(
         "cabinet": nat("cabinet__name"),
         "station": nat("station__name"),
         "station_slot": by("station_slot"),
+        # Rows without one last, both ways.
+        "serial": Sort((NullIf("serial_number", Value("")),)),
+        "ips": _address_sort("device"),
+        "ports": Sort(("pu_pct",), _ports_prepare),
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("device"),

@@ -507,7 +507,7 @@ export function buildDeviceColumns<T extends Device = Device>(
     serial: () => ({
       id: "serial",
       accessorKey: "serial_number",
-      header: "Serial",
+      header: ({ column }) => <SortHeader column={column} label="Serial" />,
       cell: ({ row }) =>
         row.original.serial_number ? (
           <span className="font-mono text-xs">
@@ -532,11 +532,21 @@ export function buildDeviceColumns<T extends Device = Device>(
       cell: ({ row }) => (
         <UtilCell pct={opts.portUtil?.get(row.original.id) ?? null} />
       ),
+      meta: {
+        facet: {
+          kind: "range",
+          label: "Ports used",
+          unit: "%",
+          get: (r: T) => opts.portUtil?.get(r.id) ?? null,
+          min: 0,
+          max: 100,
+        },
+      },
     }),
     ips: () => ({
       id: "ips",
       accessorKey: "ip_count",
-      header: "IPs",
+      header: ({ column }) => <SortHeader column={column} label="IPs" />,
       cell: ({ row }) => (
         <Link
           to="/devices/$id"

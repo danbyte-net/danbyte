@@ -94,6 +94,9 @@ export const Route = createFileRoute("/devices/")({
 // effect in a loop (devices pass onSelectedRowsChange for bulk deploy).
 const EMPTY_MON: Record<string, BulkStatusEntry> = {}
 
+// The Ports column for the rail: its range needs no figures.
+const NO_PORTS = new Map<string, number>()
+
 /** The rail's facets, counted and filtered by the server over every device
  * (api/list_specs.py). Monitoring, SLA and PRTG come from other requests for
  * the page's rows, so they stay out of the rail and their headers don't
@@ -115,6 +118,7 @@ const DEVICE_FACETS = [
   "vulnerabilities",
   "vuln_kev",
   "ips",
+  "ports",
   "tags",
 ]
 
@@ -144,6 +148,7 @@ function DevicesPage() {
         eol: eolOn,
         vulns: vulnsOn,
         updates: updatesOn,
+        portUtil: NO_PORTS,
       }),
     [eolOn, vulnsOn, updatesOn]
   )

@@ -122,6 +122,45 @@ class DevicePagingTests(_Base):
         self.assertEqual(set(names("site.region")[:6]),
                          {d.name for d in self.devices if d.site_id == self.site_a.id})
 
+    def _names(self, query):
+        return [r["name"] for r in self.get(
+            f"/api/devices/?view=table&page_size=50&{query}")["results"]]
+
+    def test_sort_and_range_by_port_use(self):
+        """Ports: by the percentage in use; a device without ports is last
+        both ways and in no range."""
+        def ports(device, used, free):
+            for i in range(used):
+                Interface.objects.create(device=device, name=f"u{i}", mark_connected=True)
+            for i in range(free):
+                Interface.objects.create(device=device, name=f"f{i}")
+
+        ports(self.devices[2], 0, 4)   # dev-3: 0 %
+        ports(self.devices[7], 1, 3)   # dev-8: 25 %
+        ports(self.devices[4], 3, 1)   # dev-5: 75 %
+        got = {r["id"]: r["pct"] for r in self.get("/api/devices/port-utilization/")["results"]}
+        self.assertEqual([got[str(self.devices[i].pk)] for i in (2, 7, 4)], [0, 25, 75])
+        self.assertEqual(self._names("ordering=ports")[:3], ["dev-3", "dev-8", "dev-5"])
+        self.assertEqual(self._names("ordering=-ports")[:3], ["dev-5", "dev-8", "dev-3"])
+        self.assertEqual(self._names("ordering=name&f_ports=20..80"), ["dev-5", "dev-8"])
+        self.assertEqual(self._names("ordering=name&f_ports=..0"), ["dev-3"])
+
+    def test_sort_by_addresses(self):
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24")
+        for n, i in ((3, 1), (1, 9)):   # dev-2: 3, dev-10: 1
+            for k in range(n):
+                IPAddress.objects.create(
+                    tenant=self.tenant, prefix=prefix, ip_address=f"10.0.0.{i * 10 + k}",
+                    assigned_device=self.devices[i])
+        self.assertEqual(self._names("ordering=-ips")[:2], ["dev-2", "dev-10"])
+        self.assertEqual(self._names("ordering=ips")[-2:], ["dev-10", "dev-2"])
+
+    def test_no_serial_sorts_last_both_ways(self):
+        Device.objects.filter(pk=self.devices[5].pk).update(serial_number="")
+        self.assertEqual(self._names("ordering=serial")[0], "dev-12")
+        self.assertEqual(self._names("ordering=serial")[-1], "dev-6")
+        self.assertEqual(self._names("ordering=-serial")[-1], "dev-6")
+
     def test_unknown_column_is_refused(self):
         # A figure built per row, a model field the rows leave out, junk.
         self.get("/api/devices/?ordering=interface_count", status=400)
