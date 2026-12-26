@@ -2267,16 +2267,15 @@ def _unix(value: str) -> float | None:
 
 
 def _read_env(app: Path) -> dict:
+    """The settings in ``.env``. Only the service account may read the file, so
+    a person's own account gets it through sudo -n; empty when that asks."""
     env = {}
-    try:
-        for line in (app / ".env").read_text(errors="replace").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            env[k.strip()] = v.strip().strip("'\"")
-    except OSError:
-        pass
+    for line in sudo_read(app / ".env").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip("'\"")
     return env
 
 
@@ -2530,6 +2529,9 @@ class Facts(threading.Thread):
         return {"services": services, "timers": {}, "jobs": {}}
 
     def _redis(self) -> dict:
+        if not self.env:   # not readable at the start; sudo may have its password now
+            self.env = _read_env(self.ctx.app)
+            self.rq_db = self._rq_db()
         return redis_probe(self.env.get("REDIS_URL", ""), self.rq_db,
                            self.env.get("REDIS_USERNAME", ""), self.env.get("REDIS_PASSWORD", ""))
 
@@ -3783,7 +3785,8 @@ class Home(Screen):
         # danbyte
         rd = con.facts.get("redis") or {}
         if rd.get("error") and not rd.get("queues"):
-            rows.append(("queues", [("redis unreachable", A[BAD])]))
+            rows.append(("queues", [("needs sudo", A[WARN])] if "NOAUTH" in rd["error"]
+                         and not con.facts.env else [("redis unreachable", A[BAD])]))
         elif rd:
             q = rd["queues"]
             rows.append(("queues", [(f"high {q.get('high', 0)}  default {q.get('default', 0)}  "
@@ -3795,8 +3798,9 @@ class Home(Screen):
                 rows.append(("fast lane", [(f"{lane.get('checks', 0)} checks  "
                                             f"{lane.get('probes_per_s', 0)} probes/s", 0)]))
         fl = con.facts.get("flags") or {}
-        maint = rd.get("maintenance") if rd else None
-        rows.append(("maintenance", [("on - site answers 503", A[WARN]) if maint else ("off", 0)]))
+        maint = rd.get("maintenance")
+        rows.append(("maintenance", [("on - site answers 503", A[WARN]) if maint else
+                                     ("off" if maint is False else "unknown", 0)]))
         lock = fl.get("lock")
         unit = fl.get("upgrade_unit", "inactive")
         if lock:
