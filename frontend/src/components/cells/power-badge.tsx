@@ -8,6 +8,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
+/** Azure's "deallocated" is off without a host kept for it. */
+const OFF = ["stopped", "expired", "deallocated"]
+
 /** Where the reported power goes against the status somebody gave the VM:
  * Active and not running, or Offline and running. Any other status says
  * nothing about power. */
@@ -16,7 +19,7 @@ export function powerDiffers(
   status?: StatusMini | null
 ): string {
   if (!state || !status) return ""
-  if (status.slug === "active" && (state === "stopped" || state === "expired"))
+  if (status.slug === "active" && OFF.includes(state))
     return `The status is ${status.name}, but the server is off.`
   if (status.slug === "offline" && state === "running")
     return `The status is ${status.name}, but the server is running.`

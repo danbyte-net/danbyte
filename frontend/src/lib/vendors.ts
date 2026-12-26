@@ -67,6 +67,12 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     short: "Datalix",
     owner: "Datalix",
   },
+  azure: {
+    key: "azure",
+    display: "Microsoft Azure®",
+    short: "Azure",
+    owner: "Microsoft Corporation",
+  },
   windows: {
     key: "windows",
     display: "Windows Server®",

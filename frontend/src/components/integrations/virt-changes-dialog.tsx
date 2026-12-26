@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { FormCombobox, FormSelect } from "@/components/forms"
 import { DevicePicker } from "@/components/device-picker"
 import { InfoTip } from "@/components/ui/info-tip"
 import { DataTable } from "@/components/data-table"
@@ -47,6 +48,7 @@ const KIND_VARIANT: Record<
   new_device: "default",
   match_device: "warning",
   new_prefix: "default",
+  match_prefix: "warning",
   gone: "secondary",
 }
 
@@ -62,7 +64,26 @@ const ACCEPT_LABEL: Record<VirtChange["kind"], string> = {
   new_device: "Add device",
   match_device: "Choose…",
   new_prefix: "Add network",
+  match_prefix: "Choose…",
   gone: "Mark offline",
+}
+
+/** What accepting this very change does. */
+function acceptLabel(c: VirtChange): string {
+  if (!c.network) return ACCEPT_LABEL[c.kind]
+  if (c.kind === "gone") return "Mark deprecated"
+  if (c.kind === "new_prefix" && c.guest_key === "public")
+    return "Add addresses"
+  return ACCEPT_LABEL[c.kind]
+}
+
+/** What a change about an Azure virtual network says. */
+interface NetworkDetail {
+  prefixes?: { cidr: string }[]
+  vrf?: { id: string | null; name: string; new: boolean }
+  reason?: string
+  /** It may be the network that is recorded there. */
+  same?: boolean
 }
 const DESTRUCTIVE: VirtChange["kind"][] = ["removed_guest", "iface_extra"]
 /** Kinds that overwrite fields: on an intended VM they overwrite intent. */
@@ -120,12 +141,34 @@ function Addresses({ detail }: { detail: Record<string, unknown> }) {
   )
 }
 
+function Cidrs({ detail }: { detail: NetworkDetail }) {
+  const all = detail.prefixes ?? []
+  const more = all.length - 6
+  return (
+    <span className="font-mono text-[11px]">
+      {all
+        .slice(0, 6)
+        .map((p) => p.cidr)
+        .join(", ")}
+      {more > 0 && ` and ${more} more`}
+    </span>
+  )
+}
+
 /** Structured "What changes" cell: the affected spec columns as chips. */
 function ChangeDetail({ c }: { c: VirtChange }) {
   if (c.kind === "removed_guest") {
     return (
       <span className="text-xs text-muted-foreground">
         Removes the synced VM
+      </span>
+    )
+  }
+  if (c.kind === "gone" && c.network) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        <Cidrs detail={c.detail} />. Keeps them and sets the status of those the
+        sync made to deprecated
       </span>
     )
   }
@@ -145,6 +188,20 @@ function ChangeDetail({ c }: { c: VirtChange }) {
       </span>
     )
   }
+  if (c.network) {
+    const d = c.detail as NetworkDetail
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <Cidrs detail={d} />
+        {d.vrf && c.kind === "new_prefix" && (
+          <SpecChip label={d.vrf.new ? "New VRF" : "VRF"} value={d.vrf.name} />
+        )}
+        {d.reason && (
+          <span className="text-xs text-muted-foreground">{d.reason}</span>
+        )}
+      </span>
+    )
+  }
   if (c.kind === "new_prefix") {
     const nets = (c.detail as { prefixes?: { cidr: string }[] }).prefixes ?? []
     return (
@@ -157,7 +214,7 @@ function ChangeDetail({ c }: { c: VirtChange }) {
     const d = c.detail as Record<string, unknown>
     // A provider's server is named in the first column already.
     const chips = SPEC_FIELDS.filter(
-      (f) => d[f.key] != null && !(f.key === "name" && d.ips)
+      (f) => d[f.key] != null && !(f.key === "name" && (d.ips || d.region))
     ).map((f) => (
       <SpecChip key={f.key} label={f.label} value={f.fmt(d[f.key])} />
     ))
@@ -235,8 +292,10 @@ function ChangeDetail({ c }: { c: VirtChange }) {
 export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
   const [confirm, setConfirm] = useState<VirtChange | null>(null)
   const [linking, setLinking] = useState<VirtChange | null>(null)
+  const azure = source.kind === "azure"
   const datalix = source.kind === "datalix"
-  const going = datalix && !!source.syncing
+  const going = (azure || datalix) && !!source.syncing
+  const [placing, setPlacing] = useState<VirtChange | null>(null)
   const qc = useQueryClient()
   // Intended VMs of this source: taking the hypervisor's values on one
   // overwrites what Danbyte holds as intent, so it asks first.
@@ -276,6 +335,8 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
       "source-vms-list",
       "source-hosts",
       "source-hosts-list",
+      "azure-networks",
+      "azure-subscriptions",
     ])
       qc.invalidateQueries({ queryKey: [key, source.id] })
   }
@@ -285,15 +346,21 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
       c,
       action,
       device,
+      vrf,
     }: {
       c: VirtChange
       action: "accept" | "ignore"
       /** The device a dedicated server is; null adds a new one. */
       device?: string | null
+      /** Where a virtual network goes. */
+      vrf?: VrfChoice
     }) =>
       api<{ notes?: string[] }>(`/api/virt-changes/${c.id}/${action}/`, {
         method: "POST",
-        body: JSON.stringify(device === undefined ? {} : { device_id: device }),
+        body: JSON.stringify({
+          ...(device === undefined ? {} : { device_id: device }),
+          ...vrf,
+        }),
       }),
     onSuccess: (r, { action }) => {
       if (r.notes?.length)
@@ -301,6 +368,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
       else
         toast.success(action === "accept" ? "Change applied" : "Change ignored")
       setLinking(null)
+      setPlacing(null)
       invalidate()
     },
     onError: (e) => apiErrorToast(e),
@@ -310,7 +378,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
     () => [
       {
         id: "vm",
-        header: datalix ? "Server" : "VM",
+        header: azure ? "Name" : datalix ? "Server" : "VM",
         enableSorting: false,
         cell: ({ row }) => {
           // A Cloud Director guest is keyed by a 39-character urn, which is
@@ -367,6 +435,10 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
               onClick={() => {
                 // Deleting inventory a person entered, or overwriting an
                 // intended VM, deserves a beat.
+                if (row.original.kind === "match_prefix") {
+                  setPlacing(row.original)
+                  return
+                }
                 if (row.original.kind === "match_device") {
                   setLinking(row.original)
                   return
@@ -378,7 +450,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
                 resolve.mutate({ c: row.original, action: "accept" })
               }}
             >
-              {ACCEPT_LABEL[row.original.kind]}
+              {acceptLabel(row.original)}
             </Button>
             {row.original.kind === "new_device" && (
               <Button
@@ -391,6 +463,19 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
                 Link…
               </Button>
             )}
+            {row.original.kind === "new_prefix" &&
+              row.original.network &&
+              row.original.guest_key !== "public" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  disabled={resolve.isPending}
+                  onClick={() => setPlacing(row.original)}
+                >
+                  Other VRF…
+                </Button>
+              )}
             <Button
               writes="POST /api/virt-changes/{}/{}/"
               size="sm"
@@ -407,7 +492,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
         ),
       },
     ],
-    [resolve, needsConfirm, datalix]
+    [resolve, needsConfirm, datalix, azure]
   )
 
   return (
@@ -416,12 +501,14 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
       rows.length === 0 &&
       (going ||
         source.unplaced
-          .length) ? // What it says instead stands above: a sync going on, or a question.
-      null : query.data && rows.length === 0 ? (
+          .length) ? null : query // What it says instead stands above: a sync going on, or a question.
+        .data && rows.length === 0 ? (
         <EmptyState title="Nothing to review.">
-          {datalix
-            ? "New servers and changes appear here after the next sync."
-            : "The inventory matches the hypervisor. New VMs, spec changes and removals will appear here after the next sync."}
+          {azure
+            ? "New networks and VMs appear here after the next sync."
+            : datalix
+              ? "New servers and changes appear here after the next sync."
+              : "The inventory matches the hypervisor. New VMs, spec changes and removals will appear here after the next sync."}
         </EmptyState>
       ) : (
         <DataTable
@@ -432,6 +519,16 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
           flexColumn="detail"
           searchable
           searchPlaceholder="Search changes…"
+        />
+      )}
+      {placing && (
+        <NetworkVrfDialog
+          change={placing}
+          pending={resolve.isPending}
+          onOpenChange={(o) => !o && setPlacing(null)}
+          onAccept={(vrf) =>
+            resolve.mutate({ c: placing, action: "accept", vrf })
+          }
         />
       )}
       {linking && (
@@ -545,6 +642,98 @@ function LinkServerDialog({
   )
 }
 
+type VrfChoice = { own_vrf: true } | { vrf_id: string | null }
+
+/** Which VRF a virtual network goes in: the one where its range is recorded
+ * already, one of its own, or another. */
+function NetworkVrfDialog({
+  change,
+  pending,
+  onOpenChange,
+  onAccept,
+}: {
+  change: VirtChange
+  pending: boolean
+  onOpenChange: (open: boolean) => void
+  onAccept: (vrf: VrfChoice) => void
+}) {
+  const detail = change.detail as NetworkDetail
+  const [where, setWhere] = useState<string | null>(null)
+  const [vrf, setVrf] = useState<string | null>(null)
+  const vrfs = useQuery({
+    queryKey: ["vrfs-picker"],
+    queryFn: () => apiAll<{ id: string; name: string }>("/api/vrfs/?picker=1"),
+    staleTime: 5 * 60_000,
+  })
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Which VRF is {change.vm_name} in?</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          {detail.reason && (
+            <p className="text-sm text-muted-foreground">{detail.reason}.</p>
+          )}
+          <FormSelect
+            label="VRF"
+            value={where}
+            onChange={setWhere}
+            placeholder="Choose…"
+            options={[
+              ...(detail.same
+                ? [
+                    {
+                      value: "same",
+                      label: `${detail.vrf?.name}: it is the same network`,
+                    },
+                  ]
+                : []),
+              { value: "own", label: "A new VRF: it is another network" },
+              { value: "other", label: "A VRF you have" },
+            ]}
+          />
+          {where === "other" && (
+            <FormCombobox
+              label="Which one"
+              value={vrf}
+              onChange={setVrf}
+              placeholder="Global"
+              noneLabel="Global"
+              options={(vrfs.data?.results ?? []).map((v) => ({
+                value: v.id,
+                label: v.name,
+              }))}
+              searchPlaceholder="Search VRFs…"
+              emptyText="No VRFs."
+            />
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            writes="POST /api/virt-changes/{}/{}/"
+            disabled={pending || !where}
+            onClick={() =>
+              onAccept(
+                where === "own"
+                  ? { own_vrf: true }
+                  : {
+                      vrf_id: where === "same" ? (detail.vrf?.id ?? null) : vrf,
+                    }
+              )
+            }
+          >
+            {pending ? "Adding…" : "Add network"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The same inbox as a modal, opened from the sources list. */
 export function VirtChangesDialog({
   source,
@@ -561,11 +750,15 @@ export function VirtChangesDialog({
             Pending changes - {source.name}
             <InfoTip>
               Danbyte only ever READS from{" "}
-              {source.kind === "datalix" ? "Datalix" : "a hypervisor"} - nothing
-              here can change anything on {source.name}. This source is in{" "}
-              {source.sync_mode} mode, so nothing is applied until you accept
-              it, and accepting writes to the Danbyte inventory only. Ignore
-              hides a row until it changes again.
+              {source.kind === "azure"
+                ? "Azure"
+                : source.kind === "datalix"
+                  ? "Datalix"
+                  : "a hypervisor"}{" "}
+              - nothing here can change anything on {source.name}. This source
+              is in {source.sync_mode} mode, so nothing is applied until you
+              accept it, and accepting writes to the Danbyte inventory only.
+              Ignore hides a row until it changes again.
             </InfoTip>
           </DialogTitle>
         </DialogHeader>
