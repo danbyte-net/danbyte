@@ -15,6 +15,9 @@ from django.db import connection, transaction
 logger = logging.getLogger(__name__)
 
 _before: dict | None = None
+#: Set by ``migrate`` when it filled an empty database: its groups are there
+#: before the first migration runs, and nothing changed.
+new_installation = False
 
 #: Raw, because the tables may be older than the models: only what every
 #: release since the first has.
@@ -56,9 +59,9 @@ def _read() -> dict | None:
 
 
 def before(sender, **_kw) -> None:
-    global _before
-    found = _read()
-    _before = found or None
+    global _before, new_installation
+    _before = None if new_installation else _read() or None
+    new_installation = False
 
 
 def after(sender, **_kw) -> None:

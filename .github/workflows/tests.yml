@@ -63,9 +63,14 @@ jobs:
       - uses: ./.github/actions/setup-backend
       - name: Migrations + undefined-name gate
         run: |
-          python manage.py migrate --noinput
+          DANBYTE_SLOW_MIGRATE=1 python manage.py migrate --noinput
           python manage.py makemigrations --check --dry-run
           ruff check --select F821 .
+      - name: New installations get the same database
+        env:
+          # The runner's own pg_dump is older than the server.
+          PG_DUMP: docker exec -e PGPASSWORD ${{ job.services.postgres.id }} pg_dump
+        run: python manage.py new_install_schema --check
       - name: OpenAPI schema generates cleanly
         # The committed openapi.yaml (repo root) is the source of truth the API
         # reference site tracks; prove the schema still builds with no errors.

@@ -9,16 +9,20 @@ later ``ALTER TABLE`` never meets "pending trigger events".
 
 When an upgrader from before the upgrade stage (0.16.x, 0.17.0-dev1) runs
 this release's ``manage.py migrate``, ``LegacyBridge`` stops the services
-first and migrates all or nothing (see its docstring). Everywhere else this
+first and migrates all or nothing (see its docstring). An empty database is
+first filled from a ready-made one (``core.new_install``). Everywhere else this
 is Django's command unchanged.
 """
 from __future__ import annotations
 
+import os
+
 from django.core.management.base import CommandError
+from django.core.management.commands import migrate as django_migrate
 from django.core.management.commands.migrate import Command as DjangoMigrate
 from django.db import migrations
 
-from core import upgrade_migrate
+from core import new_install, upgrade_migrate
 
 
 class Command(DjangoMigrate):
@@ -28,6 +32,14 @@ class Command(DjangoMigrate):
             if code:
                 raise CommandError("migration failed", returncode=code)
             return
+        say = self.stdout.write if options.get("verbosity", 1) else lambda text: None
+        if new_install.load(options, say):
+            # The groups in it are new, not changed by an upgrade.
+            from audit import upgrades
+
+            upgrades.new_installation = True
+        if os.environ.get("DANBYTE_MIGRATIONS_ONLY"):  # new_install_schema --write
+            django_migrate.emit_post_migrate_signal = lambda *a, **kw: None
         return super().handle(*args, **options)
 
     def migration_progress_callback(self, action, migration=None, fake=False):

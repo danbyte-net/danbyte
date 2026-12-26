@@ -430,6 +430,11 @@ migrate:
 makemigrations:
 	@$(PY) manage.py makemigrations
 
+# The ready-made database new installations start from
+# (core/schema/new_install.sql.gz). About ten minutes; before a release.
+new-install-schema:
+	@$(PY) manage.py new_install_schema --write
+
 superuser:
 	@$(PY) manage.py createsuperuser
 

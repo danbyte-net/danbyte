@@ -126,6 +126,21 @@ The ODA File Converter also works, but its licence doesn't allow Danbyte to ship
 - bubblewrap needs user namespaces, which Docker's own profiles refuse. Scripts then run with Landlock and Danbyte's own filter.
 - An upgrade from inside a container can't work: the process can't rebuild its image. It would leave a new database with old code.
 
+## The database of a new installation {#new-installation}
+
+There are more than 900 migrations, and Django redraws all models after each one: about ten minutes on an empty database.
+So `manage.py migrate` fills an empty database from `core/schema/new_install.sql.gz` in a few seconds. That file is what the
+migrations end in. Migrations that came after it are applied as usual, so an older file only makes the installation slower.
+
+- A database that has any table is never touched by this. Upgrades work as before.
+- The file is loaded in one transaction. When something doesn't fit, nothing is kept, `migrate` says why, and applies all
+  migrations one by one. `DANBYTE_SLOW_MIGRATE=1` asks for that.
+- It holds the tables, the list of migrations and the three built-in groups. The ids of those groups' permissions are the same
+  on every installation made from the same file.
+- `make new-install-schema` makes it again, in a scratch database next to the configured one. It needs `pg_dump` and a
+  database user with `CREATEDB`. Do it before a release, and never edit the file.
+- `manage.py new_install_schema --check` compares it with a database that was migrated one by one. CI does that on every run.
+
 ## Tests
 
 `core/tests_schedule*.py` for the scheduler and `core/tests_upgrade*.py` for upgrades.

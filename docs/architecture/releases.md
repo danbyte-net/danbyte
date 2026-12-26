@@ -80,6 +80,9 @@ release's processes keep inserting rows without it while an upgrade runs.
 Use final releases only, not `-devN` tags. Skipping the step is safe but
 stale: the gate keeps comparing with the older release.
 
+Before the tag, run `make new-install-schema` when there are new migrations, so that
+[new installations](server.md#new-installation) stay fast.
+
 ## Docs of every version {#docs-versions}
 
 The docs are in git with the code, so each tag has those that fit it. An installation serves its own under `/docs/` and needs no switch, only a link at the bottom (`copyright` in `zensical.toml`). For the public site, `scripts/docs_versions.py` builds one version for each 0.x:
