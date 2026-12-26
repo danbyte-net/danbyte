@@ -328,6 +328,44 @@ def _sheet_css(template, paper: str = "label") -> str:
     """
 
 
+#: Pictures from the web in one PDF: how many, how large, how long to wait.
+MAX_WEB_IMAGES = 20
+MAX_WEB_IMAGE_BYTES = 2 * 1024 * 1024
+WEB_IMAGE_TIMEOUT = 5
+
+
+def _label_fetcher():
+    """What a label may load while the PDF is made: ``data:`` pictures, and
+    pictures from the web by the rules for outgoing requests (``core.ssrf``).
+    Never a file of the server: people write the template."""
+    from core.ssrf import safe_get
+
+    from .drawing_pdf import PdfUrlFetcher, _response
+
+    class Fetcher(PdfUrlFetcher):
+        left = MAX_WEB_IMAGES
+
+        def __call__(self, url: str):
+            if url.split(":", 1)[0].lower() not in ("http", "https"):
+                return super().__call__(url)
+            if self.left <= 0:
+                raise ValueError("Too many pictures from the web.")
+            self.left -= 1
+            with safe_get(url, timeout=WEB_IMAGE_TIMEOUT, stream=True) as r:
+                r.raise_for_status()
+                mime = r.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if not mime.startswith("image/"):
+                    raise ValueError("Not a picture.")
+                body = b""
+                for chunk in r.iter_content(65536):
+                    body += chunk
+                    if len(body) > MAX_WEB_IMAGE_BYTES:
+                        raise ValueError("The picture is too large.")
+            return _response(url, body, mime)
+
+    return Fetcher(b"")
+
+
 def render_sheet_pdf(
     template, objects, *, base_url: str = "", paper: str = "label",
     tenant=None, user=None,
@@ -355,12 +393,16 @@ def render_sheet_pdf(
         if template.qr_enabled:
             body = _inject_qr(body, rendered["qr"], template.qr_size_mm)
         cells.append(f'<div class="lbl">{body}</div>')
+    # ``<\/`` means the same in CSS, and does not end the element.
+    css = _sheet_css(template, paper).replace("</", "<\\/")
     doc = (
         "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<style>{_sheet_css(template, paper)}</style></head>"
+        f"<style>{css}</style></head>"
         f"<body>{''.join(cells)}</body></html>"
     )
-    return weasyprint.HTML(string=doc, base_url=base_url or None).write_pdf()
+    return weasyprint.HTML(
+        string=doc, base_url=base_url or None, url_fetcher=_label_fetcher()
+    ).write_pdf()
 
 
 def render_label_text(template, obj, *, base_url: str = "", tenant=None, user=None) -> str:

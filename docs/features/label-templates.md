@@ -57,3 +57,4 @@ Fields are written as in [export templates](export-templates.md), with `{{ }}`. 
 - With [site separation](../access/local-catalogs.md), a site can have templates of its own. For one from all sites, use **Make a local copy**.
 - A label shows only what the user who prints it can view.
 - Scripts and links to files in the HTML are removed.
+- A picture can come from the web, up to 2 MB. One on a server in your own network must be in [**Allowed addresses**](../reference/app-settings.md#network-allowed) first.

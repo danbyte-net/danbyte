@@ -859,8 +859,12 @@ def render_spec_pdf(kind: str, obj, request=None) -> bytes:
 
     from core import render_slots
 
+    from .drawing_pdf import PdfUrlFetcher
+
     render_slots.take()
-    return weasyprint.HTML(string=render_spec_html(kind, obj, request)).write_pdf()
+    return weasyprint.HTML(
+        string=render_spec_html(kind, obj, request), url_fetcher=PdfUrlFetcher(b"")
+    ).write_pdf()
 
 
 def spec_filename(obj, suffix: str = "") -> str:

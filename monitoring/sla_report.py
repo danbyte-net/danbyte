@@ -280,10 +280,13 @@ def _cause_cell(fu) -> str:
 def report_pdf(agreement, result, view=None) -> bytes:
     import weasyprint
 
+    from api.drawing_pdf import PdfUrlFetcher
     from core import render_slots
 
     render_slots.take()
-    return weasyprint.HTML(string=report_html(agreement, result, view)).write_pdf()
+    return weasyprint.HTML(
+        string=report_html(agreement, result, view), url_fetcher=PdfUrlFetcher(b"")
+    ).write_pdf()
 
 
 # ─── overview across agreements ─────────────────────────────────────────────
@@ -362,6 +365,7 @@ def _credit_cell(c) -> str:
 def overview_pdf(rows, period_label: str) -> bytes:
     import weasyprint
 
+    from api.drawing_pdf import PdfUrlFetcher
     from core import render_slots
 
     render_slots.take()
@@ -400,4 +404,4 @@ def overview_pdf(rows, period_label: str) -> bytes:
         f"{trs or '<tr><td colspan=9 class=muted>None.</td></tr>'}</table>{total_html}"
         f"</body></html>"
     )
-    return weasyprint.HTML(string=html).write_pdf()
+    return weasyprint.HTML(string=html, url_fetcher=PdfUrlFetcher(b"")).write_pdf()

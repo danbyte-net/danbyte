@@ -6,12 +6,18 @@ model; and preview/render are tenant-scoped + RBAC-gated.
 """
 from __future__ import annotations
 
+import contextlib
+import re
+import tempfile
+import zlib
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from core.models import Organization, Tenant
 
-from .label_templates import available_fields, render_label
+from .label_templates import available_fields, render_label, render_sheet_pdf
 from .models import Device, DeviceRole, DeviceType, LabelTemplate, Manufacturer, Site
 
 User = get_user_model()
@@ -131,6 +137,60 @@ class LabelRenderTests(TestCase):
 
     def test_available_fields_unknown_type(self):
         self.assertIsNone(available_fields("nope"))
+
+
+class LabelPdfLoadsTests(TestCase):
+    """What the PDF of a label may load. Whoever writes the template is not
+    trusted with the server's files or with the addresses it can reach."""
+
+    SECRET = b"not-for-a-label"
+    setUp = LabelRenderTests.setUp
+
+    def _pdf(self, **template) -> bytes:
+        tmpl = LabelTemplate(tenant=self.tenant, object_type="device", qr_enabled=False,
+                             **{"template_html": "{{ name }}", **template})
+        return render_sheet_pdf(tmpl, [self.device], base_url="http://danbyte.example")
+
+    def _streams(self, pdf: bytes) -> bytes:
+        out = pdf
+        for m in re.finditer(rb"stream\r?\n(.*?)endstream", pdf, re.S):
+            with contextlib.suppress(zlib.error):
+                out += zlib.decompress(m[1].strip(b"\r\n"))
+        return out
+
+    def test_no_file_of_the_server(self):
+        with tempfile.NamedTemporaryFile(suffix=".txt") as f:
+            f.write(self.SECRET)
+            f.flush()
+            link = f'<link rel="attachment" href="file://{f.name}">'
+            for template in ({"css": f"</style>{link}<style>"}, {"template_html": link},
+                             {"css": f"@import url(file://{f.name});"}):
+                with self.subTest(template=template):
+                    pdf = self._pdf(**template)
+                    self.assertTrue(pdf.startswith(b"%PDF"))
+                    self.assertNotIn(self.SECRET, self._streams(pdf))
+
+    def test_no_address_inside_the_network(self):
+        with mock.patch("requests.Session.send") as send:
+            for url in ("http://127.0.0.1:8000/x.png", "http://169.254.169.254/latest/"):
+                self._pdf(css=f".lbl{{background:url({url})}}")
+        send.assert_not_called()
+
+    def test_a_picture_from_the_web_is_loaded(self):
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.headers = {"Content-Type": "image/svg+xml"}
+        answer.iter_content.return_value = [
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"></svg>']
+        with mock.patch("core.ssrf.safe_get", return_value=answer) as get:
+            self._pdf(template_html='<img src="https://example.com/logo.svg">')
+        self.assertEqual(get.call_args.args[0], "https://example.com/logo.svg")
+        answer.iter_content.assert_called_once()
+
+    def test_css_cannot_end_its_element(self):
+        with mock.patch("weasyprint.HTML") as html:
+            self._pdf(css="</style><p>out</p>")
+        self.assertEqual(html.call_args.kwargs["string"].count("</style>"), 1)
 
 
 class LabelApiTests(TestCase):
