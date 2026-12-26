@@ -67,6 +67,7 @@ KEPT = {
     "monitoring/secrets.py": "the server's settings",
     "monitoring/terminal_list.py": "whether the list was written the last time",
     "oncall/schedule.py": "a local time as UTC, by day, minute and zone",
+    "oncall/steps.py": "a flag while the channels of one batch of alerts are told",
     "planning/approval_rules.py": CODE, "planning/change_set_writes.py": CODE, "planning/change_sets.py": CODE,
     "planning/hanging.py": CODE, "planning/looking.py": "the tables' columns and the views",
     "planning/undo.py": CODE, "plugins/ui_registry.py": WIRED,
