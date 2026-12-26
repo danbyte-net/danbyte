@@ -43,6 +43,7 @@ export function SimpleTable<T>({
   renderExpanded,
   canExpand,
   rowProps,
+  bare = false,
 }: {
   columns: SimpleColumn<T>[]
   data: T[]
@@ -55,12 +56,14 @@ export function SimpleTable<T>({
   canExpand?: (row: T) => boolean
   /** Extra attributes of a row, e.g. a `data-` key. */
   rowProps?: (row: T) => Record<`data-${string}`, string>
+  /** No frame of its own: for a table under an opened row. */
+  bare?: boolean
 }) {
   const [open, setOpen] = React.useState<React.Key | null>(null)
   const setMark = useSetMarks()
   const span = columns.length + (renderExpanded ? 1 : 0)
   return (
-    <ScrollFrame className="rounded-lg border border-border">
+    <ScrollFrame className={bare ? "" : "rounded-lg border border-border"}>
       <Table>
         <TableHeader>
           <TableRow>

@@ -6,6 +6,7 @@ import {
   coverDraft,
   gapDraft,
   hoursText,
+  minutesText,
   nextHandoverDay,
   nextTurns,
   reachNow,
@@ -269,4 +270,15 @@ it("writes turn lengths and hours in words", () => {
       ],
     })
   ).toBe("Mon-Wed 08:00-17:00, Sat 09:00-12:00 and 13:00-15:00")
+})
+
+it("says how long an acknowledgement took", () => {
+  expect([0, 4, 60, 80, 1440, 1630].map(minutesText)).toEqual([
+    "0 min",
+    "4 min",
+    "1 h",
+    "1 h 20 min",
+    "1 d",
+    "1 d 3 h",
+  ])
 })
