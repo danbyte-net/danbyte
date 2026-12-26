@@ -284,8 +284,8 @@ class FacePortLoader:
             entry["p"], entry["n"] = m.get("p"), m.get("n")
             # The opening's exact size where the model's anchors name it
             # (api.model_anchors): ``s``/``r`` shares of the longest edge,
-            # ``u`` the width axis.
-            for key in ("s", "u", "r"):
+            # ``u`` the width axis, ``o`` its shape in shares of ``s``.
+            for key in ("s", "u", "r", "o"):
                 if key in m:
                     entry[key] = m[key]
         # Power components no photo marker covers still have to be clickable

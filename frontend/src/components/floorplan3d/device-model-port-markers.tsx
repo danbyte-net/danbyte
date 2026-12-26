@@ -19,6 +19,8 @@ import { modelPortHex, portLocal } from "@/lib/model-ports"
 import {
   MARKER_FILL_OPACITY,
   MARKER_FILL_OPACITY_OVER_PART,
+  growOutline,
+  markerBox,
   markerLook,
   markerShape,
   rimRoom,
@@ -190,6 +192,7 @@ export function ModelPortMarkers({
             s: fp.s,
             u: fp.u,
             r: fp.r,
+            o: fp.o,
             kind: fp.kind,
             type: fp.type,
           },
@@ -285,7 +288,7 @@ export function TemplatePortMarkers({
         at: portLocal(mp.p, size),
         normal: mp.n,
         shape: markerShape(
-          { n: mp.n, s: mp.s, u: mp.u, r: mp.r, kind: mp.kind },
+          { n: mp.n, s: mp.s, u: mp.u, r: mp.r, o: mp.o, kind: mp.kind },
           size
         ),
       })),
@@ -317,7 +320,7 @@ function shapeOf(points: [number, number][]): THREE.Shape {
 /** The wash and the rim for one opening size: the opening itself, and a
  * thin ring just outside it, so the port's own edge stays in view. */
 function openingGeometries(
-  s: Pick<MarkerShape, "w" | "h" | "r">,
+  s: Pick<MarkerShape, "w" | "h" | "r" | "outline">,
   thick = false,
   /** How far the rim may reach outside the opening (rimRoom); what does
    * not fit there is drawn inside it. */
@@ -330,6 +333,17 @@ function openingGeometries(
   const out = Math.min(rim, Math.max(0, room))
   // Never more than a third of the opening's short side inward.
   const inn = Math.min(rim - out, Math.min(s.w, s.h) / 3)
+  if (s.outline) {
+    const ring = shapeOf(growOutline(s.outline, out))
+    const hole = growOutline(s.outline, -inn)
+    ring.holes.push(
+      new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y)))
+    )
+    return {
+      fill: new THREE.ShapeGeometry(shapeOf(s.outline)),
+      rim: new THREE.ShapeGeometry(ring),
+    }
+  }
   const inner = roundedRect(s.w, s.h, s.r)
   const ring = shapeOf(
     roundedRect(s.w + 2 * out, s.h + 2 * out, s.r > 0 ? s.r + out : 0)
@@ -479,13 +493,14 @@ function MarkerMesh<TPick extends Shaped>({
     if (!hit) return
     placed.forEach((pk, i) => {
       const rim = Math.min(rimWidth(pk.shape.w, pk.shape.h, thickRim), rooms[i])
+      const box = markerBox(pk.shape)
       hit.setMatrixAt(
         i,
         pose(
           pk,
           LIFT_M,
-          pk.shape.w + 2 * rim,
-          pk.shape.h + 2 * rim,
+          box.w + 2 * rim,
+          box.h + 2 * rim,
           Math.max(pk.reach ?? 0, HIT_DEPTH_M)
         )
       )

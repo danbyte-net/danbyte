@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import { MODEL_PORT_SELECTED, MODEL_PORT_UNDEFINED } from "./model-ports"
 import { PORT_BOX_MM } from "./model-studio"
 import {
+  growOutline,
+  markerBox,
   MODEL_PORT_RESERVED,
   acrossAxis,
   lighten,
@@ -248,5 +250,56 @@ describe("rimRoom", () => {
         { at: [0.009, 0, 0], shape: s },
       ])
     ).toEqual([0, 0])
+  })
+})
+
+describe("an outline", () => {
+  // An RJ45: a body with the latch notch on top, in shares of 10 x 8 mm.
+  const o = [
+    -0.5, -0.5, 0.5, -0.5, 0.5, 0.25, 0.3, 0.25, 0.3, 0.75, -0.3, 0.75, -0.3,
+    0.25, -0.5, 0.25,
+  ]
+  const port = { n: [0, 0, -1] as V3, s: [0.02, 0.016] as [number, number], o }
+  const shape = markerShape(port, [0.5, 0.044, 0.3])
+  const mm = (p: readonly (readonly number[])[]) =>
+    p.map(([x, y]) => [Math.round(x * 1e5) / 100, Math.round(y * 1e5) / 100])
+
+  it("is scaled with the opening", () => {
+    expect(mm(shape.outline!)).toEqual([
+      [-5, -4],
+      [5, -4],
+      [5, 2],
+      [3, 2],
+      [3, 6],
+      [-3, 6],
+      [-3, 2],
+      [-5, 2],
+    ])
+    expect(
+      markerShape({ n: [0, 0, -1], s: port.s }, [0.5, 0, 0])
+    ).not.toHaveProperty("outline")
+  })
+
+  it("grows by the same width on every side, in the notch's corners too", () => {
+    expect(mm(growOutline(shape.outline!, 0.001))).toEqual([
+      [-6, -5],
+      [6, -5],
+      [6, 3],
+      [4, 3],
+      [4, 7],
+      [-4, 7],
+      [-4, 3],
+      [-6, 3],
+    ])
+  })
+
+  it("has a box round the anchor that holds the latch", () => {
+    const b = markerBox(shape)
+    expect(b.w).toBeCloseTo(0.01)
+    expect(b.h).toBeCloseTo(0.012)
+  })
+
+  it("does not share a geometry with a plain box of its size", () => {
+    expect(shapeKey(shape)).not.toBe(shapeKey({ ...shape, outline: undefined }))
   })
 })

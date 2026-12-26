@@ -4511,6 +4511,9 @@ export interface FacePort {
   s?: [number, number]
   u?: [number, number, number]
   r?: number
+  /** The opening's corners when it is no rectangle: x, y, x, y, … in shares
+   * of its width and height. */
+  o?: number[]
   /** A mapped interface's untagged VLAN. */
   vlan?: { vlan_id: number; name: string } | null
 }

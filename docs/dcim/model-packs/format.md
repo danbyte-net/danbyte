@@ -92,6 +92,7 @@ Give the empty of a port these custom properties. Measure the mouth of the openi
 |---|---|
 | `danbyte_w`, `danbyte_h` | Width and height in metres, at most 0.5 |
 | `danbyte_r` | Radius of the corners. Not needed |
+| `danbyte_outline` | The corners of an opening that is no rectangle, such as an RJ45 with its latch: `[x1, y1, x2, y2, …]` in metres from the empty, 3 to 24 corners, counter-clockwise seen from the front. Not needed |
 
 Without them, the usual size for the type of port is used. The check warns when the size belongs to another connector than the type, such as RJ45 on an SFP cage.
 

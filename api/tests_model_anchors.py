@@ -148,6 +148,32 @@ class ScanTests(SimpleTestCase):
         self.assertFalse(anchors["leds"]["port:Te1/0/1"]["led_material"])
         self.assertEqual(warnings, ["“led:port:Te1/0/1” does not use the material “LED”."])
 
+    def test_an_outline_is_kept_in_shares_of_the_size(self):
+        tee = [-.005, -.004, .005, -.004, .005, .002, .003, .002, .003, .006,
+               -.003, .006, -.003, .002, -.005, .002]
+
+        def ports(outline):
+            nodes = _chassis_nodes()
+            for n in nodes:
+                if n.get("name", "").startswith("port:"):
+                    n["extras"] = {"danbyte_w": .01, "danbyte_h": .008,
+                                   "danbyte_outline": outline}
+            return self._scan(model(nodes))[0]["ports"]["Te1/0/1"]
+
+        want = [-.5, -.5, .5, -.5, .5, .25, .3, .25, .3, .75, -.3, .75, -.3, .25, -.5, .25]
+        self.assertEqual(ports(tee)["o"], want)
+        # Clockwise is turned round.
+        back = [v for i in range(len(tee) - 2, -1, -2) for v in tee[i:i + 2]]
+        turned = ports(back)["o"]
+        area = sum(turned[i] * turned[(i + 3) % 16] - turned[(i + 2) % 16] * turned[i + 1]
+                   for i in range(0, 16, 2))
+        self.assertGreater(area, 0)
+        for bad in ("x", [], [0, 0, 1, 1], tee[:-1], [*tee[:-1], "a"], [*tee[:-1], True],
+                    [0, 0, .001, 0, .002, 0], [*tee[:-1], 9], tee * 4):
+            found = ports(bad)
+            self.assertNotIn("o", found, bad)
+            self.assertEqual(found["s"], [.01, .008])
+
     def test_port_points_along_local_y(self):
         anchors, _ = self._scan(chassis())
         port = anchors["ports"]["Te1/0/1"]
