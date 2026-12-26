@@ -41,6 +41,7 @@ from . import (
     findings_runs,
     gate,
     inventory_findings,
+    outpost_findings,
 )
 from .api import _paginate, _ref, _visible_hosts_q, _visible_profiles
 from .models import (
@@ -209,6 +210,7 @@ def _all_rows(request, tenant, *, include_ignored=False):
     rows = _rows(request, tenant, include_ignored=include_ignored) if services else []
     if inventory:
         rows += _inventory_rows(request, tenant, include_ignored=include_ignored)
+        rows += _outpost_rows(request, tenant, include_ignored=include_ignored)
     return rows + _eol_rows(request, tenant, services, inventory,
                             include_ignored=include_ignored)
 
@@ -222,6 +224,18 @@ def _eol_rows(request, tenant, services, inventory, *, include_ignored=False):
         tenant, observations(request, tenant) if services else None,
         _inventory_hosts_q(request, tenant) if inventory else None,
         include_ignored=include_ignored)
+
+
+def _outpost_rows(request, tenant, *, include_ignored=False):
+    """The hosts that run an Outpost (``discovery.outpost_findings``). No run
+    or profile found them, and they are about a host, not an address."""
+    if any(_uuid_param(request, p) is not None for p in ("run", "profile", "ip_address")):
+        return []
+    only = None
+    for kind in ("device", "virtual_machine"):
+        if (pk := _uuid_param(request, kind)) is not None:
+            only = (kind, str(pk))
+    return outpost_findings.build(request, tenant, include_ignored=include_ignored, only=only)
 
 
 def _platform_rows(request, tenant, platform, *, include_ignored=False):
@@ -254,7 +268,9 @@ def discovery_findings(request):
     ``application`` and ``link``
     (``discovery.inventory_findings``, with ``installedsoftware`` view).
     ``eol``, an application without an end-of-life product, comes from either
-    (``discovery.eol_findings``).
+    (``discovery.eol_findings``). A host that runs an Outpost is a ``software``
+    finding too (``discovery.outpost_findings``, with ``installedsoftware``
+    view); it has ``outpost`` and no ``evidence``.
     Filters as observed services, plus ``kind``, ``ignored`` (``true``:
     ignored ones too) and ``acceptable`` (``true``: only those the caller may
     accept). Each row says whether they may (``can_accept``). ``totals`` counts
@@ -382,7 +398,10 @@ def accepted_rows(request, tenant):
     services, inventory = _may(request, tenant)
     kinds = [*(findings.KINDS if services else ()),
              *(inventory_findings.KINDS if inventory else ()), eol_findings.KIND]
-    qs = AcceptedFinding.objects.filter(tenant=tenant, kind__in=kinds)
+    mine = Q(kind__in=kinds)
+    if inventory:
+        mine |= Q(finding__startswith=outpost_findings.PREFIX)
+    qs = AcceptedFinding.objects.filter(mine, tenant=tenant)
     hosts = _visible_hosts_q(request, tenant)
     if hosts:  # empty: every host
         qs = qs.filter(Q(device__isnull=True, virtual_machine__isnull=True) | hosts)
@@ -475,6 +494,8 @@ def discovery_findings_ignore(request):
     if inventory and any(i.partition(":")[0] in inventory_findings.KINDS for i in ids):
         rows.update({r["id"]: r for r in _inventory_rows(request, tenant,
                                                          include_ignored=True)})
+    if inventory and any(outpost_findings.is_id(i) for i in ids):
+        rows.update({r["id"]: r for r in _outpost_rows(request, tenant, include_ignored=True)})
     if any(eol_findings.app_of(i) for i in ids):
         rows.update({r["id"]: r for r in _eol_rows(request, tenant, services, inventory,
                                                    include_ignored=True)})
@@ -504,7 +525,7 @@ def discovery_findings_ignore(request):
                 refused.append({"id": fid, "reason": "You need permission to "
                                                      f"{accepting.WHAT[row['kind']]}."})
                 continue
-        if row["kind"] in accepting.BY_ID:
+        if accepting.kept_by_id(fid):
             if ignore:
                 InventoryFindingDecision.objects.update_or_create(
                     tenant=tenant, key=fid,

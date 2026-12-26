@@ -210,6 +210,33 @@ describe("an application without an end-of-life product", () => {
   })
 })
 
+describe("a host that runs an Outpost", () => {
+  it("says where the Outpost calls from", async () => {
+    rows.list = [
+      finding({
+        id: "software:outpost:device:d1",
+        kind: "software",
+        proposal: {
+          application: null,
+          application_name: "Danbyte Outpost",
+          version: "0.10.1",
+        },
+        outpost: {
+          address: "10.0.0.1",
+          hostname: "a",
+          last_seen: "2026-12-26T00:00:00Z",
+        },
+        evidence: [],
+      }),
+    ]
+    show()
+    await screen.findByText("Danbyte Outpost 0.10.1")
+    screen.getByText("Add software · new application")
+    screen.getByText("Outpost")
+    screen.getByText("Calls from 10.0.0.1")
+  })
+})
+
 describe("a profile's own findings", () => {
   it("say how many more there are elsewhere", async () => {
     answer.all = 13

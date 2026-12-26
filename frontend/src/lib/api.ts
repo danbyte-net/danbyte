@@ -3326,8 +3326,8 @@ export interface InstalledSoftware extends EffectiveOsDates {
    * linked package is there. Differs from `version` on a person's row. */
   observed_version?: string
   /** `banner`: read from an open port, so a distribution's fixes do not show
-   * in the version. */
-  version_source?: "" | "banner"
+   * in the version. `outpost`: what the Outpost on the host says. */
+  version_source?: "" | "banner" | "outpost"
   /** The application group that made the install, while it is its. */
   group: { id: string; name: string; slug: string } | null
   /** This install's own SPDX licence expression; "" = the application's. */
@@ -23009,6 +23009,9 @@ export interface DiscoveryFinding {
     pretty_name: string
     collected_at: string
   }
+  /** `software` of a host that runs an Outpost, in place of `evidence`: the
+   * address it calls from and the name it gives. */
+  outpost?: { address: string; hostname: string; last_seen: string }
   /** `application` / `link`: up to 20 hosts with the package. */
   packages?: FindingPackageEvidence[]
   confidence: ServiceConfidence

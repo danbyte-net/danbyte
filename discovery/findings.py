@@ -337,10 +337,34 @@ def accept_join(request, tenant, o) -> dict:
             "was": {"services": [str(svcs[0].pk)]}}
 
 
-def accept_software(request, tenant, o) -> dict:
-    from api.models import Application, InstalledSoftware
+def application_for(user, tenant, name) -> tuple:
+    """``(application, created)``: the tenant's application of that name, made
+    with its end-of-life product when it has none."""
+    from api.models import Application
     from auth_api import rbac
     from compliance.eol import clear_product
+
+    app = _application(tenant, name)
+    if app is not None:
+        return app, False
+    if not user.is_superuser and (
+            not rbac.has_action(user, tenant, "application", "add")
+            or rbac.site_scope(user, tenant, "application", "add") is not None):
+        raise Refused(f"You need permission to add the application {name}.")
+    base = slugify(name)[:120] or "application"
+    slug, n = base, 1
+    while Application.objects.filter(tenant=tenant, slug=slug).exists():
+        n += 1
+        slug = f"{base}-{n}"
+    eol = clear_product(tenant.pk, name[:128], base)
+    app = Application(tenant=tenant, name=name[:128], slug=slug,
+                      eol_source=eol.source if eol else "", eol_product=eol.name if eol else "")
+    app.save()
+    return app, True
+
+
+def accept_software(request, tenant, o) -> dict:
+    from api.models import InstalledSoftware
 
     kind, host = _host(o)
     if _loose(o):
@@ -348,23 +372,7 @@ def accept_software(request, tenant, o) -> dict:
     if not o.product:
         raise Refused("Nothing to add.")
     user = request.user
-    app = _application(tenant, o.product)
-    created_app = None
-    if app is None:
-        if not user.is_superuser and (
-                not rbac.has_action(user, tenant, "application", "add")
-                or rbac.site_scope(user, tenant, "application", "add") is not None):
-            raise Refused(f"You need permission to add the application {o.product}.")
-        base = slugify(o.product)[:120] or "application"
-        slug, n = base, 1
-        while Application.objects.filter(tenant=tenant, slug=slug).exists():
-            n += 1
-            slug = f"{base}-{n}"
-        eol = clear_product(tenant.pk, o.product[:128], base)
-        app = Application(tenant=tenant, name=o.product[:128], slug=slug,
-                          eol_source=eol.source if eol else "", eol_product=eol.name if eol else "")
-        app.save()
-        created_app = app
+    app, created = application_for(user, tenant, o.product)
     if InstalledSoftware.objects.filter(tenant=tenant, application=app, **{kind: host}).exists():
         raise Already("The host already has this application.")
     svcs = _services_of(tenant, o, kind, host)
@@ -377,8 +385,8 @@ def accept_software(request, tenant, o) -> dict:
         inst.set_services(svcs)
     _check_created(user, tenant, "installedsoftware", inst, "software")
     out = {"kind": "software", "id": str(inst.pk), "name": f"{app.name} {inst.version}".strip(),
-           "made": [created_app, inst] if created_app is not None else [inst],
+           "made": [app, inst] if created else [inst],
            "was": {"services": [str(x.pk) for x in svcs]} if svcs else {}}
-    if created_app is not None:
-        out["application"] = {"id": str(created_app.pk), "name": created_app.name}
+    if created:
+        out["application"] = {"id": str(app.pk), "name": app.name}
     return out

@@ -8279,6 +8279,7 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
     last_seen = models.DateTimeField(null=True, blank=True)
     #: ``banner``: the version is what the program says on its port, so what a
     #: distribution fixed since does not show (``vulnerabilities.matching``).
+    #: ``outpost``: what the Outpost on the host says (``discovery.outpost_findings``).
     #: Blank once somebody sets the version.
     version_source = models.CharField(max_length=8, blank=True, default="", db_default="",
                                       editable=False)

@@ -21,12 +21,19 @@ from django.utils import timezone
 from audit.context import cause
 from auth_api import rbac
 
-from . import eol_findings, findings, inventory_findings
+from . import eol_findings, findings, inventory_findings, outpost_findings
 from .findings import Already, Refused, row_host
 
 ALL_KINDS = (*findings.KINDS, *inventory_findings.KINDS, eol_findings.KIND)
 #: Kinds whose Ignore is kept by the id of the finding, not by port.
 BY_ID = (*inventory_findings.KINDS, eol_findings.KIND)
+
+
+def kept_by_id(fid: str) -> bool:
+    """Whether an Ignore of the finding ``fid`` is kept by its id."""
+    return fid.partition(":")[0] in BY_ID or outpost_findings.is_id(fid)
+
+
 ORDER = {k: i for i, k in enumerate(
     ("platform", "version", "serial", "dns_name", "application", "link", "service", "software",
      "join", "cpe", "eol"))}
@@ -124,6 +131,13 @@ def eol_rows(request, tenant, ids, hosts_q, *, services=True) -> dict:
         tenant, findings.visible_observations(request, tenant) if services else None, hosts_q,
         include_ignored=True, app_ids=apps)
     return {r["id"]: r for r in rows}
+
+
+def outpost_rows(request, tenant, ids) -> dict:
+    """The findings about Outposts among ``ids``, by id."""
+    if not any(outpost_findings.is_id(i) for i in ids):
+        return {}
+    return {r["id"]: r for r in outpost_findings.build(request, tenant, include_ignored=True)}
 
 
 # ─── who may ─────────────────────────────────────────────────────────────────
@@ -267,6 +281,8 @@ def _accept_one(request, tenant, row, obs) -> dict:
         return accept_cpe(request, tenant, row)
     if kind == "eol":
         return eol_findings.accept(request, tenant, row)
+    if outpost_findings.is_id(row["id"]):
+        return outpost_findings.accept(request, tenant, row)
     o = obs[row["evidence"][0]["observed_id"]]
     return ACCEPT[kind](request, tenant, o)
 
@@ -289,6 +305,7 @@ def accept(request, tenant, ids, *, services=True, inventory_q=None, why="Accept
     rows, obs = service_rows(request, tenant, ids) if services else ({}, {})
     if inventory_q is not None:
         rows.update(inventory_rows(request, tenant, ids, inventory_q))
+        rows.update(outpost_rows(request, tenant, ids))
     rows.update(eol_rows(request, tenant, ids, inventory_q, services=services))
     out: dict = {"created": [], "already": [], "refused": []}
     for fid in sorted(ids, key=lambda i: ORDER.get(i.partition(":")[0], 9)):
@@ -526,7 +543,7 @@ def _ignore(user, tenant, rec) -> None:
     by = {"decided_by": user, "decided_by_name": user.get_username()[:150],
           "decided_at": timezone.now()}
     kind, _sep, rest = rec.finding.partition(":")
-    if kind in BY_ID:
+    if kept_by_id(rec.finding):
         evidence = ""
         if kind == "platform":
             host = rec.device or rec.virtual_machine

@@ -114,6 +114,22 @@ new:
 | 0.10 | [Discovery](../features/discovery-outposts.md), and running without root |
 | 0.22 | Comparing [SSH host keys](ssh-host-keys.md#ssh-checks) itself |
 
+### On the page of its host {#installed-software}
+
+With [Discovery](../features/discovery.md) on, Danbyte proposes **Danbyte Outpost** as
+[installed software](../features/applications.md#installed-software) of the device or VM the Outpost runs on. Accept it
+under **Monitoring → Discovery → Findings**, or on the tab **Software** of the host. When the Outpost updates, the
+version there follows, unless you entered one yourself.
+
+The host is found by the address that the Outpost calls from. There is no finding when:
+
+- no device or VM has this address, or more than one has
+- two Outposts call from the same address, for example through NAT
+- Danbyte dials in (SSH), as the Outpost then doesn't say its version
+
+Look at the confidence. **Medium** means the Outpost gives another name than the host has. The address can then be that
+of a router in between.
+
 ### It still runs as root {#service-account}
 
 Outposts installed before 0.10 run as root, and have the mark **root** in the list. They stay that way when they update.
