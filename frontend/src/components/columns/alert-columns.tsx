@@ -14,11 +14,13 @@ import {
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { AlertSeverity, MonitoringAlert } from "@/lib/api"
+import type { MonitoringAlert } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { SortHeader } from "@/components/data-table"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
+import { AlertProgress } from "@/components/oncall/alert-mails"
+import { SeverityBadge } from "@/components/monitoring/severity-badge"
 import { CheckStatusBadge } from "@/components/monitoring/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -32,16 +34,7 @@ import {
 // root cause's explained alerts build here.
 
 export type AlertColumnId =
-  "severity" | "ip" | "check" | "state" | "opened" | "duration"
-
-export const SEV_VARIANT: Record<
-  AlertSeverity,
-  "destructive" | "warning" | "secondary"
-> = {
-  critical: "destructive",
-  warning: "warning",
-  info: "secondary",
-}
+  "severity" | "ip" | "check" | "state" | "oncall" | "opened" | "duration"
 
 export function humanDuration(ms: number): string {
   const s = Math.max(Math.floor(ms / 1000), 0)
@@ -178,6 +171,7 @@ export function AlertAckButton({ a }: { a: MonitoringAlert }) {
       toast.success(unack ? "Acknowledgement cleared" : "Alert acknowledged")
       qc.invalidateQueries({ queryKey: ["alerts"] })
       qc.invalidateQueries({ queryKey: ["root-cause"] })
+      qc.invalidateQueries({ queryKey: ["oncall"] })
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -203,9 +197,15 @@ export function AlertAckButton({ a }: { a: MonitoringAlert }) {
 }
 
 export function buildAlertColumns(
-  opts: { omit?: AlertColumnId[] } = {}
+  opts: {
+    omit?: AlertColumnId[]
+    /** Adds the On call column: how far its mails are. Opens the list. */
+    onMails?: (a: MonitoringAlert) => void
+  } = {}
 ): ColumnDef<MonitoringAlert, unknown>[] {
   const omit = new Set(opts.omit ?? [])
+  const { onMails } = opts
+  if (!onMails) omit.add("oncall")
   const cols: [AlertColumnId | null, ColumnDef<MonitoringAlert, unknown>][] = [
     [
       "severity",
@@ -213,14 +213,7 @@ export function buildAlertColumns(
         id: "severity",
         accessorFn: (a) => a.severity,
         header: ({ column }) => <SortHeader column={column} label="Severity" />,
-        cell: ({ row }) => (
-          <Badge
-            variant={SEV_VARIANT[row.original.severity]}
-            className="capitalize"
-          >
-            {row.original.severity}
-          </Badge>
-        ),
+        cell: ({ row }) => <SeverityBadge severity={row.original.severity} />,
       },
     ],
     [
@@ -272,6 +265,17 @@ export function buildAlertColumns(
         enableSorting: false,
         header: "State",
         cell: ({ row }) => <AlertStateCell a={row.original} />,
+      },
+    ],
+    [
+      "oncall",
+      {
+        id: "oncall",
+        enableSorting: false,
+        header: "On call",
+        cell: ({ row: { original: a } }) => (
+          <AlertProgress alert={a} onOpen={() => onMails?.(a)} />
+        ),
       },
     ],
     [

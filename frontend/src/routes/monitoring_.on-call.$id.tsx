@@ -33,6 +33,7 @@ import {
   OnCallPerson,
   OnCallStateBadge,
 } from "@/components/oncall/person"
+import { SendTestButton } from "@/components/oncall/send-test-button"
 import { EditShiftDialog } from "@/components/oncall/shift-dialog"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
 import {
@@ -109,11 +110,14 @@ function Body({ team: t }: { team: OnCallTeam }) {
         )
       }
       actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link to="/monitoring/on-call" search={{ team: t.id } as never}>
-            <CalendarDays className="h-3.5 w-3.5" /> Schedule
-          </Link>
-        </Button>
+        <>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/monitoring/on-call" search={{ team: t.id } as never}>
+              <CalendarDays className="h-3.5 w-3.5" /> Schedule
+            </Link>
+          </Button>
+          {canChange && <SendTestButton team={t} />}
+        </>
       }
       remove={
         canDo("oncallteam", "delete") && (
@@ -186,6 +190,14 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   label: "If nobody is on call",
                   value: <OnCallPerson contact={t.fallback} />,
                 },
+                ...(t.handover_mail === undefined
+                  ? []
+                  : [
+                      {
+                        label: "Handover mail",
+                        value: t.handover_mail ? "On" : "Off",
+                      },
+                    ]),
               ]}
             />
             <CustomFieldValues

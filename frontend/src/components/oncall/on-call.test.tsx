@@ -280,6 +280,16 @@ describe("the team form", () => {
     expect(sent[0].body).toMatchObject({ name: "Net", fallback_id: "eve" })
   })
 
+  it("mails at a handover unless it is turned off", async () => {
+    show(<OnCallTeamForm team={TEAM} onSaved={vi.fn()} onCancel={vi.fn()} />)
+    const box = await screen.findByRole("checkbox", { name: /Handover mail/ })
+    expect(box.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body.handover_mail).toBe(false)
+  })
+
   it("changes a rotation that has not begun, in the new order", async () => {
     const onSaved = vi.fn()
     show(<OnCallTeamForm team={TEAM} onSaved={onSaved} onCancel={vi.fn()} />)
