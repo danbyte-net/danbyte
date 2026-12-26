@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -612,6 +613,7 @@ class ScaleTests(Base):
         def run(vms):
             hosts = {"device": set(), "virtual_machine": {v.pk for v in vms}}
             facts = list(HostOsFact.objects.filter(virtual_machine__in=vms))
+            cache.clear()  # else a setting that runs out in between counts as one more
             with CaptureQueriesContext(connection) as ctx:
                 software.sync_installs(self.tenant, hosts)
                 os_platform.record_versions(self.tenant, facts)
