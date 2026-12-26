@@ -532,13 +532,12 @@ class CertificateViewSet(BulkEditMixin, TenantScopedViewSet):
         from .certificates import import_bundle as run_import
 
         tenant = self._tenant_or_403()
+        upload = CertificateUploadSerializer(data=request.data)
+        upload.is_valid(raise_exception=True)
         try:
-            result = run_import(
-                tenant,
-                request.data.get("pem") or "",
-                name=(request.data.get("name") or "")[:255],
-                notes=request.data.get("notes") or "",
-            )
+            result = run_import(tenant, upload.validated_data["pem"],
+                                name=upload.validated_data["name"],
+                                notes=upload.validated_data["notes"])
         except CertificateUploadError as exc:
             raise ValidationError({"pem": str(exc)}) from exc
         return Response(

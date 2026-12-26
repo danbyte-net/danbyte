@@ -60,6 +60,8 @@ def _body(request) -> dict:
         raise _Bad("non_field_errors", f"invalid JSON: {e}") from None
     if not isinstance(data, dict):
         raise _Bad("non_field_errors", "body must be a JSON object")
+    if b"\\u0000" in request.body:
+        raise _Bad("non_field_errors", "a text can't have a NUL character in it")
     return data
 
 

@@ -304,7 +304,7 @@ class MacScope:
     @classmethod
     def of(cls, request, tenant) -> MacScope:
         got = getattr(request, "_mac_scope", None)
-        if got is None or got.tenant.pk != tenant.pk:
+        if got is None or got.tenant != tenant:
             got = cls(request, tenant)
             try:
                 request._mac_scope = got

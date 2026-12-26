@@ -512,7 +512,7 @@ def is_registered(slug: str) -> bool:
 
 
 def model_for(slug: str):
-    entry = _registry().get(slug)
+    entry = _registry().get(slug) if isinstance(slug, str) else None
     return entry["model"] if entry else None
 
 
