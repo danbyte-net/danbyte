@@ -51,7 +51,7 @@ With Podman write `podman-compose` instead of `docker compose`. Without root it 
 Instead of building, add `docker-compose.ghcr.yml`, and say which release in `.env`:
 
 ```bash
-echo "DANBYTE_IMAGE_TAG=0.21.1" >> .env
+echo "DANBYTE_IMAGE_TAG=0.22.0" >> .env
 docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
 ```
