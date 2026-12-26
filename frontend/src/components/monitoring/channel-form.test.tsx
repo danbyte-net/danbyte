@@ -9,6 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ApiError } from "@/lib/api"
 import type * as Api from "@/lib/api"
 import type { NotificationChannel } from "@/lib/api"
 import { ChannelForm } from "./channel-form"
@@ -30,6 +31,10 @@ vi.mock("@tanstack/react-router", async (orig) => ({
   useRouterState: (opts: {
     select: (s: { location: { search: object } }) => unknown
   }) => opts.select({ location: { search: {} } }),
+}))
+
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({ me: { is_authenticated: true }, canDo: () => true }),
 }))
 
 class ResizeObserverStub {
@@ -79,6 +84,10 @@ const sentBody = () => {
   return JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>
 }
 
+if (!("scrollIntoView" in Element.prototype))
+  (Element.prototype as unknown as Record<string, unknown>).scrollIntoView =
+    () => {}
+
 beforeEach(() => {
   apiMock.mockReset()
   apiMock.mockResolvedValue({ id: "c1" })
@@ -112,5 +121,72 @@ describe("ChannelForm credentials", () => {
     const input = screen.getByPlaceholderText("Stored - type to replace")
     expect(input).toHaveProperty("value", "")
     expect(input).toHaveProperty("type", "password")
+  })
+})
+
+const TEAM = { id: "t1", name: "Network", color: "#2563eb" }
+
+describe("ChannelForm on call (#245)", () => {
+  it("needs no address when a team is on call", () => {
+    renderForm(
+      channel({
+        kind: "email",
+        config: { recipients: [] },
+        oncall_teams: [TEAM],
+      })
+    )
+    const box = screen.getByRole("textbox", { name: /Recipients/ })
+    expect(box).toHaveProperty("required", false)
+    fireEvent.click(screen.getByRole("button", { name: "Remove Network" }))
+    expect(box).toHaveProperty("required", true)
+  })
+
+  it("sends the teams and what it is only for", async () => {
+    renderForm(
+      channel({
+        kind: "email",
+        oncall_teams: [TEAM],
+        sites: [{ id: "s1", name: "Aarhus" }],
+        roles: [{ id: "r1", name: "Core", color: "#16a34a" }],
+      })
+    )
+    // Shown before the lists have loaded, or when they can't be.
+    screen.getByText("Aarhus")
+    screen.getByText("Core")
+    fireEvent.click(screen.getByRole("button", { name: "Save channel" }))
+    await waitFor(() => expect(sentBody()).toBeTruthy())
+    expect(sentBody()).toMatchObject({
+      oncall_team_ids: ["t1"],
+      site_ids: ["s1"],
+      role_ids: ["r1"],
+      tag_ids: [],
+    })
+  })
+
+  it("offers teams for a mail channel only", () => {
+    renderForm(channel({ kind: "slack", url_set: true }))
+    expect(screen.queryByText("On-call teams")).toBeNull()
+    screen.getByText("Device roles")
+  })
+
+  it("shows what the server refused at the field, and keeps the form", async () => {
+    apiMock.mockImplementation((_path, init) =>
+      init?.method
+        ? Promise.reject(
+            new ApiError(400, { site_ids: ["Pick one of your sites."] })
+          )
+        : Promise.resolve({ results: [] })
+    )
+    renderForm(
+      channel({
+        kind: "email",
+        oncall_teams: [TEAM],
+        sites: [{ id: "s1", name: "Aarhus" }],
+      })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Save channel" }))
+    const said = await screen.findByText("Pick one of your sites.")
+    expect(said.closest("[data-field-error]")?.textContent).toContain("Aarhus")
+    screen.getByText("Network")
   })
 })
