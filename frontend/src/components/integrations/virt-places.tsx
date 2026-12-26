@@ -107,7 +107,11 @@ function PlaceQuestion({
       })
     },
     onSuccess: () => {
-      toast.success("Saved, the servers go on now")
+      toast.success(
+        source.kind === "azure"
+          ? "Site saved, sync started"
+          : "Saved, the servers go on now"
+      )
     },
     onError: (e) => apiErrorToast(e),
     onSettled: () => {
@@ -120,9 +124,12 @@ function PlaceQuestion({
         void qc.invalidateQueries({ queryKey: [key, source.id] })
     },
   })
-  const waiting = `${place.count} server${place.count === 1 ? "" : "s"} ${
-    place.count === 1 ? "waits" : "wait"
-  } for the answer`
+  const one = place.count === 1
+  // At Azure nothing waits: a VM or network without a site comes in anyway.
+  const waiting =
+    source.kind === "azure"
+      ? `${place.count} ${one ? "VM or network has" : "VMs and networks have"} no site yet`
+      : `${place.count} server${one ? "" : "s"} ${one ? "waits" : "wait"} for the answer`
   const siteName = sites.data?.results.find((s) => s.id === siteId)?.name
 
   return (

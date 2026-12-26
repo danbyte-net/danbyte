@@ -1890,6 +1890,23 @@
       "docs": "features/virt-datalix/"
     },
     {
+      "key": "integrations.azure",
+      "label": "Azure sync",
+      "description": "Import virtual networks and VMs from Azure",
+      "page": "integrations",
+      "keywords": [
+        "azure",
+        "microsoft",
+        "cloud",
+        "vnet",
+        "virtualization",
+        "sync"
+      ],
+      "scopes": ["tenant"],
+      "tab": "integrations",
+      "docs": "features/virt-azure/"
+    },
+    {
       "key": "integrations.zabbix",
       "label": "Zabbix monitoring",
       "description": "Read monitoring status from Zabbix",

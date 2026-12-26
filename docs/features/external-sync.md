@@ -10,6 +10,7 @@ Danbyte can read devices, VMs and addresses from other systems and keep them up 
 |---|---|
 | [Proxmox VE](virt-proxmox.md), [VMware vCenter](virt-vcenter.md), [VMware Cloud Director](virt-vcloud.md) | Clusters, VMs, interfaces, addresses |
 | [Datalix](virt-datalix.md) | Rented servers |
+| [Microsoft Azure](virt-azure.md) | Virtual networks, VMs, public addresses |
 | [Windows DHCP](windows-sync.md) and [Windows DNS](windows-dns.md) | Scopes, reservations, leases, zones and records |
 | [ServiceNow](servicenow.md) | Devices and sites from the CMDB |
 | [Cisco Catalyst Center](catalyst-center.md) | Switches, routers, access points |

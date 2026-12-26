@@ -15,6 +15,7 @@ export type IntegrationSettings = {
   virt_vcenter_enabled: boolean
   virt_vcloud_enabled: boolean
   virt_datalix_enabled: boolean
+  virt_azure_enabled: boolean
   ai_access_enabled: boolean
   ai_writes_enabled: boolean
   ai_chat_enabled: boolean
@@ -119,6 +120,16 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     info: "Uses the Datalix API. A read-only key is enough. You choose which servers are read.",
     description:
       "Import KVM servers as VMs and dedicated servers as devices, with addresses and networks.",
+    configure: { to: "/virtualization-sources", label: "Sources" },
+  },
+  {
+    key: "virt_azure_enabled",
+    label: "Azure sync",
+    vendor: "azure",
+    names: ["azure"],
+    info: "Needs an app registration with the role Reader. You choose which subscriptions are read.",
+    description:
+      "Import virtual networks as prefixes and virtual machines with their addresses.",
     configure: { to: "/virtualization-sources", label: "Sources" },
   },
   {

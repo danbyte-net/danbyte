@@ -295,6 +295,7 @@ nav = [
       { "VMware vCenter" = "features/virt-vcenter.md" },
       { "VMware Cloud Director" = "features/virt-vcloud.md" },
       { "Datalix" = "features/virt-datalix.md" },
+      { "Microsoft Azure" = "features/virt-azure.md" },
     ] },
   ] },
   { "Everyday tools" = [

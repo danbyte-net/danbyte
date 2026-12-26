@@ -142,6 +142,7 @@ describe("settings search", () => {
     ["approve", "changes.approval-rules"],
     ["reveal", "security.personal-logins"],
     ["datalix", "integrations.datalix"],
+    ["vnet", "integrations.azure"],
     ["warranty", "lifecycle.coverage"],
     ["hide field", "devices.fields"],
     ["terminal closes", "security.terminal"],

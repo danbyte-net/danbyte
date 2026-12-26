@@ -284,6 +284,7 @@ AUDITED_MODELS = [
     "integrations.NetBoxImportRun",
     "integrations.WindowsServerConnection",
     "integrations.VirtualizationSource",
+    "integrations.VirtPrefixLink",
     "integrations.ServiceNowConnection",
     "integrations.ServiceNowLocationMap",
     "integrations.ServiceNowFieldMap",

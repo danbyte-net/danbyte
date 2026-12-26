@@ -193,6 +193,7 @@ describe("integrationsPatch", () => {
     virt_vcenter_enabled: false,
     virt_vcloud_enabled: false,
     virt_datalix_enabled: false,
+    virt_azure_enabled: false,
     ai_access_enabled: false,
     ai_writes_enabled: false,
     ai_chat_enabled: false,

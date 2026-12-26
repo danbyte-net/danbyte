@@ -13,6 +13,7 @@ The code behind [integrations](../features/external-sync.md) is in `integrations
 | `virt_sdn.py`, `network_plan.py` | SDN of Proxmox VE, and the network plan |
 | `vsphere_soap.py` | Hardware and cards of ESXi hosts |
 | `vcloud_client.py`, `datalix_client.py` | The two others |
+| `azure_client.py`, `azure_sync.py`, `azure_diagnostics.py` | Azure: read, compare and accept, the report without values |
 | `placement.py` | Which site a machine gets |
 | `dhcp_sync.py`, `dns_sync.py`, `winrm_client.py` | Windows |
 | `servicenow_*.py`, `catalyst_*.py` | Read, plan, apply, each in its own file |
@@ -21,7 +22,7 @@ The code behind [integrations](../features/external-sync.md) is in `integrations
 
 - **Read first, then write.** All of it is read before a transaction begins. An answer that is wrong or incomplete fails the run and changes nothing. It never counts as an empty system, since that would delete everything.
 - **Only fill what is empty**, in things that a person made. A row that the sync made is marked, and only such a row can be changed or deleted by it.
-- **An address needs a prefix.** A sync that made up address space would put one mistake of a guest in the IPAM of everybody.
+- **An address needs a prefix.** Only Azure's own networks bring theirs. A sync that made up address space would put one mistake of a guest in the IPAM of everybody.
 - **Skipped is not absent.** A VM that is off, or one the sync couldn't read, still counts as seen.
 - **Gone needs time.** `missing_since` is set when something isn't in a run and emptied when it is back. The days in between protect against one bad answer.
 - **Differences are compared after normalizing.** `AA-BB-CC` and `aa:bb:cc` are the same MAC. A field the other system doesn't have isn't a difference.
@@ -64,6 +65,39 @@ The list of VMs has only the first network card. The cards are read per vApp, on
 ### Datalix {#datalix}
 
 The client can only send `GET`, to five addresses. The answer about a server has its root password, so every field that looks like a login, key or console link is dropped while it is read. It keeps to 30 calls a minute for each kind and 240 in all.
+
+### Azure {#azure}
+
+For users: [Microsoft Azure](../features/virt-azure.md). It was written from Microsoft's documentation, read on 2026-12-26, and not yet tried on a real subscription.
+
+**Only reading.** `CALLS` lists the three calls: a query to Resource Graph, the list of subscriptions, and Resource SKUs for the CPUs and memory of a size, kept for a day. `allowed()` refuses any other method, path or body, and a query that isn't one of `QUERIES`. The sign-in is `core/entra.py` with the scope `https://management.azure.com/.default`. The address is fixed, so only the directory and the application can change, and then the secret must be typed again.
+
+**A part never looks like the whole.**
+
+- Resource Graph leaves out a subscription that the application can't read, without an error. So each run asks for the subscriptions themselves, before and after the rest. If one is missing, the run fails.
+- A page has up to 1,000 rows, ordered by `id`. The total must be the same on every page, and no row may come twice. Otherwise the list is read again, up to three times.
+- On a 429 it waits as long as `Retry-After` or `x-ms-user-quota-resets-after` says, at most five times and five minutes each.
+- An answer is limited to 32 MB and a kind to 100,000 rows.
+
+**Overlapping ranges.** A range is linked to its prefix by a `VirtPrefixLink`, with the subnet's name and the range as its key. An address is put in the prefix linked to its subnet, not in the one that contains it. A network goes in the VRF of its linked prefixes. Before a new range is added:
+
+| In the VRF there is | Then |
+|---|---|
+| A prefix linked to another virtual network that is equal, larger or smaller | A VRF of its own. If the network is in this VRF already, a question |
+| An unlinked prefix that is equal or smaller, or an address in the range | A question, in every mode |
+| An unlinked prefix that is larger | Nothing. It is a summary |
+
+The check is done again when somebody accepts. A new VRF never takes the name of one that is there.
+
+**Keys.** A VM is known by its `vmId`. A network or public address has a UUID made from its lowercase resource id, since that id can be longer than the column. A resource that is moved to another group therefore looks like a new one.
+
+**Public addresses** are linked to a `VirtNetwork` with the key `public`. One that no prefix contains gets a prefix of its own, `/32` or `/128`: Azure gave the address, so it is no mistake of a guest.
+
+**Scale sets.** VMs in flexible mode are in the list of VMs and left out by their `virtualMachineScaleSet`. Those in uniform mode aren't in it at all, so only the scale sets are counted.
+
+**Power** comes from `properties.extended.instanceView`, which Microsoft calls a preview. When it is missing, the power is unknown.
+
+The documentation doesn't say whether pages are one snapshot, whether a role on a resource group shows the subscription, and whether `vmId` survives a move. The checks above don't rely on it.
 
 ## Windows {#windows}
 

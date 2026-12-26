@@ -34,10 +34,12 @@ import { EditButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VirtChangesPanel } from "@/components/integrations/virt-changes-dialog"
+import { AzureNetworks } from "@/components/integrations/azure-networks"
+import { AzureSubscriptions } from "@/components/integrations/azure-subscriptions"
 import { DatalixServices } from "@/components/integrations/datalix-services"
 import { VirtPlaces } from "@/components/integrations/virt-places"
 import {
-  DatalixSyncLine,
+  ProviderSyncLine,
   syncStateText,
 } from "@/components/integrations/virt-sync-state"
 import { PatternField } from "@/components/integrations/pattern-field"
@@ -53,6 +55,14 @@ const SCOPES = [
   { value: "cluster", label: "Cluster" },
   { value: "folder", label: "Folder" },
   { value: "host", label: "Host" },
+  { value: "ip", label: "IP address" },
+]
+
+/** The same levels, as Azure names them. It shows no hosts. */
+const AZURE_SCOPES = [
+  { value: "datacenter", label: "Region" },
+  { value: "cluster", label: "Subscription" },
+  { value: "folder", label: "Resource group" },
   { value: "ip", label: "IP address" },
 ]
 
@@ -101,6 +111,7 @@ function SourceDetailPage() {
   const [tab, setTab] = useUrlTab<
     | "overview"
     | "services"
+    | "networks"
     | "review"
     | "vms"
     | "hosts"
@@ -158,6 +169,8 @@ function SourceDetailPage() {
       "source-hosts-list",
       "virt-changes",
       "datalix-services",
+      "azure-subscriptions",
+      "azure-networks",
     ])
       void qc.invalidateQueries({ queryKey: [key] })
   }, [syncedAt, qc])
@@ -225,6 +238,7 @@ function SourceDetailPage() {
         description: r.detail || undefined,
       })
       void qc.invalidateQueries({ queryKey: ["datalix-services", id] })
+      void qc.invalidateQueries({ queryKey: ["azure-subscriptions", id] })
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -237,12 +251,15 @@ function SourceDetailPage() {
   // kind whose rows below differ - so it doubles as the flag for both.
   const cloudDirector = !!source.api_version_tested
   const datalix = source.kind === "datalix"
+  const azure = source.kind === "azure"
+  // Both are read in the background, and only what somebody chose.
+  const provider = datalix || azure
   const syncing = syncNow.isPending || !!source.syncing
   // What is going on and what has to be answered, above every tab that a
   // person may be waiting on.
   const notice = (
     <>
-      {datalix && <DatalixSyncLine source={source} />}
+      {provider && <ProviderSyncLine source={source} />}
       <VirtPlaces source={source} />
     </>
   )
@@ -262,8 +279,24 @@ function SourceDetailPage() {
     ...(datalix
       ? [{ label: "Site", value: source.site_name || "Asked per data center" }]
       : []),
+    ...(azure
+      ? [
+          { label: "Directory ID", value: mono(source.directory_id) },
+          { label: "Application ID", value: mono(source.client_id) },
+          { label: "Site", value: source.site_name || "Asked for each region" },
+          {
+            label: "Virtual networks",
+            value: source.vrf_per_network
+              ? "A VRF for each"
+              : "One VRF for all",
+          },
+        ]
+      : []),
     { label: "Mode", value: source.sync_mode },
-    { label: "Address VRF", value: source.vrf_name || dash },
+    {
+      label: "Address VRF",
+      value: source.vrf_name || (azure ? "Global" : dash),
+    },
     {
       label: "Poll interval",
       value: `${source.poll_interval_minutes} min`,
@@ -299,96 +332,127 @@ function SourceDetailPage() {
     })
   // Cloud Director exposes neither per-VM disks nor the hosts underneath, so
   // those two rows would report a setting that cannot act.
-  const imports: KvRow[] = datalix
+  const counts = source.last_sync_counts
+  const imports: KvRow[] = azure
     ? [
-        { label: "Servers in Danbyte", value: source.services_chosen },
-        { label: "KVM servers", value: "As virtual machines" },
-        { label: "Dedicated servers", value: "As devices" },
-        { label: "Assigned networks", value: "As prefixes" },
-        { label: "Cancelled servers", value: "Kept and flagged" },
+        { label: "Subscriptions", value: source.services_chosen },
+        { label: "Virtual networks", value: "As prefixes" },
+        {
+          label: "Virtual machines",
+          value: "With interfaces, disks and addresses",
+        },
+        {
+          label: "Public addresses",
+          value: source.sync_nat ? "With NAT rules" : "Without NAT rules",
+        },
+        { label: "Resource groups", value: "As VM groups" },
+        { label: "Deleted in Azure", value: "Kept and flagged" },
+        {
+          label: "Left out",
+          value: (
+            <span className="flex items-center gap-2">
+              {leftOut(counts) || "Nothing in the last sync"}
+              <InfoTip>
+                VMs that a scale set makes come and go by themselves, so they
+                are only counted. The same is true for address blocks on a
+                network card.
+              </InfoTip>
+            </span>
+          ),
+        },
       ]
-    : [
-        ...(cloudDirector
-          ? []
-          : [{ label: "Disks", value: source.sync_disks ? "Yes" : "No" }]),
-        {
-          label: "Switches & networks",
-          value: source.sync_networks ? "Yes" : "No",
-        },
-        ...(source.kind === "proxmox"
-          ? [
-              {
-                label: "Cables from VNets",
-                value: source.cables_from_vnets ? "Yes" : "No",
-              },
-              { label: "VNet zone", value: source.vnet_zone || dash },
-              {
-                label: "VNet names",
-                value: source.vnet_name_pattern ? (
-                  <span className="font-mono">{source.vnet_name_pattern}</span>
-                ) : (
-                  dash
-                ),
-              },
-              { label: "VNet tags", value: source.vnet_tag_range || dash },
-            ]
-          : []),
-        ...(cloudDirector
-          ? []
-          : [
-              {
-                label: "Hosts as devices",
-                value: source.sync_hosts ? "Yes" : "No",
-              },
-            ]),
-        { label: "Platforms", value: source.sync_platforms ? "Yes" : "No" },
-        {
-          label: "VM groups",
-          value: source.sync_vm_groups
-            ? cloudDirector
-              ? "vApps"
-              : source.kind === "vcenter"
-                ? "Folders"
-                : "Pools"
-            : "No",
-        },
-        ...(cloudDirector
-          ? [
-              {
-                label: "External addresses",
-                value: source.sync_nat ? "As NAT rules" : "No",
-              },
-              {
-                label: "vApp templates",
-                value: source.sync_templates ? "Imported" : "Skipped",
-              },
-            ]
-          : []),
-        {
-          label: "Interface MTU",
-          value: source.sync_vm_interface_mtu ? "Yes" : "No",
-        },
-        {
-          label: "Powered-off VMs",
-          value: source.skip_offline_vms ? "Skipped" : "Synced",
-        },
-        {
-          label: "Delete removed VMs",
-          value: source.auto_prune
-            ? source.auto_prune_after_days === 0
-              ? "On the next sync"
-              : `After ${source.auto_prune_after_days} days missing`
-            : "No - kept and flagged",
-        },
-        ...(source.kind === "vcenter"
-          ? [
-              {
-                label: "Host hardware",
-                value: source.sync_host_hardware ? "Yes" : "No",
-              } satisfies KvRow,
-            ]
-          : []),
-      ]
+    : datalix
+      ? [
+          { label: "Servers in Danbyte", value: source.services_chosen },
+          { label: "KVM servers", value: "As virtual machines" },
+          { label: "Dedicated servers", value: "As devices" },
+          { label: "Assigned networks", value: "As prefixes" },
+          { label: "Cancelled servers", value: "Kept and flagged" },
+        ]
+      : [
+          ...(cloudDirector
+            ? []
+            : [{ label: "Disks", value: source.sync_disks ? "Yes" : "No" }]),
+          {
+            label: "Switches & networks",
+            value: source.sync_networks ? "Yes" : "No",
+          },
+          ...(source.kind === "proxmox"
+            ? [
+                {
+                  label: "Cables from VNets",
+                  value: source.cables_from_vnets ? "Yes" : "No",
+                },
+                { label: "VNet zone", value: source.vnet_zone || dash },
+                {
+                  label: "VNet names",
+                  value: source.vnet_name_pattern ? (
+                    <span className="font-mono">
+                      {source.vnet_name_pattern}
+                    </span>
+                  ) : (
+                    dash
+                  ),
+                },
+                { label: "VNet tags", value: source.vnet_tag_range || dash },
+              ]
+            : []),
+          ...(cloudDirector
+            ? []
+            : [
+                {
+                  label: "Hosts as devices",
+                  value: source.sync_hosts ? "Yes" : "No",
+                },
+              ]),
+          { label: "Platforms", value: source.sync_platforms ? "Yes" : "No" },
+          {
+            label: "VM groups",
+            value: source.sync_vm_groups
+              ? cloudDirector
+                ? "vApps"
+                : source.kind === "vcenter"
+                  ? "Folders"
+                  : "Pools"
+              : "No",
+          },
+          ...(cloudDirector
+            ? [
+                {
+                  label: "External addresses",
+                  value: source.sync_nat ? "As NAT rules" : "No",
+                },
+                {
+                  label: "vApp templates",
+                  value: source.sync_templates ? "Imported" : "Skipped",
+                },
+              ]
+            : []),
+          {
+            label: "Interface MTU",
+            value: source.sync_vm_interface_mtu ? "Yes" : "No",
+          },
+          {
+            label: "Powered-off VMs",
+            value: source.skip_offline_vms ? "Skipped" : "Synced",
+          },
+          {
+            label: "Delete removed VMs",
+            value: source.auto_prune
+              ? source.auto_prune_after_days === 0
+                ? "On the next sync"
+                : `After ${source.auto_prune_after_days} days missing`
+              : "No - kept and flagged",
+          },
+          ...(source.kind === "vcenter"
+            ? [
+                {
+                  label: "Host hardware",
+                  value: source.sync_host_hardware ? "Yes" : "No",
+                } satisfies KvRow,
+              ]
+            : []),
+        ]
 
   return (
     <DetailShell
@@ -416,19 +480,19 @@ function SourceDetailPage() {
             <Button
               writes="POST /api/virtualization-sources/{}/sync/"
               size="sm"
-              disabled={syncing || (datalix && !source.enabled)}
+              disabled={syncing || (provider && !source.enabled)}
               onClick={() => syncNow.mutate()}
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
               />
-              {datalix && !source.enabled
+              {provider && !source.enabled
                 ? "Source is off"
                 : syncStateText(source.syncing) ||
                   (syncing ? "Syncing…" : "Sync now")}
             </Button>
           )}
-          {datalix && canDo("virtualizationsource", "change") && (
+          {provider && canDo("virtualizationsource", "change") && (
             <Button variant="outline" size="sm" asChild>
               <a
                 href={`/api/virtualization-sources/${id}/diagnostics/`}
@@ -465,17 +529,31 @@ function SourceDetailPage() {
               },
             ]
           : []),
+        ...(azure
+          ? [
+              {
+                value: "services",
+                label: "Subscriptions",
+                count: source.services_new || undefined,
+              },
+              { value: "networks", label: "Networks" },
+            ]
+          : []),
         {
           value: "review",
           label: "Review",
           count: source.pending_count || undefined,
         },
         { value: "vms", label: "Virtual machines", count: vmCount },
-        {
-          value: "hosts",
-          label: datalix ? "Devices" : "Hosts",
-          count: hostCount,
-        },
+        ...(azure
+          ? []
+          : [
+              {
+                value: "hosts",
+                label: datalix ? "Devices" : "Hosts",
+                count: hostCount,
+              },
+            ]),
         ...(source.kind === "proxmox"
           ? [{ value: "plan", label: "Network plan" }]
           : []),
@@ -516,6 +594,32 @@ function SourceDetailPage() {
         </DetailTab>
       )}
 
+      {azure && (
+        <DetailTab value="services">
+          <div className="space-y-4">
+            {notice}
+            <AzureSubscriptions
+              source={source}
+              onChosen={() => {
+                toast.success("Saved")
+                setTab(source.sync_mode === "auto" ? "networks" : "review")
+              }}
+            />
+          </div>
+        </DetailTab>
+      )}
+      {azure && (
+        <DetailTab value="networks">
+          <div className="space-y-4">
+            {notice}
+            <AzureNetworks
+              sourceId={source.id}
+              onReview={() => setTab("review")}
+            />
+          </div>
+        </DetailTab>
+      )}
+
       <DetailTab value="vms">
         <div className="space-y-4">
           {notice}
@@ -527,9 +631,9 @@ function SourceDetailPage() {
         <div className="space-y-4">
           {notice}
           <p className="text-xs text-muted-foreground">
-            Danbyte only reads from {datalix ? "Datalix" : "a hypervisor"} -
-            accepting a change writes to the Danbyte inventory, never to{" "}
-            {source.name}.
+            Danbyte only reads from{" "}
+            {azure ? "Azure" : datalix ? "Datalix" : "a hypervisor"} - accepting
+            a change writes to the Danbyte inventory, never to {source.name}.
           </p>
           <VirtChangesPanel source={source} />
         </div>
@@ -574,6 +678,19 @@ function SourceDetailPage() {
       )}
     </DetailShell>
   )
+}
+
+const mono = (text: string) => <span className="font-mono text-xs">{text}</span>
+
+/** What Azure has that the last sync only counted. */
+function leftOut(c: VirtualizationSource["last_sync_counts"]): string {
+  const n = (count: number | undefined, one: string) =>
+    count ? [`${count} ${one}${count === 1 ? "" : "s"}`] : []
+  return [
+    ...n(c.scale_sets, "scale set"),
+    ...n(c.scale_set_vms, "scale set VM"),
+    ...n(c.address_blocks, "address block"),
+  ].join(", ")
 }
 
 /** The VMs this source is syncing.
@@ -827,7 +944,8 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
   const canEdit = canDo("virtplacementrule", "add")
-  const [scope, setScope] = useState("cluster")
+  const azure = source.kind === "azure"
+  const [scope, setScope] = useState(azure ? "datacenter" : "cluster")
   const [pattern, setPattern] = useState("")
   const [siteId, setSiteId] = useState<string | null>(null)
   const [locationId, setLocationId] = useState<string | null>(null)
@@ -936,7 +1054,10 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         header: ({ column }) => <SortHeader column={column} label="Match on" />,
         cell: ({ row }) => (
           <Badge variant="outline" className="text-[10px]">
-            {row.original.scope_display}
+            {(azure &&
+              AZURE_SCOPES.find((s) => s.value === row.original.scope)
+                ?.label) ||
+              row.original.scope_display}
           </Badge>
         ),
       },
@@ -987,7 +1108,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         ),
       },
     ],
-    [canEdit, del, startEdit]
+    [canEdit, del, startEdit, azure]
   )
   // Indexing the whole payload by scope would also reach `ok`, so pick the
   // list explicitly.
@@ -1007,24 +1128,40 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
       {/* The tip is part of the sentence, so it must not wrap onto a line of
           its own - inline-flex keeps the trailing word and the icon together. */}
       <p className="max-w-prose text-sm text-muted-foreground">
-        Which site a synced host or VM belongs to, decided by where it sits{" "}
-        {source.kind === "datalix" ? "at" : "in the"}{" "}
+        Which site a synced {azure ? "network" : "host"} or VM belongs to,
+        decided by where it sits{" "}
+        {source.kind === "datalix" ? "at" : azure ? "in" : "in the"}{" "}
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
-          {source.kind === "datalix" ? "Datalix." : "hypervisor."}
+          {source.kind === "datalix"
+            ? "Datalix."
+            : azure
+              ? "Azure."
+              : "hypervisor."}
           <InfoTip>
-            The nearest match wins: host beats folder beats cluster beats
-            datacenter, and a folder rule also covers everything nested under
-            it. With no rules at all, anything whose datacenter (or Proxmox
-            cluster) matches the name of an existing site still lands there.
+            {azure ? (
+              <>
+                A rule for a resource group is used before one for a
+                subscription, and that before one for a region. Without a rule,
+                a region goes to the site with the same name.
+              </>
+            ) : (
+              <>
+                The nearest match wins: host beats folder beats cluster beats
+                datacenter, and a folder rule also covers everything nested
+                under it. With no rules at all, anything whose datacenter (or
+                Proxmox cluster) matches the name of an existing site still
+                lands there.
+              </>
+            )}
           </InfoTip>
         </span>
       </p>
 
       {rows.length === 0 ? (
         <EmptyState title="No placement rules.">
-          Without rules, a host or VM is placed when its datacenter (or cluster,
-          on Proxmox) matches the name of a site you already have. Add a rule
-          when the names don&rsquo;t line up.
+          {azure
+            ? "Without rules, a network or VM goes to the site with the name of its region."
+            : "Without rules, a host or VM is placed when its datacenter (or cluster, on Proxmox) matches the name of a site you already have. Add a rule when the names don’t line up."}
         </EmptyState>
       ) : (
         <DataTable
@@ -1047,10 +1184,10 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
               label="Match on"
               value={scope}
               onChange={(v) => {
-                setScope(v ?? "cluster")
+                setScope(v ?? (azure ? "datacenter" : "cluster"))
                 if (!editingId) setPattern("")
               }}
-              options={SCOPES}
+              options={azure ? AZURE_SCOPES : SCOPES}
             />
             <PatternField
               source={source}

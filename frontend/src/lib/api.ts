@@ -8443,6 +8443,16 @@ export interface VirtNetwork {
     role?: { id: string; name: string; color: string } | null
     iface?: string
   }[]
+  /** Azure: what the network has there, its prefixes here, and how far it is. */
+  facts?: {
+    region?: string
+    subscription_name?: string
+    group?: string
+    spaces?: string[]
+    peers?: string[]
+  }
+  prefixes?: { id: string; cidr: string }[]
+  state?: "" | "here" | "review" | "ignored" | "gone"
   last_seen_at: string | null
 }
 
@@ -18832,7 +18842,7 @@ export interface DnsLiveRecord {
 export interface VirtualizationSource {
   id: string
   name: string
-  kind: "proxmox" | "vcenter" | "vcloud" | "datalix"
+  kind: "proxmox" | "vcenter" | "vcloud" | "datalix" | "azure"
   kind_display: string
   host: string
   port: number
@@ -18906,9 +18916,26 @@ export interface VirtualizationSource {
   /** Places nobody said the site of. */
   unplaced: { scope: string; name: string; count: number }[]
   last_sync_counts: Partial<
-    Record<"vms" | "hosts" | "vms_created" | "devices_created", number>
+    Record<
+      | "vms"
+      | "hosts"
+      | "vms_created"
+      | "devices_created"
+      | "networks"
+      | "public_ips"
+      | "scale_sets"
+      | "scale_set_vms"
+      | "address_blocks",
+      number
+    >
   >
-  /** Datalix: services brought in, and servers nobody decided on yet. */
+  /** Azure: the app registration. Its two ids are no secret. */
+  directory_id: string
+  client_id: string
+  /** Azure: every virtual network gets a VRF of its own. */
+  vrf_per_network: boolean
+  /** Datalix: services brought in, and servers nobody decided on yet.
+   * Azure: subscriptions. */
   services_chosen: number
   services_new: number
   enabled: boolean
@@ -18943,6 +18970,20 @@ export interface DatalixService {
     name: string
     status: StatusMini | null
   } | null
+}
+
+/** A subscription an Azure application sees. Only chosen ones are read. */
+export interface AzureSubscription {
+  id: string
+  name: string
+  /** As Azure writes it: Enabled, Disabled, Warned. */
+  state: string
+  gone: boolean
+  /** Null until somebody decides. */
+  chosen: boolean | null
+  /** How much of it is in Danbyte. */
+  networks: number
+  machines: number
 }
 
 /** "Where is Frankfurt am Main?", with the sites it may be. */
@@ -18980,6 +19021,7 @@ export interface VirtChange {
     | "new_device"
     | "match_device"
     | "new_prefix"
+    | "match_prefix"
     | "gone"
   kind_display: string
   /** Null on a hypervisor that keys guests by string. */
@@ -18987,6 +19029,8 @@ export interface VirtChange {
   /** Whichever identity this guest's hypervisor uses, as text. */
   guest_key: string
   node: string
+  /** Azure: the virtual network it is about. */
+  network: string | null
   vm: string | null
   device: string | null
   /** The VM's or the device's name. */
