@@ -25,7 +25,7 @@ from drf_spectacular.utils import (
     inline_serializer,
 )
 from rest_framework import permissions, serializers
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
@@ -262,7 +262,7 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
             "id", "numid", "name", "color", "description", "site", "site_id", "timezone",
             "effective_timezone",
             "fallback", "fallback_id", "hours", "outside_hours", "step_minutes", "second",
-            "second_id", "rotations", "now", "tags", "tag_ids", "custom_fields", "permissions",
+            "second_id", "handover_mail", "rotations", "now", "tags", "tag_ids", "custom_fields", "permissions",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "numid", "created_at", "updated_at"]
@@ -337,7 +337,15 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     queryset = OnCallTeam.objects.select_related("tenant", "fallback", "second").order_by(
         NATURAL_NAME)
     serializer_class = TeamSerializer
-    rbac_action_map = {"bulk_delete": "delete"}
+    rbac_action_map = {"bulk_delete": "delete", "test": "change"}
+
+    @extend_schema(summary="Send a test mail to the person on call now", request=None,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"])
+    def test(self, request, pk=None):
+        from .alerts_api import send_test
+
+        return send_test(self.get_object())
 
     def get_serializer_class(self):
         if self.action == "list" and self.request.query_params.get("picker") == "1":
@@ -678,13 +686,18 @@ def current(request):
     number of teams."""
     from core.effective_settings import oncall_badge
 
+    from .alerts_api import mail_problem
+
     teams = _teams(request)
+    problem = mail_problem(teams)
     show, hide_empty = oncall_badge(_get_active_tenant(request))
     now = roster.now_of(teams, timezone.now())
     teams.sort(key=lambda t: _ORDER[now[t.pk]["state"]])  # by name within a state
     return Response({
         "enabled": show and bool(teams),
         "hide_when_empty": hide_empty,
+        "mail_ready": bool(teams) and not problem,
+        "mail_problem": problem,
         "active": any(n["state"] == sc.ON for n in now.values()),
         "teams": [{
             "id": str(t.pk), "name": t.name, "color": t.color, **now[t.pk],

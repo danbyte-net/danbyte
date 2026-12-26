@@ -1851,8 +1851,8 @@ def alerts_view(request):
     counts["held"] = base.filter(status="firing", notify_state="held").count()
 
     qs = base.select_related(
-        "target_ip", "template", "acknowledged_by", "root_cause__device",
-        "watched_endpoint",
+        "target_ip", "template", "acknowledged_by", "acknowledged_by_contact",
+        "root_cause__device", "watched_endpoint",
     ).prefetch_related("target_ip__tags")
     explained = request.query_params.get("explained", "include")
     if explained == "exclude":
@@ -1918,7 +1918,8 @@ def alerts_view(request):
     _annotate_silenced(tenant, rows)
 
     return Response(
-        {"counts": counts, "results": AlertSerializer(rows, many=True).data}
+        {"counts": counts, "results": AlertSerializer(
+            rows, many=True, context={"request": request}).data}
     )
 
 
@@ -2236,7 +2237,7 @@ def alert_ack_view(request, alert_id):
         actor=request.user,
         note=(request.data or {}).get("note", ""),
     )
-    return Response(AlertSerializer(alert).data)
+    return Response(AlertSerializer(alert, context={"request": request}).data)
 
 
 @extend_schema(

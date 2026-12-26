@@ -22,12 +22,14 @@ from core.stored_secret import KEY_CHANGED, require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
 from auth_api.people_scope import (
+    ANOTHER,
     MachineData,
     PeopleField,
     PersonId,
     PersonName,
 )
 from auth_api.people_scope import current as people_now
+from oncall.models import OnCallTeam
 from .checkers import CheckConfigError, get_checker
 from .worker import _split_resolver
 from .models import (
@@ -1361,6 +1363,9 @@ class AlertSerializer(serializers.ModelSerializer):
     #: Null for an alert on a watched endpoint, which has no address.
     where = serializers.CharField(read_only=True)
     watched_endpoint = serializers.PrimaryKeyRelatedField(read_only=True)
+    #: Whoever acknowledged from an on-call mail, without an account (#245).
+    acknowledged_by_contact = serializers.SerializerMethodField()
+    oncall = serializers.SerializerMethodField()
 
     class Meta:
         model = Alert
@@ -1368,8 +1373,8 @@ class AlertSerializer(serializers.ModelSerializer):
             "id", "target_ip", "watched_endpoint", "where", "template", "rule_name", "kind", "severity",
             "status", "check_status", "opened_at", "last_status_at",
             "resolved_at", "detail", "acknowledged", "acknowledged_at",
-            "acknowledged_by_name", "ack_note", "silenced", "flapping",
-            "escalated", "notify_count", "notify_state", "notify_after",
+            "acknowledged_by_name", "acknowledged_by_contact", "ack_note", "silenced", "flapping",
+            "oncall", "escalated", "notify_count", "notify_state", "notify_after",
             "root_cause",
         ]
 
@@ -1377,7 +1382,26 @@ class AlertSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        return people_now().name(obj.acknowledged_by)
+        contact = self.get_acknowledged_by_contact(obj)
+        return contact["name"] if contact else people_now().name(obj.acknowledged_by)
+
+    def get_acknowledged_by_contact(self, obj) -> dict | None:
+        contact = obj.acknowledged_by_contact if obj.acknowledged_by_contact_id else None
+        if contact is None:
+            return None
+        if people_now().hides(contact):
+            return {"id": None, "name": ANOTHER}
+        return {"id": str(contact.pk), "name": contact.name}
+
+    def get_oncall(self, obj) -> dict | None:
+        """How far the on-call steps are. Worked out once for the whole page."""
+        from oncall.alerts_api import outlook_for
+
+        if "oncall_steps" not in self.context:
+            page = getattr(self.parent, "instance", None)
+            page = page if isinstance(page, list) and obj in page else [obj]
+            self.context["oncall_steps"] = outlook_for(self.context.get("request"), page)
+        return self.context["oncall_steps"].get(obj.pk)
 
     def get_silenced(self, obj) -> bool:
         # Set by the view via an annotation/attribute to avoid N+1 silence
@@ -1566,6 +1590,16 @@ class AlertRuleSerializer(TenantScopedModelSerializer):
         return value
 
 
+class OnCallTeamsField(TenantScopedPrimaryKeyRelatedField):
+    """On-call teams the caller may view."""
+
+    def get_queryset(self):
+        from oncall.api import teams_of
+
+        request = self.context.get("request") if self.context else None
+        return super().get_queryset() if request is None else teams_of(request)
+
+
 class NotificationChannelSerializer(TenantScopedModelSerializer):
     """A notification destination. ``config`` is the transport's plain target
     and is read back. Credentials are write-only and stored encrypted in
@@ -1584,6 +1618,23 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
     bot_token_set = serializers.SerializerMethodField()
     url_set = serializers.SerializerMethodField()
     routing_key_set = serializers.SerializerMethodField()
+    # What it is limited to, and who is on call for it (#245).
+    sites = serializers.SerializerMethodField()
+    site_ids = TenantScopedPrimaryKeyRelatedField(
+        source="match_sites", queryset=Site.objects.all(), many=True, required=False,
+        write_only=True)
+    roles = serializers.SerializerMethodField()
+    role_ids = TenantScopedPrimaryKeyRelatedField(
+        source="match_roles", queryset=DeviceRole.objects.all(), many=True, required=False,
+        write_only=True)
+    tags = serializers.SerializerMethodField()
+    tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="match_tags", queryset=Tag.objects.all(), many=True, required=False,
+        write_only=True)
+    oncall_teams = serializers.SerializerMethodField()
+    oncall_team_ids = OnCallTeamsField(
+        source="oncall_teams", queryset=OnCallTeam.objects.all(), many=True, required=False,
+        write_only=True)
 
     class Meta:
         model = NotificationChannel
@@ -1592,7 +1643,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             "enabled", "self_subscribable", "send_status_changes",
             "status_change_mode", "status_change_interval_minutes",
             "status_change_last_run", "match_prefix", "match_ip", "match_device",
-            "bot_token", "bot_token_set", "url_set", "routing_key_set",
+            "sites", "site_ids", "roles", "role_ids", "tags", "tag_ids",
+            "oncall_teams", "oncall_team_ids", "bot_token", "bot_token_set", "url_set", "routing_key_set",
             "auto_created", "created_at", "updated_at",
         ]
         read_only_fields = [
@@ -1607,6 +1659,23 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
     def get_bot_token_set(self, obj) -> bool:
         return obj.secret_set("bot_token")
+
+    @staticmethod
+    def _named(rows, *more) -> list[dict]:
+        return [{"id": str(o.pk), "name": o.name, **{k: getattr(o, k) for k in more}}
+                for o in sorted(rows.all(), key=lambda o: o.name.lower())]
+
+    def get_sites(self, obj) -> list[dict]:
+        return self._named(obj.match_sites)
+
+    def get_roles(self, obj) -> list[dict]:
+        return self._named(obj.match_roles, "color")
+
+    def get_tags(self, obj) -> list[dict]:
+        return self._named(obj.match_tags, "color")
+
+    def get_oncall_teams(self, obj) -> list[dict]:
+        return self._named(obj.oncall_teams, "color")
 
     def get_url_set(self, obj) -> bool:
         return obj.secret_set("url") or bool((obj.config or {}).get("url"))
@@ -1671,16 +1740,39 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
         keep = set(NotificationChannel.SECRET_KEYS.get(kind, ()))
         return {k: v for k, v in secrets.items() if k in keep}
 
+    #: The lists the change log doesn't see by itself, and their name in it.
+    _LISTS = {"match_sites": "sites", "match_roles": "device roles", "match_tags": "tags",
+              "oncall_teams": "on-call teams"}
+
+    def _lists(self, channel) -> dict:
+        return {f: ", ".join(o["name"] for o in self._named(getattr(channel, f)))
+                for f in self._LISTS}
+
     def create(self, validated_data):
         secrets = self._apply_secrets(None, validated_data)
         if secrets:
             validated_data["secrets"] = secrets
-        return super().create(validated_data)
+        with transaction.atomic():
+            channel = super().create(validated_data)
+            self._log_lists(channel, dict.fromkeys(self._LISTS, ""))
+        return channel
 
     def update(self, instance, validated_data):
         # Set before super().update() so the encrypted column rides the same save.
         instance.secrets = self._apply_secrets(instance, validated_data)
-        return super().update(instance, validated_data)
+        before = self._lists(instance)
+        with transaction.atomic():
+            channel = super().update(instance, validated_data)
+            getattr(channel, "_prefetched_objects_cache", {}).clear()
+            self._log_lists(channel, before)
+        return channel
+
+    def _log_lists(self, channel, before: dict) -> None:
+        from audit.bulk import log_field_change
+
+        for name, now in self._lists(channel).items():
+            if now != before[name]:
+                log_field_change(channel, self._LISTS[name], before[name] or None, now or None)
 
     def _has_secret(self, attrs, key: str) -> bool:
         """Whether the channel will hold ``key`` after this write."""
@@ -1700,9 +1792,15 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             raise serializers.ValidationError(
                 {"config": f"{kind} needs a webhook 'url'."}
             )
-        if kind == "email" and not config.get("recipients"):
+        teams = attrs.get("oncall_teams")
+        if teams is None:
+            teams = list(self.instance.oncall_teams.all()) if self.instance else []
+        if teams and kind != "email":
             raise serializers.ValidationError(
-                {"config": "email needs a 'recipients' list."}
+                {"oncall_team_ids": "Only an email channel can have on-call teams."})
+        if kind == "email" and not config.get("recipients") and not teams:
+            raise serializers.ValidationError(
+                {"config": "email needs a 'recipients' list, or an on-call team."}
             )
         if kind == "pagerduty" and not self._has_secret(attrs, "routing_key"):
             raise serializers.ValidationError(
