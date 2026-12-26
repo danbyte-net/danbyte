@@ -91,6 +91,25 @@ def long_form(name: str) -> str:
     return family + name[m.end():]
 
 
+def spellings(names) -> dict[str, list[str]]:
+    """``{long form: [names]}`` of ``names``, for :func:`respelled`."""
+    out: dict[str, list[str]] = {}
+    for n in names:
+        row = out.setdefault(long_form(n), [])
+        if n not in row:
+            row.append(n)
+    return out
+
+
+def respelled(name: str, by_form: dict[str, list[str]]) -> str | None:
+    """The one other name in ``by_form`` that is ``name`` with the interface
+    family spelled the other way, or None (none, or several). A device may
+    hold one port twice: ``Te1/1/1`` as SNMP or a person wrote it, with the
+    cable, and ``TenGigabitEthernet1/1/1`` as its module's type stamped it."""
+    found = [n for n in by_form.get(long_form(name), ()) if n != name]
+    return found[0] if len(found) == 1 else None
+
+
 def authored(name: str) -> str:
     """``name`` as a model authored as the first stack member spells it: a
     leading ``{position}`` at its standalone value, the rest untouched."""

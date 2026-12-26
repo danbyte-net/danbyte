@@ -330,6 +330,18 @@ class PayloadTests(_Base):
         self.assertEqual([(p["bay"], p["port"], shown(p)) for p in self._plugs()],
                          [("PS-1", "Te1/1/9", self._url(self.rj45))])
 
+    def test_a_port_recorded_under_its_other_spelling(self):
+        name = "TenGigabitEthernet1/{module}/9"
+        self.psu.model_anchors = {**self.psu.model_anchors, "ports": {name: {}}}
+        self.psu.save()
+        Interface.objects.create(device=self.dev, name="TenGigabitEthernet1/1/9",
+                                 type="1000base-t")
+        short = Interface.objects.create(device=self.dev, name="Te1/1/9", type="1000base-t")
+        self.assertEqual(self._plugs(), [])
+        self._cable(short)
+        self.assertEqual([(p["port"], p["name"]) for p in self._plugs()],
+                         [("TenGigabitEthernet1/1/9", "Te1/1/9")])
+
     def test_query_count_does_not_grow_with_devices(self):
         self._cable(self._iface(self.dev, "Te1/0/1"))
         with CaptureQueriesContext(connection) as one:

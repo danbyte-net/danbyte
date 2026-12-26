@@ -24,7 +24,7 @@ from collections import defaultdict
 
 from core.tags import tags_of
 
-from .anchor_names import chassis_interface
+from .anchor_names import chassis_interface, long_form
 from .face_ports import (
     FACE_PORT_KINDS,
     ComponentIndex,
@@ -232,6 +232,7 @@ class FacePortLoader:
                     needed.add(FACE_PORT_KINDS[kind][0])
         ids = [d.id for d in self.devices]
         self._indexes: dict[str, dict] = {}
+        self._forms: dict = {}
         for relation in sorted(needed):
             if relation not in self._rows:
                 self._rows[relation] = self._load(relation, ids) if ids else []
@@ -255,6 +256,25 @@ class FacePortLoader:
 
     def _index(self, relation, device_id) -> ComponentIndex:
         return self._indexes.get(relation, {}).get(device_id, _NO_COMPONENTS)
+
+    def _respelled(self, device_id, comp, name):
+        """``comp``, or the device's port of the same number with its family
+        spelled the other way when ``comp`` is missing or free and that one
+        is in use (api.anchor_names.respelled)."""
+        def used(c):
+            return bool(c.terminations.all()) or bool(getattr(c, "mark_connected", False))
+
+        if comp is not None and used(comp):
+            return comp
+        if device_id not in self._forms:
+            self._forms[device_id] = {}
+            for c in self._index("interfaces", device_id).components:
+                self._forms[device_id].setdefault(long_form(c.name), []).append(c)
+        mine = comp.name if comp is not None else name
+        others = [c for c in self._forms[device_id].get(long_form(mine), ()) if c is not comp]
+        if len(others) == 1 and (comp is None or used(others[0])):
+            return others[0]
+        return comp
 
     def far_components(self):
         """The far end of every cabled row loaded - what a ``PeerScope``
@@ -352,6 +372,8 @@ class FacePortLoader:
                     # (api.anchor_names).
                     comp = self._index(relation, device.id).match(
                         chassis_interface(device, raw))
+                if kind == "interface":
+                    comp = self._respelled(device.id, comp, name)
                 if comp is not None and kind == "module-bay":
                     # Module bay - reads occupied/empty, never cable-able.
                     # The reverse OneToOne raises (an AttributeError

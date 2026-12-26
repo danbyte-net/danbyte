@@ -360,6 +360,16 @@ class PayloadTests(_Base):
         self.assertEqual(bays["PS-1"], {"port:Te1/1/9": "green"})
         self.assertNotIn("PS-0", bays)
 
+    def test_a_port_lit_under_its_other_spelling(self):
+        self.psu.model_anchors = _anchors("port:TenGigabitEthernet1/{module}/9")
+        self.psu.model_leds = {"port:*": {"source": "interface.oper_status"}}
+        self.psu.save()
+        for name in ("Te1/1/9", "TenGigabitEthernet1/1/9"):
+            Interface.objects.create(device=self.dev, name=name)
+        self._snmp(self.dev, [{"name": "Te1/1/9", "oper_status": "up"}])
+        bays = self._leds(self.dev)[str(self.dev.id)]["bays"]
+        self.assertEqual(bays["PS-1"], {"port:TenGigabitEthernet1/1/9": "green"})
+
     def test_rack_and_tenant_scope(self):
         rack = Rack.objects.create(tenant=self.tenant, site=self.site, name="R1")
         Device.objects.filter(pk=self.dev.pk).update(rack=rack, position=1, face="front")
