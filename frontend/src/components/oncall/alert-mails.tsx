@@ -1,12 +1,14 @@
 import { useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
 import type { MonitoringAlert, Paginated } from "@/lib/api"
 import { dayIn, useDateFormat } from "@/lib/datetime"
-import { mailReasonText } from "@/lib/oncall"
+import { alertSearch, mailReasonText } from "@/lib/oncall"
 import type { OnCallDelivery } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
+import { useUrlInt } from "@/lib/use-url-state"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { PageButtons } from "@/components/data-table"
@@ -44,15 +46,47 @@ export function AlertMails({
   /** Under an opened row. */
   bare?: boolean
 }) {
-  const when = useWhen()
   const [page, setPage] = useState(1)
+  return (
+    <MailTable
+      by="alert"
+      id={alertId}
+      page={page}
+      onPage={setPage}
+      bare={bare}
+    />
+  )
+}
+
+/** The Mails tab of a team: all its mails, newest first. */
+export function TeamMails({ teamId }: { teamId: string }) {
+  // In the URL: Back from an alert returns to the same page.
+  const [page, setPage] = useUrlInt("mails_page", 1, { min: 1 })
+  return <MailTable by="team" id={teamId} page={page} onPage={setPage} />
+}
+
+function MailTable({
+  by,
+  id,
+  page,
+  onPage,
+  bare,
+}: {
+  by: "alert" | "team"
+  id: string
+  page: number
+  onPage: (page: number) => void
+  bare?: boolean
+}) {
+  const when = useWhen()
   const q = useQuery({
-    queryKey: onCallKey("deliveries", alertId, String(page)),
+    queryKey: onCallKey("deliveries", by, id, String(page)),
     queryFn: () =>
       api<Paginated<OnCallDelivery>>(
-        `/api/oncall/deliveries/?alert=${alertId}&page=${page}&page_size=${PAGE}`
+        `/api/oncall/deliveries/?${by}=${id}&page=${page}&page_size=${PAGE}`
       ),
     placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
   })
   if (q.isError) return <QueryError error={q.error} />
   if (!q.data) return <Loading />
@@ -80,16 +114,22 @@ export function AlertMails({
             header: "As",
             cell: (d) => mailReasonText(d.reason),
           },
-          {
-            id: "team",
-            header: "Team",
-            cell: (d) =>
-              d.team ? (
-                <ColorBadge name={d.team.name} color={d.team.color} />
-              ) : (
-                dash
-              ),
-          },
+          by === "team"
+            ? {
+                id: "about",
+                header: "About",
+                cell: (d) => <About mail={d} />,
+              }
+            : {
+                id: "team",
+                header: "Team",
+                cell: (d) =>
+                  d.team ? (
+                    <ColorBadge name={d.team.name} color={d.team.color} />
+                  ) : (
+                    dash
+                  ),
+              },
           {
             id: "address",
             header: "Email",
@@ -115,9 +155,37 @@ export function AlertMails({
           },
         ]}
       />
-      <Pages count={q.data.count} page={page} onPage={setPage} />
+      <Pages count={q.data.count} page={page} onPage={onPage} />
     </div>
   )
+}
+
+/** The alert or the root cause of a mail. */
+function About({ mail: { alert, root_cause } }: { mail: OnCallDelivery }) {
+  if (alert)
+    return (
+      <span className="whitespace-nowrap">
+        <Link
+          to="/alerts"
+          search={alertSearch(alert) as never}
+          className="link"
+        >
+          {alert.title}
+        </Link>{" "}
+        <span className="font-mono text-muted-foreground">{alert.target}</span>
+      </span>
+    )
+  if (root_cause)
+    return (
+      <Link
+        to="/root-causes/$id"
+        params={{ id: root_cause.id }}
+        className="link"
+      >
+        {root_cause.name}
+      </Link>
+    )
+  return dash
 }
 
 /** Back and forward under a SimpleTable the server pages. */

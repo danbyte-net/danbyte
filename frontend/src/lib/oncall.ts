@@ -237,6 +237,15 @@ export function mailReasonText(reason: OnCallDelivery["reason"]): string {
   return MAIL_REASONS[reason]
 }
 
+/** Finds an alert in the list of alerts. Its target is the address or
+ * "host:port (name)", then the device. */
+export function alertSearch(a: Pick<OnCallAlert, "target" | "status">) {
+  const where = a.target.split(/[ ,]/)[0]
+  // More than one colon is an IPv6 address, not a port.
+  const q = where.split(":").length === 2 ? where.split(":")[0] : where
+  return { q, state: a.status }
+}
+
 /** "4 min", "1 h 20 min", "2 d 3 h". */
 export function minutesText(minutes: number): string {
   const m = Math.max(0, Math.round(minutes))
@@ -345,7 +354,10 @@ export function reachNow(
 const MINUTE = 60_000
 
 /** When to ask again, in ms: at the next handover, and once a minute. */
-export function refreshIn(now: OnCallNow | undefined, at: number): number {
+export function refreshIn(
+  now: { teams: readonly { end: string | null }[] } | undefined,
+  at: number
+): number {
   const ends = (now?.teams ?? [])
     .map((t) => (t.end ? Date.parse(t.end) - at : NaN))
     .filter((ms) => ms > 0)

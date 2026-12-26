@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  alertSearch,
   atWall,
   badgeState,
   coverDraft,
@@ -281,4 +282,11 @@ it("says how long an acknowledgement took", () => {
     "1 d",
     "1 d 3 h",
   ])
+})
+
+it("finds the alert of a mail in the list of alerts", () => {
+  const q = (target: string) => alertSearch({ target, status: "firing" }).q
+  expect(q("10.0.0.7, core-01")).toBe("10.0.0.7")
+  expect(q("2001:db8::7, core-01")).toBe("2001:db8::7")
+  expect(q("shop.example.org:443 (www.example.org)")).toBe("shop.example.org")
 })

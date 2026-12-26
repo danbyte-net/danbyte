@@ -11,6 +11,7 @@ import { useDateFormat } from "@/lib/datetime"
 import {
   WEEKDAY_NAMES,
   hoursText,
+  refreshIn,
   rotationOn,
   turnText,
   weekdayOf,
@@ -28,6 +29,7 @@ import { CustomFieldValues } from "@/components/custom-field-display"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { KvCard, dash } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
+import { TeamMails } from "@/components/oncall/alert-mails"
 import {
   OnCallNowPerson,
   OnCallPerson,
@@ -59,6 +61,9 @@ function OnCallTeamPage() {
   const q = useQuery({
     queryKey: onCallKey("team", id),
     queryFn: () => api<OnCallTeam>(`/api/oncall/teams/${id}/`),
+    // Who is on call changes while the page is open.
+    refetchInterval: ({ state }) =>
+      refreshIn({ teams: state.data?.now ? [state.data.now] : [] }, Date.now()),
   })
   if (q.isLoading) return <Loading />
   if (q.isError)
@@ -73,7 +78,7 @@ function OnCallTeamPage() {
 
 function Body({ team: t }: { team: OnCallTeam }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "shifts" | "journal" | "history"
+    "overview" | "shifts" | "mails" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -139,6 +144,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "shifts", label: "Shifts" },
+        { value: "mails", label: "Mails" },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -270,6 +276,9 @@ function Body({ team: t }: { team: OnCallTeam }) {
       </DetailTab>
       <DetailTab value="shifts">
         <Shifts team={t} canChange={canChange} />
+      </DetailTab>
+      <DetailTab value="mails">
+        <TeamMails teamId={t.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType={OBJECT_TYPE} objectId={t.id} />

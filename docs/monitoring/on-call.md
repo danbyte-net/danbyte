@@ -37,7 +37,7 @@ The first person in the list has the first turn.
 1. Open **Monitoring → Alerts → Channels** and press **New channel**, or edit an email channel.
 2. Choose **Email** and add the team under **On-call teams**. Other **Recipients** are optional then.
 3. Under **Only for**, choose the sites, device roles or tags whose alerts this team gets. Empty is all.
-4. Open the team and press **Send test**. It mails the person on call and says to which address.
+4. Open the team and press **Send test**. Point at the button to see who gets it. Outside the hours of a team that waits, nobody does.
 
 With several teams, make a channel for each.
 
@@ -63,6 +63,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 ### See who got a mail
 
 - **Alert history** lists the alerts and who acknowledged them. Click an alert for its mails.
+- **Mails** on the page of a team lists all its mails, also handovers, tests and root causes. Click the alert to open it in the list of alerts.
 - **On call** in the list of [alerts](alerts.md) says who is next, and when. Click it for the mails.
 
 | Status | |

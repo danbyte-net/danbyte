@@ -19,10 +19,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { MonitoringAlert } from "@/lib/api"
 import { defaultDateTimeSettings, formatTime } from "@/lib/datetime"
-import type { OnCallDelivery, OnCallHistoryAlert } from "@/lib/oncall"
+import type {
+  OnCallDelivery,
+  OnCallHistoryAlert,
+  OnCallTeam,
+} from "@/lib/oncall"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OnCallHistory } from "./alert-history"
-import { AlertMailsDialog, AlertProgress } from "./alert-mails"
+import { AlertMailsDialog, AlertProgress, TeamMails } from "./alert-mails"
 import { MailProblem } from "./mail-problem"
 import { SendTestButton } from "./send-test-button"
 
@@ -164,6 +168,39 @@ describe("the alert history", () => {
   })
 })
 
+describe("the mails of a team", () => {
+  it("lists every kind, with a link to what it is about", async () => {
+    const none = { alert: null, step: null }
+    answers["/api/oncall/deliveries/"] = {
+      count: 60,
+      next: "x",
+      results: [
+        mail({ id: "m1", status: "failed", error: "Mailbox unknown" }),
+        mail({
+          ...none,
+          id: "m2",
+          reason: "root_cause",
+          root_cause: { id: "rc1", name: "core-01" },
+        }),
+        mail({ ...none, id: "m3", reason: "handover" }),
+        mail({ ...none, id: "m4", reason: "test" }),
+      ],
+    }
+    show(<TeamMails teamId="t1" />, "/?mails_page=2")
+    const link = await screen.findByRole("link", { name: "HTTPS is down" })
+    expect(link.getAttribute("href")).toBe("/alerts?q=10.0.0.7&state=firing")
+    expect(
+      screen.getByRole("link", { name: "core-01" }).getAttribute("href")
+    ).toBe("/root-causes/rc1")
+    for (const text of ["Handover", "Test", "Failed", "Mailbox unknown"])
+      screen.getByText(text)
+    screen.getByText("Page 2 of 3")
+    expect(asked("/api/oncall/deliveries/")).toEqual([
+      "/api/oncall/deliveries/?team=t1&page=2&page_size=25",
+    ])
+  })
+})
+
 describe("an alert's on-call mails", () => {
   const next = new Date().toISOString()
   const alert = (oncall: MonitoringAlert["oncall"]) =>
@@ -253,9 +290,32 @@ describe("the line about mail", () => {
 })
 
 describe("Send test", () => {
+  const person = (id: string, name: string) => ({
+    id,
+    name,
+    phone: "",
+    email: `${id}@example.org`,
+    user_id: null,
+  })
+  const team = (
+    state: "on" | "gap" | "off_hours",
+    outside_hours: OnCallTeam["outside_hours"] = "wait"
+  ) => ({
+    id: "t1",
+    outside_hours,
+    fallback: person("eve", "Eve Madsen"),
+    now: {
+      state,
+      contact: state === "on" ? person("ann", "Ann Holm") : null,
+      start: null,
+      end: null,
+      reason: null,
+      next: null,
+    },
+  })
   const press = async (answer: unknown) => {
     answers["/api/oncall/teams/t1/test/"] = answer
-    show(<SendTestButton team={TEAM} />)
+    show(<SendTestButton team={team("on")} />)
     fireEvent.click(await screen.findByRole("button", { name: "Send test" }))
   }
 
@@ -288,5 +348,18 @@ describe("Send test", () => {
         })
       )
     )
+  })
+
+  it.each([
+    [team("on"), "To Ann Holm", false],
+    [team("gap"), "To Eve Madsen, the fallback", false],
+    [team("off_hours", "fallback"), "To Eve Madsen, the fallback", false],
+    [team("off_hours"), "Off hours, nobody gets alerts now", true],
+  ])("shows who gets it now (%#)", async (t, text, off) => {
+    show(<SendTestButton team={t} />)
+    const button = await screen.findByRole("button", { name: "Send test" })
+    expect((button as HTMLButtonElement).disabled).toBe(off)
+    fireEvent.focus(button.parentElement!)
+    expect((await screen.findByRole("tooltip")).textContent).toBe(text)
   })
 })
