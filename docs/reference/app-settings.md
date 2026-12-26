@@ -1327,6 +1327,15 @@ Level: all tenants. Who: administrators of all tenants.
 
 More: [What's new](../features/whats-new.md).
 
+### Security problems {#install-security}
+
+**Settings → Updates → Security problems**  
+Level: all tenants. Who: administrators of all tenants.
+
+The known security problems of the version you run, and the release that fixes each. The card is there only when your version has any.
+
+More: [Security problems in your version](../getting-started/upgrading.md#security-problems).
+
 ### Upgrade with a release bundle {#install-bundle}
 
 **Settings → Updates → Upgrade with a release bundle**  

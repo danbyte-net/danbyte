@@ -2133,6 +2133,15 @@
       "docs": "features/whats-new/"
     },
     {
+      "key": "install.security",
+      "label": "Security problems",
+      "description": "Known security problems of the version you run",
+      "page": "updates",
+      "keywords": ["security update", "vulnerability", "advisory", "cve", "ghsa"],
+      "scopes": ["deployment"],
+      "docs": "getting-started/upgrading/#security-problems"
+    },
+    {
       "key": "install.bundle",
       "label": "Upgrade with a release bundle",
       "description": "Upgrade without internet access",
