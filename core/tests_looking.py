@@ -42,7 +42,7 @@ KEPT = {
     "auth_api/saml.py": "the identity provider's own document",
     "auth_api/sso.py": "the identity provider's own document",
     "backups/storage.py": WIRED, "blueprints/versions.py": REQUEST,
-    "compliance/eol_sources.py": WIRED, "core/batch_memo.py": REQUEST,
+    "compliance/eol.py": CODE, "compliance/eol_sources.py": WIRED, "core/batch_memo.py": REQUEST,
     "core/email.py": CODE, "core/looking.py": REQUEST, "core/numbers.py": REQUEST,
     "core/reserved_ids.py": REQUEST, "core/stored_files.py": CODE,
     "core/tenant_delete.py": "set only while a tenant is deleted",
