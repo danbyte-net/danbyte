@@ -2576,9 +2576,9 @@ class Facts(threading.Thread):
         for label, host, port in targets:
             try:
                 with socket.create_connection((host, port), timeout=0.3):
-                    res[label] = "open"
+                    res[label] = "up"
             except OSError:
-                res[label] = "optional" if label in optional else "closed"
+                res[label] = "optional" if label in optional else "down"
         nginx_t = None
         if shutil.which("sudo") and sh(["sudo", "-n", "true"], timeout=5).ok:
             nginx_t = sh(["sudo", "-n", "nginx", "-t"], timeout=10).ok
@@ -5415,12 +5415,16 @@ class Diagnostics(Screen):
             y += 1
         row = []
         for label, state in (probes.get("ports") or {}).items():
-            if state is True or state is False:      # an older snapshot
-                state = "open" if state else "closed"
-            attr = A[GOOD] if state == "open" else A[DIMA] if state == "optional" else A[WARN]
+            attr = A[GOOD] if state == "up" else A[DIMA] if state == "optional" else A[WARN]
             row += [(f"{label} ", 0), (state, attr), ("   ", 0)]
-        con.kv(y, 0, "ports", row)
-        y += 2
+        # Seen from the server itself. What the network reaches is on the harden tab.
+        con.kv(y, 0, "listening", row)
+        y += 1
+        if con.ctx.shape == "systemd":
+            level, text = harden_line(con.facts.get("harden") or {})
+            con.kv(y, 0, "hardened", [(text, A.get(level, 0)), ("   h shows more", A[DIMA])])
+            y += 1
+        y += 1
         self.pane(y, y1)
 
     def key(self, ch) -> bool:

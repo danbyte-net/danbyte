@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import time
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -143,3 +144,30 @@ class AdminHardenTests(SimpleTestCase):
         self.line(state(keep_before=int(time.time()) + 200))
         self.assertIn("danbyte harden keep", self.draw())
         self.assertEqual(self.screen.footer()[0], ("K", "keep"))
+
+
+class DiagnosticsTabTests(SimpleTestCase):
+    def rows(self, harden, shape="systemd"):
+        got = {}
+        con = SimpleNamespace(
+            A=defaultdict(int), cols=120, sudo="sudo ok", worker=SimpleNamespace(busy=False),
+            ctx=SimpleNamespace(shape=shape),
+            facts={"harden": harden, "health": {"health": {"status": "ok", "database": True}},
+                   "ports": {"ports": {"443": "up", "80 (http-01)": "optional", "3000": "down"}}},
+            panel=lambda y, *a, **k: y + 1,
+            kv=lambda y, x, key, parts, *a: got.__setitem__(key, "".join(t for t, _a in parts)))
+        tab = ADMIN.Diagnostics.__new__(ADMIN.Diagnostics)
+        tab.con, tab.ran, tab.pane = con, "", lambda *a: None
+        tab.draw(0, 40)
+        return got
+
+    def test_it_says_whether_the_server_is_hardened(self):
+        self.assertTrue(self.rows({})["hardened"].startswith("no"))
+        state = {"hardened": True, "keep_before": None, "checked": time.time(),
+                 "parts": [{"state": "on"}, {"state": "warning"}]}
+        self.assertTrue(self.rows(state)["hardened"].startswith("yes, 1 of 2 parts"))
+        self.assertNotIn("hardened", self.rows({}, shape="docker"))
+
+    def test_a_program_that_listens_is_not_called_open(self):
+        self.assertEqual(self.rows({})["listening"].split(),
+                         ["443", "up", "80", "(http-01)", "optional", "3000", "down"])
