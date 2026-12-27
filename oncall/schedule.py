@@ -6,7 +6,8 @@ Pure: no database, and no "now" of its own. Everything that asks who is on call
 ``[start, end)`` in UTC, in order, without holes or overlaps.
 
 How it works: every moment at which the answer could change (a handover, the
-start or end of a shift, of time away or of the team's hours) cuts the window
+start or end of a shift, of time away, or of the hours of the team or a
+rotation) cuts the window
 into pieces. Within a piece nothing changes, so it is decided once, at its
 start. Pieces with the same answer are joined again.
 
@@ -71,6 +72,10 @@ class Rotation:
     members: tuple[Hashable, ...]
     #: The standby of each member's turn, or None. Empty: nobody has one.
     standbys: tuple[Hashable | None, ...] = ()
+    #: Those with the same name follow each other; others count beside it.
+    name: str = ""
+    #: When it counts, as ``Contact.business_hours``; empty is always.
+    hours: Mapping = field(default_factory=dict)
 
     def standby(self, n: int) -> Hashable | None:
         """Of turn ``n``."""
@@ -123,12 +128,14 @@ class Span:
     reason: str | None = None
     shift: Hashable | None = None
     instead_of: Hashable | None = None
+    #: The name of the rotation it comes from; empty for a shift.
+    rotation: str = ""
 
     @property
     def answer(self) -> tuple:
         """All but the times: two spans in a row with the same one are one."""
         return (self.state, self.contact, self.source, self.reason, self.shift,
-                self.instead_of)
+                self.instead_of, self.rotation)
 
 
 def joined(spans) -> list[Span]:
@@ -166,9 +173,41 @@ class Rules:
     unreachable: Mapping = field(default_factory=dict)
 
     @cached_property
-    def _rotations(self) -> tuple[list[dt.datetime], list[Rotation]]:
-        rows = sorted(self.rotations, key=lambda r: r.first)
-        return [r.turn(0, self.zone) for r in rows], rows
+    def _lines(self) -> list[tuple[list[dt.datetime], list[Rotation]]]:
+        """For each name the moments its rotations take over, and those."""
+        lines: dict[str, list[Rotation]] = {}
+        for r in sorted(self.rotations, key=lambda r: r.first):
+            lines.setdefault(r.name, []).append(r)
+        return [([r.turn(0, self.zone) for r in rows], rows) for rows in lines.values()]
+
+    @cached_property
+    def _days(self) -> dict:
+        return {}
+
+    def _open_on(self, hours, day: dt.date) -> list[tuple[dt.datetime, dt.datetime]]:
+        """The spans of ``hours`` on one day."""
+        key = (id(hours), day)
+        if key not in self._days:
+            spans = ([instant(day, _minutes(t), self.zone) for t in span]
+                     for span in hours.get(str(day.weekday()), ()))
+            self._days[key] = [(a, b) for a, b in spans if a < b]
+        return self._days[key]
+
+    def _rotation(self, moment) -> Rotation | None:
+        """The rotation that counts. Of several, one with hours goes before one
+        without, then the first by name."""
+        day = moment.astimezone(self.zone).date()
+        found = []
+        for starts, rows in self._lines:
+            i = bisect_right(starts, moment) - 1
+            if i < 0 or not rows[i].members:
+                continue
+            hours = rows[i].hours
+            # A day may end in the next one, where the clocks change at midnight.
+            if not hours or any(a <= moment < b for d in (day - DAY, day)
+                                for a, b in self._open_on(hours, d)):
+                found.append(rows[i])
+        return min(found, key=lambda r: (not r.hours, r.name), default=None)
 
     @cached_property
     def _away(self) -> dict[Hashable, list[Absence]]:
@@ -178,16 +217,13 @@ class Rules:
         return out
 
     # ── the moments at which something changes ─────────────────────────
-    def _open(self, start, end) -> list[tuple[dt.datetime, dt.datetime]]:
-        """The team's hours that touch the window, joined."""
+    def _open(self, start, end, hours) -> list[tuple[dt.datetime, dt.datetime]]:
+        """The ``hours`` that touch the window, joined."""
         day = start.astimezone(self.zone).date() - DAY
         last = end.astimezone(self.zone).date() + DAY
         out: list[tuple[dt.datetime, dt.datetime]] = []
         while day <= last:
-            for a, b in self.hours.get(str(day.weekday()), ()):
-                a, b = (instant(day, _minutes(t), self.zone) for t in (a, b))
-                if a >= b:
-                    continue
+            for a, b in self._open_on(hours, day):
                 if out and a <= out[-1][1]:
                     out[-1] = (out[-1][0], max(b, out[-1][1]))
                 else:
@@ -201,16 +237,19 @@ class Rules:
             cuts |= {a, b}
         for row in (*self.shifts, *self.absences):
             cuts |= {row.start, row.end}
-        starts, rows = self._rotations
-        for i, rotation in enumerate(rows):
-            until = min(end, starts[i + 1]) if i + 1 < len(rows) else end
-            moment = max(start, starts[i])
-            if moment >= until:
-                continue
-            n = rotation.number(moment, self.zone)
-            while (turn := rotation.turn(n, self.zone)) < until:
-                cuts.add(turn)
-                n += 1
+        for starts, rows in self._lines:
+            for i, rotation in enumerate(rows):
+                until = min(end, starts[i + 1]) if i + 1 < len(rows) else end
+                moment = max(start, starts[i])
+                if moment >= until:
+                    continue
+                n = rotation.number(moment, self.zone)
+                while (turn := rotation.turn(n, self.zone)) < until:
+                    cuts.add(turn)
+                    n += 1
+                if rotation.hours:
+                    for a, b in self._open(moment, until, rotation.hours):
+                        cuts |= {a, b}
         return sorted(c for c in cuts if start <= c < end)
 
     # ── who, at one moment ─────────────────────────────────────────────
@@ -222,18 +261,18 @@ class Rules:
         planned = [s for s in shifts if s.start <= moment < s.end]
         shift = _latest(s for s in planned if s.cover) or _latest(planned)
         order: list = []
+        name = ""
         if shift is not None:
             who, source = shift.contact, COVER if shift.cover else SHIFT
         else:
-            starts, rows = self._rotations
-            i = bisect_right(starts, moment) - 1
-            if i < 0 or not rows[i].members:
-                return (GAP, None, None, NOBODY, None, None)
-            members = rows[i].members
-            n = rows[i].number(moment, self.zone) % len(members)
+            rotation = self._rotation(moment)
+            if rotation is None:
+                return (GAP, None, None, NOBODY, None, None, "")
+            members, name = rotation.members, rotation.name
+            n = rotation.number(moment, self.zone) % len(members)
             who, source = members[n], ROTATION
             order = [*members[n + 1:], *members[:n]]
-            if (standby := rows[i].standby(n)) is not None:
+            if (standby := rotation.standby(n)) is not None:
                 order.insert(0, standby)
         made = shift.id if shift is not None else None
         instead_of = None
@@ -244,29 +283,27 @@ class Rules:
             else:
                 stand_in = next((m for m in order if self._absence(m, moment) is None), None)
             if stand_in is None:
-                return (GAP, who, source, AWAY, made, None)
+                return (GAP, who, source, AWAY, made, None, name)
             who, instead_of = stand_in, who
         reason = self.unreachable.get(who)
-        return (GAP if reason else ON, who, source, reason, made, instead_of)
+        return (GAP if reason else ON, who, source, reason, made, instead_of, name)
 
     def order(self, moment: dt.datetime) -> list:
         """The people of the rotation at ``moment`` from the one whose turn it is
         on, without those who are away."""
-        starts, rows = self._rotations
-        i = bisect_right(starts, moment) - 1
-        if i < 0 or not rows[i].members:
+        rotation = self._rotation(moment)
+        if rotation is None:
             return []
-        members = rows[i].members
-        n = rows[i].number(moment, self.zone) % len(members)
+        members = rotation.members
+        n = rotation.number(moment, self.zone) % len(members)
         return [m for m in (*members[n:], *members[:n]) if self._absence(m, moment) is None]
 
     def standby(self, moment: dt.datetime) -> Hashable | None:
         """The standby of the turn at ``moment``, or who covers for them."""
-        starts, rows = self._rotations
-        i = bisect_right(starts, moment) - 1
-        if i < 0 or not rows[i].members:
+        rotation = self._rotation(moment)
+        if rotation is None:
             return None
-        who = rows[i].standby(rows[i].number(moment, self.zone))
+        who = rotation.standby(rotation.number(moment, self.zone))
         away = None if who is None else self._absence(who, moment)
         if away is None:
             return who
@@ -274,10 +311,9 @@ class Rules:
         return away.cover if covered else None
 
     def part_of(self, moment: dt.datetime) -> set:
-        """Everybody in the rotation that counts at ``moment`` or a later one, in
+        """Everybody in a rotation that counts at ``moment`` or a later one, in
         a shift that was loaded, or covering for one of them."""
-        starts, rows = self._rotations
-        people = {m for i, r in enumerate(rows)
+        people = {m for starts, rows in self._lines for i, r in enumerate(rows)
                   if i + 1 == len(rows) or starts[i + 1] > moment
                   for m in (*r.members, *r.standbys) if m is not None}
         people |= {s.contact for s in self.shifts}
@@ -290,7 +326,7 @@ class Rules:
         start, end = start.astimezone(UTC), end.astimezone(UTC)
         if end <= start:
             return []
-        hours = self._open(start, end) if self.hours else []
+        hours = self._open(start, end, self.hours) if self.hours else []
         opens = [a for a, _ in hours]
         shifts = [s for s in self.shifts if s.start < end and s.end > start]
         cuts = [*self._cuts(start, end, hours), end]
@@ -301,8 +337,7 @@ class Rules:
                 if i < 0 or a >= hours[i][1]:
                     out.append(Span(a, b, OFF_HOURS))
                     continue
-            state, contact, source, reason, shift, instead_of = self._decide(a, shifts)
-            out.append(Span(a, b, state, contact, source, reason, shift, instead_of))
+            out.append(Span(a, b, *self._decide(a, shifts)))
         return joined(out)
 
     def at(self, now: dt.datetime) -> tuple[Span, bool, Span | None]:

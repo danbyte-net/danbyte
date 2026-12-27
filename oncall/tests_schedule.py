@@ -235,7 +235,8 @@ class RandomTests(SimpleTestCase):
             zone,
             tuple(Rotation(begin.date() + dt.timedelta(days=n * 11 - rnd.randrange(12)),
                            dt.time(rnd.randrange(24), rnd.choice([0, 30])), rnd.randrange(1, 9),
-                           tuple(rnd.sample("abcdef", rnd.randrange(1, 6))))
+                           tuple(rnd.sample("abcdef", rnd.randrange(1, 6))),
+                           name=rnd.choice(["", "", "Day", "Night"]), hours=hours())
                   for n in range(rnd.randrange(4))),
             tuple(Shift(n, rnd.choice("abcdef"), *period(), cover=rnd.random() < 0.4, made=moment())
                   for n in range(rnd.randrange(6))),
@@ -305,3 +306,61 @@ class StandbyTests(SimpleTestCase):
     def test_a_standby_is_part_of_the_team(self):
         self.assertEqual(self.rules().part_of(utc("2027-01-04T09:00")),
                          {"anna", "bo", "carla", "david"})
+
+
+class SeveralRotationsTests(SimpleTestCase):
+    """Days for a week with Anna and Bo, nights with Carla and David."""
+
+    DAYS = {str(d): [["08:00", "20:00"]] for d in range(7)}
+    NIGHTS = {str(d): [["00:00", "08:00"], ["20:00", "24:00"]] for d in range(7)}
+
+    def rules(self, *more, day=None, **kw):
+        first = dt.date(2027, 1, 4)
+        return Rules(CPH, (
+            Rotation(first, dt.time(8), 7, ("anna", "bo"), ("eva", None), "Day", day or self.DAYS),
+            Rotation(first, dt.time(20), 7, ("carla", "david"), (), "Night", self.NIGHTS),
+            *more), **kw)
+
+    def test_day_and_night(self):
+        spans = self.rules().spans(utc("2027-01-09T07:00"), utc("2027-01-12T07:00"))
+        self.assertEqual([(*r, s.rotation) for r, s in zip(read(spans), spans, strict=True)], [
+            ("01-09 07:00", "anna", "Day"), ("01-09 19:00", "carla", "Night"),
+            ("01-10 07:00", "anna", "Day"), ("01-10 19:00", "carla", "Night"),
+            ("01-11 07:00", "bo", "Day"), ("01-11 19:00", "david", "Night")])
+
+    def test_who_is_next_and_the_standby_are_of_the_rotation_that_counts(self):
+        rules, day, night = self.rules(), utc("2027-01-05T12:00"), utc("2027-01-05T22:00")
+        self.assertEqual(rules.order(day), ["anna", "bo"])
+        self.assertEqual(rules.order(night), ["carla", "david"])
+        self.assertEqual((rules.standby(day), rules.standby(night)), ("eva", None))
+        self.assertEqual(rules.part_of(day), {"anna", "bo", "carla", "david", "eva"})
+        span, _, after = rules.at(day)
+        self.assertEqual((span.contact, after.contact), ("anna", "carla"))
+
+    def test_hours_that_leave_a_gap(self):
+        rules = self.rules(day={str(d): [["10:00", "20:00"]] for d in range(7)})
+        spans = rules.spans(utc("2027-01-05T07:00"), utc("2027-01-05T10:00"))
+        self.assertEqual(read(spans), [("01-05 07:00", "nobody"), ("01-05 09:00", "anna")])
+
+    def test_one_with_hours_goes_before_one_without(self):
+        always = Rotation(dt.date(2027, 1, 4), dt.time(8), 1, ("zoe",))
+        rules = Rules(UTC, (always, Rotation(
+            dt.date(2027, 1, 4), dt.time(8), 1, ("carla",), (), "Night", self.NIGHTS)))
+        spans = rules.spans(utc("2027-01-05T08:00"), utc("2027-01-06T08:00"))
+        self.assertEqual(read(spans), [("01-05 08:00", "zoe"), ("01-05 20:00", "carla")])
+
+    def test_a_new_order_replaces_only_its_own(self):
+        later = Rotation(dt.date(2027, 1, 6), dt.time(8), 1, ("eva",), (), "Day", self.DAYS)
+        rules = self.rules(later)
+        self.assertEqual([rules.at(utc(t))[0].contact for t in (
+            "2027-01-05T12:00", "2027-01-05T22:00", "2027-01-06T12:00", "2027-01-06T22:00")],
+            ["anna", "carla", "eva", "carla"])
+
+    def test_away_is_covered_from_the_same_rotation(self):
+        away = Absence("carla", utc("2027-01-01T00:00"), utc("2027-02-01T00:00"))
+        span, _, _ = self.rules(absences=(away,)).at(utc("2027-01-05T22:00"))
+        self.assertEqual((span.contact, span.instead_of, span.rotation), ("david", "carla", "Night"))
+
+    def test_the_night_the_clocks_change(self):
+        spans = self.rules().spans(utc("2027-03-27T12:00"), utc("2027-03-28T12:00"))
+        self.assertEqual([s.start for s in spans[1:]], [utc("2027-03-27T19:00"), utc("2027-03-28T06:00")])

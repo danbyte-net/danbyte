@@ -47,7 +47,7 @@ def protect_while_used(collector, field, sub_objs, using) -> None:
     Two days on, it has in every time zone."""
     def still(rows):
         newer = OnCallRotation.objects.filter(
-            team=models.OuterRef("rotation__team"),
+            team=models.OuterRef("rotation__team"), name=models.OuterRef("rotation__name"),
             starts_on__gt=models.OuterRef("rotation__starts_on"),
             starts_on__lt=timezone.now().date() - dt.timedelta(days=1))
         return rows.filter(~models.Exists(newer)).select_related("rotation__team")
@@ -114,6 +114,13 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         "Mails about alerts are always sent at once.",
     )
 
+    holiday_calendar = models.ForeignKey(
+        "monitoring.HolidayCalendar", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="oncall_teams",
+        help_text="Its days are shown on the calendar, and are no workdays for mails about "
+        "turns.",
+    )
+
     class Meta:
         verbose_name = "on-call team"
         ordering = ["name"]
@@ -130,11 +137,19 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
 
 
 class OnCallRotation(TimestampedModel):
-    """The order of a team from ``starts_on`` until its next rotation starts."""
+    """The order of a team from ``starts_on`` until the next rotation with the
+    same name starts. Rotations with other names, such as one for the day and one
+    for the night, count beside it, each in its own hours."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
     team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="rotations")
+    name = models.CharField(max_length=64, blank=True, default="", db_default="")
+    hours = models.JSONField(
+        default=dict, blank=True, db_default={},
+        help_text="Weekly hours in which it counts, keyed 0 (Mon) to 6 (Sun), on the clock "
+        "of the team. Empty = always.",
+    )
     starts_on = models.DateField()
     handover_time = models.TimeField(default=dt.time(8))
     turn_days = models.PositiveSmallIntegerField(
@@ -144,12 +159,12 @@ class OnCallRotation(TimestampedModel):
         verbose_name = "on-call rotation"
         ordering = ["starts_on"]
         constraints = [
-            models.UniqueConstraint(fields=["team", "starts_on"],
+            models.UniqueConstraint(fields=["team", "name", "starts_on"],
                                     name="uniq_oncallrotation_team_start"),
         ]
 
     def __str__(self) -> str:
-        return f"Rotation from {self.starts_on}"
+        return f"{self.name or 'Rotation'} from {self.starts_on}"
 
     @property
     def member_contacts(self) -> list:
@@ -265,6 +280,8 @@ class OnCallTurn(models.Model):
     instead_of = models.ForeignKey(
         "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     instead_of_name = models.CharField(max_length=128, blank=True, default="")
+    #: The name of its rotation.
+    rotation = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     class Meta:
         verbose_name = "on-call turn"

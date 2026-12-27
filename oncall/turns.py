@@ -77,7 +77,7 @@ def _record(tenant, now) -> tuple[int, int]:
 
 def _answer(row) -> tuple:
     return (row.state, row.contact_id, row.source or None, row.reason or None, row.shift_id,
-            row.instead_of_id)
+            row.instead_of_id, row.rotation)
 
 
 def _row(team, span: sc.Span, contacts) -> OnCallTurn:
@@ -88,4 +88,4 @@ def _row(team, span: sc.Span, contacts) -> OnCallTurn:
         tenant_id=team.tenant_id, team=team, start=span.start, end=span.end, state=span.state,
         contact_id=span.contact, contact_name=name(span.contact), source=span.source or "",
         reason=span.reason or "", shift_id=span.shift, instead_of_id=span.instead_of,
-        instead_of_name=name(span.instead_of))
+        instead_of_name=name(span.instead_of), rotation=span.rotation)

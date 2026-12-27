@@ -65,7 +65,7 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
         rows = members[r.pk]
         rotations[r.team_id].append(sc.Rotation(
             r.starts_on, r.handover_time, r.turn_days, tuple(m for m, _ in rows),
-            tuple(s for _, s in rows)))
+            tuple(s for _, s in rows), r.name, r.hours or {}))
     shifts = defaultdict(list)
     for s in OnCallShift.objects.filter(team__in=ids, start__lt=end, end__gt=start):
         shifts[s.team_id].append(sc.Shift(
@@ -105,6 +105,7 @@ def now_of(teams, now: dt.datetime) -> dict:
             "start": span.start,
             "end": span.end if ends else None,
             "reason": span.reason,
+            "rotation": span.rotation,
             "next": after and {
                 "contact": None if after.state == sc.GAP else roster.person(after.contact),
                 "start": after.start},
@@ -132,7 +133,8 @@ def _past(rules, rows, start, end) -> list:
         # A contact deleted since is known by name alone.
         out.append(sc.Span(
             a, b, row.state, row.contact_id or row.contact_name or None, row.source or None,
-            row.reason or None, row.shift_id, row.instead_of_id or row.instead_of_name or None))
+            row.reason or None, row.shift_id, row.instead_of_id or row.instead_of_name or None,
+            row.rotation))
         at = b
     if at < end:
         out += rules.spans(at, end)
