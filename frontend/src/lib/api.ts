@@ -13476,8 +13476,13 @@ export interface NotificationChannel {
   match_prefix: string | null
   match_ip: string | null
   match_device: string | null
-  /** Mail channels: the teams whose person on call gets the mail (#245). */
+  /** Email: their person on call gets the mail. Microsoft Teams: is mentioned
+   *  (#245). */
   oncall_teams?: { id: string; name: string; color: string }[]
+  /** Microsoft Teams: a message when somebody else comes on call. */
+  oncall_turns?: boolean
+  /** Microsoft Teams: a message for each problem reported to the teams. */
+  oncall_problems?: boolean
   /** Only alerts of these. Empty is no limit. */
   sites?: { id: string; name: string }[]
   roles?: { id: string; name: string; color?: string }[]

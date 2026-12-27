@@ -2478,6 +2478,17 @@
       "docs": "features/planning/boards/#personal-emails-the-bell-mentions"
     },
     {
+      "key": "prefs.teams",
+      "label": "Microsoft Teams",
+      "description": "Whom Teams mentions when you are on call",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": ["teams", "microsoft", "on-call", "mention", "entra"],
+      "fields": ["Microsoft account"],
+      "scopes": ["user"],
+      "docs": "monitoring/notifications/#microsoft-teams"
+    },
+    {
       "key": "prefs.sidebar",
       "label": "Sidebar",
       "description": "Hide and reorder menu sections and pages",

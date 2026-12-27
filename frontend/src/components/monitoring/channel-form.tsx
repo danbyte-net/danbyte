@@ -68,6 +68,8 @@ const idsOf = (rows: readonly { id: string }[] | undefined) =>
   (rows ?? []).map((r) => r.id)
 
 const URL_KINDS: ChannelKind[] = ["slack", "teams", "discord", "webhook"]
+/** The kinds that can tell the person on call. */
+const ONCALL_KINDS: ChannelKind[] = ["email", "teams"]
 
 export function ChannelForm({
   channel,
@@ -136,11 +138,15 @@ export function ChannelForm({
   const [tagIds, setTagIds] = useState(() =>
     (channel?.tags ?? []).map((t) => t.id)
   )
+  const [tellTurns, setTellTurns] = useState(channel?.oncall_turns ?? false)
+  const [tellProblems, setTellProblems] = useState(
+    channel?.oncall_problems ?? true
+  )
   const seesTeams = canDo("oncallteam", "view")
   const teams = useQuery({
     queryKey: ["oncall", "teams"],
     queryFn: () => apiAll<OnCallTeam>("/api/oncall/teams/"),
-    enabled: kind === "email" && seesTeams,
+    enabled: ONCALL_KINDS.includes(kind) && seesTeams,
   })
   const sites = useSiteOptions()
   const roles = useQuery({
@@ -168,6 +174,34 @@ export function ChannelForm({
     return {}
   }
 
+  const teamsField = seesTeams && (
+    <Field
+      label="On-call teams"
+      info={
+        kind === "teams"
+          ? "The person on call in each team is mentioned in alerts, with a button to acknowledge."
+          : "The person on call in each team gets the mail."
+      }
+      error={fieldErrors.oncall_team_ids}
+    >
+      <IdMultiSelect
+        options={withKnown(
+          (teams.data?.results ?? []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            color: t.color,
+          })),
+          channel?.oncall_teams
+        )}
+        value={teamIds}
+        onChange={setTeamIds}
+        placeholder="Add team…"
+        searchPlaceholder="Search teams…"
+        emptyText="No on-call teams."
+      />
+    </Field>
+  )
+
   const save = useMutation({
     mutationFn: () => {
       const body = {
@@ -186,9 +220,13 @@ export function ChannelForm({
         status_change_interval_minutes: Number(statusInterval) || 30,
         match_prefix: scopeKind === "prefix" ? matchPrefix : null,
         match_device: scopeKind === "device" ? matchDevice : null,
-        // Only a mail channel has them.
-        oncall_team_ids:
-          kind !== "email" ? [] : seesTeams ? teamIds : undefined,
+        oncall_team_ids: !ONCALL_KINDS.includes(kind)
+          ? []
+          : seesTeams
+            ? teamIds
+            : undefined,
+        oncall_turns: kind === "teams" && teamIds.length > 0 && tellTurns,
+        oncall_problems: tellProblems,
         site_ids: siteIds,
         role_ids: roleIds,
         tag_ids: tagIds,
@@ -283,6 +321,28 @@ export function ChannelForm({
               />
             )}
 
+            {kind === "teams" && (
+              <>
+                {teamsField}
+                {teamIds.length > 0 && (
+                  <Field label="Also send">
+                    <div className="grid gap-2">
+                      <FormCheckbox
+                        label="Problems that users report to these teams"
+                        checked={tellProblems}
+                        onChange={setTellProblems}
+                      />
+                      <FormCheckbox
+                        label="When somebody else comes on call"
+                        checked={tellTurns}
+                        onChange={setTellTurns}
+                      />
+                    </div>
+                  </Field>
+                )}
+              </>
+            )}
+
             {kind === "pagerduty" && (
               <FormText
                 label="Routing key"
@@ -343,29 +403,7 @@ export function ChannelForm({
 
             {kind === "email" && (
               <>
-                {seesTeams && (
-                  <Field
-                    label="On-call teams"
-                    info="The person on call in each team gets the mail."
-                    error={fieldErrors.oncall_team_ids}
-                  >
-                    <IdMultiSelect
-                      options={withKnown(
-                        (teams.data?.results ?? []).map((t) => ({
-                          id: t.id,
-                          name: t.name,
-                          color: t.color,
-                        })),
-                        channel?.oncall_teams
-                      )}
-                      value={teamIds}
-                      onChange={setTeamIds}
-                      placeholder="Add team…"
-                      searchPlaceholder="Search teams…"
-                      emptyText="No on-call teams."
-                    />
-                  </Field>
-                )}
+                {teamsField}
                 {/* Shared Field + Textarea rather than FormTextarea: the native
                     `required` guard is part of this form's behaviour and
                     FormTextarea does not forward it. */}

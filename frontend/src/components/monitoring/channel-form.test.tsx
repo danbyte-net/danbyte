@@ -163,10 +163,30 @@ describe("ChannelForm on call (#245)", () => {
     })
   })
 
-  it("offers teams for a mail channel only", () => {
+  it("offers no teams where nobody can be mentioned", () => {
     renderForm(channel({ kind: "slack", url_set: true }))
     expect(screen.queryByText("On-call teams")).toBeNull()
     screen.getByText("Device roles")
+  })
+
+  it("sends what else a Teams channel gets", async () => {
+    renderForm(channel({ kind: "teams", url_set: true, oncall_teams: [TEAM] }))
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "When somebody else comes on call" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Save channel" }))
+    await waitFor(() => expect(sentBody()).toBeTruthy())
+    expect(sentBody()).toMatchObject({
+      oncall_team_ids: ["t1"],
+      oncall_turns: true,
+      oncall_problems: true,
+    })
+  })
+
+  it("asks what else to send only with a team", () => {
+    renderForm(channel({ kind: "teams", url_set: true }))
+    screen.getByText("On-call teams")
+    expect(screen.queryByText("Also send")).toBeNull()
   })
 
   it("shows what the server refused at the field, and keeps the form", async () => {
