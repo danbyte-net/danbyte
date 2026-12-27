@@ -15,7 +15,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { EmptyState } from "@/components/empty-state"
-import { KvCard, dash, mono } from "@/components/kv-card"
+import { KvCard, KvTable, dash, mono } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { SeverityBadge } from "@/components/monitoring/severity-badge"
@@ -23,6 +23,7 @@ import { OnCallProgressText } from "@/components/oncall/alert-mails"
 import { OnCallAvatar } from "@/components/oncall/person"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -366,6 +367,7 @@ const CHANGED: Record<string, string | undefined> = {
  * the answer, and not on the page. */
 function Facts({ problem: p }: { problem: ProblemDetail }) {
   const f: ProblemFacts = p.facts
+  const kind = kindOf(p.object.object_type)
   const moment = useMoment()
   const row = (label: string, v: string | undefined, m = false): KvRow[] =>
     v === undefined
@@ -442,9 +444,27 @@ function Facts({ problem: p }: { problem: ProblemDetail }) {
   ]
   return (
     <>
-      {rows.length > 0 && (
-        <KvCard title={kindOf(p.object.object_type).one} rows={rows} />
-      )}
+      <Section
+        title={kind.one}
+        actions={
+          p.object.id && (
+            <Button size="xs" variant="outline" asChild>
+              <Link to={kind.to} params={{ id: p.object.id }}>
+                Open {kind.one.toLowerCase()}
+              </Link>
+            </Button>
+          )
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <KvTable
+            rows={[
+              { label: "Name", value: <ProblemObjectLink object={p.object} /> },
+              ...rows,
+            ]}
+          />
+        </div>
+      </Section>
       {f.alerts && (
         <Section title="Open alerts">
           <SimpleTable
