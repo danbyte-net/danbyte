@@ -64,6 +64,7 @@ const ROWS: Row[] = [
   ["service-templates", "Service templates", "IPAM", "/api/service-templates/"],
   ["fhrp-groups", "FHRP groups", "IPAM", "/api/fhrp-groups/"],
   ["nat-rules", "NAT rules", "IPAM", "/api/nat-rules/"],
+  ["nat-addresses", "Device and VM · Reached through NAT", "IPAM", "/api/nat-rules/", sub],
   ["macs", "MAC addresses", "IPAM", null],
   ["device-ips", "Device · IPs", "IPAM", "/api/ips/", sub],
   ["interface-ips", "Interface · IPs", "IPAM", "/api/ips/", sub],

@@ -246,6 +246,8 @@ import { Switch } from "@/components/ui/switch"
 import { ProviderFactsCard } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { deviceConnectHost } from "@/lib/connect-host"
+import { useHostAddresses } from "@/lib/host-addresses"
+import { natAddressRows } from "@/components/nat-addresses"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
 import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
 import {
@@ -1189,6 +1191,7 @@ function DeviceOverview({
 }) {
   const { humanIds, canDo } = useMe()
   const { overview: found } = useHostFindings({ kind: "device", id: d.id })
+  const reached = useHostAddresses({ kind: "device", id: d.id })
   const nav = useNavigate({ from: "/devices/$id" })
   const ioMemberships = useQuery({
     queryKey: ["io-devices", "device", d.id],
@@ -1737,6 +1740,7 @@ function DeviceOverview({
       ),
       copy: d.primary_ip?.ip_address || undefined,
     },
+    ...natAddressRows(reached.data),
     {
       label: "DNS name",
       value: (
