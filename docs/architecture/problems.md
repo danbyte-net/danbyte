@@ -90,7 +90,7 @@ A problem goes through the steps of [on-call](on-call.md#alerts), beside alerts.
 | Hears that it is over | Everybody who got it | Only when nobody took it, and not who closed it |
 
 - A joined report sends nothing. When it says that everybody is affected, and no report before it did, the steps start again.
-- **Hours.** The rule says when a problem may wake somebody: when everybody is affected, always, or never. This is asked at every step. A problem reported at 15:55 doesn't go on to the second at 16:10 when the hours end at 16:00. It starts again when they begin. `looked_at` is that moment. A team that waits for its own hours waits here too.
+- **Hours.** The rule says when a problem may wake somebody: when everybody is affected, always, or never. This is asked at every step. A problem reported at 15:55 doesn't go on to the second at 16:10 when the hours end at 16:00. It starts again when they begin. `looked_at` is that moment. A team that waits for its own hours is never asked outside them, also when everybody is affected or the rule says always. Whoever took a problem hears by the bell only when it becomes everybody.
 - The link of the mail takes the problem, as the contact. The page shows what stood in the mail.
 
 ## Who hears what {#mail}

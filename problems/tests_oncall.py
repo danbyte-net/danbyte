@@ -23,7 +23,7 @@ from oncall.models import AlertDelivery, OnCallAlert, OnCallShift, OnCallTeam
 
 from . import when
 from .models import Problem, ProblemReport, ProblemRule
-from .tests_base import Base, P
+from .tests_base import MIN, Base, P
 
 NEVER = {"0": [["00:00", "00:01"]]}
 LINK = "/api/oncall/acknowledge/"
@@ -122,6 +122,59 @@ class StepTests(Base):
                 self.rule.night, self.rule.hours = night, hours
                 quiet = when.quiet_until(self.rule, affected, when.zone_of(self.net), timezone.now())
                 self.assertEqual(quiet is None, asked)
+
+    def test_joined_by_everybody_at_night_answers_now(self):
+        ProblemRule.objects.update(hours=closed_now())
+        self.report(self.uma)
+        self.login(self.user("a"))
+        url = f"{P}{self.the_problem().pk}/join/"
+        self.assertEqual(self.do(url, affected="everybody")["looked_at"], "now")
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_a_team_that_waits_for_its_hours_is_never_woken(self):
+        """Not when everybody is affected, and not when the rule says always."""
+        self.net.hours, self.net.outside_hours = closed_now(), "wait"
+        self.net.save()
+        begins = steps.Book([self.net], self.now).span(self.net, self.now).end
+        for night in ("everybody", "always"):
+            with self.subTest(night):
+                Problem.objects.all().delete()
+                mail.outbox.clear()
+                ProblemRule.objects.update(night=night, hours={})
+                self.login(self.uma)
+                said = self.about(self.dev)["looked_at"]
+                self.assertEqual({dt.datetime.fromisoformat(str(at)) for at in said.values()},
+                                 {begins})
+                # One person first, then everybody, by a report and by joining.
+                answers = [self.report(self.uma)]
+                p = self.the_problem()
+                self.login(self.user(f"{night}-a"))
+                answers.append(self.do(f"{P}{p.pk}/join/", affected="everybody"))
+                answers.append(self.report(self.user(f"{night}-b"), affected="everybody"))
+                for got in answers:
+                    self.assertEqual(dt.datetime.fromisoformat(str(got["looked_at"])), begins)
+                p.refresh_from_db()
+                self.assertEqual((p.affected, p.looked_at), ("everybody", begins))
+                self.assertIn("raised", p.events.values_list("kind", flat=True))
+                self.later(60)
+                self.later(600)
+                steps.run(self.tenant.pk, begins - MIN)
+                self.assertEqual(self.to(), [])
+                steps.run(self.tenant.pk, begins + MIN)
+                self.assertEqual(self.to(), ["anna"])
+
+    def test_raised_while_taken_mails_nobody_at_night(self):
+        self.net.hours, self.net.outside_hours = closed_now(), "wait"
+        self.net.save()
+        self.report(self.uma)
+        self.login(self.admin)
+        self.do(f"{P}{self.the_problem().pk}/take/", 200)
+        self.to()
+        self.report(self.user("a"), affected="everybody")
+        self.later(60)
+        self.assertEqual(self.to(), [])
+        self.assertTrue(Notification.objects.filter(
+            user=self.admin, kind="problem").exists())
 
     def test_a_step_doesnt_run_on_into_the_night(self):
         self.report(self.uma)

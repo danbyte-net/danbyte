@@ -624,7 +624,9 @@ def join(request, pk):
         report = work.join(request.user, problem, **said.validated_data)
     except work.Refused as err:
         return _refused(err)
-    now = timezone.now()
+    # As it is after joining: more may be affected now.
+    problem, now = report.problem, timezone.now()
+    at = when.looked_at(problem.rule, problem.team, problem.affected, now)
     return Response({
         "id": str(report.pk), "number": report.code, "joined": True,
-        "looked_at": when.said(problem.looked_at or now, now)}, status=201)
+        "looked_at": when.said(at, now)}, status=201)
