@@ -560,6 +560,16 @@ def _mask_names(rows: list[dict], q: str, user, tenant) -> list[dict]:
     return [r for r in rows if (r["object_type"], r["object_id"]) not in dropped]
 
 
+def hits_of(q: str, types: list[str], user, tenant) -> list[tuple[str, str]]:
+    """``(type, id)`` of what ``q`` finds among ``types``, best first: only rows
+    the user may view, and none found by a name they may not read. For a field
+    that offers objects."""
+    rows = ranked_candidates(q, {"type": types}, tenant)
+    rows = _drop_hidden_matches(_allowed(rows, user, tenant), q, user, tenant)
+    return [(r["object_type"], str(r["object_id"]))
+            for r in _mask_names(rows, q, user, tenant)]
+
+
 def _redact_controllers(rows: list[dict], user, tenant) -> None:
     """A station's and an I/O system's line names its controller (#570): only
     to a reader who may view that device."""

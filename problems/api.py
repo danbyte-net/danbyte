@@ -38,7 +38,7 @@ from auth_api import rbac
 from oncall import steps
 from oncall.models import AlertDelivery, OnCallTeam
 
-from . import about, access, known, parts, when, work
+from . import about, access, known, parts, pick, when, work
 from .kinds import KINDS, as_uuid, find, live_names
 from .models import AFFECTED, RANK, Problem, ProblemEvent, ProblemReport
 
@@ -581,6 +581,25 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         return did
 
     # ── parts ──
+
+    def _worked_on(self):
+        """The problem, for somebody who works on it: also to read what only
+        they need."""
+        found = self.get_queryset("change").filter(pk=self.kwargs["pk"]).first()
+        if found is None:
+            raise NotFound()
+        return found
+
+    @extend_schema(summary="Parts to name on a problem", tags=["problems"],
+                   parameters=[OpenApiParameter("search", OpenApiTypes.STR)],
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="parts")
+    def offer_parts(self, request, pk=None):
+        """The parts of its object in groups, with ``search`` the matches there and
+        then elsewhere. A part with an open alert comes first, then one changed in
+        the last 7 days."""
+        return Response({"groups": pick.offered(
+            request, self._worked_on(), request.query_params.get("search", ""))})
 
     @extend_schema(summary="Suspect a part", tags=["problems"], request=PartSerializer,
                    responses=OpenApiTypes.OBJECT)
