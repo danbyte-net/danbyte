@@ -309,6 +309,13 @@ class ToPagerDutyTests(Both):
         self.assertIsNone(self.row())
         self.assertIsNotNone(self.row(again))
 
+    def test_sent_again_after_an_end_that_was_refused(self):
+        self.answers = [503]
+        self.fire(self.a, event="resolved")
+        self.assertIsNotNone(self.row().over_at)
+        self.fire(self.a)
+        self.assertIsNone(self.row().over_at)
+
     def test_the_end_takes_the_row(self):
         self.resolve(self.a)
         self.fire(self.a, event="resolved")

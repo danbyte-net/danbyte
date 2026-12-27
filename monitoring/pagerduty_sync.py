@@ -113,6 +113,8 @@ def _keep(channel, alert, event):
                     row.over_at = now
                     row.save(update_fields=["over_at"])
                 return row
+            # One that was over and is sent again is a new incident.
+            _rows(channel).filter(alert=alert, over_at__isnull=False).delete()
             return _rows(channel).get_or_create(channel=channel, alert=alert, defaults={
                 "tenant_id": channel.tenant_id, "dedup_key": alert.dedup_key, "sent_at": now})[0]
     except DatabaseError:
