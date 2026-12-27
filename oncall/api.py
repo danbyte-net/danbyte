@@ -59,7 +59,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import roster, workday
+from . import roster, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -373,7 +373,9 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
         if obj.pk not in known:
             page = getattr(self.parent, "instance", None)
             page = page if isinstance(page, list) and obj in page else [obj]
-            known.update(roster.now_of(page, timezone.now()))
+            request = self.context.get("request")
+            known.update(roster.now_of(
+                page, timezone.now(), request and takeover.viewer(request, page)))
         return known[obj.pk]
 
     def get_effective_timezone(self, obj) -> str:
@@ -417,6 +419,20 @@ class TeamPickerSerializer(NumIdModelSerializer):
         fields = ["id", "numid", "name", "color"]
 
 
+class TakeOverSerializer(serializers.Serializer):
+    contact_id = ContactField(source="contact", required=False, allow_null=True,
+                              help_text="Who takes over. Left out: yourself.")
+    until = serializers.DateTimeField(required=False, allow_null=True,
+                                      help_text="Left out: until this turn ends.")
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    instead_of_id = serializers.UUIDField(
+        source="instead_of", required=False, allow_null=True,
+        help_text="Who you take over from. Refused when somebody else is on call by now.")
+
+    def validate_until(self, value):
+        return value and _sane(value)
+
+
 class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet):
     """On-call teams. The people in them read with name, phone and email, also
     for somebody without the right on contacts."""
@@ -426,7 +442,9 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         "holiday_calendar").order_by(
         NATURAL_NAME)
     serializer_class = TeamSerializer
-    rbac_action_map = {"bulk_delete": "delete", "test": "change"}
+    # Taking over is decided in oncall.takeover: people of the team may.
+    rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
+                       "give_back": "view"}
 
     @extend_schema(summary="Send a test mail to the person on call now", request=None,
                    responses=OpenApiTypes.OBJECT)
@@ -435,6 +453,30 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         from .alerts_api import send_test
 
         return send_test(self.get_object())
+
+    @extend_schema(summary="Take over from the person on call now", request=TakeOverSerializer,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="take-over")
+    def take_over(self, request, pk=None):
+        """People of the team for themselves, until the turn is over. With the
+        right to change the team anybody, as long as it takes."""
+        team = self.get_object()
+        said = TakeOverSerializer(data=request.data, context=self.get_serializer_context())
+        said.is_valid(raise_exception=True)
+        takeover.take_over(request, team, shift_line, **said.validated_data)
+        return self._now(request, team)
+
+    @extend_schema(summary="Give the turn back that was taken over", request=None,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="give-back")
+    def give_back(self, request, pk=None):
+        team = self.get_object()
+        takeover.give_back(request, team, shift_line)
+        return self._now(request, team)
+
+    def _now(self, request, team) -> Response:
+        return Response(roster.now_of(
+            [team], timezone.now(), takeover.viewer(request, [team]))[team.pk])
 
     def get_serializer_class(self):
         if self.action == "list" and self.request.query_params.get("picker") == "1":
@@ -462,6 +504,12 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
                 serializer.save(tenant=tenant, owning_site_id=next(iter(sites)))
                 return
         super().perform_create(serializer)
+
+
+def shift_line(shift) -> str:
+    kind = "cover" if shift.is_cover else "shift"
+    start, end = (t.astimezone(UTC) for t in (shift.start, shift.end))
+    return f"{shift.contact.name}, {kind} {start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} UTC"
 
 
 # ─── rotations and shifts: parts of a team ───────────────────────────────────
@@ -587,10 +635,7 @@ class ShiftViewSet(_TeamPartViewSet):
         return super().list(request, *args, **kwargs)
 
     def line(self, obj) -> str:
-        kind = "cover" if obj.is_cover else "shift"
-        start, end = (t.astimezone(UTC) for t in (obj.start, obj.end))
-        return (f"{obj.contact.name}, {kind} {start:%Y-%m-%d %H:%M} to "
-                f"{end:%Y-%m-%d %H:%M} UTC")
+        return shift_line(obj)
 
 
 # ─── time away ───────────────────────────────────────────────────────────────
@@ -803,7 +848,7 @@ def current(request):
     teams = _teams(request)
     problem = mail_problem(teams)
     show, hide_empty = oncall_badge(_get_active_tenant(request))
-    now = roster.now_of(teams, timezone.now())
+    now = roster.now_of(teams, timezone.now(), takeover.viewer(request, teams))
     teams.sort(key=lambda t: _ORDER[now[t.pk]["state"]])  # by name within a state
     return Response({
         "enabled": show and bool(teams),

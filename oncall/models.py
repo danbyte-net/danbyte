@@ -363,11 +363,12 @@ class AlertDelivery(About, models.Model):
     ON_CALL, STANDBY, SECOND = "on_call", "standby", "second"
     FALLBACK, GAP = "fallback", "gap"
     RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
-    BEFORE, ENDED = "before", "ended"
+    BEFORE, ENDED, CHANGED = "before", "ended", "changed"
     REASONS = [
         (ON_CALL, "On call"), (STANDBY, "Standby"), (SECOND, "Second"), (FALLBACK, "Fallback"),
         (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
         (HANDOVER, "Handover"), (TEST, "Test"), (BEFORE, "Day before"), (ENDED, "End of turn"),
+        (CHANGED, "Take-over"),
     ]
     QUEUED, SENDING, SENT, FAILED, SKIPPED = "queued", "sending", "sent", "failed", "skipped"
     STATUSES = [
@@ -398,7 +399,8 @@ class AlertDelivery(About, models.Model):
     #: With ``round`` that of the :class:`OnCallAlert`. Empty: not one of the steps.
     step = models.PositiveSmallIntegerField(null=True, blank=True)
     round = models.PositiveSmallIntegerField(default=1)
-    #: Of a mail about a turn: when it begins, or for ENDED when it ended.
+    #: Of a mail about a turn: when it begins, for ENDED when it
+    #: ended, for CHANGED when somebody took over or gave it back.
     turn_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=STATUSES, default=QUEUED)
     error = models.CharField(max_length=300, blank=True, default="")

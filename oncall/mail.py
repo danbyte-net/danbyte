@@ -126,6 +126,14 @@ def prepare(mail) -> None:
                     team=d.team, alert__status="firing").exclude(state=OnCallAlert.OVER).count()}
 
 
+    changed = {d.team_id: d.team for d in mail.rows if d.reason == Delivery.CHANGED}
+    if changed:
+        for team, state in roster.now_of(changed.values(), timezone.now()).items():
+            mail.turns[team, Delivery.CHANGED] = {
+                **state, "mine": (state["contact"] or {}).get("id") == str(mail.contact.pk)
+                and state["state"] == sc.ON}
+
+
 def _around(book, spans, d, now) -> dict:
     """The turn a mail is about, and who comes after it. ``end`` is None when
     nothing changes in the time looked at."""
@@ -282,7 +290,22 @@ def _ended(team, turn, clock) -> tuple:
                   ("Open alerts", turn["waiting"] or "")]))
 
 
-_TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _ended}
+def _changed(team, state, clock) -> tuple:
+    """Somebody took over, or gave it back: who is on call now."""
+    if state["mine"]:
+        subject, said = "You are on call now", f"You are on call for {team.name} now."
+    elif state["state"] == sc.ON:
+        subject = f"{state['contact']['name']} is on call now"
+        said = f"{subject} for {team.name}, instead of you."
+    else:
+        subject, said = "You are no longer on call", f"You are no longer on call for {team.name}."
+    return f"{subject}: {team.name}", said, ek.facts([
+        ("Rotation", state["rotation"]),
+        ("Until", clock.at(state["end"]) if state["end"] else ""), ("Then", _then(state))])
+
+
+_TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _ended,
+         Delivery.CHANGED: _changed}
 
 
 def compose_test(team, contact) -> ek.Composed:

@@ -11,6 +11,7 @@ The endpoints behind [on-call](../../monitoring/on-call.md). Every field with it
 | Right | Gives |
 |---|---|
 | View *On-call teams* | The teams, the schedule, and **name, phone and email of the people on call**, also without the right on contacts |
+| View, for people of the team | [Taking over](../../monitoring/on-call.md#take-over) themselves until the turn ends, and giving it back |
 | Change *On-call teams* | The team, its rotations and its shifts |
 | *On-call absences* | Who is away. Its own right, because an absence counts in every team |
 
@@ -36,6 +37,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.
 - In `current/`, `next` is the next time somebody else is on call. `end` is empty when nothing changes in the next 100 days.
+- `cover` is set while a cover counts: its `shift_id`, and `instead_of`, who would be on call without it. `can_take_over` and `can_give_back` say what you may do.
 - `uses_fallback` says that an alert would go to the fallback now.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
@@ -60,7 +62,7 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 | `failed` | It can't be sent. The next person was asked |
 | `skipped` | Not sent, for example because there is no address. `error` says why |
 
-- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over) or `test`. `step` is 1, 2 or 3, and empty for the last four.
+- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back) or `test`. `step` is 1, 2 or 3, and empty for the last five.
 - `alert` is empty for a mail about a turn, a test and a root cause. `root_cause` then has the `id` and `name` of it.
 - `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
 
@@ -103,6 +105,8 @@ A token that is wrong or has ended answers 404 `This link has ended.` A link end
 | `/api/oncall/rotations/` | `team_id`, `starts_on`, `handover_time`, `turn_days` (1 to 90), and `member_ids` in order, 1 to 50. `name` and `hours` for [several beside each other](#several) |
 | `/api/oncall/shifts/` | `team_id`, `contact_id`, `start`, `end`, `is_cover`, `note`. Filters `team`, `from`, `to` |
 | `/api/oncall/absences/` | `contact_id`, `start`, `end`, `cover_id`, `note`. Filters `contact`, `from`, `to` |
+| `POST /api/oncall/teams/<id>/take-over/` | Somebody is on call from now on: `contact_id` (left out: yourself), `until` (left out: the end of the turn), `note`. With `instead_of_id` it is refused when somebody else is on call by now |
+| `POST /api/oncall/teams/<id>/give-back/` | Ends the cover that counts now |
 | `POST /api/oncall/people/` | `{"user_id"}` answers the `id` and `name` of the contact of a person, and makes it when there is none. Making one needs the right to add contacts |
 
 - To change a rotation from a later day, add a new one with that `starts_on` and the same `name`. The old one ends there, and the days before stay as they were.

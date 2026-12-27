@@ -603,7 +603,9 @@ def _oncall(*rows, minutes=None):
             team_id=EXAMPLE_ID) for n, (reason, step, alert, incident) in enumerate(rows, 1)],
         token="example", link_hash="", next_minutes=minutes, turns={
             (EXAMPLE_ID, "before"): turn, (EXAMPLE_ID, "handover"): turn,
-            (EXAMPLE_ID, "ended"): over}))
+            (EXAMPLE_ID, "ended"): over,
+            (EXAMPLE_ID, "changed"): {**turn, "state": "on", "mine": False,
+                                      "contact": {"name": "Carla Rossi"}}}))
 
 
 def _problem(**kw):
@@ -745,6 +747,8 @@ SAMPLES = [
            lambda: _oncall(("handover", None, None, None))),
     Sample("oncall_ended", "On call: your turn is over", _MO,
            lambda: _oncall(("ended", None, None, None))),
+    Sample("oncall_changed", "On call: somebody took over", _MO,
+           lambda: _oncall(("changed", None, None, None))),
     Sample("oncall_test", "On call: test", _MO, _oncall_test),
     Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
     Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),

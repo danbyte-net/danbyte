@@ -143,6 +143,8 @@ With several rotations the turns are counted per rotation, and per shift planned
 
 With `workday_mails`, `oncall/workday.py` moves the moment: `before` to the start of the last workday on an earlier day, the others to when the person is next at work. A day on the holiday calendar of the team is no workday. The hours are those of the contact, then of the profile, then Monday to Friday 08:00 to 17:00 on the clock of the team. Nothing is queued to wait: every minute asks again, so a change of the plan counts until the mail goes out.
 
+`changed` goes out when somebody takes over or gives back, whatever the team chose, to those it concerns but for whoever did it. It says who is on call when it is sent. Who got one gets no `handover` or `ended` mail for the same change.
+
 A `before` mail that couldn't be sent until the turn had begun is skipped.
 
 ## The acknowledge link {#link}
@@ -165,6 +167,8 @@ Whoever forwards the mail forwards the right to acknowledge its alerts, and noth
 ## Rights {#rights}
 
 - A rotation or shift is part of its team. Adding, changing or deleting one asks for *change* on the team and is logged on the team.
+- Taking over (`oncall/takeover.py`) makes a cover that starts now. People of the team may do it for themselves with *view* alone, until somebody else would be on call by the plan. They are its rotations from now on, its shifts that aren't over, its second and its fallback. Everything more asks for *change*.
+- A cover may be ended by who has it, by who would be on call without it, and with *change*. One that ran keeps its time, so the past stays right.
 - Viewing a team shows name, phone and email of its people, also people who are hidden from the reader elsewhere. Who to call must not depend on the right on contacts.
 - So a contact id is only taken when the writer may view that contact, or it already is in a team they may view. Otherwise somebody could put any id in a team to read its phone number.
 - An absence reaches the teams of every site. A right limited to sites only reads it.

@@ -11,7 +11,7 @@ from django.test import SimpleTestCase
 
 from . import schedule as sc
 from . import steps, workday
-from .models import AlertDelivery, OnCallShift
+from .models import AlertDelivery, OnCallShift, OnCallTeam
 from .tests_steps import Alerts
 
 UTC = dt.UTC
@@ -320,3 +320,24 @@ class SendTests(Alerts):
         self.later(0)
         self.assertIn("Day", mail.outbox[0].body)
         self.assertEqual(self.to(), ["anna"])
+
+
+class ChangedMailTests(Alerts):
+    """Somebody took over: who is on call now, and no second mail about it."""
+
+    def test_both_are_told_once(self):
+        now = self.now
+        OnCallTeam.objects.filter(pk=self.net.pk).update(handover_mail=True, end_mail=True)
+        start = now - dt.timedelta(minutes=5)
+        OnCallShift.objects.create(tenant=self.tenant, team=self.net, contact=self.bo,
+                                   start=start, end=now + HOUR, is_cover=True)
+        for contact in (self.anna, self.bo):
+            AlertDelivery.objects.create(
+                tenant=self.tenant, team=self.net, contact=contact, contact_name=contact.name,
+                address=contact.email, reason="changed", turn_at=start, created_at=start)
+        steps.run(self.tenant.pk)
+        said = {m.to[0]: m for m in mail.outbox}
+        self.assertEqual(len(mail.outbox), 2, [m.subject for m in mail.outbox])
+        self.assertIn("You are on call now", said[self.bo.email].subject)
+        self.assertIn("Bo is on call now", said[self.anna.email].subject)
+        self.assertIn("instead of you", said[self.anna.email].body)

@@ -888,7 +888,7 @@ def _turn_mails(tenant_id, now) -> None:
         book, spans = roster.spans(teams, now - TURN_LOOK, now + TURN_LOOK, now)
         done = defaultdict(list)
         for d in Delivery.objects.filter(
-                team__in=teams, reason__in=ABOUT_TURNS, created_at__gte=now - TURN_LOOK):
+                team__in=teams, reason__in=[*ABOUT_TURNS, Delivery.CHANGED], created_at__gte=now - TURN_LOOK):
             done[d.team_id, d.contact_id, d.reason].append(d)
         messages = []
         for team in teams:
@@ -902,6 +902,10 @@ def _turn_mails(tenant_id, now) -> None:
                                          workday.holidays(team.holiday_calendar)):
                 if any(d.turn_at == at if reason == Delivery.BEFORE else d.created_at >= at
                        for d in done[team.pk, turn.contact, reason]):
+                    continue
+                # Told when somebody took over, or gave it back.
+                if reason != Delivery.BEFORE and any(
+                        d.created_at >= at for d in done[team.pk, turn.contact, Delivery.CHANGED]):
                     continue
                 messages.append(_message(tenant_id, team, book.contacts, turn.contact, reason,
                                          turn_at=at, created_at=now))

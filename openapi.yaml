@@ -63895,6 +63895,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/Team'
           description: ''
+  /api/oncall/teams/{id}/give-back/:
+    post:
+      operationId: oncall_teams_give_back_create
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      summary: Give the turn back that was taken over
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/oncall/teams/{id}/promote/:
     post:
       operationId: oncall_teams_promote_create
@@ -63930,6 +63958,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/take-over/:
+    post:
+      operationId: oncall_teams_take_over_create
+      description: |-
+        People of the team for themselves, until the turn is over. With the
+        right to change the team anybody, as long as it takes.
+      summary: Take over from the person on call now
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TakeOverRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TakeOverRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TakeOverRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/oncall/teams/{id}/test/:
     post:
@@ -177576,6 +177643,28 @@ components:
           writeOnly: true
       required:
       - tag_ids
+    TakeOverRequest:
+      type: object
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'Who takes over. Left out: yourself.'
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Left out: until this turn ends.'
+        note:
+          type: string
+          maxLength: 255
+        instead_of_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who you take over from. Refused when somebody else is on call
+            by now.
     Task:
       type: object
       description: |-

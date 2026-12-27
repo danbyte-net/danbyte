@@ -89,15 +89,20 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     return Roster(teams, rules, contacts, zones)
 
 
-def now_of(teams, now: dt.datetime) -> dict:
-    """``{team id: {state, contact, standby, start, end, reason, next}}``. ``end`` is null
-    when nothing changes in the next 100 days."""
+def now_of(teams, now: dt.datetime, viewer=None) -> dict:
+    """``{team id: {state, contact, standby, start, end, reason, cover, next}}``. ``end`` is
+    null when nothing changes in the next 100 days. With a ``viewer``
+    (:class:`oncall.takeover.Viewer`) also what they may do."""
+    from .takeover import without
+
     roster = load(teams, now - sc.LOOK, now + sc.LOOK)
     out = {}
     for team in roster.teams:
         rules = roster.rules[team.pk]
         span, ends, after = rules.at(now)
         standby = None if span.state == sc.OFF_HOURS else rules.standby(now)
+        covers = span.source == sc.COVER
+        under = without(rules, span.shift, now).contact if covers else None
         out[team.pk] = {
             "state": span.state,
             "contact": roster.person(span.contact),
@@ -106,9 +111,12 @@ def now_of(teams, now: dt.datetime) -> dict:
             "end": span.end if ends else None,
             "reason": span.reason,
             "rotation": span.rotation,
+            "cover": {"shift_id": str(span.shift), "instead_of": None if under == span.contact
+                      else roster.person(under)} if covers else None,
             "next": after and {
                 "contact": None if after.state == sc.GAP else roster.person(after.contact),
                 "start": after.start},
+            **(viewer.may(team, rules, span, under, now) if viewer else {}),
         }
     return out
 
