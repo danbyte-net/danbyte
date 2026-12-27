@@ -541,6 +541,32 @@ export function OnCallTeamForm({
                 error={fieldErrors.second_id}
               />
             )}
+            {members.length > 0 && Number(step) >= 1 && (
+              <Field label="Who gets the alert" group>
+                <SimpleTable
+                  data={[
+                    "The person on call",
+                    ...(hasStandby ? ["The standby"] : []),
+                    ...(then === "next" ? ["Next in the rotation"] : []),
+                    ...(then === "person"
+                      ? [second ? personOf(second) : "A person"]
+                      : []),
+                    "The fallback",
+                  ]}
+                  getRowKey={(_, i) => i}
+                  columns={[
+                    {
+                      id: "when",
+                      header: "When",
+                      className: "num",
+                      cell: (_, i) =>
+                        i === 0 ? "At once" : `After ${i * Number(step)} min`,
+                    },
+                    { id: "who", header: "Who", flex: true, cell: (w) => w },
+                  ]}
+                />
+              </Field>
+            )}
           </FormSection>
 
           <FormSection title="If nobody is on call" card>

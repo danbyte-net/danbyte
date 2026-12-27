@@ -19,7 +19,7 @@ export interface SimpleColumn<T> {
   id: string
   header: React.ReactNode
   cell: (row: T, index: number) => React.ReactNode
-  /** Absorb the extra horizontal space (CLAUDE.md elastic-column pattern). */
+  /** Absorb the extra horizontal space, shared when several columns do. */
   flex?: boolean
   /** Right-align the column (numbers, actions). */
   align?: "right"
@@ -61,6 +61,10 @@ export function SimpleTable<T>({
 }) {
   const [open, setOpen] = React.useState<React.Key | null>(null)
   const setMark = useSetMarks()
+  // Several elastic columns share the width: at 100% each, the first would
+  // take it all and push the others out of the table.
+  const elastic = columns.filter((c) => c.flex).length
+  const share = elastic > 1 ? { width: `${100 / elastic}%` } : undefined
   const span = columns.length + (renderExpanded ? 1 : 0)
   return (
     <ScrollFrame className={bare ? "" : "rounded-lg border border-border"}>
@@ -71,6 +75,7 @@ export function SimpleTable<T>({
             {columns.map((c) => (
               <TableHead
                 key={c.id}
+                style={c.flex ? share : undefined}
                 className={cn(
                   "text-xs",
                   c.flex ? "w-full" : "whitespace-nowrap",
@@ -120,6 +125,7 @@ export function SimpleTable<T>({
                     {columns.map((c) => (
                       <TableCell
                         key={c.id}
+                        style={c.flex ? share : undefined}
                         className={cn(
                           "py-2 text-sm",
                           c.flex

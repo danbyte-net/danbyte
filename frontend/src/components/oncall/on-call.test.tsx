@@ -331,6 +331,29 @@ describe("the team form", () => {
     })
   })
 
+  it("shows who gets the alert, the standby before the next one", async () => {
+    const rotation = {
+      ...TEAM.rotations[0],
+      members: [{ ...ANN, standby: EVE }, BEN],
+    }
+    show(
+      <OnCallTeamForm
+        team={{ ...TEAM, step_minutes: 15, rotations: [rotation] }}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    const row = async (who: string) =>
+      (await screen.findByText(who)).closest("tr")!.textContent
+    expect(await row("The person on call")).toContain("At once")
+    expect(await row("The standby")).toContain("After 15 min")
+    expect(
+      screen
+        .getAllByText("Next in the rotation")
+        .some((e) => e.closest("tr")?.textContent.includes("After 30 min"))
+    ).toBe(true)
+  })
+
   it("adds a new rotation from the next handover to one that runs", async () => {
     const begun = { ...TEAM.rotations[0], starts_on: "2020-01-06" }
     show(

@@ -24,7 +24,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
 | **Handover mail** | A mail to the person whose turn begins. The team must be on an [email channel](#mail) |
-| **If nobody acknowledges** | How many minutes each person has, and who comes after the standby: the next in the rotation, a person you choose, or the fallback |
+| **If nobody acknowledges** | How many minutes each person has, and who comes after the standby: the next in the rotation, a person you choose, or the fallback. The table below shows the order |
 
 A team without a rotation has only the shifts you add.
 
