@@ -687,6 +687,22 @@ class ReviewTests(SyncCase):
         self.assertEqual(sites, {"web-01": "West Europe", "lab-01": None})
         self.assertEqual(set(Prefix.objects.values_list("site__name", flat=True)), {"West Europe"})
 
+    def test_a_question_says_how_many_are_networks(self):
+        def asked():
+            rows = self.client.get(f"{self.url}places/").data["results"]
+            return {r["name"]: (r["count"], r["networks"]) for r in rows}
+
+        self.sync()
+        self.assertEqual(asked(), {"westeurope": (5, 2), "northeurope": (2, 1)})
+        names = ("web-01", "db-01", "app-01", "lab-01")
+        self.fake.remove(*names)
+        self.sync()
+        self.assertEqual(asked(), {"westeurope": (2, 2), "northeurope": (1, 1)})
+        self.fake.remove("lab-vnet")
+        self.fake.machine("solo", [], region="northeurope")
+        self.sync()
+        self.assertEqual(asked()["northeurope"], (1, 0))
+
     def test_an_answer_reaches_the_prefixes_that_are_there(self):
         self.sync()
         self.accept(self.change("new_prefix", "spoke-vnet"))

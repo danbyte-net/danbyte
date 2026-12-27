@@ -737,6 +737,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
         site_by_name = {}  # the source names the site itself
     warnings: list[str] = list(extra_warnings or [])
     nowhere: Counter = Counter()  # places nobody said the site of
+    nowhere_networks: Counter = Counter()  # how many of those are networks
     with transaction.atomic():
         # Clusters are containers - only materialise one when a guest actually
         # lands on it (so a review-mode source with nothing accepted stays
@@ -892,7 +893,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
 
         if post_fn is not None:
             post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts,
-                    seen=seen, fresh_changes=fresh_changes, unplaced=nowhere)
+                    seen=seen, fresh_changes=fresh_changes, unplaced=nowhere,
+                    unplaced_networks=nowhere_networks)
 
         # Guests gone from the hypervisor.
         grace = timedelta(days=source.auto_prune_after_days)
@@ -971,8 +973,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             f"this source's Address VRF."
         )
     source.record_skipped(warnings, summary=summary)
-    source.unplaced = [{"scope": scope, "name": name, "count": n}
-                       for (scope, name), n in sorted(nowhere.items())]
+    source.unplaced = [
+        {"scope": scope, "name": name, "count": n,
+         **({"networks": nowhere_networks[scope, name]} if source.kind == "azure" else {})}
+        for (scope, name), n in sorted(nowhere.items())]
     source.save(update_fields=["last_sync_at", "last_sync_status", "last_sync_error",
                                "last_sync_skipped", "unplaced"])
     for line in warnings:

@@ -49,6 +49,18 @@ export function VirtPlaces({ source }: { source: VirtualizationSource }) {
   )
 }
 
+/** "2 networks have no site yet", "1 VM and 2 networks have no site yet". */
+function withoutSite({ count, networks }: VirtPlaceQuestion): string {
+  // The last sync was before they were counted apart.
+  if (networks === undefined) return "VMs or networks there have no site yet"
+  const vms = count - networks
+  const said = [
+    vms && `${vms} VM${vms === 1 ? "" : "s"}`,
+    networks && `${networks} network${networks === 1 ? "" : "s"}`,
+  ].filter(Boolean)
+  return `${said.join(" and ")} ${count === 1 ? "has" : "have"} no site yet`
+}
+
 function PlaceQuestion({
   source,
   place,
@@ -128,7 +140,7 @@ function PlaceQuestion({
   // At Azure nothing waits: a VM or network without a site comes in anyway.
   const waiting =
     source.kind === "azure"
-      ? `${place.count} ${one ? "VM or network has" : "VMs and networks have"} no site yet`
+      ? withoutSite(place)
       : `${place.count} server${one ? "" : "s"} ${one ? "waits" : "wait"} for the answer`
   const siteName = sites.data?.results.find((s) => s.id === siteId)?.name
 

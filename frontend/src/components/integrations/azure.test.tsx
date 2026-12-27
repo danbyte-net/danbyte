@@ -55,6 +55,7 @@ const subscription = (id: string, name: string, chosen: boolean | null) => ({
 
 let listed: unknown[]
 let results: unknown[]
+let places: unknown[]
 const sent = (path: string, method = "POST") =>
   apiMock.mock.calls
     .filter(([p, init]) => p.endsWith(path) && init?.method === method)
@@ -72,9 +73,7 @@ beforeEach(() => {
       return Promise.resolve({ results: listed })
     if (path.endsWith("/places/"))
       return Promise.resolve({
-        results: [
-          { scope: "datacenter", name: "westeurope", count: 3, similar: [] },
-        ],
+        results: places,
         may_answer: true,
         may_create: true,
       })
@@ -235,14 +234,21 @@ it("lists the networks without the row of public addresses", async () => {
   expect(screen.queryByText("Public addresses")).toBeNull()
 })
 
-it("asks for a region without saying that anything waits", async () => {
-  const place = { scope: "datacenter", name: "westeurope", count: 3 }
+it.each([
+  [3, 2, "1 VM and 2 networks have no site yet."],
+  [3, 1, "2 VMs and 1 network have no site yet."],
+  [2, 2, "2 networks have no site yet."],
+  [1, 1, "1 network has no site yet."],
+  [1, 0, "1 VM has no site yet."],
+  [4, 0, "4 VMs have no site yet."],
+  [3, undefined, "VMs or networks there have no site yet."],
+])("says what has no site: %s, networks %s", async (count, networks, text) => {
+  const place = { scope: "datacenter", name: "westeurope", count, networks }
+  places = [{ ...place, similar: [] }]
   mountWithRouter(() => (
     <VirtPlaces source={{ ...SOURCE, unplaced: [place] }} />
   ))
-  expect(
-    await screen.findByText("3 VMs and networks have no site yet.")
-  ).toBeTruthy()
+  expect(await screen.findByText(text)).toBeTruthy()
 })
 
 it("asks for the secret again when the application changes", async () => {

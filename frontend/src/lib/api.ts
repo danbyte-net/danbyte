@@ -19045,6 +19045,8 @@ export interface VirtPlaceQuestion {
   scope: string
   name: string
   count: number
+  /** Azure: how many of them are networks. The others are VMs. */
+  networks?: number
   similar: { id: string; name: string }[]
 }
 

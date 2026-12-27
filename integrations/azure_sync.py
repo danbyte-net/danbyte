@@ -377,8 +377,9 @@ def _queue(network, kind: str, detail: dict, now, fresh_changes) -> None:
 
 
 def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_changes,
-              unplaced) -> dict:
-    """Bring the virtual networks in. Returns ``{resource id: VirtNetwork}``."""
+              nowhere) -> dict:
+    """Bring the virtual networks in. Returns ``{resource id: VirtNetwork}``.
+    ``nowhere`` counts those without a site, per place."""
     from .models import VirtNetwork
 
     source, auto = space.source, space.source.sync_mode == "auto"
@@ -405,7 +406,7 @@ def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_cha
         try:
             with transaction.atomic():
                 _one_network(space, network, net["ranges"], places[where], auto, now, planned,
-                             counts=counts, fresh_changes=fresh_changes, unplaced=unplaced)
+                             counts=counts, fresh_changes=fresh_changes, nowhere=nowhere)
         except Refused as exc:
             space.__init__(source)  # without what was just rolled back
             warnings.append(f"{net['name']}: {exc}")
@@ -432,7 +433,7 @@ def _shown(links: dict) -> list[dict]:
 
 
 def _one_network(space, network, ranges, place, auto, now, planned, *, counts, fresh_changes,
-                 unplaced) -> None:
+                 nowhere) -> None:
     source, links = space.source, space.links[network.pk]
     wanted = {r["key"]: r for r in ranges}
     _same_range(space, network, [r for key, r in wanted.items() if key not in links])
@@ -480,7 +481,7 @@ def _one_network(space, network, ranges, place, auto, now, planned, *, counts, f
         space.unlink(network, key)
     if gone:
         _queue(network, "gone", {"whole": False, "prefixes": _shown(gone)}, now, fresh_changes)
-    _keep_up(space, network, place, unplaced)
+    _keep_up(space, network, place, nowhere)
 
 
 def _same_range(space, network, items) -> None:
@@ -501,7 +502,7 @@ def _same_range(space, network, items) -> None:
             prefix.save(update_fields=["status"])
 
 
-def _keep_up(space, network, place, unplaced) -> None:
+def _keep_up(space, network, place, nowhere) -> None:
     """What the sync still fills in on prefixes it made: a site, once somebody
     has said where the region is."""
     links = list(space.links[network.pk].values())
@@ -513,7 +514,7 @@ def _keep_up(space, network, place, unplaced) -> None:
             prefix.site, prefix.location = place.site, place.location
             prefix.save(update_fields=["site", "location"])
     elif mine or not links:
-        unplaced["datacenter", network.facts["region"]] += 1
+        nowhere["datacenter", network.facts["region"]] += 1
     _settled, vrf = _home(space, network)
     if network.vrf_id != getattr(vrf, "pk", None):
         network.vrf = vrf
@@ -885,13 +886,14 @@ def _settle(source) -> None:
 
 
 def _after_guests(source, account, machines, labels, now, *, warnings, counts, fresh_changes,
-                  unplaced, **_pass) -> None:
+                  unplaced, unplaced_networks, **_pass) -> None:
     from .models import VirtGuest
 
     _settle(source)
     space = Space(source)
     networks = _networks(space, account, now, labels=labels, warnings=warnings, counts=counts,
-                         fresh_changes=fresh_changes, unplaced=unplaced)
+                         fresh_changes=fresh_changes, nowhere=unplaced_networks)
+    unplaced.update(unplaced_networks)
     publics = _public(space, account, networks.pop(PUBLIC, None), now, warnings=warnings,
                       counts=counts, fresh_changes=fresh_changes)
     by_key = {m["key"]: m for m in machines}
