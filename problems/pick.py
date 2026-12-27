@@ -153,17 +153,20 @@ def _elsewhere(user, tenant, q, not_on, already) -> list:
     from api.search_index import SPECS
     from api.search_views import hits_of
 
-    out = _on_a_named_host(user, tenant, q.split(), not_on)
-    already |= {(r["object_type"], r["id"]) for r in out}
+    if out := _on_a_named_host(user, tenant, q.split(), not_on):
+        return out
     hits = [h for h in hits_of(q, [s for s in PARTS if s in SPECS], user, tenant)
-            if h not in already][:ELSEWHERE - len(out)]
+            if h not in already][:ELSEWHERE]
     objects = {}
     for slug in {s for s, _pk in hits}:
         kind = PARTS[slug]
         for o in kind.seen(user, tenant).filter(
                 pk__in=[pk for s, pk in hits if s == slug]).select_related(*kind.joins):
-            objects[slug, str(o.pk)] = _row(kind, o, None)
-    return out + [objects[h] for h in hits if h in objects]
+            # The search also finds what is only alike: not here, where it was
+            # asked for exactly.
+            if not_on is None or kind.host_of(o) != not_on:
+                objects[slug, str(o.pk)] = _row(kind, o, None)
+    return [objects[h] for h in hits if h in objects]
 
 
 def offered(request, problem, q: str) -> list[dict]:
