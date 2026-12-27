@@ -98,6 +98,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
         "last_checked_at", "last_error", "node_count", "node_memory_complete", "last_sync_at",
         "last_sync_attempt_at", "last_sync_summary"),
     "planning.changeset": ("reminded_at",),
+    "problems.problem": ("looked_at",),
     "profiles.deviceprofileassignment": ("missing_count", "edited_count", "reconciled_at"),
     "prtg.prtgconnection": (
         "last_status_at", "last_status_summary", "last_plan_at", "last_plan_summary",
@@ -151,6 +152,7 @@ CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "planning.changeset": ("approved_at", "closed_at", "merged_at", "reviewed_at",
                            "submitted_at", "undone_at"),
     "planning.plannedchange": ("applied_at",),
+    "problems.problem": ("message_at", "solved_at", "taken_at"),
     "routing.eigrpinterface": ("summary_addresses",),
     "vulnerabilities.vulnerabilityexception": ("analysis_state",),
 }.items()}
