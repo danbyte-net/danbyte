@@ -2,8 +2,9 @@
 docs/dcim/model-packs/format.md#views).
 
 A pack's YAML lists the views of a device type; its ``.glb`` holds the parts
-that move (``part:<name>`` nodes, each with a child empty ``axis``). This
-module reads the YAML (``read_views``) and the glTF side (``scan_parts``,
+that move (``part:<name>`` nodes, each with a child empty ``axis``) and, for
+a view with ``play``, the animation (api.model_clips). This module reads the
+YAML (``read_views``) and the glTF side (``scan_parts``,
 ``scan_view_points``), and holds the two against each other
 (``view_problems``).
 
@@ -13,6 +14,7 @@ key only when the model has any::
     "parts": {"Mid Bay": {"node": 12, "axis": {"p": [x, y, z], "d": [x, y, z]},
                           "part": "Outer"}},       # the part it sits in
     "view_points": {"mid-bay": {"p": [x, y, z], "d": [x, y, z]}},
+    "clips": {"Mid Bay Open": {"s": 1.2, "parts": ["Mid Bay"]}},
     "views": [{"id": "mid-bay", "name": "Mid bay", "camera": "front-high",
                "look_at": "Mid Bay", "move": [{"part": "Mid Bay", "turn": 28}]}],
     "inside": "models/Dell/R760xd2.inside.glb"
@@ -29,6 +31,8 @@ from __future__ import annotations
 import math
 import re
 
+from . import model_clips
+
 MAX_VIEWS = 8
 MAX_PARTS = 24
 MAX_STEP = 4
@@ -37,7 +41,7 @@ MAX_SLIDE_MM = 3000
 MAX_PULL_OUT_MM = 2000
 CAMERAS = ("front", "rear", "top", "left", "right", "front-high", "rear-high")
 VIEW_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-VIEW_KEYS = ("id", "name", "camera", "look_at", "pull_out_mm", "needs", "move")
+VIEW_KEYS = ("id", "name", "camera", "look_at", "pull_out_mm", "needs", "move", "play")
 MOVE_KEYS = ("part", "turn", "slide", "then", "hide", "step")
 #: The inside file's budget: triangles, bytes.
 INSIDE_BUDGET = (120_000, 4 * 1024 * 1024)
@@ -139,19 +143,27 @@ def _read_view(row: dict) -> tuple[dict, list[str]]:
             out["needs"] = "inside"
         else:
             bad.append(f"needs {_shown(needs)} is not inside.")
-    move = row.get("move")
-    if not isinstance(move, list) or not move:
-        bad.append("needs move, a list.")
-        move = []
-    out["move"] = []
-    for m in move[:MAX_PARTS + 1]:
-        got, notes = _read_move(m)
-        bad += notes
-        if got is None:
-            continue
-        if any(o["part"] == got["part"] for o in out["move"]):
-            bad.append(f"{got['part']} is in move twice.")
-        out["move"].append(got)
+    move, play = row.get("move"), row.get("play")
+    if (move is None) == (play is None):
+        bad.append("needs move or play, and not both.")
+    if play is not None:
+        if isinstance(play, str) and play.strip():
+            out["play"] = play.strip()
+        else:
+            bad.append("play is not the name of an animation.")
+    if move is not None:
+        if not isinstance(move, list) or not move:
+            bad.append("move is not a list.")
+        else:
+            out["move"] = []
+            for m in move[:MAX_PARTS + 1]:
+                got, notes = _read_move(m)
+                bad += notes
+                if got is None:
+                    continue
+                if any(o["part"] == got["part"] for o in out["move"]):
+                    bad.append(f"{got['part']} is in move twice.")
+                out["move"].append(got)
     return out, bad
 
 
@@ -266,7 +278,8 @@ def scan_view_points(doc: dict, world: dict) -> dict:
 
 
 def add_to(anchors: dict, doc: dict, world: dict) -> list[str]:
-    """The parts and view points of a scanned model, and the part each bay, port and light is in, put in its anchors. A model without parts
+    """The parts, view points and animations of a scanned model, and the part
+    each bay, port and light is in, put in its anchors. A model without parts
     gets nothing."""
     inside = part_nodes(doc, world)
     if not inside:
@@ -276,6 +289,9 @@ def add_to(anchors: dict, doc: dict, world: dict) -> list[str]:
     points = scan_view_points(doc, world)
     if points:
         anchors["view_points"] = points
+    clips = model_clips.scan_clips(doc)
+    if clips:
+        anchors["clips"] = clips
     for key in ("bays", "ports", "leds"):
         for row in anchors[key].values():
             if row["node"] in inside:
@@ -290,10 +306,11 @@ def _view_parts(view: dict) -> list[str]:
         [view["look_at"]] if view.get("look_at") else [])
 
 
-def view_problems(view: dict, anchors: dict, *, inside_parts: dict | None = None,
-                  has_inside: bool = True) -> list[str]:
-    """Why the model can't show ``view``; empty when it can. ``inside_parts``
-    are the parts of the inside file, for a view that needs it."""
+def view_problems(view: dict, anchors: dict, *, clips: dict[str, list[str]] | None = None,
+                  inside_parts: dict | None = None, has_inside: bool = True) -> list[str]:
+    """Why the model can't show ``view``; empty when it can. ``clips`` is
+    ``model_clips.clip_problems``; ``inside_parts`` the parts of the inside file, for a
+    view that needs it."""
     parts = dict(anchors.get("parts") or {})
     out: list[str] = []
     if view.get("needs") == "inside":
@@ -309,6 +326,14 @@ def view_problems(view: dict, anchors: dict, *, inside_parts: dict | None = None
         if ("turn" in m or "slide" in m) and m["part"] in parts and \
                 not parts[m["part"]].get("axis"):
             out.append(f"{PART}{m['part']} has no axis to move along.")
+    play = view.get("play")
+    if play:
+        if not anchors.get("parts"):
+            out.append(f"the model has no {PART} nodes.")
+        elif play not in (anchors.get("clips") or {}):
+            out.append(f"the model has no animation “{play}”.")
+        else:
+            out += [f"animation “{play}”: {p}" for p in (clips or {}).get(play, [])]
     if not view.get("camera") and view["id"] not in (anchors.get("view_points") or {}):
         out.append(f"needs a camera, or an empty {VIEW}{view['id']} in the model.")
     return out
@@ -397,9 +422,10 @@ def bay_views(anchors: dict | None) -> dict[str, str]:
         chain = _chain(parts, row.get("part"))
         for view in views if chain else ():
             moves = {m["part"]: m for m in view.get("move") or []}
+            clip = (a.get("clips") or {}).get(view.get("play")) or {}
             if any(moves.get(p, {}).get("hide") for p in chain):
                 continue
-            if any(p in moves for p in chain):
+            if any(p in moves for p in chain) or set(chain) & set(clip.get("parts") or ()):
                 out[bay] = view["id"]
                 break
     return out

@@ -291,7 +291,7 @@ def far() -> bytes:
     return g.bytes()
 
 
-def write(root, *, views: str = VIEWS, model: bytes | None = None, files=None) -> str:
+def write(root, *, views: str = VIEWS + PLAY, model: bytes | None = None, files=None) -> str:
     """The pack as a folder under ``root``."""
     import os
 

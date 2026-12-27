@@ -24,8 +24,8 @@ What it checks:
   clearly another connector's, OPENING_RANGES_MM); a ``label:bay`` printable
   field an empty with its size extras, on a module type
   (api.model_anchors.label_findings);
-* a device type's ``views:`` against the model's ``part:`` nodes and axes,
-  and the inside file's budget (api.model_views);
+* a device type's ``views:`` against the model's ``part:`` nodes, axes and
+  animations, and the inside file's budget (api.model_views);
 * accessory types (``accessory-types/``, api.port_plugs): name, kind,
   ``fits``, ``parts`` / ``standard`` / ``wavelength_nm``, a cord's
   ``cable:`` block and ``model3d.file``, the model valid and within its
@@ -787,7 +787,7 @@ class _Checker:
                 self.add(level, path, f"led:{led} has no model3d.leds entry, so it stays off.",
                          row)
 
-        self.views(kind, path, rel, block, anchors, doc, row)
+        self.views(kind, path, rel, block, anchors, doc, data_bytes, row)
 
         # The far LOD.
         far = block.get("far")
@@ -827,9 +827,10 @@ class _Checker:
             # them); Danbyte doesn't import them and they aren't strays.
             self.catalog_photos(block)
 
-    def views(self, kind, path, rel, block, anchors, doc, row) -> None:
+    def views(self, kind, path, rel, block, anchors, doc, data, row) -> None:
         """``model3d.views`` and ``model3d.inside`` (api.model_views)."""
         from .model_anchors import scan
+        from .model_clips import clip_problems
         from .model_views import INSIDE_BUDGET, far_out, read_views, view_problems
 
         parts = anchors.get("parts") or {}
@@ -860,12 +861,14 @@ class _Checker:
             return
         for b in bad:
             self.add("error", path, f"model3d.views: {b}", row)
+        clips = clip_problems(doc, data) if anchors.get("clips") else {}
         used: set[str] = set()
         for view in views:
-            for why in view_problems(view, anchors, inside_parts=inside_parts,
+            for why in view_problems(view, anchors, clips=clips, inside_parts=inside_parts,
                                      has_inside=block.get("inside") not in (None, "")):
                 self.add("error", path, f"model3d.views: view {view['id']}: {why}", row)
-            used |= {m["part"] for m in view["move"]}
+            clip = (anchors.get("clips") or {}).get(view.get("play")) or {}
+            used |= {m["part"] for m in view.get("move") or []} | set(clip.get("parts") or ())
             for p in far_out(view, anchors, doc):
                 self.add("warning", path, f"model3d.views: view {view['id']}: part:{p} ends more "
                                           "than 1 m outside the model.", row)
@@ -876,6 +879,9 @@ class _Checker:
             return
         for p in sorted(set(parts) - used):
             self.add("warning", rel, f"part:{p}: no view moves it.", row)
+        played = {v.get("play") for v in views}
+        for name in sorted(set(clips) - played):
+            self.add("warning", rel, f"animation “{name}”: no view plays it.", row)
 
     def catalog_photos(self, block) -> None:
         """Photos a module or accessory type names: for the library only."""

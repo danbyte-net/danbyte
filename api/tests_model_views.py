@@ -1,17 +1,19 @@
-"""Views with moving parts (api.model_views): the YAML, the
+"""Views with moving parts (api.model_views, api.model_clips): the YAML, the
 ``part:`` nodes in the scan, the pack checks, the import and what the viewer
 is offered. The model is api.tests_moving_model."""
 from __future__ import annotations
 
 import copy
+import math
 import shutil
+import struct
 import tempfile
 from unittest import mock
 
 import yaml
 from django.test import SimpleTestCase, override_settings
 
-from . import model_views
+from . import meshopt, model_clips, model_views
 from . import tests_moving_model as sample
 from .model_3d import validate_glb
 from .model_anchors import apply_point, port_doc, scan
@@ -35,9 +37,9 @@ class ReadViewsTests(SimpleTestCase):
         self.assertIn(text, " ".join(notes))
 
     def test_a_good_list(self):
-        views, notes = model_views.read_views(views_of(sample.VIEWS))
+        views, notes = model_views.read_views(views_of(sample.VIEWS + sample.PLAY))
         self.assertEqual(notes, [])
-        self.assertEqual([v["id"] for v in views], ["mid-bay", "lid"])
+        self.assertEqual([v["id"] for v in views], ["mid-bay", "lid", "play"])
         self.assertEqual(views[0], {
             "id": "mid-bay", "name": "Mid bay", "camera": "front-high", "look_at": "Mid Bay",
             "pull_out_mm": 440.0,
@@ -55,7 +57,8 @@ class ReadViewsTests(SimpleTestCase):
         self.bad("look_at 'Mid Bay'", look_at="Mid Bay")
         self.bad("pull_out_mm", pull_out_mm=0)
         self.bad("needs 'lid'", needs="lid")
-        self.bad("needs move, a list", move=None)
+        self.bad("needs move or play", move=None)
+        self.bad("needs move or play", play="Open")
         for move, text in (
             ({"part": "A", "spin": 3, "turn": 1}, "unknown key in move: spin"),
             ({"turn": 3}, "has no part"),
@@ -197,7 +200,7 @@ class PackCheckTests(SimpleTestCase):
         self.warns("part:Spare: no view moves it",
                    model=sample.chassis(edit=lambda g: g.node("part:Spare")))
         self.warns("ends more than 1 m outside",
-                   views=sample.VIEWS.replace("slide: 250 }", "slide: 2500 }"))
+                   views=sample.VIEWS.replace("slide: 250 }", "slide: 2500 }") + sample.PLAY)
         self.warns("part: nodes in the far model",
                    files={"models/Acme/MOVE-2U.far.glb": sample.chassis()})
 
@@ -238,7 +241,7 @@ class ImportTests(_Base):
         a = self.dt.model_anchors
         self.assertEqual(a["views"][0]["pull_out_mm"], 440)
         body = self.client.get(f"/api/device-types/{self.dt.id}/").json()
-        self.assertEqual([v["id"] for v in body["model_3d_views"]], ["mid-bay", "lid"])
+        self.assertEqual([v["id"] for v in body["model_3d_views"]], ["mid-bay", "lid", "play"])
         self.assertNotIn("pull_out_mm", body["model_3d_views"][0])
         row = self.client.get("/api/device-types/").json()["results"][0]
         self.assertEqual(row["model_3d_views"], [])
@@ -273,7 +276,7 @@ class ImportTests(_Base):
         self.load()
         dev = self.device()
         eff = self.client.get(f"/api/devices/{dev.id}/").json()["model_3d_effective"]
-        self.assertEqual([v["id"] for v in eff["views"]], ["mid-bay", "lid"])
+        self.assertEqual([v["id"] for v in eff["views"]], ["mid-bay", "lid", "play"])
         opens = {b["name"]: b.get("view") for b in eff["bays"]}
         self.assertEqual(opens, {"Drive 0": None, "Drive 1": None, "Drive 12": "mid-bay",
                                  "Drive 13": "mid-bay", "Drive 14": "mid-bay",
@@ -297,3 +300,126 @@ class ImportTests(_Base):
         dev = self.device()
         self.assertNotIn("views", self.client.get(f"/api/devices/{dev.id}/").json()[
             "model_3d_effective"])
+
+
+class ClipTests(SimpleTestCase):
+    def problems(self, **kw):
+        data = sample.chassis(**kw)
+        return " ".join(model_clips.clip_problems(validate_glb(data), data)[sample.CLIP])
+
+    def test_length_and_parts(self):
+        a, _ = scan(validate_glb(sample.chassis()))
+        self.assertEqual(a["clips"], {sample.CLIP: {"s": 1.2, "parts": ["Lid", "Mid Bay"]}})
+        self.assertEqual(self.problems(), "")
+
+    def test_a_part_on_a_bone(self):
+        data = sample.chassis(bone=True)
+        a, _ = scan(validate_glb(data))
+        self.assertEqual(a["clips"][sample.CLIP]["parts"], ["Lid", "Mid Bay"])
+        self.assertEqual(self.problems(bone=True), "")
+
+    def test_what_is_refused(self):
+        self.assertIn("4.00 s long", self.problems(clip_seconds=4))
+        self.assertIn("0.10 s long", self.problems(clip_seconds=0.1))
+        self.assertIn("outside a part: Shell", self.problems(loose=True))
+        self.assertIn("a skin or shape keys", self.problems(skin=True))
+        self.assertIn("first frame is not the closed model (part:Mid Bay)",
+                      self.problems(clip_from=5))
+
+    def test_a_bay_on_something_that_moves_in_a_part(self):
+        def edit(g):
+            cage = next(i for i, n in enumerate(g.nodes) if n.get("name") == "part:Mid Bay")
+            latch = g.node("Latch", cage)
+            g.node("bay:On latch", latch)
+            g.clip("Latch", [(latch, "translation", [[0, 0, 0], [0, 0.01, 0]])])
+
+        data = sample.chassis(edit=edit)
+        got = model_clips.clip_problems(validate_glb(data), data)["Latch"]
+        self.assertIn("bay:On latch", " ".join(got))
+
+    def test_the_check_names_the_view(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+
+        def errors(**kw):
+            return "\n".join(f.message for f in check_source(sample.write(root, **kw)).findings)
+
+        self.assertIn("view play: the model has no animation “Open”",
+                      errors(views=sample.VIEWS + sample.PLAY.replace(sample.CLIP, "Open")))
+        self.assertIn("view play: animation “Mid Bay Open”: it is 5.00 s long",
+                      errors(model=sample.chassis(clip_seconds=5)))
+        self.assertIn("animation “Mid Bay Open”: no view plays it", errors(views=sample.VIEWS))
+
+
+def packed(rows: list[bytes]) -> bytes:
+    """``rows`` as gltfpack packs them, every group raw (mode 3)."""
+    stride = len(rows[0])
+    base = rows[0]
+    out = bytearray(b"\xa0")
+    groups = (len(rows) + 15) // 16
+    for k in range(stride):
+        out += bytes([0xFF]) * ((groups + 3) // 4)
+        last = base[k]
+        deltas = []
+        for r in rows:
+            d = (r[k] - last + 128) % 256 - 128
+            deltas.append((d << 1) ^ (d >> 7) if d >= 0 else ((-d << 1) - 1))
+            last = r[k]
+        out += bytes(x & 0xFF for x in deltas) + b"\0" * (groups * 16 - len(rows))
+    return bytes(out) + b"\0" * max(0, 32 - stride) + base
+
+
+class MeshoptTests(SimpleTestCase):
+    def test_raw_groups(self):
+        rows = [struct.pack("<3f", i * 0.5, -i, 3) for i in range(20)]
+        self.assertEqual(meshopt.decode_attributes(packed(rows), 20, 12), b"".join(rows))
+        self.assertEqual(meshopt.decode_attributes(packed(rows), 20, 12, limit=1), rows[0])
+
+    def test_packed_groups(self):
+        # Four bytes wide: +1 each in 2 bits, a sentinel, 4 bits, zeros.
+        base = bytes([10, 20, 30, 40])
+        src = bytes([0xA0,
+                     0x01, *[0b10101010] * 3, 0b10101011, 9,
+                     0x02, *[0x22] * 8,
+                     0x00, 0x00]) + b"\0" * 28 + base
+        got = meshopt.decode_attributes(src, 16, 4)
+        self.assertEqual(got[0::4], bytes([*range(11, 26), 25 - 5]))
+        self.assertEqual(got[1::4], bytes(range(21, 37)))
+        self.assertEqual(got[2:4], bytes([30, 40]))
+
+    def test_filters(self):
+        exp = struct.pack("<i", (-3 << 24) | 12)
+        got = meshopt.decode_attributes(packed([exp] * 4), 4, 4, "EXPONENTIAL")
+        self.assertEqual(struct.unpack("<4f", got), (1.5,) * 4)
+        # A quarter turn about +X, the largest number (w) left out.
+        one = 2047
+        q = struct.pack("<4h", round(0.5 * math.sqrt(2) * one), 0, 0, one)
+        self.assertEqual(one & 3, 3)
+        x, y, z, w = struct.unpack("<4h", meshopt.decode_attributes(
+            packed([q]), 1, 8, "QUATERNION"))
+        self.assertAlmostEqual(x / 32767, 0.5, 2)
+        self.assertEqual((y, z), (0, 0))
+        self.assertAlmostEqual(w / 32767, math.sqrt(0.75), 2)
+
+    def test_not_that_format(self):
+        for src in (b"", b"\xa1" + b"\0" * 64):
+            with self.assertRaises(ValueError):
+                meshopt.decode_attributes(src, 1, 4)
+
+    def test_a_packed_animation_that_starts_open(self):
+        data = sample.chassis(clip_from=5)
+        doc = validate_glb(data)
+        # Pack the cage's turn as gltfpack does and point the reader at it.
+        blob = model_clips._bin(data)
+        sampler = doc["animations"][0]["samplers"][1]
+        acc = doc["accessors"][sampler["output"]]
+        view = doc["bufferViews"][acc["bufferView"]]
+        raw = blob[view["byteOffset"]:view["byteOffset"] + view["byteLength"]]
+        rows = [raw[i:i + 16] for i in range(0, len(raw), 16)]
+        doc["bufferViews"][acc["bufferView"]] = {
+            "buffer": 1, "byteLength": len(raw), "extensions": {"EXT_meshopt_compression": {
+                "buffer": 0, "byteOffset": len(blob), "byteLength": len(packed(rows)),
+                "byteStride": 16, "count": len(rows), "mode": "ATTRIBUTES"}}}
+        self.assertEqual(
+            model_clips._first_values(doc, blob + packed(rows), sampler["output"], 4),
+            list(struct.unpack("<4f", rows[0])))

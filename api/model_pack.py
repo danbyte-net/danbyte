@@ -424,7 +424,7 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
             anchors["empty_mode"] = mode
         else:
             notes.append(f"model3d.empty: {mode!r} is not one of {', '.join(EMPTY_MODES)}.")
-    notes += _apply_views(anchors, block)
+    notes += _apply_views(anchors, block, doc, data)
     notes.append(f"model: {report['summary']}")
     notes += [f"model: {w}" for w in report["warnings"]]
     leds, led_notes = validate_bindings(block.get("leds"))
@@ -456,9 +456,10 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
     return notes
 
 
-def _apply_views(anchors: dict, block: dict) -> list[str]:
+def _apply_views(anchors: dict, block: dict, doc: dict, data: bytes) -> list[str]:
     """Store the block's ``views`` the model can show, and its ``inside``
     path; a note for each one left out."""
+    from .model_clips import clip_problems
     from .model_views import read_views, view_problems
 
     for key in ("views", "inside"):
@@ -469,9 +470,10 @@ def _apply_views(anchors: dict, block: dict) -> list[str]:
         anchors["inside"] = inside
     views, bad = read_views(block.get("views"))
     notes = [f"model3d.views: {b}" for b in bad]
+    clips = clip_problems(doc, data) if any(v.get("play") for v in views) else {}
     kept = []
     for view in views:
-        why = view_problems(view, anchors, has_inside=bool(inside))
+        why = view_problems(view, anchors, clips=clips, has_inside=bool(inside))
         notes += [f"model3d.views: view {view['id']}: {w}" for w in why]
         if not why:
             kept.append(view)
