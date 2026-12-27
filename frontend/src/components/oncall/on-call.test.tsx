@@ -27,6 +27,7 @@ import type {
 import { OnCallBadge } from "./on-call-badge"
 import { GapList, OnCallNowSection } from "./on-call-now"
 import { ShiftDialog } from "./shift-dialog"
+import { TakeOverButtons } from "./take-over"
 import { OnCallTeamForm } from "./team-form"
 
 class ResizeObserverStub {
@@ -50,7 +51,13 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }))
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({
-    me: { username: "alice", perms: [], permissions: {}, datetime: null },
+    me: {
+      id: 7,
+      username: "alice",
+      perms: [],
+      permissions: {},
+      datetime: null,
+    },
     canDo: (type: string, action: string) => !denied.has(`${type}.${action}`),
     humanIds: false,
   }),
@@ -539,4 +546,109 @@ describe("the team form", () => {
       "POST /api/oncall/rotations/",
     ])
   })
+})
+
+describe("taking over", () => {
+  const team = {
+    ...NOW.teams[0],
+    end: "2099-12-28T07:00:00Z",
+    next: { contact: BEN, start: "2099-12-29T07:00:00Z" },
+    can_take_over: true,
+  }
+
+  it("is for yourself without the right to change the team", async () => {
+    denied.add("oncallteam.change")
+    write = () => ({ state: "on", contact: BEN })
+    show(<TakeOverButtons team={team} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Take over" }))
+    await screen.findByText("Take over from Ann Holm")
+    expect(screen.queryByLabelText(/Who takes over/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toMatchObject({
+      path: "/api/oncall/teams/t1/take-over/",
+      body: { until: "2099-12-29T07:00:00Z", instead_of_id: "ann" },
+    })
+    expect(sent[0].body).not.toHaveProperty("contact_id")
+  })
+
+  it("hands your own turn to somebody you choose", async () => {
+    show(
+      <TakeOverButtons
+        team={{ ...team, contact: person("ann", "Ann Holm", { user_id: 7 }) }}
+      />
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Hand over" }))
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Who takes over/ })
+    )
+    fireEvent.click(await screen.findByText("Ben Keller"))
+    fireEvent.click(screen.getByRole("button", { name: "Hand over" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body).toMatchObject({ contact_id: "ben" })
+  })
+
+  it("gives back, and shows nothing to who may do neither", async () => {
+    write = () => ({ state: "on", contact: ANN })
+    const one = show(
+      <TakeOverButtons
+        team={{ ...team, can_take_over: false, can_give_back: true }}
+      />
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Give back" }))
+    await waitFor(() =>
+      expect(sent.map((s) => s.path)).toEqual([
+        "/api/oncall/teams/t1/give-back/",
+      ])
+    )
+    one.unmount()
+    show(
+      <>
+        <p>there</p>
+        <TakeOverButtons team={{ ...team, can_take_over: false }} />
+      </>
+    )
+    await screen.findByText("there")
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+})
+
+it("says who stays on call until a change begins, and changes it now", async () => {
+  const running = { ...TEAM.rotations[0], starts_on: "2020-01-06" }
+  const later = {
+    ...TEAM.rotations[0],
+    id: "r2",
+    starts_on: "2099-01-05",
+    members: [BEN],
+  }
+  show(
+    <OnCallTeamForm
+      team={{
+        ...TEAM,
+        rotations: [running, later],
+        now: {
+          state: "on",
+          contact: ANN,
+          start: null,
+          end: null,
+          reason: null,
+          next: null,
+        },
+      }}
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />
+  )
+  await screen.findByText(/Ann Holm stays on call until/)
+  fireEvent.click(screen.getByRole("button", { name: "Change now" }))
+  expect(screen.queryByText(/stays on call until/)).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).toMatchObject({
+    method: "PATCH",
+    path: "/api/oncall/rotations/r2/",
+  })
+  const start = Date.parse(`${sent[1].body.starts_on as string}T08:00:00Z`)
+  expect(start).toBeLessThanOrEqual(Date.now())
+  expect(Date.now() - start).toBeLessThan(7 * 86_400_000)
 })

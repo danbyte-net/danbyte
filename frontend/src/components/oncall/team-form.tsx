@@ -168,6 +168,22 @@ export function OnCallTeamForm({
   )
   const people = useOnCallPeople(known)
 
+  /** Who has the turn of this rotation now, unless somebody took over or a
+   * shift counts. */
+  const holderOf = (d: RotationDraft) => {
+    const now = team?.now
+    const line = d.base?.name ?? ""
+    if (!d.base || now?.state !== "on" || now.cover) return null
+    return (now.rotation ?? "") === line &&
+      team?.rotations.some(
+        (r) =>
+          (r.name ?? "") === line &&
+          r.members.some((m) => m.id === now.contact?.id)
+      )
+      ? now.contact
+      : null
+  }
+
   const writesTurns = (d: RotationDraft) =>
     d.members.length > 0 && (changesTurns(d) || isMoved(d, today))
   const isRenamed = (d: RotationDraft) =>
@@ -206,7 +222,7 @@ export function OnCallTeamForm({
     })
     const same =
       madeRotations.current.get(d.key) ??
-      (d.base && (isMoved(d, today) || d.base.starts_on === d.start)
+      (d.base && (isMoved(d, today) || d.start <= d.base.starts_on)
         ? d.base.id
         : null)
     if (same)
@@ -441,6 +457,8 @@ export function OnCallTeamForm({
               several={several}
               people={people}
               clock={clock}
+              holder={holderOf(d)}
+              holderUntil={team?.now?.next?.start}
               errors={refused === d.key ? fieldErrors : {}}
             />
           ))}

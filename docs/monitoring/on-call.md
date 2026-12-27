@@ -34,6 +34,9 @@ A team without a rotation has only the shifts you add.
 Edit the team. **Change from** is the day the new order begins, at first the next handover. The turns before it stay as they are.
 The first person in the list has the first turn.
 
+Until that day, whoever is on call now stays on call, also when you took them out of the list. The form then says until when.
+Press **Change now** to let the new order count at once, or let somebody [take over](#take-over).
+
 ### Day and night: several rotations in one team {#several}
 
 1. Edit the team and press **Add a rotation**. The rotation you had becomes **Day**, 08:00 to 20:00, and the new one **Night**, 20:00 to 08:00.
@@ -125,10 +128,29 @@ which objects this team answers for. See [Problems](problems.md#decide-who-is-re
 
 **On call now** shows each team with the person, phone number and email, the standby and who is next. Choose **Grid** or **List**; Danbyte remembers it for you. Until you choose, up to 5 teams are a grid and more are a list.
 
+## Take over {#take-over}
+
+Is the person on call sick, or busy for an hour?
+
+1. Press **Take over** beside who is on call, on the page of the team or under **On call now**.
+2. Choose until when. At first it is the end of this turn.
+3. Press **Take over**. You get the alerts from now on.
+
+Press **Give back** when the other person can go on. When the time is over, the plan counts again by itself.
+
+| Who | Can |
+|---|---|
+| People of the team | Take over themselves, until the turn ends. Give back what they took |
+| The person who was relieved | Take it back with **Give back** |
+| Who may change the team | Choose who takes over, and for how long. On your own turn the button is **Hand over** |
+
+The others get a mail that says who is on call now, if the team is on an [email channel](#mail). The change log of the team has it too.
+
 ## Plan around the rotation
 
 | To | Do this |
 |---|---|
+| Let somebody else be on call from now | [**Take over**](#take-over) |
 | Let somebody take a turn | Click the turn on the calendar and press **Cover this turn** |
 | Add a period by hand | **Add shift** |
 | Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |

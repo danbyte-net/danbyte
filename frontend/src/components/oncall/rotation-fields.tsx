@@ -5,11 +5,12 @@ import { addDays, dayIn, formatDateTime, useDateFormat } from "@/lib/datetime"
 import { joinNights, splitNights } from "@/lib/nights"
 import {
   WEEKDAY_NAMES,
+  lastHandoverDay,
   nextHandoverDay,
   nextTurns,
   weekdayOf,
 } from "@/lib/oncall"
-import type { OnCallRotation } from "@/lib/oncall"
+import type { OnCallContact, OnCallRotation } from "@/lib/oncall"
 import { mondayOf } from "@/lib/oncall-calendar"
 import { BusinessHoursField } from "@/components/business-hours-field"
 import {
@@ -23,6 +24,7 @@ import {
   FormTime,
 } from "@/components/forms"
 import { dash } from "@/components/cells/dash"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { MembersField } from "./members-field"
@@ -201,6 +203,8 @@ export function RotationFields({
   several,
   people,
   clock,
+  holder,
+  holderUntil,
   errors,
 }: {
   draft: RotationDraft
@@ -211,6 +215,10 @@ export function RotationFields({
   people: ReturnType<typeof useOnCallPeople>
   /** The clock the handovers are on. */
   clock: string
+  /** Who has the turn of this rotation now, by the plan that is saved. */
+  holder?: OnCallContact | null
+  /** When somebody else is on call, by that plan. */
+  holderUntil?: string
   errors: Partial<Record<string, string>>
 }) {
   const { settings, today } = useDateFormat()
@@ -227,6 +235,14 @@ export function RotationFields({
     Date.now(),
     PREVIEW
   )
+  // Until the change begins, who is on call now stays: also somebody the new
+  // list leaves out.
+  const waits =
+    !!holder && preview.length > 0 && Date.parse(preview[0].start) > Date.now()
+  const leaves =
+    waits &&
+    !d.members.some((m) => people.same(m, holder.id)) &&
+    (!holderUntil || Date.parse(holderUntil) >= Date.parse(preview[0].start))
   const inTeamZone: DateTimeSettings = { ...settings, timezone: clock }
   const personOf = (id: string) => {
     const o = people.optionOf(id)
@@ -403,7 +419,11 @@ export function RotationFields({
               group
             >
               <SimpleTable
-                data={preview}
+                data={
+                  waits
+                    ? [{ member: holder.id, start: "", end: "" }, ...preview]
+                    : preview
+                }
                 getRowKey={(t) => t.start}
                 columns={[
                   {
@@ -411,7 +431,11 @@ export function RotationFields({
                     header: "From",
                     className: "num",
                     cell: (t) =>
-                      `${WEEKDAY_NAMES[weekdayOf(dayIn(Date.parse(t.start), clock))].slice(0, 3)} ${formatDateTime(t.start, inTeamZone)}`,
+                      t.start === "" ? (
+                        <Badge variant="success">Now</Badge>
+                      ) : (
+                        `${WEEKDAY_NAMES[weekdayOf(dayIn(Date.parse(t.start), clock))].slice(0, 3)} ${formatDateTime(t.start, inTeamZone)}`
+                      ),
                   },
                   {
                     id: "person",
@@ -434,6 +458,37 @@ export function RotationFields({
                     : []),
                 ]}
               />
+              {leaves && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                  <span>
+                    {holder.name} stays on call until{" "}
+                    <span className="num">
+                      {formatDateTime(preview[0].start, inTeamZone)}
+                    </span>
+                    .
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      set({
+                        start: lastHandoverDay(
+                          {
+                            starts_on: d.start,
+                            handover_time: d.time,
+                            turn_days: turnDays,
+                          },
+                          clock,
+                          Date.now()
+                        ),
+                      })
+                    }
+                  >
+                    Change now
+                  </Button>
+                </div>
+              )}
             </Field>
           )}
         </>
