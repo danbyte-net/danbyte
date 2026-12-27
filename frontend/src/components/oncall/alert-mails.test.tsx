@@ -22,7 +22,7 @@ import { defaultDateTimeSettings, formatTime } from "@/lib/datetime"
 import type {
   OnCallDelivery,
   OnCallHistoryAlert,
-  OnCallTeam,
+  OnCallReach,
 } from "@/lib/oncall"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OnCallHistory } from "./alert-history"
@@ -294,76 +294,92 @@ describe("the line about mail", () => {
 })
 
 describe("Send test", () => {
-  const person = (id: string, name: string) => ({
-    id,
-    name,
+  const person = (over: Partial<OnCallReach>): OnCallReach => ({
+    id: "ann",
+    name: "Ann Holm",
     phone: "",
-    email: `${id}@example.org`,
+    email: "ann@example.org",
     user_id: null,
+    role: "",
+    reasons: [],
+    ...over,
   })
-  const team = (
-    state: "on" | "gap" | "off_hours",
-    outside_hours: OnCallTeam["outside_hours"] = "wait"
-  ) => ({
-    id: "t1",
-    outside_hours,
-    fallback: person("eve", "Eve Madsen"),
-    now: {
-      state,
-      contact: state === "on" ? person("ann", "Ann Holm") : null,
-      start: null,
-      end: null,
-      reason: null,
-      next: null,
-    },
-  })
-  const press = async (answer: unknown) => {
-    answers["/api/oncall/teams/t1/test/"] = answer
-    show(<SendTestButton team={team("on")} />)
+  const path = "/api/oncall/teams/t1/test/"
+  const open = async (people: OnCallReach[], answer?: unknown) => {
+    apiMock.mockImplementation((_, init) =>
+      Promise.resolve(init?.method === "POST" ? answer : { people })
+    )
+    show(<SendTestButton team={TEAM} />)
     fireEvent.click(await screen.findByRole("button", { name: "Send test" }))
+    return screen.findByRole<HTMLButtonElement>("button", { name: "Send" })
   }
 
-  it("says who got it", async () => {
-    await press({
-      contact: { id: "ann", name: "Ann Holm" },
-      address: "ann@example.org",
-      status: "sent",
-      error: "",
-    })
+  it("starts with who gets the alerts now, and says who got it", async () => {
+    const send = await open(
+      [person({ id: "bo", name: "Bo Lund" }), person({ role: "first" })],
+      {
+        contact: { id: "ann", name: "Ann Holm" },
+        address: "ann@example.org",
+        status: "sent",
+        error: "",
+      }
+    )
+    screen.getByText("Ann Holm gets the alerts now")
+    fireEvent.click(send)
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Test sent to Ann Holm, ann@example.org"
       )
     )
+    const [url, init] = apiMock.mock.calls.find((c) => c[1]?.method) ?? []
+    expect(url).toBe(path)
+    expect(JSON.parse(String(init?.body))).toEqual({ contact_id: "ann" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("says why nobody did", async () => {
-    await press({
-      contact: null,
-      address: "",
-      status: "skipped",
-      error: "Outside the hours of the team.",
+  it("stays open and says what the mail server said", async () => {
+    const send = await open([person({ role: "first" })], {
+      contact: { id: "ann", name: "Ann Holm" },
+      address: "ann@example.org",
+      status: "failed",
+      error: "No such user.",
     })
+    fireEvent.click(send)
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "Test not sent",
-        expect.objectContaining({
-          description: "Outside the hours of the team.",
-        })
+        "Test not sent to Ann Holm, ann@example.org",
+        expect.objectContaining({ description: "No such user." })
       )
     )
+    screen.getByRole("dialog")
   })
 
-  it.each([
-    [team("on"), "To Ann Holm", false],
-    [team("gap"), "To Eve Madsen, the fallback", false],
-    [team("off_hours", "fallback"), "To Eve Madsen, the fallback", false],
-    [team("off_hours"), "Off hours, nobody gets alerts now", true],
-  ])("shows who gets it now (%#)", async (t, text, off) => {
-    show(<SendTestButton team={t} />)
-    const button = await screen.findByRole("button", { name: "Send test" })
-    expect((button as HTMLButtonElement).disabled).toBe(off)
-    fireEvent.focus(button.parentElement!)
-    expect((await screen.findByRole("tooltip")).textContent).toBe(text)
+  it("says what to fix, and what is only for information", async () => {
+    const send = await open([
+      person({
+        role: "fallback",
+        reasons: [
+          { code: "no_email", blocks: true, until: null },
+          { code: "not_now", blocks: false, until: null },
+        ],
+      }),
+    ])
+    expect(send.disabled).toBe(true)
+    screen.getByText("Alerts don't reach Ann Holm")
+    const rows = screen.getAllByRole("listitem").map((r) => r.textContent)
+    expect(rows).toEqual([
+      "Fix thisThe contact has no email address.",
+      "InfoNot on call now. The fallback: gets an alert that nobody acknowledged.",
+    ])
+  })
+
+  it("can test a team that is on no channel yet", async () => {
+    const send = await open([
+      person({
+        role: "first",
+        reasons: [{ code: "no_channel", blocks: true, until: null }],
+      }),
+    ])
+    expect(send.disabled).toBe(false)
   })
 })
