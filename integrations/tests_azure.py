@@ -912,6 +912,44 @@ class AutoTests(SyncCase):
         self.assertFalse(IPAddress.objects.filter(ip_address="10.0.1.9").exists())
         self.assertIn("isn't chosen", " ".join(self.source.last_sync_skipped))
 
+    def test_the_system_is_kept_while_the_vm_is_off(self):
+        def system():
+            self.sync()
+            return VirtGuest.objects.get(vm__name="web-01").facts["ostype"]
+
+        vm = self.fake.find("web-01")["properties"]
+        view, storage = vm["extended"]["instanceView"], vm["storageProfile"]
+        on = dict(view)
+        off = {"powerState": {"code": "PowerState/deallocated"}}
+
+        def turn(state):
+            view.clear()
+            view.update(state)
+
+        self.assertEqual(system(), "ubuntu 24.04")
+        turn(off)
+        for _ in range(2):
+            self.assertEqual(system(), "ubuntu 24.04")
+        # As the first version stored it.
+        guest = VirtGuest.objects.get(vm__name="web-01")
+        guest.facts = {k: v for k, v in guest.facts.items() if k not in ("os_type", "os_disk")}
+        guest.save()
+        self.assertEqual(system(), "ubuntu 24.04")
+        # It is updated once the VM runs.
+        turn({**on, "osVersion": "26.04"})
+        self.assertEqual(system(), "ubuntu 26.04")
+        for rebuild, now in (
+            (lambda: storage["imageReference"].update(sku="other"), "Linux"),
+            (lambda: storage["osDisk"].update(name="restored"), "Linux"),
+            (lambda: storage["osDisk"].update(osType="Windows"), "Windows"),
+        ):
+            turn(on)
+            self.assertEqual(system(), "ubuntu 24.04")
+            turn(off)
+            rebuild()
+            for _ in range(2):
+                self.assertEqual(system(), now)
+
     def test_a_card_that_is_missing_in_the_answer_keeps_its_interface(self):
         self.sync()
         self.fake.remove("web-01-nic")

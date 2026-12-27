@@ -822,6 +822,18 @@ def _nat(space, guests, publics: dict, now) -> int:
 # ─── The pass ────────────────────────────────────────────────────────────────
 
 
+def _keep_os(machine: dict, was: dict) -> None:
+    """The name and version of the system from the last read, ``was``, while
+    Azure gives neither: it only does for a VM that runs. Not when the VM has
+    another image, type of system or system disk since: then it was rebuilt.
+    What an older read didn't note can't differ."""
+    if machine["os_named"] or not was.get("ostype"):
+        return
+    if was.get("image", "") == machine["image"] and all(
+            was.get(key, machine[key]) == machine[key] for key in ("os_type", "os_disk")):
+        machine["os"] = was["ostype"]
+
+
 def _resource(source, machine: dict, labels: dict, cards: dict) -> dict:
     """A virtual machine as the shared pass wants it."""
     ips = [ip["ip"] for c in machine["cards"] if c in cards for ip in cards[c]["ips"]]
@@ -831,7 +843,8 @@ def _resource(source, machine: dict, labels: dict, cards: dict) -> dict:
     facts = {
         "size": machine["size"], "region": machine["region"], "group": machine["group"],
         "subscription": subscription, "subscription_id": machine["subscription"],
-        "ostype": machine["os"], "image": machine["image"], "tags": machine["tags"]}
+        "ostype": machine["os"], "os_type": machine["os_type"], "os_disk": machine["os_disk"],
+        "image": machine["image"], "tags": machine["tags"]}
     return {
         "ext_id": machine["key"], "name": machine["name"], "kind": "azure", "node": "",
         "status": machine["power"], "maxcpu": machine["vcpus"],
@@ -957,9 +970,15 @@ def sync_azure(source) -> dict:
     account["addresses"] = [a for a in account["addresses"] if a["subscription"] in chosen]
     # Machines a scale set makes come and go by themselves. One that is in
     # Danbyte already stays read, or it would look gone.
-    tracked = set(VirtGuest.objects.filter(source=source, vm__isnull=False).values_list(
-        "ext_id", flat=True))
+    tracked, known = set(), {}
+    for key, vm_id, facts in VirtGuest.objects.filter(source=source).values_list(
+            "ext_id", "vm_id", "facts"):
+        known[key] = facts
+        if vm_id:
+            tracked.add(key)
     here = [m for m in account["machines"] if m["subscription"] in chosen]
+    for machine in here:
+        _keep_os(machine, known.get(machine["key"]) or {})
     machines = [m for m in here if not m["in_scale_set"] or m["key"] in tracked]
     logger.info("read %d virtual networks, %d virtual machines, %d public addresses",
                 len(account["networks"]), len(here), len(account["addresses"]))

@@ -263,7 +263,8 @@ def machine_row(row: dict) -> dict:
     return {
         **where, "key": guid(row.get("vmId")) or key_of(row["id"])[-36:],
         "size": _text(row.get("size"), 64), "power": power,
-        "os": product or _text(row.get("osType"), 32),
+        "os": product or _text(row.get("osType"), 32), "os_named": bool(product),
+        "os_type": _text(row.get("osType"), 32), "os_disk": _text(os_disk.get("name")),
         "image": " ".join(filter(None, (
             _text(image.get("offer"), 80), _text(image.get("sku"), 80)))),
         "tags": {k: v for k, v in tags.items() if k},
