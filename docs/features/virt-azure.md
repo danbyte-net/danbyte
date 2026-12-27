@@ -33,7 +33,7 @@ Do this for each subscription that Danbyte may read. You need the right to assig
 2. Open **Integrations → Virtualization sources**, press **Add source** and pick **Microsoft Azure**.
 3. Enter the two IDs and the client secret.
 4. On the **Subscriptions** tab, turn on what Danbyte may read, and press **Save and sync**.
-5. If it asks **Where is westeurope?**, pick a site or make one. Networks and VMs come in without a site until then.
+5. If it asks **Where is West Europe?**, pick a site or make one. Networks and VMs come in without a site until then.
 6. Accept the networks and VMs under **Review**. Addresses follow when their network is in Danbyte.
 
 A subscription that you give access to later shows as **New** and waits. When you turn one off, what is in Danbyte stays.
@@ -48,12 +48,22 @@ A subscription that you give access to later shows as **New** and waits. When yo
 | Private address of a VM | IP address in the prefix of its subnet |
 | Public address | IP address, with its DNS name. Also one that no VM uses |
 | Public address on a VM | A static NAT rule to its private address, if you leave that on |
-| Subscription and region | Cluster, such as *Production / westeurope* |
+| Subscription and region | Cluster, such as *Production / West Europe* |
 | Resource group | VM group |
 
 IPv6 works like IPv4, but Danbyte sets no gateway. The card **At** *source* on the VM shows its size, image, region and Azure tags.
 
-A new VM gets the status *Active*. If Azure has turned it off, its power shows that.
+A new VM gets the status *Active*. If Azure has turned it off, its power shows that. Azure only says the name and version of the operating system while a VM runs, so Danbyte keeps the last one.
+
+### DNS names of public addresses {#dns-names}
+
+- An empty DNS name is filled in from Azure, also on an address you had already.
+- A name that the sync set follows Azure. If the label is removed in Azure, the name here is emptied.
+- A name that you wrote stays. If you empty a name that the sync set, it stays empty until the name in Azure changes.
+
+### Names of regions {#regions}
+
+A placement rule may have the name, *West Europe*, or Azure's code, `westeurope`. A cluster that 0.23.0-dev1 made has the code in its name and keeps it. You may rename it to *Production / West Europe*.
 
 ## VRFs and ranges used twice {#vrf}
 
