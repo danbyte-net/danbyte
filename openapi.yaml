@@ -10825,6 +10825,9 @@ paths:
         outside its planned time answers ``outside_window``;
         ``{outside_window}``, a reason, merges it now all the same.
 
+        ``{solve: {problem, text, at_fault}}`` solves a linked problem with it:
+        both happen, or neither.
+
         With ``background`` a large set merges as a background run: 202 and
         the ``run``.
       parameters:
@@ -73047,6 +73050,72 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/problems/{id}/link-change-set/:
+    post:
+      operationId: problems_link_change_set_create
+      description: '``change_set``: the id of one this person may view.'
+      summary: Link a change set to a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/make-change-set/:
+    post:
+      operationId: problems_make_change_set_create
+      description: |-
+        Named after the problem and linked to it. ``made`` is the set. It needs
+        the rights to add and change change sets as well.
+      summary: Make a change set for a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/problems/{id}/merge/:
     post:
       operationId: problems_merge_create
@@ -73385,6 +73454,45 @@ paths:
         required: true
       tags:
       - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/unlink-change-set/:
+    post:
+      operationId: problems_unlink_change_set_create
+      description: The set itself stays as it is.
+      summary: Unlink a change set from a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
       security:
       - apiToken: []
       - cookieAuth: []
