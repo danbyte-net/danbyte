@@ -56,3 +56,69 @@ export function lazyChunk<T extends ComponentType<any>>( // eslint-disable-line 
   // Keeps Suspense waiting while the page reloads.
   return lazy(() => importChunk(factory))
 }
+
+const TRIES = "danbyte:stale-build-reloads"
+
+/** Whether to reload by itself once more: three times in five minutes. After
+ *  that something is really missing, and the error is shown. */
+export function mayReloadAgain(now = Date.now()): boolean {
+  try {
+    const at = JSON.parse(sessionStorage.getItem(TRIES) ?? "[]") as number[]
+    const recent = at.filter((t) => now - t < 5 * 60_000)
+    return recent.length < 3
+  } catch {
+    return false
+  }
+}
+
+function countReload(now = Date.now()) {
+  try {
+    const at = JSON.parse(sessionStorage.getItem(TRIES) ?? "[]") as number[]
+    sessionStorage.setItem(TRIES, JSON.stringify([...at, now].slice(-3)))
+  } catch {
+    // mayReloadAgain() says no without storage.
+  }
+}
+
+/** Whether the server has a whole build: its page answers, and every script
+ *  the page names is there. While an update runs, one of the two is not. */
+export async function buildIsWhole(href: string): Promise<boolean> {
+  try {
+    const page = await fetch(href, { cache: "no-store" })
+    if (!page.ok) return false
+    const scripts = new Set(
+      (await page.text()).match(/\/assets\/[\w.$-]+\.js/g) ?? []
+    )
+    if (scripts.size === 0) return false
+    const there = await Promise.all(
+      [...scripts].map((s) =>
+        fetch(s, { method: "HEAD", cache: "no-store" }).then((r) => r.ok)
+      )
+    )
+    return there.every(Boolean)
+  } catch {
+    return false
+  }
+}
+
+/** Reload as soon as the new build is whole. Returns what stops the wait. */
+export function reloadWhenReady(every = 3_000): () => void {
+  let stopped = false
+  let timer = 0
+  const look = async () => {
+    const ready = await buildIsWhole(window.location.href)
+    if (stopped) return
+    if (ready) {
+      countReload()
+      reloadsWithTerminals()
+      window.location.reload()
+      return
+    }
+    timer = window.setTimeout(() => void look(), every)
+  }
+  timer = window.setTimeout(() => void look(), 1_000)
+  return () => {
+    stopped = true
+    window.clearTimeout(timer)
+  }
+}

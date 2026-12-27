@@ -1,7 +1,13 @@
-import { Component } from "react"
+import { Component, useEffect } from "react"
 import type { ReactNode } from "react"
 import { TriangleAlert } from "lucide-react"
 
+import {
+  isStaleChunkError,
+  mayReloadAgain,
+  reloadWhenReady,
+} from "@/lib/lazy-chunk"
+import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
 
 interface Props {
@@ -15,6 +21,29 @@ interface Props {
 interface State {
   error: Error | null
   info: string | null
+  /** The page belongs to a build that was replaced. */
+  updating: boolean
+}
+
+/** An update replaced the files this page was loaded with. Opens the page again
+ * by itself when the new ones are there. */
+function Updating() {
+  useEffect(() => reloadWhenReady(), [])
+  return (
+    <div
+      role="status"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+    >
+      <Loading />
+      <h2 className="text-lg font-semibold">Danbyte is being updated</h2>
+      <p className="text-sm text-muted-foreground">
+        This page opens by itself when the update is ready.
+      </p>
+      <Button variant="outline" onClick={() => window.location.reload()}>
+        Reload now
+      </Button>
+    </div>
+  )
 }
 
 // A crash in React's render OR commit phase (including unmounting a subtree)
@@ -29,10 +58,10 @@ interface State {
 // dead page, and auto-clears when `resetKey` (the pathname) changes, so the user
 // can just click another nav item to recover.
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null, info: null }
+  state: State = { error: null, info: null, updating: false }
 
   static getDerivedStateFromError(error: Error): Partial<State> {
-    return { error }
+    return { error, updating: isStaleChunkError(error) && mayReloadAgain() }
   }
 
   // React swallows the stack into the boundary, so a crash used to leave the
@@ -45,12 +74,13 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidUpdate(prev: Props) {
     if (prev.resetKey !== this.props.resetKey && this.state.error) {
-      this.setState({ error: null, info: null })
+      this.setState({ error: null, info: null, updating: false })
     }
   }
 
   render() {
     if (!this.state.error) return this.props.children
+    if (this.state.updating) return <Updating />
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <div className="max-w-md space-y-3 text-center">
@@ -65,7 +95,11 @@ export class ErrorBoundary extends Component<Props, State> {
             it.
           </p>
           <div className="flex justify-center gap-2 pt-1">
-            <Button onClick={() => this.setState({ error: null, info: null })}>
+            <Button
+              onClick={() =>
+                this.setState({ error: null, info: null, updating: false })
+              }
+            >
               Try again
             </Button>
             <Button variant="outline" onClick={() => window.location.reload()}>
