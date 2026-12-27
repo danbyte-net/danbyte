@@ -12,6 +12,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { dayIn, useDateFormat } from "@/lib/datetime"
 import type {
   Affected,
+  Mini,
   MyReport,
   OpenProblems,
   Problem,
@@ -170,6 +171,9 @@ const PATHS: Record<ProblemAction, string> = {
   suspect: "suspect",
   not_suspected: "not-suspected",
   at_fault: "at-fault",
+  make_set: "make-change-set",
+  link_set: "link-change-set",
+  unlink_set: "unlink-change-set",
 }
 
 /** The problem after it. That is another one after a merge, and `gone` when
@@ -177,6 +181,8 @@ const PATHS: Record<ProblemAction, string> = {
 interface ActionAnswer {
   id?: string
   gone?: boolean
+  /** The change set that was made. */
+  made?: Mini
 }
 
 /** One of the team's actions. The page is asked again afterwards. `quiet`: a

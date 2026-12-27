@@ -35,6 +35,7 @@ import {
 } from "./badges"
 import { useProblemActions } from "./problem-actions"
 import { NoteText } from "./part-link"
+import { ChangeSetsCard, SetLink } from "./change-sets"
 import { SuspectedCard } from "./suspected"
 import { Chat, ChatBox } from "./chat"
 import type { ChatLine } from "./chat"
@@ -70,7 +71,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
   const { canDo } = useMe()
   const moment = useMoment()
   const [tab, setTab] = useUrlTab<"overview" | "history">("overview")
-  const { actions, more, dialog, note, fault } = useProblemActions(p)
+  const { actions, more, dialog, note, fault, solve } = useProblemActions(p)
   const log = canDo("problem", "view")
 
   return (
@@ -131,6 +132,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
           </div>
           <div className="min-w-0 space-y-6">
             <SuspectedCard problem={p} onFault={fault} />
+            <ChangeSetsCard problem={p} onSolve={solve} />
             <State problem={p} />
             <Facts problem={p} />
           </div>
@@ -296,7 +298,11 @@ function Timeline({
               </p>
               {e.text && !TOLD.includes(e.kind) && (
                 <p className="mt-0.5 wrap-anywhere whitespace-pre-line">
-                  {e.team_only ? (
+                  {e.change_set ? (
+                    <SetLink set={e.change_set} />
+                  ) : e.change_set === null ? (
+                    <span className="text-muted-foreground">{e.text}</span>
+                  ) : e.team_only ? (
                     <NoteText text={e.text} pieces={e.pieces} parts={p.parts} />
                   ) : (
                     e.text
