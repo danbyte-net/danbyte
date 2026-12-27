@@ -100,12 +100,16 @@ export function isOverlay(o: THREE.Object3D): boolean {
   return mats.some((m) => m.transparent || m.toneMapped === false)
 }
 
-/** Whether an object only takes the pointer: every material invisible.
- * Plain rendering skips it; a pass with an override material would not. */
+/** Whether an object only takes the pointer: every material invisible, or
+ * writing neither colour nor depth. Plain rendering shows nothing of it; a
+ * pass with an override material would draw it, and hide what it encloses. */
 export function isHitOnly(o: THREE.Object3D): boolean {
   const mat = (o as THREE.Object3D & { material?: unknown }).material
   const mats = (Array.isArray(mat) ? mat : mat ? [mat] : []) as THREE.Material[]
-  return mats.length > 0 && mats.every((m) => !m.visible)
+  return (
+    mats.length > 0 &&
+    mats.every((m) => !m.visible || (!m.colorWrite && !m.depthWrite))
+  )
 }
 
 /** Sort the scene's renderables into the model and overlay layers (lights
