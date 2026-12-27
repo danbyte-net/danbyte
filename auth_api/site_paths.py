@@ -207,6 +207,8 @@ SITE_PATHS: dict[str, str] = {
     "delivery": "destination+origin",
     # The record of a blueprint deployed at a site (#542).
     "blueprintdeployment": "site",
+    # Where the object of a reported problem was then.
+    "problem": "site",
 }
 
 # Site-bound types the one-click site roles do NOT grant (auth_api.api.
@@ -234,6 +236,7 @@ SITE_ROLE_EXCLUDED: frozenset[str] = frozenset({
     "catalystlink",
     "catalystchange",
     "certificatebinding",
+    "problem",         # what people wrote; the people of a team need no right
 })
 
 # Registered types that reference a site, device, VM, prefix, address or other
@@ -335,6 +338,8 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "blueprint": "owning_site",
     # An on-call team (#245), with its rotations and shifts.
     "oncallteam": "owning_site",
+    # A local rule reaches the objects of its site only (problems.rules).
+    "problemrule": "owning_site",
     # Component templates inherit the locality of their owning DeviceType.
     "interfacetemplate": "device_type__owning_site",
     "consoleporttemplate": "device_type__owning_site",
@@ -441,6 +446,9 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "monitoring.snmpprofilebinding": "binding endpoint checks the target's scope",
     "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
     "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
+    "problems.problem": "problems.access.problems_of runs scope_generic_links, or the team's own",
+    "problems.problemreport": "read with its problem, or by who wrote it",
+    "problems.problemrulepick": "the rule names only picks of objects the reader may view",
     "profiles.deviceprofileitemlink": "no API; read through its device profile",
     "blueprints.blueprintdeploymentobject": (
         "no API of its own; listed by its deployment, each object checked with ViewableRows"

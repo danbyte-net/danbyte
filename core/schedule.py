@@ -322,7 +322,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
         unit="danbyte-prune",
         commands=(
-            "prune_check_results", "prune_changelog", "prune_stored_configs", "housekeeping",
+            "prune_check_results", "prune_changelog", "prune_stored_configs", "prune_problems",
+            "housekeeping",
         ),
         at=("04:17",),
         # housekeeping writes the app tree: its own sandbox paths.
@@ -330,7 +331,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         title="Delete old data",
         does="Deletes old check results, change log entries and files.",
         fixed="Always on: the disk fills up without it. How long data is kept is in Settings.",
-        runs=("prune-results", "prune-changelog", "prune-stored-configs", "housekeeping"),
+        runs=("prune-results", "prune-changelog", "prune-stored-configs", "prune-problems",
+              "housekeeping"),
     ),
     ScheduledTask(
         unit="danbyte-backups",

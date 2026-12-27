@@ -241,7 +241,7 @@ class BuiltinGroupApiTests(APITestCase):
     def test_rbac_registry_names_the_excluded_types(self):
         self._as(self.users["Read-only"])
         body = self.client.get("/api/rbac/object-types/").json()
-        self.assertEqual(body["wildcard_excluded"], list(ACCESS_TYPES))
+        self.assertEqual(body["wildcard_excluded"], [*ACCESS_TYPES, "problem"])
 
 
 class AdministratorGrantGuardTests(APITestCase):

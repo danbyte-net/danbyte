@@ -602,6 +602,37 @@ def _oncall(*rows, minutes=None):
         token="example", link_hash="", next_minutes=minutes, turns={EXAMPLE_ID: (turn, 0)}))
 
 
+def _problem(**kw):
+    first = SimpleNamespace(reporter_name="Uma Larsen", text="Nobody can log in since lunch.")
+    return SimpleNamespace(**{
+        "pk": EXAMPLE_ID, "code": "P-123", "object_name": "kbh-srv4", "affected": "several",
+        "site": SimpleNamespace(name="Copenhagen"), "site_id": EXAMPLE_ID, "team_name": "Servers",
+        "created_at": timezone.now() - timedelta(minutes=2), "first_report": lambda: first, **kw})
+
+
+def _oncall_problem():
+    from oncall.mail import compose
+    from oncall.steps import Mail
+
+    return compose(Mail(
+        contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
+        rows=[SimpleNamespace(
+            reason="on_call", step=1, alert=None, alert_id=None, incident=None, incident_id=None,
+            problem=_problem(), problem_id=EXAMPLE_ID, team_id=EXAMPLE_ID,
+            team=SimpleNamespace(name="Servers", tenant=None))],
+        token="example", link_hash="", next_minutes=15))
+
+
+def _problem_news(kind, text=""):
+    def make():
+        from problems.tell import reporter_mail, reporter_words
+
+        report = SimpleNamespace(code="P-123", object_name="kbh-srv4")
+        words = reporter_words(SimpleNamespace(kind=kind, text=text, problem=_problem()), report)
+        return reporter_mail(words, report, "/monitoring/problems?tab=mine")
+    return make
+
+
 def _oncall_ask(reason, step):
     return lambda: _oncall(
         (reason, step, _alert(kind="http"), None), minutes=15 if step < 3 else None)
@@ -707,6 +738,14 @@ SAMPLES = [
     Sample("oncall_handover", "On call: your turn begins", _MO,
            lambda: _oncall(("handover", None, None, None))),
     Sample("oncall_test", "On call: test", _MO, _oncall_test),
+    Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
+    Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),
+    Sample("problem_asked", "A question about your problem", _MO,
+           _problem_news("asked", "Does it happen to everybody in the office?")),
+    Sample("problem_solved", "Your problem is solved", _MO,
+           _problem_news("solved", "The disk was full.")),
+    Sample("problem_none", "Not a problem", _MO,
+           _problem_news("not_a_problem", "The server moves to new hardware today.")),
     Sample("status_change", "Status changes", _MO, _status_change),
     Sample("status_digest", "Status changes, collected", _MO, _status_digest),
     Sample("flapping", "Flapping", _MO, _flapping),

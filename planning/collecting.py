@@ -35,13 +35,15 @@ HEADER = "HTTP_X_DANBYTE_CHANGE_SET"
 _READS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 #: Writes that are not part of the shared data: the person's own session,
-#: preferences and lists, task boards, and change sets themselves.
+#: preferences and lists, task boards, what somebody reports as a problem and
+#: the work on it, and change sets themselves.
 _OWN = re.compile(
     r"^/api/(?:me|auth|working-site|presence|notifications|whats-new|prefs|bookmarks"
     r"|bookmark-folders|saved-filters|dashboards|change-sets|csp-report"
     r"|planning/(?:boards|statuses|labels|milestones|tasks|links)"
     r"|tenants/[^/]+/switch|setup/checklist/dismiss|system/upgrade-notes/ack"
-    r"|monitoring/notifications|terminal-sessions)(?:/|$)")
+    r"|monitoring/notifications|terminal-sessions"
+    r"|problems/(?!rules/|settings/)[^/]+)(?:/|$)")
 
 #: POSTs that only read: the question is too long for a URL.
 _ASKS = re.compile(

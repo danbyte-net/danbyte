@@ -415,6 +415,7 @@ nav = [
       { "Monitoring a service" = "architecture/service-monitoring.md" },
       { "Monitoring" = "architecture/monitoring.md" },
       { "On-call" = "architecture/on-call.md" },
+      { "Problems" = "architecture/problems.md" },
       { "Outposts" = "architecture/outposts.md" },
       { "Planning and change sets" = "architecture/planning.md" },
       { "Power and cooling" = "architecture/facilities.md" },

@@ -46,7 +46,7 @@ A mail channel with `oncall_team_ids` sends its alerts to the person on call, se
 | Call | What it answers |
 |---|---|
 | `GET /api/oncall/alerts/` | Alerts that went to people on call, newest first. Filters `team` and `state`: `open`, `acknowledged`, `resolved` |
-| `GET /api/oncall/deliveries/` | The mails, newest first. Filters `alert` and `team` |
+| `GET /api/oncall/deliveries/` | The mails, newest first. Filters `alert`, `problem` and `team` |
 | `POST /api/oncall/teams/<id>/test/` | Sends a test mail to whoever gets an alert now. Takes *change* on the team. Once a minute, then 429 |
 
 Both lists take *view* on the teams. Alerts that you may not view are left out.
@@ -88,8 +88,8 @@ The button in an on-call mail opens `/acknowledge#<token>`. That page uses two c
 
 | Call | |
 |---|---|
-| `POST /api/oncall/acknowledge/look/` | `{"token"}` answers `contact_name`, `team_names` and `alerts`. Changes nothing |
-| `POST /api/oncall/acknowledge/` | The same, after acknowledging the alerts that are still open |
+| `POST /api/oncall/acknowledge/look/` | `{"token"}` answers `contact_name`, `team_names` and `alerts`, and `problems` when the mail has reported problems. Changes nothing |
+| `POST /api/oncall/acknowledge/` | The same, after acknowledging the alerts and taking the problems that are still open |
 
 A token that is wrong or has ended answers 404 `This link has ended.` A link ends after 7 days, when all its alerts are resolved, or when the person left the team. More than 60 calls a minute from one address answer 429. All rules are in [how it works](../../architecture/on-call.md#link).
 

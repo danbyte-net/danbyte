@@ -29,7 +29,13 @@ from . import superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
-from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payload
+from .object_types import (
+    ACCESS_TYPES,
+    ACTIONS,
+    NAMED_ONLY_VERBS,
+    PERSONAL_TYPES,
+    registry_payload,
+)
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
@@ -927,7 +933,7 @@ def rbac_object_types(request):
     return Response({
         "object_types": registry_payload(),
         "actions": ACTIONS,
-        "wildcard_excluded": list(ACCESS_TYPES),
+        "wildcard_excluded": [*ACCESS_TYPES, *PERSONAL_TYPES],
         "named_only": sorted(NAMED_ONLY_VERBS),
     })
 

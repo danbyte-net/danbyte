@@ -131,6 +131,7 @@ NEVER: dict[str, str] = {
     **_group("Who is on call is saved right away",
              "oncall.oncallteam", "oncall.oncallrotation", "oncall.oncallshift",
              "oncall.oncallabsence"),
+    **_group("Who is responsible for what is saved right away", "problems.problemrule"),
     **_group("This is set for the whole installation, not for one tenant",
              "core.tenant", "core.tenantgroup", "MonitoringEngineViewSet",
              "monitoring.outpostrelease", "OuiRangeViewSet", "api.modelpack"),

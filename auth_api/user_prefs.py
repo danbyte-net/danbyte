@@ -103,6 +103,7 @@ DEFAULTS: dict[str, Any] = {
                                    # called off. None = for the sites you look
                                    # after, not for who looks after all of them.
     "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
+    "notify_problems":      True,  # What became of a problem you reported.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──
     "default_ip_status_id": None,   # Status.id or None - picks tenant's is_default
