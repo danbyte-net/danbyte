@@ -4,15 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import {
-  ApiError,
-  api,
-  type ModuleBayRow,
-  type ModuleTypeOption,
-  type ModuleWritePayload,
-  type Status,
+import { ApiError, api } from "@/lib/api"
+import type {
+  ModelBay,
+  ModuleBayRow,
+  ModuleTypeOption,
+  ModuleWritePayload,
+  Status,
 } from "@/lib/api"
-import type { ModelBay } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

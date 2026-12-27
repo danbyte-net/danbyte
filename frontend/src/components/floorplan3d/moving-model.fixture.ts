@@ -2,6 +2,8 @@ import * as THREE from "three"
 
 import type { ModelView } from "@/lib/api"
 
+import { keepClips } from "./part-rig"
+
 /**
  * A small model with parts that move, for the tests: a box with a lid that
  * slides to the rear (+Z here is the front, as a model is authored) and a
@@ -61,8 +63,41 @@ export function movingModel(): THREE.Group {
   box(node("led:MID", cage, [-0.1, 0.05, 0.12]), [0.005, 0.005, 0.001])
 
   node("view:eye", root, [0, 0.7, -1.2], [-HALF * 1.6, 0, 0])
+  keepClips(root, [openClip(lid, cage)])
   root.updateMatrixWorld(true)
   return root
+}
+
+/** What Blender exports for "Open": keys from 1/24 s, the lid back and the
+ * cage up, 1 s long. */
+function openClip(lid: THREE.Object3D, cage: THREE.Object3D) {
+  const times = [1 / 24, 13 / 24, 25 / 24]
+  const up = new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(-1, 0, 0),
+    THREE.MathUtils.degToRad(28)
+  )
+  const still = new THREE.Quaternion()
+  return new THREE.AnimationClip("Open", 25 / 24, [
+    new THREE.VectorKeyframeTrack(`${lid.name}.position`, times, [
+      ...[0, 0.08, -0.35],
+      ...[0, 0.08, -0.6],
+      ...[0, 0.08, -0.6],
+    ]),
+    new THREE.QuaternionKeyframeTrack(`${cage.name}.quaternion`, times, [
+      ...still.toArray(),
+      ...still.toArray(),
+      ...up.toArray(),
+    ]),
+  ])
+}
+
+/** The same view, its parts moved by the animation. */
+export const PLAYED: ModelView = {
+  id: "played",
+  name: "Mid bay",
+  camera: "front-high",
+  look_at: "Mid Bay",
+  play: "Open",
 }
 
 export const MID_BAY: ModelView = {

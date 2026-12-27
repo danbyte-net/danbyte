@@ -17,11 +17,35 @@ import type { Pose } from "./view-motion"
  * Movements are in the closed model's frame: a part in a part takes the
  * outer one's movement too. Closed, every node has the transform it was
  * loaded with, to the bit.
+ *
+ * A view may play an animation made in Blender instead. Then three's mixer
+ * moves the nodes, and everything else is the same: where a part is now is
+ * read from the node, whoever moved it.
  */
 
 const PART = "part:"
 /** Blender names a copy `axis.001`. */
 const AXIS = /^axis(\.\d+)?$/
+
+/** Keep a loaded model's animations with its scene: a copy of the scene has
+ * them too (`Object3D.copy`). A track finds its node by three's name, and by
+ * uuid when it has none; a uuid is not copied, so such a node gets a name. */
+export function keepClips(
+  scene: THREE.Object3D,
+  clips: readonly THREE.AnimationClip[]
+) {
+  if (!clips.length) return
+  scene.animations = [...clips]
+  const named = new Set(
+    clips.flatMap((c) => c.tracks.map((t) => trackNode(t.name)))
+  )
+  scene.traverse((o) => {
+    if (!o.name && named.has(o.uuid)) o.name = o.uuid
+  })
+}
+
+/** The node a track moves: `Lid.position` → `Lid`. */
+const trackNode = (track: string) => track.slice(0, track.lastIndexOf("."))
 
 const gltfName = (o: THREE.Object3D): string =>
   typeof o.userData.gltfName === "string" ? o.userData.gltfName : ""
@@ -65,6 +89,13 @@ interface RigPart {
   moved: boolean
 }
 
+/** An animation of the model: from its first key to its last (s). */
+interface RigClip {
+  action: THREE.AnimationAction
+  start: number
+  seconds: number
+}
+
 const rigs = new WeakMap<THREE.Object3D, PartRig>()
 
 /** The rig of an assembled root, made on first use, while it is closed. */
@@ -93,9 +124,13 @@ const _t = new THREE.Matrix4()
 
 export class PartRig {
   readonly parts = new Map<string, RigPart>()
+  private readonly mixer: THREE.AnimationMixer
+  private readonly clips = new Map<string, RigClip | null>()
+  private playing: RigClip | null = null
   pose: Pose = CLOSED
 
   constructor(readonly root: THREE.Object3D) {
+    this.mixer = new THREE.AnimationMixer(root)
     root.updateMatrixWorld(true)
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert()
     for (const node of chassisNodes(root)) {
@@ -129,8 +164,57 @@ export class PartRig {
     }
   }
 
+  /** The animation `name`, its tracks bound to this copy's own nodes: a
+   * seated module may have a node of the same name. */
+  private clip(name: string): RigClip | null {
+    let found = this.clips.get(name)
+    if (found !== undefined) return found
+    const clip = this.root.animations.find((c) => c.name.trim() === name)
+    if (clip) {
+      const own = clip.clone()
+      const nodes = new Map<string, string>()
+      for (const o of chassisNodes(this.root))
+        if (o.name && !nodes.has(o.name)) nodes.set(o.name, o.uuid)
+      own.tracks = own.tracks.filter((t) => {
+        const uuid = nodes.get(trackNode(t.name))
+        if (uuid) t.name = uuid + t.name.slice(t.name.lastIndexOf("."))
+        return !!uuid
+      })
+      const times = own.tracks.flatMap((t) => [t.times[0], t.times.at(-1)!])
+      if (times.length) {
+        const start = Math.min(...times)
+        const action = this.mixer.clipAction(own)
+        action.setLoop(THREE.LoopOnce, 1)
+        found = { action, start, seconds: Math.max(...times) - start }
+      }
+    }
+    this.clips.set(name, found ?? null)
+    return found ?? null
+  }
+
+  /** How long the animation `name` plays (s); 0 without it. */
+  clipSeconds(name: string): number {
+    return this.clip(name)?.seconds ?? 0
+  }
+
+  /** Put the model at a moment of an animation; null ends it, and every
+   * node it moved is back where it was. */
+  private play(at: Pose["clip"]) {
+    const clip = at ? this.clip(at.name) : null
+    if (this.playing && this.playing !== clip) this.playing.action.stop()
+    this.playing = clip
+    if (!at || !clip) return
+    const { action } = clip
+    action.play()
+    // The motion says the moment; the mixer's own clock stands still.
+    action.paused = true
+    action.time = clip.start + clip.seconds * at.at
+    this.mixer.update(0)
+  }
+
   apply(pose: Pose) {
     this.pose = pose
+    this.play(pose.clip)
     for (const [name, p] of this.parts) {
       const at = pose.parts[name] as Pose["parts"][string] | undefined
       p.node.visible = p.visible && !at?.hidden

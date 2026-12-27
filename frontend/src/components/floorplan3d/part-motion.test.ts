@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 
-import { LID, MID_BAY, movingModel } from "./moving-model.fixture"
+import { LID, MID_BAY, PLAYED, movingModel } from "./moving-model.fixture"
 import { PartMotion, onParts } from "./part-motion"
 
 const same = <T>(t: T) => t
@@ -47,6 +47,20 @@ describe("PartMotion", () => {
     m.open(MID_BAY, true)
     expect(m.moving).toBe(false)
     expect(moves).toBe(1)
+    expect(m.isReachable("Mid Bay")).toBe(true)
+  })
+
+  it("plays an animation at its own length, and jumps to its end", () => {
+    const m = new PartMotion()
+    m.attach(movingModel())
+    m.open(PLAYED, false)
+    // One second at 60 a second, and the frame that starts the clock.
+    expect(Math.abs(run(m) - 61)).toBeLessThan(3)
+    expect(m.isReachable("Mid Bay")).toBe(true)
+    m.open(null, true)
+    expect(m.isReachable("Mid Bay")).toBe(false)
+    m.open(PLAYED, true)
+    expect(m.moving).toBe(false)
     expect(m.isReachable("Mid Bay")).toBe(true)
   })
 

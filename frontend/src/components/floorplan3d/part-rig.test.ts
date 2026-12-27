@@ -2,8 +2,14 @@ import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 
 import { assembleModel, bayBoxes } from "./model-assembly"
-import { CAGE_AXIS, LID, MID_BAY, movingModel } from "./moving-model.fixture"
-import { atRest, partOf, rigOf, viewShot } from "./part-rig"
+import {
+  CAGE_AXIS,
+  LID,
+  MID_BAY,
+  PLAYED,
+  movingModel,
+} from "./moving-model.fixture"
+import { atRest, keepClips, partOf, rigOf, viewShot } from "./part-rig"
 import { portAnchors } from "./port-plugs"
 import { shotCamera } from "./view-camera"
 import { CLOSED, openPose } from "./view-motion"
@@ -111,6 +117,89 @@ describe("PartRig", () => {
     expect(
       new THREE.Vector3().setFromMatrixPosition(rig.now("Lid")!).z
     ).toBeCloseTo(-0.25)
+  })
+})
+
+describe("an animation from Blender", () => {
+  const at = (t: number) => ({ parts: {}, clip: { name: "Open", at: t } })
+
+  it("ends where the same movement as turn and slide ends", () => {
+    const moved = rigOf(movingModel())
+    moved.apply(openPose(MID_BAY))
+    const root = movingModel()
+    const rig = rigOf(root)
+    expect(rig.clipSeconds("Open")).toBeCloseTo(1)
+    expect(rig.clipSeconds("Shut")).toBe(0)
+    rig.apply(openPose(PLAYED))
+    const light = named(root, "led:MID")
+    root.updateMatrixWorld(true)
+    const now = new THREE.Vector3(...place(light))
+    for (const part of ["Mid Bay", "Lid"]) {
+      const a = rig.now(part)!.elements
+      const b = moved.now(part)!.elements
+      a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 5))
+    }
+    rig.apply(CLOSED)
+    root.updateMatrixWorld(true)
+    const was = new THREE.Vector3(...place(light))
+    expect(now.y).toBeGreaterThan(was.y + 0.05)
+  })
+
+  it("starts closed, and closes to exactly where it was", () => {
+    const root = movingModel()
+    const was = worlds(root)
+    const rig = rigOf(root)
+    rig.apply(at(0))
+    expect(rig.isOpen("Mid Bay")).toBe(false)
+    rig.apply(at(0.75))
+    rig.apply(at(0.25))
+    expect(rig.isOpen("Mid Bay")).toBe(false)
+    expect(rig.isOpen("Lid")).toBe(true)
+    rig.apply(CLOSED)
+    expect(worlds(root)).toEqual(was)
+  })
+
+  it("plays on every copy, and never moves a module's node instead", () => {
+    const module = new THREE.Group()
+    const same = new THREE.Object3D()
+    same.name = "part_Mid_Bay"
+    module.add(same)
+    const { root } = assembleModel(
+      movingModel(),
+      [{ bay: "Drive 0", position: "0", scene: module }],
+      null
+    )
+    const rig = rigOf(root)
+    rig.apply(openPose(PLAYED))
+    expect(rig.isOpen("Mid Bay")).toBe(true)
+    const inModule = named(root, "bay:Drive 0").children[0].children[0]
+    expect(inModule.name).toBe("part_Mid_Bay")
+    expect(inModule.quaternion.w).toBe(1)
+  })
+
+  it("finds an animated node that has no name", () => {
+    const scene = new THREE.Group()
+    const part = new THREE.Object3D()
+    part.userData.gltfName = "part:X"
+    scene.add(part)
+    keepClips(scene, [
+      new THREE.AnimationClip("Go", 1, [
+        new THREE.VectorKeyframeTrack(
+          `${part.uuid}.position`,
+          [0, 1],
+          [0, 0, 0, 0, 1, 0]
+        ),
+      ]),
+    ])
+    const rig = rigOf(scene.clone(true))
+    rig.apply({ parts: {}, clip: { name: "Go", at: 0.5 } })
+    expect(rig.now("X")!.elements[13]).toBeCloseTo(0.5)
+  })
+
+  it("frames the view with the animation at its end", () => {
+    const { shot } = viewShot(movingModel(), new THREE.Matrix4(), PLAYED)
+    const same = viewShot(movingModel(), new THREE.Matrix4(), MID_BAY).shot
+    shot.max.forEach((v, i) => expect(v).toBeCloseTo(same.max[i], 5))
   })
 })
 

@@ -65,7 +65,7 @@ export class PartMotion {
   open(view: ModelView | null, jump: boolean) {
     if (view === this.view) return
     this.view = view
-    this.phases = jump ? [] : planMotion(this.pose, view, () => 1)
+    this.phases = jump ? [] : planMotion(this.pose, view, this.seconds)
     this.at = 0
     this.started = false
     if (motionSeconds(this.phases) === 0) this.settle()
@@ -74,6 +74,8 @@ export class PartMotion {
       this.wake()
     }
   }
+
+  private readonly seconds = (clip: string) => this.rig?.clipSeconds(clip) ?? 0
 
   get moving(): boolean {
     return this.phases.length > 0

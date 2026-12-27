@@ -24,6 +24,7 @@ import {
 import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { usePartMotion } from "./part-motion"
+import { keepClips } from "./part-rig"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
 import { modelRotation, modelScale } from "./world"
@@ -193,6 +194,7 @@ export async function parseModel(buf: ArrayBuffer): Promise<THREE.Group> {
   const gltf = await loader.parseAsync(buf, "")
   keepNodeNames(gltf)
   const scene = gltf.scene
+  keepClips(scene, gltf.animations)
   smoothCutouts(scene)
   scene.updateMatrixWorld(true)
   return scene
