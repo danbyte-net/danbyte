@@ -70,6 +70,9 @@ it("makes a link, copies it, and asks before it ends one", async () => {
   await waitFor(() => expect(link()).toBe(first))
   await press("Copy")
   expect(copy).toHaveBeenCalledWith(first, "Link copied")
+  const file = screen.getByRole("link", { name: "Download" })
+  expect(file.getAttribute("href")).toBe(first)
+  expect(file.getAttribute("download")).toBe("on-call.ics")
 
   await press("Make a new link")
   await screen.findByText(/stops working/)

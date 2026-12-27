@@ -191,15 +191,18 @@ See the turns in Outlook, Google Calendar or Apple Calendar. The calendar progra
 
 | Program | |
 |---|---|
-| **Outlook** | **Calendar → Add calendar → Subscribe from web**. Paste the link |
+| **New Outlook** and Outlook on the web | **Calendar → Add calendar → Subscribe from web**. Paste the link |
+| **Classic Outlook** | **Calendar → Home → Add Calendar → From Internet**. Paste the link |
 | **Google Calendar** | On a computer, **Other calendars → + → From URL**. Paste the link |
 | **Apple Calendar** | On a Mac, **File → New Calendar Subscription**. Paste the link |
 
 - It shows the last month and the next six, with covers, take-overs, time away, standbys and holidays. Times are on the clock of your computer.
 - The calendar of a team also shows when nobody is on call.
-- The program decides how often it reads the link. With Google and Outlook on the web that can take many hours, so look in Danbyte for who is on call right now.
-- Google and Outlook on the web read the link from their own servers. They only get it when your Danbyte can be reached from the internet.
+- The program decides how often it reads the link. With Google and Outlook that can take many hours, so look in Danbyte for who is on call right now.
+- Google Calendar, Outlook on the web and the new Outlook read the link from their own servers. They only get it when your Danbyte can be reached from the internet. If it can't, Outlook says **Couldn't import calendar**.
 - Your own calendar is empty? Then no team has the contact that is linked to your account, or that contact has no email address.
+
+**Danbyte is only on your own network?** Press **Download** beside the link and import the file, in Outlook with **Add calendar → Upload from file**. The file has the turns as they are now. It doesn't update by itself, so download it again when the plan changes. Classic Outlook, Apple Calendar and other programs that read the link from your own computer can use the link.
 
 Keep the link to yourself: anybody who has it can read the turns, with the names. Did somebody else get it? **Make a new link** ends the old one at once, and **Remove** ends it without a new one.
 It also ends when your account is turned off, or when you may no longer see on-call.

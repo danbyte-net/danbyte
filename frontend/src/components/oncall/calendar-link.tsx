@@ -93,10 +93,20 @@ function CalendarLink({ team }: { team?: Team }) {
             >
               Copy
             </Button>
+            <Button type="button" variant="outline" asChild>
+              <a href={link} download="on-call.ics">
+                Download
+              </a>
+            </Button>
           </div>
           <p className="text-xs text-muted-foreground">
             Copy it now, it is shown only once. Keep it to yourself: anybody
             with the link can read the turns.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Google Calendar, Outlook on the web and the new Outlook need a
+            Danbyte that can be reached from the internet. If yours can't,
+            download the file and import it. It doesn't update by itself.
           </p>
         </div>
       ) : (
