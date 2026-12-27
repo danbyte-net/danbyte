@@ -35,12 +35,13 @@ export function AffectedCell({ affected }: { affected: Affected }) {
 export function ProblemObjectLink({
   object,
 }: {
-  object: { object_type: ProblemKind; object_id: string; name: string }
+  object: { object_type: ProblemKind; id: string | null; name: string }
 }) {
+  if (!object.id) return <span className="font-medium">{object.name}</span>
   return (
     <Link
       to={kindOf(object.object_type).to}
-      params={{ id: object.object_id }}
+      params={{ id: object.id }}
       className="link font-medium"
     >
       {object.name}

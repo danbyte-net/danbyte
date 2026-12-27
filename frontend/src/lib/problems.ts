@@ -34,9 +34,17 @@ export interface ProblemPerson {
 
 export interface ProblemObject {
   object_type: ProblemKind
-  object_id: string
+  /** Null when the object was deleted. */
+  id: string | null
   name: string
   site?: Mini | null
+}
+
+export interface PlannedWork {
+  id: string
+  title: string
+  /** Null: the end isn't known. */
+  until: string | null
 }
 
 /** An open problem as others see it: never who reported it, or the text. */
@@ -64,7 +72,7 @@ export interface ProblemsFor {
   rule: { text: string; team: OnCallTeamMini | null } | null
   looked_at: LookedAt | Record<Affected, LookedAt> | null
   problems: KnownProblem[]
-  maintenance: { id: string; title: string; until: string }[]
+  maintenance: PlannedWork[]
   known_down_since: string | null
 }
 
@@ -111,6 +119,8 @@ export interface ProblemReport {
   affected: Affected
   since: string | null
   created_at: string
+  /** The reporter said that it works again. */
+  works_at?: string | null
 }
 
 export type ProblemEventKind =
@@ -161,7 +171,7 @@ export interface ProblemFacts {
     action: string
     summary: string
   }[]
-  maintenance?: { id: string; title: string; until: string }[]
+  maintenance?: PlannedWork[]
   support?: {
     contract: { id: string; name: string; number?: string } | null
     until: string | null
@@ -183,13 +193,16 @@ export interface ProblemDetail extends Problem {
   reported: ProblemReport[]
   events: ProblemEvent[]
   facts: ProblemFacts
+  /** The problem a duplicate was merged into. */
+  merged_into?: { id: string; number: string } | null
   can: Partial<Record<ProblemAction, boolean>>
 }
 
 /** A report of the reader, with the talk with the team. */
 export interface MyReport {
   id: string
-  problem_id: string
+  /** Null for somebody who may not open the problem. */
+  problem_id: string | null
   number: string
   object: ProblemObject
   text: string
@@ -251,7 +264,7 @@ export interface ProblemRule {
   visible_groups: { id: number; name: string }[]
   owning_site?: Mini | null
   /** Why a report reaches nobody. */
-  problem: "" | "team_empty" | "mail_off"
+  problem: "" | "team_empty" | "mail_off" | "limit_gone"
   permissions?: ObjectPerms
 }
 
@@ -447,4 +460,5 @@ export const RULE_PROBLEM: Record<
 > = {
   team_empty: "Nobody in the team",
   mail_off: "No mail server",
+  limit_gone: "Filter deleted",
 }

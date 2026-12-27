@@ -139,6 +139,13 @@ const PATHS: Record<ProblemAction, string> = {
   reopen: "reopen",
 }
 
+/** The problem after it. That is another one after a merge, and `gone` when
+ * the reader may not open it any more. */
+interface ActionAnswer {
+  id?: string
+  gone?: boolean
+}
+
 /** One of the team's actions. The page is asked again afterwards. `quiet`: a
  * form shows what went wrong itself. */
 export function useProblemAction(id: string, { quiet = false } = {}) {
@@ -151,7 +158,7 @@ export function useProblemAction(id: string, { quiet = false } = {}) {
       action: ProblemAction
       body?: Record<string, unknown>
     }) =>
-      api<unknown>(`/api/problems/${id}/${PATHS[action]}/`, {
+      api<ActionAnswer>(`/api/problems/${id}/${PATHS[action]}/`, {
         method: "POST",
         body: JSON.stringify(body),
       }),

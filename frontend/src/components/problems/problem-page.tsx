@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 
 import { ApiError } from "@/lib/api"
-import { eventText, kindOf } from "@/lib/problems"
+import { eventText, isOpen, kindOf } from "@/lib/problems"
 import type { ProblemDetail, ProblemEvent, ProblemFacts } from "@/lib/problems"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -75,7 +75,16 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
           badges={
             <>
               <ProblemStatusBadge status={p.status} />
-              <AffectedCell affected={p.affected} />
+              {isOpen(p.status) && <AffectedCell affected={p.affected} />}
+              {p.merged_into && (
+                <Link
+                  to="/monitoring/problems/$id"
+                  params={{ id: p.merged_into.id }}
+                  className="link num text-[13px] font-normal"
+                >
+                  of {p.merged_into.number}
+                </Link>
+              )}
             </>
           }
           subtitle={
@@ -146,7 +155,12 @@ function Reported({ problem: p }: { problem: ProblemDetail }) {
             id: "affected",
             header: "Affected",
             className: "align-top",
-            cell: (r) => <AffectedCell affected={r.affected} />,
+            cell: (r) =>
+              r.works_at ? (
+                <Badge variant="success">Works again</Badge>
+              ) : (
+                <AffectedCell affected={r.affected} />
+              ),
           },
           {
             id: "who",
@@ -399,7 +413,7 @@ function Facts({ problem: p }: { problem: ProblemDetail }) {
                 id: "until",
                 header: "Until",
                 className: "num",
-                cell: (m) => moment(m.until),
+                cell: (m) => (m.until ? moment(m.until) : dash),
               },
             ]}
           />

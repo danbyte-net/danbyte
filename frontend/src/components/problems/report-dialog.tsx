@@ -265,8 +265,14 @@ function Before({
     ...known.map((p) => <ProblemLine key={p.id} problem={p} />),
     ...about.maintenance.map((m) => (
       <span key={m.id}>
-        Planned work until <span className="num">{moment(m.until)}</span>:{" "}
-        {m.title}
+        Planned work
+        {m.until && (
+          <>
+            {" "}
+            until <span className="num">{moment(m.until)}</span>
+          </>
+        )}
+        : {m.title}
       </span>
     )),
     ...(about.known_down_since

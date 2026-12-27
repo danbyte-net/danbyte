@@ -47,9 +47,7 @@ export function UncoveredList({
         accessorKey: "name",
         header: "Name",
         enableSorting: false,
-        cell: ({ row: { original: o } }) => (
-          <ProblemObjectLink object={{ ...o, object_id: o.id }} />
-        ),
+        cell: ({ row: { original: o } }) => <ProblemObjectLink object={o} />,
       },
       {
         id: "kind",

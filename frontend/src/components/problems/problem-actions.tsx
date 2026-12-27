@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
   ArrowRightLeft,
@@ -80,6 +81,16 @@ const DIALOGS: Record<
     verb: "Merge",
     busy: "Merging…",
   },
+}
+
+const DONE: Record<Asking, string> = {
+  solve: "Solved",
+  not_a_problem: "Closed",
+  ask: "Sent",
+  note: "Saved",
+  message: "Saved",
+  hand_over: "Handed over",
+  merge: "Merged",
 }
 
 const OPTIONAL: readonly Asking[] = ["solve", "not_a_problem", "message"]
@@ -201,6 +212,7 @@ function ActionForm({
   const [picked, setPicked] = useState<string | null>(null)
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const act = useProblemAction(p.id, { quiet: true })
+  const nav = useNavigate()
   const picks = asking === "hand_over" || asking === "merge"
 
   const body = (): Record<string, unknown> => {
@@ -222,9 +234,12 @@ function ActionForm({
         body: body(),
       },
       {
-        onSuccess: () => {
-          toast.success(asking === "ask" ? "Sent" : "Saved")
+        onSuccess: (now) => {
+          toast.success(DONE[asking])
           onClose()
+          if (now.gone) void nav({ to: "/monitoring/problems" })
+          else if (now.id && now.id !== p.id)
+            void nav({ to: "/monitoring/problems/$id", params: { id: now.id } })
         },
         onError: (e) => {
           const said = handleApiError(e)

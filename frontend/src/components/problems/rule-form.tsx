@@ -403,7 +403,8 @@ export function ProblemRuleForm({
         onCancel={onCancel}
         submitting={save.isPending}
         submitLabel={rule ? "Save changes" : "Create rule"}
-        disabled={!teamId || empty}
+        // A saved rule may hold objects the reader can't see: the server knows.
+        disabled={!teamId || (!rule && empty)}
         writes={
           rule ? "PATCH /api/problems/rules/{}/" : "POST /api/problems/rules/"
         }
@@ -466,9 +467,7 @@ function Preview({ body }: { body: Record<string, unknown> }) {
               id: "name",
               header: "Name",
               flex: true,
-              cell: (o) => (
-                <ProblemObjectLink object={{ ...o, object_id: o.id }} />
-              ),
+              cell: (o) => <ProblemObjectLink object={o} />,
             },
             {
               id: "kind",
