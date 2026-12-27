@@ -167,6 +167,9 @@ const PATHS: Record<ProblemAction, string> = {
   solve: "solve",
   merge: "merge",
   reopen: "reopen",
+  suspect: "suspect",
+  not_suspected: "not-suspected",
+  at_fault: "at-fault",
 }
 
 /** The problem after it. That is another one after a merge, and `gone` when

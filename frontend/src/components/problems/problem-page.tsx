@@ -34,6 +34,8 @@ import {
   ProblemStatusBadge,
 } from "./badges"
 import { useProblemActions } from "./problem-actions"
+import { NoteText } from "./part-link"
+import { SuspectedCard } from "./suspected"
 import { Chat, ChatBox } from "./chat"
 import type { ChatLine } from "./chat"
 import { useMoment, useProblem, useProblemAction } from "./use-problems"
@@ -68,7 +70,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
   const { canDo } = useMe()
   const moment = useMoment()
   const [tab, setTab] = useUrlTab<"overview" | "history">("overview")
-  const { actions, more, dialog } = useProblemActions(p)
+  const { actions, more, dialog, note, fault } = useProblemActions(p)
   const log = canDo("problem", "view")
 
   return (
@@ -125,9 +127,10 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="min-w-0 space-y-6">
             <Talk problem={p} />
-            <Timeline events={p.events} />
+            <Timeline problem={p} onNote={p.can.note ? note : undefined} />
           </div>
           <div className="min-w-0 space-y-6">
+            <SuspectedCard problem={p} onFault={fault} />
             <State problem={p} />
             <Facts problem={p} />
           </div>
@@ -248,11 +251,26 @@ const TALK: readonly ProblemEvent["kind"][] = ["asked", "answered"]
 /** Their words are in the talk: only that it happened here. */
 const TOLD: readonly ProblemEvent["kind"][] = ["reported", "joined", ...TALK]
 
-function Timeline({ events }: { events: ProblemEvent[] }) {
+function Timeline({
+  problem: p,
+  onNote,
+}: {
+  problem: ProblemDetail
+  onNote?: () => void
+}) {
   const moment = useMoment()
-  const rows = [...events].reverse()
+  const rows = [...p.events].reverse()
   return (
-    <Section title="Timeline">
+    <Section
+      title="Timeline"
+      actions={
+        onNote && (
+          <Button size="xs" variant="outline" onClick={onNote}>
+            Note for the team
+          </Button>
+        )
+      }
+    >
       <ul className="divide-y divide-border rounded-lg border border-border">
         {rows.map((e) => (
           <li key={e.id} className="flex gap-2.5 px-3 py-2 text-[13px]">
@@ -278,7 +296,11 @@ function Timeline({ events }: { events: ProblemEvent[] }) {
               </p>
               {e.text && !TOLD.includes(e.kind) && (
                 <p className="mt-0.5 wrap-anywhere whitespace-pre-line">
-                  {e.text}
+                  {e.team_only ? (
+                    <NoteText text={e.text} pieces={e.pieces} parts={p.parts} />
+                  ) : (
+                    e.text
+                  )}
                 </p>
               )}
             </div>

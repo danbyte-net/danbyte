@@ -158,6 +158,8 @@ const detail = (over: Partial<ProblemDetail> = {}): ProblemDetail => ({
     },
   ],
   facts: { address: "10.0.0.5", alerts: [] },
+  parts: {},
+  suspected: { parts: [], hidden: 0 },
   can: { take: true, solve: true, ask: true },
   ...over,
 })
