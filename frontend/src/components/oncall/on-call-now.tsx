@@ -17,7 +17,13 @@ import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
-import { OnCallAvatar, OnCallNowPerson, OnCallPerson } from "./person"
+import {
+  InsteadOf,
+  OnCallAvatar,
+  OnCallNowPerson,
+  OnCallPerson,
+} from "./person"
+import { TakeOverButtons } from "./take-over"
 import { useWhen } from "./use-oncall"
 
 /** A team's badge, to its page. */
@@ -111,10 +117,18 @@ function TeamCard({ team: t }: { team: OnCallNowTeam }) {
               <OnCallNowPerson team={t} />
             )}
           </div>
+          {t.cover?.instead_of && t.state === "on" && (
+            <p>
+              <InsteadOf cover={t.cover} />
+            </p>
+          )}
           {t.end && (
             <p className="num text-muted-foreground">Until {when(t.end)}</p>
           )}
         </div>
+        <span className="ml-auto self-start">
+          <TakeOverButtons team={t} />
+        </span>
       </div>
       {(reach?.phone || reach?.email) && (
         <div className="grid min-w-0 gap-1">
@@ -248,6 +262,16 @@ function NowTable({ teams }: { teams: OnCallNowTeam[] }) {
               dash
             ),
         },
+        ...(teams.some((t) => t.can_take_over || t.can_give_back)
+          ? [
+              {
+                id: "actions",
+                header: "",
+                align: "right" as const,
+                cell: (t: OnCallNowTeam) => <TakeOverButtons team={t} />,
+              },
+            ]
+          : []),
       ]}
     />
   )

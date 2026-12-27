@@ -12,6 +12,7 @@ import {
   WEEKDAY_NAMES,
   hoursText,
   refreshIn,
+  rotationEnd,
   rotationLines,
   turnMailsText,
   turnText,
@@ -46,6 +47,7 @@ import {
   useRefreshOnCall,
   useWhen,
 } from "@/components/oncall/use-oncall"
+import { TakeOverButtons } from "@/components/oncall/take-over"
 import { TeamRules } from "@/components/problems/problems-page"
 import { QueryError } from "@/components/query-error"
 import { RowActions } from "@/components/row-actions"
@@ -170,7 +172,19 @@ function Body({ team: t }: { team: OnCallTeam }) {
               rows={[
                 {
                   label: "On call now",
-                  value: t.now ? <OnCallNowPerson team={t.now} /> : dash,
+                  value: t.now ? (
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <OnCallNowPerson team={t.now} />
+                      {t.now.end && (
+                        <span className="num text-muted-foreground">
+                          until {when(t.now.end)}
+                        </span>
+                      )}
+                      <TakeOverButtons team={{ ...t.now, ...t }} />
+                    </span>
+                  ) : (
+                    dash
+                  ),
                 },
                 {
                   label: "Next handover",
@@ -257,6 +271,19 @@ function Body({ team: t }: { team: OnCallTeam }) {
                     </span>
                   ),
                 },
+                ...(rotations.some((r) => rotationEnd(r, rotations))
+                  ? [
+                      {
+                        id: "until",
+                        header: "Until",
+                        className: "num",
+                        cell: (r: OnCallRotation) => {
+                          const end = rotationEnd(r, rotations)
+                          return end ? formatDate(end) : dash
+                        },
+                      },
+                    ]
+                  : []),
                 {
                   id: "members",
                   header: "People",

@@ -35,6 +35,14 @@ export interface OnCallNext {
   start: string
 }
 
+/** What the reader may do about who is on call now. */
+export interface OnCallMay {
+  /** Set while somebody took over. `instead_of`: who the plan says. */
+  cover?: { shift_id: string; instead_of: OnCallContact | null } | null
+  can_take_over?: boolean
+  can_give_back?: boolean
+}
+
 /** A place in a rotation, with who is asked when they don't acknowledge. */
 export interface OnCallMember extends OnCallContact {
   standby?: OnCallContact | null
@@ -83,16 +91,18 @@ export interface OnCallTeam {
   /** Straight to the fallback, without a second. */
   skip_second?: boolean
   rotations: OnCallRotation[]
-  now: {
-    state: OnCallState
-    contact: OnCallContact | null
-    standby?: OnCallContact | null
-    start: string | null
-    end: string | null
-    reason: OnCallReason | null
-    rotation?: string
-    next: OnCallNext | null
-  } | null
+  now:
+    | (OnCallMay & {
+        state: OnCallState
+        contact: OnCallContact | null
+        standby?: OnCallContact | null
+        start: string | null
+        end: string | null
+        reason: OnCallReason | null
+        rotation?: string
+        next: OnCallNext | null
+      })
+    | null
   tags?: Tag[]
   custom_fields?: Record<string, unknown>
   created_at?: string
@@ -158,7 +168,7 @@ export interface OnCallGap {
   fallback: OnCallContact
 }
 
-export interface OnCallNowTeam extends OnCallTeamMini {
+export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
   state: OnCallState
   contact: OnCallContact | null
   standby?: OnCallContact | null
@@ -205,6 +215,7 @@ export interface OnCallDelivery {
     | "before"
     | "handover"
     | "ended"
+    | "changed"
     | "test"
     | "root_cause"
     | "resolved"
@@ -267,6 +278,7 @@ const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   before: "Day before",
   handover: "Handover",
   ended: "End of turn",
+  changed: "Take-over",
   test: "Test",
   root_cause: "Root cause",
   resolved: "Resolved",
@@ -545,6 +557,34 @@ export function nextHandoverDay(
 ): string {
   if (Date.parse(turnStart(r, 0, zone)) > now) return r.starts_on
   return addDays(r.starts_on, (turnAt(r, zone, now) + 1) * r.turn_days)
+}
+
+/** The day of the last handover that has been, on the days a rotation from
+ * `starts_on` has them: from it on, a change counts at once. */
+export function lastHandoverDay(
+  r: TurnRule,
+  zone: string,
+  now: number
+): string {
+  const days = daysBetween(r.starts_on, dayIn(now, zone))
+  let n = Math.floor(days / r.turn_days) + 1
+  while (Date.parse(turnStart(r, n, zone)) > now) n--
+  return addDays(r.starts_on, n * r.turn_days)
+}
+
+/** The day the rotation after this one, of the same name, begins. */
+export function rotationEnd(
+  r: OnCallRotation,
+  rotations: readonly OnCallRotation[]
+): string | null {
+  return (
+    rotations
+      .filter((x) => (x.name ?? "") === (r.name ?? ""))
+      .map((x) => x.starts_on)
+      .filter((day) => day > r.starts_on)
+      .sort()
+      .at(0) ?? null
+  )
 }
 
 /** The rotation a form changes: the newest, which may start later. */

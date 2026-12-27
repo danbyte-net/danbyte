@@ -122,15 +122,29 @@ export function OnCallStateBadge({
   return <Badge variant={look.variant}>{look.label}</Badge>
 }
 
+/** "for Per Dahl", while somebody took over from them. */
+export function InsteadOf({ cover }: Pick<OnCallNowTeam, "cover">) {
+  return cover?.instead_of ? (
+    <span className="font-normal text-muted-foreground">
+      for {cover.instead_of.name}
+    </span>
+  ) : null
+}
+
 /** Who is on call for a team now. With nobody there it says so, and why. */
 export function OnCallNowPerson({
   team,
 }: {
   team: Pick<OnCallNowTeam, "state" | "contact" | "reason"> &
-    Partial<Pick<OnCallNowTeam, "fallback" | "uses_fallback">>
+    Partial<Pick<OnCallNowTeam, "fallback" | "uses_fallback" | "cover">>
 }) {
   if (team.state === "on" && team.contact)
-    return <OnCallPerson contact={team.contact} />
+    return (
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5">
+        <OnCallPerson contact={team.contact} />
+        <InsteadOf cover={team.cover} />
+      </span>
+    )
   const gap = team.state === "gap"
   const reach =
     team.fallback &&

@@ -128,6 +128,11 @@ export function useOnCallPeople(
     return picker.contacts.find((c) => c.user?.id === person)?.id
   }
 
+  /** What the picker has for an account: its contact, else the person. */
+  const ownValue = (userId: number) =>
+    picker.contacts.find((c) => c.user?.id === userId && !c.hidden)?.id ??
+    options.find((o) => pickedPerson(o.value) === userId)?.value
+
   /** The id to save for a picked value. An account without a contact gets
    * one, as when it is attached to an object. */
   const contactId = async (value: string): Promise<string> => {
@@ -149,5 +154,6 @@ export function useOnCallPeople(
     same: (a: string, b: string) =>
       a === b || (linked(a) !== undefined && linked(a) === linked(b)),
     contactId,
+    ownValue,
   }
 }

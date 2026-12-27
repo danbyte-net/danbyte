@@ -96,6 +96,7 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
           <p className="truncate text-xs text-muted-foreground">
             Until {when(team.end)}
             {team.rotation && `, ${team.rotation}`}
+            {team.cover?.instead_of && `, for ${team.cover.instead_of.name}`}
           </p>
         )}
       </div>
