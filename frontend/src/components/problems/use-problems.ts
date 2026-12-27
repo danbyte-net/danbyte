@@ -82,7 +82,7 @@ export function useProblem(id: string) {
   return useQuery({
     queryKey: problemKey("one", id),
     queryFn: () => api<ProblemDetail>(`/api/problems/${id}/`),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     retry: false,
   })
 }
@@ -92,7 +92,7 @@ export function useMyReports(params: string) {
     queryKey: problemKey("mine", params),
     queryFn: () => api<Paginated<MyReport>>(`/api/problems/mine/?${params}`),
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
   })
 }
 

@@ -402,8 +402,8 @@ describe("the Problems page", () => {
     denied.add("problemrule.add")
     answers["/api/problems/mine/"] = list([report()])
     show(<ProblemsPage />)
-    expect(await screen.findByText("Question")).toBeTruthy()
-    // The question is there without opening the row.
+    expect(await screen.findByText("Message")).toBeTruthy()
+    // What the team wrote is there without opening the row.
     expect(screen.getByText("On your phone too?")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Rules" })).toBeNull()
     expect(asked("/problems/rules/")).toHaveLength(0)
@@ -422,15 +422,27 @@ describe("the Problems page", () => {
     answers["/api/problems/mine/"] = list([report()])
     show(<ProblemsPage />, "/?tab=mine&report=rep1")
     expect(await screen.findByText("On your phone too?")).toBeTruthy()
-    fireEvent.change(screen.getByLabelText("Answer to Servers"), {
-      target: { value: "Yes" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    const box = screen.getByLabelText("Write to Servers")
+    fireEvent.change(box, { target: { value: "Yes" } })
+    // A new line first, then it goes.
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true })
+    expect(sent).toHaveLength(0)
+    fireEvent.keyDown(box, { key: "Enter" })
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toMatchObject({
       path: "/api/problems/mine/rep1/reply/",
       body: { text: "Yes" },
     })
+  })
+
+  it("has the reader on the right and the team on the left", async () => {
+    answers["/api/problems/mine/"] = list([report()])
+    show(<ProblemsPage />, "/?tab=mine&report=rep1")
+    const theirs = await screen.findByText("On your phone too?")
+    expect(theirs.closest("li")?.dataset.mine).toBeUndefined()
+    const lines = within(screen.getByRole("list", { name: "Messages" }))
+    const own = lines.getByText("You").closest("li")
+    expect(own?.dataset.mine).toBe("true")
   })
 
   it("starts with the open problems for a team", async () => {
@@ -465,8 +477,23 @@ describe("a problem", () => {
     answers["/api/problems/p1/"] = detail({ can: {} })
     show(<ProblemPage id="p1" />)
     await screen.findByText("Mail doesn't open.")
-    for (const name of ["Take", "Solve", "Ask the reporter", "More"])
+    for (const name of ["Take", "Solve", "Send", "More"])
       expect(screen.queryByRole("button", { name })).toBeNull()
+  })
+
+  it("writes to the reporter in the talk", async () => {
+    answers["/api/problems/p1/"] = detail()
+    show(<ProblemPage id="p1" />)
+    const box = await screen.findByLabelText("Write to Bo Friis")
+    fireEvent.change(box, { target: { value: "Since when?" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toMatchObject({
+      path: "/api/problems/p1/ask/",
+      body: { text: "Since when?" },
+    })
+    // Kept until the server has it, then empty for the next one.
+    await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(""))
   })
 
   it("solves with a line on what it was", async () => {

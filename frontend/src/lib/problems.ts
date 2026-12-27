@@ -123,6 +123,7 @@ export interface ProblemReport {
   affected: Affected
   since: string | null
   created_at: string
+  mine?: boolean
   /** The reporter said that it works again. */
   works_at?: string | null
 }
@@ -151,6 +152,10 @@ export interface ProblemEvent {
   person: ProblemPerson | null
   text: string
   team_only: boolean
+  /** Of one report; null is about all of them. */
+  report_id?: string | null
+  /** The reader did it. */
+  mine?: boolean
 }
 
 /** What Danbyte knows about the object. A key that isn't there is something
@@ -417,7 +422,7 @@ const EVENTS: Record<string, string | undefined> = {
   raised: "everybody is affected now",
   taken: "took it",
   handed_over: "handed it over",
-  asked: "asked the reporter",
+  asked: "wrote to the reporter",
   answered: "answered",
   note: "wrote a note for the team",
   message: "wrote a message for everybody",

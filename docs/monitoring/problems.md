@@ -17,7 +17,7 @@ No button? Then no team is responsible for this object. Tell an administrator.
 
 ### Somebody reported it already
 
-The page then shows **Problem reported**, and lists show it beside the name. Under the name you read since when, and what the team says about it. **Answer** is there when the team asked you something.
+The page then shows **Problem reported**, and lists show it beside the name. Under the name you read since when, and what the team says about it. **Answer** is there when the team wrote to you.
 
 Press **I have this too** beside it and choose who is affected. The team then sees how many people have the problem. For another problem on the same object, press **Report something else**.
 
@@ -27,11 +27,11 @@ Open **Monitoring → Problems → My reports** and click the report. You can al
 
 | To | Do this |
 |---|---|
-| Answer a question from the team | Write under the report and press **Send**. **Question** marks reports with one |
+| Write to the team | Write under the report and press **Send**. **Message** marks a report where the team waits for your answer |
 | Say that it works | **It works again** |
 | Say that it still doesn't work | **Reopen** on a solved report |
 
-You get a mail when the team takes your report, asks you something or solves it. Turn that off under
+You get a mail when the team takes your report, writes to you or solves it. Turn that off under
 [**Preferences → Profile → Task emails**](../reference/app-settings.md#prefs-task-emails).
 
 ## Work on a problem
@@ -44,13 +44,14 @@ The button in the mail opens a page with the problem, and **Take** on it. You do
 |---|---|
 | **Take** | You work on it. The mails to the others stop, and the reporters hear it |
 | **Solve** | It works again. Write what it was; the reporters read it |
-| **Ask the reporter** | A question to one of them or all. The answer is on the page of the problem. If nobody has taken it, you take it |
 | **Message for everybody** | A line on the page of the object, such as "Back at 14:00" |
 | **More → Note for the team** | Only the team reads it |
 | **More → Take over** | Somebody else has it, and you work on it from now on |
 | **More → Hand over** | Another team gets it |
 | **More → Merge** | It is the same as another problem. Its reporters follow that one |
 | **More → Not a problem** | Close it, and write why |
+
+Write to the reporters under **Reporter** on the page of the problem, to one of them or all. If nobody has taken the problem, writing takes it.
 
 | Status | |
 |---|---|

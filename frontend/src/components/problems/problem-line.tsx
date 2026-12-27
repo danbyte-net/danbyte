@@ -33,7 +33,7 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
         <span className="font-medium"> {p.public_message}</span>
       )}
       {p.waiting && (
-        <span className="font-medium"> {p.team_name} has a question.</span>
+        <span className="font-medium"> {p.team_name} wrote to you.</span>
       )}
       {p.can_open ? (
         <>

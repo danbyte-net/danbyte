@@ -24,7 +24,8 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { useProblemAccess, useProblemAction, useProblems } from "./use-problems"
 
 /** What opens a dialog. "Not a problem" is another way to solve. */
-type Asking = Exclude<ProblemAction, "take" | "reopen"> | "not_a_problem"
+type Asking =
+  Exclude<ProblemAction, "take" | "reopen" | "ask"> | "not_a_problem"
 
 const DIALOGS: Record<
   Asking,
@@ -43,12 +44,6 @@ const DIALOGS: Record<
     hint: "The reporters can read this.",
     verb: "Close problem",
     busy: "Closing…",
-  },
-  ask: {
-    title: "Ask the reporter",
-    label: "Question",
-    verb: "Send",
-    busy: "Sending…",
   },
   note: {
     title: "Note for the team",
@@ -82,7 +77,6 @@ const DIALOGS: Record<
 const DONE: Record<Asking, string> = {
   solve: "Solved",
   not_a_problem: "Closed",
-  ask: "Sent",
   note: "Saved",
   message: "Saved",
   hand_over: "Handed over",
@@ -121,11 +115,6 @@ export function useProblemActions(p: ProblemDetail) {
             onClick={() => setAsking("solve")}
           >
             Solve
-          </Button>
-        )}
-        {can.ask && (
-          <Button size="sm" variant="outline" onClick={() => setAsking("ask")}>
-            Ask the reporter
           </Button>
         )}
         {can.message && (
@@ -223,8 +212,6 @@ function ActionForm({
     if (asking === "merge") return { into: picked }
     if (asking === "not_a_problem") return { text: text.trim(), as: asking }
     if (asking === "solve") return { text: text.trim(), as: "solved" }
-    if (asking === "ask" && picked)
-      return { text: text.trim(), report_id: picked }
     return { text: text.trim() }
   }
   const ready = picks ? !!picked : OPTIONAL.includes(asking) || !!text.trim()
@@ -266,20 +253,6 @@ function ActionForm({
         }
       }}
     >
-      {asking === "ask" && p.reported.length > 1 && (
-        <FormCombobox
-          label="To"
-          value={picked}
-          onChange={setPicked}
-          options={p.reported.map((r) => ({
-            value: r.id,
-            label: r.reporter.name,
-          }))}
-          noneLabel="Everybody who reported it"
-          placeholder="Everybody who reported it"
-          error={fieldErrors.report_id}
-        />
-      )}
       {asking === "hand_over" ? (
         <TeamField
           not={p.team?.id}

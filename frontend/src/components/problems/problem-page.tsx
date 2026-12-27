@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 
 import { ApiError } from "@/lib/api"
@@ -17,6 +18,7 @@ import { OnCallProgressText } from "@/components/oncall/alert-mails"
 import { OnCallAvatar } from "@/components/oncall/person"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
+import { Combobox } from "@/components/ui/combobox"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
 import {
@@ -26,7 +28,9 @@ import {
   ProblemStatusBadge,
 } from "./badges"
 import { useProblemActions } from "./problem-actions"
-import { useMoment, useProblem } from "./use-problems"
+import { Chat, ChatBox } from "./chat"
+import type { ChatLine } from "./chat"
+import { useMoment, useProblem, useProblemAction } from "./use-problems"
 
 /** One problem, for the team that works on it. */
 export function ProblemPage({ id }: { id: string }) {
@@ -114,7 +118,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
       <DetailTab value="overview">
         <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="min-w-0 space-y-6">
-            <Reported problem={p} />
+            <Talk problem={p} />
             <Timeline events={p.events} />
           </div>
           <div className="min-w-0 space-y-6">
@@ -133,60 +137,91 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
   )
 }
 
-/** What each reporter wrote, the first report on top. */
-function Reported({ problem: p }: { problem: ProblemDetail }) {
-  const moment = useMoment()
+/** What the reporters wrote, and the talk with them. */
+function Talk({ problem: p }: { problem: ProblemDetail }) {
+  const act = useProblemAction(p.id)
+  const [to, setTo] = useState<string | null>(null)
+  const names = new Map(p.reported.map((r) => [r.id, r.reporter.name]))
+  const several = p.reported.length > 1
+  const lines: ChatLine[] = [
+    ...p.reported.map((r) => ({
+      id: r.id,
+      at: r.created_at,
+      who: r.reporter,
+      mine: r.mine,
+      text: r.text || "I have this too.",
+      about: (
+        <>
+          <AffectedCell affected={r.affected} />
+          {r.since && (
+            <span>
+              since <Moment at={r.since} />
+            </span>
+          )}
+          {r.works_at && <Badge variant="success">Works again</Badge>}
+        </>
+      ),
+    })),
+    ...p.events
+      .filter((e) => TALK.includes(e.kind) && e.text && e.person)
+      .map((e) => ({
+        id: e.id,
+        at: e.at,
+        who: e.person ?? undefined,
+        mine: e.mine,
+        text: e.text,
+        about:
+          several && e.kind === "asked" && e.report_id ? (
+            <span>to {names.get(e.report_id)}</span>
+          ) : undefined,
+      })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   return (
-    <Section title="What is wrong">
-      <SimpleTable
-        data={p.reported}
-        getRowKey={(r) => r.id}
-        empty="No reports."
-        columns={[
-          {
-            id: "text",
-            header: "Report",
-            flex: true,
-            cellClassName: "align-top",
-            cell: (r) =>
-              r.text ? (
-                <p className="wrap-anywhere whitespace-pre-line">{r.text}</p>
-              ) : (
-                <span className="text-muted-foreground">Has it too</span>
-              ),
-          },
-          {
-            id: "affected",
-            header: "Affected",
-            cellClassName: "align-top",
-            cell: (r) =>
-              r.works_at ? (
-                <Badge variant="success">Works again</Badge>
-              ) : (
-                <AffectedCell affected={r.affected} />
-              ),
-          },
-          {
-            id: "who",
-            header: "Reporter",
-            cellClassName: "align-top",
-            cell: (r) => <ProblemPersonName person={r.reporter} />,
-          },
-          {
-            id: "since",
-            header: "Since",
-            cellClassName: "align-top",
-            className: "num",
-            cell: (r) => moment(r.since ?? r.created_at),
-          },
-        ]}
-      />
+    <Section title={several ? "Reporters" : "Reporter"}>
+      <div className="space-y-3 rounded-lg border border-border p-3">
+        <Chat lines={lines} className="max-h-[28rem]" />
+        {p.can.ask && (
+          <ChatBox
+            label={
+              several
+                ? `Write to ${(to && names.get(to)) || "everybody who reported it"}`
+                : `Write to ${p.reported[0]?.reporter.name ?? "the reporter"}`
+            }
+            busy={act.isPending}
+            onSend={(text, sent) =>
+              act.mutate(
+                { action: "ask", body: { text, ...(to && { report_id: to }) } },
+                { onSuccess: sent }
+              )
+            }
+          >
+            {several && (
+              <Combobox
+                className="w-64"
+                value={to}
+                onChange={setTo}
+                options={p.reported.map((r) => ({
+                  value: r.id,
+                  label: r.reporter.name,
+                }))}
+                noneLabel="Everybody who reported it"
+                placeholder="Everybody who reported it"
+              />
+            )}
+          </ChatBox>
+        )}
+      </div>
     </Section>
   )
 }
 
-/** The reports have their own table: only what they set in motion here. */
-const TOLD: readonly ProblemEvent["kind"][] = ["reported", "joined"]
+function Moment({ at }: { at: string }) {
+  return <span className="num">{useMoment()(at)}</span>
+}
+
+const TALK: readonly ProblemEvent["kind"][] = ["asked", "answered"]
+/** Their words are in the talk: only that it happened here. */
+const TOLD: readonly ProblemEvent["kind"][] = ["reported", "joined", ...TALK]
 
 function Timeline({ events }: { events: ProblemEvent[] }) {
   const moment = useMoment()

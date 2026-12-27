@@ -481,11 +481,12 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
                 "id": str(r.pk), "number": r.code,
                 "reporter": about.person(contacts.get(r.reporter_id), r.reporter,
                                          r.reporter_name),
+                "mine": r.reporter_id == request.user.pk,
                 "text": r.text, "affected": r.affected, "since": r.since,
                 "created_at": r.created_at, "works_at": r.works_at,
                 "object": {"object_type": r.object_type, "name": r.object_name},
             } for r in p.reports.select_related("reporter__profile")],
-            "events": _events(p, contacts),
+            "events": _events(p, contacts, request.user),
             "facts": about.facts(request, tenant, *found) if found else {},
         }
         return Response(said)
@@ -611,7 +612,7 @@ _TEAM_ONLY = {E.NOTE, E.HANDED_OVER, E.MERGED}
 _SAID_AS = {E.REPLIED: "answered"}
 
 
-def _events(p, contacts) -> list[dict]:
+def _events(p, contacts, user) -> list[dict]:
     """The timeline, with the mails to the people on call in it."""
     rows = [{
         "id": str(e.pk), "at": e.created_at, "kind": _SAID_AS.get(e.kind, e.kind),
@@ -619,11 +620,12 @@ def _events(p, contacts) -> list[dict]:
             e.report.reporter_name if e.report_id and e.kind != E.ASKED else "")),
         "text": e.text, "team_only": e.kind in _TEAM_ONLY,
         "report_id": str(e.report_id) if e.report_id else None,
+        "mine": e.actor_id == user.pk,
     } for e in p.events.select_related("actor__profile", "report")]
     rows += [{
         "id": str(d.pk), "at": d.sent_at, "kind": "mailed",
         "person": about.person(d.contact, None, d.contact_name), "text": "", "team_only": True,
-        "report_id": None, "team": d.team.name,
+        "report_id": None, "team": d.team.name, "mine": False,
     } for d in AlertDelivery.objects.filter(
         problem=p, step__isnull=False, status=AlertDelivery.SENT).select_related(
         "contact__user__profile", "team")]

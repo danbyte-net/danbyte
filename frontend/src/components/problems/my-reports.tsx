@@ -1,4 +1,3 @@
-import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -6,6 +5,7 @@ import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { isOpen } from "@/lib/problems"
 import type { MyReport } from "@/lib/problems"
+import { useMe } from "@/lib/use-me"
 import { useUrlInt, useUrlText } from "@/lib/use-url-state"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -13,7 +13,8 @@ import { PAGE, Pages } from "@/components/oncall/alert-mails"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SimpleTable } from "@/components/ui/simple-table"
-import { Textarea } from "@/components/ui/textarea"
+import { Chat, ChatBox } from "./chat"
+import type { ChatLine } from "./chat"
 import { MyStatusBadge, ProblemObjectLink } from "./badges"
 import { ReportAnyButton } from "./report-any"
 import { useMoment, useMyReports, useRefreshProblems } from "./use-problems"
@@ -71,7 +72,7 @@ export function MyReports({ tabs }: { tabs: React.ReactNode }) {
                 cell: (r) => (
                   <span className="inline-flex gap-1.5">
                     <MyStatusBadge status={r.status} />
-                    {r.waiting && <Badge variant="warning">Question</Badge>}
+                    {r.waiting && <Badge variant="warning">Message</Badge>}
                   </span>
                 ),
               },
@@ -99,111 +100,101 @@ export function MyReports({ tabs }: { tabs: React.ReactNode }) {
 
 /** The talk about one report, under its row. */
 function Talk({ report: r }: { report: MyReport }) {
-  const moment = useMoment()
+  const { me } = useMe()
   const refresh = useRefreshProblems()
-  const [text, setText] = useState("")
   const act = useMutation({
-    mutationFn: ({ path }: { path: "reply" | "works" | "reopen" }) =>
+    mutationFn: ({
+      path,
+      text,
+    }: {
+      path: "reply" | "works" | "reopen"
+      text?: string
+    }) =>
       api<MyReport>(`/api/problems/mine/${r.id}/${path}/`, {
         method: "POST",
-        body: JSON.stringify(path === "reply" ? { text: text.trim() } : {}),
+        body: JSON.stringify(path === "reply" ? { text } : {}),
       }),
     onSuccess: (_, { path }) => {
-      if (path === "reply") setText("")
-      toast.success(
-        path === "reply" ? "Sent" : path === "works" ? "Thank you" : "Reopened"
-      )
-      void refresh()
+      if (path !== "reply")
+        toast.success(path === "works" ? "Thank you" : "Reopened")
+      return refresh()
     },
     onError: (e) => {
       apiErrorToast(e)
       void refresh()
     },
   })
+  const self = {
+    id: String(me.id),
+    name: me.display_name || me.username || "You",
+    avatar: me.avatar,
+  }
+  // The reporter hears from the team, not from one person in it.
+  const team = { id: r.team_name, name: r.team_name }
+  const over = !isOpen(r.status)
+  const lines: ChatLine[] = [
+    { id: r.id, at: r.created_at, who: self, mine: true, text: r.text },
+    ...r.talk.map((t) => ({
+      id: t.id,
+      at: t.at,
+      who: t.from === "me" ? self : team,
+      mine: t.from === "me",
+      text: t.text,
+    })),
+    ...(over && r.solved_text
+      ? [{ id: "solved", at: r.solved_at, who: team, text: r.solved_text }]
+      : []),
+    ...(over
+      ? [
+          {
+            id: "over",
+            at: r.solved_at,
+            text: r.status === "not_a_problem" ? "Not a problem" : "Solved",
+          },
+        ]
+      : []),
+  ].filter((l) => l.text)
+  const works = r.can.works && (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      disabled={act.isPending}
+      onClick={() => act.mutate({ path: "works" })}
+    >
+      It works again
+    </Button>
+  )
   return (
-    <div className="max-w-3xl space-y-3 pl-8 text-[13px] whitespace-normal">
-      {r.public_message && isOpen(r.status) && (
+    <div className="max-w-3xl space-y-3 py-1 pl-8 text-[13px] whitespace-normal">
+      {r.public_message && !over && (
         <p className="font-medium wrap-anywhere">{r.public_message}</p>
       )}
-      <Said name="You" at={moment(r.created_at)} text={r.text} />
-      {r.talk.map((t) => (
-        <Said
-          key={t.id}
-          name={t.from === "me" ? "You" : t.name || r.team_name}
-          at={moment(t.at)}
-          text={t.text}
-        />
-      ))}
-      {!isOpen(r.status) && r.solved_text && (
-        <Said
-          name={r.team_name}
-          at={r.solved_at ? moment(r.solved_at) : ""}
-          text={r.solved_text}
-        />
-      )}
-      {(r.can.reply || r.can.works || r.can.reopen) && (
-        <form
-          className="space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (text.trim() && !act.isPending) act.mutate({ path: "reply" })
-          }}
+      <Chat lines={lines} className="max-h-96" />
+      {r.can.reply ? (
+        <ChatBox
+          label={`Write to ${r.team_name}`}
+          busy={act.isPending && act.variables.path === "reply"}
+          onSend={(text, sent) =>
+            act.mutate({ path: "reply", text }, { onSuccess: sent })
+          }
         >
-          {r.can.reply && (
-            <Textarea
-              aria-label={`Answer to ${r.team_name}`}
-              placeholder={`Write to ${r.team_name}…`}
-              rows={2}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          )}
-          <div className="flex gap-2">
-            {r.can.reply && (
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!text.trim() || act.isPending}
-              >
-                Send
-              </Button>
-            )}
-            {r.can.works && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={act.isPending}
-                onClick={() => act.mutate({ path: "works" })}
-              >
-                It works again
-              </Button>
-            )}
-            {r.can.reopen && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={act.isPending}
-                onClick={() => act.mutate({ path: "reopen" })}
-              >
-                Reopen
-              </Button>
-            )}
-          </div>
-        </form>
+          {works}
+        </ChatBox>
+      ) : (
+        works
       )}
-    </div>
-  )
-}
-
-function Said({ name, at, text }: { name: string; at: string; text: string }) {
-  return (
-    <div>
-      <p className="text-xs text-muted-foreground">
-        {name} <span className="num">{at}</span>
-      </p>
-      <p className="wrap-anywhere whitespace-pre-line">{text}</p>
+      {r.can.reopen && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={act.isPending}
+          onClick={() => act.mutate({ path: "reopen" })}
+        >
+          Reopen
+        </Button>
+      )}
     </div>
   )
 }
