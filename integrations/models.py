@@ -77,8 +77,9 @@ class Webhook(TimestampedModel):
         deleted/import_finished)?"""
         if not self.enabled:
             return False
-        types = self.object_types or []
-        if "*" not in types and slug not in types:
+        from auth_api.object_types import announced
+
+        if not announced(self.object_types, slug):
             return False
         return {
             "created": self.on_create,
