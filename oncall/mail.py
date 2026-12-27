@@ -55,7 +55,7 @@ def _problem_parts(problems, clock) -> list:
         parts.append(ek.facts(facts))
         if text:
             parts.append(ek.quoted(text, "What is wrong"))
-        parts.append(ek.link(f"/monitoring/problems/{p.pk}", "Open the problem"))
+        parts.append(ek.link(f"/problems/{p.pk}", "Open the problem"))
     if len(problems) > LISTED:
         parts.append(ek.small(f"And {len(problems) - LISTED} more."))
     return parts
@@ -231,7 +231,7 @@ def compose(mail) -> ek.Composed:
             parts.append(ek.says(said))
         if p.solved_text:
             parts.append(ek.quoted(p.solved_text, p.code))
-        path = path or f"/monitoring/problems/{p.pk}"
+        path = path or f"/problems/{p.pk}"
         action = action or "Open the problem"
     for d in turns:
         subject, said, facts = _TURN[d.reason](d.team, mail.turns[d.team_id, d.reason], clock)

@@ -284,7 +284,6 @@ describe("sidebar active entry (#418)", () => {
           "/monitoring",
           "/monitoring/checks",
           "/alerts",
-          "/monitoring/problems",
           "/monitoring/sla",
           "/monitoring/performance",
           "/discovery",
@@ -305,6 +304,18 @@ describe("sidebar active entry (#418)", () => {
     expect(ids.indexOf("governance")).toBe(ids.indexOf("monitoring") + 1)
     for (const url of ["/monitoring", "/alerts", "/discovery"])
       expect(urlsOf("Governance")).not.toContain(url)
+  })
+
+  it("has Problems right after On-call, for everybody", () => {
+    const work = sections
+      .find((s) => s.id === "organization")!
+      .clusters.find((c) => c.label === "Work")!
+    const at = work.items.findIndex((i) => i.url === "/on-call")
+    const problems = work.items[at + 1]
+    expect(problems.url).toBe("/problems")
+    expect(problems.objectType ?? problems.anyOf ?? problems.perm).toBe(
+      undefined
+    )
   })
 
   it("keeps the gate each Monitoring tab had", () => {

@@ -301,9 +301,9 @@ function ActionForm({
         onSuccess: (now) => {
           toast.success(DONE[asking])
           onClose()
-          if (now.gone) void nav({ to: "/monitoring/problems" })
+          if (now.gone) void nav({ to: "/problems" })
           else if (now.id && now.id !== p.id)
-            void nav({ to: "/monitoring/problems/$id", params: { id: now.id } })
+            void nav({ to: "/problems/$id", params: { id: now.id } })
         },
         onError: (e) => {
           const said = handleApiError(e)

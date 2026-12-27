@@ -38,11 +38,7 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
       {p.can_open ? (
         <>
           {" "}
-          <Link
-            to="/monitoring/problems/$id"
-            params={{ id: p.id }}
-            className="link num"
-          >
+          <Link to="/problems/$id" params={{ id: p.id }} className="link num">
             {p.number}
           </Link>
         </>
@@ -52,7 +48,7 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
           <>
             {" "}
             <Link
-              to="/monitoring/problems"
+              to="/problems"
               search={
                 { tab: "mine", report: p.report_id ?? undefined } as never
               }

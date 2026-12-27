@@ -207,7 +207,7 @@ def post_problems(tenant_id=None, now=None) -> int:
             if p.team_id not in teams or p.tenant_id != channel.tenant_id:
                 continue
             n += _once(channel, p.team, p.looked_at, lambda c=channel, p=p: post_card(
-                c, problem_text(p), on_call([p.team], now), path=f"/monitoring/problems/{p.pk}",
+                c, problem_text(p), on_call([p.team], now), path=f"/problems/{p.pk}",
                 action="Open the problem"), problem=p)
     return n
 

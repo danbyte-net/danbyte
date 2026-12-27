@@ -509,6 +509,12 @@ export const sections: NavSection[] = [
             objectType: "oncallteam",
           },
           {
+            // For everybody: a user finds their own reports here.
+            title: "Problems",
+            url: "/problems",
+            icon: Megaphone,
+          },
+          {
             title: "Maintenance",
             url: "/maintenance",
             icon: Wrench,
@@ -1445,12 +1451,6 @@ export const sections: NavSection[] = [
             url: "/alerts",
             icon: BellRing,
             anyOf: ["alertrule", "notificationchannel", "silence"],
-          },
-          {
-            // For everybody: a user finds their own reports here.
-            title: "Problems",
-            url: "/monitoring/problems",
-            icon: Megaphone,
           },
           {
             title: "SLAs",

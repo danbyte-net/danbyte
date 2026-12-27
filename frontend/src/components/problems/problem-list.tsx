@@ -54,7 +54,7 @@ export function ProblemList({
   if (kind) params.set("object_type", kind)
   if (search) params.set("search", search)
   const list = useProblems(params.toString())
-  const columns = useMemo(buildProblemColumns, [])
+  const columns = useMemo(() => buildProblemColumns(), [])
   const total = list.data?.count ?? 0
   const filtered = !!(team || kind || search || state)
 
@@ -115,7 +115,7 @@ export function ProblemList({
           initialColumnVisibility={HIDDEN}
           refreshing={list.isPlaceholderData}
           onRowClick={(p) =>
-            void nav({ to: "/monitoring/problems/$id", params: { id: p.id } })
+            void nav({ to: "/problems/$id", params: { id: p.id } })
           }
           serverPagination={{
             page,

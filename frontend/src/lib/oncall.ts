@@ -2,6 +2,7 @@ import type {
   AlertLifecycle,
   AlertSeverity,
   BusinessHours,
+  MonitoringAlert,
   Tag,
   UserAvatarInfo,
 } from "@/lib/api"
@@ -191,6 +192,40 @@ export interface OnCallNow {
   mail_ready?: boolean
   /** Why alerts reach nobody by mail; empty when they do. */
   mail_problem?: "" | "no_server" | "no_channel"
+  /** What is open for the teams the reader is in, up to 100 of each. Null when
+   * they are in none. */
+  open_work?: { problems: number; alerts: number } | null
+}
+
+/** What the tab Work has for the reader. */
+export interface OnCallWork {
+  sees: { problems: boolean; alerts: boolean }
+  teams: (OnCallTeamMini & { mine: boolean })[]
+  problems: number
+  alerts: number
+}
+
+/** An open alert, with its teams and what its address belongs to. */
+export type OnCallWorkAlert = MonitoringAlert & {
+  teams: OnCallTeamMini[]
+  /** Null for a loose address, and for an object the reader may not view. */
+  object: {
+    object_type: "device" | "virtualmachine"
+    id: string
+    name: string
+  } | null
+}
+
+/** "2 open problems, 1 open alert". Empty when there is nothing. */
+export function openWorkText(
+  work: { problems: number; alerts: number } | null | undefined
+): string {
+  const some = (n: number, one: string) =>
+    n === 0 ? [] : [`${n >= 100 ? "99+" : n} open ${one}${n === 1 ? "" : "s"}`]
+  return [
+    ...some(work?.problems ?? 0, "problem"),
+    ...some(work?.alerts ?? 0, "alert"),
+  ].join(", ")
 }
 
 /** One mail to somebody on call. */

@@ -18,11 +18,7 @@ export function ItsProblems({
       {seen.map((p, i) => (
         <Fragment key={p.id}>
           {i > 0 && ", "}
-          <Link
-            to="/monitoring/problems/$id"
-            params={{ id: p.id }}
-            className="link"
-          >
+          <Link to="/problems/$id" params={{ id: p.id }} className="link">
             {p.number} {p.name}
           </Link>
         </Fragment>

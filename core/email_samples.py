@@ -635,7 +635,7 @@ def _problem_news(kind, text=""):
 
         report = SimpleNamespace(code="P-123", object_name="kbh-srv4", team_name="Servers")
         words = reporter_words(SimpleNamespace(kind=kind, text=text, problem=_problem()), report)
-        return reporter_mail(words, report, "/monitoring/problems?tab=mine")
+        return reporter_mail(words, report, "/problems?tab=mine")
     return make
 
 

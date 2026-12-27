@@ -241,6 +241,16 @@ A calendar program can't sign in and can't send a header, so the address is the 
 - Events are free time (`TRANSP:TRANSPARENT`): a week on call doesn't make a week of meetings impossible.
 - Text is escaped and folded as RFC 5545 says. Control characters are taken out, so a name can't add a line.
 
+## The tab Work {#work}
+
+`oncall/open_work.py` answers what is open for teams. The problems come from `/api/problems/`; only the counts and the alerts have calls of their own.
+
+- An alert belongs to a team when it has an `OnCallAlert` of that team, or when it is on a device or virtual machine that a [problem rule](problems.md) gives to the team. The second kind needs no channel, so a team without mails still finds its alerts. The rules are worked out in the database, only for objects with a firing alert.
+- Being in a team opens no alert. Every row is one the reader may view on the page Alerts, and the name of the object is left out without *view* on it. Problems go by `problems/access.py`, where people of a team see its problems.
+- An alert that a down upstream explains is left out, as on the page Alerts.
+- The working site isn't applied. Whoever is on call has to see all of it, not only the site chosen in the menu.
+- The badge asks for no more than before: `current/` has `open_work`, for the reader's own teams, counted up to 100. For somebody in no team nothing is counted.
+
 ## Rights {#rights}
 
 - A rotation or shift is part of its team. Adding, changing or deleting one asks for *change* on the team and is logged on the team.

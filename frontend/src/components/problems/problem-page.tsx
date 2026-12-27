@@ -53,7 +53,7 @@ export function ProblemPage({ id }: { id: string }) {
         // A reporter who opened the link of a colleague in the team.
         <EmptyState title="You can't open this problem.">
           <Link
-            to="/monitoring/problems"
+            to="/problems"
             search={{ tab: "mine" } as never}
             className="link underline"
           >
@@ -76,7 +76,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
 
   return (
     <DetailShell
-      backTo="/monitoring/problems"
+      backTo="/problems"
       backLabel="Problems"
       title={p.number}
       presence={{ type: "problem", id: p.id }}
@@ -95,7 +95,7 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
               )}
               {p.merged_into && (
                 <Link
-                  to="/monitoring/problems/$id"
+                  to="/problems/$id"
                   params={{ id: p.merged_into.id }}
                   className="link num text-[13px] font-normal"
                 >

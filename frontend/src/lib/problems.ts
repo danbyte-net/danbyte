@@ -116,6 +116,7 @@ export interface Problem {
   public_message: string
   looked_at: LookedAt | null
   oncall?: OnCallProgress | null
+  can?: Partial<Record<ProblemAction, boolean>>
 }
 
 export interface ProblemReport {

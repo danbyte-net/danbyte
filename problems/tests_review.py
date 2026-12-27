@@ -202,7 +202,7 @@ class AskedTests(Review):
         self.report(self.uma)
         p = self.the_problem()
         body = mail.outbox[0].body
-        self.assertIn(f"Open the problem: https://d.example/monitoring/problems/{p.pk}", body)
+        self.assertIn(f"Open the problem: https://d.example/problems/{p.pk}", body)
         self.assertIn("Take: ", body)
         self.client.logout()
         got = self.do(LINK, 200, token=self.token())

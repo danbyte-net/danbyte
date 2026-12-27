@@ -91,11 +91,7 @@ export function useProblemsBefore(
         {suspected.slice(0, 3).map((r, i) => (
           <span key={r.id}>
             {i > 0 && ", "}
-            <Link
-              to="/monitoring/problems/$id"
-              params={{ id: r.id }}
-              className="link num"
-            >
+            <Link to="/problems/$id" params={{ id: r.id }} className="link num">
               {r.number}
             </Link>{" "}
             {r.object.name}
@@ -156,7 +152,7 @@ export function ProblemsBefore({ target }: { target: Target }) {
             header: "Number",
             cell: (r) => (
               <Link
-                to="/monitoring/problems/$id"
+                to="/problems/$id"
                 params={{ id: r.id }}
                 className="link num font-medium"
               >

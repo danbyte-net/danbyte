@@ -14,6 +14,7 @@ import type {
   OnCallNow,
   OnCallSchedule,
   OnCallTeam,
+  OnCallWork,
 } from "@/lib/oncall"
 import {
   pickedPerson,
@@ -53,6 +54,19 @@ export function useOnCallTeams() {
 }
 
 export const onCallKey = (...rest: string[]) => [KEY, ...rest]
+
+/** What the reader finds on the tab Work, and how much. `team`: an id, "all",
+ * or empty for the teams they are in. */
+export function useOnCallWork(team = "") {
+  return useQuery({
+    queryKey: onCallKey("work", team),
+    queryFn: () =>
+      api<OnCallWork>(`/api/oncall/work/${team ? `?team=${team}` : ""}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+    retry: false,
+  })
+}
 
 /** Days read around the ones drawn, so that a turn which runs on has its real
  * start and end. With a month's six weeks it stays under the 100 the server

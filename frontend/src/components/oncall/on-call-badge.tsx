@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 
-import { badgeState, reachNow, sortNow } from "@/lib/oncall"
+import { badgeState, openWorkText, reachNow, sortNow } from "@/lib/oncall"
 import type { OnCallNowTeam } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -26,6 +26,7 @@ export function OnCallBadge() {
   const [open, setOpen] = useState(false)
   const state = canDo("oncallteam", "view") ? badgeState(data) : null
   if (!state || !data) return null
+  const work = openWorkText(data.open_work)
   return (
     // Not there on a narrow header. Else, without room beside the search, it
     // wraps onto a second line, which this one-line box clips, as the badges
@@ -50,6 +51,18 @@ export function OnCallBadge() {
                 <TeamRow key={t.id} team={t} />
               ))}
           </ul>
+          {work && (
+            <div className="border-t border-border px-3 py-2 text-[13px]">
+              <Link
+                to="/on-call"
+                search={{ tab: "work" } as never}
+                className="link"
+                onClick={() => setOpen(false)}
+              >
+                {work}
+              </Link>
+            </div>
+          )}
           <div className="border-t border-border p-2">
             <Button
               asChild
@@ -58,7 +71,9 @@ export function OnCallBadge() {
               className="w-full"
               onClick={() => setOpen(false)}
             >
-              <Link to="/on-call">See all</Link>
+              <Link to="/on-call" search={{ tab: "schedule" } as never}>
+                See all
+              </Link>
             </Button>
           </div>
         </PopoverContent>

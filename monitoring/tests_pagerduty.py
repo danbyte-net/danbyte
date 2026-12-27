@@ -607,7 +607,7 @@ class ProblemTests(PagerDuty, ProblemBase):
             "summary": f"Reported problem {p.code}: srv1 at South. Affected: Everybody.",
             "source": "srv1", "severity": "critical", "component": "problem"})
         self.assertEqual(event["links"][0]["href"],
-                         f"https://d.example/monitoring/problems/{p.pk}")
+                         f"https://d.example/problems/{p.pk}")
         self.assertNotIn("secret", str(event))
         self.told()
         self.job()

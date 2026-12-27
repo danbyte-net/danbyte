@@ -324,7 +324,7 @@ def _open_problem(channel, p) -> str:
     at, key = timezone.now(), _problem_key(p)
     row, _made = _rows(channel).get_or_create(channel=channel, problem=p, defaults={
         "tenant_id": channel.tenant_id, "dedup_key": key})
-    url = link(f"/monitoring/problems/{p.pk}")
+    url = link(f"/problems/{p.pk}")
     send(channel, "trigger", key, payload={
         "summary": problem_text(p), "source": p.object_name or p.code,
         "severity": "critical" if p.affected == EVERYBODY else "warning", "component": "problem",
