@@ -95,8 +95,9 @@ export function ProblemRuleForm({
   const [hours, setHours] = useState<BusinessHours>(
     rule ? asRecord(rule.hours) : WORKDAYS
   )
-  const [limited, setLimited] = useState(
-    !rule || Object.keys(rule.hours).length > 0
+  // Null: not chosen yet, so it follows the team.
+  const [chosen, setLimited] = useState<boolean | null>(
+    rule ? Object.keys(rule.hours).length > 0 : null
   )
   const [visible, setVisible] = useState<ProblemRule["visible"]>(
     rule?.visible ?? ""
@@ -107,6 +108,13 @@ export function ProblemRuleForm({
 
   const offered = fieldsFor(kinds)
   const teams = useOnCallTeams()
+  // A team that waits for its own hours is never asked outside them.
+  const picked = teams.data?.results.find((t) => t.id === teamId)
+  const teamWaits =
+    !!picked &&
+    picked.outside_hours === "wait" &&
+    Object.keys(picked.hours).length > 0
+  const limited = chosen ?? !teamWaits
   const sites = useSiteOptions()
   const roles = useQuery({
     queryKey: ["device-roles-picker"],
@@ -360,6 +368,12 @@ export function ProblemRuleForm({
           </FormSection>
 
           <FormSection title="When the team is asked" card>
+            {rule?.problem === "never_open" && (
+              <p role="alert" className="text-[13px] text-destructive">
+                These hours and the hours of the team never meet, so nobody can
+                report a problem. Change one of them.
+              </p>
+            )}
             <FormSelect
               label="Reports"
               value={limited ? "hours" : "always"}
@@ -369,6 +383,11 @@ export function ProblemRuleForm({
                 { value: "hours", label: "At once in these hours" },
               ]}
             />
+            {teamWaits && (
+              <p className="text-[13px] text-muted-foreground">
+                {picked.name} has its own hours. Nobody is asked outside them.
+              </p>
+            )}
             {limited && (
               <>
                 <BusinessHoursField

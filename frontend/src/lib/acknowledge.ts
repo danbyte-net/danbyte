@@ -18,6 +18,7 @@ export interface LinkAlert {
 
 /** A problem a user reported. */
 export interface LinkReport {
+  id?: string
   number: string
   object: string
   text: string

@@ -268,7 +268,7 @@ export interface ProblemRule {
   visible_groups: { id: number; name: string }[]
   owning_site?: Mini | null
   /** Why a report reaches nobody. */
-  problem: "" | "team_empty" | "mail_off" | "limit_gone"
+  problem: "" | "team_empty" | "mail_off" | "limit_gone" | "never_open"
   permissions?: ObjectPerms
 }
 
@@ -471,4 +471,5 @@ export const RULE_PROBLEM: Record<
   team_empty: "Nobody in the team",
   mail_off: "No mail server",
   limit_gone: "Filter deleted",
+  never_open: "Hours never meet",
 }

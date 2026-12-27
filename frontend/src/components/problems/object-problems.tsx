@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState } from "react"
 import type { ReactNode } from "react"
-import { useRouterState } from "@tanstack/react-router"
+import { Link, useRouterState } from "@tanstack/react-router"
 import { Megaphone } from "lucide-react"
 
 import { objectForPath } from "@/lib/object-routes"
@@ -100,6 +100,16 @@ export function KnownProblems({
             className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1"
           >
             <ProblemLine problem={p} />
+            {p.waiting && (
+              <Button size="xs" variant="outline" asChild>
+                <Link
+                  to="/monitoring/problems"
+                  search={{ tab: "mine", report: p.report_id } as never}
+                >
+                  Answer
+                </Link>
+              </Button>
+            )}
             {!p.mine && !p.joined && (
               <Button
                 size="xs"

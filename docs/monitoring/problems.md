@@ -17,13 +17,13 @@ No button? Then no team is responsible for this object. Tell an administrator.
 
 ### Somebody reported it already
 
-The page then shows **Problem reported**, and lists show it beside the name. Under the name you read since when, and what the team says about it.
+The page then shows **Problem reported**, and lists show it beside the name. Under the name you read since when, and what the team says about it. **Answer** is there when the team asked you something.
 
-Press **I have this too** and choose who is affected. The team then sees how many people have the problem. For another problem on the same object, press **Report something else**.
+Press **I have this too** beside it and choose who is affected. The team then sees how many people have the problem. For another problem on the same object, press **Report something else**.
 
 ### Follow your report
 
-Open **Monitoring → Problems → My reports** and click the report.
+Open **Monitoring → Problems → My reports** and click the report. You can also report a new problem from there.
 
 | To | Do this |
 |---|---|
@@ -44,7 +44,7 @@ The button in the mail opens a page with the problem, and **Take** on it. You do
 |---|---|
 | **Take** | You work on it. The mails to the others stop, and the reporters hear it |
 | **Solve** | It works again. Write what it was; the reporters read it |
-| **Ask the reporter** | A question to one of them or all. The answer is on the page of the problem |
+| **Ask the reporter** | A question to one of them or all. The answer is on the page of the problem. If nobody has taken it, you take it |
 | **Message for everybody** | A line on the page of the object, such as "Back at 14:00" |
 | **More → Note for the team** | Only the team reads it |
 | **More → Take over** | Somebody else has it, and you work on it from now on |

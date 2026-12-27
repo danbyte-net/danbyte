@@ -35,7 +35,7 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
       {p.waiting && (
         <span className="font-medium"> {p.team_name} has a question.</span>
       )}
-      {p.can_open && !p.waiting ? (
+      {p.can_open ? (
         <>
           {" "}
           <Link
@@ -47,7 +47,8 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
           </Link>
         </>
       ) : (
-        (p.mine || p.joined) && (
+        p.mine &&
+        !p.waiting && (
           <>
             {" "}
             <Link
@@ -57,7 +58,7 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
               }
               className="link"
             >
-              {p.waiting ? "Answer" : "My report"}
+              My report
             </Link>
           </>
         )
