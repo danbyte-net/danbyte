@@ -72924,6 +72924,45 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/problems/{id}/at-fault/:
+    post:
+      operationId: problems_at_fault_create
+      description: 'On a solved problem: all of the suspected parts that were.'
+      summary: Say what was at fault
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/problems/{id}/hand-over/:
     post:
       operationId: problems_hand_over_create
@@ -73084,6 +73123,47 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/problems/{id}/not-suspected/:
+    post:
+      operationId: problems_not_suspected_create
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: No longer suspect a part
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/problems/{id}/note/:
     post:
       operationId: problems_note_create
@@ -73112,6 +73192,67 @@ paths:
             schema:
               $ref: '#/components/schemas/TextRequest'
         required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/parts/:
+    get:
+      operationId: problems_parts_retrieve
+      description: |-
+        The parts of its object in groups, with ``search`` the matches there and
+        then elsewhere. A part with an open alert comes first, then one changed in
+        the last 7 days.
+      summary: Parts to name on a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/people/:
+    get:
+      operationId: problems_people_retrieve
+      description: Only who may open the problem, its team first.
+      summary: People to name on a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      - in: query
+        name: search
+        schema:
+          type: string
+      tags:
+      - problems
       security:
       - apiToken: []
       - cookieAuth: []
@@ -73153,7 +73294,9 @@ paths:
   /api/problems/{id}/solve/:
     post:
       operationId: problems_solve_create
-      description: '``as``: solved, or not_a_problem.'
+      description: |-
+        ``as``: solved, or not_a_problem. ``at_fault``: which of the suspected
+        parts it was.
       summary: Solve a problem
       parameters:
       - in: path
@@ -73178,6 +73321,43 @@ paths:
             schema:
               type: object
               additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/suspect/:
+    post:
+      operationId: problems_suspect_create
+      description: Any object :mod:`problems.parts` knows and this person may view.
+      summary: Suspect a part
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PartRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PartRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
@@ -73220,6 +73400,42 @@ paths:
     get:
       operationId: problems_access_retrieve
       summary: What of problems this user may use
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/before/:
+    get:
+      operationId: problems_before_retrieve
+      description: |-
+        The problems this user may open that were reported on the object, or where it
+        or a part of it was suspected, at fault or mentioned. The open ones first.
+      summary: Problems an object was named on
+      parameters:
+      - in: query
+        name: object_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: object_type
+        schema:
+          type: string
+        required: true
+      - in: query
+        name: version
+        schema:
+          type: string
       tags:
       - problems
       security:
@@ -149357,6 +149573,18 @@ components:
         * `a4` - a4
         * `letter` - letter
         * `a3` - a3
+    PartRequest:
+      type: object
+      properties:
+        object_type:
+          type: string
+          minLength: 1
+        object_id:
+          type: string
+          format: uuid
+      required:
+      - object_id
+      - object_type
     PatchedASNRequest:
       type: object
       description: |-
