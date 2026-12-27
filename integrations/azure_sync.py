@@ -35,6 +35,7 @@ from core import sync_lanes
 from . import datalix_sync, placement
 from .azure_client import AzureClient, key_of
 from .azure_diagnostics import keep_log
+from .azure_regions import region_name
 from .datalix_sync import _accept_gone as _accept_gone_vm
 from .datalix_sync import _started, _still_free, chosen_ids, remember_services
 from .servicenow_apply import Gone, Refused, _require
@@ -105,8 +106,10 @@ def subscription_rows(source, *, user) -> list[dict]:
             source=source, prefix_links__isnull=False).distinct().values_list(
             "ext_key", flat=True):
         networks[key.partition("/")[0]] += 1
-    return [{"id": s["id"], "name": s["name"], "state": s["product"], "gone": s["gone"],
-             "chosen": s["chosen"], "networks": networks[s["id"]], "machines": machines[s["id"]]}
+    # The state is what Azure said last: without access nobody knows it now.
+    return [{"id": s["id"], "name": s["name"], "state": "" if s["gone"] else s["product"],
+             "gone": s["gone"], "chosen": s["chosen"],
+             "networks": networks[s["id"]], "machines": machines[s["id"]]}
             for s in source.services]
 
 
@@ -296,12 +299,21 @@ def _own_vrf(source, network, user=None):
 # ─── Networks ────────────────────────────────────────────────────────────────
 
 
+def _path(region: str, group: str = "", cluster: str = "", more=()) -> placement.PlacementPath:
+    """Where something is, for placement rules. The code of the region is its
+    key; a rule or site may have its name too. ``more`` are other names a rule
+    for the subscription may have."""
+    names = [name] if (name := region_name(region)) != region else []
+    return placement.PlacementPath(
+        datacenter=region, cluster=cluster, folders=[group] if group else [],
+        also={"datacenter": names, "cluster": list(more)}, site_names=names)
+
+
 def _place(source, region: str, group: str = "", more=()) -> placement.Placement:
     """Where a region is: a rule, the source's site, or a site of its name."""
     from api.models import Site
 
-    path = placement.PlacementPath(
-        datacenter=region, folders=[group] if group else [], also={"cluster": list(more)})
+    path = _path(region, group, more=more)
     rules = [r for r in source.placement_rules.select_related("site", "location")
              if r.site.tenant_id == source.tenant_id]
     by_name = {} if source.site_id else {
@@ -375,8 +387,9 @@ def _queue(network, kind: str, detail: dict, now, fresh_changes) -> None:
 
 
 def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_changes,
-              unplaced) -> dict:
-    """Bring the virtual networks in. Returns ``{resource id: VirtNetwork}``."""
+              nowhere) -> dict:
+    """Bring the virtual networks in. Returns ``{resource id: VirtNetwork}``.
+    ``nowhere`` counts those without a site, per place."""
     from .models import VirtNetwork
 
     source, auto = space.source, space.source.sync_mode == "auto"
@@ -403,7 +416,7 @@ def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_cha
         try:
             with transaction.atomic():
                 _one_network(space, network, net["ranges"], places[where], auto, now, planned,
-                             counts=counts, fresh_changes=fresh_changes, unplaced=unplaced)
+                             counts=counts, fresh_changes=fresh_changes, nowhere=nowhere)
         except Refused as exc:
             space.__init__(source)  # without what was just rolled back
             warnings.append(f"{net['name']}: {exc}")
@@ -430,7 +443,7 @@ def _shown(links: dict) -> list[dict]:
 
 
 def _one_network(space, network, ranges, place, auto, now, planned, *, counts, fresh_changes,
-                 unplaced) -> None:
+                 nowhere) -> None:
     source, links = space.source, space.links[network.pk]
     wanted = {r["key"]: r for r in ranges}
     _same_range(space, network, [r for key, r in wanted.items() if key not in links])
@@ -478,7 +491,7 @@ def _one_network(space, network, ranges, place, auto, now, planned, *, counts, f
         space.unlink(network, key)
     if gone:
         _queue(network, "gone", {"whole": False, "prefixes": _shown(gone)}, now, fresh_changes)
-    _keep_up(space, network, place, unplaced)
+    _keep_up(space, network, place, nowhere)
 
 
 def _same_range(space, network, items) -> None:
@@ -499,7 +512,7 @@ def _same_range(space, network, items) -> None:
             prefix.save(update_fields=["status"])
 
 
-def _keep_up(space, network, place, unplaced) -> None:
+def _keep_up(space, network, place, nowhere) -> None:
     """What the sync still fills in on prefixes it made: a site, once somebody
     has said where the region is."""
     links = list(space.links[network.pk].values())
@@ -511,7 +524,7 @@ def _keep_up(space, network, place, unplaced) -> None:
             prefix.site, prefix.location = place.site, place.location
             prefix.save(update_fields=["site", "location"])
     elif mine or not links:
-        unplaced["datacenter", network.facts["region"]] += 1
+        nowhere["datacenter", network.facts["region"]] += 1
     _settled, vrf = _home(space, network)
     if network.vrf_id != getattr(vrf, "pk", None):
         network.vrf = vrf
@@ -688,7 +701,7 @@ def _add_public(space, network, items, rows, warnings, user=None) -> int:
     from api.models import Prefix
     from api.status_registry import resolve_status
 
-    source, made = space.source, 0
+    source, made, names = space.source, 0, {}
     for item in items:
         ip = item["cidr"].partition("/")[0]
         if (source.vrf_id, ip) in rows:
@@ -716,8 +729,74 @@ def _add_public(space, network, items, rows, warnings, user=None) -> int:
         _require(user, source.tenant, "ipaddress", "add", row, f"You may not add {ip}.")
         rows[source.vrf_id, ip] = row
         space.link(network, item, prefix, created=created, address=row)
+        if row.dns_name:
+            names[str(row.pk)] = row.dns_name
         made += 1
+    if names:
+        _remember_names(network, {**_set_names(network), **names})
     return made
+
+
+def _set_names(network) -> dict[str, str]:
+    """The DNS names the sync set, ``{address id: name}``. Locked, since
+    somebody may accept addresses while a sync runs."""
+    from .models import VirtNetwork
+
+    return VirtNetwork.objects.select_for_update().values_list(
+        "dns_names", flat=True).get(pk=network.pk)
+
+
+def _remember_names(network, names: dict[str, str]) -> None:
+    from .models import VirtNetwork
+
+    VirtNetwork.objects.filter(pk=network.pk).update(dns_names=names)
+
+
+def _same_name(one: str, other: str) -> bool:
+    return one.rstrip(".").casefold() == other.rstrip(".").casefold()
+
+
+def _follow_names(space, network, items, rows) -> None:
+    """Keep the DNS name of public addresses as it is in Azure.
+
+    An empty one is filled in, and one the sync set follows Azure, also to
+    nothing. Any other belongs to a person, a DNS server or a DNS check, and
+    stays. So does a name that was emptied here after the sync set it: a DNS
+    check can clear names, and the two would undo each other at every run."""
+    from api.models import IPAddress
+
+    before = _set_names(network)
+    names = dict(before)
+    for item in items:
+        row = rows.get((space.source.vrf_id, item["cidr"].partition("/")[0]))
+        if row is None:
+            continue
+        key, wanted, now = str(row.pk), item["fqdn"], row.dns_name
+        last = names.get(key, "")
+        if now and not _same_name(now, last):
+            names.pop(key, None)  # somebody else's by now
+            continue
+        if not now and last and _same_name(wanted, last):
+            continue
+        if not _same_name(now, wanted):
+            # As it is this moment: it may have been changed since it was read.
+            fresh = IPAddress.objects.select_for_update().filter(
+                pk=row.pk, dns_name=now).first()
+            if fresh is None:
+                continue
+            fresh.dns_name = row.dns_name = wanted
+            fresh.save(update_fields=["dns_name"])
+        if wanted:
+            names[key] = wanted
+        else:
+            names.pop(key, None)
+    if old := set(names) - {str(r.pk) for r in rows.values()}:
+        kept = IPAddress.objects.filter(tenant=space.tenant, pk__in=old).values_list(
+            "pk", flat=True)
+        for key in old - {str(pk) for pk in kept}:
+            del names[key]
+    if names != before:
+        _remember_names(network, names)
 
 
 def _public(space, account, network, now, *, warnings, counts, fresh_changes) -> dict:
@@ -754,6 +833,7 @@ def _public(space, account, network, now, *, warnings, counts, fresh_changes) ->
             "name": PUBLIC_NAME, "prefixes": missing, "vrf": {
                 "id": str(source.vrf_id) if source.vrf_id else None,
                 "name": vrf_placement.vrf_label(source.vrf), "new": False}}, now, fresh_changes)
+    _follow_names(space, network, items, rows)
     links, here = space.links[network.pk], {i["key"] for i in items}
     chosen, gone = chosen_ids(source), {}
     for key in list(links):
@@ -819,26 +899,56 @@ def _nat(space, guests, publics: dict, now) -> int:
 # ─── The pass ────────────────────────────────────────────────────────────────
 
 
-def _resource(source, machine: dict, labels: dict, cards: dict) -> dict:
+def _keep_os(machine: dict, was: dict) -> None:
+    """The name and version of the system from the last read, ``was``, while
+    Azure gives neither: it only does for a VM that runs. Not when the VM has
+    another image, type of system or system disk since: then it was rebuilt.
+    What an older read didn't note can't differ."""
+    if machine["os_named"] or not was.get("ostype"):
+        return
+    if was.get("image", "") == machine["image"] and all(
+            was.get(key, machine[key]) == machine[key] for key in ("os_type", "os_disk")):
+        machine["os"] = was["ostype"]
+
+
+def _clusters(source, machines: list[dict], labels: dict) -> dict:
+    """``{(subscription, region): (its cluster, the other names it may have)}``.
+
+    A cluster is found by its name. The first version named it after the code
+    of the region, so one with that name is used as it is and never made twice.
+    A rule may be written for either name."""
+    from api.models import Cluster
+
+    names = {}
+    for where in {(m["subscription"], m["region"]) for m in machines}:
+        label = labels.get(where[0], "")
+        names[where] = f"{label} / {where[1]}", f"{label} / {region_name(where[1])}"
+    here = set(Cluster.objects.filter(
+        tenant=source.tenant, name__in=[old for old, _new in names.values()]).values_list(
+        "name", flat=True))
+    return {where: (old, [new]) if old in here else (new, [old])
+            for where, (old, new) in names.items()}
+
+
+def _resource(source, machine: dict, labels: dict, cards: dict, clusters: dict) -> dict:
     """A virtual machine as the shared pass wants it."""
     ips = [ip["ip"] for c in machine["cards"] if c in cards for ip in cards[c]["ips"]]
     subscription = labels.get(machine["subscription"], "")
-    cluster = f"{subscription} / {machine['region']}"
+    cluster, other_names = clusters[machine["subscription"], machine["region"]]
     sizes = [d["size"] for d in machine["disks"]]
     facts = {
         "size": machine["size"], "region": machine["region"], "group": machine["group"],
         "subscription": subscription, "subscription_id": machine["subscription"],
-        "ostype": machine["os"], "image": machine["image"], "tags": machine["tags"]}
+        "ostype": machine["os"], "os_type": machine["os_type"], "os_disk": machine["os_disk"],
+        "image": machine["image"], "tags": machine["tags"]}
     return {
         "ext_id": machine["key"], "name": machine["name"], "kind": "azure", "node": "",
         "status": machine["power"], "maxcpu": machine["vcpus"],
         "maxmem": machine["memory_mb"] * MB,
         # One size that isn't known makes the sum wrong.
         "maxdisk": sum(sizes) * GB if sizes and all(sizes) else 0,
-        "path": placement.PlacementPath(
-            datacenter=machine["region"], cluster=cluster,
-            folders=[machine["group"]] if machine["group"] else [],
-            also={"cluster": [subscription, source.name]}),
+        "path": _path(machine["region"], machine["group"], cluster,
+                      [subscription, source.name, *other_names]),
         "facts": {k: v for k, v in facts.items() if v}, "cluster": cluster,
         "cluster_group": subscription, "group": machine["group"], "group_kind": "other",
         "os_name": machine["os"],
@@ -883,13 +993,14 @@ def _settle(source) -> None:
 
 
 def _after_guests(source, account, machines, labels, now, *, warnings, counts, fresh_changes,
-                  unplaced, **_pass) -> None:
+                  unplaced, unplaced_networks, **_pass) -> None:
     from .models import VirtGuest
 
     _settle(source)
     space = Space(source)
     networks = _networks(space, account, now, labels=labels, warnings=warnings, counts=counts,
-                         fresh_changes=fresh_changes, unplaced=unplaced)
+                         fresh_changes=fresh_changes, nowhere=unplaced_networks)
+    unplaced.update(unplaced_networks)
     publics = _public(space, account, networks.pop(PUBLIC, None), now, warnings=warnings,
                       counts=counts, fresh_changes=fresh_changes)
     by_key = {m["key"]: m for m in machines}
@@ -953,9 +1064,15 @@ def sync_azure(source) -> dict:
     account["addresses"] = [a for a in account["addresses"] if a["subscription"] in chosen]
     # Machines a scale set makes come and go by themselves. One that is in
     # Danbyte already stays read, or it would look gone.
-    tracked = set(VirtGuest.objects.filter(source=source, vm__isnull=False).values_list(
-        "ext_id", flat=True))
+    tracked, known = set(), {}
+    for key, vm_id, facts in VirtGuest.objects.filter(source=source).values_list(
+            "ext_id", "vm_id", "facts"):
+        known[key] = facts
+        if vm_id:
+            tracked.add(key)
     here = [m for m in account["machines"] if m["subscription"] in chosen]
+    for machine in here:
+        _keep_os(machine, known.get(machine["key"]) or {})
     machines = [m for m in here if not m["in_scale_set"] or m["key"] in tracked]
     logger.info("read %d virtual networks, %d virtual machines, %d public addresses",
                 len(account["networks"]), len(here), len(account["addresses"]))
@@ -974,11 +1091,12 @@ def sync_azure(source) -> dict:
                 for c in m["cards"] if c in cards],
         "disks": m["disks"],
     } for m in machines}
+    clusters = _clusters(source, machines, labels)
+    resources = [_resource(source, m, labels, cards, clusters) for m in machines]
     with cause(CAUSE):
         return _run_pass(
-            source, source.name, [_resource(source, m, labels, cards) for m in machines], details, now,
-            counts, _interfaces, _no_ips, sync_disks_fn=_disks,
-            extra_warnings=account["warnings"],
+            source, source.name, resources, details, now, counts, _interfaces, _no_ips,
+            sync_disks_fn=_disks, extra_warnings=account["warnings"],
             post_fn=partial(_after_guests, source, account, machines, labels, now), label="azure")
 
 

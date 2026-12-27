@@ -181787,6 +181787,9 @@ components:
           format: uuid
           readOnly: true
           nullable: true
+        network_known:
+          type: boolean
+          readOnly: true
         vm_name:
           type: string
           readOnly: true
@@ -181819,6 +181822,7 @@ components:
       - kind_display
       - last_seen_at
       - network
+      - network_known
       - node
       - source
       - source_name
@@ -181895,6 +181899,9 @@ components:
           nullable: true
         facts:
           readOnly: true
+        region_name:
+          type: string
+          readOnly: true
         prefixes:
           type: array
           items:
@@ -181919,6 +181926,7 @@ components:
       - last_seen_at
       - name
       - prefixes
+      - region_name
       - sdn_alias
       - sdn_tag
       - sdn_zone

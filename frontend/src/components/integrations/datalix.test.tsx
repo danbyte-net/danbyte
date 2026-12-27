@@ -154,7 +154,7 @@ describe("a place nobody said the site of", () => {
   }
   const ask = (similar: { id: string; name: string }[], may_create = true) => {
     places = {
-      results: [{ ...place, similar }],
+      results: [{ ...place, label: place.name, similar }],
       may_answer: true,
       may_create,
     }

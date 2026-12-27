@@ -49,6 +49,18 @@ export function VirtPlaces({ source }: { source: VirtualizationSource }) {
   )
 }
 
+/** "2 networks have no site yet", "1 VM and 2 networks have no site yet". */
+function withoutSite({ count, networks }: VirtPlaceQuestion): string {
+  // The last sync was before they were counted apart.
+  if (networks === undefined) return "VMs or networks there have no site yet"
+  const vms = count - networks
+  const said = [
+    vms && `${vms} VM${vms === 1 ? "" : "s"}`,
+    networks && `${networks} network${networks === 1 ? "" : "s"}`,
+  ].filter(Boolean)
+  return `${said.join(" and ")} ${count === 1 ? "has" : "have"} no site yet`
+}
+
 function PlaceQuestion({
   source,
   place,
@@ -89,7 +101,7 @@ function PlaceQuestion({
         const made = await api<Site>("/api/sites/", {
           method: "POST",
           // The site form's own starting values.
-          body: JSON.stringify({ name: place.name, gateway_policy: "first" }),
+          body: JSON.stringify({ name: place.label, gateway_policy: "first" }),
         })
         invalidateSiteViews(qc, [made.id])
         void qc.invalidateQueries({ queryKey: ["sites-picker"] })
@@ -128,7 +140,7 @@ function PlaceQuestion({
   // At Azure nothing waits: a VM or network without a site comes in anyway.
   const waiting =
     source.kind === "azure"
-      ? `${place.count} ${one ? "VM or network has" : "VMs and networks have"} no site yet`
+      ? withoutSite(place)
       : `${place.count} server${one ? "" : "s"} ${one ? "waits" : "wait"} for the answer`
   const siteName = sites.data?.results.find((s) => s.id === siteId)?.name
 
@@ -137,7 +149,7 @@ function PlaceQuestion({
       <div className="mr-auto min-w-64 self-center">
         <div className="flex items-center gap-2 text-sm font-medium">
           <MapPin className="h-4 w-4 text-muted-foreground" />
-          Where is {place.name}?
+          Where is {place.label}?
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {collecting
@@ -155,7 +167,7 @@ function PlaceQuestion({
               writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
-              {answer.isPending ? "Saving…" : `Create site “${place.name}”`}
+              {answer.isPending ? "Saving…" : `Create site “${place.label}”`}
             </Button>
           )}
           <div className="w-52">
@@ -212,7 +224,7 @@ function PlaceQuestion({
               writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
-              Create “{place.name}”
+              Create “{place.label}”
             </Button>
           )}
         </>

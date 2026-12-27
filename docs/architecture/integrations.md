@@ -93,6 +93,23 @@ The check is done again when somebody accepts. A new VRF never takes the name of
 
 **Public addresses** are linked to a `VirtNetwork` with the key `public`. One that no prefix contains gets a prefix of its own, `/32` or `/128`: Azure gave the address, so it is no mistake of a guest.
 
+**DNS names of public addresses.** `VirtNetwork.dns_names` on the row `public` keeps the name that the sync set last on each address, by the id of the address. It isn't on the link, because an address that somebody had already has no link: a link would let *No longer in Azure* mark it deprecated.
+
+| The name in Danbyte | Then |
+|---|---|
+| Empty, and Azure has a name that the sync hasn't set yet | It is filled in |
+| The one the sync set last | It follows Azure, also to empty |
+| Emptied since the sync set it | It stays empty until Azure has another name. A DNS check can clear names, and the two would undo each other at every run |
+| Any other | It stays, and the sync forgets its own |
+
+An address that 0.23.0-dev1 synced has nothing kept, so only an empty name is filled in. The kept name goes when the address is deleted.
+
+**Regions.** Azure's answers only have the code, such as `denmarkeast`. It is the key in `facts`, in the questions and in placement rules. The names come from a fixed list, `azure_regions.py`. Azure's own list would be a fourth call in `CALLS`, once for each subscription, for names that hardly ever change. A region that isn't in the list is shown by its code.
+
+A cluster is found by its name. The first version used the code in it. So `_clusters` looks for that name first and only makes a cluster with the region's name if there is none. The same holds for a region that is added to the list later. A placement rule may have either name, and so may a site.
+
+**Operating system.** `instanceView.osName` and `osVersion` are only there while a VM runs. Without both, the last ones are kept as long as the image, the type of the system and the name of the system disk are the same. Otherwise the VM was rebuilt.
+
 **Scale sets.** VMs in flexible mode are in the list of VMs and left out by their `virtualMachineScaleSet`. Those in uniform mode aren't in it at all, so only the scale sets are counted.
 
 **Power** comes from `properties.extended.instanceView`, which Microsoft calls a preview. When it is missing, the power is unknown.

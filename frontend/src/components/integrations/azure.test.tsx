@@ -55,6 +55,7 @@ const subscription = (id: string, name: string, chosen: boolean | null) => ({
 
 let listed: unknown[]
 let results: unknown[]
+let places: unknown[]
 const sent = (path: string, method = "POST") =>
   apiMock.mock.calls
     .filter(([p, init]) => p.endsWith(path) && init?.method === method)
@@ -72,9 +73,7 @@ beforeEach(() => {
       return Promise.resolve({ results: listed })
     if (path.endsWith("/places/"))
       return Promise.resolve({
-        results: [
-          { scope: "datacenter", name: "westeurope", count: 3, similar: [] },
-        ],
+        results: places,
         may_answer: true,
         may_create: true,
       })
@@ -106,6 +105,18 @@ describe("the subscriptions", () => {
   })
 })
 
+it("doesn't say the state of a subscription without access", async () => {
+  listed = [
+    subscription("a", "Prod", true),
+    { ...subscription("b", "Lab", true), state: "", gone: true },
+  ]
+  mountWithRouter(() => <AzureSubscriptions source={SOURCE} onChosen={noop} />)
+  const row = (await screen.findByText("No access")).closest("tr")
+  expect(row?.textContent).toContain("Lab")
+  expect(row?.textContent).not.toContain("Enabled")
+  expect(screen.getByText("-").closest("tr")).toBe(row)
+})
+
 describe("a virtual network in the change list", () => {
   const change = (more: Partial<VirtChange>): Partial<VirtChange> => ({
     id: "x",
@@ -115,6 +126,7 @@ describe("a virtual network in the change list", () => {
     vmid: null,
     node: "",
     network: "n1",
+    network_known: false,
     guest_key: "sub/1",
     vm_name: "hub-vnet",
     candidates: [],
@@ -159,6 +171,33 @@ describe("a virtual network in the change list", () => {
     await waitFor(() => expect(sent("/accept/")).toEqual([{ vrf_id: null }]))
   })
 
+  it("adds prefixes to a network that is in Danbyte", async () => {
+    const more = { network_known: true }
+    results = [
+      change({ ...more, id: "1", detail: { prefixes, vrf } }),
+      change({ ...more, id: "2", detail: { prefixes: [prefixes[0]], vrf } }),
+      change({
+        ...more,
+        id: "3",
+        guest_key: "public",
+        detail: { prefixes: [{ cidr: "20.0.0.1/32" }], vrf },
+      }),
+      change({
+        ...more,
+        id: "4",
+        kind: "match_prefix",
+        detail: { prefixes: [prefixes[0]], vrf },
+      }),
+    ]
+    mountWithRouter(() => <VirtChangesPanel source={SOURCE} />)
+    for (const name of ["Add prefixes", "Add prefix", "Add address"])
+      expect(await screen.findByRole("button", { name })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Add network" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Choose…" }))
+    await screen.findByRole("dialog")
+    expect(screen.getByRole("button", { name: "Add prefix" })).toBeTruthy()
+  })
+
   it("is never offered as the same when another one has the range", async () => {
     results = [
       change({
@@ -186,23 +225,49 @@ it("lists the networks without the row of public addresses", async () => {
       vrf: null,
       prefixes: [{ id: "p", cidr: "10.0.0.0/16" }],
       facts: { region: "westeurope" },
+      region_name: "West Europe",
     },
     { id: "2", name: "Public addresses", ext_key: "public", state: "here" },
   ]
   mountWithRouter(() => <AzureNetworks sourceId="s1" onReview={noop} />)
   expect(await screen.findByText("10.0.0.0/16")).toBeTruthy()
   expect(screen.getByText("Global")).toBeTruthy()
+  expect(screen.getByText("West Europe")).toBeTruthy()
   expect(screen.queryByText("Public addresses")).toBeNull()
 })
 
-it("asks for a region without saying that anything waits", async () => {
-  const place = { scope: "datacenter", name: "westeurope", count: 3 }
+it.each([
+  [3, 2, "1 VM and 2 networks have no site yet."],
+  [3, 1, "2 VMs and 1 network have no site yet."],
+  [2, 2, "2 networks have no site yet."],
+  [1, 1, "1 network has no site yet."],
+  [1, 0, "1 VM has no site yet."],
+  [4, 0, "4 VMs have no site yet."],
+  [3, undefined, "VMs or networks there have no site yet."],
+])("says what has no site: %s, networks %s", async (count, networks, text) => {
+  const place = { scope: "datacenter", name: "westeurope", count, networks }
+  places = [{ ...place, label: "West Europe", similar: [] }]
   mountWithRouter(() => (
     <VirtPlaces source={{ ...SOURCE, unplaced: [place] }} />
   ))
-  expect(
-    await screen.findByText("3 VMs and networks have no site yet.")
-  ).toBeTruthy()
+  expect(await screen.findByText(text)).toBeTruthy()
+})
+
+it("asks for a region by its name and answers with its code", async () => {
+  const place = { scope: "datacenter", name: "westeurope", count: 1 }
+  places = [{ ...place, networks: 0, label: "West Europe", similar: [] }]
+  mountWithRouter(() => (
+    <VirtPlaces source={{ ...SOURCE, unplaced: [place] }} />
+  ))
+  expect(await screen.findByText("Where is West Europe?")).toBeTruthy()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Create site “West Europe”" })
+  )
+  await waitFor(() => expect(sent("/places/")).toHaveLength(1))
+  expect(sent("/api/sites/")).toEqual([
+    { name: "West Europe", gateway_policy: "first" },
+  ])
+  expect(sent("/places/")[0]).toMatchObject({ name: "westeurope" })
 })
 
 it("asks for the secret again when the application changes", async () => {
@@ -244,12 +309,12 @@ it("says what a sync read", () => {
 
 it("shows what Azure says about a VM", () => {
   expect(
-    factRows({ size: "Standard_B1ls", region: "westeurope" }).map((r) => [
+    factRows({ size: "Standard_B1ls", region_name: "West Europe" }).map((r) => [
       r.label,
       r.value,
     ])
   ).toEqual([
-    ["Region", "westeurope"],
+    ["Region", "West Europe"],
     ["Size", "Standard_B1ls"],
   ])
   const active = { slug: "active", name: "Active" } as never

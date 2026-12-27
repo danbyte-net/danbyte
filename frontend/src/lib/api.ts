@@ -8491,6 +8491,8 @@ export interface VirtNetwork {
     spaces?: string[]
     peers?: string[]
   }
+  /** The name of the region whose code is in `facts`. */
+  region_name?: string
   prefixes?: { id: string; cidr: string }[]
   state?: "" | "here" | "review" | "ignored" | "gone"
   last_seen_at: string | null
@@ -19035,7 +19037,7 @@ export interface DatalixService {
 export interface AzureSubscription {
   id: string
   name: string
-  /** As Azure writes it: Enabled, Disabled, Warned. */
+  /** As Azure writes it: Enabled, Disabled, Warned. "" without access. */
   state: string
   gone: boolean
   /** Null until somebody decides. */
@@ -19049,7 +19051,11 @@ export interface AzureSubscription {
 export interface VirtPlaceQuestion {
   scope: string
   name: string
+  /** What people call it: Azure's region "denmarkeast" is Denmark East. */
+  label: string
   count: number
+  /** Azure: how many of them are networks. The others are VMs. */
+  networks?: number
   similar: { id: string; name: string }[]
 }
 
@@ -19090,6 +19096,8 @@ export interface VirtChange {
   node: string
   /** Azure: the virtual network it is about. */
   network: string | null
+  /** Some of that network is in Danbyte already. */
+  network_known: boolean
   vm: string | null
   device: string | null
   /** The VM's or the device's name. */

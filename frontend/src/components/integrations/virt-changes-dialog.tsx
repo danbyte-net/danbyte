@@ -72,9 +72,15 @@ const ACCEPT_LABEL: Record<VirtChange["kind"], string> = {
 function acceptLabel(c: VirtChange): string {
   if (!c.network) return ACCEPT_LABEL[c.kind]
   if (c.kind === "gone") return "Mark deprecated"
-  if (c.kind === "new_prefix" && c.guest_key === "public")
-    return "Add addresses"
-  return ACCEPT_LABEL[c.kind]
+  return c.kind === "new_prefix" ? addLabel(c) : ACCEPT_LABEL[c.kind]
+}
+
+/** Adding a virtual network, or more to one that is in Danbyte already. */
+function addLabel(c: VirtChange): string {
+  const one = (c.detail as NetworkDetail).prefixes?.length === 1
+  if (c.guest_key === "public") return one ? "Add address" : "Add addresses"
+  if (c.network_known) return one ? "Add prefix" : "Add prefixes"
+  return "Add network"
 }
 
 /** What a change about an Azure virtual network says. */
@@ -726,7 +732,7 @@ function NetworkVrfDialog({
               )
             }
           >
-            {pending ? "Adding…" : "Add network"}
+            {pending ? "Adding…" : addLabel(change)}
           </Button>
         </DialogFooter>
       </DialogContent>

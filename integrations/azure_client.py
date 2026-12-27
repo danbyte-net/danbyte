@@ -29,6 +29,7 @@ from core.ssrf import SafeSession, SSRFError
 from core.storable import loads
 
 from .azure_diagnostics import CallLog
+from .azure_regions import region_name
 from .virt_client import VirtAPIError, refuse_redirect
 
 HOST = "management.azure.com"
@@ -263,7 +264,8 @@ def machine_row(row: dict) -> dict:
     return {
         **where, "key": guid(row.get("vmId")) or key_of(row["id"])[-36:],
         "size": _text(row.get("size"), 64), "power": power,
-        "os": product or _text(row.get("osType"), 32),
+        "os": product or _text(row.get("osType"), 32), "os_named": bool(product),
+        "os_type": _text(row.get("osType"), 32), "os_disk": _text(os_disk.get("name")),
         "image": " ".join(filter(None, (
             _text(image.get("offer"), 80), _text(image.get("sku"), 80)))),
         "tags": {k: v for k, v in tags.items() if k},
@@ -562,7 +564,7 @@ class AzureClient:
             try:
                 found = self._sizes_of(region, subscription_in[region])
             except VirtAPIError as exc:
-                warnings.append(f"The sizes in {region} couldn't be read, so new virtual "
+                warnings.append(f"The sizes in {region_name(region)} couldn't be read, so new virtual "
                                 f"machines there have no vCPUs and memory: {exc}")
                 continue
             fresh = {n: found.get(n.lower(), (0, 0)) for n in missing}

@@ -2,6 +2,7 @@
 resolved by accept (apply) or ignore (dismiss)."""
 from __future__ import annotations
 
+from django.db.models import Exists, OuterRef
 from rest_framework import serializers
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -16,7 +17,8 @@ from api.serializers import (
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 
-from .models import VirtChange, VirtNetwork, VirtPlacementRule
+from .azure_regions import region_name
+from .models import VirtChange, VirtNetwork, VirtPlacementRule, VirtPrefixLink
 from .toggles import IntegrationToggleMixin
 from .virt_sync import PROVIDERS
 
@@ -51,6 +53,11 @@ class VirtNetworkSerializer(serializers.ModelSerializer):
     vrf = serializers.SerializerMethodField()
     prefixes = serializers.SerializerMethodField()
     state = serializers.SerializerMethodField()
+    #: Azure: the name of the region whose code is in ``facts``.
+    region_name = serializers.SerializerMethodField()
+
+    def get_region_name(self, obj) -> str:
+        return region_name((obj.facts or {}).get("region") or "")
 
     def get_vrf(self, obj):
         """The routing context in force, and whether it was set here.
@@ -72,7 +79,7 @@ class VirtNetworkSerializer(serializers.ModelSerializer):
         model = VirtNetwork
         fields = ["id", "name", "ext_key", "vlan", "vswitch", "vswitch_name",
                   "vrf", "vrf_id", "vms", "sdn_zone", "sdn_alias", "sdn_tag",
-                  "facts", "prefixes", "state", "last_seen_at"]
+                  "facts", "region_name", "prefixes", "state", "last_seen_at"]
         # Everything else mirrors the hypervisor; the VRF is Danbyte's call.
         read_only_fields = [f for f in fields if f != "vrf_id"]
 
@@ -249,14 +256,23 @@ class VirtChangeSerializer(serializers.ModelSerializer):
     vm_name = serializers.SerializerMethodField()
     #: The devices a "Which device is it?" may mean, those the reader may see.
     candidates = serializers.SerializerMethodField()
+    #: Azure: some of the network is in Danbyte already, so this adds to it.
+    network_known = serializers.SerializerMethodField()
+
+    def get_network_known(self, obj) -> bool:
+        return getattr(obj, "network_known", False)
 
     def get_kind_display(self, obj) -> str:
         if obj.kind == "new_guest" and obj.source.kind in PROVIDERS:
             return "New VM"
         if obj.kind == "gone" and obj.source.kind == "azure":
             return "No longer in Azure"
-        if obj.kind == "new_prefix" and obj.network_id and obj.network.ext_key == "public":
-            return "New public addresses"
+        if obj.kind == "new_prefix" and obj.network_id:
+            one = len((obj.detail or {}).get("prefixes") or ()) == 1
+            if obj.network.ext_key == "public":
+                return "New public address" if one else "New public addresses"
+            if self.get_network_known(obj):
+                return "New prefix" if one else "New prefixes"
         return obj.get_kind_display()
 
     def get_detail(self, obj) -> dict:
@@ -286,9 +302,8 @@ class VirtChangeSerializer(serializers.ModelSerializer):
     class Meta:
         model = VirtChange
         fields = ["id", "source", "source_name", "kind", "kind_display",
-                  "vmid", "guest_key", "node", "vm", "device", "network", "vm_name", "detail", "candidates",
-                  "ignored",
-                  "last_seen_at"]
+                  "vmid", "guest_key", "node", "vm", "device", "network", "network_known",
+                  "vm_name", "detail", "candidates", "ignored", "last_seen_at"]
         read_only_fields = fields
 
 
@@ -312,7 +327,9 @@ class VirtChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     tenant_field = "source__tenant"
     http_method_names = ["get", "post"]
     queryset = VirtChange.objects.select_related(
-        "source", "guest", "vm", "device", "network").order_by(
+        "source", "guest", "vm", "device", "network").annotate(
+        network_known=Exists(VirtPrefixLink.objects.filter(network=OuterRef("network"))),
+    ).order_by(
         "kind", "guest__vmid", "guest__ext_id"
     )
     serializer_class = VirtChangeSerializer
@@ -519,9 +536,12 @@ def provider_facts(request):
             source__tenant=tenant, source__kind__in=kinds, **{f"{field}__in": seen},
         ).select_related("source").first()
         if guest is not None and guest.facts:
+            facts = dict(guest.facts)
+            if facts.get("region"):  # Azure's code for it
+                facts["region_name"] = region_name(facts["region"])
             return Response({
                 "source": {"id": str(guest.source_id), "name": guest.source.name,
                            "kind": guest.source.kind},
-                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": guest.facts})
+                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": facts})
         break
     return Response({"source": None, "service": "", "read_at": None, "facts": {}})
