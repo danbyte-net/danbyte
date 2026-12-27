@@ -138,7 +138,8 @@ class _Base(APITestCase):
 
     def callback(self, dr, body, secret="sek"):
         raw = json.dumps(body).encode()
-        sig = "sha512=" + hmac.new(secret.encode(), raw, hashlib.sha512).hexdigest()
+        sig = "sha512=" + hmac.new(
+            secret.encode(), f"{dr.id}.".encode() + raw, hashlib.sha512).hexdigest()
         with self.captureOnCommitCallbacks(execute=True):
             return self.http.post(f"/api/deploy-runs/{dr.id}/result/", raw,
                                   content_type="application/json",

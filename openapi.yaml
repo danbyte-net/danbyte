@@ -21216,14 +21216,17 @@ paths:
       description: |-
         POST ``/api/deploy-runs/<id>/result/`` - a webhook runner reports how
         the deploy went. Unauthenticated by session or token on purpose: the
-        ``X-Danbyte-Signature`` header (HMAC-SHA512 of the raw body with the
-        target's secret, the same scheme Danbyte signs its own deliveries with)
-        is the credential. Body ``{"status": "succeeded"|"failed", "detail": "",
-        "log": ["line", ...]}``; ``log`` is optional.
+        ``X-Danbyte-Signature`` header is the credential. It is ``sha512=`` and the
+        HMAC-SHA512, with the target's secret, of the run id as it is in the URL, a
+        dot, and the raw body. A target with ``accept_old_signature`` also takes the
+        HMAC of the body alone, unless the body has the ``run_id`` of another run.
+
+        Body ``{"status": "succeeded"|"failed", "detail": "", "log": ["line", ...]}``;
+        ``log`` is optional.
 
         ``{"status": "running", "log": [...]}`` is a progress post: the lines are
         appended and the run stays ``launched``. Lines are append-only and capped
-        at :data:`LOG_LIMIT` per run.
+        at 256 KB per run. The same post twice adds its lines twice.
 
         Only a run in ``launched`` can be finalised or take lines; once final it
         never changes, so a replayed callback cannot rewrite it. Every refusal
@@ -112109,6 +112112,15 @@ components:
         token_set:
           type: boolean
           readOnly: true
+        accept_old_signature:
+          type: boolean
+          description: Accept results signed without the run id, from a webhook runner
+            that isn't changed yet. Can't be set on a new target.
+        old_signature_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         ssl_verify:
           type: boolean
         extra_vars:
@@ -112135,6 +112147,7 @@ components:
       - kind
       - kind_display
       - name
+      - old_signature_at
       - script_name
       - token_set
       - updated_at
@@ -112168,6 +112181,10 @@ components:
         token:
           type: string
           writeOnly: true
+        accept_old_signature:
+          type: boolean
+          description: Accept results signed without the run id, from a webhook runner
+            that isn't changed yet. Can't be set on a new target.
         ssl_verify:
           type: boolean
         extra_vars:
@@ -150594,6 +150611,10 @@ components:
         token:
           type: string
           writeOnly: true
+        accept_old_signature:
+          type: boolean
+          description: Accept results signed without the run id, from a webhook runner
+            that isn't changed yet. Can't be set on a new target.
         ssl_verify:
           type: boolean
         extra_vars:
