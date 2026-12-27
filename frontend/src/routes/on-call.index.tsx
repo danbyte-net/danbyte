@@ -76,10 +76,11 @@ function OnCallPage() {
           label="On-call"
           value={tab}
           onValueChange={setTab}
-          items={TAB_ITEMS}
+          items={TAB_ITEMS.map((i) =>
+            i.value === "teams" ? { ...i, count: rows.length || undefined } : i
+          )}
         />
       }
-      count={tab === "teams" && teams.data ? rows.length : undefined}
       add={
         tab === "teams" || none
           ? addTeam

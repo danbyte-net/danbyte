@@ -81,7 +81,6 @@ export function UncoveredList({
     <ListPageShell
       title="Problems"
       tabs={tabs}
-      count={q.data?.count}
       add={add}
       query={q}
       search={{

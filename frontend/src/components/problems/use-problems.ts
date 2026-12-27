@@ -69,8 +69,9 @@ export function useProblemAccess() {
   })
 }
 
-export function useProblems(params: string) {
+export function useProblems(params: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: problemKey("list", params),
     queryFn: () => api<Paginated<Problem>>(`/api/problems/?${params}`),
     placeholderData: keepPreviousData,
@@ -87,8 +88,9 @@ export function useProblem(id: string) {
   })
 }
 
-export function useMyReports(params: string) {
+export function useMyReports(params: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: problemKey("mine", params),
     queryFn: () => api<Paginated<MyReport>>(`/api/problems/mine/?${params}`),
     placeholderData: keepPreviousData,
@@ -96,8 +98,36 @@ export function useMyReports(params: string) {
   })
 }
 
-export function useProblemRules(team?: string) {
+/** For the count alone. */
+const ONE = "page=1&page_size=1"
+
+/** How many the user reported, for a tab. */
+export const useMyReportCount = (enabled = true) =>
+  useMyReports(ONE, enabled).data?.count || undefined
+
+/** The numbers on the tabs of the page Problems: open problems, own reports,
+ * rules, and objects without one. Nothing instead of 0. */
+export function useProblemCounts(may: { problems: boolean; rules: boolean }) {
+  const open = useProblems(`${ONE}&status=open`, may.problems)
+  const mine = useMyReportCount()
+  const rules = useProblemRules(undefined, may.rules)
+  const uncovered = useQuery({
+    queryKey: problemKey("uncovered", ONE),
+    queryFn: () => api<Paginated<unknown>>(`/api/problems/uncovered/?${ONE}`),
+    enabled: may.rules,
+    staleTime: 60_000,
+  })
+  return {
+    problems: open.data?.count || undefined,
+    mine,
+    rules: rules.data?.results.length || undefined,
+    uncovered: uncovered.data?.count || undefined,
+  }
+}
+
+export function useProblemRules(team?: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: problemKey("rules", team ?? ""),
     queryFn: () =>
       apiAll<ProblemRule>(`/api/problems/rules/${team ? `?team=${team}` : ""}`),

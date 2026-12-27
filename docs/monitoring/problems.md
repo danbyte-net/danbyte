@@ -23,7 +23,7 @@ Press **I have this too** beside it and choose who is affected. The team then se
 
 ### Follow your report
 
-Open **Monitoring → Problems → My reports** and click the report. You can also report a new problem from there.
+Open **Monitoring → Problems → My reports** and click the report. You can also report a new problem from there. The same list is on **Your page**, tab **Reports**.
 
 | To | Do this |
 |---|---|

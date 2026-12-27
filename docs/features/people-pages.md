@@ -11,6 +11,7 @@ Click the name of a user anywhere to open their page: how to reach them, when th
 | **Overview** | Phone, email, working hours, last seen, sites, and the number of open tasks |
 | **Change sets** | Those they made, submitted or approved |
 | **Work** | Open tasks, changes and deliveries, and the [blueprints](blueprints.md) they deployed |
+| **Reports** | The [problems](../monitoring/problems.md#follow-your-report) you reported, and what became of them. Only on your own page |
 | **Activity** | Their lines in the [change log](change-log.md) |
 | **Access** | Groups, permissions, API tokens and how they sign in. Only for administrators |
 

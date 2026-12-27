@@ -62,7 +62,6 @@ export function ProblemList({
     <ListPageShell
       title="Problems"
       tabs={tabs}
-      count={list.data?.count}
       search={{
         value: q,
         onChange: (v) => {

@@ -12,7 +12,11 @@ import { ProblemList } from "./problem-list"
 import { RuleList } from "./rule-list"
 import { ProblemSettingsForm } from "./settings-form"
 import { UncoveredList } from "./uncovered-list"
-import { useProblemAccess, useProblemRules } from "./use-problems"
+import {
+  useProblemAccess,
+  useProblemCounts,
+  useProblemRules,
+} from "./use-problems"
 
 type Tab = "problems" | "mine" | "rules" | "uncovered" | "settings"
 
@@ -23,6 +27,10 @@ export function ProblemsPage() {
   const { canDo } = useMe()
   const [asked] = useUrlText("tab")
   const patch = useUrlPatch()
+  const counts: Partial<Record<Tab, number>> = useProblemCounts({
+    problems: !!access.data?.problems,
+    rules: !!access.data?.rules,
+  })
   if (access.isLoading) return <Loading />
 
   // When the server doesn't say, the own reports are there all the same.
@@ -64,7 +72,7 @@ export function ProblemsPage() {
           report: undefined,
         })
       }
-      items={items}
+      items={items.map((i) => ({ ...i, count: counts[i.value] }))}
     />
   )
   const add = canDo("problemrule", "add") && <AddRule />
@@ -97,13 +105,7 @@ function Rules({ tabs, add }: { tabs: React.ReactNode; add: React.ReactNode }) {
   const q = useProblemRules()
   const rows = q.data?.results ?? []
   return (
-    <ListPageShell
-      title="Problems"
-      tabs={tabs}
-      count={q.data ? rows.length : undefined}
-      add={add}
-      query={q}
-    >
+    <ListPageShell title="Problems" tabs={tabs} add={add} query={q}>
       {rows.length === 0 ? (
         <EmptyState title="No rules yet.">
           A rule says which on-call team gets the problems of which objects.

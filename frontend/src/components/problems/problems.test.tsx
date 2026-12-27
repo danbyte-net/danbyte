@@ -30,6 +30,7 @@ import type {
 } from "@/lib/problems"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ProblemMarker } from "./badges"
+import { MyReportsTab } from "./my-reports"
 import {
   ProblemHeroBadge,
   ReportedProvider,
@@ -384,6 +385,17 @@ describe("the badge in lists", () => {
   })
 })
 
+describe("my reports on the user's own page", () => {
+  it("lists them, with the button for a new one", async () => {
+    answers["/api/problems/mine/"] = list([report()])
+    show(<MyReportsTab />, "/people/1?tab=reports&page=4")
+    await screen.findAllByText("Servers")
+    screen.getByRole("button", { name: "Report a problem" })
+    // The page number of another tab isn't taken over.
+    expect(asked("page=4")).toHaveLength(0)
+  })
+})
+
 describe("report a problem from My reports", () => {
   it("offers it beside the own reports", async () => {
     answers["/api/problems/mine/"] = list([])
@@ -452,9 +464,13 @@ describe("the Problems page", () => {
     ])
     show(<ProblemsPage />)
     expect(await screen.findByText("srv-mail-01")).toBeTruthy()
-    expect(asked("status=open")).toHaveLength(1)
+    expect(asked("page_size=25&status=open")).toHaveLength(1)
+    // The number is on its tab.
+    await screen.findByRole("button", { name: /^Problems ?1$/ })
     for (const tab of ["My reports", "Rules", "Not covered", "Settings"])
-      expect(screen.getByRole("button", { name: tab })).toBeTruthy()
+      expect(
+        screen.getByRole("button", { name: new RegExp(`^${tab}`) })
+      ).toBeTruthy()
   })
 })
 
@@ -465,6 +481,9 @@ describe("a problem", () => {
     expect(await screen.findByText("Mail doesn't open.")).toBeTruthy()
     expect(screen.getByText("Disk is full.")).toBeTruthy()
     expect(screen.getByText("Team only")).toBeTruthy()
+    expect(
+      screen.getByRole("link", { name: "Open device" }).getAttribute("href")
+    ).toBe(`/devices/${ID}`)
     // Facts the reader may not see are not on the page.
     expect(screen.getByText("Open alerts")).toBeTruthy()
     expect(screen.queryByText("Changes in the last 7 days")).toBeNull()
