@@ -6,6 +6,7 @@ import type {
   UserAvatarInfo,
 } from "@/lib/api"
 import type { OnCallTeamMini } from "@/lib/oncall"
+import type { PartView, Piece, Suspected } from "@/lib/problem-parts"
 
 // Report a problem: what `/api/problems/` answers, and the words of its pages.
 
@@ -146,6 +147,9 @@ export type ProblemEventKind =
   | "reopened"
   | "works"
   | "mailed"
+  | "suspected"
+  | "not_suspected"
+  | "at_fault"
 
 export interface ProblemEvent {
   id: string
@@ -153,6 +157,8 @@ export interface ProblemEvent {
   kind: ProblemEventKind
   person: ProblemPerson | null
   text: string
+  /** The same with the parts apart, when it names some. */
+  pieces?: Piece[]
   team_only: boolean
   /** Of one report; null is about all of them. */
   report_id?: string | null
@@ -199,11 +205,17 @@ export type ProblemAction =
   | "solve"
   | "merge"
   | "reopen"
+  | "suspect"
+  | "not_suspected"
+  | "at_fault"
 
 export interface ProblemDetail extends Problem {
   reported: ProblemReport[]
   events: ProblemEvent[]
   facts: ProblemFacts
+  /** The named parts the reader can open, by id. */
+  parts: Record<string, PartView>
+  suspected: Suspected
   /** The problem a duplicate was merged into. */
   merged_into?: { id: string; number: string } | null
   can: Partial<Record<ProblemAction, boolean>>
@@ -434,6 +446,9 @@ const EVENTS: Record<string, string | undefined> = {
   reopened: "reopened it",
   works: "says it works again",
   mailed: "got a mail",
+  suspected: "suspects",
+  not_suspected: "no longer suspects",
+  at_fault: "said what was at fault",
 }
 
 export const eventText = (kind: string): string => EVENTS[kind] ?? kind

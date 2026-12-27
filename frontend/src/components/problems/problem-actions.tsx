@@ -11,7 +11,15 @@ import {
 
 import { isOpen } from "@/lib/problems"
 import type { ProblemAction, ProblemDetail } from "@/lib/problems"
-import { FormCombobox, FormTextarea, useFieldErrors } from "@/components/forms"
+import { withPartIds } from "@/lib/problem-parts"
+import type { ChosenParts } from "@/lib/problem-parts"
+import {
+  Field,
+  FormCombobox,
+  FormTextarea,
+  useFieldErrors,
+} from "@/components/forms"
+import { MentionTextarea } from "@/components/mention-textarea"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,11 +29,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { partsOf } from "./part-options"
+import { FaultField, faultOf } from "./suspected"
 import { useProblemAccess, useProblemAction, useProblems } from "./use-problems"
 
 /** What opens a dialog. "Not a problem" is another way to solve. */
 type Asking =
-  Exclude<ProblemAction, "take" | "reopen" | "ask"> | "not_a_problem"
+  | Exclude<
+      ProblemAction,
+      "take" | "reopen" | "ask" | "suspect" | "not_suspected"
+    >
+  | "not_a_problem"
 
 const DIALOGS: Record<
   Asking,
@@ -49,6 +63,12 @@ const DIALOGS: Record<
     title: "Note for the team",
     label: "Note",
     hint: "Only the team can read this.",
+    verb: "Save",
+    busy: "Saving…",
+  },
+  at_fault: {
+    title: "What was at fault",
+    label: "What was at fault",
     verb: "Save",
     busy: "Saving…",
   },
@@ -78,12 +98,18 @@ const DONE: Record<Asking, string> = {
   solve: "Solved",
   not_a_problem: "Closed",
   note: "Saved",
+  at_fault: "Saved",
   message: "Saved",
   hand_over: "Handed over",
   merge: "Merged",
 }
 
-const OPTIONAL: readonly Asking[] = ["solve", "not_a_problem", "message"]
+const OPTIONAL: readonly Asking[] = [
+  "solve",
+  "not_a_problem",
+  "message",
+  "at_fault",
+]
 
 /** The team's buttons, Take first. What the reader may not do isn't there. */
 export function useProblemActions(p: ProblemDetail) {
@@ -97,6 +123,8 @@ export function useProblemActions(p: ProblemDetail) {
   const more = can.note || can.hand_over || can.merge || can.solve
 
   return {
+    note: () => setAsking("note"),
+    fault: () => setAsking("at_fault"),
     actions: (
       <>
         {can.take && !taken && (
@@ -202,6 +230,8 @@ function ActionForm({
   const d = DIALOGS[asking]
   const [text, setText] = useState(asking === "message" ? p.public_message : "")
   const [picked, setPicked] = useState<string | null>(null)
+  const [chosen] = useState<ChosenParts>(() => new Map())
+  const [fault, setFault] = useState(() => faultOf(p))
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const act = useProblemAction(p.id, { quiet: true })
   const nav = useNavigate()
@@ -211,7 +241,10 @@ function ActionForm({
     if (asking === "hand_over") return { team_id: picked }
     if (asking === "merge") return { into: picked }
     if (asking === "not_a_problem") return { text: text.trim(), as: asking }
-    if (asking === "solve") return { text: text.trim(), as: "solved" }
+    if (asking === "solve")
+      return { text: text.trim(), as: "solved", at_fault: fault }
+    if (asking === "at_fault") return { at_fault: fault }
+    if (asking === "note") return { text: withPartIds(text.trim(), chosen) }
     return { text: text.trim() }
   }
   const ready = picks ? !!picked : OPTIONAL.includes(asking) || !!text.trim()
@@ -268,7 +301,19 @@ function ActionForm({
           hint={d.hint}
           error={fieldErrors.into}
         />
-      ) : (
+      ) : asking === "note" ? (
+        <Field label={d.label} hint={d.hint} error={fieldErrors.text} required>
+          <MentionTextarea
+            autoFocus
+            rows={5}
+            value={text}
+            onChange={setText}
+            chosen={chosen}
+            parts={partsOf(p.id)}
+            people={`/api/problems/${p.id}/people/`}
+          />
+        </Field>
+      ) : asking === "at_fault" ? null : (
         <FormTextarea
           label={d.label}
           required={!OPTIONAL.includes(asking)}
@@ -278,6 +323,14 @@ function ActionForm({
           value={text}
           onChange={setText}
           error={fieldErrors.text}
+        />
+      )}
+      {(asking === "solve" || asking === "at_fault") && (
+        <FaultField
+          problem={p}
+          value={fault}
+          onChange={setFault}
+          error={fieldErrors.at_fault}
         />
       )}
       <div className="flex justify-end gap-2">

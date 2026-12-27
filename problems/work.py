@@ -14,7 +14,7 @@ from django.utils import timezone
 from api.models import NumIdSequence
 from auth_api.people_scope import full_name
 
-from . import tell, when
+from . import parts, tell, when
 from .models import EVERYBODY, RANK, Problem, ProblemEvent, ProblemReport
 
 E = ProblemEvent
@@ -291,7 +291,73 @@ def ask(problem, actor: Actor, text: str, report=None) -> ProblemEvent:
 
 
 def note(problem, actor: Actor, text: str) -> ProblemEvent:
-    return _event(problem, E.NOTE, actor=actor, text=text)
+    """The parts in it are only mentioned, and who is named with @ hears of it.
+    Neither changes who works on the problem."""
+    with transaction.atomic():
+        try:
+            text = parts.take_in(actor.user, problem, text)
+        except parts.Unknown as err:
+            raise Refused(str(err)) from None
+        event = _event(problem, E.NOTE, actor=actor, text=text)
+        if "@" in text:
+            tell.after_commit(tell.tell_named, str(event.pk))
+        return event
+
+
+#: One that is solved can still say what it was: a reporter may have closed it.
+WITH_PARTS = (*Problem.OPEN, Problem.SOLVED)
+
+
+def _lock_with_parts(problem) -> Problem:
+    problem = _lock(problem)
+    if problem.status not in WITH_PARTS:
+        raise Refused("This problem is closed.")
+    return problem
+
+
+def suspect(problem, actor: Actor, kind, obj) -> Problem:
+    """``kind``, ``obj``: as :func:`problems.parts.find` found them for this
+    person."""
+    with transaction.atomic():
+        problem = _lock_with_parts(problem)
+        row = parts.keep(problem, kind, obj)
+        if not row.suspected:
+            row.suspected = True
+            row.save(update_fields=["suspected"])
+            _event(problem, E.SUSPECTED, actor=actor, text=parts.token(row))
+        return problem
+
+
+def not_suspected(problem, actor: Actor, part) -> Problem:
+    with transaction.atomic():
+        problem = _lock_with_parts(problem)
+        if problem.parts.filter(pk=part.pk, suspected=True).update(
+                suspected=False, at_fault=False):
+            _event(problem, E.NOT_SUSPECTED, actor=actor, text=parts.token(part))
+        return problem
+
+
+def _blame(problem, actor, chosen, seen) -> None:
+    """``chosen``: what was at fault, of the suspected parts this person may
+    view (``seen``). One they may not view stays as it is."""
+    rows = list(problem.parts.filter(suspected=True, pk__in=seen))
+    found = [r for r in rows if r.pk in chosen]
+    if {r.pk for r in rows if r.at_fault} == {r.pk for r in found}:
+        return
+    for r in rows:
+        r.at_fault = r.pk in chosen
+        r.save(update_fields=["at_fault"])
+    _event(problem, E.AT_FAULT, actor=actor, text=", ".join(parts.token(r) for r in found))
+
+
+def at_fault(problem, actor: Actor, chosen, seen) -> Problem:
+    """Said after it was solved."""
+    with transaction.atomic():
+        problem = _lock_with_parts(problem)
+        if problem.status != Problem.SOLVED:
+            raise Refused("Solve the problem first.")
+        _blame(problem, actor, chosen, seen)
+        return problem
 
 
 def message(problem, actor: Actor, text: str) -> Problem:
@@ -306,11 +372,14 @@ def message(problem, actor: Actor, text: str) -> Problem:
         return problem
 
 
-def solve(problem, actor: Actor, text: str = "", as_=Problem.SOLVED) -> Problem:
+def solve(problem, actor: Actor, text: str = "", as_=Problem.SOLVED, chosen=(),
+          seen=()) -> Problem:
     with transaction.atomic():
         problem, now = _lock_open(problem), timezone.now()
         problem.status, problem.solved_at, problem.solved_text = as_, now, text
         problem.save()
+        if as_ == Problem.SOLVED:
+            _blame(problem, actor, chosen, seen)
         event = _event(problem, E.SOLVED if as_ == Problem.SOLVED else E.NOT_A_PROBLEM,
                        actor=actor, text=text)
         tell.after_commit(tell.tell_reporters, str(event.pk))
@@ -336,6 +405,7 @@ def merge(problem, actor: Actor, into) -> Problem:
             problem=into, team_name=into.team_name)
         problem.status, problem.solved_at, problem.merged_into = Problem.DUPLICATE, now, into
         problem.save()
+        parts.copy_suspected(problem, into)
         _event(problem, E.MERGED, actor=actor, text=f"Into {into.code}")
         _event(into, E.MERGED, actor=actor, text=f"{problem.code} added")
         _raise(into, problem.affected, now)
@@ -349,6 +419,8 @@ def _open_again(problem, now, after=None) -> None:
     _untake(problem)
     problem.solved_at, problem.solved_text = None, ""
     problem.public_message, problem.message_at = "", None
+    # What was thought to be at fault didn't solve it: suspected again.
+    problem.parts.filter(at_fault=True).update(at_fault=False)
     _ask(problem, now, after)
     problem.save()
     _soon(problem)

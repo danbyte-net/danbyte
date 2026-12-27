@@ -84,3 +84,77 @@ def works(request, tenant) -> bool:
     user = request.user
     return (sees_all(user, tenant) or bool(my_teams(user, tenant))
             or rbac.has_action(user, tenant, "problem", "view"))
+
+
+# ─── who can be named with @ ─────────────────────────────────────────────────
+
+def may_open(user, problem) -> bool:
+    """Asked for somebody else than who makes the request, also in a job."""
+    from auth_api.people_api import member_q
+    from planning.change_set_mail import Asking
+
+    tenant = problem.tenant
+    return (user.is_active
+            and type(user)._default_manager.filter(member_q(tenant), pk=user.pk).exists()
+            and problems_of(Asking(user, tenant), tenant).filter(pk=problem.pk).exists())
+
+
+def team_accounts(problem) -> set:
+    """The accounts of the people :func:`my_teams` finds in the team."""
+    if problem.team_id is None:
+        return set()
+    now, team = timezone.now(), problem.team
+    book = roster.load([team], now, now + dt.timedelta(minutes=1))
+    people = {team.fallback_id, team.second_id} | set(book.rules[team.pk].part_of(now)) | set(
+        OnCallShift.objects.filter(team=team, end__gt=now).values_list("contact", flat=True))
+    return set(Contact.objects.filter(tenant=problem.tenant, pk__in=people - {None}).exclude(
+        user=None).values_list("user", flat=True))
+
+
+#: Asked one by one whether they may open the problem.
+_ASKED = 60
+
+
+def people_for(author, problem, search="", names=None, most=8) -> list:
+    """``[(account, whether they are in the team)]`` of who ``author`` can name:
+    only those who may open the problem, the team first. ``names``: just these
+    usernames, in small letters."""
+    from django.contrib.auth import get_user_model
+    from django.db.models.functions import Lower
+
+    from auth_api.models import ObjectPermission
+    from auth_api.people_api import member_q, named_members
+
+    team, User = team_accounts(problem), get_user_model()
+    grants = ObjectPermission.objects.filter(enabled=True).filter(
+        Q(object_types__contains=["problem"]) | Q(object_types__contains=["user"]))
+    # Who else could: the question itself is asked below.
+    could = (Q(is_superuser=True) | Q(profile__role="admin")
+             | Q(profile__permissions__contains=["users.manage"])
+             | Q(pk__in=grants.exclude(users=None).values("users"))
+             | Q(groups__in=grants.exclude(groups=None).values("groups")))
+    rows = User.objects.filter(member_q(problem.tenant), is_active=True).filter(
+        Q(pk__in=team) | could & Q(pk__in=named_members(problem.tenant, author).values("pk"))
+    ).exclude(pk=author.pk).annotate(low=Lower("username"))
+    if names is not None:
+        rows = rows.filter(low__in=names)
+    for word in search.split():
+        rows = rows.filter(Q(username__icontains=word) | Q(first_name__icontains=word)
+                           | Q(last_name__icontains=word))
+    found = sorted(rows.select_related("profile").distinct()[:500],
+                   key=lambda u: (u.pk not in team, u.low))
+    out = []
+    for user in found[:_ASKED]:
+        if may_open(user, problem):
+            out.append((user, user.pk in team))
+            if len(out) == most:
+                break
+    return out
+
+
+def named_in(text: str, author, problem) -> list:
+    """The people @named in ``text`` who may open the problem."""
+    from planning.notifications import MENTION_RE
+
+    names = {m.rstrip(".,:;!?").lower() for m in MENTION_RE.findall(text)} - {""}
+    return [u for u, _team in people_for(author, problem, names=names, most=50)] if names else []
