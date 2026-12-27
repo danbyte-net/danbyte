@@ -1984,4 +1984,10 @@ def send_test(channel) -> None:
         log.info("test email for channel %s → %s", channel.name, recipients)
         return
 
-    _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+    def send():
+        _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+
+    if channel.kind == "pagerduty":
+        pagerduty.test(channel, send)
+    else:
+        send()

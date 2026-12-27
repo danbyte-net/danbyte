@@ -104,3 +104,76 @@ def ask(cfg: dict, path: str, params: dict) -> tuple[dict, dt.timedelta]:
     if not isinstance(data, dict):
         raise PagerDutyError(UNREADABLE)
     return data, _ahead(r.headers)
+
+
+# ─── the test button ─────────────────────────────────────────────────────────
+
+SENT = "The test alert was sent, but acknowledgements can't be read. "
+
+
+def test(channel, trigger) -> None:
+    """Send with ``trigger`` and read once, or raise an error that
+    says what to change."""
+    cfg = channel.transport_config()
+    if not cfg.get("routing_key"):
+        raise PagerDutyError("This channel has no integration key.")
+    _test_events(channel, cfg, trigger)
+    if not cfg.get("api_key"):
+        return
+    try:
+        _try(cfg)
+    except PagerDutyError as exc:
+        if exc.status == 401 and _reads(_elsewhere(cfg)):
+            raise PagerDutyError(SENT + _other_region("API key", cfg)) from None
+        raise PagerDutyError(SENT + str(exc)) from None
+
+
+def _test_events(channel, cfg: dict, trigger) -> None:
+    from .notify import DeliveryError, ReceiverUnreachable
+
+    try:
+        trigger()
+    except ReceiverUnreachable:
+        raise PagerDutyError("PagerDuty could not be reached.") from None
+    except DeliveryError as exc:
+        if exc.status == 429:
+            said = "PagerDuty is asked too often. Try again in a minute."
+        elif exc.status not in (400, 401, 403, 404):
+            said = f"PagerDuty answered HTTP {exc.status}."
+        elif _takes(_elsewhere(cfg)):
+            said = _other_region("integration key", cfg)
+        else:
+            said = ("PagerDuty doesn't accept the integration key. Copy it from an Events API v2 "
+                    "integration of the service.")
+        raise DeliveryError(said, exc.status) from None
+
+
+def _other_region(key: str, cfg: dict) -> str:
+    return (f"The {key} is of an account in {NAMES[_elsewhere(cfg)['region']]}. "
+            "Change the region of the channel.")
+
+
+def _takes(cfg: dict) -> bool:
+    """Whether the integration key works in this region. Closing an alert that
+    isn't there changes nothing."""
+    from .notify import _post, _proxies, _timeout
+
+    try:
+        _post(events_url(cfg), json={
+            "routing_key": cfg["routing_key"], "event_action": "resolve",
+            "dedup_key": "danbyte-test"}, timeout=_timeout(), proxies=_proxies())
+    except RuntimeError:
+        return False
+    return True
+
+
+def _try(cfg: dict) -> None:
+    ask(cfg, "/incidents", {"limit": 1})
+
+
+def _reads(cfg: dict) -> bool:
+    try:
+        _try(cfg)
+    except PagerDutyError as exc:
+        return exc.status == 403  # the key is known there
+    return True

@@ -704,3 +704,67 @@ class ProblemTests(PagerDuty, ProblemBase):
         Problem.objects.update(looked_at=timezone.now() - 61 * MIN)
         self.job()
         self.assertEqual(self.told(), [])
+
+
+class ButtonTests(PagerDuty, Alerts):
+    """What the test button says."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.listen()
+        self.login(self.admin)
+
+    def press(self, want=502, routing=True, **kw):
+        c = self.pd(**kw)
+        if not routing:
+            NotificationChannel.objects.update(secrets={})
+        got = self.post(f"{CHANNELS}{c.pk}/test/", want)
+        self.assertNotIn(KEY, str(got))
+        self.assertNotIn(ROUTING, str(got))
+        c.delete()
+        return got.get("detail")
+
+    def test_it_works(self):
+        self.press(200)
+        self.assertEqual([h for h, _e in self.sent], ["events.pagerduty.com"])
+        self.assertEqual(self.asked, [("api.pagerduty.com", "/incidents")])
+        self.assertFalse(PagerDutyIncident.objects.exists())
+
+    def test_without_an_api_key_it_only_sends(self):
+        self.press(200, api_key="")
+        self.assertEqual(self.asked, [])
+
+    def test_a_wrong_integration_key(self):
+        self.answers = [400, 400]
+        self.assertIn("doesn't accept the integration key", self.press())
+        self.assertEqual([h for h, _e in self.sent],
+                         ["events.pagerduty.com", "events.eu.pagerduty.com"])
+
+    def test_the_wrong_region(self):
+        self.answers = [400]
+        self.assertIn("The integration key is of an account in Europe", self.press())
+        self.assertEqual(self.sent[-1][1]["event_action"], "resolve")
+        self.answers = [400]
+        self.assertIn("in the United States", self.press(config={"region": "eu"}))
+
+    def test_the_api_key(self):
+        self.has["/incidents"] = 401
+        self.assertEqual(self.press(), "The test alert was sent, but acknowledgements can't be "
+                                       "read. PagerDuty doesn't accept the API key.")
+        self.has["api.eu.pagerduty.com", "/incidents"] = {"incidents": []}
+        self.assertIn("The API key is of an account in Europe", self.press())
+        self.has["/incidents"] = 403
+        self.assertIn("no right to read incidents", self.press())
+        self.has["/incidents"] = ConnectionError(KEY)
+        self.assertIn("could not be reached", self.press())
+
+    def test_other_trouble(self):
+        for answer, words in ((429, "asked too often"), (500, "HTTP 500"),
+                              (ConnectionError(ROUTING), "could not be reached")):
+            self.answers = [answer]
+            self.assertIn(words, self.press())
+
+    def test_no_integration_key(self):
+        self.assertIn("no integration key", self.press(routing=False))
