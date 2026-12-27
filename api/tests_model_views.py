@@ -373,7 +373,6 @@ class MeshoptTests(SimpleTestCase):
     def test_raw_groups(self):
         rows = [struct.pack("<3f", i * 0.5, -i, 3) for i in range(20)]
         self.assertEqual(meshopt.decode_attributes(packed(rows), 20, 12), b"".join(rows))
-        self.assertEqual(meshopt.decode_attributes(packed(rows), 20, 12, limit=1), rows[0])
 
     def test_packed_groups(self):
         # Four bytes wide: +1 each in 2 bits, a sentinel, 4 bits, zeros.
@@ -421,5 +420,37 @@ class MeshoptTests(SimpleTestCase):
                 "buffer": 0, "byteOffset": len(blob), "byteLength": len(packed(rows)),
                 "byteStride": 16, "count": len(rows), "mode": "ATTRIBUTES"}}}
         self.assertEqual(
-            model_clips._first_values(doc, blob + packed(rows), sampler["output"], 4),
+            model_clips._first_values(doc, model_clips._Unpacked(blob + packed(rows)), sampler["output"], 4),
             list(struct.unpack("<4f", rows[0])))
+
+    def test_a_file_that_declares_too_much_is_not_read(self):
+        """Each track and packed byte costs time on import."""
+        track = {"target": {"node": 1, "path": "translation"}, "sampler": 0}
+        doc = {
+            "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "r", "children": [1]}, {"name": "part:A"}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3",
+                           "min": [0], "max": [1]}],
+            "animations": [{"name": f"c{i}", "samplers": [{"input": 0, "output": 0}],
+                            "channels": [track] * (model_clips.MAX_TRACKS + 1 if i == 0 else 1)}
+                           for i in range(model_clips.MAX_CLIPS + 5)],
+        }
+        self.assertEqual(len(model_clips.scan_clips(doc)), model_clips.MAX_CLIPS)
+        with mock.patch.object(model_clips, "_bin", return_value=b""):
+            bad = model_clips.clip_problems(doc, b"")
+        self.assertIn("more than", bad["c0"][0])
+        row = {"count": model_clips.MAX_UNPACKED, "byteStride": 4, "byteLength": 8}
+        with mock.patch.object(meshopt, "decode_attributes") as decode:
+            with self.assertRaises(ValueError):
+                model_clips._Unpacked(b"\xa0" * 8).view(0, row)
+        decode.assert_not_called()
+
+    def test_a_packed_view_is_unpacked_once(self):
+        rows = [bytes([i]) * 12 for i in range(20)]
+        src = packed(rows)
+        files = model_clips._Unpacked(src)
+        row = {"count": 20, "byteStride": 12, "byteLength": len(src)}
+        with mock.patch.object(meshopt, "decode_attributes",
+                               wraps=meshopt.decode_attributes) as decode:
+            self.assertEqual(files.view(0, row), files.view(0, row))
+        self.assertEqual(decode.call_count, 1)

@@ -30,20 +30,17 @@ def _group(src: bytes, at: int, mode: int) -> tuple[list[int], int]:
     return out, extra
 
 
-def decode_attributes(src: bytes, count: int, stride: int, filter_: str = "NONE",
-                      *, limit: int | None = None) -> bytes:
-    """The first ``limit`` elements (all of them by default), ``stride`` bytes
-    each. ValueError or IndexError when the data is not that format."""
+def decode_attributes(src: bytes, count: int, stride: int, filter_: str = "NONE") -> bytes:
+    """All ``count`` elements, ``stride`` bytes each. ValueError or IndexError when the data is not that format."""
     if not src or src[0] != 0xA0:
         raise ValueError("Not a packed attribute stream.")
     if not 0 < stride <= 256 or stride % 4 or count <= 0:
         raise ValueError("Not a stride the format has.")
-    want = min(count, limit or count)
     block_max = min((0x2000 // stride) & ~0xF, 0x100)
     last = list(src[len(src) - stride:])
     out = bytearray()
     at = 1
-    while len(out) < want * stride:
+    while len(out) < count * stride:
         n = min(count - len(out) // stride, block_max)
         groups = (n + 15) // 16
         block = bytearray(n * stride)
@@ -58,7 +55,7 @@ def decode_attributes(src: bytes, count: int, stride: int, filter_: str = "NONE"
                     last[k] = (last[k] + ((d >> 1) ^ -(d & 1))) & 0xFF
                     block[(g * 16 + i) * stride + k] = last[k]
         out += block
-    return _unfilter(bytes(out[:want * stride]), stride, filter_)
+    return _unfilter(bytes(out[:count * stride]), stride, filter_)
 
 
 def _unfilter(raw: bytes, stride: int, filter_: str) -> bytes:

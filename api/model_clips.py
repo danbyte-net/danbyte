@@ -16,6 +16,12 @@ CLIP_SECONDS = (0.3, 3.0)
 #: How far an animation's first frame may be from the closed pose: place
 #: (m), turn (degrees), size.
 START_TOL = (0.0005, 0.25, 0.002)
+#: The animations of a model that are read, the tracks each may have, and the
+#: bytes of packed tracks that are unpacked. Real ones stay far below; a file
+#: can declare any number, and each costs time on import.
+MAX_CLIPS = 32
+MAX_TRACKS = 400
+MAX_UNPACKED = 4 * 1024 * 1024
 
 
 # ── names, lengths and parts ────────────────────────────────────────────────
@@ -27,10 +33,12 @@ def _number(v) -> float | None:
 
 
 def _clip_rows(doc: dict):
-    """``(name, [(node, path, sampler)])`` of each named animation; the
-    first of a name counts."""
+    """``(name, [(node, path, sampler)])`` of each named animation, at
+    most ``MAX_CLIPS`` of them; the first of a name counts."""
     seen: set[str] = set()
     for a in doc.get("animations") or []:
+        if len(seen) >= MAX_CLIPS:
+            return
         if not isinstance(a, dict):
             continue
         name = a.get("name")
@@ -39,7 +47,8 @@ def _clip_rows(doc: dict):
         seen.add(name.strip())
         samplers = a.get("samplers") if isinstance(a.get("samplers"), list) else []
         rows = []
-        for c in a.get("channels") or []:
+        # One more than allowed, so that clip_problems can tell.
+        for c in (a.get("channels") or [])[:MAX_TRACKS + 1]:
             target = c.get("target") if isinstance(c, dict) else None
             s = c.get("sampler") if isinstance(c, dict) else None
             if not isinstance(target, dict) or not isinstance(s, int) or \
@@ -100,11 +109,35 @@ def _bin(data: bytes) -> bytes:
     return data[at + 8:at + 8 + struct.unpack_from("<I", data, at)[0]]
 
 
-def _first_values(doc: dict, blob: bytes, index, width: int, at: int = 0) -> list[float] | None:
+class _Unpacked:
+    """The packed buffer views of one file, each unpacked once, up to
+    ``MAX_UNPACKED`` bytes together."""
+
+    def __init__(self, blob: bytes):
+        self.blob = blob
+        self.left = MAX_UNPACKED
+        self.views: dict[int, bytes] = {}
+
+    def view(self, i: int, packed: dict) -> bytes:
+        from . import meshopt
+
+        if i not in self.views:
+            size = packed["count"] * packed["byteStride"]
+            if not 0 < size <= self.left:
+                raise ValueError("More than is read here.")
+            self.left -= size
+            start = int(packed.get("byteOffset") or 0)
+            self.views[i] = b""  # Not tried again when it fails.
+            self.views[i] = meshopt.decode_attributes(
+                self.blob[start:start + packed["byteLength"]], packed["count"],
+                packed["byteStride"], packed.get("filter") or "NONE")
+        return self.views[i]
+
+
+def _first_values(doc: dict, files: _Unpacked, index, width: int,
+                  at: int = 0) -> list[float] | None:
     """Element ``at`` of an accessor, plain or packed by gltfpack; None when
     it can't be read."""
-    from . import meshopt
-
     acc = _accessor(doc, index)
     views = doc.get("bufferViews") or []
     bv = acc.get("bufferView") if acc else None
@@ -116,24 +149,19 @@ def _first_values(doc: dict, blob: bytes, index, width: int, at: int = 0) -> lis
         return None
     size = fmt[1] * width
     packed = (view.get("extensions") or {}).get("EXT_meshopt_compression")
-    offset = int(acc.get("byteOffset") or 0)
     try:
+        offset = int(acc.get("byteOffset") or 0)
         if isinstance(packed, dict):
             if packed.get("buffer", 0) != 0:
                 return None
-            stride = packed["byteStride"]
-            start = int(packed.get("byteOffset") or 0)
-            i = offset // stride + at
-            rows = meshopt.decode_attributes(
-                blob[start:start + packed["byteLength"]], packed["count"], stride,
-                packed.get("filter") or "NONE", limit=i + 1)
-            raw = rows[i * stride + offset % stride:][:size]
+            start = offset + at * packed["byteStride"]
+            raw = files.view(bv, packed)[start:start + size]
         else:
             if view.get("buffer", 0) != 0:
                 return None
             stride = view.get("byteStride") or size
             start = int(view.get("byteOffset") or 0) + offset + at * stride
-            raw = blob[start:start + size]
+            raw = files.blob[start:start + size]
         values = struct.unpack(f"<{width}{fmt[0]}", raw)
     except (struct.error, ValueError, KeyError, IndexError, TypeError):
         return None
@@ -141,7 +169,7 @@ def _first_values(doc: dict, blob: bytes, index, width: int, at: int = 0) -> lis
     return [max(v / div, -1.0) for v in values] if div else [float(v) for v in values]
 
 
-def _starts_closed(doc: dict, blob: bytes, node: dict, path: str, sampler: dict) -> bool | None:
+def _starts_closed(doc: dict, files: _Unpacked, node: dict, path: str, sampler: dict) -> bool | None:
     """Whether a channel's first key is the node's own pose; None when it
     can't be read."""
     key, width, rest = {
@@ -156,7 +184,7 @@ def _starts_closed(doc: dict, blob: bytes, node: dict, path: str, sampler: dict)
         rest = [float(_number(v) or 0.0) for v in raw]
     # A cubic key is three elements: tangent, value, tangent.
     at = 1 if sampler.get("interpolation") == "CUBICSPLINE" else 0
-    got = _first_values(doc, blob, sampler.get("output"), width, at)
+    got = _first_values(doc, files, sampler.get("output"), width, at)
     if got is None:
         return None
     place, turn, size = START_TOL
@@ -170,7 +198,7 @@ def _starts_closed(doc: dict, blob: bytes, node: dict, path: str, sampler: dict)
     return all(abs(a - b) <= tol for a, b in zip(got, rest, strict=True))
 
 
-def _loose(doc: dict, n: int, inside: dict[int, str]) -> list[str]:
+def _loose(doc: dict, n: int, inside: dict[int, str], parent: dict[int, int]) -> list[str]:
     """The names of what node ``n`` takes along that Danbyte would lose track
     of: a mesh or a name it reads in no part, and a bay or port whose part
     stays behind."""
@@ -180,7 +208,6 @@ def _loose(doc: dict, n: int, inside: dict[int, str]) -> list[str]:
     nodes = doc["nodes"]
     under = _subtree(doc, n)
     moving = {p for i in under if (p := named(nodes, i, PART)) is not None}
-    parent = {c: i for i, row in enumerate(nodes) for c in row.get("children") or []}
     out = []
     for i in under:
         name = str(nodes[i].get("name") or "")
@@ -201,14 +228,18 @@ def clip_problems(doc: dict, data: bytes) -> dict[str, list[str]]:
     nodes = doc.get("nodes") or []
     world = _world(doc)
     inside = part_nodes(doc, world)
+    parent = {c: i for i, row in enumerate(nodes) for c in row.get("children") or []}
     soft = bool(doc.get("skins")) or any(
         isinstance(p, dict) and p.get("targets")
         for m in doc.get("meshes") or [] if isinstance(m, dict)
         for p in m.get("primitives") or [])
-    blob = _bin(data)
+    files = _Unpacked(_bin(data))
     out: dict[str, list[str]] = {}
     for name, rows in _clip_rows(doc):
         bad = out.setdefault(name, [])
+        if len(rows) > MAX_TRACKS:
+            bad.append(f"it has more than {MAX_TRACKS} tracks.")
+            continue
         if soft or any(p == "weights" for _n, p, _s in rows):
             bad.append("the model has a skin or shape keys. Hang the parts on the bones "
                        "without weights.")
@@ -221,11 +252,11 @@ def clip_problems(doc: dict, data: bytes) -> dict[str, list[str]]:
         if not CLIP_SECONDS[0] - 0.02 <= seconds <= CLIP_SECONDS[1] + 0.02:
             bad.append(f"it is {seconds:.2f} s long; {CLIP_SECONDS[0]} to "
                        f"{CLIP_SECONDS[1]:g} s is allowed.")
-        loose = sorted({x for n in {r[0] for r in rows} for x in _loose(doc, n, inside)})
+        loose = sorted({x for n in {r[0] for r in rows} for x in _loose(doc, n, inside, parent)})
         if loose:
             bad.append(f"it moves something outside a part: {', '.join(loose[:3])}.")
         off = sorted({str(nodes[n].get("name") or f"node {n}") for n, p, s in rows
-                      if _starts_closed(doc, blob, nodes[n], p, s) is False})
+                      if _starts_closed(doc, files, nodes[n], p, s) is False})
         if off:
             bad.append(f"its first frame is not the closed model ({', '.join(off[:3])}).")
     return out
