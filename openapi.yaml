@@ -125954,6 +125954,12 @@ components:
           title: Generate 3D model
           description: Draw a 3D model built from the type's ports and bays while
             it has none.
+        model_3d_views:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
         custom_fields:
           description: User-defined custom fields
         release_date:
@@ -126040,6 +126046,7 @@ components:
       - model_3d_far
       - model_3d_generated
       - model_3d_scan
+      - model_3d_views
       - name
       - numid
       - owning_site

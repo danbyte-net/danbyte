@@ -6,6 +6,7 @@ import { MODEL_PORT_SELECTED } from "@/lib/model-ports"
 import type { V3 } from "@/lib/model-ports"
 
 import { bayBoxes } from "./model-assembly"
+import { PartFrame, useMotionState } from "./part-motion"
 
 /* Module bays on an assembled model as pick boxes - the 3D viewer's and
  * the room's (a floor device or a racked one drawn as its model). */
@@ -20,7 +21,8 @@ const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX)
 
 /** The bays a device's model draws, as pickable boxes in the assembled
  * model's frame: an installed module or an empty bay's cover. A port on a
- * module stays the port's: the box lets its events through. */
+ * module stays the port's: the box lets its events through. A bay in a part
+ * that moves is there only while an open view has brought it out. */
 export function BayHits({
   root,
   drawn,
@@ -34,7 +36,9 @@ export function BayHits({
   onSelect?: (bay: string) => void
   onMenu?: (bay: string, at: PointerMenuAt) => void
 }) {
-  const boxes = useMemo(() => bayBoxes(root, drawn), [root, drawn])
+  const all = useMemo(() => bayBoxes(root, drawn), [root, drawn])
+  const [motion] = useMotionState()
+  const boxes = all.filter((b) => !b.part || !!motion?.isReachable(b.part))
   const [hover, setHover] = useState<string | null>(null)
   const rightDown = useRef<{ x: number; y: number } | null>(null)
   useEffect(
@@ -62,58 +66,60 @@ export function BayHits({
               ? BAY_HOVER
               : null
         return (
-          <group key={b.bay} position={center} scale={scale}>
-            <mesh
-              geometry={UNIT_BOX}
-              onPointerMove={(e) => {
-                e.stopPropagation()
-                setHover(b.bay)
-                document.body.style.cursor = "pointer"
-              }}
-              onPointerOut={() => {
-                setHover((h) => (h === b.bay ? null : h))
-                document.body.style.cursor = ""
-              }}
-              onClick={(e) => {
-                if (!onSelect) return
-                e.stopPropagation()
-                onSelect(b.bay)
-              }}
-              onPointerDown={(e) => {
-                if (e.nativeEvent.button === 2)
-                  rightDown.current = {
-                    x: e.nativeEvent.clientX,
-                    y: e.nativeEvent.clientY,
-                  }
-              }}
-              onPointerUp={(e) => {
-                const from = rightDown.current
-                rightDown.current = null
-                if (e.nativeEvent.button !== 2 || !from || !onMenu) return
-                const { clientX: x, clientY: y } = e.nativeEvent
-                if (Math.hypot(x - from.x, y - from.y) > 4) return
-                e.stopPropagation()
-                onMenu(b.bay, { x, y })
-              }}
-            >
-              {lit ? (
-                <meshBasicMaterial
-                  color={lit}
-                  transparent
-                  opacity={BAY_WASH_OPACITY}
-                  depthWrite={false}
-                  toneMapped={false}
-                />
-              ) : (
-                <meshBasicMaterial visible={false} />
+          <PartFrame key={b.bay} part={b.part}>
+            <group position={center} scale={scale}>
+              <mesh
+                geometry={UNIT_BOX}
+                onPointerMove={(e) => {
+                  e.stopPropagation()
+                  setHover(b.bay)
+                  document.body.style.cursor = "pointer"
+                }}
+                onPointerOut={() => {
+                  setHover((h) => (h === b.bay ? null : h))
+                  document.body.style.cursor = ""
+                }}
+                onClick={(e) => {
+                  if (!onSelect) return
+                  e.stopPropagation()
+                  onSelect(b.bay)
+                }}
+                onPointerDown={(e) => {
+                  if (e.nativeEvent.button === 2)
+                    rightDown.current = {
+                      x: e.nativeEvent.clientX,
+                      y: e.nativeEvent.clientY,
+                    }
+                }}
+                onPointerUp={(e) => {
+                  const from = rightDown.current
+                  rightDown.current = null
+                  if (e.nativeEvent.button !== 2 || !from || !onMenu) return
+                  const { clientX: x, clientY: y } = e.nativeEvent
+                  if (Math.hypot(x - from.x, y - from.y) > 4) return
+                  e.stopPropagation()
+                  onMenu(b.bay, { x, y })
+                }}
+              >
+                {lit ? (
+                  <meshBasicMaterial
+                    color={lit}
+                    transparent
+                    opacity={BAY_WASH_OPACITY}
+                    depthWrite={false}
+                    toneMapped={false}
+                  />
+                ) : (
+                  <meshBasicMaterial visible={false} />
+                )}
+              </mesh>
+              {lit && (
+                <lineSegments geometry={UNIT_EDGES}>
+                  <lineBasicMaterial color={lit} toneMapped={false} />
+                </lineSegments>
               )}
-            </mesh>
-            {lit && (
-              <lineSegments geometry={UNIT_EDGES}>
-                <lineBasicMaterial color={lit} toneMapped={false} />
-              </lineSegments>
-            )}
-          </group>
+            </group>
+          </PartFrame>
         )
       })}
     </group>

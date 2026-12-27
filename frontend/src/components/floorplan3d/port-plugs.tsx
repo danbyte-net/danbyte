@@ -18,6 +18,8 @@ import type { CordCable, PortPlug } from "@/lib/port-plugs"
 import { useCordEnds } from "./cord-ends"
 import { useDeviceModels } from "./device-model"
 import type { ModelEntry } from "./device-model"
+import { PartFrame } from "./part-motion"
+import { atRest, partOf } from "./part-rig"
 import { PLUG_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
 
 /**
@@ -168,6 +170,22 @@ export function anchorMatrices(
   root: THREE.Object3D,
   plugs: readonly Pick<PortPlug, "port" | "bay">[]
 ): (THREE.Matrix4 | null)[] {
+  return portAnchors(root, plugs).map((a) => a?.matrix ?? null)
+}
+
+/** The anchors with the part each sits in, when that part can move; the
+ * matrices are the closed model's (part-rig). */
+export function portAnchors(
+  root: THREE.Object3D,
+  plugs: readonly Pick<PortPlug, "port" | "bay">[]
+): ({ matrix: THREE.Matrix4; part: string | null } | null)[] {
+  return atRest(root, () => anchorsOf(root, plugs))
+}
+
+function anchorsOf(
+  root: THREE.Object3D,
+  plugs: readonly Pick<PortPlug, "port" | "bay">[]
+): ({ matrix: THREE.Matrix4; part: string | null } | null)[] {
   const byBay = new Map<string | null, Map<string, THREE.Object3D>>()
   const walk = (o: THREE.Object3D, bay: string | null) => {
     const here =
@@ -189,7 +207,12 @@ export function anchorMatrices(
   return plugs.map((p) => {
     const node = byBay.get(p.bay ?? null)?.get(p.port)
     return node
-      ? partFrame(new THREE.Matrix4().multiplyMatrices(inv, node.matrixWorld))
+      ? {
+          matrix: partFrame(
+            new THREE.Matrix4().multiplyMatrices(inv, node.matrixWorld)
+          ),
+          part: partOf(node),
+        }
       : null
   })
 }
@@ -535,7 +558,13 @@ export function PortPlugs({
   // Keyed on the values: a poll with the same plugs keeps the draws.
   // `key` stands for `plugs`.
   const list = useMemo(() => [...plugs], [key])
-  const anchors = useMemo(() => anchorMatrices(root, list), [root, list])
+  const placed = useMemo(() => portAnchors(root, list), [root, list])
+  const anchors = useMemo(() => placed.map((a) => a?.matrix ?? null), [placed])
+  // What sits in a part that moves goes along with it (part-motion).
+  const partFor = useMemo(
+    () => new Map(list.map((p, i) => [p, placed[i]?.part ?? null])),
+    [list, placed]
+  )
   // Hidden, no part loads: only the anchors are published.
   const urls = useMemo(() => (hidden ? [] : plugUrls(list)), [list, hidden])
   const entries = useDeviceModels(urls)
@@ -560,17 +589,21 @@ export function PortPlugs({
   const solid = ghost ? overlay?.solid : undefined
   const solidKey = solid ? [...solid].join("\u0000") : ""
   const groups = useMemo(() => {
-    const out = new Map<string, { url: string; ghost: boolean; at: Seat[] }>()
+    const out = new Map<
+      string,
+      { url: string; ghost: boolean; part: string | null; at: Seat[] }
+    >()
     for (const s of seats) {
       const g = ghost && !solid?.has(s.plug.name)
-      const k = `${g ? 1 : 0}\u0001${s.url}`
+      const part = partFor.get(s.plug) ?? null
+      const k = `${g ? 1 : 0}\u0001${s.url}${part ? `\u0001${part}` : ""}`
       const e = out.get(k)
       if (e) e.at.push(s)
-      else out.set(k, { url: s.url, ghost: g, at: [s] })
+      else out.set(k, { url: s.url, ghost: g, part, at: [s] })
     }
     return [...out.entries()]
     // `solidKey` stands for `solid`.
-  }, [seats, ghost, solidKey])
+  }, [seats, partFor, ghost, solidKey])
 
   // Each port's part front, for the markers' washes.
   const fronts = useMemo(() => {
@@ -684,13 +717,14 @@ export function PortPlugs({
         const e = entries.get(g.url)
         if (e?.status !== "ready" || !e.scene) return null
         return (
-          <PartInstances
-            key={gk}
-            entry={e}
-            seats={g.at}
-            ghost={g.ghost}
-            onPort={onPort}
-          />
+          <PartFrame key={gk} part={g.part}>
+            <PartInstances
+              entry={e}
+              seats={g.at}
+              ghost={g.ghost}
+              onPort={onPort}
+            />
+          </PartFrame>
         )
       })}
     </>

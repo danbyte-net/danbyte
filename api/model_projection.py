@@ -362,14 +362,17 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
         ew, eh = opening_extent(fit.direction(u), fit.direction(n), w, h)
         return {"w": ew * fit.scale, "h": eh * fit.scale}
 
+    # A photo shows the closed model: what sits in a part that moves
+    # (api.model_views) is behind it, its modules' lights and ports too.
+    away = {b for b, a in bays.items() if isinstance(a, dict) and a.get("part")}
     ports = []
     for name, a in own(anchors, "ports"):
-        if isinstance(a, dict) and _cover_visible(a.get("cover"), known, drawn, mode):
+        if isinstance(a, dict) and not a.get("part") and _cover_visible(a.get("cover"), known, drawn, mode):
             ports.append({"name": str(name), "p": fit.point(_v3(a.get("p"))),
                           "n": fit.direction(_v3(a.get("n"), (0.0, 0.0, 1.0))), **size(a)})
-    for _bay, pos, mt, m in parts:
+    for bay, pos, mt, m in parts:
         for name, a in own(mt.model_anchors, "ports"):
-            if isinstance(a, dict):
+            if isinstance(a, dict) and bay not in away:
                 ports.append({
                     "name": substitute_module(str(name), pos),
                     "p": fit.point(apply_point(m, _v3(a.get("p")))),
@@ -387,7 +390,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
 
     boxes, sources, missing = [], {}, 0
     for led_id, a in own(anchors, "leds"):
-        if not isinstance(a, dict):
+        if not isinstance(a, dict) or a.get("part"):
             continue
         if not isinstance(a.get("box"), list):
             missing += 1
@@ -399,7 +402,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
         sources[f"\u0000{led_id}"] = led_source(str(led_id), dt.model_leds)
     for bay, pos, mt, m in parts:
         for led_id, a in own(mt.model_anchors, "leds"):
-            if not isinstance(a, dict):
+            if not isinstance(a, dict) or bay in away:
                 continue
             if not isinstance(a.get("box"), list):
                 missing += 1

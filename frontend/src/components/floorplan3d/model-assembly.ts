@@ -8,6 +8,7 @@ import {
 } from "@/lib/model-assembly"
 
 import { printBayLabel, printSerial } from "./bay-label"
+import { atRest, partOf } from "./part-rig"
 
 /**
  * A device's model put together (docs/dcim/model-packs.md): the chassis,
@@ -130,18 +131,25 @@ export interface BayBox {
   bay: string
   kind: "module" | "empty"
   box: THREE.Box3
+  /** The part it sits in, when that part can move (part-rig). */
+  part: string | null
 }
 
 /**
  * The bays a viewer can pick on an assembled model, each as a box in the
  * root's own frame: a bay with a part posed in it (`drawn`) by the part's
  * extent, an empty bay by its cover while the cover shows. A bay with
- * neither has nothing to point at and is left out.
+ * neither has nothing to point at and is left out. A box is where the bay is
+ * in the closed model, whatever stands open now.
  */
 export function bayBoxes(
   root: THREE.Object3D,
   drawn: ReadonlySet<string>
 ): BayBox[] {
+  return atRest(root, () => boxesOf(root, drawn))
+}
+
+function boxesOf(root: THREE.Object3D, drawn: ReadonlySet<string>): BayBox[] {
   root.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert()
   const out: BayBox[] = []
@@ -154,10 +162,11 @@ export function bayBoxes(
     if (a.kind === "bay" && drawn.has(a.name)) {
       const part = node.children.find((c) => c.userData.danbyteBay === a.name)
       const box = part && boxOf(part)
-      if (box) out.push({ bay: a.name, kind: "module", box })
+      if (box)
+        out.push({ bay: a.name, kind: "module", box, part: partOf(node) })
     } else if (a.kind === "empty" && node.visible && !drawn.has(a.name)) {
       const box = boxOf(node)
-      if (box) out.push({ bay: a.name, kind: "empty", box })
+      if (box) out.push({ bay: a.name, kind: "empty", box, part: partOf(node) })
     }
   }
   return out

@@ -19,7 +19,7 @@ import {
   usePortPerms,
 } from "@/components/model-viewer-menus"
 import type { BayMenuAt, PortMenuAt } from "@/components/model-viewer-menus"
-import type { FacePort, Model3DEffective } from "@/lib/api"
+import type { FacePort, Model3DEffective, ModelView } from "@/lib/api"
 import type { DeviceLeds } from "@/lib/led-state"
 import { plannedParts } from "@/lib/model-assembly"
 import { memberText } from "@/lib/stacks"
@@ -30,6 +30,7 @@ import type { ModelPortsDoc, V3 } from "@/lib/model-ports"
 
 import {
   PlacedModel,
+  fitMatrix,
   fittedModel,
   hasBakedAo,
   readyParts,
@@ -45,6 +46,8 @@ import {
 import type { MappedPortPick } from "./device-model-port-markers"
 import { BayHits } from "./bay-hits"
 import { CameraRig } from "./camera-rig"
+import { MotionScope, useMotionState } from "./part-motion"
+import { viewShot } from "./part-rig"
 import { PortPickPrecedence } from "./port-pick"
 import { PlugOverlayScope } from "./plug-overlay"
 import { Studio } from "./model-preview"
@@ -93,6 +96,9 @@ import { modelTargetM } from "./world"
  * device gets the plain render. The three-quarter view stands the model on
  * a soft contact shadow, drawn once per model and parts set rather than on
  * every frame; the face views have none, like a drawing.
+ *
+ * A model with views (docs/dcim/model-packs/format.md → Views) moves its
+ * parts for the open one: MotionScope is mounted for such a model only.
  */
 
 export { contactShadowFor, isFaceView, presetCamera }
@@ -100,7 +106,7 @@ export type { ViewPreset }
 
 export interface ModelViewerProps {
   model: Pick<Model3DEffective, "url" | "fit" | "up" | "front"> &
-    Partial<Pick<Model3DEffective, "bays" | "empty_mode">>
+    Partial<Pick<Model3DEffective, "bays" | "empty_mode" | "views">>
   /** The type's body size (mm), what the model is fitted to. */
   sizeMm?: {
     width_mm?: number | null
@@ -127,6 +133,10 @@ export interface ModelViewerProps {
   stackView?: boolean
   /** The camera preset; `n` replays the same one. */
   view?: { preset: ViewPreset; n: number }
+  /** The view with moving parts that is open (`model.views`), by id. */
+  openView?: string | null
+  /** The module bay to select once the open view shows it. */
+  pickBay?: string | null
   /** A click on a port goes here instead of selecting it (a small preview
    * with no room for the panel). */
   onPort?: (pick: MappedPortPick) => void
@@ -192,12 +202,24 @@ function Fitted({
   // A model with its own baked occlusion needs less of the screen's.
   const baked =
     hasBakedAo(entry.scene) || parts.some((p) => hasBakedAo(p.entry.scene))
-  return (
+  const views = props.model.views ?? []
+  const viewKey = JSON.stringify(
+    views.find((v) => v.id === props.openView) ?? null
+  )
+  // Keyed on what it says: a poll brings a new object for the same view.
+  const open = useMemo(() => JSON.parse(viewKey) as ModelView | null, [viewKey])
+  const shown = useMemo(
+    () => (open ? viewShot(entry.scene!, fitMatrix(fit), open) : null),
+    [entry.scene, fit, open]
+  )
+  const shadowKey = `${props.model.url}|${partsKey}`
+  const stage = (key: string) => (
     <ViewerStage
       size={size}
       baked={baked}
-      view={view}
-      shadowKey={`${props.model.url}|${partsKey}`}
+      view={shown ? { ...view, shot: shown.shot } : view}
+      reach={shown?.bounds}
+      shadowKey={key}
     >
       <PlugOverlayScope>
         <FittedContent
@@ -211,6 +233,23 @@ function Fitted({
       </PlugOverlayScope>
     </ViewerStage>
   )
+  if (!views.length) return stage(shadowKey)
+  return (
+    <MotionScope view={open}>
+      <Settled>{(n) => stage(`${shadowKey}|${n}`)}</Settled>
+    </MotionScope>
+  )
+}
+
+/** Its children again when the parts have come to rest: the shadow under
+ * the model is drawn for where they are then. */
+function Settled({ children }: { children: (n: number) => React.ReactNode }) {
+  const [motion, version] = useMotionState()
+  const [rest, setRest] = useState(0)
+  useEffect(() => {
+    if (motion && !motion.moving) setRest(version)
+  }, [motion, version])
+  return children(rest)
 }
 
 /**
@@ -241,6 +280,7 @@ export function FittedContent({
   onPortHover?: (port: string | null) => void
 }) {
   const size = fit.size
+  const frame = useMemo(() => fitMatrix(fit), [fit])
   const bays = props.model.bays?.length ? props.model.bays : null
   const { selection } = pickers
   const bayRows = useDeviceBays(bays ? props.deviceId : null).data?.results
@@ -307,12 +347,14 @@ export function FittedContent({
             onSelect={pickers.onSelectPort}
             onMenu={pickers.onPortMenu}
             onHoverChange={onPortHover}
+            frame={frame}
           />
         ) : props.templatePorts?.ports.length ? (
           <TemplatePortMarkers
             ports={props.templatePorts.ports}
             size={size}
             outlineAll={props.outlineAll}
+            frame={frame}
           />
         ) : null)}
     </>
@@ -493,10 +535,12 @@ export default function ModelViewer(props: ModelViewerProps) {
   const portPermsIface = usePortPerms("interface")
   const bayPerms = useBayPerms()
   const bays = useDeviceBays(props.model.bays?.length ? deviceId : null)
-  // A new device, model or view: nothing of the old one stays selected.
+  // A new device, model or view: nothing of the old one stays selected. A
+  // link to a bay ("Show in 3D") starts with that bay.
+  const { pickBay } = props
   useEffect(
-    () => setSelection(null),
-    [deviceId, props.model.url, props.stackView]
+    () => setSelection(pickBay ? { kind: "bay", bay: pickBay } : null),
+    [deviceId, props.model.url, props.stackView, props.openView, pickBay]
   )
 
   const pickers: Pickers = {

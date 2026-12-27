@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import { useThree } from "@react-three/fiber"
 import * as THREE from "three"
@@ -23,6 +23,8 @@ import {
 } from "./model-generated"
 import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
+import { usePartMotion } from "./part-motion"
+import { keepClips } from "./part-rig"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
 import { modelRotation, modelScale } from "./world"
@@ -192,6 +194,7 @@ export async function parseModel(buf: ArrayBuffer): Promise<THREE.Group> {
   const gltf = await loader.parseAsync(buf, "")
   keepNodeNames(gltf)
   const scene = gltf.scene
+  keepClips(scene, gltf.animations)
   smoothCutouts(scene)
   scene.updateMatrixWorld(true)
   return scene
@@ -468,6 +471,14 @@ export function fittedModel(
   }
 }
 
+/** The fit as one matrix: from the model's own frame to the viewer's. */
+export function fitMatrix(fit: ReturnType<typeof fittedModel>): THREE.Matrix4 {
+  return new THREE.Matrix4()
+    .makeTranslation(...fit.position)
+    .scale(new THREE.Vector3().setScalar(fit.scale))
+    .multiply(new THREE.Matrix4().makeRotationFromEuler(fit.rotation))
+}
+
 /** One placed copy of a loaded model, fitted as configured. Its meshes
  * never take the pointer - the caller's hit box does, one cheap box
  * instead of a raycast through every triangle. */
@@ -557,6 +568,9 @@ export function PlacedModel({
     // equal ones keeps the assembled copy.
   }, [entry.scene, partsKey, baysKey, emptyMode, upKey, serial])
   useEffect(() => () => disposeSerials(obj), [obj])
+  // A viewer with views moves this copy's parts.
+  const motion = usePartMotion()
+  useLayoutEffect(() => motion?.attach(obj), [motion, obj])
   // Status LEDs: each led: node's meshes take the shared material for its
   // state - on a state change only (the key), never per frame. Skipped
   // while ghosted; the ghost effect below puts these materials back after.

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react"
 import { Maximize2, Minimize2, Scan } from "lucide-react"
 
-import type { Model3DEffective } from "@/lib/api"
+import type { Model3DEffective, ModelView } from "@/lib/api"
 import type { ModelPortsDoc } from "@/lib/model-ports"
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { Loading } from "@/components/loading"
@@ -13,6 +13,7 @@ import {
 } from "@/components/map-toolbar"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -53,7 +54,7 @@ export const LazyModelViewer = lazy(
 
 export interface ViewerSource {
   model: Pick<Model3DEffective, "url" | "fit" | "up" | "front"> &
-    Partial<Pick<Model3DEffective, "bays" | "empty_mode">>
+    Partial<Pick<Model3DEffective, "bays" | "empty_mode" | "views">>
   sizeMm?: ModelViewerProps["sizeMm"]
   /** A device: markers coloured by port state; a click selects a port or
    * bay, a right-click opens its menu. */
@@ -79,9 +80,23 @@ const PRESETS: { value: ViewPreset; label: string }[] = [
   { value: "iso", label: "3D" },
 ]
 
+/** More views than this go in a menu. */
+const VIEWS_IN_ROW = 3
+
+/** The open view with moving parts, kept by a page (lib/use-view-3d); the
+ * frame keeps its own without it. */
+export interface OpenViewProps {
+  openView?: string | null
+  onOpenView?: (id: string | null) => void
+  /** The module bay to select once the view shows it. */
+  pickBay?: string | null
+}
+
 /**
  * The model with its toolbar - Front / Rear / Top (straight on,
- * orthographic) / 3D (perspective), Fit to re-frame the current view,
+ * orthographic) / 3D (perspective), the model's own views with parts that
+ * open (a side, or the same view again, closes it), Fit to re-frame the
+ * current view,
  * Ports to outline every port (else only hovered, selected, cabled and
  * held ones show), Pluggables to show, ghost or hide the transceivers,
  * cords and plugs in a device's ports (the viewer's choice, shared with
@@ -97,7 +112,10 @@ export function ModelViewerFrame({
   tools,
   stackOnly = false,
   className = "h-80",
-}: {
+  openView,
+  onOpenView,
+  pickBay,
+}: OpenViewProps & {
   source: ViewerSource
   /** Always the whole stack, with no Stack switch (the virtual chassis
    * page, where the stack is the subject). */
@@ -116,8 +134,26 @@ export function ModelViewerFrame({
   const pluggables = usePluggablesMode()
   const stacksMode = useStacksMode()
   const stackPref = useStackViewOn()
+  const views = (stackOnly ? null : source.model.views) ?? []
+  const [ownView, setOwnView] = useState<string | null>(null)
+  const openId = openView === undefined ? ownView : openView
+  const open = views.find((v) => v.id === openId) ?? null
+  const show = (id: string | null) => {
+    setOwnView(id)
+    if (id !== openId) onOpenView?.(id)
+  }
+  // Read out for whoever can't see the parts move.
+  const [said, setSaid] = useState("")
+  const toggle = (v: ModelView) => {
+    const on = v.id !== open?.id
+    setSaid(`${v.name}, ${on ? "open" : "closed"}`)
+    show(on ? v.id : null)
+    // Closed, the model stays in the three-quarter view.
+    if (!on) setView((s) => ({ preset: "iso", n: s.n + 1 }))
+  }
+  // A view is of the one device: the stack waits while it is open.
   const stackOn =
-    (stackOnly || stackPref) && !!source.deviceId && !!source.stackId
+    (stackOnly || stackPref) && !!source.deviceId && !!source.stackId && !open
   // The stack view's cables, for the Cables list and the picked one's
   // card (stack-cable-tools).
   const [links] = useState(() => new StackLinkStore())
@@ -134,7 +170,12 @@ export function ModelViewerFrame({
     document.addEventListener("fullscreenchange", onChange)
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
-  const go = (preset: ViewPreset) => setView((v) => ({ preset, n: v.n + 1 }))
+  const fit = () => setView((v) => ({ ...v, n: v.n + 1 }))
+  const go = (preset: ViewPreset) => {
+    if (open) setSaid(`${open.name}, closed`)
+    show(null)
+    setView((v) => ({ preset, n: v.n + 1 }))
+  }
   const hasPorts = !!source.deviceId || !!source.templatePorts?.ports.length
   return (
     <div
@@ -147,14 +188,44 @@ export function ModelViewerFrame({
           <BarButton
             key={p.value}
             variant="ghost"
-            className={cn(view.preset !== p.value && "text-muted-foreground")}
-            aria-pressed={view.preset === p.value}
+            className={cn(
+              (open || view.preset !== p.value) && "text-muted-foreground"
+            )}
+            aria-pressed={!open && view.preset === p.value}
             onClick={() => go(p.value)}
           >
             {p.label}
           </BarButton>
         ))}
-        <BarIconButton label="Fit" onClick={() => go(view.preset)}>
+        {views.length > 0 && (
+          <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+        )}
+        {views.length > VIEWS_IN_ROW ? (
+          <ViewsMenu
+            views={views}
+            open={open}
+            container={fullEl}
+            onToggle={toggle}
+          />
+        ) : (
+          views.map((v) => (
+            <BarButton
+              key={v.id}
+              variant="ghost"
+              className={cn(v !== open && "text-muted-foreground")}
+              aria-pressed={v === open}
+              onClick={() => toggle(v)}
+            >
+              {v.name}
+            </BarButton>
+          ))
+        )}
+        {views.length > 0 && (
+          <span role="status" className="sr-only">
+            {said}
+          </span>
+        )}
+        <BarIconButton label="Fit" onClick={fit}>
           <Scan />
         </BarIconButton>
         <CameraModeToggle />
@@ -178,7 +249,13 @@ export function ModelViewerFrame({
           />
         )}
         {source.deviceId && source.stackId && !stackOnly && (
-          <BarToggle pressed={stackOn} onClick={() => setStackViewOn(!stackOn)}>
+          <BarToggle
+            pressed={stackOn}
+            onClick={() => {
+              if (open) show(null)
+              setStackViewOn(!stackOn)
+            }}
+          >
             Stack
           </BarToggle>
         )}
@@ -220,6 +297,8 @@ export function ModelViewerFrame({
               outlineAll={outlineAll}
               stackView={stackOn}
               view={view}
+              openView={open?.id ?? null}
+              pickBay={open ? pickBay : null}
               className={full ? "min-h-0 flex-1" : className}
             />
           </Suspense>
@@ -227,6 +306,44 @@ export function ModelViewerFrame({
         {stackOn && <StackCableCard store={links} />}
       </div>
     </div>
+  )
+}
+
+/** The model's views, when there are too many for the row. */
+function ViewsMenu({
+  views,
+  open,
+  container,
+  onToggle,
+}: {
+  views: readonly ModelView[]
+  open: ModelView | null
+  container: HTMLElement | null
+  onToggle: (v: ModelView) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <BarMenuTrigger className={cn(!open && "text-muted-foreground")}>
+          {open?.name ?? "Views"}
+        </BarMenuTrigger>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="min-w-32"
+        container={container ?? undefined}
+      >
+        {views.map((v) => (
+          <DropdownMenuCheckboxItem
+            key={v.id}
+            checked={v === open}
+            onCheckedChange={() => onToggle(v)}
+          >
+            {v.name}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -281,14 +398,15 @@ function ModeMenu<TMode extends string>({
 export function ModelViewerCard({
   source,
   sourceLabel,
-}: {
+  ...view
+}: OpenViewProps & {
   source: ViewerSource
   sourceLabel?: string
 }) {
   return (
     <Section title="3D model" description={sourceLabel}>
       <div className="overflow-hidden rounded-lg border border-border bg-card">
-        <ModelViewerFrame source={source} />
+        <ModelViewerFrame source={source} {...view} />
       </div>
     </Section>
   )

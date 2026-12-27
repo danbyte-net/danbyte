@@ -163,6 +163,8 @@ import {
   useDeviceAntennas,
 } from "@/components/device-antennas-pane"
 import { DeviceModulesPane } from "@/components/device-modules-pane"
+import { useView3d, view3dSearch } from "@/lib/use-view-3d"
+import type { View3dSearch } from "@/lib/use-view-3d"
 import {
   DeviceFrontPortsPane,
   DeviceRearPortsPane,
@@ -327,7 +329,10 @@ export const Route = createFileRoute("/devices/$id")({
     sensor?: string
     state?: string
     send?: boolean
-  } & ReturnType<typeof vulnTabSearch> => ({
+  } & View3dSearch &
+    ReturnType<typeof vulnTabSearch> => ({
+    // The open view of the 3D model.
+    ...view3dSearch(s),
     // The Vulnerabilities tab's filters.
     ...vulnTabSearch(s),
     ...(typeof s.tab === "string" && DEVICE_TABS.includes(s.tab as DeviceTab)
@@ -1160,7 +1165,10 @@ function DeviceComponents({
             {sub === "hardware" && (
               <div className="space-y-8">
                 <DeviceBaysPane deviceId={d.id} />
-                <DeviceModulesPane deviceId={d.id} />
+                <DeviceModulesPane
+                  deviceId={d.id}
+                  modelBays={d.model_3d_effective?.bays}
+                />
                 <DeviceAntennasPane deviceId={d.id} />
                 <DeviceInventoryPane deviceId={d.id} />
               </div>
@@ -2102,7 +2110,11 @@ function DeviceFrontPanel({
     // The Rendered schematic is a view beside the model too.
     other: device.interface_count > 0,
   })
+  // A link to a view of the model leads with the model.
+  const view3d = useView3d()
+  const linked = !!model?.views?.some((v) => v.id === view3d.openView)
   const setView = (v: PanelView) => {
+    if (v !== "model" && linked) view3d.onOpenView(null)
     setLead(v === "model" ? "model" : "photo")
     if (v !== "model") setFaceView(v)
   }
@@ -2150,7 +2162,7 @@ function DeviceFrontPanel({
     ...(model ? [{ value: "model" as const, label: "3D" }] : []),
   ]
   const effView: PanelView =
-    model && lead === "model"
+    model && (linked || lead === "model")
       ? "model"
       : (views.find((v) => v.value === view && v.value !== "model")?.value ??
         views[0]?.value ??
@@ -2211,6 +2223,7 @@ function DeviceFrontPanel({
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
             }}
+            {...view3d}
             note={
               model.generated
                 ? "Generated"

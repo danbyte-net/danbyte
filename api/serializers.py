@@ -3267,7 +3267,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
-                            "model_3d_generated")
+                            "model_3d_generated", "model_3d_views")
     manufacturer = ManufacturerMiniSerializer(read_only=True)
     manufacturer_id = TenantScopedPrimaryKeyRelatedField(
         source="manufacturer", queryset=Manufacturer.objects.all(),
@@ -3301,6 +3301,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     model_3d_far = serializers.SerializerMethodField()
     model_3d_scan = serializers.SerializerMethodField()
     model_3d_generated = serializers.SerializerMethodField()
+    model_3d_views = serializers.SerializerMethodField()
 
     def get_model_3d(self, obj) -> str | None:
         from .model_3d import type_url
@@ -3318,6 +3319,14 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         from .model_anchors import report_for
 
         return report_for(obj)
+
+    @extend_schema_field(serializers.ListField(child=serializers.DictField()))
+    @detail_only([])
+    def get_model_3d_views(self, obj):
+        """The model's views with moving parts (api.model_views)."""
+        from .model_views import offered
+
+        return offered(obj.model_anchors) if obj.model_3d else []
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     @detail_only(None)
@@ -3677,7 +3686,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
                   "rack_mount", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
-                  "model_3d_generate",
+                  "model_3d_generate", "model_3d_views",
                   "custom_fields",
                   *LIFECYCLE_FIELDS,
                   "tags", "tag_ids", "device_count", "component_count", "component_counts",
@@ -3686,7 +3695,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         read_only_fields = ["id", "device_count", "component_count",
                   "sensor_count", "document_count",
                   "front_image", "rear_image", "model_3d", "model_3d_far", "model_3d_scan",
-                  "model_3d_generated",
+                  "model_3d_generated", "model_3d_views",
                   "iso_image", "image_leds", "images_pending", "images_source",
                             "lifecycle_state", "created_at", "updated_at"]
 
