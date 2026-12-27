@@ -25,7 +25,7 @@ from api.models import (
 )
 from audit.models import ChangeLogEntry
 from auth_api.object_types import CAPABILITY_VERBS, is_registered
-from core.models import Notification
+from core.models import Notification, TenantSettings
 from monitoring.models import Alert
 
 from .models import Problem, ProblemEvent, ProblemPart
@@ -159,6 +159,20 @@ class SuspectTests(PartsBase):
         reader = self.user("reader", types=["problem", "device", "interface"])
         self.suspect(self.eth, 404, reader)
         self.assertEqual(ProblemPart.objects.count(), 1)
+
+    def test_the_catalog_of_another_site(self):
+        """With separated sites also a platform belongs to a site."""
+        TenantSettings.objects.update_or_create(tenant=self.tenant, defaults={
+            "override_separation": True, "enhanced_site_separation": True})
+        north = Platform.objects.create(
+            tenant=self.tenant, name="north-os", slug="north-os", owning_site=self.north)
+        self.suspect(north, 404, self.tess)
+        self.suspect(north)
+        self.note("Is", north)
+        got = self.read(self.tess)
+        self.assertEqual((got["suspected"]["hidden"], got["events"][-1]["text"]),
+                         (1, f"Is {HIDDEN}"))
+        self.assertNotIn("north-os", json.dumps(got, default=str))
 
     def test_not_suspected_only_of_one_you_see(self):
         got = self.suspect(self.eth)
