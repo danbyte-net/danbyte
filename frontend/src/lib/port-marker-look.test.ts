@@ -30,14 +30,14 @@ describe("markerLook (quiet default)", () => {
     expect(markerLook({}, GREY)).toEqual({ rim: null, fill: null })
   })
 
-  it("washes a cabled or marked port, no rim", () => {
+  it("washes and rims a cabled or marked port", () => {
     expect(markerLook({ id: "a", connected: true }, TIER)).toEqual({
-      rim: null,
+      rim: TIER,
       fill: TIER,
     })
     expect(
       markerLook({ id: "a", connected: false, cable_state: "marked" }, TIER)
-    ).toEqual({ rim: null, fill: TIER })
+    ).toEqual({ rim: TIER, fill: TIER })
   })
 
   it("rims a held port in amber", () => {

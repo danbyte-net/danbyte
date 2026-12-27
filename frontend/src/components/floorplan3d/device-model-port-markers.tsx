@@ -50,7 +50,7 @@ import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
  * model's `port:` anchor names (export spec size extras) - else the
  * standard box for the port's type - turned with the anchor and standing a
  * hair in front of the opening. Quiet by default: a free port draws
- * nothing until hovered, a cabled one a faint wash, a held one an amber
+ * nothing until hovered, a cabled one a wash and a rim, a held one an amber
  * rim; `outlineAll` rims every port. Coloured by port state - live SNMP
  * where the device was polled, else cable and speed - from the room's
  * batched face-ports request, so the colours land with everything else's.
