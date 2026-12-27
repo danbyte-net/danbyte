@@ -77,6 +77,9 @@ What a runner gets:
 - `event` is `manual`, `bulk`, `auto`, `drift` or `provision`. The target's extra vars are added.
 - In a pipeline it also has `pipeline_run_id`, `pipeline`, `step` (from 1) and `steps`: the earlier ones with `status` and the `url` of their files.
 - **Result:** `status` is `running`, `succeeded` or `failed`. `detail` is up to 2,000 characters. `log` is a list of lines, at most 256 KB for a run.
+- **Signature:** `X-Danbyte-Signature: sha512=<hex>`, the HMAC-SHA512 of `<run id>.` and the raw body, with the target's secret. The run id is as in the address, in lower case. Posts with `running` are signed the same way.
+- `accept_old_signature` on a target also allows the HMAC of the body alone, for a [runner from before 0.23](../../features/automation-targets.md#new-signature). It can't be turned on when you create a target. A body with the `run_id` of another run is refused. `old_signature_at` is when it was last used.
+- A post with `running` that is sent twice adds its lines twice.
 - A wrong signature, or a target without a secret, is a 403. A run that is already done is a 409, so an answer that is sent twice changes nothing.
 
 A provision also has `virtual_machines` and `represents_device_ids`:

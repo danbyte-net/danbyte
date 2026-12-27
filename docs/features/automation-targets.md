@@ -36,18 +36,29 @@ Open the device, its **Config** tab, and press **Deploy**. Choose one target or 
 
 ## Report back from a webhook {#reporting-the-outcome-from-a-webhook-runner}
 
-Your program can tell how it went. It gets `run_id`, and sends this when it is done, signed with the same secret:
+Your program can tell how it went. It gets `run_id`, and sends this when it is done. The signature is made with the same secret, over the run id, a dot and the body:
 
 ```python
 import hashlib, hmac, json, requests
 
 body = json.dumps({"status": "succeeded", "detail": "12 devices", "log": ["frr restarted"]}).encode()
-sig = "sha512=" + hmac.new(SECRET.encode(), body, hashlib.sha512).hexdigest()
+signed = run_id.encode() + b"." + body
+sig = "sha512=" + hmac.new(SECRET.encode(), signed, hashlib.sha512).hexdigest()
 requests.post(f"{DANBYTE}/api/deploy-runs/{run_id}/result/", data=body,
               headers={"Content-Type": "application/json", "X-Danbyte-Signature": sig})
 ```
 
 With `"status": "running"` it adds lines to the log while it works. The rules are on [Automation API](../reference/api/automation.md#deploy).
+
+### Change a runner from before 0.23 {#new-signature}
+
+Until 0.23 a runner signed the body alone. Targets from before the upgrade still accept this old signature, and their page says so.
+
+1. In the runner, sign the run id, a dot and the body, as above.
+2. Deploy once, and see that the run gets its result.
+3. Edit the target and turn off **Accept the old signature**.
+
+**Old signature last used** on the target's page shows if a runner still needs it. New targets accept only the new one.
 
 ## Build a VM {#provisioning-an-intended-vm}
 

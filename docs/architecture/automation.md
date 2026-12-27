@@ -39,7 +39,10 @@ A target is run by a provider in `integrations/dispatch.py`, on the queue `low`.
 
 - When the job runs, it reads the objects again and checks their tenant. Ids from the moment of pressing the button aren't trusted.
 - Who may start a script through a target is checked when the target is saved and at every start. A target can never let somebody run code that they couldn't run themselves.
-- A webhook runner reports with the same HMAC that it checks. There is no session or token in it. Only a `launched` run takes a result, so an answer that is sent again can't change one.
+- A webhook runner reports with an HMAC made with the secret of its target. There is no session or token in it. Only a `launched` run takes a result, so an answer that is sent again can't change one.
+- The run id is part of what is signed. In the address alone, a copied result would also be right for every other run of that target. It also keeps results apart from the payloads that Danbyte signs with the same secret, which are signed over the body alone.
+- A post with `running` can be sent again inside its own run, until that run is final. It only adds lines to the log, up to its limit, so there is no counter against that.
+- `accept_old_signature` keeps runners from before 0.23 working. The migration sets it for webhook targets with a secret, and the API refuses it on a new target. Every refusal before the signature is right is the same 403, whichever signature the target expects.
 
 ## Pipelines {#pipelines}
 
