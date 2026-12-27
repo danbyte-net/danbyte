@@ -88,6 +88,15 @@ class InstalledPartsTests(_Base):
         self.assertFalse(bays["PS-1"]["installed"])
         self.assertEqual(eff["empty_mode"], "filler")
 
+    def test_a_wide_module_names_the_bays_it_covers(self):
+        def bays():
+            eff = self.client.get(f"/api/devices/{self.dev.id}/").json()["model_3d_effective"]
+            return {b["name"]: b.get("covered_by") for b in eff["bays"]}
+
+        self.assertEqual(set(bays().values()), {None})
+        type(self.mt).objects.filter(pk=self.mt.pk).update(bay_width=2)
+        self.assertEqual(bays(), {"FAN 1": None, "PS-0": None, "PS-1": "PS-0"})
+
     def test_ports_come_from_anchors_with_the_module_substituted(self):
         from .model_ports import effective_model_ports
 

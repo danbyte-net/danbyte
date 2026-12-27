@@ -27,6 +27,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 
 from . import model_views
+from .bay_cover import covers_in
 
 GLB_MAGIC = b"glTF"
 CHUNK_JSON = 0x4E4F534A
@@ -582,10 +583,13 @@ def _generated_effective(device, owner, type_viewable: bool, load_parts: bool) -
     out = {"url": url, "far_url": None, "source": "type", **gen.OPTIONS,
            "bays": [], "empty_mode": "filler", "generated": True}
     if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
+        rows = parts_of(device)
+        over = covers_in(rows)
         out["bays"] = [
             {"name": r["name"], "label": r.get("label", ""), "position": r["position"],
-             "installed": r["module"] is not None, "part": _part_urls(device, r, owner)}
-            for r in parts_of(device)
+             "installed": r["module"] is not None, "part": _part_urls(device, r, owner),
+             **({"covered_by": over[r["name"]]} if r["name"] in over else {})}
+            for r in rows
         ]
     return out
 
@@ -601,7 +605,8 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
     ``bays`` lists the device's module bays when the model names bays (its
     ``bay:`` anchors, api.model_anchors): each ``{name, label, position,
     installed, part}``, ``part`` the installed module type's model URLs (``url``,
-    ``far_url``) or null. Call ``installed_parts`` first for many devices;
+    ``far_url``) or null, and ``covered_by`` the bay whose wide module covers
+    it (api.bay_cover). Call ``installed_parts`` first for many devices;
     with ``load_parts`` False a device it wasn't called for lists none.
 
     A model with views (api.model_views) also has ``views``, and a bay in a
@@ -634,11 +639,14 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
         out["views"] = views
     if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
         opens = model_views.bay_views(owner.model_anchors) if views else {}
+        rows = parts_of(device)
+        over = covers_in(rows)
         out["bays"] = [
             {"name": r["name"], "label": r.get("label", ""), "position": r["position"],
              "installed": r["module"] is not None, "part": _part_urls(device, r),
-             **({"view": opens[r["name"]]} if r["name"] in opens else {})}
-            for r in parts_of(device)
+             **({"view": opens[r["name"]]} if r["name"] in opens else {}),
+             **({"covered_by": over[r["name"]]} if r["name"] in over else {})}
+            for r in rows
         ]
     return out
 

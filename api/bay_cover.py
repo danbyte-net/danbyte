@@ -62,6 +62,19 @@ def refusal(module) -> str:
     return ""
 
 
+def covers_in(rows) -> dict:
+    """``{covered bay: the bay its module is in}`` of one device, or of a type
+    with its reference modules, from rows with ``name`` and ``type``. The 3D view
+    leaves the cover of such a bay off once that module is drawn."""
+    out: dict = {}
+    for r in rows:
+        kind = r["type"]
+        if kind is not None and kind.bay_width > 1:
+            for n in next_names(r["name"], kind.bay_width):
+                out.setdefault(n, r["name"])
+    return out
+
+
 def covered(device_ids) -> dict:
     """``{(device id, bay name): (module id, bay it is in, type name)}``."""
     from .models import Module

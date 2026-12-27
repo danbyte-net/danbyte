@@ -306,6 +306,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
     ``{image_ports, image_leds, notes}``; either doc is None when it can't be
     placed (no anchors, no box, LEDs scanned before boxes were recorded).
     Raises ProjectionUnavailable without the shared table."""
+    from .bay_cover import covers_in
     from .model_anchors import apply_dir, apply_point, unflat
     from .model_studio import _reference_rows, frame_mm, port_index
 
@@ -328,6 +329,8 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
             continue
         parts.append((r["name"], r["position"], mt, unflat(bays[r["name"]].get("m"))))
     drawn = {p[0] for p in parts}
+    # A wide module stands in the bays it covers too.
+    drawn |= {bay for bay, by in covers_in(rows).items() if by in drawn}
     fit = Fit((_v3(box[0]), _v3(box[1])), dt.model_3d_up or "y", dt.model_3d_front or "+z",
               dt.model_3d_fit or "auto",
               target_m({f: getattr(dt, f) for f in ("width_mm", "height_mm", "depth_mm")}))

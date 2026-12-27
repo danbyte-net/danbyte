@@ -74,7 +74,7 @@ The kinds of links are `datasheet`, `install-guide`, `config-guide`, `product-pa
 | Node | |
 |---|---|
 | `bay:<bay>` | Where the module goes, with its direction |
-| `empty:<bay>` | The cover of the empty bay |
+| `empty:<bay>` | The cover of the empty bay. It is left off when a module sits in the bay, or covers it from a bay beside it (`bay_width`) |
 | `port:<name>` | A port, at its opening and pointing out. Interfaces and all other ports |
 | `led:<id>`, `led:port:<interface>` | A light: a mesh of its own with the material `LED` |
 | `led:port:<interface>:<n>` | A lane of a breakout port, 1 to 8 |

@@ -2590,6 +2590,8 @@ export interface ModelBay {
   /** The view that opens the part this bay sits in (`Model3DEffective.views`);
    * absent for a bay that is always reachable. */
   view?: string
+  /** The bay whose module is so wide that it covers this one too. */
+  covered_by?: string
 }
 
 /** A view of a 3D model with parts that move (`model3d: views:` in a pack,
