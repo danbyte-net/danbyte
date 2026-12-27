@@ -1471,6 +1471,9 @@ class VirtNetwork(TimestampedModel):
     #: Azure: where the virtual network is and what it is peered with, as last
     #: read: ``{region, subscription, subscription_name, group, spaces, peers}``.
     facts = models.JSONField(default=dict, blank=True, db_default={})
+    #: Azure, the row of the public addresses only: the DNS name the sync set
+    #: last on each address, ``{address id: name}``. Says whose a name is.
+    dns_names = models.JSONField(default=dict, blank=True, db_default={}, editable=False)
     #: Azure: the first pass that did not see it. Empty again when it is back.
     missing_since = models.DateTimeField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)

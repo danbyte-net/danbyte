@@ -701,7 +701,7 @@ def _add_public(space, network, items, rows, warnings, user=None) -> int:
     from api.models import Prefix
     from api.status_registry import resolve_status
 
-    source, made = space.source, 0
+    source, made, names = space.source, 0, {}
     for item in items:
         ip = item["cidr"].partition("/")[0]
         if (source.vrf_id, ip) in rows:
@@ -729,8 +729,74 @@ def _add_public(space, network, items, rows, warnings, user=None) -> int:
         _require(user, source.tenant, "ipaddress", "add", row, f"You may not add {ip}.")
         rows[source.vrf_id, ip] = row
         space.link(network, item, prefix, created=created, address=row)
+        if row.dns_name:
+            names[str(row.pk)] = row.dns_name
         made += 1
+    if names:
+        _remember_names(network, {**_set_names(network), **names})
     return made
+
+
+def _set_names(network) -> dict[str, str]:
+    """The DNS names the sync set, ``{address id: name}``. Locked, since
+    somebody may accept addresses while a sync runs."""
+    from .models import VirtNetwork
+
+    return VirtNetwork.objects.select_for_update().values_list(
+        "dns_names", flat=True).get(pk=network.pk)
+
+
+def _remember_names(network, names: dict[str, str]) -> None:
+    from .models import VirtNetwork
+
+    VirtNetwork.objects.filter(pk=network.pk).update(dns_names=names)
+
+
+def _same_name(one: str, other: str) -> bool:
+    return one.rstrip(".").casefold() == other.rstrip(".").casefold()
+
+
+def _follow_names(space, network, items, rows) -> None:
+    """Keep the DNS name of public addresses as it is in Azure.
+
+    An empty one is filled in, and one the sync set follows Azure, also to
+    nothing. Any other belongs to a person, a DNS server or a DNS check, and
+    stays. So does a name that was emptied here after the sync set it: a DNS
+    check can clear names, and the two would undo each other at every run."""
+    from api.models import IPAddress
+
+    before = _set_names(network)
+    names = dict(before)
+    for item in items:
+        row = rows.get((space.source.vrf_id, item["cidr"].partition("/")[0]))
+        if row is None:
+            continue
+        key, wanted, now = str(row.pk), item["fqdn"], row.dns_name
+        last = names.get(key, "")
+        if now and not _same_name(now, last):
+            names.pop(key, None)  # somebody else's by now
+            continue
+        if not now and last and _same_name(wanted, last):
+            continue
+        if not _same_name(now, wanted):
+            # As it is this moment: it may have been changed since it was read.
+            fresh = IPAddress.objects.select_for_update().filter(
+                pk=row.pk, dns_name=now).first()
+            if fresh is None:
+                continue
+            fresh.dns_name = row.dns_name = wanted
+            fresh.save(update_fields=["dns_name"])
+        if wanted:
+            names[key] = wanted
+        else:
+            names.pop(key, None)
+    if old := set(names) - {str(r.pk) for r in rows.values()}:
+        kept = IPAddress.objects.filter(tenant=space.tenant, pk__in=old).values_list(
+            "pk", flat=True)
+        for key in old - {str(pk) for pk in kept}:
+            del names[key]
+    if names != before:
+        _remember_names(network, names)
 
 
 def _public(space, account, network, now, *, warnings, counts, fresh_changes) -> dict:
@@ -767,6 +833,7 @@ def _public(space, account, network, now, *, warnings, counts, fresh_changes) ->
             "name": PUBLIC_NAME, "prefixes": missing, "vrf": {
                 "id": str(source.vrf_id) if source.vrf_id else None,
                 "name": vrf_placement.vrf_label(source.vrf), "new": False}}, now, fresh_changes)
+    _follow_names(space, network, items, rows)
     links, here = space.links[network.pk], {i["key"] for i in items}
     chosen, gone = chosen_ids(source), {}
     for key in list(links):

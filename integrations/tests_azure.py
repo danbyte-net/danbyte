@@ -37,7 +37,7 @@ from core.models import Organization, Tenant
 from core.tests_sync_lanes import lanes
 
 from . import azure_client as ac
-from . import sync_tasks
+from . import azure_sync, sync_tasks
 from .models import (
     IntegrationSettings,
     VirtChange,
@@ -1055,6 +1055,121 @@ class AutoTests(SyncCase):
             self.fake.address(f"p{n}", f"20.60.0.{n}")
         self.assertLessEqual(cost(), first + 2)
         self.assertEqual(IPAddress.objects.filter(assigned_vm__name="app-01").count(), 51)
+
+
+class DnsNameTests(SyncCase):
+    """The DNS name of a public address follows Azure where it is Azure's."""
+
+    MODE = "auto"
+    IP = "20.50.1.99"
+
+    def label(self, name: str, resource="nat-ip") -> None:
+        self.fake.find(resource)["properties"]["dnsSettings"] = {"fqdn": name} if name else None
+
+    def row(self) -> IPAddress:
+        return IPAddress.objects.get(tenant=self.tenant, ip_address=self.IP)
+
+    def after(self, name: str) -> str:
+        """The name here after a sync with ``name`` in Azure."""
+        self.label(name)
+        self.sync()
+        return self.row().dns_name
+
+    def write(self, name: str) -> None:
+        IPAddress.objects.filter(pk=self.row().pk).update(dns_name=name)
+
+    def test_it_follows_azure(self):
+        self.assertEqual(self.after(""), "")
+        for name in ("a.example.net", "b.example.net", "", "c.example.net", "c.example.net"):
+            self.assertEqual(self.after(name), name)
+        entries = ChangeLogEntry.objects.filter(
+            object_type="api.ipaddress", object_id=str(self.row().pk), action="update")
+        self.assertEqual(entries.count(), 4)
+        self.assertEqual({e.cause for e in entries}, {"Azure sync"})
+
+    def test_a_name_from_the_start_follows_too(self):
+        self.label("a.example.net")
+        for mode in ("auto", "review"):
+            with self.subTest(mode=mode):
+                IPAddress.objects.all().delete()
+                VirtNetwork.objects.all().delete()
+                VirtualizationSource.objects.filter(pk=self.source.pk).update(sync_mode=mode)
+                self.sync()
+                self.accept_all()
+                self.assertEqual(self.row().dns_name, "a.example.net")
+                self.assertEqual(self.after("b.example.net"), "b.example.net")
+                self.assertEqual(self.after("a.example.net"), "a.example.net")
+
+    def test_a_name_somebody_wrote_stays(self):
+        self.after("a.example.net")
+        self.write("mine.example.net")
+        for name in ("a.example.net", "b.example.net", "", "mine.example.net", "c.example.net"):
+            self.assertEqual(self.after(name), "mine.example.net")
+
+    def test_a_name_from_before_it_was_remembered_stays(self):
+        self.after("a.example.net")
+        VirtNetwork.objects.update(dns_names={})
+        self.assertEqual(self.after("b.example.net"), "a.example.net")
+        self.write("")
+        self.assertEqual(self.after("b.example.net"), "b.example.net")
+
+    def test_a_name_that_was_emptied_here_is_not_set_again(self):
+        self.after("a.example.net")
+        self.write("")
+        self.assertEqual(self.after("a.example.net"), "")
+        self.assertEqual(self.after("b.example.net"), "b.example.net")
+
+    def test_an_address_you_had(self):
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="20.50.1.0/24")
+        mine = IPAddress.objects.create(
+            tenant=self.tenant, prefix=prefix, ip_address=self.IP, description="mine")
+        foreign = IPAddress.objects.create(
+            tenant=self.other, ip_address=self.IP, prefix=Prefix.objects.create(
+                tenant=self.other, cidr="20.50.1.0/24"))
+        for name in ("a.example.net", "b.example.net", "", "c.example.net"):
+            self.assertEqual(self.after(name), name)
+        self.assertEqual((self.row().pk, self.row().description), (mine.pk, "mine"))
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.dns_name, "")
+        # It isn't the sync's: nothing is proposed when Azure lets go of it.
+        self.fake.remove("nat-ip")
+        self.sync()
+        self.assertFalse(VirtChange.objects.exists())
+        self.assertEqual(self.row().dns_name, "c.example.net")
+
+    def test_an_address_that_was_deleted(self):
+        self.after("a.example.net")
+        old = self.row()
+        old.delete()
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="20.50.1.0/24")
+        IPAddress.objects.create(
+            tenant=self.tenant, prefix=prefix, ip_address=self.IP, dns_name="a.example.net")
+        # A new row, with a name the sync didn't set.
+        self.assertEqual(self.after("b.example.net"), "a.example.net")
+        self.assertNotIn(str(old.pk), VirtNetwork.objects.get(ext_key="public").dns_names)
+        self.row().delete()
+        self.assertEqual(self.after("b.example.net"), "b.example.net")
+        self.assertEqual(self.after("c.example.net"), "c.example.net")
+
+    def test_a_dynamic_address_keeps_its_name_while_it_is_away(self):
+        self.after("a.example.net")
+        there = self.fake.find("nat-ip")["properties"]
+        ip = there.pop("ipAddress")
+        self.sync()
+        self.assertEqual(self.row().dns_name, "a.example.net")
+        there["ipAddress"] = ip
+        self.assertEqual(self.after("b.example.net"), "b.example.net")
+
+    def test_a_change_made_while_the_sync_runs_wins(self):
+        self.after("a.example.net")
+        real = azure_sync._set_names
+
+        def then_somebody_writes(network):
+            self.write("mine.example.net")
+            return real(network)
+
+        with mock.patch.object(azure_sync, "_set_names", then_somebody_writes):
+            self.assertEqual(self.after("b.example.net"), "mine.example.net")
 
 
 class GoneTests(SyncCase):
