@@ -48,6 +48,7 @@ model3d:
 - What is not hardware doesn't belong in the model: no cables, plugs or transceivers. They have [their own parts](format.md#accessory-types).
 - Give each port its [size](format.md#port-sizes). Marks on ports then fit exactly.
 - Use the material `LED` for lights, in the grey of a light that is off (`#3a3d40`).
+- A lid or a cage that opens is a [part with an axis](format.md#views). An animation from Blender works too.
 - A far copy keeps the room fast. It needs the bays, covers and lights, but no ports.
 
 ## Check a pack {#checking-a-pack}

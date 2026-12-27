@@ -40,6 +40,7 @@ the name adds several. `{1-24}` with curly brackets is refused.
 
 | Call | What it does |
 |---|---|
+| `GET /api/device-types/<id>/` | `model_3d_views` has the [views](../../dcim/model-packs/format.md#views) of the 3D model. A device has them in `model_3d_effective.views`, and `bays[].view` is the one that opens a bay |
 | `GET /api/module-bays/?device=<id>` | Bays with their module, `suggested_modules` and `suggested_type` |
 | `POST /api/modules/` | Installs a module |
 | `PATCH /api/modules/<id>/` | `module_bay_id` moves it, `module_type_id` replaces it |

@@ -56,12 +56,24 @@ Drag to turn, right-drag to move and scroll to zoom. See
 |---|---|
 | **Front**, **Rear**, **Top** | Straight at that side |
 | **3D** | At an angle |
+| **Mid bay**, **Lid** and others | Opens that part of the device. Only on models that have [parts that open](#open-parts) |
 | **Fit** | Shows all of it |
 | **Ports** | Marks every port |
 | **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables. With **Ports** on, every member shows its port colours |
 | **Fullscreen** | |
 
 Installed modules show in their bays. Click one to see it, or right-click to change it.
+
+### Parts that open {#open-parts}
+
+Some models can open, for example to show the drives behind the front. Their views are beside **3D**, or under **Views** when there are more than three.
+
+- Press a view to open it. Press it again, or press **Front**, to close it.
+- You can click the modules and ports in the opened part, and turn the model as always.
+- The address of the page follows the view. Copy it to show somebody the same.
+- **Show in 3D** at a module bay, under **Components → Hardware**, opens the view that the bay is in.
+
+It is only how you look at it. Nothing is saved, and in racks and rooms the device is always closed.
 
 To give the device a model of its own, press **Upload** on the **3D model** card. It takes GLB, glTF, STEP, IGES, STL and OBJ.
 **Remove** goes back to the type's. **Map ports** places the ports on the model. All three need *change* on the device. See

@@ -30,6 +30,8 @@ Device types and module types have the keys of the public devicetype-library, an
 | `model3d.empty` | An empty bay shows its cover (`filler`, the default), the hole (`hole`) or `nothing` |
 | `model3d.leds` | [What each light shows](#status-leds) |
 | `model3d.renders` | [Photos made in Blender](#rendered-photos) |
+| `model3d.views` | [Views with parts that move](#views). Only on device types |
+| `model3d.inside` | A model of what is inside, for a view with `needs: inside`. It is checked and stored, and not shown yet |
 | `model3d.up`, `front`, `fit` | Only when the model isn't Y up and front +Z |
 | `module-bays[].modules` | Part numbers that fit the bay, at most 100 {: #suggested-modules } |
 | `module-bays[].label` | What is printed on the slot |
@@ -79,6 +81,8 @@ The kinds of links are `datasheet`, `install-guide`, `config-guide`, `product-pa
 | `cover:port:<name>` | A dust cap or blank. Hidden when the port is in use |
 | `label:bay` | On a module: where the bay's number is printed |
 | `label:serial` | On a device or module: where its serial number is printed |
+| `part:<name>` | A part that [moves in a view](#views), with an empty `axis` under it |
+| `view:<id>` | Where the camera is for a view without a `camera` |
 
 - Names must be the same as in the YAML, letter for letter.
 - On a device, a short name such as `Gi1/0/1` also matches `GigabitEthernet1/0/1`. The check compares exactly.
@@ -105,6 +109,69 @@ else its name.
 ### Serial number {#serial-labels}
 
 `label:serial` is an empty like `label:bay`, on the sticker of a device or a module, with `danbyte_w` and `danbyte_h`. Danbyte prints the serial number there, from the left edge and as large as fits. Leave that part of the sticker empty in the model, and paint fixed text such as `SN:` beside it. Without a serial number, nothing is printed. The numbers show on the device's page, not in the 3D room.
+
+## Views with parts that move {#views}
+
+A view opens a part of the device: a lid, a cage with drives, a fan tray. It is a button beside **Front**, **Rear**, **Top** and **3D**.
+
+```yaml
+model3d:
+  file: models/Dell/R760XD2.glb
+  views:
+    - id: mid-bay
+      name: Mid bay
+      camera: front-high
+      look_at: "part:Mid Bay"
+      move:
+        - { part: Lid, slide: 250, then: hide }
+        - { part: Mid Bay, turn: 28, step: 2 }
+```
+
+| Key | |
+|---|---|
+| `id` | In the address of the page. `a-z`, `0-9` and `-`, at most 40 characters |
+| `name` | The text on the button, at most 40 characters. Short, in plain words |
+| `camera` | `front`, `rear`, `top`, `left`, `right`, `front-high` or `rear-high`. Left and right are seen from the front. Without it, the model needs an empty `view:<id>` |
+| `look_at` | The part to look at. The whole device when left out. Danbyte finds the distance itself |
+| `move` | What moves, see below |
+| `play` | The name of an [animation](#animations), instead of `move` |
+| `pull_out_mm` | How far the device comes out of a rack, at most 2,000. It is stored, and not used yet |
+| `needs` | `inside`: the view needs `model3d.inside`. Such a view isn't offered yet |
+
+A type can have 8 views.
+
+| In `move` | |
+|---|---|
+| `part` | The name after `part:` |
+| `turn` | Degrees around the axis, at most 360. Clockwise when you look along the arrow |
+| `slide` | Millimetres along the axis, at most 3,000 |
+| `then: hide` | The part goes away when it has moved |
+| `hide: true` | The part goes away without moving |
+| `step` | 1 to 4. Step 2 starts when step 1 has ended. Closing goes the other way round |
+
+### Parts in the model {#parts}
+
+- `part:Mid Bay` is a node with everything that moves under it: the metal, and its `bay:`, `empty:`, `port:` and `led:` nodes. The model is saved closed.
+- Under it is an empty `axis`. It is on the line that the part turns around, and its arrow points along that line. In Blender that is the empty's local +Z. A negative number goes the other way.
+- A part can be in another part. A model can have 24 parts.
+- What is in a part can't be clicked before a view has opened it, and isn't on the photos. So leave out of a part what you can reach on the closed device.
+- `view:<id>` is an empty where the camera is, with its arrow pointing where it looks.
+- A far copy is always closed and has no parts.
+
+### Animations {#animations}
+
+When a part doesn't go straight or in a simple turn, make the movement in Blender and give its name:
+
+```yaml
+    - { id: mid-bay, name: Mid bay, camera: front-high, look_at: "part:Mid Bay", play: Mid Bay Open }
+```
+
+- The first frame is the closed device and the last is the open one. Danbyte plays it backwards to close.
+- It lasts from 0.3 to 3 seconds.
+- Only `part:` nodes move, or bones and empties that parts hang on. A bay or a port moves with its part, and not by itself.
+- No skins and no shape keys. Bake them to the parts first.
+
+[The check](make.md#checking-a-pack) has an error for each of these, for a part or an axis that isn't there, and for a view without a camera. It warns when no view uses a part or an animation, and when a part ends more than 1 m outside the device.
 
 ## Lights {#status-leds}
 
