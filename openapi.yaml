@@ -138259,6 +138259,10 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        covered_by:
+          type: object
+          additionalProperties: {}
+          readOnly: true
         suggested_modules:
           type: array
           items:
@@ -138289,6 +138293,7 @@ components:
           readOnly: true
       required:
       - chassis_manufacturer
+      - covered_by
       - created_at
       - device
       - id
@@ -138822,6 +138827,11 @@ components:
           oneOf:
           - $ref: '#/components/schemas/CoolingMethodEnum'
           - $ref: '#/components/schemas/BlankEnum'
+        bay_width:
+          type: integer
+          maximum: 16
+          minimum: 1
+          description: How many bays the module fills, counting its own.
         model_3d:
           type: string
           nullable: true
@@ -139017,6 +139027,11 @@ components:
           oneOf:
           - $ref: '#/components/schemas/CoolingMethodEnum'
           - $ref: '#/components/schemas/BlankEnum'
+        bay_width:
+          type: integer
+          maximum: 16
+          minimum: 1
+          description: How many bays the module fills, counting its own.
         model_3d_fit:
           allOf:
           - $ref: '#/components/schemas/Model3dFitEnum'
@@ -156848,6 +156863,11 @@ components:
           oneOf:
           - $ref: '#/components/schemas/CoolingMethodEnum'
           - $ref: '#/components/schemas/BlankEnum'
+        bay_width:
+          type: integer
+          maximum: 16
+          minimum: 1
+          description: How many bays the module fills, counting its own.
         model_3d_fit:
           allOf:
           - $ref: '#/components/schemas/Model3dFitEnum'

@@ -269,6 +269,7 @@ def convert(dt, removed: dict, *, pack: dict) -> list[str]:
         Interface,
         Module,
         ModuleBay,
+        ModuleBayCovered,
         ModuleInstallConflict,
         PowerPort,
         install_module_report,
@@ -367,6 +368,10 @@ def convert(dt, removed: dict, *, pack: dict) -> list[str]:
                     for k, n, c in taking:
                         _move(module, k, c, made[(k, n)], removed[k][n])
                     install_module_report(module)
+            except ModuleBayCovered as exc:
+                for k, names in by_kind.items():
+                    keep(k, str(exc).rstrip("."), d, names)
+                continue
             except ModuleInstallConflict as exc:
                 for k, names in by_kind.items():
                     keep(k, f"{mt.name} clashes ({', '.join(exc.names)})", d, names)

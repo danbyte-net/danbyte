@@ -134,7 +134,7 @@ from .models import (
     ModuleFrontPortTemplate, ModuleRearPortTemplate,
     ModuleType,
     NATRule,
-    ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
+    ModuleBayCovered, ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
     reinstall_module, uninstall_module,
     CableTermination, PortReservation,
     CoolingFeed, CoolingIntake, CoolingIntakeTemplate, CoolingOutflow,
@@ -8103,7 +8103,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         try:
             return fn(module)
         except ModuleInstallConflict as exc:
-            detail = {"module_type_id": str(exc)}
+            covered = isinstance(exc, ModuleBayCovered)
+            detail = {"module_bay_id" if covered else "module_type_id": str(exc)}
             # What an install with adopt_components would take over - the
             # dialog offers the option when this is present.
             if exc.adoptable:

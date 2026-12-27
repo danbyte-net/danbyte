@@ -67,6 +67,7 @@ from django.core.exceptions import ValidationError
 
 from core import numbers, safe_yaml
 
+from .bay_cover import apply_yaml as apply_bay_width
 from .led_state import SOURCES, validate_bindings
 from .model_anchors import EMPTY_MODES
 
@@ -1224,6 +1225,8 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                         tr.notes += apply_rack_mount(obj, data)
                         tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
+                if kind == "module-type":
+                    tr.notes += apply_bay_width(obj, data)
                 # Templates, bay module lists, lifecycle and links follow the
                 # YAML; what was changed here stays (api.model_pack_update).
                 upd = update_type(obj, data, kind=kind, pack=pack, overwrite=overwrite)

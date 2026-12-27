@@ -6648,7 +6648,7 @@ class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     class Meta:
         model = ModuleType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
-                  "part_number", "description", "faceplate", "cooling_method",
+                  "part_number", "description", "faceplate", "cooling_method", "bay_width",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
@@ -7079,6 +7079,25 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
             "serial_number": m.serial_number,
         }
 
+    # The wide module in another bay that fills this one too (api.bay_cover).
+    covered_by = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_covered_by(self, obj):
+        from .bay_cover import covered
+
+        cache = self.context.setdefault("_bay_covers", {})
+        if obj.device_id not in cache:
+            page = getattr(getattr(self, "parent", None), "instance", None)
+            ids = {b.device_id for b in page} if isinstance(
+                page, (list, tuple, QuerySet)) else set()
+            ids |= {obj.device_id}
+            cache.update({i: {} for i in ids})
+            for (device, name), hit in covered(ids).items():
+                cache[device][name] = hit
+        hit = cache[obj.device_id].get(obj.name)
+        return hit and {"module_id": str(hit[0]), "bay": hit[1], "module_type": hit[2]}
+
     # Part numbers of the module types that fit, read through the device
     # type's bay template (api.module_suggestions): the install picker
     # offers them first.
@@ -7130,7 +7149,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
     class Meta:
         model = ModuleBay
         fields = ["id", "device", "device_id", "name", "label", "position",
-                  "description", "module", "suggested_modules", "suggested_type",
+                  "description", "module", "covered_by", "suggested_modules", "suggested_type",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",
                   "created_at", "updated_at"]
