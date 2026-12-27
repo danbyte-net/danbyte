@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   CircleSlash,
   GitMerge,
+  Hand,
   NotebookPen,
 } from "lucide-react"
 
@@ -97,12 +98,14 @@ export function useProblemActions(p: ProblemDetail) {
   const { can } = p
   const now = (action: "take" | "reopen", said: string) =>
     act.mutate({ action }, { onSuccess: () => toast.success(said) })
+  // Once it is taken, solving it comes next. Somebody else can still take over.
+  const taken = p.status === "taken"
   const more = can.note || can.hand_over || can.merge || can.solve
 
   return {
     actions: (
       <>
-        {can.take && (
+        {can.take && !taken && (
           <Button
             size="sm"
             disabled={act.isPending}
@@ -114,7 +117,7 @@ export function useProblemActions(p: ProblemDetail) {
         {can.solve && (
           <Button
             size="sm"
-            variant={can.take ? "outline" : "default"}
+            variant={can.take && !taken ? "outline" : "default"}
             onClick={() => setAsking("solve")}
           >
             Solve
@@ -151,6 +154,11 @@ export function useProblemActions(p: ProblemDetail) {
         {can.note && (
           <DropdownMenuItem onSelect={() => setAsking("note")}>
             <NotebookPen className="h-3.5 w-3.5" /> Note for the team
+          </DropdownMenuItem>
+        )}
+        {can.take && taken && (
+          <DropdownMenuItem onSelect={() => now("take", "Taken")}>
+            <Hand className="h-3.5 w-3.5" /> Take over
           </DropdownMenuItem>
         )}
         {can.hand_over && (

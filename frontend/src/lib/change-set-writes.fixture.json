@@ -105,6 +105,7 @@
   "planning.tasklabel": "This is about the work itself, not about your network",
   "planning.tasklink": "This is about the work itself, not about your network",
   "planning.taskstatus": "This is about the work itself, not about your network",
+  "problems.problemrule": "Who is responsible for what is saved right away",
   "profiles.deviceprofile": "This can't go into a change set yet",
   "profiles.deviceprofileassignment": "This can't go into a change set yet",
   "prtg.prtgadoptionrule": "This comes from a sync and is settled with the other system right away",
@@ -304,7 +305,7 @@
   ],
   "at_once": "This changes live data at once, so it can't go into a change set",
   "free": [
-   "^/api/(?:me|auth|working-site|presence|notifications|whats-new|prefs|bookmarks|bookmark-folders|saved-filters|dashboards|change-sets|csp-report|planning/(?:boards|statuses|labels|milestones|tasks|links)|tenants/[^/]+/switch|setup/checklist/dismiss|system/upgrade-notes/ack|monitoring/notifications|terminal-sessions)(?:/|$)",
+   "^/api/(?:me|auth|working-site|presence|notifications|whats-new|prefs|bookmarks|bookmark-folders|saved-filters|dashboards|change-sets|csp-report|planning/(?:boards|statuses|labels|milestones|tasks|links)|tenants/[^/]+/switch|setup/checklist/dismiss|system/upgrade-notes/ack|monitoring/notifications|terminal-sessions|problems/(?!rules/|settings/)[^/]+)(?:/|$)",
    "^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds|regions/parse-boundary|monitoring/(?:status|sla-status|snmp-drift)|blueprints/(?:[^/]+/plan|check)|dependencies/suggest|compliance/installed|tag-rules/ready-made/[^/]+|(?:export-templates|virtual-machines)/[^/]+/render|(?:.+/)?(?:preview|report|export|export/pdf|export/report|export/report/tables|lint|validate|cable-schedule/pdf))/$"
   ],
   "lists": {
@@ -498,6 +499,7 @@
    "/api/power-ports/": "api.powerport",
    "/api/prefix-roles/": "api.prefixrole",
    "/api/prefixes/": "api.prefix",
+   "/api/problems/rules/": "problems.problemrule",
    "/api/provider-networks/": "api.providernetwork",
    "/api/providers/": "api.provider",
    "/api/prtg/adoption-rules/": "prtg.prtgadoptionrule",

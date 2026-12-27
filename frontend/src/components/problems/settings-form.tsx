@@ -82,12 +82,12 @@ function Form({ saved }: { saved: ProblemSettings }) {
           errors={fieldErrors}
         />
         <FormText
-          label="Delete closed problems after (months)"
+          label="Months to keep closed problems"
           type="number"
           min={1}
           value={keep}
           onChange={setKeep}
-          hint="Empty keeps them."
+          hint="Empty keeps them for good."
           inputClassName="w-32"
           error={fieldErrors.keep_closed_months}
         />

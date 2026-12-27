@@ -47,6 +47,7 @@ The button in the mail opens a page with the problem, and **Take** on it. You do
 | **Ask the reporter** | A question to one of them or all. The answer is on the page of the problem |
 | **Message for everybody** | A line on the page of the object, such as "Back at 14:00" |
 | **More → Note for the team** | Only the team reads it |
+| **More → Take over** | Somebody else has it, and you work on it from now on |
 | **More → Hand over** | Another team gets it |
 | **More → Merge** | It is the same as another problem. Its reporters follow that one |
 | **More → Not a problem** | Close it, and write why |
@@ -101,7 +102,7 @@ Open **Monitoring → Problems → Settings**.
 | Setting | |
 |---|---|
 | **Who sees that a problem is reported** | Everybody who can see the object, or only the team and chosen groups. A rule can have its own choice |
-| **Delete closed problems after (months)** | Empty keeps them |
+| **Months to keep closed problems** | Older ones are deleted. Empty keeps them for good |
 
 Nobody but the team sees who reported a problem and what they wrote. Reporters see their own reports.
 

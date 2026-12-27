@@ -75,7 +75,11 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
           badges={
             <>
               <ProblemStatusBadge status={p.status} />
-              {isOpen(p.status) && <AffectedCell affected={p.affected} />}
+              {isOpen(p.status) && (
+                <span className="text-[13px] font-normal">
+                  <AffectedCell affected={p.affected} />
+                </span>
+              )}
               {p.merged_into && (
                 <Link
                   to="/monitoring/problems/$id"
