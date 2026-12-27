@@ -324,23 +324,39 @@ class Rules:
                          if a.contact in people and a.cover is not None}
 
     # ── what is asked ──────────────────────────────────────────────────
+    def _pieces(self, start, end):
+        """``(from, to, in the team's hours)``. Nothing changes within one."""
+        hours = self._open(start, end, self.hours) if self.hours else []
+        opens = [a for a, _ in hours]
+        cuts = [*self._cuts(start, end, hours), end]
+        for a, b in zip(cuts, cuts[1:], strict=False):
+            i = bisect_right(opens, a) - 1
+            yield a, b, not self.hours or (i >= 0 and a < hours[i][1])
+
     def spans(self, start: dt.datetime, end: dt.datetime) -> list[Span]:
         """Who is on call from ``start`` to ``end``, all of it."""
         start, end = start.astimezone(UTC), end.astimezone(UTC)
         if end <= start:
             return []
-        hours = self._open(start, end, self.hours) if self.hours else []
-        opens = [a for a, _ in hours]
         shifts = [s for s in self.shifts if s.start < end and s.end > start]
-        cuts = [*self._cuts(start, end, hours), end]
+        return joined(
+            Span(a, b, *self._decide(a, shifts)) if is_open else Span(a, b, OFF_HOURS)
+            for a, b, is_open in self._pieces(start, end))
+
+    def standbys(self, start: dt.datetime, end: dt.datetime) -> list[Span]:
+        """Who is on standby from ``start`` to ``end``. Unlike :meth:`spans` this
+        has holes: outside the hours, without a standby, and while the standby is
+        on call."""
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+        if end <= start:
+            return []
+        shifts = [s for s in self.shifts if s.start < end and s.end > start]
         out = []
-        for a, b in zip(cuts, cuts[1:], strict=False):
-            if self.hours:
-                i = bisect_right(opens, a) - 1
-                if i < 0 or a >= hours[i][1]:
-                    out.append(Span(a, b, OFF_HOURS))
-                    continue
-            out.append(Span(a, b, *self._decide(a, shifts)))
+        for a, b, is_open in self._pieces(start, end):
+            who = self.standby(a) if is_open else None
+            if who is not None:
+                if self._decide(a, shifts)[1] != who:
+                    out.append(Span(a, b, ON, who, rotation=self._rotation(a).name))
         return joined(out)
 
     def at(self, now: dt.datetime) -> tuple[Span, bool, Span | None]:

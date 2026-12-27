@@ -49,6 +49,22 @@ def holidays(calendar) -> Callable[[dt.date], str | None]:
     return lambda day: once.get(day) or yearly.get((day.month, day.day))
 
 
+def holidays_of(teams, start, end, zones) -> list[dict]:
+    """The holidays from ``start`` to ``end``, each once, with whose they are."""
+    rows: dict = {}
+    for t in teams:
+        if t.holiday_calendar is None:
+            continue
+        named, zone = holidays(t.holiday_calendar), ZoneInfo(zones[t.pk])
+        day, last = start.astimezone(zone).date(), end.astimezone(zone)
+        while instant(day, 0, zone) < last:
+            if name := named(day):
+                rows.setdefault((day, name), []).append(str(t.pk))
+            day += dt.timedelta(days=1)
+    return [{"date": day, "name": name, "team_ids": ids}
+            for (day, name), ids in sorted(rows.items(), key=lambda r: r[0])]
+
+
 def _none(_day) -> None:
     return None
 

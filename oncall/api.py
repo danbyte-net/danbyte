@@ -12,7 +12,6 @@ import datetime as dt
 import re
 import uuid
 from datetime import UTC
-from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Prefetch, Q
@@ -754,22 +753,6 @@ def _teams(request) -> list:
                 .select_related("tenant", "fallback__user__profile", "holiday_calendar").order_by(NATURAL_NAME))
 
 
-def _holidays(teams, start, end, zones) -> list:
-    """The holidays from ``start`` to ``end``, each once, with whose they are."""
-    rows: dict = {}
-    for t in teams:
-        if t.holiday_calendar is None:
-            continue
-        named, zone = workday.holidays(t.holiday_calendar), ZoneInfo(zones[t.pk])
-        day, last = start.astimezone(zone).date(), end.astimezone(zone)
-        while sc.instant(day, 0, zone) < last:
-            if name := named(day):
-                rows.setdefault((day, name), []).append(str(t.pk))
-            day += sc.DAY
-    return [{"date": day, "name": name, "team_ids": ids}
-            for (day, name), ids in sorted(rows.items(), key=lambda r: r[0])]
-
-
 @extend_schema(
     summary="Who is on call, day by day", tags=["oncall"], responses=OpenApiTypes.OBJECT,
     parameters=[
@@ -805,7 +788,7 @@ def schedule(request):
             "shift_id": s.shift and str(s.shift),
             "instead_of": roster.named(found, s.instead_of), "rotation": s.rotation,
         } for t in teams for s in spans[t.pk]],
-        "holidays": _holidays(teams, start, end, found.zones),
+        "holidays": workday.holidays_of(teams, start, end, found.zones),
     })
 
 
