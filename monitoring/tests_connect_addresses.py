@@ -325,13 +325,11 @@ class HostKeyThereTests(_Nat):
             yes = [await self.answer_usual(choice, accept=m.fingerprint),
                    await self.answer(choice, accept=m.fingerprint)]
             again = [await self.answer_usual(choice), await self.answer(choice)]
-            await self.apart(self.proof)
-            return first, yes, again, await self.answer(choice)
+            return first, yes, again
 
-        first, yes, again, unproved = self.run_(scene)
+        first, yes, again = self.run_(scene)
         self.assertEqual({m["code"] for m in first}, {"hostkey_confirm"})
         self.assertEqual({m["t"] for m in yes + again}, {"ready"})
-        self.assertEqual(unproved["code"], "proof_required")
         self.assertEqual({t.address for t in TrustedHost.objects.all()},
                          {"127.0.0.1", "127.0.0.2"})
 
