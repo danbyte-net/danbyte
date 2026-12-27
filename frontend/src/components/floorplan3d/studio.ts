@@ -70,8 +70,8 @@ export interface StudioPanel {
  * both: AgX tone mapping (Blender's default view) at `exposure`; a
  * procedural photo-studio environment - a soft gray world lit by `panels`
  * (a softbox key over the front right, a fill card left, a low rim strip
- * behind, a top light, a broad dim card facing the front and a floor
- * bounce) - at `environment` strength, which is what metal reflects; a
+ * behind, a top light, a broad dim card facing the front, a floor bounce
+ * and low cards at the sides and behind) - at `environment` strength, which is what metal reflects; a
  * low ambient; one key light from the front right, a dim fill, and a
  * close top softbox over the back (`top`) whose falloff gives a lid its
  * gradient.
@@ -101,6 +101,11 @@ export const STUDIO_LIGHTS = {
     { position: [0, 5, 0.5], size: [4, 3], intensity: 1.8 },
     { position: [0, 0, -6], size: [9, 3], intensity: 0.7 },
     { position: [0, -4, 0], size: [8, 8], intensity: 0.15 },
+    // Low at both sides and behind: what bare metal sides mirror when one
+    // looks down at the model.
+    { position: [5, -2, 0], size: [7, 3], intensity: 0.4 },
+    { position: [-5, -2, 0], size: [7, 3], intensity: 0.4 },
+    { position: [0, -2, 5], size: [7, 3], intensity: 0.4 },
   ] as StudioPanel[],
   ambient: 0.15,
   key: { position: [-2.5, 3.2, -4] as V3, intensity: 1.6 },
