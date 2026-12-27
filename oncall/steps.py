@@ -52,10 +52,10 @@ from core.models import Tenant
 from core.tags import TAGS
 from core.tenant_lock import leave_out
 
-from . import roster
+from . import roster, workday
 from . import schedule as sc
 from .models import AlertDelivery as Delivery
-from .models import OnCallAlert, OnCallTeam, OnCallTurn
+from .models import OnCallAlert, OnCallTeam
 
 log = logging.getLogger("oncall.steps")
 
@@ -70,8 +70,12 @@ LEASE = dt.timedelta(minutes=5)
 MAX_TRIES = 3
 #: When nobody could be reached, the steps start again after this.
 NOBODY = dt.timedelta(hours=1)
-#: How far back a turn may have begun for a handover mail.
-HANDOVER_WINDOW = dt.timedelta(minutes=60)
+#: How long after its moment a mail about a turn still goes out.
+TURN_WINDOW = dt.timedelta(minutes=60)
+#: A turn that begins sooner than this gets no mail the day before.
+TOO_SHORT = dt.timedelta(minutes=60)
+#: How far back and ahead turns are looked at: over a week without a workday.
+TURN_LOOK = dt.timedelta(days=9)
 #: A mail to the person on call this fresh keeps the same alert out of the
 #: ordinary mail of the channel to the same address.
 FRESH = dt.timedelta(minutes=2)
@@ -83,6 +87,8 @@ LAST = 4
 
 ASKING = (Delivery.ON_CALL, Delivery.STANDBY, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
 WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address."}
+ABOUT_TURNS = (Delivery.BEFORE, Delivery.HANDOVER, Delivery.ENDED)
+MAILS_TURNS = Q(before_mail=True) | Q(handover_mail=True) | Q(end_mail=True)
 ALREADY = "Already has this alert from another team."
 
 _told_already: ContextVar[bool] = ContextVar("oncall_told_already", default=False)
@@ -608,6 +614,7 @@ class Mail:
     link_hash: str
     #: Filled in by :func:`oncall.mail.prepare`.
     next_minutes: int | None = None
+    #: ``{(team id, reason): {"start", "end", "next", "waiting"}}``
     turns: dict = field(default_factory=dict)
 
 
@@ -697,6 +704,14 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             rows = [d for d in rows if d not in late]
             if not rows:
                 return True
+        # The mail server was away for so long.
+        begun = [d for d in rows if d.reason == Delivery.BEFORE and d.turn_at <= now]
+        if begun:
+            Delivery.objects.filter(pk__in=[d.pk for d in begun]).update(
+                status=Delivery.SKIPPED, error="Not sent: the turn has begun.")
+            rows = [d for d in rows if d not in begun]
+            if not rows:
+                return True
         token, link_hash = make_token()
         for d in rows:
             d.status, d.claimed_at, d.link_hash = Delivery.SENDING, now, link_hash
@@ -781,40 +796,93 @@ def deliver(tenant_id, now=None) -> int:
         sent += 1
 
 
-# ─── handover ────────────────────────────────────────────────────────────────
+# ─── mails about turns ───────────────────────────────────────────────────────
 
-def _handovers(tenant_id, now) -> None:
-    """A mail to the person whose turn just began, from the turns that were
-    written down (:mod:`oncall.turns`). Somebody who goes on gets none, also
-    when the hours of the team were in between."""
-    since = now - HANDOVER_WINDOW
+@dataclass
+class Turn:
+    """One person on call for a team until it is somebody else, over the hours
+    the team doesn't work. ``contact`` is None when nobody is on call."""
+
+    contact: object
+    start: dt.datetime
+    end: dt.datetime
+
+
+def turns_in(spans) -> list[Turn]:
+    out: list[Turn] = []
+    for s in spans:
+        if s.state == sc.OFF_HOURS:
+            continue
+        who = s.contact if s.state == sc.ON else None
+        if out and out[-1].contact == who:
+            out[-1].end = s.end
+        else:
+            out.append(Turn(who, s.start, s.end))
+    return out
+
+
+def _due(team, turns, hours, now) -> list[tuple]:
+    """``[(reason, turn, turn_at)]``: the mails about turns that are due.
+    ``hours(contact)`` are the working hours that count, None for a contact that
+    is gone."""
+    on_call = next((t.contact for t in turns if t.start <= now < t.end), None)
+
+    def fresh(turn, moment) -> bool:
+        """Since the moment, or since the person was at work after it."""
+        if team.workday_mails:
+            moment = workday.at_work(hours(turn.contact), moment)
+        return moment <= now < moment + TURN_WINDOW
+
+    out = []
+    for turn in turns:
+        if turn.contact is None or hours(turn.contact) is None:
+            continue
+        if turn.start > now:
+            if not team.before_mail or turn.start <= now + TOO_SHORT:
+                continue
+            if team.workday_mails:
+                own = hours(turn.contact)
+                at = workday.day_before(own, turn.start)
+                due = at is not None and at <= now and workday.at_work(own, now) == now
+            else:
+                due = turn.start <= now + sc.DAY
+            if due:
+                out.append((Delivery.BEFORE, turn, turn.start))
+        # At this very moment: not written down yet, so the next minute.
+        elif turn.start < now < turn.end:
+            if team.handover_mail and turn.start > turns[0].start and fresh(turn, turn.start):
+                out.append((Delivery.HANDOVER, turn, turn.start))
+        elif turn.end < now and team.end_mail and turn.contact != on_call and (
+                fresh(turn, turn.end)):
+            out.append((Delivery.ENDED, turn, turn.end))
+    return out
+
+
+def _turn_mails(tenant_id, now) -> None:
+    """Queue the mails about turns: the day before, when one begins and when it
+    is over. What was, comes from the turns that were written down
+    (:mod:`oncall.turns`), what comes from the plan as it is now."""
     with _locked(tenant_id):
-        teams = {t.pk: t for t in teams_with_mail(tenant_id).filter(
-            handover_mail=True).select_related("tenant")}
-        begun = {r.team_id: r for r in OnCallTurn.objects.filter(
-            team__in=teams, state=sc.ON, start__gte=since, start__lte=now,
-        ).order_by("start")}  # the newest of each team stays
-        if not begun:
+        teams = list(teams_with_mail(tenant_id).filter(MAILS_TURNS).select_related("tenant"))
+        if not teams:
             return
-        done = {(d.team_id, d.contact_id): d.created_at for d in Delivery.objects.filter(
-            team__in=begun, reason=Delivery.HANDOVER, created_at__gte=since).order_by("created_at")}
-        book = roster.load([teams[pk] for pk in begun], now - sc.LOOK, now + sc.LOOK)
+        book, spans = roster.spans(teams, now - TURN_LOOK, now + TURN_LOOK, now)
+        done = defaultdict(list)
+        for d in Delivery.objects.filter(
+                team__in=teams, reason__in=ABOUT_TURNS, created_at__gte=now - TURN_LOOK):
+            done[d.team_id, d.contact_id, d.reason].append(d)
         messages = []
-        for pk, turn in begun.items():
-            span = book.rules[pk].at(now)[0]
-            if span.state != sc.ON or span.contact != turn.contact_id:
-                continue
-            at = done.get((pk, turn.contact_id))
-            if at is not None and at >= turn.start:
-                continue
-            before = OnCallTurn.objects.filter(
-                team=pk, state=sc.ON, start__lt=turn.start).order_by("-start").first()
-            # The first turn of a team counts when it begins now, not when the
-            # team was made in the middle of it.
-            if before.contact_id == turn.contact_id if before else span.start < since:
-                continue
-            messages.append(_message(tenant_id, teams[pk], book.contacts, turn.contact_id,
-                                     Delivery.HANDOVER, created_at=now))
+        for team in teams:
+            def hours(contact, zone=book.zones[team.pk]):
+                found = book.contacts.get(contact)
+                return found and workday.hours_of(found, zone)
+
+            for reason, turn, at in _due(team, turns_in(spans[team.pk]), hours, now):
+                if any(d.turn_at == at if reason == Delivery.BEFORE else d.created_at >= at
+                       for d in done[team.pk, turn.contact, reason]):
+                    continue
+                messages.append(_message(tenant_id, team, book.contacts, turn.contact, reason,
+                                         turn_at=at, created_at=now))
         Delivery.objects.bulk_create(messages)
 
 
@@ -826,7 +894,7 @@ def run(tenant_id, now=None) -> int:
         return 0
     when = now or timezone.now()
     _recover(tenant_id, when)
-    _handovers(tenant_id, when)
+    _turn_mails(tenant_id, when)
     _plan(tenant_id, when)
     return deliver(tenant_id, now)
 
@@ -839,8 +907,8 @@ def run_all(now=None) -> dict:
     tenants |= set(Delivery.objects.filter(
         status__in=[Delivery.QUEUED, Delivery.SENDING]).values_list("tenant_id", flat=True))
     tenants |= set(NotificationChannel.objects.filter(
-        enabled=True, kind="email", oncall_teams__handover_mail=True).values_list(
-        "tenant_id", flat=True))
+        enabled=True, kind="email", oncall_teams__in=OnCallTeam.objects.filter(MAILS_TURNS),
+    ).values_list("tenant_id", flat=True))
     out = {"mails": 0, "failed": 0}
     for tenant_id in tenants:
         try:

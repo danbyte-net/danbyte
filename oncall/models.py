@@ -100,6 +100,19 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         default=True, db_default=True,
         help_text="Mail the person whose turn begins.",
     )
+    before_mail = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Mail the person the day before the turn.",
+    )
+    end_mail = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Mail the person whose turn is over.",
+    )
+    workday_mails = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Send the mails about turns in the working hours of the person only. "
+        "Mails about alerts are always sent at once.",
+    )
 
     class Meta:
         verbose_name = "on-call team"
@@ -333,10 +346,11 @@ class AlertDelivery(About, models.Model):
     ON_CALL, STANDBY, SECOND = "on_call", "standby", "second"
     FALLBACK, GAP = "fallback", "gap"
     RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
+    BEFORE, ENDED = "before", "ended"
     REASONS = [
         (ON_CALL, "On call"), (STANDBY, "Standby"), (SECOND, "Second"), (FALLBACK, "Fallback"),
         (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
-        (HANDOVER, "Handover"), (TEST, "Test"),
+        (HANDOVER, "Handover"), (TEST, "Test"), (BEFORE, "Day before"), (ENDED, "End of turn"),
     ]
     QUEUED, SENDING, SENT, FAILED, SKIPPED = "queued", "sending", "sent", "failed", "skipped"
     STATUSES = [
@@ -367,6 +381,8 @@ class AlertDelivery(About, models.Model):
     #: With ``round`` that of the :class:`OnCallAlert`. Empty: not one of the steps.
     step = models.PositiveSmallIntegerField(null=True, blank=True)
     round = models.PositiveSmallIntegerField(default=1)
+    #: Of a mail about a turn: when it begins, or for ENDED when it ended.
+    turn_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=STATUSES, default=QUEUED)
     error = models.CharField(max_length=300, blank=True, default="")
     tries = models.PositiveSmallIntegerField(default=0)
@@ -389,7 +405,7 @@ class AlertDelivery(About, models.Model):
                 fields=["problem", "team", "round", "step"], name="uniq_problemdelivery_step",
                 condition=models.Q(problem__isnull=False, step__isnull=False,
                                    status__in=["queued", "sending", "sent"])),
-            # None of them: a handover or a test.
+            # None of them: a turn or a test.
             models.CheckConstraint(
                 name="alertdelivery_one_subject",
                 condition=models.Q(alert__isnull=True, problem__isnull=True)

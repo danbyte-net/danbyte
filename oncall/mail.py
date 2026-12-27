@@ -7,6 +7,8 @@ from django.utils import timezone
 
 from core import email as ek
 
+from . import roster
+from . import schedule as sc
 from .models import AlertDelivery as Delivery
 
 #: Alerts listed in one mail. The page of the link has them all.
@@ -102,27 +104,46 @@ def _table(alerts, heading="", title=alert_title) -> ek.Part:
 
 def prepare(mail) -> None:
     """Read what the mail says besides its rows: how long until the next person
-    is asked, and the turns that begin."""
-    from . import roster
+    is asked, and the turns that come, begin or are over."""
     from .models import OnCallAlert
-    from .steps import LAST, _about
+    from .steps import ABOUT_TURNS, LAST, _about, turns_in
 
     steps = {(d.subject_id, d.team_id): d.team.step_minutes
              for d in mail.rows if d.step and d.step < LAST}
     if steps and OnCallAlert.objects.filter(
             _about({k[0] for k in steps}), state=OnCallAlert.WAITING).exists():
         mail.next_minutes = min(steps.values())
-    teams = {d.team_id: d.team for d in mail.rows if d.reason == Delivery.HANDOVER}
-    if teams:
-        now = roster.now_of(list(teams.values()), timezone.now())
-        for pk, team in teams.items():
-            mail.turns[pk] = now[pk], OnCallAlert.objects.filter(
-                team=team, alert__status="firing").exclude(state=OnCallAlert.OVER).count()
+    about = [d for d in mail.rows if d.reason in ABOUT_TURNS]
+    if about:
+        now = timezone.now()
+        teams = list({d.team_id: d.team for d in about}.values())
+        first = min([now, *(d.turn_at for d in about if d.turn_at)]) - dt.timedelta(minutes=1)
+        book, spans = roster.spans(teams, first, now + sc.LOOK, now)
+        for d in about:
+            mail.turns[d.team_id, d.reason] = {
+                **_around(book, turns_in(spans[d.team_id]), d, now),
+                "waiting": OnCallAlert.objects.filter(
+                    team=d.team, alert__status="firing").exclude(state=OnCallAlert.OVER).count()}
+
+
+def _around(book, turns, d, now) -> dict:
+    """The turn a mail is about, and who comes after it. ``end`` is None when
+    nothing changes in the time looked at."""
+    if d.reason == Delivery.ENDED:
+        at, i = d.turn_at, next((n for n, t in enumerate(turns) if t.end > now), len(turns)) - 1
+    else:
+        at = d.turn_at if d.reason == Delivery.BEFORE else now
+        i = next((n for n, t in enumerate(turns) if t.start <= at < t.end), len(turns))
+    after = turns[i + 1] if i + 1 < len(turns) else None
+    turn = turns[i] if 0 <= i < len(turns) else None
+    end = at if d.reason == Delivery.ENDED else turn and after and turn.end
+    return {"start": at, "end": end, "next": after and {
+        "contact": roster.named(book, after.contact), "start": after.start}}
 
 
 def compose(mail) -> ek.Composed:
     """One mail about all of ``mail.rows``: the alerts and problems to take, then
-    what is over, root causes, and the turn that begins."""
+    what is over, root causes, and turns."""
     from auth_api.user_prefs import Clock
     from monitoring.notify import _alert_facts, _root_cause_text
 
@@ -133,7 +154,7 @@ def compose(mail) -> ek.Composed:
     over = _once([d for d in rows if d.reason == Delivery.RESOLVED])
     closed = _problems([d for d in rows if d.reason == Delivery.RESOLVED])
     causes = {(d.incident_id, d.reason): d for d in rows if d.incident_id}.values()
-    turns = [d for d in rows if d.reason == Delivery.HANDOVER]
+    turns = [d for d in rows if d.reason in _TURN]
     subjects, leads, parts = [], [], []
     path = action = ""
 
@@ -194,7 +215,7 @@ def compose(mail) -> ek.Composed:
         path = path or f"/monitoring/problems/{p.pk}"
         action = action or "Open the problem"
     for d in turns:
-        subject, said, facts = _turn(d.team, *mail.turns[d.team_id], clock)
+        subject, said, facts = _TURN[d.reason](d.team, mail.turns[d.team_id, d.reason], clock)
         subjects.append(subject)
         leads.append(said)
         parts.append(facts)
@@ -210,15 +231,45 @@ def _laid_out(subject, lead, parts, path, action, teams) -> ek.Composed:
         off=ek.Off("/monitoring/on-call", "Open on-call", "Monitoring, On-call"))
 
 
-def _turn(team, now, waiting, clock) -> tuple:
+def _then(turn) -> str:
+    return (turn["next"]["contact"] or {}).get("name", "Nobody") if turn["next"] else ""
+
+
+def _begins(team, turn, clock) -> tuple:
     """Subject, first line and facts of a turn that begins."""
-    after = now["next"]
     return (
         f"You are on call now: {team.name}", f"Your turn for {team.name} begins.",
         ek.facts([
-            ("Until", clock.at(now["end"])),
-            ("Then", (after["contact"] or {}).get("name", "Nobody") if after else ""),
-            ("Open alerts", waiting or "")]))
+            ("Until", clock.at(turn["end"]) if turn["end"] else ""),
+            ("Then", _then(turn)),
+            ("Open alerts", turn["waiting"] or "")]))
+
+
+def _comes(team, turn, clock) -> tuple:
+    start = clock.at(turn["start"])
+    return (
+        f"On call from {start}: {team.name}", f"You are on call for {team.name} from {start}.",
+        ek.facts([
+            ("From", start),
+            ("Until", clock.at(turn["end"]) if turn["end"] else ""),
+            ("Then", _then(turn))]))
+
+
+def _ended(team, turn, clock) -> tuple:
+    after = turn["next"]
+    if after is None or after["contact"] is None:
+        then = "Nobody is on call after you."
+    elif after["start"] > timezone.now():
+        then = f"{_then(turn)} is on call from {clock.at(after['start'])}."
+    else:
+        then = f"{_then(turn)} is on call now."
+    return (
+        f"Your on-call turn is over: {team.name}",
+        f"You are no longer on call for {team.name}. {then}",
+        ek.facts([("Ended", clock.at(turn["end"])), ("Open alerts", turn["waiting"] or "")]))
+
+
+_TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _ended}
 
 
 def compose_test(team, contact) -> ek.Composed:

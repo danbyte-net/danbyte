@@ -592,14 +592,18 @@ def _oncall(*rows, minutes=None):
 
     team = SimpleNamespace(name="Network", tenant=None)
     then = timezone.now() + timedelta(days=7)
-    turn = {"end": then, "next": {"contact": {"name": "Carla Rossi"}, "start": then}}
+    turn = {"start": timezone.now() + timedelta(days=1), "end": then, "waiting": 0,
+            "next": {"contact": {"name": "Carla Rossi"}, "start": then}}
+    over = {**turn, "end": timezone.now(), "next": {**turn["next"], "start": timezone.now()}}
     return compose(Mail(
         contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
         rows=[SimpleNamespace(
             reason=reason, step=step, alert=alert, alert_id=n if alert else None,
             incident=incident, incident_id=EXAMPLE_ID if incident else None, team=team,
             team_id=EXAMPLE_ID) for n, (reason, step, alert, incident) in enumerate(rows, 1)],
-        token="example", link_hash="", next_minutes=minutes, turns={EXAMPLE_ID: (turn, 0)}))
+        token="example", link_hash="", next_minutes=minutes, turns={
+            (EXAMPLE_ID, "before"): turn, (EXAMPLE_ID, "handover"): turn,
+            (EXAMPLE_ID, "ended"): over}))
 
 
 def _problem(**kw):
@@ -735,8 +739,12 @@ SAMPLES = [
     Sample("oncall_many", "On call: several alerts", _MO, _oncall_many),
     Sample("oncall_resolved", "On call: alert resolved", _MO, _oncall_over),
     Sample("oncall_root_cause", "On call: root cause", _MO, _oncall_cause),
+    Sample("oncall_before", "On call: your turn is coming", _MO,
+           lambda: _oncall(("before", None, None, None))),
     Sample("oncall_handover", "On call: your turn begins", _MO,
            lambda: _oncall(("handover", None, None, None))),
+    Sample("oncall_ended", "On call: your turn is over", _MO,
+           lambda: _oncall(("ended", None, None, None))),
     Sample("oncall_test", "On call: test", _MO, _oncall_test),
     Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
     Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),
