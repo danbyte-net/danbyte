@@ -73,13 +73,15 @@ export function NatAddressesSection({
   host: Pick<ConnectHost, "kind" | "id">
 }) {
   const rules = useHostAddresses(host).data?.nat_rules ?? []
-  const columns = useMemo(
-    () =>
-      buildNATRuleColumns<NATRule>({
-        include: ["outside", "inside", "name", "device", "status"],
-      }),
-    []
-  )
+  // The address first: that is what one looks for here.
+  const columns = useMemo(() => {
+    const cols = buildNATRuleColumns<NATRule>({
+      include: ["outside", "inside", "name", "device", "status"],
+    })
+    const [name, ...rest] = cols
+    rest.splice(2, 0, { ...name, header: "NAT rule" })
+    return rest
+  }, [])
   if (!rules.length) return null
   return (
     <section className="space-y-3">
