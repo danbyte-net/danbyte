@@ -38,7 +38,7 @@ from auth_api import rbac
 from oncall import steps
 from oncall.models import AlertDelivery, OnCallTeam
 
-from . import about, access, known, rules, when, work
+from . import about, access, known, when, work
 from .kinds import KINDS, as_uuid, find, live_names
 from .models import AFFECTED, RANK, Problem, ProblemEvent, ProblemReport
 
@@ -81,21 +81,11 @@ def _known(entry, workable, asked, via=None) -> dict:
     own = next((r for r in entry.mine if r.pk in asked), entry.mine[0] if entry.mine else None)
     return {
         "id": str(entry.id), "number": f"P-{entry.number}", "since": entry.since,
-        "state": entry.state, "team_name": p.team_name, "public_message": entry.message,
+        "state": entry.state, "team_name": entry.team_name, "public_message": entry.message,
         "reports": entry.reports, "mine": bool(entry.mine), "joined": entry.joined,
         "can_open": p.pk in workable, "report_id": own and str(own.pk),
         "waiting": own is not None and own.pk in asked, **({"via": via} if via else {}),
     }
-
-
-def _rule_that_answers(tenant, kind, obj):
-    """The rule of an object, when a report would reach somebody."""
-    loaded = rules.load(tenant)
-    rule = rules.rules_for(tenant, kind, [obj.pk], loaded).get(obj.pk)
-    if rule is None:
-        return None
-    mine = next(r for r in loaded if r.pk == rule.pk)
-    return None if when.rule_problems(tenant, [mine])[rule.pk] else rule
 
 
 @extend_schema(summary="Report a problem on this object?", tags=["problems"],
@@ -107,7 +97,7 @@ def for_object(request):
     what is known already. 404 when they may not view the object."""
     tenant = _tenant(request)
     kind, obj = _object(request, tenant, request.query_params)
-    now, rule = timezone.now(), _rule_that_answers(tenant, kind, obj)
+    now, rule = timezone.now(), when.rule_that_answers(tenant, kind, obj)
     looked_at = None
     if rule is not None:
         zone = when.zone_of(rule.team)
@@ -164,7 +154,7 @@ def open_objects(request):
 def my_access(request):
     tenant, user = _tenant(request), request.user
     works = access.works(request, tenant)
-    teams = OnCallTeam.objects.filter(tenant=tenant).order_by("name") if works else []
+    teams = access.teams_for(request, tenant).order_by("name") if works else []
     # Whoever only reports has no use for the rules, although they may read them.
     keeps = any(rbac.has_action(user, tenant, "problemrule", a) for a in ("add", "change"))
     return Response({
@@ -224,7 +214,7 @@ def reports(request):
     said.is_valid(raise_exception=True)
     data = said.validated_data
     kind, obj = _object(request, tenant, data)
-    rule = _rule_that_answers(tenant, kind, obj)
+    rule = when.rule_that_answers(tenant, kind, obj)
     if rule is None:
         raise ValidationError({"detail": "Nobody is set to receive problems on this object."})
     try:
@@ -245,7 +235,7 @@ def reports(request):
 
 def _talk(rows) -> dict:
     """``{report id: its questions and answers}``, oldest first. A question to
-    everybody is only for those who had reported by then."""
+    everybody is only for those who had reported by then, on that problem."""
     out: dict = {r.pk: [] for r in rows}
     if not rows:
         return out
@@ -253,9 +243,9 @@ def _talk(rows) -> dict:
     for r in rows:
         of[r.problem_id].append(r)
     for e in E.objects.filter(problem__in=of, kind__in=[E.ASKED, E.REPLIED]).filter(
-            Q(report__in=out) | Q(report__isnull=True)).order_by("created_at"):
+            Q(report__in=out) | Q(asked_of__overlap=list(out))).order_by("created_at"):
         for r in of[e.problem_id]:
-            if e.report_id == r.pk or (e.report_id is None and e.created_at >= r.created_at):
+            if e.report_id == r.pk or r.pk in e.asked_of:
                 out[r.pk].append(e)
     return out
 
@@ -275,6 +265,7 @@ def _mine(request, tenant, rows) -> list[dict]:
 
 def _my_row(r, workable: bool, events) -> dict:
     p, over = r.problem, r.works_at is not None
+    team = p.team_name if workable else r.team_name
 
     def after(at) -> bool:
         """Only what came after their own report, or it would tell that there
@@ -288,14 +279,14 @@ def _my_row(r, workable: bool, events) -> dict:
         status = p.NEW
     said = [{
         "id": str(e.pk), "at": e.created_at, "from": "team" if e.kind == E.ASKED else "me",
-        "name": p.team_name if e.kind == E.ASKED else r.reporter_name, "text": e.text,
+        "name": team if e.kind == E.ASKED else r.reporter_name, "text": e.text,
     } for e in events]
     is_open = p.is_open and not over
     return {
         "id": str(r.pk), "number": r.code, "problem_id": str(p.pk) if workable else None,
         "object": {"object_type": r.object_type, "id": str(r.object_id), "name": r.object_name},
         "text": r.text, "affected": r.affected, "created_at": r.created_at, "status": status,
-        "team_name": p.team_name,
+        "team_name": team,
         "public_message": p.public_message if is_open and after(p.message_at) else "",
         "solved_at": work.closed_at(r), "solved_text": "" if over else p.solved_text,
         "talk": said, "waiting": is_open and bool(said) and said[-1]["from"] == "team",
@@ -351,6 +342,11 @@ ORDERINGS = {
     "status": "status", "reports": "n_reports", "taken_at": "taken_at", "solved_at": "solved_at",
     "affected": "loud",
 }
+
+
+def is_number(raw: str) -> bool:
+    """Digits that ``int`` takes: a superscript two is one to ``isdigit``."""
+    return raw.isascii() and raw.isdigit()
 
 
 def _choices(raw: str, allowed, name: str) -> list[str]:
@@ -414,7 +410,7 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         if params.get("mine") in ("1", "true"):
             rows = rows.filter(is_mine=True)
         if raw := params.get("taken_by"):
-            if raw != "me" and not raw.isdigit():
+            if raw != "me" and not is_number(raw):
                 raise ValidationError({"taken_by": "Give the id of an account, or me."})
             rows = rows.filter(taken_by=self.request.user.pk if raw == "me" else int(raw))
         if search := params.get("search", "").strip():
@@ -526,7 +522,7 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     def hand_over(self, request, pk=None):
         class Said(serializers.Serializer):
             team_id = serializers.PrimaryKeyRelatedField(
-                source="team", queryset=OnCallTeam.objects.filter(tenant=_tenant(request)))
+                source="team", queryset=access.teams_for(request, _tenant(request)))
 
         return self._do(Said, work.hand_over)
 
@@ -595,7 +591,7 @@ def _search(text: str) -> Q:
     reports = ProblemReport.objects.filter(problem=OuterRef("pk"))
     q = Q(object_name__icontains=text) | Q(Exists(reports.filter(text__icontains=text)))
     number = text.lower().removeprefix("p-")
-    if number.isdigit() and len(number) < 10:
+    if is_number(number) and len(number) < 10:
         q |= Q(number=int(number)) | Q(Exists(reports.filter(number=int(number))))
     return q
 
@@ -642,7 +638,7 @@ def join(request, pk):
     said = JoinSerializer(data=request.data)
     said.is_valid(raise_exception=True)
     problem = Problem.objects.filter(tenant=tenant, pk=pk).first()
-    if (problem is None or not known.visible_ids(request, tenant, [problem])
+    if (problem is None or not known.knows(request, tenant, problem)
             or find(request.user, tenant, problem.object_type, problem.object_id) is None):
         raise NotFound()
     try:

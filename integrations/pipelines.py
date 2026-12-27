@@ -127,8 +127,9 @@ def step_context(run, step_no: int) -> dict:
 
 
 def pipeline_covers(pipeline, slug: str) -> bool:
-    types = pipeline.object_types or ["device"]
-    return "*" in types or slug in types
+    from auth_api.object_types import announced
+
+    return announced(pipeline.object_types or ["device"], slug)
 
 
 def start(pipeline, object_ids, *, object_type="device", trigger="deploy", user=None,

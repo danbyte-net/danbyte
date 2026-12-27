@@ -627,7 +627,7 @@ def _problem_news(kind, text=""):
     def make():
         from problems.tell import reporter_mail, reporter_words
 
-        report = SimpleNamespace(code="P-123", object_name="kbh-srv4")
+        report = SimpleNamespace(code="P-123", object_name="kbh-srv4", team_name="Servers")
         words = reporter_words(SimpleNamespace(kind=kind, text=text, problem=_problem()), report)
         return reporter_mail(words, report, "/monitoring/problems?tab=mine")
     return make
@@ -740,7 +740,7 @@ SAMPLES = [
     Sample("oncall_test", "On call: test", _MO, _oncall_test),
     Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
     Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),
-    Sample("problem_asked", "A question about your problem", _MO,
+    Sample("problem_asked", "A message about your problem", _MO,
            _problem_news("asked", "Does it happen to everybody in the office?")),
     Sample("problem_solved", "Your problem is solved", _MO,
            _problem_news("solved", "The disk was full.")),

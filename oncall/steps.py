@@ -35,7 +35,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from django.db import connection, transaction
-from django.db.models import Exists, F, OuterRef, Q, prefetch_related_objects
+from django.db.models import (
+    BooleanField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    Max,
+    OuterRef,
+    Q,
+    prefetch_related_objects,
+)
 from django.utils import timezone
 
 from auth_api.avatars import avatar_for
@@ -148,12 +157,13 @@ def _about(ids) -> Q:
 
 
 def _quiet_until(row, zone, moment) -> dt.datetime | None:
-    """Until when nobody is asked about a problem, by the hours of its rule."""
+    """Until when nobody is asked about a problem, by the hours of its rule and
+    its team."""
     if row.problem_id is None:
         return None
     from problems.when import quiet_until
 
-    return quiet_until(row.problem.rule, row.problem.affected, zone, moment)
+    return quiet_until(row.problem.rule, row.team, row.problem.affected, zone, moment)
 
 
 def _message(tenant_id, team, contacts, contact_id, reason, **more) -> Delivery:
@@ -331,15 +341,21 @@ def _close(rows, now) -> list:
     if not rows:
         return []
     _drop(rows, {r.pk: "resolved" if r.alert_id else "closed" for r in rows})
-    loud, told, out = _loud(rows, now), set(), []
+    loud, told, heard, out = _loud(rows, now), set(), {}, []
     if any(r.problem_id for r in rows):
         from problems.models import closed_by
 
-        told |= closed_by({r.problem_id for r in rows if r.problem_id})
+        about = {r.problem_id for r in rows if r.problem_id}
+        told |= closed_by(about)
+        # It may have been closed and opened before.
+        heard = {(p, c): at for p, c, at in Delivery.objects.filter(
+            problem__in=about, reason=Delivery.RESOLVED).values_list(
+            "problem", "contact").annotate(at=Max("created_at"))}
     for d in Delivery.objects.filter(
             _about(loud), step__isnull=False, contact__isnull=False,
             status__in=(Delivery.SENDING, Delivery.SENT)).select_related("contact", "team"):
-        if (d.subject_id, d.contact_id) not in told:
+        before = heard.get((d.subject_id, d.contact_id))
+        if (d.subject_id, d.contact_id) not in told and (before is None or d.created_at > before):
             told.add((d.subject_id, d.contact_id))
             out.append(_message(d.tenant_id, d.team, {d.contact_id: d.contact}, d.contact_id,
                                 Delivery.RESOLVED, alert_id=d.alert_id, problem_id=d.problem_id,
@@ -472,18 +488,37 @@ def _begin(tenant_id, alerts, channels, now) -> None:
         ignore_conflicts=True, batch_size=500)
 
 
-def begin_problem(problem, now=None) -> None:
-    """Start the steps of a problem in its team, or start them again. Inside the
-    transaction that changes the problem; the caller sees to :func:`run`."""
+def begin_problem(problem, now=None, at=None) -> None:
+    """Start the steps of a problem in its team, or start them again, ``at`` a
+    moment or now. Inside the transaction that changes the problem; the caller
+    sees to :func:`run`."""
     now = now or timezone.now()
+    at = at or now
     with _locked(problem.tenant_id):
         row, made = OnCallAlert.objects.get_or_create(
             problem=problem, team=problem.team,
-            defaults={"tenant_id": problem.tenant_id, "next_at": now})
+            # A mail from before, from the team that had it, doesn't count.
+            defaults={"tenant_id": problem.tenant_id, "next_at": at, "round_at": now})
         if not made:
             _drop([row], {row.pk: "asked again"})
-            _again(row, now, now)
+            _again(row, now, at)
             row.save(update_fields=["state", "step", "round", "round_at", "next_at"])
+
+
+def last_asked(problem):
+    """When somebody of its team was asked last."""
+    return Delivery.objects.filter(
+        problem=problem, team=problem.team_id, step__isnull=False,
+        status__in=Delivery.LIVE).aggregate(at=Max("created_at"))["at"]
+
+
+def all_asked(problem, before) -> bool:
+    """Whether its team has no step left, and was asked last before ``before``."""
+    row = OnCallAlert.objects.filter(problem=problem, team=problem.team_id).first()
+    if row is None or row.state in (row.WAITING, row.STOPPED):
+        return row is None
+    at = last_asked(problem)
+    return at is None or at < before
 
 
 def end_problem(problem) -> None:
@@ -632,8 +667,14 @@ def _claim(tenant_id, now) -> Mail | bool | None:
         waiting = Delivery.objects.filter(tenant_id=tenant_id, status=Delivery.QUEUED)
         busy = Delivery.objects.filter(
             tenant_id=tenant_id, contact__isnull=False, claimed_at__gt=now - SPACING,
-        ).exclude(reason=Delivery.TEST).values("contact")
-        first = waiting.exclude(contact__in=busy).order_by("created_at", "pk").first()
+        ).exclude(reason=Delivery.TEST)
+        # A mail about a problem never holds up one about an alert.
+        about_problem = Q(problem__isnull=False)
+        first = waiting.exclude(
+            contact__in=busy.exclude(about_problem).values("contact")).exclude(
+            about_problem, contact__in=busy.values("contact")).order_by(
+            ExpressionWrapper(about_problem, output_field=BooleanField()),
+            "created_at", "pk").first()
         if first is None:
             return None
         if first.contact_id is None:

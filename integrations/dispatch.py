@@ -282,8 +282,9 @@ def _slug_for(instance):
 
 def target_covers(target, slug: str) -> bool:
     """object_types defaults to [device] when unset."""
-    types = target.object_types or ["device"]
-    return "*" in types or slug in types
+    from auth_api.object_types import announced
+
+    return announced(target.object_types or ["device"], slug)
 
 
 def auto_fire(instance, slug: str | None = None) -> None:

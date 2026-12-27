@@ -120,7 +120,8 @@ class StepTests(Base):
                                        ("everybody", "several", False)):
             with self.subTest(night):
                 self.rule.night, self.rule.hours = night, hours
-                quiet = when.quiet_until(self.rule, affected, when.zone_of(self.net), timezone.now())
+                quiet = when.quiet_until(self.rule, self.net, affected, when.zone_of(self.net),
+                                         timezone.now())
                 self.assertEqual(quiet is None, asked)
 
     def test_joined_by_everybody_at_night_answers_now(self):
@@ -361,7 +362,7 @@ class WorkTests(Base):
         row = self.do(f"{P}mine/{row['id']}/reply/", 200, text="Monday")
         self.assertEqual(([t["from"] for t in row["talk"]], row["waiting"]), (["team", "me"], False))
         self.assertFalse(self.about(self.dev)["problems"][0]["waiting"])
-        self.assertTrue(Notification.objects.filter(user=self.lead, title__startswith="Answer")
+        self.assertTrue(Notification.objects.filter(user=self.lead, title__startswith="Message on")
                         .exists())
         self.login(self.lead)
         got = self.do(f"{self.url}message/", 200, text="")

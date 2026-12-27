@@ -55,6 +55,14 @@ def grant_covers(object_types, slug: str) -> bool:
     return "*" in types and slug not in WILDCARD_EXCLUDED
 
 
+def announced(object_types, slug: str) -> bool:
+    """Whether what listens to changes of ``object_types`` - a webhook, an
+    automation target, a pipeline - hears of ``slug``. Never of
+    :data:`PERSONAL_TYPES`, whatever it lists: they may be hidden from others."""
+    types = object_types or []
+    return slug not in PERSONAL_TYPES and ("*" in types or slug in types)
+
+
 # Which capability verbs a *specific* type actually honours - only these are
 # advertised for that type in the permission form, so the UI never offers e.g.
 # "reveal on a Site". A type absent here advertises the CRUD verbs alone. The

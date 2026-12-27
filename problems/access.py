@@ -15,9 +15,10 @@ from django.utils import timezone
 from api.models import Contact
 from audit.api import scope_generic_links
 from auth_api import rbac
-from auth_api.object_types import model_for
-from auth_api.permissions import can_manage_admin
+from auth_api.object_types import grant_covers, model_for
+from auth_api.permissions import can_manage_admin, user_perms
 from oncall import roster
+from oncall.api import teams_of
 from oncall.models import OnCallShift, OnCallTeam
 
 from .models import Problem
@@ -49,7 +50,23 @@ def my_teams(user, tenant) -> set:
 
 
 def sees_all(user, tenant) -> bool:
-    return user.is_superuser or can_manage_admin(user, tenant)
+    """Whoever manages the accounts of the whole tenant. Of one site isn't
+    enough: the problems of the others are none of theirs."""
+    if user.is_superuser:
+        return True
+    if not can_manage_admin(user, tenant):
+        return False
+    return "users.manage" in user_perms(user) or any(
+        "change" in (p.actions or []) and grant_covers(p.object_types, "user")
+        and not p.constraints and not p.sites.all()
+        for p in rbac.applicable_permissions(user, tenant))
+
+
+def teams_for(request, tenant):
+    """The teams a problem can be handed to: those this person may view, and
+    their own."""
+    return OnCallTeam.objects.filter(tenant=tenant).filter(
+        Q(pk__in=teams_of(request).values("pk")) | Q(pk__in=my_teams(request.user, tenant)))
 
 
 def problems_of(request, tenant, action: str = "view"):

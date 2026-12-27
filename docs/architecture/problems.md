@@ -64,19 +64,23 @@ Somebody who may not know gets the same answers as if nobody had reported anythi
 | It works again | Closed for them in both cases. The team only sees a line when others still have it |
 | Time | Mails and steps run in a job in both cases, so the answer doesn't take longer |
 
+Their report keeps two things for this. `team_name` is the team they reported to: an earlier hand-over doesn't show, a later one does. `rule` is the rule of the object they reported. After a merge somebody knows of the problem only when both that rule and the rule of the problem allow it, so a merge never shows more.
+
 `HiddenTests` compares the answers on an object with a hidden problem to those on one without.
 
 ## Who may work on it {#access}
 
 The people of a team see and work on the problems of their team without another right. Being in the team is: fallback, second, in the rotation or on standby in it, or with a shift that isn't over, by the contact that is linked to the account.
 
-Others need the right on *Problems*, reach the site, and may view the object. **"Everything" (`*`) doesn't include this right.** Otherwise each user of the built-in Read-only group would read what colleagues wrote, and hidden problems wouldn't be hidden. Whoever manages the tenant sees all.
+Others need the right on *Problems*, reach the site, and may view the object. **"Everything" (`*`) doesn't include this right.** Otherwise each user of the built-in Read-only group would read what colleagues wrote, and hidden problems wouldn't be hidden. Whoever manages the accounts of the whole tenant sees all. A right on accounts that is limited to sites doesn't count.
 
-The change log has problems, rules and settings. It doesn't have what people wrote in their reports. Problems are in no export. Rules can be exported, not imported.
+A problem can be handed to the teams somebody may view, and to their own.
+
+The change log has problems, rules and settings. The entries of a problem are for who can open it. Webhooks, automation targets and pipelines never hear of a problem, also not with "Everything" (`PERSONAL_TYPES`). It doesn't have what people wrote in their reports. Problems are in no export. Rules can be exported, not imported.
 
 ## Two at the same time {#races}
 
-A report takes an advisory lock on the object, then looks for an open problem. So two people at the same moment give one problem. Every change locks the row of the problem and looks at it again. A merge locks both in the order of their ids. The lock of the on-call steps is always taken last.
+A report takes an advisory lock on the object, then looks for an open problem. So two people at the same moment give one problem. Every change locks the row of the problem and looks at it again. A merge locks both in the order of their ids. A message to all reporters remembers for which reports it was (`asked_of`), so the merge doesn't show it to the others. The lock of the on-call steps is always taken last.
 
 ## On-call {#on-call}
 
@@ -90,8 +94,13 @@ A problem goes through the steps of [on-call](on-call.md#alerts), beside alerts.
 | Hears that it is over | Everybody who got it | Only when nobody took it, and not who closed it |
 
 - A joined report sends nothing. When it says that everybody is affected, and no report before it did, the steps start again.
-- **Hours.** The rule says when a problem may wake somebody: when everybody is affected, always, or never. This is asked at every step. A problem reported at 15:55 doesn't go on to the second at 16:10 when the hours end at 16:00. It starts again when they begin. `looked_at` is that moment. A team that waits for its own hours is never asked outside them, also when everybody is affected or the rule says always. Whoever took a problem hears by the bell only when it becomes everybody.
-- The link of the mail takes the problem, as the contact. The page shows what stood in the mail.
+- **Hours.** The rule says when a problem may wake somebody: when everybody is affected, always, or never. This is asked at every step. A problem reported at 15:55 doesn't go on to the second at 16:10 when the hours end at 16:00. It starts again when they begin.
+- **A team that waits for its own hours** is never asked outside them, also when everybody is affected or the rule says always. Somebody is asked at the first moment in both the hours of the rule and of the team, and `looked_at` is that moment. When there is none within two weeks, the rule answers `never_open` and nobody can report. A problem that is open when that happens goes by the hours of the team alone. A new rule for such a team has no hours unless they are given.
+- **A new report on a problem nobody took** asks the team again when all steps are done and the last mail is four hours old. When nobody in the team can be reached any more, the problem goes to the team of the rule that counts now.
+- **Reopened by the reporter.** This counts in the limit of 20 reports an hour. Closing and opening in turn asks the team at most once an hour. Who was told that it is over isn't told again without a new mail before it.
+- **Beside alerts.** One person gets a mail at most once a minute. A mail about a problem doesn't count for the next alert, and alerts go first.
+- Whoever took a problem hears by the bell only when it becomes everybody.
+- The link of the mail takes the problem, as the contact. The page shows what stood in the mail. It leaves out a problem that is with another team by now. The mail also links to each problem; that page needs a login.
 
 ## Who hears what {#mail}
 

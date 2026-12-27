@@ -30,7 +30,7 @@ from auth_api import rbac
 from core.models import Tag
 from oncall.models import OnCallTeam
 
-from . import rules, when
+from . import access, rules, when
 from .kinds import KINDS, as_uuid
 from .models import ProblemRule, ProblemRulePick, ProblemSettings
 
@@ -111,8 +111,9 @@ class RuleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
         write_only=True)
     picks = serializers.SerializerMethodField()
     problem = serializers.SerializerMethodField(
-        help_text="Why reports would reach nobody: team_empty, mail_off, or limit_gone (all of "
-                  "what a field was set to has been deleted). Empty: they arrive.")
+        help_text="Why reports would reach nobody: team_empty, mail_off, limit_gone (all of what "
+                  "a field was set to has been deleted), or never_open (the hours of the rule and "
+                  "of the team never meet). Empty: they arrive.")
 
     #: The lists the change log doesn't see by itself.
     LISTS = {"sites": "sites", "roles": "device roles", "device_types": "device types",
@@ -272,6 +273,9 @@ class RuleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
         last = ProblemRule.objects.filter(tenant=validated["tenant"]).aggregate(
             last=Max("position"))["last"]
         validated["position"] = 0 if last is None else last + 1
+        if when.team_hours(validated["team"]):
+            # Those of the team count anyway, and the default ones may never meet them.
+            validated.setdefault("hours", {})
         return self._save(lambda: super(RuleSerializer, self).create(validated), {})
 
     def update(self, instance, validated):
@@ -511,11 +515,8 @@ class SettingsSerializer(serializers.ModelSerializer):
 @permission_classes([IsAuthenticated])
 def settings(request):
     """For whoever manages the tenant."""
-    from auth_api.permissions import can_manage_admin
-
     tenant = _get_active_tenant(request)
-    if tenant is None or not (
-            request.user.is_superuser or can_manage_admin(request.user, tenant)):
+    if tenant is None or not access.sees_all(request.user, tenant):
         raise PermissionDenied()
     row = ProblemSettings.of(tenant)
     if request.method == "PATCH":

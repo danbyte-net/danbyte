@@ -39,6 +39,10 @@ class Known:
     def since(self):
         return self.problem.created_at if self.full else self.mine[0].created_at
 
+    @property
+    def team_name(self) -> str:
+        return self.problem.team_name if self.full else self.mine[0].team_name
+
     def _told(self, at) -> bool:
         return at is not None and (self.full or at >= self.mine[0].created_at)
 
@@ -57,23 +61,14 @@ class Known:
         return self.full and bool(self.mine) and self.mine[0].number != self.problem.number
 
 
-def visible_ids(request, tenant, problems) -> set:
-    """Of ``problems``, those this person may know of. A few queries for any
-    number."""
-    problems = {p.pk: p for p in problems}
-    if not problems:
-        return set()
-    out = set(problems_of(request, tenant).filter(pk__in=problems).values_list("pk", flat=True))
-    rest = [p for p in problems.values() if p.pk not in out]
-    if not rest:
-        return out
+def _shown_rules(request, tenant, ids) -> set:
+    """Of these rules, those whose problems this person may know of. A rule that
+    is gone may have hidden its problems, so None is never one of them."""
     default = ProblemSettings.of(tenant)
     rules = {r.pk: r for r in ProblemRule.objects.filter(
-        pk__in={p.rule_id for p in rest}).only("pk", "visible")}
-    # A rule that is gone may have hidden its problems: then only the team knows.
-    how = {p.pk: (rules[p.rule_id].visible or default.visible) if p.rule_id in rules else ""
-           for p in rest}
-    out |= {pk for pk, said in how.items() if said == ALL}
+        pk__in=set(ids) - {None}).only("pk", "visible")}
+    how = {pk: r.visible or default.visible for pk, r in rules.items()}
+    out = {pk for pk, said in how.items() if said == ALL}
     if SOME in how.values():
         mine = set(request.user.groups.values_list("pk", flat=True))
         chosen: dict = defaultdict(set)
@@ -83,18 +78,43 @@ def visible_ids(request, tenant, problems) -> set:
             chosen[rule].add(group)
         shared = set(default.visible_groups.values_list("pk", flat=True)) if (
             not default._state.adding and default.visible == SOME) else set()
-        for p in rest:
-            if how[p.pk] == SOME:
-                groups = chosen[p.rule_id] if rules[p.rule_id].visible == SOME else shared
-                if groups & mine:
-                    out.add(p.pk)
+        for pk, rule in rules.items():
+            if how[pk] == SOME and (chosen[pk] if rule.visible == SOME else shared) & mine:
+                out.add(pk)
     return out
+
+
+class _Sight:
+    """What this person may know of some reports. Their right on the problem
+    says it, or else two rules: that of the problem, and that of the object of
+    the report. So a merge shows nothing to somebody who didn't know of it."""
+
+    def __init__(self, request, tenant, rows):
+        problems = {r.problem_id for r in rows}
+        self.by_right = set(problems_of(request, tenant).filter(
+            pk__in=problems).values_list("pk", flat=True)) if problems else set()
+        rest = [r for r in rows if r.problem_id not in self.by_right]
+        self.rules = _shown_rules(
+            request, tenant, {x for r in rest for x in (r.rule_id, r.problem.rule_id)}
+        ) if rest else set()
+
+    def of(self, r) -> bool:
+        return r.problem_id in self.by_right or (
+            r.rule_id in self.rules and r.problem.rule_id in self.rules)
+
+
+def knows(request, tenant, problem) -> bool:
+    """Whether this person may know of ``problem``, on its own object."""
+    rows = list(problem.reports.filter(
+        object_type=problem.object_type, object_id=problem.object_id).select_related("problem"))
+    sight = _Sight(request, tenant, rows)
+    return any(sight.of(r) for r in rows)
 
 
 def _entries(request, tenant, rows) -> dict:
     """``{object id: [Known]}``, newest first, from reports of one kind."""
     problems = {r.problem_id: r.problem for r in rows}
-    full = visible_ids(request, tenant, problems.values())
+    sight = _Sight(request, tenant, rows)
     by_object: dict = defaultdict(lambda: defaultdict(list))
     for r in sorted(rows, key=lambda r: (r.created_at, r.number)):
         by_object[r.object_id][r.problem_id].append(r)
@@ -103,8 +123,9 @@ def _entries(request, tenant, rows) -> dict:
         known = []
         for problem, reports in found.items():
             mine = [r for r in reports if r.reporter_id == request.user.pk and r.works_at is None]
-            if problem in full:
-                known.append(Known(problems[problem], mine, True, len(reports)))
+            seen = [r for r in reports if sight.of(r)]
+            if seen:
+                known.append(Known(problems[problem], mine, True, len({*seen, *mine})))
             elif mine:
                 known.append(Known(problems[problem], mine, False, len(mine)))
         if known:

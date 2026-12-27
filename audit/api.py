@@ -235,7 +235,7 @@ def _visibility_q(request):
     """:func:`_granted_q` without the history of the contacts that are
     somebody the caller may not see (auth_api.people_scope). A deleted
     contact can't be told apart any more, so it is left out too."""
-    q = _granted_q(request)
+    q = _known_problems(request, _granted_q(request))
     people = people_now()
     if q is None or people.everyone:
         return q
@@ -245,6 +245,22 @@ def _visibility_q(request):
         people.contacts(), tenant=_get_active_tenant(request),
     ).annotate(key=Cast("pk", CharField())).values("key")
     return q & (~Q(object_type="api.contact") | Q(object_id__in=seen))
+
+
+def _known_problems(request, q):
+    """``q`` without the history of reported problems the caller can't open: the
+    right on problems doesn't reach one on an object they may not view
+    (problems.access)."""
+    from auth_api import rbac
+    from problems.access import problems_of, sees_all
+
+    user, tenant = request.user, _get_active_tenant(request)
+    if q is None or tenant is None or not rbac.has_action(
+            user, tenant, "problem", "view") or sees_all(user, tenant):
+        return q
+    seen = problems_of(request, tenant).order_by().annotate(
+        key=Cast("pk", CharField())).values("key")
+    return q & (~Q(object_type="problems.problem") | Q(object_id__in=seen))
 
 
 def _granted_q(request):

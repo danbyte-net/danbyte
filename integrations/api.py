@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
+from auth_api.object_types import PERSONAL_TYPES
 from core.hidden_fields import PermissionHiddenFieldsMixin
 from core.stored_secret import require_again
 from scripting.models import Script
@@ -61,6 +62,8 @@ class WebhookSerializer(serializers.ModelSerializer):
     def validate_object_types(self, value):
         if not isinstance(value, list) or not value:
             raise serializers.ValidationError("Pick at least one object type.")
+        if set(map(str, value)) & set(PERSONAL_TYPES):
+            raise serializers.ValidationError("Reported problems are not sent to webhooks.")
         return value
 
     def validate(self, attrs):

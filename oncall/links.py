@@ -46,8 +46,8 @@ def make_token() -> tuple[str, str]:
 
 
 def _messages(token, now) -> list:
-    """The messages about alerts and problems of the mail this link is from. Empty when it is
-    none, or has ended."""
+    """The messages about alerts and problems of the mail this link is from. Empty
+    when it is none, or has ended."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         return []
     rows = list(Delivery.objects.filter(
@@ -58,6 +58,8 @@ def _messages(token, now) -> list:
         "alert__watched_endpoint", "alert__acknowledged_by", "alert__acknowledged_by_contact",
         "problem",
     ).order_by("alert__opened_at", "alert"))
+    # One that is with another team by now isn't theirs to take or to read.
+    rows = [d for d in rows if d.problem_id is None or d.problem.team_id == d.team_id]
     if not rows or all(_over(d.subject) for d in rows):
         return []
     contact = rows[0].contact
@@ -117,7 +119,7 @@ def _problem(problem) -> dict:
     """What stood in the mail, and who has it now."""
     first = problem.first_report()
     return {
-        "number": problem.code, "object": problem.object_name, "text": first.text if first else "",
+        "id": str(problem.pk), "number": problem.code, "object": problem.object_name, "text": first.text if first else "",
         "affected": problem.affected, "reported_at": problem.created_at,
         "state": "resolved" if not problem.is_open else
                  "acknowledged" if problem.taken_at else "open",
@@ -151,7 +153,8 @@ def _acknowledge(rows) -> None:
     contact = rows[0].contact
     with cause(f"{contact.name}, from an on-call mail"):
         for problem in {d.problem_id: d.problem for d in rows if d.problem_id}.values():
-            take(problem, Actor(contact=contact), only_new=True)
+            take(problem, Actor(contact=contact), only_new=True,
+                 teams={d.team_id for d in rows if d.problem_id == problem.pk})
     with transaction.atomic():
         mine = Alert.objects.select_for_update(of=("self",), no_key=True).filter(
             pk__in={d.alert_id for d in rows}, status="firing", acknowledged_at__isnull=True,
