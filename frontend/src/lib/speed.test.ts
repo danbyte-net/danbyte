@@ -131,6 +131,7 @@ describe("the speed scale", () => {
       "100M",
       "1G",
       "2.5G",
+      "5G",
       "10G",
       "25G",
       "40G",
@@ -144,7 +145,8 @@ describe("the speed scale", () => {
     expect(speedTier(500).label).toBe("100M")
     expect(speedTier(999).label).toBe("100M")
     expect(speedTier(1_000).label).toBe("1G")
-    expect(speedTier(5_000).label).toBe("2.5G")
+    expect(speedTier(2_500).label).toBe("2.5G")
+    expect(speedTier(5_000).label).toBe("5G")
     expect(speedTier(50_000).label).toBe("40G")
     expect(speedTier(1_600_000).label).toBe("400G+")
   })

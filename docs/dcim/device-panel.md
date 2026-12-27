@@ -33,7 +33,7 @@ items.
 
 | Color of a port | Means |
 |---|---|
-| By speed, on the scale under the panel | It has a cable, or SNMP reports it up |
+| By speed, on the scale under the panel | It has a cable, or SNMP reports it up. In 3D also a port that is marked as connected |
 | Red | SNMP reports it down |
 | Amber | It is reserved |
 | Only an outline | It is free |

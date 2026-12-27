@@ -307,6 +307,7 @@ export function modelPortHex(
     id: string | null
     enabled: boolean
     connected: boolean
+    cable_state?: string
     speed: string
     type: string
   } | null,
@@ -316,7 +317,8 @@ export function modelPortHex(
   if (observed) return liveHex(observed)
   return portHex({
     enabled: fp.enabled,
-    cable: fp.connected,
+    // Marked as connected: in use, only its cable isn't recorded.
+    cable: fp.connected || fp.cable_state === "marked",
     speed: fp.speed,
     type: fp.type,
   })

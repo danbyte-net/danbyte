@@ -64,8 +64,9 @@ import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
  * A port with a part seated in it (port-plugs) draws its wash on the
  * part's front - the transceiver's nose, the cord's mating face - not at
  * the cage mouth behind it, while the parts are ghosted and whenever it
- * is hovered or selected; ghosted or outlining every port, the rims draw
- * thicker. The depth test stays on: a marker never shows through the
+ * is hovered or selected. Its rim always stands on the part's front, so the
+ * colour shows round a plug or transceiver that covers the opening. Round a
+ * part, over ghosted ones and outlining every port, the rims draw thicker. The depth test stays on: a marker never shows through the
  * chassis from behind or the side.
  */
 
@@ -188,6 +189,7 @@ export function ModelPortMarkers({
           depthToBox(portLocal(fp.p!, size), fp.n!, size)
         ),
         front: plugOverlay?.fronts.get(fp.name) ?? 0,
+        seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
         shape: markerShape(
           {
             n: fp.n!,
@@ -374,6 +376,8 @@ interface Shaped {
   /** How far out of the opening the part seated in it ends (m): where
    * its wash moves to (plug-overlay). */
   front?: number
+  /** A part is seated in it: the thicker rim, round the part. */
+  seated?: boolean
 }
 
 /**
@@ -458,7 +462,7 @@ function MarkerMesh<TPick extends Shaped>({
   const groups = useMemo(() => {
     const byKey = new Map<string, number[]>()
     placed.forEach((pk, i) => {
-      const k = shapeKey(pk.shape)
+      const k = `${shapeKey(pk.shape)}${pk.seated ? "|seated" : ""}`
       const list = byKey.get(k)
       if (list) list.push(i)
       else byKey.set(k, [i])
@@ -468,7 +472,7 @@ function MarkerMesh<TPick extends Shaped>({
       members,
       geo: openingGeometries(
         placed[members[0]].shape,
-        thickRim,
+        thickRim || placed[members[0]].seated,
         Math.min(...members.map((i) => rooms[i]))
       ),
     }))
@@ -498,7 +502,10 @@ function MarkerMesh<TPick extends Shaped>({
     const hit = hitRef.current
     if (!hit) return
     placed.forEach((pk, i) => {
-      const rim = Math.min(rimWidth(pk.shape.w, pk.shape.h, thickRim), rooms[i])
+      const rim = Math.min(
+        rimWidth(pk.shape.w, pk.shape.h, thickRim || pk.seated),
+        rooms[i]
+      )
       const box = markerBox(pk.shape)
       hit.setMatrixAt(
         i,
@@ -654,7 +661,10 @@ function OpeningGroup({
       fill.setMatrixAt(j, pose(pk, LIFT_M + out, f, f))
       fill.setColorAt(j, _c.set(look.fill ?? "#000000"))
       const r = look.rim ? 1 : 0
-      rim.setMatrixAt(j, pose(pk, RIM_LIFT_M + out, r, r))
+      rim.setMatrixAt(
+        j,
+        pose(pk, RIM_LIFT_M + Math.max(out, pk.front ?? 0), r, r)
+      )
       rim.setColorAt(j, _c.set(look.rim ?? "#000000"))
     })
     for (const im of [fill, rim]) {

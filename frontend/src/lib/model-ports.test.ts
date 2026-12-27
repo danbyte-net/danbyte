@@ -225,6 +225,9 @@ describe("room markers", () => {
     expect(modelPortHex({ ...fp, id: null })).toBe(MODEL_PORT_UNDEFINED)
     const free = modelPortHex(fp)
     const cabled = modelPortHex({ ...fp, connected: true, speed: "10G" })
+    const marked = { ...fp, cable_state: "marked", speed: "10G" }
+    expect(modelPortHex(marked)).toBe(cabled)
+    expect(modelPortHex({ ...marked, enabled: false })).not.toBe(cabled)
     const down = modelPortHex(fp, { oper_status: "down", admin_status: "up" })
     expect(new Set([free, cabled, down]).size).toBe(3)
     expect(modelPortHex({ ...fp, enabled: false })).not.toBe(cabled)
