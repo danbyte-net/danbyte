@@ -1,7 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { api, type Bookmark, type BookmarkFolder } from "@/lib/api"
+import {
+  api,
+  type Bookmark,
+  type BookmarkFolder,
+  type Paginated,
+} from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { currentUrl } from "@/lib/moved-pages"
+
+const atCurrentUrls = (d: Paginated<Bookmark>) => ({
+  ...d,
+  results: d.results.map((b) => ({ ...b, url: currentUrl(b.url) })),
+})
 
 /** The person's saved pages, backed by /api/bookmarks/: those every tenant has, and
  * the ones of this tenant. */
@@ -10,6 +21,7 @@ export function useBookmarks() {
   const q = useQuery({
     queryKey: ["bookmarks"],
     queryFn: () => apiAll<Bookmark>("/api/bookmarks/"),
+    select: atCurrentUrls,
     staleTime: 60_000,
   })
   const folders = useQuery({

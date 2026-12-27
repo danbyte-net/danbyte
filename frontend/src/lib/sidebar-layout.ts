@@ -7,6 +7,8 @@
 // everyone - in its shipped position, shown - instead of staying hidden.
 // Hiding is a menu convenience only; routes and permissions are unaffected.
 
+import { currentUrl } from "@/lib/moved-pages"
+
 export interface SidebarLayout {
   v: 1
   /** Section ids in the user's order. */
@@ -30,8 +32,15 @@ export const EMPTY_LAYOUT: SidebarLayout = {
   items: {},
 }
 
+/** Ids, each once. A page that moved since has the address it has now. */
 const strings = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []
+  Array.isArray(v)
+    ? [
+        ...new Set(
+          v.filter((x): x is string => typeof x === "string").map(currentUrl)
+        ),
+      ]
+    : []
 
 /** A stored value as a layout, or null when there is none (or it is not one
  * this client understands - the menu then shows as shipped). */
