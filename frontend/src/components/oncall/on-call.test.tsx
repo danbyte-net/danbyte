@@ -629,6 +629,7 @@ it("says who stays on call until a change begins, and changes it now", async () 
         now: {
           state: "on",
           contact: ANN,
+          standby: BEN,
           start: null,
           end: null,
           reason: null,
@@ -640,6 +641,8 @@ it("says who stays on call until a change begins, and changes it now", async () 
     />
   )
   await screen.findByText(/Ann Holm stays on call until/)
+  const row = screen.getByText("Now").closest("tr")!
+  expect(row.textContent).toContain(BEN.name)
   fireEvent.click(screen.getByRole("button", { name: "Change now" }))
   expect(screen.queryByText(/stays on call until/)).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }))

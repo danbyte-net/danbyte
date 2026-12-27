@@ -205,6 +205,7 @@ export function RotationFields({
   clock,
   holder,
   holderUntil,
+  holderStandby,
   errors,
 }: {
   draft: RotationDraft
@@ -219,6 +220,8 @@ export function RotationFields({
   holder?: OnCallContact | null
   /** When somebody else is on call, by that plan. */
   holderUntil?: string
+  /** The standby of who has the turn now. */
+  holderStandby?: OnCallContact | null
   errors: Partial<Record<string, string>>
 }) {
   const { settings, today } = useDateFormat()
@@ -443,14 +446,18 @@ export function RotationFields({
                     flex: true,
                     cell: (t) => personOf(t.member),
                   },
-                  ...(d.members.some((m) => d.standbys[m])
+                  ...(d.members.some((m) => d.standbys[m]) ||
+                  (waits && holderStandby)
                     ? [
                         {
                           id: "standby",
                           header: "Standby",
                           flex: true,
-                          cell: (t: { member: string }) => {
-                            const s = d.standbys[t.member]
+                          cell: (t: { member: string; start: string }) => {
+                            const s =
+                              t.start === ""
+                                ? holderStandby?.id
+                                : d.standbys[t.member]
                             return s ? personOf(s) : dash
                           },
                         },

@@ -459,6 +459,7 @@ export function OnCallTeamForm({
               clock={clock}
               holder={holderOf(d)}
               holderUntil={team?.now?.next?.start}
+              holderStandby={team?.now?.standby}
               errors={refused === d.key ? fieldErrors : {}}
             />
           ))}
