@@ -12,6 +12,8 @@ import {
   nextTurns,
   reachNow,
   refreshIn,
+  rotationHoursProblems,
+  rotationLines,
   rotationOn,
   sortNow,
   sourceText,
@@ -299,4 +301,59 @@ it("says which mails about turns go out", () => {
   expect(
     turnMailsText({ before_mail: true, end_mail: true, workday_mails: true })
   ).toBe("Day before, end, in working hours")
+})
+
+describe("several rotations", () => {
+  const all = (...spans: [string, string][]) =>
+    Object.fromEntries(Array.from({ length: 7 }, (_, d) => [String(d), spans]))
+  const DAY = { name: "Day", hours: all(["08:00", "20:00"]) }
+  const NIGHT = {
+    name: "Night",
+    hours: all(["00:00", "08:00"], ["20:00", "24:00"]),
+  }
+
+  it("have no problem when they share the day", () => {
+    expect(rotationHoursProblems([DAY, NIGHT], {})).toEqual([])
+    expect(rotationHoursProblems([], {})).toEqual([])
+  })
+
+  it("say when nobody is on call, within the hours of the team", () => {
+    const late = { name: "Day", hours: all(["10:00", "20:00"]) }
+    expect(rotationHoursProblems([late, NIGHT], {})).toEqual([
+      "Nobody is on call: Mon-Sun 08:00-10:00.",
+    ])
+    expect(
+      rotationHoursProblems([late, NIGHT], all(["12:00", "16:00"]))
+    ).toEqual([])
+  })
+
+  it("say when two are on call, and which one counts", () => {
+    const long = { name: "Day", hours: all(["08:00", "22:00"]) }
+    expect(rotationHoursProblems([NIGHT, long], {})).toEqual([
+      "Night and Day are both on call: Mon-Sun 20:00-22:00. Day then counts.",
+    ])
+  })
+
+  it("one that always counts fills in for the others", () => {
+    const always = { name: "Base", hours: {} }
+    expect(rotationHoursProblems([always, NIGHT], {})).toEqual([])
+    expect(
+      rotationHoursProblems([always, { name: "X", hours: {} }], {})
+    ).toEqual([
+      "Base and X are both on call: Mon-Sun 00:00-24:00. Base then counts.",
+    ])
+  })
+
+  it("are the newest of each name that has begun", () => {
+    const row = (id: string, name: string, starts_on: string) =>
+      ({ id, name, starts_on }) as OnCallRotation
+    const rows = [
+      row("a", "Night", "2027-01-01"),
+      row("b", "Day", "2027-01-01"),
+      row("c", "Night", "2027-02-01"),
+    ]
+    const ids = (day?: string) => rotationLines(rows, day).map((r) => r.id)
+    expect(ids()).toEqual(["b", "c"])
+    expect(ids("2027-01-15")).toEqual(["b", "a"])
+  })
 })

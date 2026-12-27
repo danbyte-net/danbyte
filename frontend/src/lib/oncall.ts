@@ -43,6 +43,10 @@ export interface OnCallMember extends OnCallContact {
 export interface OnCallRotation {
   id: string
   team_id: string
+  /** Rotations with the same name follow each other; others count beside it. */
+  name?: string
+  /** When it counts. Empty: always. */
+  hours?: BusinessHours
   /** The day of the first handover, `YYYY-MM-DD`. */
   starts_on: string
   /** "08:00", on the clock of the team's zone. */
@@ -73,6 +77,7 @@ export interface OnCallTeam {
   end_mail?: boolean
   /** Mails about turns only in the working hours of the person. */
   workday_mails?: boolean
+  holiday_calendar?: { id: string; name: string } | null
   /** Null: the next in the rotation. */
   second: OnCallContact | null
   /** Straight to the fallback, without a second. */
@@ -85,6 +90,7 @@ export interface OnCallTeam {
     start: string | null
     end: string | null
     reason: OnCallReason | null
+    rotation?: string
     next: OnCallNext | null
   } | null
   tags?: Tag[]
@@ -128,11 +134,19 @@ export interface OnCallSpan {
   reason: OnCallReason | null
   shift_id: string | null
   instead_of: OnCallContact | null
+  rotation?: string
+}
+
+export interface OnCallHoliday {
+  date: string
+  name: string
+  team_ids: string[]
 }
 
 export interface OnCallSchedule {
   teams: (OnCallTeamMini & { timezone: string })[]
   spans: OnCallSpan[]
+  holidays?: OnCallHoliday[]
 }
 
 export interface OnCallGap {
@@ -154,6 +168,8 @@ export interface OnCallNowTeam extends OnCallTeamMini {
   /** Outside the hours, and alerts go to the fallback. */
   uses_fallback: boolean
   fallback: OnCallContact
+  /** The rotation that counts now, of a team with several. */
+  rotation?: string
   next: OnCallNext | null
 }
 
@@ -312,11 +328,12 @@ export function minutesText(minutes: number): string {
     .join(" ")
 }
 
-/** "Cover for Jonas Keller", "Rotation", "Shift". */
+/** "Cover for Jonas Keller", "Rotation Night", "Shift". */
 export function sourceText(
-  span: Pick<OnCallSpan, "source" | "instead_of">
+  span: Pick<OnCallSpan, "source" | "instead_of" | "rotation">
 ): string {
-  if (span.source === "rotation") return "Rotation"
+  if (span.source === "rotation")
+    return `Rotation ${span.rotation ?? ""}`.trim()
   if (span.source === "shift") return "Shift"
   if (!span.source) return ""
   return span.instead_of ? `Cover for ${span.instead_of.name}` : "Cover"
@@ -547,4 +564,87 @@ export function rotationOn(
   day: string
 ): OnCallRotation | null {
   return newestRotation(rotations.filter((r) => r.starts_on <= day))
+}
+
+/** The newest rotation of each name, by name: those that count beside each
+ * other. With `day`, the ones that count on it. */
+export function rotationLines(
+  rotations: readonly OnCallRotation[],
+  day?: string
+): OnCallRotation[] {
+  const names = [...new Set(rotations.map((r) => r.name ?? ""))]
+  return names
+    .sort(naturalCompare)
+    .map((name) => {
+      const own = rotations.filter((r) => (r.name ?? "") === name)
+      return day ? rotationOn(own, day) : newestRotation(own)
+    })
+    .filter((r) => r !== null)
+}
+
+const WEEK = 7 * 24 * 60
+
+const minuteOf = (t: string) =>
+  Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+const clockAt = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`
+
+/** Per minute of the week, whether it is in the hours. */
+function minutesIn(hours: BusinessHours): boolean[] {
+  const all = Object.values(hours).every((spans) => spans.length === 0)
+  const out = Array<boolean>(WEEK).fill(all)
+  for (const [day, spans] of Object.entries(hours))
+    for (const [from, to] of spans)
+      out.fill(
+        true,
+        Number(day) * 1440 + minuteOf(from),
+        Number(day) * 1440 + minuteOf(to)
+      )
+  return out
+}
+
+function hoursWhere(test: (minute: number) => boolean): BusinessHours {
+  const out: BusinessHours = {}
+  for (let day = 0; day < 7; day++) {
+    const spans: [string, string][] = []
+    for (let m = 0; m < 1440; m++) {
+      if (!test(day * 1440 + m)) continue
+      const from = m
+      while (m < 1440 && test(day * 1440 + m)) m++
+      spans.push([clockAt(from), clockAt(m)])
+    }
+    if (spans.length) out[String(day)] = spans
+  }
+  return out
+}
+
+/** What is wrong with the hours of rotations beside each other: times nobody
+ * has, and times two of them have. One that always counts fills in for the
+ * others. */
+export function rotationHoursProblems(
+  rotations: readonly { name: string; hours: BusinessHours }[],
+  team: BusinessHours
+): string[] {
+  if (rotations.length === 0) return []
+  const open = minutesIn(team)
+  const rows = rotations.map((r) => ({
+    name: r.name || "the other rotation",
+    always: Object.keys(r.hours).length === 0,
+    minutes: minutesIn(r.hours),
+  }))
+  const out: string[] = []
+  const gap = hoursWhere((m) => open[m] && !rows.some((r) => r.minutes[m]))
+  if (Object.keys(gap).length) out.push(`Nobody is on call: ${hoursText(gap)}.`)
+  rows.forEach((a, i) => {
+    for (const b of rows.slice(i + 1)) {
+      if (a.always !== b.always) continue
+      const both = hoursWhere((m) => open[m] && a.minutes[m] && b.minutes[m])
+      if (!Object.keys(both).length) continue
+      const first = naturalCompare(a.name, b.name) <= 0 ? a.name : b.name
+      out.push(
+        `${a.name} and ${b.name} are both on call: ${hoursText(both)}. ${first} then counts.`
+      )
+    }
+  })
+  return out
 }

@@ -1,19 +1,13 @@
 import { useMemo, useRef, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { BusinessHours } from "@/lib/api"
-import { addDays, dayIn, formatDateTime, useDateFormat } from "@/lib/datetime"
-import {
-  WEEKDAY_NAMES,
-  newestRotation,
-  nextHandoverDay,
-  nextTurns,
-  weekdayOf,
-} from "@/lib/oncall"
+import type { BusinessHours, HolidayCalendar, Paginated } from "@/lib/api"
+import { useDateFormat } from "@/lib/datetime"
+import { rotationHoursProblems, rotationLines } from "@/lib/oncall"
 import type { OnCallRotation, OnCallTeam } from "@/lib/oncall"
-import { mondayOf } from "@/lib/oncall-calendar"
 import { useSaveObject } from "@/lib/save-object"
 import { useSiteOptions } from "@/lib/use-site-options"
 import { useTimezoneOptions } from "@/lib/use-timezones"
@@ -27,7 +21,6 @@ import {
   FormColumn,
   FormColumns,
   FormCombobox,
-  FormDate,
   FormFooter,
   FormRow,
   FormSection,
@@ -35,12 +28,20 @@ import {
   FormTags,
   FormText,
   FormTextarea,
-  FormTime,
   useFieldErrors,
 } from "@/components/forms"
-import { dash } from "@/components/cells/dash"
+import { Button } from "@/components/ui/button"
 import { SimpleTable } from "@/components/ui/simple-table"
-import { MembersField } from "./members-field"
+import {
+  RotationFields,
+  changesTurns,
+  draftOf,
+  hoursOf,
+  isMoved,
+  newDraft,
+  turnDaysOf,
+} from "./rotation-fields"
+import type { RotationDraft } from "./rotation-fields"
 import { useOnCallPeople, useOnCallTeams, useRefreshOnCall } from "./use-oncall"
 
 /** Colors for new teams, in turn, that stay apart on the calendar. */
@@ -54,37 +55,6 @@ const TEAM_COLORS = [
   "#65a30d",
   "#4f46e5",
 ]
-
-const LENGTHS = [
-  { value: "1", label: "Day" },
-  { value: "7", label: "Week" },
-  { value: "14", label: "Two weeks" },
-  { value: "other", label: "Other" },
-]
-
-const PREVIEW = 4
-
-/** The rotation's people, whoever is next first: a change starts with the
- * first of the list, and somebody added at the end then changes no turn. */
-function upNext(r: OnCallRotation, zone: string, now: number): string[] {
-  const ids = r.members.map((m) => m.id)
-  const next = nextTurns(r, zone, now, 2).find((t) => Date.parse(t.start) > now)
-  const at = next ? ids.indexOf(next.member.id) : 0
-  return [...ids.slice(at), ...ids.slice(0, at)]
-}
-
-/** The day of that weekday near `day`: one to come for a change, and for a new
- * rotation one that has begun, so that somebody is on call at once. */
-function onWeekday(
-  day: string,
-  weekday: number,
-  today: string,
-  isNew: boolean
-) {
-  const there = addDays(mondayOf(day), weekday)
-  if (isNew) return day <= today && there > today ? addDays(there, -7) : there
-  return there < today ? addDays(there, 7) : there
-}
 
 export function OnCallTeamForm({
   team,
@@ -116,31 +86,40 @@ export function OnCallTeamForm({
   /** The clock the handovers are on; the tenant's isn't always known here. */
   const clock = zone || team?.effective_timezone || settings.timezone
 
-  // The rotation this form changes, and the one that will be saved: from
-  // another day it is a new one, and the old one stands until then.
-  const base = newestRotation(team?.rotations ?? [])
-  const [before] = useState(() => (base ? upNext(base, clock, Date.now()) : []))
-  const [members, setMembers] = useState(before)
-  const [standbysBefore] = useState(() =>
-    Object.fromEntries(
-      (base?.members ?? []).map((m) => [m.id, m.standby?.id ?? null])
-    )
-  )
-  const [standbys, setStandbys] =
-    useState<Record<string, string | null>>(standbysBefore)
-  const [length, setLength] = useState(
-    LENGTHS.some((l) => l.value === String(base?.turn_days ?? 7))
-      ? String(base?.turn_days ?? 7)
-      : "other"
-  )
-  const [days, setDays] = useState(String(base?.turn_days ?? 7))
-  const turnDays = length === "other" ? Number(days) : Number(length)
-  const [time, setTime] = useState(base?.handover_time.slice(0, 5) ?? "08:00")
-  const [start, setStart] = useState(() => {
-    if (!base) return mondayOf(today)
-    if (base.starts_on > today) return base.starts_on
-    return nextHandoverDay(base, clock, Date.now())
+  // The rotations beside each other, each as it will be saved.
+  const [rotations, setRotations] = useState<RotationDraft[]>(() => {
+    const lines = rotationLines(team?.rotations ?? [])
+    return lines.length
+      ? lines.map((r) => draftOf(r, clock, today))
+      : [newDraft("new-0", today)]
   })
+  const [removed, setRemoved] = useState<RotationDraft[]>([])
+  const added = useRef(0)
+  const several = rotations.length > 1
+
+  const addRotation = () => {
+    const key = `new-${++added.current}`
+    setRotations((rows) => {
+      const only = rows.length === 1 ? rows[0] : null
+      // The usual reason for a second one is the night.
+      return only && only.when === "always"
+        ? [
+            { ...only, name: only.name || "Day", when: "daily" },
+            newDraft(key, today, {
+              name: "Night",
+              when: "daily",
+              from: "20:00",
+              to: "08:00",
+              time: "20:00",
+            }),
+          ]
+        : [...rows, newDraft(key, today)]
+    })
+  }
+  const removeRotation = (d: RotationDraft) => {
+    setRotations((rows) => rows.filter((x) => x.key !== d.key))
+    if (d.base) setRemoved((rows) => [...rows, d])
+  }
 
   const [hours, setHours] = useState<BusinessHours>(asRecord(team?.hours))
   const [limited, setLimited] = useState(
@@ -159,36 +138,91 @@ export function OnCallTeamForm({
   const [beforeMail, setBeforeMail] = useState(team?.before_mail ?? false)
   const [endMail, setEndMail] = useState(team?.end_mail ?? false)
   const [workdayMails, setWorkdayMails] = useState(team?.workday_mails ?? false)
+  const [holidays, setHolidays] = useState(team?.holiday_calendar?.id ?? null)
+  const calendars = useQuery({
+    queryKey: ["holiday-calendars"],
+    queryFn: () =>
+      api<Paginated<HolidayCalendar>>(
+        "/api/monitoring/holiday-calendars/?page_size=200"
+      ),
+    // Who may not see them keeps the one that is set.
+    retry: false,
+  })
+  const calendarOptions = (
+    calendars.data?.results ??
+    (team?.holiday_calendar ? [team.holiday_calendar] : [])
+  ).map((c) => ({ value: c.id, label: c.name }))
   const [tagIds, setTagIds] = useState(team?.tags?.map((t) => t.id) ?? [])
   const [customFields, setCustomFields] = useState(team?.custom_fields ?? {})
 
   const known = useMemo(
     () => [
-      ...(base?.members ?? []),
-      ...(base?.members ?? []).map((m) => m.standby),
+      ...(team?.rotations ?? []).flatMap((r) => [
+        ...r.members,
+        ...r.members.map((m) => m.standby),
+      ]),
       team?.second,
       team?.fallback,
     ],
-    [base, team]
+    [team]
   )
   const people = useOnCallPeople(known)
 
-  const changed =
-    !base ||
-    members.join() !== before.join() ||
-    members.some((m) => (standbys[m] ?? null) !== standbysBefore[m]) ||
-    turnDays !== base.turn_days ||
-    time !== base.handover_time.slice(0, 5)
-  // A rotation that has not begun may be moved to another day.
-  const moved = !!base && base.starts_on > today && start !== base.starts_on
-  const writesRotation = members.length > 0 && (changed || moved)
+  const writesTurns = (d: RotationDraft) =>
+    d.members.length > 0 && (changesTurns(d) || isMoved(d, today))
+  const isRenamed = (d: RotationDraft) =>
+    !!d.base && d.name.trim() !== (d.base.name ?? "")
+  const writesRotation =
+    removed.length > 0 || rotations.some((d) => writesTurns(d) || isRenamed(d))
 
   /** The team made by a save whose rotation was then refused: the next try
    * changes it, and doesn't add a second one. */
   const made = useRef<OnCallTeam | null>(null)
+  /** What such a save got done of the rotations: the ids it made by key, and
+   * the ids it deleted. */
+  const madeRotations = useRef(new Map<string, string>())
+  const gone = useRef(new Set<string>())
+  /** The rotation that was refused; its errors stand with it. */
+  const [refused, setRefused] = useState<string | null>(null)
+
+  const saveRotation = async (teamId: string, d: RotationDraft) => {
+    const ids: string[] = []
+    // One at a time: two of them could be the same new contact.
+    const standbyIds: (string | null)[] = []
+    for (const m of d.members) {
+      ids.push(await people.contactId(m))
+      const s = d.standbys[m]
+      standbyIds.push(s ? await people.contactId(s) : null)
+    }
+    const body = JSON.stringify({
+      team_id: teamId,
+      name: d.name.trim(),
+      hours: hoursOf(d),
+      starts_on: d.start,
+      handover_time: d.time,
+      turn_days: turnDaysOf(d),
+      member_ids: ids,
+      standby_ids: standbyIds,
+    })
+    const same =
+      madeRotations.current.get(d.key) ??
+      (d.base && (isMoved(d, today) || d.base.starts_on === d.start)
+        ? d.base.id
+        : null)
+    if (same)
+      await api(`/api/oncall/rotations/${same}/`, { method: "PATCH", body })
+    else {
+      const row = await api<OnCallRotation>("/api/oncall/rotations/", {
+        method: "POST",
+        body,
+      })
+      madeRotations.current.set(d.key, row.id)
+    }
+  }
 
   const save = useMutation({
     mutationFn: async () => {
+      setRefused(null)
       const target = team ?? made.current
       const saved = await saveObject<OnCallTeam>({
         objectType: "oncall.oncallteam",
@@ -208,6 +242,7 @@ export function OnCallTeamForm({
           before_mail: beforeMail,
           end_mail: endMail,
           workday_mails: workdayMails,
+          holiday_calendar_id: holidays,
           second_id:
             then === "person" && second ? await people.contactId(second) : null,
           skip_second: then === "fallback",
@@ -217,31 +252,32 @@ export function OnCallTeamForm({
         },
       })
       made.current = saved
-      if (writesRotation) {
-        const ids: string[] = []
-        // One at a time: two of them could be the same new contact.
-        const standbyIds: (string | null)[] = []
-        for (const m of members) {
-          ids.push(await people.contactId(m))
-          const s = standbys[m]
-          standbyIds.push(s ? await people.contactId(s) : null)
-        }
-        const body = JSON.stringify({
-          team_id: saved.id,
-          starts_on: start,
-          handover_time: time,
-          turn_days: turnDays,
-          member_ids: ids,
-          standby_ids: standbyIds,
-        })
-        const same = base && (moved || base.starts_on === start) ? base : null
-        if (same)
-          await api(`/api/oncall/rotations/${same.id}/`, {
+      for (const d of removed)
+        for (const r of team?.rotations ?? [])
+          if (
+            (r.name ?? "") === (d.base?.name ?? "") &&
+            !gone.current.has(r.id)
+          ) {
+            await api<void>(`/api/oncall/rotations/${r.id}/`, {
+              method: "DELETE",
+            })
+            gone.current.add(r.id)
+          }
+      // All names first: a new rotation may take the name another one had.
+      for (const d of rotations)
+        if (d.base && isRenamed(d)) {
+          setRefused(d.key)
+          await api(`/api/oncall/rotations/${d.base.id}/`, {
             method: "PATCH",
-            body,
+            body: JSON.stringify({ name: d.name.trim() }),
           })
-        else await api("/api/oncall/rotations/", { method: "POST", body })
-      }
+        }
+      for (const d of rotations)
+        if (writesTurns(d)) {
+          setRefused(d.key)
+          await saveRotation(saved.id, d)
+        }
+      setRefused(null)
       return saved
     },
     onSuccess: (saved) => {
@@ -258,12 +294,6 @@ export function OnCallTeamForm({
     },
   })
 
-  const preview = nextTurns(
-    { starts_on: start, handover_time: time, turn_days: turnDays, members },
-    clock,
-    Date.now(),
-    PREVIEW
-  )
   const personOf = (id: string) => {
     const o = people.optionOf(id)
     return (
@@ -273,8 +303,23 @@ export function OnCallTeamForm({
       </span>
     )
   }
-  const hasStandby = members.some((m) => standbys[m])
-  const inTeamZone = { ...settings, timezone: clock }
+  const filled = rotations.filter((d) => d.members.length > 0)
+  const hasStandby = filled.some((d) => d.members.some((m) => d.standbys[m]))
+  const hoursProblems = rotationHoursProblems(
+    filled.map((d) => ({ name: d.name.trim(), hours: hoursOf(d) })),
+    limited ? hours : {}
+  )
+  const names = rotations.map((d) => d.name.trim().toLowerCase())
+  const rotationsReady = rotations.every((d) =>
+    d.members.length > 0
+      ? turnDaysOf(d) >= 1 &&
+        !!d.start &&
+        (!several || !!d.name.trim()) &&
+        (d.when !== "weekly" || Object.keys(d.weekly).length > 0)
+      : !d.base && !several
+  )
+  const sameName = several && new Set(names).size < names.length
+  const teamErrors = refused ? {} : fieldErrors
 
   return (
     <form
@@ -295,21 +340,21 @@ export function OnCallTeamForm({
               placeholder="Network"
               value={name}
               onChange={setName}
-              error={fieldErrors.name}
+              error={teamErrors.name}
             />
             <FormTextarea
               label="Description"
               rows={2}
               value={description}
               onChange={setDescription}
-              error={fieldErrors.description}
+              error={teamErrors.description}
             />
             <FormRow>
               <FormColor
                 label="Color"
                 value={color}
                 onChange={setColor}
-                error={fieldErrors.color}
+                error={teamErrors.color}
               />
               <FormCombobox
                 label="Site"
@@ -322,7 +367,7 @@ export function OnCallTeamForm({
                 disabled={!!sites.lockedId}
                 noneLabel="All sites"
                 placeholder="All sites"
-                error={fieldErrors.site_id}
+                error={teamErrors.site_id}
               />
             </FormRow>
             <FormCombobox
@@ -332,7 +377,18 @@ export function OnCallTeamForm({
               options={zones}
               noneLabel="The tenant's"
               placeholder="The tenant's"
-              error={fieldErrors.timezone}
+              error={teamErrors.timezone}
+            />
+            <FormCombobox
+              label="Holidays"
+              info="These days are shown on the calendar. Mails about turns don't count them as workdays."
+              value={holidays}
+              onChange={setHolidays}
+              options={calendarOptions}
+              noneLabel="None"
+              placeholder="None"
+              emptyText="Make a holiday calendar under Monitoring, SLAs."
+              error={teamErrors.holiday_calendar_id}
             />
           </FormSection>
 
@@ -352,7 +408,7 @@ export function OnCallTeamForm({
                   label="Hours"
                   value={hours}
                   onChange={setHours}
-                  error={fieldErrors.hours}
+                  error={teamErrors.hours}
                 />
                 <FormSelect
                   label="Outside these hours"
@@ -364,7 +420,7 @@ export function OnCallTeamForm({
                     { value: "wait", label: "Wait until the hours start" },
                     { value: "fallback", label: "Go to the fallback" },
                   ]}
-                  error={fieldErrors.outside_hours}
+                  error={teamErrors.outside_hours}
                 />
               </>
             )}
@@ -372,137 +428,48 @@ export function OnCallTeamForm({
         </FormColumn>
 
         <FormColumn>
-          <FormSection title="Rotation" card>
-            <MembersField
-              value={members}
-              onChange={setMembers}
-              standbys={standbys}
-              onStandby={(person, standby) =>
-                setStandbys((s) => ({ ...s, [person]: standby }))
+          {rotations.map((d) => (
+            <RotationFields
+              key={d.key}
+              draft={d}
+              onChange={(next) =>
+                setRotations((rows) =>
+                  rows.map((x) => (x.key === d.key ? next : x))
+                )
               }
+              onRemove={several ? () => removeRotation(d) : undefined}
+              several={several}
               people={people}
-              error={
-                base && members.length === 0
-                  ? "Add at least one person."
-                  : (fieldErrors.member_ids ?? fieldErrors.standby_ids)
-              }
+              clock={clock}
+              errors={refused === d.key ? fieldErrors : {}}
             />
-            {members.length > 0 && (
-              <>
-                <FormRow cols={length === "other" ? 3 : 2}>
-                  <FormSelect
-                    label="Turn length"
-                    value={length}
-                    onChange={(v) => {
-                      setLength(v ?? "7")
-                      // Weeks begin on a Monday, shorter turns today.
-                      if (!base)
-                        setStart(
-                          v === "7" || v === "14" ? mondayOf(today) : today
-                        )
-                    }}
-                    options={LENGTHS}
-                    error={
-                      length === "other" ? undefined : fieldErrors.turn_days
-                    }
-                  />
-                  {length === "other" && (
-                    <FormText
-                      label="Days"
-                      type="number"
-                      required
-                      min={1}
-                      max={90}
-                      value={days}
-                      onChange={setDays}
-                      error={fieldErrors.turn_days}
-                    />
-                  )}
-                  <FormTime
-                    label="Handover time"
-                    required
-                    value={time}
-                    onChange={setTime}
-                    clearable={false}
-                    error={fieldErrors.handover_time}
-                  />
-                </FormRow>
-                <FormRow>
-                  {turnDays % 7 === 0 && turnDays > 0 && (
-                    <FormSelect
-                      label="Handover day"
-                      value={String(weekdayOf(start || today))}
-                      onChange={(v) =>
-                        setStart(
-                          onWeekday(start || today, Number(v), today, !base)
-                        )
-                      }
-                      options={WEEKDAY_NAMES.map((label, i) => ({
-                        value: String(i),
-                        label,
-                      }))}
-                    />
-                  )}
-                  <FormDate
-                    label={base ? "Change from" : "Start"}
-                    required
-                    value={start}
-                    onChange={setStart}
-                    clearable={false}
-                    info={
-                      base
-                        ? "The turns before this day stay as they are."
-                        : undefined
-                    }
-                    error={fieldErrors.starts_on}
-                  />
-                </FormRow>
-                {preview.length > 0 && (
-                  <Field
-                    label={
-                      Date.parse(preview[0].start) > Date.now()
-                        ? "First turns"
-                        : "Next turns"
-                    }
-                    group
-                  >
-                    <SimpleTable
-                      data={preview}
-                      getRowKey={(t) => t.start}
-                      columns={[
-                        {
-                          id: "from",
-                          header: "From",
-                          className: "num",
-                          cell: (t) =>
-                            `${WEEKDAY_NAMES[weekdayOf(dayIn(Date.parse(t.start), clock))].slice(0, 3)} ${formatDateTime(t.start, inTeamZone)}`,
-                        },
-                        {
-                          id: "person",
-                          header: "Person",
-                          flex: true,
-                          cell: (t) => personOf(t.member),
-                        },
-                        ...(members.some((m) => standbys[m])
-                          ? [
-                              {
-                                id: "standby",
-                                header: "Standby",
-                                flex: true,
-                                cell: (t: { member: string }) => {
-                                  const s = standbys[t.member]
-                                  return s ? personOf(s) : dash
-                                },
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  </Field>
-                )}
-              </>
-            )}
-          </FormSection>
+          ))}
+          {sameName && (
+            <p role="alert" className="text-[13px] text-destructive">
+              Give each rotation a name of its own.
+            </p>
+          )}
+          {(several || rotations.some((d) => d.when !== "always")) &&
+            hoursProblems.map((text) => (
+              <p
+                key={text}
+                role="alert"
+                className="text-[13px] text-amber-700 dark:text-amber-400"
+              >
+                {text}
+              </p>
+            ))}
+          {filled.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="justify-self-start"
+              onClick={addRotation}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add a rotation
+            </Button>
+          )}
 
           <FormSection title="Mails about turns" card>
             <FormCheckbox
@@ -540,7 +507,7 @@ export function OnCallTeamForm({
                 max={1440}
                 value={step}
                 onChange={setStep}
-                error={fieldErrors.step_minutes}
+                error={teamErrors.step_minutes}
               />
               <FormSelect
                 label={hasStandby ? "After the standby" : "Then"}
@@ -551,7 +518,7 @@ export function OnCallTeamForm({
                   { value: "person", label: "A person" },
                   { value: "fallback", label: "The fallback" },
                 ]}
-                error={fieldErrors.skip_second}
+                error={teamErrors.skip_second}
               />
             </FormRow>
             {then === "person" && (
@@ -563,10 +530,10 @@ export function OnCallTeamForm({
                 options={people.options}
                 tabs={people.tabs}
                 placeholder="Select a person…"
-                error={fieldErrors.second_id}
+                error={teamErrors.second_id}
               />
             )}
-            {members.length > 0 && Number(step) >= 1 && (
+            {filled.length > 0 && Number(step) >= 1 && (
               <Field label="Who gets the alert" group>
                 <SimpleTable
                   data={[
@@ -603,7 +570,7 @@ export function OnCallTeamForm({
               options={people.options}
               tabs={people.tabs}
               placeholder="Select a person…"
-              error={fieldErrors.fallback_id}
+              error={teamErrors.fallback_id}
             />
           </FormSection>
         </FormColumn>
@@ -613,7 +580,7 @@ export function OnCallTeamForm({
         label="Tags"
         value={tagIds}
         onChange={setTagIds}
-        error={fieldErrors.tag_ids}
+        error={teamErrors.tag_ids}
       />
       <CustomFieldInputs
         model="oncallteam"
@@ -627,7 +594,8 @@ export function OnCallTeamForm({
         disabled={
           !fallback ||
           (then === "person" && !second) ||
-          (members.length > 0 ? !(turnDays >= 1) || !start : !!base)
+          !rotationsReady ||
+          sameName
         }
         // A save with a rotation makes two requests; the stricter one counts.
         writes={
