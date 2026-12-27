@@ -3981,7 +3981,8 @@ class PersonalLogin(TimestampedModel):
 
 class TrustedHost(models.Model):
     """A person let a login of their own go to one machine: this address with
-    this host key. Asked once; asked again when either is another one.
+    this host key. Asked once for each address the machine is reached at; asked
+    again when the key there is another one.
 
     ``login`` is None for a login typed into the dialog and not kept."""
 
@@ -4001,8 +4002,8 @@ class TrustedHost(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["owner", "login", "device", "virtual_machine"], nulls_distinct=False,
-                name="uniq_trusted_host_owner_login_host"),
+                fields=["owner", "login", "device", "virtual_machine", "address"],
+                nulls_distinct=False, name="uniq_trusted_host_owner_login_addr"),
         ]
 
     def __str__(self) -> str:
