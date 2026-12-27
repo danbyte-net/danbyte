@@ -302,6 +302,7 @@ class QueryTests(Base):
         ProblemRule.objects.update(visible="some")
         bob = self.user("bob", types=["device", "application", "problem"])
         self.report(bob, self.device("one"))
+        self.report(bob, self.dev)
         lead = self.user("lead", types=["device", "problem"], actions=["view", "change"])
         urls = [f"{P}for/?object_type=device&object_id={self.dev.pk}",
                 f"{P}open/?object_type=device", f"{P}open/?object_type=application"]

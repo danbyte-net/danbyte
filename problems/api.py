@@ -76,13 +76,15 @@ def _team(problem) -> dict | None:
 
 # ─── about one object ────────────────────────────────────────────────────────
 
-def _known(entry, workable, via=None) -> dict:
+def _known(entry, workable, asked, via=None) -> dict:
     p = entry.problem
+    own = next((r for r in entry.mine if r.pk in asked), entry.mine[0] if entry.mine else None)
     return {
         "id": str(entry.id), "number": f"P-{entry.number}", "since": entry.since,
         "state": entry.state, "team_name": p.team_name, "public_message": entry.message,
         "reports": entry.reports, "mine": bool(entry.mine), "joined": entry.joined,
-        "can_open": p.pk in workable, **({"via": via} if via else {}),
+        "can_open": p.pk in workable, "report_id": own and str(own.pk),
+        "waiting": own is not None and own.pk in asked, **({"via": via} if via else {}),
     }
 
 
@@ -121,12 +123,13 @@ def for_object(request):
     workable = set(access.problems_of(request, tenant).filter(
         pk__in=[k.problem.pk for k, _via in entries]).values_list("pk", flat=True)
         ) if entries else set()
+    asked = _asked([r for k, _via in entries for r in k.mine])
     return Response({
         "can_report": rule is not None,
         "rule": rule and {"text": rule.text, "team": {
             "id": str(rule.team_id), "name": rule.team.name, "color": rule.team.color}},
         "looked_at": looked_at,
-        "problems": [_known(k, workable, via) for k, via in entries],
+        "problems": [_known(k, workable, asked, via) for k, via in entries],
         "maintenance": about.maintenance(request, tenant, kind, obj, now),
         "known_down_since": about.known_down_since(request, tenant, kind, obj),
     })
@@ -162,8 +165,11 @@ def my_access(request):
     tenant, user = _tenant(request), request.user
     works = access.works(request, tenant)
     teams = OnCallTeam.objects.filter(tenant=tenant).order_by("name") if works else []
+    # Whoever only reports has no use for the rules, although they may read them.
+    keeps = any(rbac.has_action(user, tenant, "problemrule", a) for a in ("add", "change"))
     return Response({
-        "problems": works, "rules": rbac.has_action(user, tenant, "problemrule", "view"),
+        "problems": works,
+        "rules": (works or keeps) and rbac.has_action(user, tenant, "problemrule", "view"),
         "settings": access.sees_all(user, tenant),
         "teams": [{"id": str(t.pk), "name": t.name, "color": t.color} for t in teams]})
 
@@ -237,16 +243,34 @@ def reports(request):
 
 # ─── the reporter's own ──────────────────────────────────────────────────────
 
+def _talk(rows) -> dict:
+    """``{report id: its questions and answers}``, oldest first. A question to
+    everybody is only for those who had reported by then."""
+    out: dict = {r.pk: [] for r in rows}
+    if not rows:
+        return out
+    of = defaultdict(list)
+    for r in rows:
+        of[r.problem_id].append(r)
+    for e in E.objects.filter(problem__in=of, kind__in=[E.ASKED, E.REPLIED]).filter(
+            Q(report__in=out) | Q(report__isnull=True)).order_by("created_at"):
+        for r in of[e.problem_id]:
+            if e.report_id == r.pk or (e.report_id is None and e.created_at >= r.created_at):
+                out[r.pk].append(e)
+    return out
+
+
+def _asked(rows) -> set:
+    """The reports whose reporter has a question to answer."""
+    return {pk for pk, events in _talk(rows).items() if events and events[-1].kind == E.ASKED}
+
+
 def _mine(request, tenant, rows) -> list[dict]:
-    ids = [r.pk for r in rows]
     problems = {r.problem_id for r in rows}
     workable = set(access.problems_of(request, tenant).filter(pk__in=problems).values_list(
         "pk", flat=True))
-    talk = defaultdict(list)
-    for e in E.objects.filter(problem__in=problems, kind__in=[E.ASKED, E.REPLIED]).filter(
-            Q(report__in=ids) | Q(report__isnull=True)).order_by("created_at"):
-        talk[e.problem_id].append(e)
-    return [_my_row(r, r.problem_id in workable, talk[r.problem_id]) for r in rows]
+    talk = _talk(rows)
+    return [_my_row(r, r.problem_id in workable, talk[r.pk]) for r in rows]
 
 
 def _my_row(r, workable: bool, events) -> dict:
@@ -265,7 +289,7 @@ def _my_row(r, workable: bool, events) -> dict:
     said = [{
         "id": str(e.pk), "at": e.created_at, "from": "team" if e.kind == E.ASKED else "me",
         "name": p.team_name if e.kind == E.ASKED else r.reporter_name, "text": e.text,
-    } for e in events if e.report_id == r.pk or (e.report_id is None and e.created_at >= r.created_at)]
+    } for e in events]
     is_open = p.is_open and not over
     return {
         "id": str(r.pk), "number": r.code, "problem_id": str(p.pk) if workable else None,

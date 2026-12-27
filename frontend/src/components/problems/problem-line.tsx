@@ -22,17 +22,20 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
         </>
       )}
       <span className="text-muted-foreground">
-        {p.mine ? "You reported this" : "Reported"}{" "}
+        {p.mine && !p.joined ? "You reported this" : "Reported"}{" "}
         <span className="num">{moment(p.since)}</span>.{" "}
         {p.state === "taken"
           ? `${p.team_name} is working on it.`
           : `Sent to ${p.team_name}.`}
-        {p.joined && !p.mine && " You have it too."}
+        {p.joined && " You have it too."}
       </span>
       {p.public_message && (
         <span className="font-medium"> {p.public_message}</span>
       )}
-      {p.can_open ? (
+      {p.waiting && (
+        <span className="font-medium"> {p.team_name} has a question.</span>
+      )}
+      {p.can_open && !p.waiting ? (
         <>
           {" "}
           <Link
@@ -49,10 +52,12 @@ export function ProblemLine({ problem: p }: { problem: KnownProblem }) {
             {" "}
             <Link
               to="/monitoring/problems"
-              search={{ tab: "mine" } as never}
+              search={
+                { tab: "mine", report: p.report_id ?? undefined } as never
+              }
               className="link"
             >
-              My reports
+              {p.waiting ? "Answer" : "My report"}
             </Link>
           </>
         )

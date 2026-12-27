@@ -348,14 +348,19 @@ class WorkTests(Base):
         got = self.do(f"{self.url}ask/", 200, text="Since when?")
         self.assertEqual([(e["kind"], e["team_only"]) for e in got["events"]],
                          [("reported", False), ("mailed", True), ("note", True),
-                          ("message", False), ("asked", False)])
+                          ("taken", False), ("message", False), ("asked", False)])
+        # Whoever writes to the reporters works on it: nobody else is asked.
+        self.assertEqual((got["status"], got["taken_by"]["name"]), ("taken", "lead"))
         self.login(self.uma)
         row = self.get(f"{P}mine/")["results"][0]
         self.assertEqual((row["public_message"], row["waiting"], row["talk"][0]["name"]),
                          ("We are on it", True, "Network"))
         self.assertNotIn("fire", str(row))
+        known = self.about(self.dev)["problems"][0]
+        self.assertEqual((known["report_id"], known["waiting"]), (row["id"], True))
         row = self.do(f"{P}mine/{row['id']}/reply/", 200, text="Monday")
         self.assertEqual(([t["from"] for t in row["talk"]], row["waiting"]), (["team", "me"], False))
+        self.assertFalse(self.about(self.dev)["problems"][0]["waiting"])
         self.assertTrue(Notification.objects.filter(user=self.lead, title__startswith="Answer")
                         .exists())
         self.login(self.lead)

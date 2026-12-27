@@ -384,13 +384,27 @@ describe("the badge in lists", () => {
   })
 })
 
+describe("report a problem from My reports", () => {
+  it("offers it beside the own reports", async () => {
+    answers["/api/problems/mine/"] = list([])
+    show(<ProblemsPage />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Report a problem" })
+    )
+    expect(await screen.findByText("What has a problem?")).toBeTruthy()
+    const next = screen.getByRole("button", { name: "Next" })
+    expect((next as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
 describe("the Problems page", () => {
   it("is only the own reports for a normal user", async () => {
     denied.add("problemrule.add")
     answers["/api/problems/mine/"] = list([report()])
     show(<ProblemsPage />)
-    expect(await screen.findByText("Mail doesn't open.")).toBeTruthy()
-    expect(screen.getByText("Question")).toBeTruthy()
+    expect(await screen.findByText("Question")).toBeTruthy()
+    // The question is there without opening the row.
+    expect(screen.getByText("On your phone too?")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Rules" })).toBeNull()
     expect(asked("/problems/rules/")).toHaveLength(0)
   })

@@ -22,6 +22,15 @@ export function ProblemStatusBadge({ status }: { status: ProblemStatus }) {
   return <Badge variant={s.variant}>{s.label}</Badge>
 }
 
+/** The same for whoever reported it: nobody has it yet, so it was sent. */
+export function MyStatusBadge({ status }: { status: ProblemStatus }) {
+  return status === "new" ? (
+    <Badge variant="secondary">Sent</Badge>
+  ) : (
+    <ProblemStatusBadge status={status} />
+  )
+}
+
 /** How many are affected. Only Everybody stands out. */
 export function AffectedCell({ affected }: { affected: Affected }) {
   return affected === "everybody" ? (

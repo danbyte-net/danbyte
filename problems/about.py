@@ -112,7 +112,8 @@ def facts(request, tenant, kind, obj) -> dict:
         out["address"] = ip.ip_address
     if kind.slug == "device":
         if obj.device_type_id:
-            out["type"] = f"{obj.device_type.manufacturer.name} {obj.device_type.model}"
+            model = obj.device_type
+            out["type"] = f"{model.manufacturer.name} {model.name or model.model}"
         out["serial"] = obj.serial_number or ""
         if obj.rack_id and rows.may_view("rack", obj.rack_id):
             out["rack"] = _named(obj.rack)

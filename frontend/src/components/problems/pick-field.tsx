@@ -49,6 +49,25 @@ const SITE: ObjectPickerSpec<Site> = {
   ],
 }
 
+/** The picker of one kind of object. */
+export function KindPicker({
+  kind,
+  ...picker
+}: ObjectPickerProps & { kind: ProblemKind }) {
+  switch (kind) {
+    case "device":
+      return <DevicePicker {...picker} />
+    case "virtualmachine":
+      return <VMPicker {...picker} />
+    case "application":
+      return <ApplicationPicker {...picker} />
+    case "circuit":
+      return <ObjectPicker spec={CIRCUIT} {...picker} />
+    case "site":
+      return <ObjectPicker spec={SITE} {...picker} />
+  }
+}
+
 /** Single objects, of any kind. */
 export function PickField({
   label,
@@ -105,17 +124,7 @@ export function PickField({
             onChange={(v) => setKind((v ?? "device") as ProblemKind)}
             options={KINDS.map((k) => ({ value: k.kind, label: k.one }))}
           />
-          {kind === "device" ? (
-            <DevicePicker {...picker} />
-          ) : kind === "virtualmachine" ? (
-            <VMPicker {...picker} />
-          ) : kind === "application" ? (
-            <ApplicationPicker {...picker} />
-          ) : kind === "circuit" ? (
-            <ObjectPicker spec={CIRCUIT} {...picker} />
-          ) : (
-            <ObjectPicker spec={SITE} {...picker} />
-          )}
+          <KindPicker kind={kind} {...picker} />
         </FormRow>
       </div>
     </Field>

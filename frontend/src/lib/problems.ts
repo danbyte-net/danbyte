@@ -64,6 +64,10 @@ export interface KnownProblem {
   via?: { object_type: ProblemKind; id: string; name: string } | null
   /** This user may open its page. */
   can_open?: boolean
+  /** The report of this user, for My reports. */
+  report_id?: string | null
+  /** The team asked this user something. */
+  waiting?: boolean
 }
 
 /** What an object's page asks once. */

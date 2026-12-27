@@ -14,8 +14,9 @@ import type { ReportTarget } from "./report-dialog"
 import { useProblemsFor } from "./use-problems"
 
 // Report a problem on the page of an object. DetailShell wires it by route, so
-// no page does: the badge beside the name, the button in the header and the
-// line under it. Without a rule and without an open problem all are nothing.
+// no page does. Nothing is reported: a button in the header. Something is: the
+// badge beside the name, and a line under the header with all that belongs to
+// it. Without a rule and without an open problem nothing shows.
 
 /** Whether the page's object has an open problem, for the badge. */
 const Reported = createContext(false)
@@ -34,28 +35,34 @@ export function useObjectProblems(name: string) {
 
   // Nothing here may disturb the page, whatever the server says.
   const problems = useMemo(() => data?.problems ?? [], [data])
-  const others = problems.filter((p) => !p.mine && !p.joined)
   const open = (join: KnownProblem | null, other: boolean) =>
     kind && data && setTarget({ kind, id, name, about: data, join, other })
 
   return {
     reported: problems.length > 0,
     button:
-      others.length > 0 ? (
-        <ReportButton onClick={() => open(others[0], false)}>
-          I have this too
-        </ReportButton>
-      ) : problems.length === 0 && data?.can_report ? (
-        <ReportButton onClick={() => open(null, false)}>
-          Report a problem
-        </ReportButton>
+      problems.length === 0 && data?.can_report ? (
+        <Button
+          size="sm"
+          variant="outline"
+          writes="POST /api/problems/reports/"
+          onClick={() => open(null, false)}
+        >
+          <Megaphone className="h-3.5 w-3.5" /> Report a problem
+        </Button>
       ) : null,
     line:
       data && problems.length > 0 ? (
-        <ProblemLines
-          problems={problems}
-          onOther={data.can_report ? () => open(null, true) : undefined}
-        />
+        <section
+          aria-label="Open problems"
+          className="shrink-0 border-b border-border px-6 py-2"
+        >
+          <KnownProblems
+            problems={problems}
+            onJoin={(p) => open(p, false)}
+            onOther={data.can_report ? () => open(null, true) : undefined}
+          />
+        </section>
       ) : null,
     dialog: <ReportDialog target={target} onClose={() => setTarget(null)} />,
   }
@@ -71,44 +78,38 @@ export function ReportedProvider({
   return <Reported.Provider value={reported}>{children}</Reported.Provider>
 }
 
-function ReportButton({
-  onClick,
-  children,
-}: {
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      writes="POST /api/problems/reports/"
-      onClick={onClick}
-    >
-      <Megaphone className="h-3.5 w-3.5" /> {children}
-    </Button>
-  )
-}
-
 /** Lines shown; an object rarely has more than one open problem. */
 const SHOWN = 3
 
-function ProblemLines({
+/** The open problems of an object, each with its button. */
+export function KnownProblems({
   problems,
+  onJoin,
   onOther,
 }: {
   problems: KnownProblem[]
+  onJoin: (problem: KnownProblem) => void
   onOther?: () => void
 }) {
   return (
-    <section
-      aria-label="Open problems"
-      className="flex shrink-0 items-start gap-4 border-b border-border px-6 py-2 text-[13px]"
-    >
+    <div className="flex items-start gap-4 text-[13px]">
       <ul className="min-w-0 flex-1 space-y-1">
         {problems.slice(0, SHOWN).map((p) => (
-          <li key={p.id}>
+          <li
+            key={p.id}
+            className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1"
+          >
             <ProblemLine problem={p} />
+            {!p.mine && !p.joined && (
+              <Button
+                size="xs"
+                variant="outline"
+                writes="POST /api/problems/reports/"
+                onClick={() => onJoin(p)}
+              >
+                I have this too
+              </Button>
+            )}
           </li>
         ))}
         {problems.length > SHOWN && (
@@ -120,12 +121,12 @@ function ProblemLines({
       {onOther && (
         <button
           type="button"
-          className="link shrink-0 text-muted-foreground"
+          className="link shrink-0 leading-6 text-muted-foreground"
           onClick={onOther}
         >
           Report something else
         </button>
       )}
-    </section>
+    </div>
   )
 }

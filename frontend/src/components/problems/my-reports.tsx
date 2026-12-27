@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { Textarea } from "@/components/ui/textarea"
-import { ProblemObjectLink, ProblemStatusBadge } from "./badges"
+import { MyStatusBadge, ProblemObjectLink } from "./badges"
+import { ReportAnyButton } from "./report-any"
 import { useMoment, useMyReports, useRefreshProblems } from "./use-problems"
 
 /** What the user reported, and what became of it. */
@@ -34,12 +35,13 @@ export function MyReports({ tabs }: { tabs: React.ReactNode }) {
       title="Problems"
       tabs={tabs}
       count={q.data?.count || undefined}
+      add={<ReportAnyButton />}
       query={q}
     >
       {q.data?.count === 0 ? (
         <EmptyState title="You haven't reported a problem yet.">
-          The button is on the page of a device, virtual machine, application,
-          circuit or site.
+          You can also report one on the page of the device, virtual machine,
+          application, circuit or site.
         </EmptyState>
       ) : (
         <div className="space-y-2">
@@ -48,7 +50,7 @@ export function MyReports({ tabs }: { tabs: React.ReactNode }) {
             key={report}
             data={rows}
             getRowKey={(r) => r.id}
-            initialOpen={report || null}
+            initialOpen={report || rows.find((r) => r.waiting)?.id || null}
             renderExpanded={(r) => <Talk report={r} />}
             columns={[
               {
@@ -68,7 +70,7 @@ export function MyReports({ tabs }: { tabs: React.ReactNode }) {
                 header: "Status",
                 cell: (r) => (
                   <span className="inline-flex gap-1.5">
-                    <ProblemStatusBadge status={r.status} />
+                    <MyStatusBadge status={r.status} />
                     {r.waiting && <Badge variant="warning">Question</Badge>}
                   </span>
                 ),

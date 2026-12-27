@@ -188,8 +188,9 @@ def _raise(problem, affected, now) -> None:
 
 # ─── the team ────────────────────────────────────────────────────────────────
 
-def take(problem, actor: Actor, *, only_new=False) -> Problem:
-    """``actor`` works on it from now. ``only_new``: not when somebody has it."""
+def take(problem, actor: Actor, *, only_new=False, quiet=False) -> Problem:
+    """``actor`` works on it from now. ``only_new``: not when somebody has it.
+    ``quiet``: the reporters get another message now."""
     with transaction.atomic():
         problem = _lock(problem) if only_new else _lock_open(problem)
         mine = problem.status == Problem.TAKEN and (
@@ -203,7 +204,7 @@ def take(problem, actor: Actor, *, only_new=False) -> Problem:
         problem.taken_at = now if first else problem.taken_at
         problem.save()
         event = _event(problem, E.TAKEN, actor=actor)
-        if first:
+        if first and not quiet:
             tell.after_commit(tell.tell_reporters, str(event.pk))
         _soon(problem)
         return problem
@@ -229,7 +230,9 @@ def hand_over(problem, actor: Actor, team) -> Problem:
 
 
 def ask(problem, actor: Actor, text: str, report=None) -> ProblemEvent:
+    """Whoever asks works on it: else the next person of the team gets a mail."""
     with transaction.atomic():
+        take(problem, actor, only_new=True, quiet=report is None)
         event = _event(_lock_open(problem), E.ASKED, actor=actor, report=report, text=text)
         tell.after_commit(tell.tell_reporters, str(event.pk))
         return event
@@ -241,6 +244,8 @@ def note(problem, actor: Actor, text: str) -> ProblemEvent:
 
 def message(problem, actor: Actor, text: str) -> Problem:
     with transaction.atomic():
+        if text:
+            take(problem, actor, only_new=True)
         problem = _lock_open(problem)
         if problem.public_message != text:
             problem.public_message, problem.message_at = text, timezone.now() if text else None
