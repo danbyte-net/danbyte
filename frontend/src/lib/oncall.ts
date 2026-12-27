@@ -69,6 +69,10 @@ export interface OnCallTeam {
   step_minutes: number
   /** Mails the person whose turn begins. */
   handover_mail?: boolean
+  before_mail?: boolean
+  end_mail?: boolean
+  /** Mails about turns only in the working hours of the person. */
+  workday_mails?: boolean
   /** Null: the next in the rotation. */
   second: OnCallContact | null
   /** Straight to the fallback, without a second. */
@@ -166,7 +170,7 @@ export interface OnCallNow {
 /** One mail to somebody on call. */
 export interface OnCallDelivery {
   id: string
-  /** Null for a handover, a test, a root cause and a reported problem. */
+  /** Null for a turn, a test, a root cause and a reported problem. */
   alert: OnCallAlert | null
   root_cause?: { id: string; name: string } | null
   /** One a user reported. */
@@ -182,7 +186,9 @@ export interface OnCallDelivery {
     | "second"
     | "fallback"
     | "gap"
+    | "before"
     | "handover"
+    | "ended"
     | "test"
     | "root_cause"
     | "resolved"
@@ -242,7 +248,9 @@ const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   second: "Second",
   fallback: "Fallback",
   gap: "Nobody on call",
+  before: "Day before",
   handover: "Handover",
+  ended: "End of turn",
   test: "Test",
   root_cause: "Root cause",
   resolved: "Resolved",
@@ -251,6 +259,27 @@ const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
 /** Why this person got the mail. */
 export function mailReasonText(reason: OnCallDelivery["reason"]): string {
   return MAIL_REASONS[reason]
+}
+
+/** Which mails about turns a team sends: "Day before, start". */
+export function turnMailsText(
+  t: Pick<
+    OnCallTeam,
+    "before_mail" | "handover_mail" | "end_mail" | "workday_mails"
+  >
+): string {
+  const on = [
+    t.before_mail && "day before",
+    t.handover_mail && "start",
+    t.end_mail && "end",
+  ].filter(Boolean)
+  if (!on.length) return "Off"
+  const text = on.join(", ")
+  return (
+    text[0].toUpperCase() +
+    text.slice(1) +
+    (t.workday_mails ? ", in working hours" : "")
+  )
 }
 
 /** Finds an alert in the list of alerts. Its target is the address or

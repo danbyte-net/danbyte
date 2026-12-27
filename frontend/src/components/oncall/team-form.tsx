@@ -156,6 +156,9 @@ export function OnCallTeamForm({
   )
   const [fallback, setFallback] = useState(team?.fallback.id ?? null)
   const [handoverMail, setHandoverMail] = useState(team?.handover_mail ?? true)
+  const [beforeMail, setBeforeMail] = useState(team?.before_mail ?? false)
+  const [endMail, setEndMail] = useState(team?.end_mail ?? false)
+  const [workdayMails, setWorkdayMails] = useState(team?.workday_mails ?? false)
   const [tagIds, setTagIds] = useState(team?.tags?.map((t) => t.id) ?? [])
   const [customFields, setCustomFields] = useState(team?.custom_fields ?? {})
 
@@ -202,6 +205,9 @@ export function OnCallTeamForm({
           outside_hours: outside,
           step_minutes: Number(step),
           handover_mail: handoverMail,
+          before_mail: beforeMail,
+          end_mail: endMail,
+          workday_mails: workdayMails,
           second_id:
             then === "person" && second ? await people.contactId(second) : null,
           skip_second: then === "fallback",
@@ -496,13 +502,32 @@ export function OnCallTeamForm({
                 )}
               </>
             )}
-            {/* Shifts begin a turn too, so also without a rotation. */}
+          </FormSection>
+
+          <FormSection title="Mails about turns" card>
             <FormCheckbox
-              label="Handover mail"
-              info="A mail to the person whose turn begins."
+              label="The day before"
+              checked={beforeMail}
+              onChange={setBeforeMail}
+            />
+            <FormCheckbox
+              label="When a turn begins"
               checked={handoverMail}
               onChange={setHandoverMail}
             />
+            <FormCheckbox
+              label="When a turn ends"
+              checked={endMail}
+              onChange={setEndMail}
+            />
+            {(beforeMail || handoverMail || endMail) && (
+              <FormCheckbox
+                label="Only in working hours"
+                info="A mail outside a person's working hours waits until their next workday starts. Without working hours it is Monday to Friday, 08:00 to 17:00. Alerts are always sent at once."
+                checked={workdayMails}
+                onChange={setWorkdayMails}
+              />
+            )}
           </FormSection>
 
           <FormSection title="If nobody acknowledges" card>

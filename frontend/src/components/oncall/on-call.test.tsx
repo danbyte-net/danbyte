@@ -280,14 +280,29 @@ describe("the team form", () => {
     expect(sent[0].body).toMatchObject({ name: "Net", fallback_id: "eve" })
   })
 
-  it("mails at a handover unless it is turned off", async () => {
+  it("mails when a turn begins unless it is turned off", async () => {
     show(<OnCallTeamForm team={TEAM} onSaved={vi.fn()} onCancel={vi.fn()} />)
-    const box = await screen.findByRole("checkbox", { name: /Handover mail/ })
+    const box = await screen.findByRole("checkbox", {
+      name: "When a turn begins",
+    })
     expect(box.getAttribute("aria-checked")).toBe("true")
     fireEvent.click(box)
+    // Nothing is mailed now, so there is nothing to hold back.
+    expect(
+      screen.queryByRole("checkbox", { name: /Only in working hours/ })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: "The day before" }))
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Only in working hours/ })
+    )
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     await waitFor(() => expect(sent).toHaveLength(1))
-    expect(sent[0].body.handover_mail).toBe(false)
+    expect(sent[0].body).toMatchObject({
+      handover_mail: false,
+      before_mail: true,
+      end_mail: false,
+      workday_mails: true,
+    })
   })
 
   it("changes a rotation that has not begun, in the new order", async () => {

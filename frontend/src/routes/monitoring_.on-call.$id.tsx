@@ -13,6 +13,7 @@ import {
   hoursText,
   refreshIn,
   rotationOn,
+  turnMailsText,
   turnText,
   weekdayOf,
 } from "@/lib/oncall"
@@ -207,8 +208,8 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   ? []
                   : [
                       {
-                        label: "Handover mail",
-                        value: t.handover_mail ? "On" : "Off",
+                        label: "Mails about turns",
+                        value: turnMailsText(t),
                       },
                     ]),
               ]}

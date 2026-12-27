@@ -15,6 +15,7 @@ import {
   rotationOn,
   sortNow,
   sourceText,
+  turnMailsText,
   turnText,
 } from "@/lib/oncall"
 import type {
@@ -289,4 +290,13 @@ it("finds the alert of a mail in the list of alerts", () => {
   expect(q("10.0.0.7, core-01")).toBe("10.0.0.7")
   expect(q("2001:db8::7, core-01")).toBe("2001:db8::7")
   expect(q("shop.example.org:443 (www.example.org)")).toBe("shop.example.org")
+})
+
+it("says which mails about turns go out", () => {
+  expect(turnMailsText({})).toBe("Off")
+  expect(turnMailsText({ workday_mails: true })).toBe("Off")
+  expect(turnMailsText({ handover_mail: true })).toBe("Start")
+  expect(
+    turnMailsText({ before_mail: true, end_mail: true, workday_mails: true })
+  ).toBe("Day before, end, in working hours")
 })
