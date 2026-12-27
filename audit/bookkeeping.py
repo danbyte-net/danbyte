@@ -66,6 +66,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),
+    "integrations.automationtarget": ("old_signature_at",),
     "integrations.catalystconnection": (
         *_SYNC, *_TEST, "last_test_checks", "last_sync_skipped", "last_sync_counts",
         "last_full_at", "queued_at", "retry_at", "progress", "diagnostics", "unmatched_models"),

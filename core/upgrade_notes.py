@@ -703,6 +703,15 @@ def _scheduled_drift_targets() -> list:
             for t in drift_targets()]
 
 
+def _old_signature_targets() -> list:
+    """The webhook targets that still take a result signed without its run."""
+    from integrations.models import AutomationTarget
+
+    return [{"page": f"/automation-targets/{t.pk}", "label": f"{t.name} ({t.tenant.name})"}
+            for t in AutomationTarget.objects.filter(accept_old_signature=True)
+            .select_related("tenant").order_by("tenant__name", "name")]
+
+
 def _agreements_that_change() -> list:
     from monitoring.sla_stale import differing
 
@@ -1421,6 +1430,21 @@ NOTES: tuple[UpgradeNote, ...] = (
         platforms=("systemd",),
         check=_backups_location,
         host=True,
+    ),
+    UpgradeNote(
+        id="0.23.0-old-signature",
+        version="0.23.0",
+        title="Change the webhook runners that report back",
+        body=(
+            "A webhook runner now signs its result together with the id of the run, so "
+            "that a result counts for one run only. The targets below still accept the "
+            "old signature, so nothing stops now. Change the runner of each one, then "
+            "edit the target and turn off Accept the old signature. If a runner never "
+            "reports back, turn it off right away."
+        ),
+        docs="features/automation-targets/#new-signature",
+        check=lambda: not _old_signature_targets(),
+        links=_old_signature_targets,
     ),
 )
 

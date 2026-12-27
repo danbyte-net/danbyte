@@ -333,7 +333,8 @@ class ResultCallbackTests(_Base):
     def call(self, body, secret="sek", run=None, sig=None):
         raw = json.dumps(body).encode()
         if sig is None:
-            sig = "sha512=" + hmac.new(secret.encode(), raw, hashlib.sha512).hexdigest()
+            signed = f"{(run or self.run).id}.".encode() + raw
+            sig = "sha512=" + hmac.new(secret.encode(), signed, hashlib.sha512).hexdigest()
         return self.http.post(self.url(run), raw, content_type="application/json",
                               HTTP_X_DANBYTE_SIGNATURE=sig)
 
@@ -346,6 +347,82 @@ class ResultCallbackTests(_Base):
         self.assertEqual(again.status_code, 409)
         self.run.refresh_from_db()
         self.assertEqual(self.run.status, "succeeded")
+
+    def old(self, body, run=None, secret="sek"):
+        """A result signed the way runners did before 0.23."""
+        raw = json.dumps(body).encode()
+        return self.call(body, run=run, sig="sha512=" + hmac.new(
+            secret.encode(), raw, hashlib.sha512).hexdigest())
+
+    def _accept_old(self):
+        AutomationTarget.objects.filter(pk=self.target.pk).update(accept_old_signature=True)
+
+    def test_a_result_is_for_one_run_only(self):
+        other = self._run(self.target, status="launched")
+        for status in ("succeeded", "running"):
+            body = {"status": status, "log": ["x"]}
+            raw = f"{self.run.id}.".encode() + json.dumps(body).encode()
+            sig = "sha512=" + hmac.new(b"sek", raw, hashlib.sha512).hexdigest()
+            self.assertEqual(self.call(body, sig=sig, run=other).status_code, 403)
+        self.assertEqual(self.call({"status": "succeeded"}).status_code, 200)
+        other.refresh_from_db()
+        self.assertEqual((other.status, other.log), ("launched", ""))
+
+    def test_the_old_signature_is_refused_on_a_new_target(self):
+        refused = self.old({"status": "succeeded"})
+        running = self.old({"status": "running", "log": ["x"]})
+        wrong = self.call({"status": "succeeded"}, secret="wrong")
+        self.assertEqual((refused.status_code, running.status_code), (403, 403))
+        self.assertEqual(refused.content, wrong.content)
+        self.target.refresh_from_db()
+        self.assertIsNone(self.target.old_signature_at)
+
+    def test_the_old_signature_where_it_is_still_accepted(self):
+        self._accept_old()
+        before = AutomationTarget.objects.get(pk=self.target.pk).updated_at
+        self.assertEqual(self.old({"status": "running", "log": ["x"]}).status_code, 200)
+        self.assertEqual(self.old(
+            {"status": "succeeded", "run_id": str(self.run.id).upper()}).status_code, 200)
+        self.target.refresh_from_db()
+        self.assertIsNotNone(self.target.old_signature_at)
+        self.assertEqual(self.target.updated_at, before)
+        self.assertEqual(self.old({"status": "succeeded"}, secret="wrong").status_code, 403)
+
+    def test_the_new_signature_is_not_noted_as_old(self):
+        self._accept_old()
+        self.assertEqual(self.call({"status": "succeeded"}).status_code, 200)
+        self.target.refresh_from_db()
+        self.assertIsNone(self.target.old_signature_at)
+
+    def test_the_old_signature_with_another_run_id_is_refused(self):
+        self._accept_old()
+        other = self._run(self.target, status="launched")
+        r = self.old({"status": "succeeded", "run_id": str(self.run.id)}, run=other)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.content, self.call({}, secret="wrong").content)
+        other.refresh_from_db()
+        self.assertEqual(other.status, "launched")
+
+    def test_an_outbound_payload_is_no_result(self):
+        """Extra vars with a ``status`` make a payload that reads as one."""
+        self.target.extra_vars = {"status": "succeeded"}
+        self.target.save()
+        run, cap = self._run(self.target), {}
+
+        def post(url, data=None, headers=None, **kw):
+            cap.update(data=data, sig=headers["X-Danbyte-Signature"])
+            return mock.Mock(status_code=200)
+
+        with mock.patch("integrations.dispatch.safe_post", side_effect=post):
+            D.dispatch_deploy(str(self.target.id), ["d1"], run_id=str(run.id))
+        r = self.http.post(self.url(run), cap["data"], content_type="application/json",
+                           HTTP_X_DANBYTE_SIGNATURE=cap["sig"])
+        self.assertEqual(r.status_code, 403)
+        run.refresh_from_db()
+        self.assertEqual(run.status, "launched")
+
+    def test_a_signature_that_is_not_ascii_is_refused(self):
+        self.assertEqual(self.call({"status": "failed"}, sig="sha512=\xe9").status_code, 403)
 
     def test_bad_or_missing_signature_is_refused(self):
         self.assertEqual(self.call({"status": "failed"}, secret="wrong").status_code, 403)
@@ -396,3 +473,74 @@ class ResultCallbackTests(_Base):
         self.assertEqual(json.loads(cap["data"])["run_id"], str(run.id))
         run.refresh_from_db()
         self.assertEqual(run.status, "launched")
+
+
+class OldSignatureSettingTests(_Base):
+    URL = "/api/automation-targets/"
+
+    def _webhook(self, **kw):
+        kw = {"name": "ci", "token": "sek", "base_url": "https://ci.example/h", **kw}
+        return AutomationTarget.objects.create(tenant=self.tenant, kind="webhook", **kw)
+
+    def test_a_new_target_takes_only_the_new_signature(self):
+        self.login(self.op)
+        body = {"name": "ci", "kind": "webhook", "base_url": "https://ci.example/h",
+                "token": "sek"}
+        r = self.client.post(self.URL, body, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertIs(r.json()["accept_old_signature"], False)
+        r = self.client.post(self.URL, {**body, "name": "b", "accept_old_signature": True},
+                             format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("accept_old_signature", r.json())
+
+    def test_changing_it_needs_change_and_is_logged(self):
+        from audit.models import ChangeLogEntry
+
+        t = self._webhook(accept_old_signature=True)
+        viewer = self._member("viewer")
+        grant(viewer, self.tenant, "automationtarget", ["view"])
+        self.login(viewer)
+        url = f"{self.URL}{t.pk}/"
+        self.assertEqual(self.client.patch(
+            url, {"accept_old_signature": False}, format="json").status_code, 403)
+        self.login(self.op)
+        for on in (False, True):
+            r = self.client.patch(url, {"accept_old_signature": on, "old_signature_at":
+                                        "2020-01-01T00:00:00Z"}, format="json")
+            self.assertEqual(r.status_code, 200, r.content)
+            entry = ChangeLogEntry.objects.filter(object_id=str(t.pk)).latest("timestamp")
+            self.assertEqual(entry.changes["accept_old_signature"]["new"], on)
+        t.refresh_from_db()
+        self.assertIsNone(t.old_signature_at)
+
+    def test_another_kind_drops_it(self):
+        t = self._webhook(accept_old_signature=True)
+        self.login(self.op)
+        url = f"{self.URL}{t.pk}/"
+        r = self.client.patch(url, {"kind": "awx", "token": "new"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIs(r.json()["accept_old_signature"], False)
+        r = self.client.patch(url, {"accept_old_signature": True}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_the_upgrade_keeps_the_runners_there_are(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        from core.upgrade_notes import _old_signature_targets
+
+        signed = self._webhook()
+        silent = self._webhook(name="silent", token="")
+        awx = AutomationTarget.objects.create(
+            tenant=self.tenant, name="awx", kind="awx", token="sek",
+            base_url="https://awx.example")
+        import_module("integrations.migrations.0071_target_old_signature").keep(apps, None)
+        for t, on in ((signed, True), (silent, False), (awx, False)):
+            t.refresh_from_db()
+            self.assertIs(t.accept_old_signature, on, t.name)
+        self.assertEqual(signed.token, "sek")
+        self.assertIs(self._webhook(name="later").accept_old_signature, False)
+        self.assertEqual([x["page"] for x in _old_signature_targets()],
+                         [f"/automation-targets/{signed.pk}"])

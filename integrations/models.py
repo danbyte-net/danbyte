@@ -131,6 +131,15 @@ class AutomationTarget(TimestampedModel):
         blank=True, default="",
         help_text="AWX bearer token / webhook signing secret. Write-only.",
     )
+    #: Results signed over the body alone are taken too (script_targets.verify).
+    #: The upgrade turned it on for the runners there were; a new target can't.
+    accept_old_signature = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Accept results signed without the run id, from a webhook runner "
+                  "that isn't changed yet. Can't be set on a new target.",
+    )
+    #: When a result last came with the old signature.
+    old_signature_at = models.DateTimeField(null=True, blank=True, editable=False)
     ssl_verify = models.BooleanField(default=True)
     extra_vars = models.JSONField(
         default=dict, blank=True,

@@ -6,6 +6,11 @@ icon: lucide/notebook-text
 
 What to do or know when you upgrade past one of these releases. Everything new is in the [release notes](https://github.com/danbyte-net/danbyte/releases).
 
+## To 0.23
+
+**Webhook runners that report back.** A result is now signed together with the id of its run. Your targets from before the upgrade still accept the old signature, so nothing stops. Change each runner, then turn off **Accept the old signature** on its target: [how to](../features/automation-targets.md#new-signature). **After an upgrade** lists the targets.
+{ #old-signature-023 }
+
 ## To 0.22
 
 **Keys in planned changes.** A planned change could hold a key that somebody typed, such as a Wi-Fi key. The upgrade removes them from planned changes, change sets, the change log and the journal. It can't reach backups, exports, or systems
