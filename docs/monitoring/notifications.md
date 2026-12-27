@@ -22,7 +22,7 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 |---|---|
 | Slack, Discord | The URL of an incoming webhook |
 | Microsoft Teams | The URL of a workflow |
-| PagerDuty | A routing key |
+| PagerDuty | An [integration key](#pagerduty), and an API key to read acknowledgements |
 | Telegram | A bot token and a chat ID |
 | Webhook | A URL. The alert is sent as JSON. `ip` is null for a [watched endpoint](certificates.md#watched-endpoints), and `target` names it |
 | Email | Addresses or [on-call teams](#on-call). Needs a [mail server](../features/email.md) |
@@ -33,7 +33,7 @@ Messages have links to Danbyte when the [address of Danbyte](../features/email.m
 
 ### Only some alerts {#only-for}
 
-Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts for every message of the channel.
+Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts for every alert and status message of the channel, not for problems that users report.
 
 - Several of one kind: one of them is enough. Two sites: alerts from either.
 - Different kinds: all must match. A site and a role: that role at that site.
@@ -45,6 +45,7 @@ Add teams under **On-call teams**:
 
 - On an email channel, the person on call in each team gets a mail, besides the other recipients. See [On-call](on-call.md#mail).
 - On a Microsoft Teams channel, that person is [mentioned](#microsoft-teams).
+- A PagerDuty channel calls who is on call in PagerDuty. Its teams are for [reported problems](#pagerduty).
 
 ### Microsoft Teams {#microsoft-teams}
 
@@ -67,6 +68,39 @@ A mention needs the address that person signs in to Teams with. Danbyte uses the
 
 Teams answers *accepted* before anything is posted. When the test succeeds but no message shows, look at the run history of the workflow
 in Teams.
+
+### PagerDuty {#pagerduty}
+
+An alert opens an incident in PagerDuty, and closes it when it is resolved.
+
+1. In PagerDuty, open the service that gets the alerts. Under **Integrations**, add **Events API v2** and copy its **Integration Key** into
+   **Integration key**. Danbyte sends the alerts with it.
+2. Choose the **Region** of your account: **Europe** if its address ends in `eu.pagerduty.com`, else **United States**.
+3. To read acknowledgements, open **Integrations → API Access Keys** in PagerDuty and make a **read-only** key. An administrator of PagerDuty can
+   do that. Copy it into **API key**. PagerDuty shows it once.
+4. Press **Send test**, and resolve the test incident in PagerDuty.
+
+| You acknowledge | Then |
+|---|---|
+| The alert in Danbyte | The incident is acknowledged in PagerDuty too, also without an API key |
+| The incident in PagerDuty | With an API key, the alert is acknowledged in Danbyte within about a minute, with your name and *(PagerDuty)* |
+
+- Take an acknowledgement back in Danbyte and the incident stays acknowledged in PagerDuty: PagerDuty has no way to do that from outside.
+- Resolve an incident in PagerDuty and the alert stays open in Danbyte until the check is up again.
+- This is for alerts sent after you update to 0.23.
+- One incident for a [root cause](alerts.md) is acknowledged on each side by itself.
+
+For problems that users [report](problems.md), add the teams under **Problems reported to**. A problem then opens an incident too. Who acknowledges it
+in PagerDuty takes the problem. Taking or closing it in Danbyte acknowledges or resolves the incident.
+
+| **Send test** says | Do this |
+|---|---|
+| PagerDuty doesn't accept the integration key | Copy it again, from an **Events API v2** integration |
+| The key is of an account in Europe, or in the United States | Change the **Region** |
+| PagerDuty doesn't accept the API key | Make a new one under **API Access Keys**. An integration key doesn't work there |
+| The API key has no right to read incidents | Use a key of the whole account, or of a user who may see the incidents |
+
+When reading stops working later, the channel shows **sync failed** in the list, and the reason under **API key** in its form.
 
 ### Telegram
 

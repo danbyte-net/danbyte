@@ -140508,9 +140508,11 @@ components:
         A notification destination. ``config`` is the transport's plain target
         and is read back. Credentials are write-only and stored encrypted in
         ``secrets``: the webhook ``url`` (webhook/Slack/Teams/Discord) and the
-        PagerDuty ``routing_key`` are written inside ``config``, the Telegram
-        ``bot_token`` as its own field. Reads drop them and report ``url_set`` /
-        ``routing_key_set`` / ``bot_token_set`` instead - for every caller.
+        PagerDuty ``routing_key`` and ``api_key`` are written inside ``config``, the
+        Telegram ``bot_token`` as its own field. Reads drop them and report
+        ``url_set`` / ``routing_key_set`` / ``api_key_set`` / ``bot_token_set``
+        instead - for every caller. The ``region`` of PagerDuty is plain ``config``:
+        ``us`` or ``eu``.
 
         On write a credential key that is present replaces the stored value, an
         empty string clears it, and an absent one keeps it.
@@ -140600,8 +140602,8 @@ components:
           description: 'Microsoft Teams: also say when somebody else comes on call.'
         oncall_problems:
           type: boolean
-          description: 'Microsoft Teams: also send the problems reported to the on-call
-            teams.'
+          description: 'Microsoft Teams and PagerDuty: also send the problems reported
+            to the on-call teams.'
         bot_token_set:
           type: boolean
           readOnly: true
@@ -140611,6 +140613,14 @@ components:
         routing_key_set:
           type: boolean
           readOnly: true
+        api_key_set:
+          type: boolean
+          readOnly: true
+        sync_error:
+          type: string
+          readOnly: true
+          description: 'PagerDuty: why acknowledgements can''t be read from there
+            now.'
         auto_created:
           type: boolean
           readOnly: true
@@ -140623,6 +140633,7 @@ components:
           format: date-time
           readOnly: true
       required:
+      - api_key_set
       - auto_created
       - bot_token_set
       - created_at
@@ -140634,6 +140645,7 @@ components:
       - routing_key_set
       - sites
       - status_change_last_run
+      - sync_error
       - tags
       - updated_at
       - url_set
@@ -140661,9 +140673,11 @@ components:
         A notification destination. ``config`` is the transport's plain target
         and is read back. Credentials are write-only and stored encrypted in
         ``secrets``: the webhook ``url`` (webhook/Slack/Teams/Discord) and the
-        PagerDuty ``routing_key`` are written inside ``config``, the Telegram
-        ``bot_token`` as its own field. Reads drop them and report ``url_set`` /
-        ``routing_key_set`` / ``bot_token_set`` instead - for every caller.
+        PagerDuty ``routing_key`` and ``api_key`` are written inside ``config``, the
+        Telegram ``bot_token`` as its own field. Reads drop them and report
+        ``url_set`` / ``routing_key_set`` / ``api_key_set`` / ``bot_token_set``
+        instead - for every caller. The ``region`` of PagerDuty is plain ``config``:
+        ``us`` or ``eu``.
 
         On write a credential key that is present replaces the stored value, an
         empty string clears it, and an absent one keeps it.
@@ -140748,8 +140762,8 @@ components:
           description: 'Microsoft Teams: also say when somebody else comes on call.'
         oncall_problems:
           type: boolean
-          description: 'Microsoft Teams: also send the problems reported to the on-call
-            teams.'
+          description: 'Microsoft Teams and PagerDuty: also send the problems reported
+            to the on-call teams.'
         bot_token:
           type: string
           writeOnly: true
@@ -157397,9 +157411,11 @@ components:
         A notification destination. ``config`` is the transport's plain target
         and is read back. Credentials are write-only and stored encrypted in
         ``secrets``: the webhook ``url`` (webhook/Slack/Teams/Discord) and the
-        PagerDuty ``routing_key`` are written inside ``config``, the Telegram
-        ``bot_token`` as its own field. Reads drop them and report ``url_set`` /
-        ``routing_key_set`` / ``bot_token_set`` instead - for every caller.
+        PagerDuty ``routing_key`` and ``api_key`` are written inside ``config``, the
+        Telegram ``bot_token`` as its own field. Reads drop them and report
+        ``url_set`` / ``routing_key_set`` / ``api_key_set`` / ``bot_token_set``
+        instead - for every caller. The ``region`` of PagerDuty is plain ``config``:
+        ``us`` or ``eu``.
 
         On write a credential key that is present replaces the stored value, an
         empty string clears it, and an absent one keeps it.
@@ -157484,8 +157500,8 @@ components:
           description: 'Microsoft Teams: also say when somebody else comes on call.'
         oncall_problems:
           type: boolean
-          description: 'Microsoft Teams: also send the problems reported to the on-call
-            teams.'
+          description: 'Microsoft Teams and PagerDuty: also send the problems reported
+            to the on-call teams.'
         bot_token:
           type: string
           writeOnly: true

@@ -129,6 +129,44 @@ The ordinary recipients of the channel get their mail as before. An address that
   `ChannelPost` per channel, team and moment keeps one from being sent twice. One that fails is removed again, and tried for an hour.
 - The same person before and after closed hours is no change. With several rotations there is a message at each change between them.
 
+## PagerDuty {#pagerduty}
+
+`monitoring/pagerduty.py` talks to PagerDuty, `monitoring/pagerduty_sync.py` keeps both sides the same. The addresses are fixed per region, and
+every call goes through the outbound guard (`core/ssrf.py`).
+
+A `PagerDutyIncident` is written before an alert is sent, and deleted once PagerDuty has heard that it is over. It belongs to one channel. So what
+comes back can only touch what that channel sent, also when another tenant has the same `dedup_key`.
+
+| Field | |
+|---|---|
+| `sent_at` | When it was sent. An older acknowledgement is about another outage |
+| `acked_at` | Both sides have it. Empty while the alert is acknowledged: PagerDuty has still to be told |
+| `cleared_at` | When it was taken back here. An older acknowledgement in PagerDuty doesn't count any more |
+| `seen_at` | The last acknowledgement that was read, so it counts once |
+| `over_at` | The alert is over and PagerDuty didn't take that yet |
+
+**To PagerDuty.** `write_back` is registered for every check (`ANY` in `monitoring/external/hooks.py`) and queues a job after commit. The
+event goes to the Events API with the integration key, so it needs no API key. The `danbyte-pagerduty` job of every minute sends what failed. The
+end of an alert is tried again for a day, but not when the same check has a new alert: it has the same key, and would be closed with it.
+
+**From PagerDuty.** PagerDuty could call Danbyte with a webhook, but then Danbyte would have to be reachable from the internet. So it asks, in the
+same job, and only for channels with an API key and open alerts nobody acknowledged. It reads the incidents that are acknowledged, newest first, up
+to 10 pages of 100.
+
+- An incident that groups several alerts has no `incident_key`. Its alerts are read, for at most 40 incidents a round, and kept for a day.
+- Only a person counts. An event, also one from Danbyte, acknowledges as the service. With `source="pagerduty"` this is why nothing goes round.
+- The `Date` of the answer corrects for a clock that is off.
+- The alert is locked and looked at again before it is acknowledged. One that closed meanwhile stays as it is.
+- Two channels can report the same alert. The other one is told, and then the first too, as both may be in one account.
+
+**When it fails.** A 429 waits as long as PagerDuty asks, between 1 and 15 minutes and longer each time. A refused key waits 15 minutes, or until the channel is
+saved. `sync_error` on the channel has one of our own sentences, never what PagerDuty or the network said, as that can repeat a key. A round stops
+after 45 seconds and takes the channels in random order.
+
+**Reported problems** have the same rows and job. The key has the moment the team was asked in it, so each time is an incident of its own:
+PagerDuty calls again when a problem is handed over or opened again. What a problem should have there is worked out each time from the problem as it
+is, so nothing is lost when a job is. **Only for** and the severity of the channel don't count for problems, as in Teams.
+
 ## Mails about turns {#handover}
 
 `_turn_mails` in `oncall/steps.py` looks nine days back and ahead: what was comes from `OnCallTurn`, what comes from the plan as it is now. Hours the team doesn't work don't end a turn, so somebody who goes on in the morning gets no mail. Time with nobody on call does.

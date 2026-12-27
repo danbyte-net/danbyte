@@ -40,6 +40,8 @@ You get a mail when the team takes your report, writes to you or solves it. Turn
 
 The button in the mail opens a page with the problem, and **Take** on it. You don't have to sign in.
 
+They can also go to [PagerDuty](notifications.md#pagerduty). Who acknowledges the incident there takes the problem.
+
 | Press | |
 |---|---|
 | **Take** | You work on it. The mails to the others stop, and the reporters hear it |
