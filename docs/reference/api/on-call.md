@@ -32,6 +32,8 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - A `state` is `on`, `gap` (nobody can be reached) or `off_hours`.
 - The `reason` of a gap is `nobody` (nothing is planned), `away`, `account_off` (the login of the contact was deleted or turned off) or `no_email`. `contact` is then the person it should have been.
 - `source` is `rotation`, `shift`, `cover` or `away_cover`. When somebody stands in, `instead_of` is the person who is away.
+- `rotation` is the name of the rotation that a span comes from. Empty for a shift, and in a team that has no names.
+- `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.
 - In `current/`, `next` is the next time somebody else is on call. `end` is empty when nothing changes in the next 100 days.
 - `uses_fallback` says that an alert would go to the fallback now.
@@ -98,13 +100,14 @@ A token that is wrong or has ended answers 404 `This link has ended.` A link end
 | Call | What it does |
 |---|---|
 | `/api/oncall/teams/` | `name` and `fallback_id` are required. `search`, `tag` and `picker=1` as in other lists |
-| `/api/oncall/rotations/` | `team_id`, `starts_on`, `handover_time`, `turn_days` (1 to 90), and `member_ids` in order, 1 to 50 |
+| `/api/oncall/rotations/` | `team_id`, `starts_on`, `handover_time`, `turn_days` (1 to 90), and `member_ids` in order, 1 to 50. `name` and `hours` for [several beside each other](#several) |
 | `/api/oncall/shifts/` | `team_id`, `contact_id`, `start`, `end`, `is_cover`, `note`. Filters `team`, `from`, `to` |
 | `/api/oncall/absences/` | `contact_id`, `start`, `end`, `cover_id`, `note`. Filters `contact`, `from`, `to` |
 | `POST /api/oncall/people/` | `{"user_id"}` answers the `id` and `name` of the contact of a person, and makes it when there is none. Making one needs the right to add contacts |
 
-- To change a rotation from a later day, add a new one with that `starts_on`. The old one ends there, and the days before stay as they were.
+- To change a rotation from a later day, add a new one with that `starts_on` and the same `name`. The old one ends there, and the days before stay as they were.
 - `hours` has the form of the business hours of a contact: `{"0": [["08:00", "16:00"]]}` is Monday from 8 to 16. Empty is always.
+- `holiday_calendar_id` is one of `/api/monitoring/holiday-calendars/`. It changes nothing in who is on call.
 - An empty `timezone` is the time zone of the tenant. `effective_timezone` is the one that counts.
 - `step_minutes` is the time until the next person gets the alert. `second_id` is who that is; empty is the next in the rotation.
 - `before_mail`, `handover_mail` and `end_mail` send a mail the day before a turn, when it begins and when it ends. Only `handover_mail` is on unless you turn it off. With `workday_mails` they are sent in the working hours of the person only.
@@ -112,6 +115,13 @@ A token that is wrong or has ended answers 404 `This link has ended.` A link end
 - A contact that a team needs can't be deleted. The answer is 409 and names the team. The same goes for somebody who covers an absence that isn't over.
 
 Teams and absences can be [imported and exported](import-export.md). Rotations and shifts can't.
+
+## Several rotations {#several}
+
+- Rotations of a team with different names count beside each other, at most 10. Each counts in its own `hours`, on the clock of the team. Empty is always.
+- When several have the same time, one with `hours` goes before one without. Then the first by name counts.
+- Rotations with the same name follow each other: the newest that has begun counts.
+- A new `name` in a `PATCH` goes to all rotations of the old name. A name that another rotation of the team has is refused.
 
 ## Settings
 

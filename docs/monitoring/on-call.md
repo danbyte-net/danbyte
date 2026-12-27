@@ -21,6 +21,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | Field | |
 |---|---|
 | **Time zone** | The handovers and hours are on this clock |
+| **Holidays** | A holiday calendar, the same ones as for [SLAs](../features/sla/rules.md). The days show on the calendar, and [mails about turns](#turn-mails) don't count them as workdays. They don't change who is on call |
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
 | **Mails about turns** | [Mails to the person](#turn-mails) the day before a turn, when it begins and when it ends |
@@ -33,6 +34,17 @@ A team without a rotation has only the shifts you add.
 Edit the team. **Change from** is the day the new order begins, at first the next handover. The turns before it stay as they are.
 The first person in the list has the first turn.
 
+### Day and night: several rotations in one team {#several}
+
+1. Edit the team and press **Add a rotation**. The rotation you had becomes **Day**, 08:00 to 20:00, and the new one **Night**, 20:00 to 08:00.
+2. Change the names and hours to your own. With **Other hours per day** each day has its own, for example for weekends.
+3. Add the people. Each rotation has its own people, standbys, turn length and handover.
+
+The form tells you when the hours leave a time without anybody, and when two rotations are on call at the same time. Then the first one by name counts.
+A rotation that is on **Always** counts when no other one has hours.
+
+To stop using one, press **Remove this rotation**.
+
 ### Mails about turns {#turn-mails}
 
 Choose them on the team. The team must be on an [email channel](#mail).
@@ -43,12 +55,14 @@ Choose them on the team. The team must be on an [email channel](#mail).
 | **When a turn begins** | Until when, who comes next, and how many alerts are open |
 | **When a turn ends** | Who is on call now |
 
+With several rotations, a week of nights is one turn: one mail before it and one when it begins, not one each evening.
+
 Turn on **Only in working hours** if people should not get these mails in their time off:
 
 - The mail for the day before comes when the last workday before the turn starts. For a turn that begins on Monday, that is Friday morning.
 - The other two wait until the next workday starts. A turn that is over by then gets no mail that it began.
 
-These are the working hours each person sets under **Preferences**, or those of the contact. Without any, it is Monday to Friday, 08:00 to 17:00, on the clock of the team.
+These are the working hours each person sets under **Preferences**, or those of the contact. Without any, it is Monday to Friday, 08:00 to 17:00, on the clock of the team. Days on the **Holidays** calendar of the team are no workdays.
 Mails about alerts and reported problems are always sent at once.
 
 ## Mail alerts to the person on call {#mail}
@@ -101,6 +115,10 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 
 Users can report a problem on the page of a device or another object. The tab **Responsible for** on the page of a team has the rules that say
 which objects this team answers for. See [Problems](problems.md#decide-who-is-responsible).
+
+## See who is on call
+
+**On call now** shows each team with the person, phone number and email, the standby and who is next. Choose **Grid** or **List**; Danbyte remembers it for you. Until you choose, up to 5 teams are a grid and more are a list.
 
 ## Plan around the rotation
 

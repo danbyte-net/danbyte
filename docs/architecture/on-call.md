@@ -32,7 +32,9 @@ The spans are `[start, end)` in UTC. They cover the whole window and never overl
 4. Is that person away: the cover named in the absence. Without one, or when the cover is away too, the standby of the turn, then the next in the rotation who isn't away. A shift planned by hand has no next.
 5. Can that person not be reached: a gap.
 
-In a rotation, the one with the newest `starts_on` counts from its own first handover. Until then the last turn of the old one goes on. That's why a change from a later day is a new row: the days before it keep their answer.
+Rotations with the same `name` are one line, and in it the one with the newest `starts_on` counts from its own first handover. Until then the last turn of the old one goes on. That's why a change from a later day is a new row: the days before it keep their answer.
+
+Lines with other names count beside each other, each in its own `hours` on the clock of the team. When several have the same moment, one with hours goes before one without, then the first by name. The name is what ties a line together, so a rename in the API goes to all its rows and to the turns written down.
 
 ## Clock changes {#clock}
 
@@ -119,13 +121,15 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 `_turn_mails` in `oncall/steps.py` looks nine days back and ahead: what was comes from `OnCallTurn`, what comes from the plan as it is now. Hours the team doesn't work don't end a turn, so somebody who goes on in the morning gets no mail. Time with nobody on call does.
 
+With several rotations the turns are counted per rotation, and per shift planned by hand: somebody who has the days for a week has one turn, whoever has the nights. Who goes straight on from one to the other gets no mail that a turn began or ended.
+
 | `reason` | Goes out | Sent once by |
 |---|---|---|
 | `before` | From 24 hours until 1 hour before | `turn_at`, the start: a turn that moves is announced again |
 | `handover` | In the hour after the start, while the person is still on call | A mail since the start |
 | `ended` | In the hour after the end, unless the person is on call again | A mail since the end |
 
-With `workday_mails`, `oncall/workday.py` moves the moment: `before` to the start of the last workday on an earlier day, the others to when the person is next at work. The hours are those of the contact, then of the profile, then Monday to Friday 08:00 to 17:00 on the clock of the team. Nothing is queued to wait: every minute asks again, so a change of the plan counts until the mail goes out.
+With `workday_mails`, `oncall/workday.py` moves the moment: `before` to the start of the last workday on an earlier day, the others to when the person is next at work. A day on the holiday calendar of the team is no workday. The hours are those of the contact, then of the profile, then Monday to Friday 08:00 to 17:00 on the clock of the team. Nothing is queued to wait: every minute asks again, so a change of the plan counts until the mail goes out.
 
 A `before` mail that couldn't be sent until the turn had begun is skipped.
 
