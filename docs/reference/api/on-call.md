@@ -73,6 +73,18 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 | `oncall` | `state` is `waiting`, `acknowledged`, `stopped` (for example silenced) or `done` (everybody was asked). `next_at` and `next_contact` say who is next. Empty when no team is asked, or none that you may view |
 | `acknowledged_by_contact` | `id` and `name`, when it was done from an on-call mail |
 
+## Open work {#work}
+
+| Call | What it answers |
+|---|---|
+| `GET /api/oncall/work/` | The `teams` to choose from, with `mine` for those you are in, and how many `problems` and `alerts` are open. `sees` says which of the two you may see |
+| `GET /api/oncall/work/alerts/` | The open alerts of the teams: not acknowledged first, then the most severe, then the oldest. An alert as in `/api/monitoring/alerts/`, with its `teams` and the `object` it is on |
+
+`team=<id>` can be repeated, and `team=all` is every team. Without it you get the teams you are in, or all when you are in none.
+The open problems are at `GET /api/problems/?status=open&team=<id>`.
+
+`open_work` in `current/` counts the open `problems` and `alerts` of the teams you are in, up to 100 of each. It is null when you are in none.
+
 ## Channels {#channels}
 
 `/api/monitoring/channels/` takes these lists of ids. They read as `oncall_teams`, `sites`, `roles` and `tags`.

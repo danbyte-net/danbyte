@@ -64094,6 +64094,65 @@ paths:
               schema:
                 $ref: '#/components/schemas/Team'
           description: ''
+  /api/oncall/work/:
+    get:
+      operationId: oncall_work_retrieve
+      description: |-
+        Whether there is anything for the caller here, the teams to choose from,
+        and the counts. The problems are at `/api/problems/`.
+      summary: How much is open for the people on call
+      parameters:
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+        description: 'Ids of teams, or `all`. Left out: the teams you are in, or all
+          when you are in none.'
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/work/alerts/:
+    get:
+      operationId: oncall_work_alerts_retrieve
+      description: |-
+        What nobody has acknowledged first, then the most severe, then the oldest.
+        An alert as in `/api/monitoring/alerts/`, with its `teams` and the `object` it
+        is on. Alerts that the caller may not view are left out.
+      summary: Open alerts of on-call teams
+      parameters:
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+        description: 'Ids of teams, or `all`. Left out: the teams you are in, or all
+          when you are in none.'
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/oui-ranges/:
     get:
       operationId: oui_ranges_list

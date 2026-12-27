@@ -843,11 +843,13 @@ def current(request):
     number of teams."""
     from core.effective_settings import oncall_badge
 
+    from . import open_work
     from .alerts_api import mail_problem
 
     teams = _teams(request)
     problem = mail_problem(teams)
-    show, hide_empty = oncall_badge(_get_active_tenant(request))
+    tenant = _get_active_tenant(request)
+    show, hide_empty = oncall_badge(tenant)
     now = roster.now_of(teams, timezone.now(), takeover.viewer(request, teams))
     teams.sort(key=lambda t: _ORDER[now[t.pk]["state"]])  # by name within a state
     return Response({
@@ -856,6 +858,7 @@ def current(request):
         "mail_ready": bool(teams) and not problem,
         "mail_problem": problem,
         "active": any(n["state"] == sc.ON for n in now.values()),
+        "open_work": open_work.mine(request, tenant),
         "teams": [{
             "id": str(t.pk), "name": t.name, "color": t.color, **now[t.pk],
             "uses_fallback": roster.uses_fallback(t, now[t.pk]["state"]),
