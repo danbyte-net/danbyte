@@ -496,6 +496,27 @@ describe("a problem", () => {
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(""))
   })
 
+  it("says what a merged report was about", async () => {
+    const d = detail()
+    answers["/api/problems/p1/"] = detail({
+      reported: [
+        ...d.reported,
+        {
+          ...d.reported[0],
+          id: "rep2",
+          text: "The build server is full.",
+          object: { object_type: "device", name: "build-01" },
+        },
+      ],
+    })
+    show(<ProblemPage id="p1" />)
+    const line = (await screen.findByText("The build server is full.")).closest(
+      "li"
+    )
+    expect(within(line as HTMLElement).getByText("build-01")).toBeTruthy()
+    expect(screen.getAllByText("build-01")).toHaveLength(1)
+  })
+
   it("solves with a line on what it was", async () => {
     answers["/api/problems/p1/"] = detail({ status: "taken" })
     show(<ProblemPage id="p1" />)

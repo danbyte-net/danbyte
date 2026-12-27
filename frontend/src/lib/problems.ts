@@ -124,6 +124,8 @@ export interface ProblemReport {
   since: string | null
   created_at: string
   mine?: boolean
+  /** Another one than the problem's, after a merge. */
+  object?: { object_type: ProblemKind; name: string }
   /** The reporter said that it works again. */
   works_at?: string | null
 }

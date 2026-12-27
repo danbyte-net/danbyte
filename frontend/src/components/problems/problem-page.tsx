@@ -3,7 +3,12 @@ import { Link } from "@tanstack/react-router"
 
 import { ApiError } from "@/lib/api"
 import { eventText, isOpen, kindOf } from "@/lib/problems"
-import type { ProblemDetail, ProblemEvent, ProblemFacts } from "@/lib/problems"
+import type {
+  ProblemDetail,
+  ProblemEvent,
+  ProblemFacts,
+  ProblemReport,
+} from "@/lib/problems"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -141,7 +146,19 @@ function Body({ problem: p }: { problem: ProblemDetail }) {
 function Talk({ problem: p }: { problem: ProblemDetail }) {
   const act = useProblemAction(p.id)
   const [to, setTo] = useState<string | null>(null)
-  const names = new Map(p.reported.map((r) => [r.id, r.reporter.name]))
+  // After a merge a report can be about another object.
+  const elsewhere = (r: ProblemReport) =>
+    r.object &&
+    (r.object.name !== p.object.name ||
+      r.object.object_type !== p.object.object_type)
+      ? r.object.name
+      : null
+  const names = new Map(
+    p.reported.map((r) => [
+      r.id,
+      [r.reporter.name, elsewhere(r)].filter(Boolean).join(", "),
+    ])
+  )
   const several = p.reported.length > 1
   const lines: ChatLine[] = [
     ...p.reported.map((r) => ({
@@ -152,6 +169,7 @@ function Talk({ problem: p }: { problem: ProblemDetail }) {
       text: r.text || "I have this too.",
       about: (
         <>
+          {elsewhere(r) && <span>{elsewhere(r)}</span>}
           <AffectedCell affected={r.affected} />
           {r.since && (
             <span>
@@ -171,8 +189,13 @@ function Talk({ problem: p }: { problem: ProblemDetail }) {
         mine: e.mine,
         text: e.text,
         about:
-          several && e.kind === "asked" && e.report_id ? (
-            <span>to {names.get(e.report_id)}</span>
+          e.kind === "asked" && (several || !e.mine) ? (
+            <>
+              {!e.mine && <span>Team</span>}
+              {several && e.report_id && (
+                <span>to {names.get(e.report_id)}</span>
+              )}
+            </>
           ) : undefined,
       })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
@@ -202,7 +225,7 @@ function Talk({ problem: p }: { problem: ProblemDetail }) {
                 onChange={setTo}
                 options={p.reported.map((r) => ({
                   value: r.id,
-                  label: r.reporter.name,
+                  label: names.get(r.id) ?? r.reporter.name,
                 }))}
                 noneLabel="Everybody who reported it"
                 placeholder="Everybody who reported it"

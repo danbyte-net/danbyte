@@ -1074,6 +1074,8 @@ export interface ObjectTypeMeta {
 export interface RBACObjectTypes {
   object_types: ObjectTypeMeta[]
   actions: RBACAction[]
+  /** Kinds that no webhook or automation may send out. */
+  not_announced?: string[]
 }
 
 // ─── Per-table column preferences (/auth/prefs/columns/<table_id>/) ──────
