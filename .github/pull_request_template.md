@@ -10,6 +10,7 @@ Issue: #
 
 ## Checklist
 
+- [ ] The issue is assigned to me
 - [ ] Targets the current `dev/` branch
 - [ ] Tests added or updated, and the touched suites pass
 - [ ] `makemigrations --check` is clean (new migrations included if the schema changed)

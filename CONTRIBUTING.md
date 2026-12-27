@@ -15,10 +15,25 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
   For anything larger than a small change, agree on the idea in an issue
   before writing the code - it saves rework on both sides.
 
+## Get the issue assigned to you first
+
+**Before you write any code, make sure the issue is assigned to you.** Someone
+else may already be working on it, and then one of you did the work for
+nothing.
+
+1. Find the issue, or open one.
+2. Is somebody assigned? Then ask in a comment before you start.
+3. Is nobody assigned? Write in a comment that you want to work on it, and
+   say in short how.
+4. Start when the issue is assigned to you.
+
+Can't finish it? Say so in the issue, so someone else can take it. A typo or
+another small docs fix needs no issue.
+
 ## Branches
 
 `main` holds the latest release. New work goes into the development branch
-of the next version, `dev/vX.Y.0` (for example `dev/v0.18.0`).
+of the next version, `dev/vX.Y.0` (for example `dev/v0.23.0`).
 
 **Open pull requests against the current `dev/` branch, not `main`.** Released
 versions get no patch releases, so fixes go there too.
@@ -30,7 +45,7 @@ PostgreSQL 17 and Redis 7).
 
 ```bash
 git clone https://github.com/danbyte-net/danbyte.git && cd danbyte
-git switch dev/v0.18.0            # the current dev/ branch
+git switch dev/v0.23.0            # the current dev/ branch
 
 # PostgreSQL and Redis
 docker compose -f docker-compose.dev.yml up -d postgres redis
