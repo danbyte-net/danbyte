@@ -31,11 +31,12 @@ def is_large(cs) -> bool:
     return bool(cs.undoes_id) and undo.is_heavy(cs.undoes, LARGE * 10, SLOW_REVIEW)
 
 
-def start(request, cs, token, why):
-    """``why``: the reasons given to go without approval or past a rule."""
+def start(request, cs, token, why, solve=None):
+    """``why``: the reasons given to go without approval or past a rule.
+    ``solve``: the problem it solves (:func:`problems.sets.solving`)."""
     return create(
         request, cs.tenant, kind="merge", title=cs.name, object_type="changeset",
-        params={"change_set": str(cs.pk), "token": token, "why": why},
+        params={"change_set": str(cs.pk), "token": token, "why": why, "solve": solve},
         total=cs.changes().count())
 
 
@@ -124,6 +125,8 @@ class MergeRun(_SetRun):
     kind = "merge"
 
     def whole(self, run, opened, request, tenant, beat):
+        from problems.sets import solving
+
         from .change_set_api import NOT_MERGED, merge_problem
 
         pk = run.params["change_set"]
@@ -138,6 +141,7 @@ class MergeRun(_SetRun):
             cs = self.found(request, "merge", pk)
             report = engine.merge(tenant, request.user, cs, token=run.params["token"],
                                   outer=request, seconds=RUN_SECONDS, tick=beat,
+                                  then=solving(request, cs, run.params.get("solve")),
                                   **run.params["why"])
         except NOT_MERGED as exc:
             raise Stop(merge_problem(
@@ -152,7 +156,8 @@ class MergeRun(_SetRun):
     def notice(self, run):
         if run.state == run.FAILED:
             return f"{run.title}: not merged", run.detail
-        return f"{run.title}: merged", f"{run.total:,} changes"
+        return f"{run.title}: merged", f"{run.total:,} changes" + (
+            ", and the problem is solved" if run.params.get("solve") else "")
 
 
 register(MergeRun())
