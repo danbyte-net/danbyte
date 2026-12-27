@@ -17,7 +17,8 @@ from rest_framework.response import Response
 from api.pagination import StandardResultsSetPagination
 from api.views import _get_active_tenant
 from auth_api.avatars import avatar_for
-from auth_api.people_scope import ANOTHER, current
+from auth_api.people_scope import current
+from monitoring.alerts import acknowledged_by
 
 from . import roster, steps
 from .models import AlertDelivery as Delivery
@@ -152,19 +153,13 @@ def _alert_rows(request, teams, page) -> list:
     outlook = outlook_for(request, page)
     people = current()
 
-    def who(a):
-        if a.acknowledged_by_contact_id:
-            contact = a.acknowledged_by_contact
-            return ANOTHER if people.hides(contact) else contact.name
-        return people.name(a.acknowledged_by)
-
     return [{
         "id": str(a.pk), "title": alert_title(a), "severity": a.severity, "status": a.status,
         "target": alert_target(a),
         "state": "resolved" if a.status != "firing" else
                  "acknowledged" if a.acknowledged_at else "open",
         "opened_at": a.opened_at, "acknowledged_at": a.acknowledged_at, "resolved_at": a.resolved_at,
-        "acknowledged_by": who(a),
+        "acknowledged_by": acknowledged_by(a, people),
         "minutes_to_ack": max(0, int((a.acknowledged_at - a.opened_at).total_seconds() // 60))
         if a.acknowledged_at else None,
         "steps": mails.get(a.pk, 0),

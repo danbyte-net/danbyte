@@ -91,7 +91,7 @@ def _who(alert) -> str:
         from auth_api.people_scope import full_name
 
         return full_name(alert.acknowledged_by).split("@")[0]
-    return ""
+    return alert.acknowledged_by_other.split("@")[0]
 
 
 def _said(rows) -> dict:

@@ -9,6 +9,12 @@ tells PagerDuty with an event. A row whose ``acked_at`` is empty while its alert
 is acknowledged has still to be told, so the job of every minute sends what
 failed or got lost. PagerDuty has no event that takes an acknowledgement back.
 
+**PagerDuty to Danbyte.** Danbyte asks, so PagerDuty needs no way in. While a
+channel with an API key has open alerts that nobody acknowledged, the job reads
+which incidents are acknowledged. One counts when a person did it, after the
+alert was sent, and it is not the one an operator took back here. The writer
+above isn't called for it (``source``), so it never goes round.
+
 An event that is sent twice changes nothing in PagerDuty, so nothing is locked
 while it answers.
 
@@ -19,17 +25,20 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import random
+import re
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from django.core.cache import cache
 from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from core.tenant_lock import leave_out
 
-from .pagerduty import events_url
+from .pagerduty import SLACK, UNREADABLE, PagerDutyError, ask, events_url
 
 log = logging.getLogger("monitoring.pagerduty")
 
@@ -44,6 +53,11 @@ AGAIN, GIVE_UP = dt.timedelta(minutes=1), dt.timedelta(days=1)
 #: How long a channel is left alone, in seconds: first and at most when
 #: PagerDuty is asked too often, and when it refuses the key.
 WAIT, LONGEST = 60, 900
+#: The largest page, and how many are read: of incidents, and of the alerts in
+#: one incident.
+PAGE, PAGES, ALERT_PAGES = 100, 10, 3
+#: In how many incidents one round looks for their alerts.
+LOOKUPS = 40
 
 
 def _rows(channel):
@@ -166,12 +180,14 @@ def push(tenant_id: str) -> int:
 def run_all() -> dict:
     """Every minute. Returns what it did, for the page of jobs."""
     until = time.monotonic() + BUDGET
-    done = {"channels": 0, "sent": 0, "failed": 0}
+    done = {"channels": 0, "sent": 0, "read": 0, "failed": 0}
     for channel in _shuffled(channels()):
-        sent, failed = _tell(channel, until)
+        sent, not_told = _tell(channel, until)
+        read, not_read = poll(channel, until)
         done["channels"] += 1
         done["sent"] += sent
-        done["failed"] += failed
+        done["read"] += read
+        done["failed"] += not_told or not_read
     return done
 
 
@@ -221,7 +237,192 @@ def _alert_events(channel):
         yield row
 
 
+# ─── PagerDuty to Danbyte ────────────────────────────────────────────────────
+
+def _open_rows(channel):
+    """What the channel sent and nobody has acknowledged."""
+    return _rows(channel).filter(
+        over_at__isnull=True, sent_at__isnull=False,
+        alert__tenant=channel.tenant_id, alert__status="firing",
+        alert__acknowledged_at__isnull=True)
+
+
+def poll(channel, until: float) -> tuple[int, bool]:
+    """``(acknowledgements taken over, whether reading failed)``. Never raises."""
+    if not channel.secret_set("api_key") or time.monotonic() > until:
+        return 0, False
+    n = 0
+    try:
+        if _waits(channel, "reading"):
+            return 0, True
+        waiting: dict = {}
+        for row in _open_rows(channel):
+            waiting.setdefault(row.dedup_key, []).append(row)
+        if not waiting:
+            return 0, False
+        for key, ack in _acknowledged(channel, waiting, until):
+            for row in waiting.get(key, ()):
+                n += _take_over(channel, row, ack)
+        cache.delete(f"pagerduty:tries:reading:{channel.pk}")
+        _say(channel, "")
+    except Exception as exc:  # noqa: BLE001 - one channel must not stop the others
+        _failed(channel, "reading", exc)
+        if isinstance(exc, PagerDutyError):
+            _say(channel, str(exc))
+        return n, True
+    return n, False
+
+
+@dataclass(frozen=True)
+class Ack:
+    """An acknowledgement in PagerDuty: when by its clock, and by ours."""
+
+    raw: dt.datetime
+    at: dt.datetime
+    who: str
+
+
+def _acknowledged(channel, waiting: dict, until: float):
+    """``(key, Ack)`` of the alerts in incidents that a person acknowledged."""
+    cfg, first = channel.transport_config(), min(r.sent_at for rows in waiting.values() for r in rows)
+    looked = 0
+    for page in range(PAGES):
+        data, ahead = ask(cfg, "/incidents", {
+            # An alert can be older than the month that PagerDuty looks back.
+            "statuses[]": "acknowledged", "date_range": "all", "sort_by": "created_at:desc",
+            "limit": PAGE, "offset": page * PAGE})
+        for incident in _dicts(data, "incidents"):
+            ack = _last_ack(incident, ahead)
+            if ack is None or ack.at < first - SLACK:
+                continue
+            keys, key = _known_keys(channel, incident)
+            if keys is None:
+                if looked >= LOOKUPS or time.monotonic() > until:
+                    continue  # in the next round: what was looked at is kept
+                looked += 1
+                keys = _look_inside(cfg, incident)
+                cache.set(key, keys, 86400)
+            for k in keys:
+                yield k, ack
+        if data.get("more") is not True or time.monotonic() > until:
+            return
+    log.warning("PagerDuty channel %s: more than %s acknowledged incidents", channel.pk,
+                PAGES * PAGE)
+
+
+def _dicts(data: dict, name: str) -> list[dict]:
+    rows = data.get(name)
+    if not isinstance(rows, list):
+        raise PagerDutyError(UNREADABLE)
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def _last_ack(incident: dict, ahead) -> Ack | None:
+    """The latest one by a person. An event, also one of ours, acknowledges as
+    the service."""
+    found = []
+    acks = incident.get("acknowledgements")
+    for a in acks if incident.get("status") == "acknowledged" and isinstance(acks, list) else ():
+        who = a.get("acknowledger") if isinstance(a, dict) else None
+        if not isinstance(who, dict) or who.get("type") not in ("user", "user_reference"):
+            continue
+        try:
+            raw = parse_datetime(str(a.get("at") or ""))
+        except ValueError:
+            continue
+        if raw is not None and timezone.is_aware(raw):
+            found.append(Ack(raw, raw + ahead, _name(who)))
+    return max(found, key=lambda a: a.raw, default=None)
+
+
+def _name(who: dict) -> str:
+    said = who.get("summary") or who.get("name")
+    said = "".join(c if c.isprintable() else " " for c in said) if isinstance(said, str) else ""
+    return " ".join(said.split())[:120]
+
+
+def _known_keys(channel, incident: dict) -> tuple[list | None, str]:
+    """The keys of the alerts in an incident, and where they are kept. None when
+    it has to be looked into: PagerDuty names the key only without alerts below."""
+    pk, key, counts = incident.get("id"), incident.get("incident_key"), incident.get("alert_counts")
+    n = counts.get("all") if isinstance(counts, dict) else None
+    if isinstance(key, str) and key and n in (None, 0, 1):
+        return [key], ""
+    if not isinstance(pk, str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}", pk):
+        return [], ""
+    at = f"pagerduty:inside:{channel.pk}:{pk}:{n if isinstance(n, int) else ''}"
+    return cache.get(at), at
+
+
+def _look_inside(cfg: dict, incident: dict) -> list[str]:
+    keys: list[str] = []
+    for page in range(ALERT_PAGES):
+        try:
+            data, _ahead = ask(cfg, f"/incidents/{incident['id']}/alerts",
+                               {"limit": PAGE, "offset": page * PAGE})
+        except PagerDutyError as exc:
+            if exc.status == 404:  # merged into another one
+                return []
+            raise
+        keys += [a["alert_key"] for a in _dicts(data, "alerts")
+                 if isinstance(a.get("alert_key"), str)]
+        if data.get("more") is not True:
+            break
+    return keys
+
+
+def _counts(row, ack: Ack) -> bool:
+    """Whether it is about this outage, and not one that was taken back here."""
+    return (row.sent_at is not None and ack.at >= row.sent_at - SLACK
+            and (row.seen_at is None or ack.raw > row.seen_at)
+            and (row.cleared_at is None or ack.at > row.cleared_at))
+
+
+def _take_over(channel, row, ack: Ack) -> int:
+    """Acknowledge the alert of ``row``, if it is still open."""
+    from .alerts import set_acknowledged
+    from .models import Alert, PagerDutyIncident
+
+    with transaction.atomic():
+        alert = Alert.objects.select_for_update(of=("self",)).filter(
+            pk=row.alert_id, tenant=channel.tenant_id, status="firing",
+            acknowledged_at__isnull=True).first()
+        row = _rows(channel).filter(pk=row.pk).first()
+        if alert is None or row is None or not _counts(row, ack):
+            return 0
+        _seen(channel, row, ack, PagerDutyIncident.objects.filter(alert=alert))
+        set_acknowledged(alert, True, source=SYSTEM, other=f"{ack.who or 'Somebody'} (PagerDuty)")
+    return 1
+
+
+def _seen(channel, row, ack: Ack, everywhere) -> None:
+    """Both sides have it now. The other PagerDuty channels that sent it hear of
+    it. Then this one does too: two channels of one account see each other's
+    incidents, so it may have been the other one's. That event changes nothing
+    when it wasn't."""
+    alone = not everywhere.exclude(pk=row.pk).exists()
+    _rows(channel).filter(pk=row.pk).update(
+        seen_at=ack.raw, acked_at=timezone.now() if alone else None)
+    if not alone:
+        push_soon(channel.tenant_id)
+
+
 # ─── when it doesn't work ────────────────────────────────────────────────────
+
+def _say(channel, text: str) -> None:
+    """What the channel shows. Not in the change log."""
+    if channel.sync_error != text:
+        type(channel).objects.filter(pk=channel.pk).update(sync_error=text)
+
+
+def forget_errors(channel) -> None:
+    channel.sync_error = ""
+    try:
+        cache.delete_many([f"pagerduty:{what}:{of}:{channel.pk}"
+                           for what in ("wait", "tries") for of in ("events", "reading")])
+    except Exception:  # noqa: BLE001 - they end by themselves
+        log.warning("PagerDuty channel %s still waits", channel.pk)
+
 
 def _waits(channel, what: str) -> bool:
     return cache.get(f"pagerduty:wait:{what}:{channel.pk}") is not None
@@ -233,7 +434,7 @@ def _failed(channel, what: str, exc) -> None:
     from .notify import DeliveryError, ReceiverUnreachable
 
     status = getattr(exc, "status", None)
-    if isinstance(exc, (DeliveryError, ReceiverUnreachable)):
+    if isinstance(exc, (DeliveryError, ReceiverUnreachable, PagerDutyError)):
         log.warning("PagerDuty channel %s, %s: %s", channel.pk, what, status or "no answer")
     else:
         log.exception("PagerDuty channel %s, %s", channel.pk, what)

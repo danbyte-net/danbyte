@@ -3,15 +3,18 @@ Everything goes to a made-up PagerDuty; nothing leaves the test."""
 from __future__ import annotations
 
 import datetime as dt
+from email.utils import format_datetime
+from io import StringIO
 from unittest import mock
 
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import DatabaseError
 from django.utils import timezone
 
 from api.models import IPAddress, Prefix
 from api.test_utils import status_for
-from core.models import Tenant
+from core.models import ScheduledRun, Tenant
 from monitoring import notify
 from monitoring import pagerduty_sync as sync
 from monitoring.alerts import set_acknowledged
@@ -43,6 +46,23 @@ class PagerDuty:
         patch = mock.patch("monitoring.notify.safe_post", side_effect=self._post)
         patch.start()
         self.addCleanup(patch.stop)
+        #: What the REST API has, by path, and what it was asked: ``(host, path)``.
+        self.has, self.asked = {"/incidents": {"incidents": []}}, []
+        patch = mock.patch("monitoring.pagerduty.safe_get", side_effect=self._get)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _get(self, url, params=None, headers=None, **kw):
+        host, path = url.removeprefix("https://").split("/", 1)
+        self.assertEqual(headers["Authorization"], f"Token token={KEY}")
+        self.asked.append((host, f"/{path}"))
+        found = self.has.get((host, f"/{path}"), self.has.get(f"/{path}", 404))
+        if callable(found):
+            found = found(params)
+        if isinstance(found, Exception):
+            raise found
+        return found if isinstance(found, Answer) else (
+            Answer({}, found) if isinstance(found, int) else Answer(found))
 
     def _post(self, url, json=None, **kw):
         host, path = url.removeprefix("https://").split("/", 1)
@@ -149,6 +169,24 @@ class Both(PagerDuty, Alerts):
 
     def row(self, alert=None):
         return PagerDutyIncident.objects.filter(alert=alert or self.a).first()
+
+
+    def acked(self, *keys, at=None, who="Cas Jansen", kind="user_reference", **kw):
+        """An incident with these alerts, that somebody acknowledged."""
+        self.n_inc = getattr(self, "n_inc", 0) + 1
+        pk = f"Q{self.n_inc}"
+        self.has[f"/incidents/{pk}/alerts"] = {"alerts": [{"alert_key": k} for k in keys]}
+        return {"id": pk, "status": "acknowledged", "incident_key": None,
+                "alert_counts": {"all": len(keys)}, "acknowledgements": [{
+                    "at": (at or timezone.now()).isoformat(),
+                    "acknowledger": {"type": kind, "summary": who}}], **kw}
+
+    def theirs(self, *incidents, **more):
+        self.has["/incidents"] = {"incidents": list(incidents), **more}
+
+    def job(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            return sync.run_all()
 
 
 class ToPagerDutyTests(Both):
@@ -286,3 +324,245 @@ class ToPagerDutyTests(Both):
         Tenant.objects.filter(pk=self.tenant.pk).update(is_active=False)
         sync.run_all()
         self.assertEqual(self.told(), [])
+
+
+class FromPagerDutyTests(Both):
+    def open(self, alert=None):
+        alert = Alert.objects.get(pk=(alert or self.a).pk)
+        return alert.status == "firing" and alert.acknowledged_at is None
+
+    def test_an_incident_acknowledged_there(self):
+        self.theirs(self.acked(self.a.dedup_key))
+        self.assertEqual(self.job()["read"], 1)
+        self.a.refresh_from_db()
+        self.assertEqual((self.a.status, self.a.acknowledged_by_other),
+                         ("firing", "Cas Jansen (PagerDuty)"))
+        self.login(self.admin)
+        row = self.get("/api/monitoring/alerts/")["results"][0]
+        self.assertEqual((row["acknowledged"], row["acknowledged_by_name"]),
+                         (True, "Cas Jansen (PagerDuty)"))
+
+    def test_it_does_not_go_round(self):
+        self.theirs(self.acked(self.a.dedup_key))
+        for _n in range(3):
+            self.job()
+        self.assertEqual(self.told(), [])
+        self.asked.clear()
+        self.job()
+        self.assertEqual(self.asked, [])  # nothing is open, so nothing is asked
+
+    def test_our_own_event_there_is_nobody(self):
+        self.ack(self.a)
+        self.ack(self.a, False)
+        self.theirs(self.acked(self.a.dedup_key, who="Danbyte", kind="service_reference",
+                               at=timezone.now() + MIN))
+        self.job()
+        self.assertTrue(self.open())
+
+    def test_taken_back_here_stays_open_until_somebody_does_it_again(self):
+        self.theirs(self.acked(self.a.dedup_key))
+        self.job()
+        self.a.refresh_from_db()
+        self.ack(self.a, False)
+        self.told()
+        self.job()
+        self.assertTrue(self.open())
+        self.theirs(self.acked(self.a.dedup_key, at=timezone.now() + MIN))
+        self.job()
+        self.assertFalse(self.open())
+        self.assertEqual(self.told(), [])
+
+    def test_only_what_this_channel_sent(self):
+        """Not what another channel or tenant sent, also with the same key."""
+        never = self.alert()
+        other = self.their_alert()
+        self.pd(tenant=self.other, name="Theirs", api_key="")
+        self.fire(other)
+        PagerDutyIncident.objects.filter(alert=self.a).delete()
+        b = self.alert()
+        self.fire(b)
+        self.theirs(self.acked(never.dedup_key), self.acked(other.dedup_key))
+        self.assertEqual(self.job()["read"], 0)
+        for alert in (never, other, self.a, b):
+            self.assertTrue(self.open(alert))
+
+    def test_the_same_key_in_another_tenant(self):
+        other = self.their_alert()
+        self.pd(tenant=self.other, name="Theirs", api_key="")
+        self.fire(other)
+        self.theirs(self.acked(self.a.dedup_key))
+        self.assertEqual(self.job()["read"], 1)
+        self.assertEqual((self.open(), self.open(other)), (False, True))
+
+    def test_one_that_closed_meanwhile(self):
+        def closes(params):
+            self.resolve(self.a)
+            return {"incidents": [self.acked(self.a.dedup_key)]}
+
+        self.has["/incidents"] = closes
+        self.assertEqual(self.job()["read"], 0)
+        self.a.refresh_from_db()
+        self.assertEqual((self.a.status, self.a.acknowledged_at), ("resolved", None))
+
+    def test_one_from_the_outage_before(self):
+        self.theirs(self.acked(self.a.dedup_key, at=self.now - MIN))
+        self.assertEqual(self.job()["read"], 0)
+
+    def test_a_clock_that_is_ahead(self):
+        """Ours, by an hour: the times of PagerDuty all look too old."""
+        there = timezone.now() - 60 * MIN
+        self.has["/incidents"] = Answer(
+            {"incidents": [self.acked(self.a.dedup_key, at=there)]},
+            headers={"Date": format_datetime(there)})
+        self.assertEqual(self.job()["read"], 1)
+
+    def test_several_alerts_in_one_incident(self):
+        b, c = self.alert(), self.alert()
+        self.fire(b)
+        self.theirs(self.acked(self.a.dedup_key, b.dedup_key, incident_key=self.a.dedup_key))
+        self.assertEqual(self.job()["read"], 2)
+        self.assertEqual([self.open(x) for x in (self.a, b, c)], [False, False, True])
+
+    def test_an_incident_of_something_else_is_looked_into_once(self):
+        self.theirs(self.acked("x"))
+        self.job()
+        self.job()
+        self.assertEqual(sum(p.endswith("/alerts") for _h, p in self.asked), 1)
+        self.theirs(self.acked("x", incident_key="x"))
+        self.asked.clear()
+        self.job()
+        self.assertEqual(len(self.asked), 1)
+
+    def test_not_more_than_so_many_questions(self):
+        def full(params):
+            return {"incidents": [self.acked("x") for _n in range(100)], "more": True}
+
+        self.has["/incidents"] = full
+        self.job()
+        self.assertEqual(len(self.asked), sync.PAGES + sync.LOOKUPS)
+        self.asked.clear()
+        with mock.patch("monitoring.pagerduty_sync.BUDGET", 0):
+            self.job()
+        self.assertEqual(self.asked, [])
+
+    def test_the_next_page(self):
+        first = [self.acked("x", at=self.now - 9 * MIN)]
+        self.has["/incidents"] = lambda p: (
+            {"incidents": first, "more": True} if not p["offset"]
+            else {"incidents": [self.acked(self.a.dedup_key)], "more": False})
+        self.assertEqual(self.job()["read"], 1)
+
+    def test_without_a_key_or_open_alerts_nothing_is_asked(self):
+        NotificationChannel.objects.update(secrets={"routing_key": ROUTING})
+        self.job()
+        NotificationChannel.objects.update(secrets={"routing_key": ROUTING, "api_key": KEY})
+        self.resolve(self.a)
+        self.job()
+        self.assertEqual(self.asked, [])
+
+    def test_odd_answers_change_nothing(self):
+        good = self.acked(self.a.dedup_key)
+        for odd in (None, [], "x", {}, {"incidents": None}, {"incidents": ["x", None, {}]},
+                    ValueError("no JSON"),
+                    *({"incidents": [{**good, **change}]} for change in (
+                        {"status": "resolved"}, {"status": None}, {"acknowledgements": None},
+                        {"acknowledgements": ["x"]}, {"id": "../users"}, {"id": None},
+                        {"acknowledgements": [{"at": "yesterday", "acknowledger": {
+                            "type": "user_reference"}}]},
+                        {"acknowledgements": [{"at": "2099-99-99T00:00:00Z", "acknowledger": {
+                            "type": "user_reference"}}]},
+                        {"acknowledgements": [{"at": timezone.now().isoformat()}]}))):
+            cache.clear()
+            self.has["/incidents"] = Answer(odd)
+            self.assertEqual(self.job()["read"], 0, odd)
+            self.assertTrue(self.open())
+        for bad in (400, 404, 500, 302, ConnectionError(KEY)):
+            cache.clear()
+            self.has["/incidents"] = bad
+            self.assertEqual(self.job()["failed"], 1)
+            self.assertTrue(self.open())
+
+    def test_what_went_wrong_is_on_the_channel_until_it_works(self):
+        def said():
+            self.login(self.admin)
+            return self.get(f"{CHANNELS}{self.chan.pk}/")["sync_error"]
+
+        for status, words in ((401, "doesn't accept the API key"), (403, "no right to read"),
+                              (ConnectionError(KEY), "could not be reached")):
+            cache.clear()
+            self.has["/incidents"] = status
+            with self.assertLogs("monitoring.pagerduty") as log:
+                self.job()
+            self.assertIn(words, said())
+            self.assertNotIn(KEY, said() + str(log.output))
+        self.theirs()
+        self.job()
+        self.assertEqual(said(), "")
+
+    def test_a_new_key_is_tried_at_once(self):
+        self.has["/incidents"] = 401
+        self.job()
+        self.theirs(self.acked(self.a.dedup_key))
+        self.assertEqual(self.job()["read"], 0)
+        self.login(self.admin)
+        got = self.patch(f"{CHANNELS}{self.chan.pk}/", config={"api_key": KEY})
+        self.assertEqual(got["sync_error"], "")
+        self.assertEqual(self.job()["read"], 1)
+
+    def test_asked_too_often_waits(self):
+        self.has["/incidents"] = Answer({}, 429, {"ratelimit-reset": "200"})
+        with mock.patch.object(cache, "set", wraps=cache.set) as put:
+            self.job()
+        self.assertIn(200, [c.args[2] for c in put.call_args_list if ":wait:" in c.args[0]])
+        self.asked.clear()
+        self.job()
+        self.assertEqual(self.asked, [])
+        # Telling PagerDuty goes on.
+        self.ack(self.a)
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+
+    def test_one_bad_channel_does_not_stop_the_other(self):
+        for region in ("us", "eu"):
+            NotificationChannel.objects.filter(pk=self.chan.pk).update(config={"region": region})
+            second = self.pd(name=f"Second {region}", config={
+                "region": "eu" if region == "us" else "us"})
+            b = self.alert()
+            self.fire(b)
+            bad = "api.pagerduty.com" if region == "us" else "api.eu.pagerduty.com"
+            good = "api.eu.pagerduty.com" if region == "us" else "api.pagerduty.com"
+            self.has[bad, "/incidents"] = RuntimeError("boom")
+            self.has[good, "/incidents"] = {"incidents": [self.acked(b.dedup_key)]}
+            self.assertEqual(self.job()["read"], 1)
+            second.delete()
+
+    def test_the_other_channels_hear_of_it(self):
+        second = self.pd(name="Second", api_key="")
+        b = self.alert()
+        self.fire(b)
+        self.told()
+        self.theirs(self.acked(b.dedup_key))
+        self.job()
+        self.assertIn(("acknowledge", b.dedup_key), self.told())
+        self.assertFalse(PagerDutyIncident.objects.filter(alert=b, acked_at=None).exists())
+        self.assertTrue(PagerDutyIncident.objects.filter(alert=b, channel=second).exists())
+        self.job()
+        self.assertEqual(self.told(), [])
+
+    def test_a_name_is_plain_and_hidden_where_names_are(self):
+        from auth_api.people_scope import People
+        from monitoring.alerts import acknowledged_by
+
+        self.theirs(self.acked(self.a.dedup_key, who="Cas\n\x00" + "x" * 300))
+        self.job()
+        self.a.refresh_from_db()
+        self.assertTrue(self.a.acknowledged_by_other.startswith("Cas xxx"))
+        self.assertLess(len(self.a.acknowledged_by_other), 140)
+        self.assertEqual(acknowledged_by(self.a, People(None, self.tenant, everyone=False)),
+                         "Another user")
+
+    def test_the_command_says_what_it_did(self):
+        self.theirs(self.acked(self.a.dedup_key))
+        call_command("pagerduty_sync", stdout=StringIO())
+        run = ScheduledRun.objects.get(name="pagerduty")
+        self.assertEqual((run.status, run.detail["read"]), ("ok", 1))
+        self.assertIn("1 acknowledged in PagerDuty", run.summary)

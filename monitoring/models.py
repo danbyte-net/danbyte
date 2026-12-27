@@ -1638,6 +1638,10 @@ class NotificationChannel(TimestampedModel):
         default=True, db_default=True,
         help_text="Microsoft Teams: also send the problems reported to the on-call teams.",
     )
+    sync_error = models.CharField(
+        max_length=255, blank=True, default="", db_default="", editable=False,
+        help_text="PagerDuty: why acknowledgements can't be read from there now.",
+    )
     # Auto-created by the per-prefix/IP "Notify me" shortcut - one shared channel
     # per scope, hidden from the manual channel list and cleaned up when its last
     # subscriber leaves. Distinguishes managed watches from admin-built channels.
@@ -2038,6 +2042,9 @@ class Alert(TimestampedModel):
     acknowledged_by_contact = models.ForeignKey(
         "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
     )
+    #: Set instead when it was done in another system: "Ann Holm (PagerDuty)".
+    acknowledged_by_other = models.CharField(
+        max_length=160, blank=True, default="", db_default="")
     ack_note = models.CharField(max_length=255, blank=True, default="")
 
     # ─── notification lifecycle (A5) ─────────────────────────────────────

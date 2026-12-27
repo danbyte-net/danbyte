@@ -1383,8 +1383,9 @@ class AlertSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        contact = self.get_acknowledged_by_contact(obj)
-        return contact["name"] if contact else people_now().name(obj.acknowledged_by)
+        from .alerts import acknowledged_by
+
+        return acknowledged_by(obj, people_now())
 
     def get_acknowledged_by_contact(self, obj) -> dict | None:
         contact = obj.acknowledged_by_contact if obj.acknowledged_by_contact_id else None
@@ -1650,11 +1651,11 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             "sites", "site_ids", "roles", "role_ids", "tags", "tag_ids",
             "oncall_teams", "oncall_team_ids", "oncall_turns", "oncall_problems",
             "bot_token", "bot_token_set", "url_set", "routing_key_set", "api_key_set",
-            "auto_created", "created_at", "updated_at",
+            "sync_error", "auto_created", "created_at", "updated_at",
         ]
         read_only_fields = [
             "created_at", "updated_at", "status_change_last_run", "auto_created",
-            "bot_token_set", "url_set", "routing_key_set", "api_key_set",
+            "bot_token_set", "url_set", "routing_key_set", "api_key_set", "sync_error",
         ]
 
     # config validation per transport: which key the channel needs to deliver.
@@ -1769,6 +1770,11 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
     def update(self, instance, validated_data):
         # Set before super().update() so the encrypted column rides the same save.
         instance.secrets = self._apply_secrets(instance, validated_data)
+        if "config" in validated_data:
+            # Another key or region: whatever went wrong before says nothing now.
+            from .pagerduty_sync import forget_errors
+
+            forget_errors(instance)
         before = self._lists(instance)
         with transaction.atomic():
             channel = super().update(instance, validated_data)
@@ -1839,11 +1845,11 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
     def _validate_pagerduty(self, attrs) -> None:
         from .pagerduty import REGIONS
 
-        for key in ("routing_key", "api_key"):
+        for key, said in (("routing_key", "integration key"), ("api_key", "API key")):
             # It goes into a header. The value itself is never in the answer.
             if not re.fullmatch(r"[!-~]*", self._incoming_secrets(attrs).get(key, "")):
                 raise serializers.ValidationError(
-                    {"config": f"'{key}' has a character that no key has. Copy it again."})
+                    {"config": f"The {said} has a character that no key has. Copy it again."})
         if "config" not in attrs:
             return
         stored = (getattr(self.instance, "config", None) or {}).get("region")

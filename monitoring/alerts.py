@@ -263,7 +263,7 @@ def _announced(alert) -> bool:
 
 
 def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", source=None,
-                     contact=None):
+                     contact=None, other: str = ""):
     """Acknowledge or clear the acknowledgement on one alert, and announce it.
 
     The one place an acknowledgement is written, whoever makes it: an
@@ -273,13 +273,14 @@ def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", s
     ``alert_acknowledged`` signal so the write-back to that same system is
     skipped - an acknowledgement read from a remote system must never be
     echoed back to it. ``contact`` did it from an on-call mail, without an
-    account (:mod:`oncall.links`).
+    account (:mod:`oncall.links`); ``other`` names somebody in that system.
     """
     from django.utils import timezone
 
     from .signals import alert_acknowledged
 
     alert.acknowledged_by_contact = contact if acknowledged else None
+    alert.acknowledged_by_other = other[:160] if acknowledged else ""
     if not acknowledged:
         alert.acknowledged_at = None
         alert.acknowledged_by = None
@@ -289,12 +290,25 @@ def set_acknowledged(alert, acknowledged: bool, *, actor=None, note: str = "", s
         alert.acknowledged_by = actor
         alert.ack_note = (note or "")[:255]
     alert.save(update_fields=["acknowledged_at", "acknowledged_by", "acknowledged_by_contact",
-                              "ack_note"])
+                              "acknowledged_by_other", "ack_note"])
     alert_acknowledged.send(
         sender=type(alert), alert=alert, acknowledged=acknowledged, actor=actor,
         source=source,
     )
     return alert
+
+
+def acknowledged_by(alert, people) -> str | None:
+    """The name of who acknowledged, as :class:`auth_api.people_scope.People`
+    may read it."""
+    from auth_api.people_scope import ANOTHER
+
+    contact = alert.acknowledged_by_contact if alert.acknowledged_by_contact_id else None
+    if contact is not None:
+        return ANOTHER if people.hides(contact) else contact.name
+    if alert.acknowledged_by_other:
+        return alert.acknowledged_by_other if people.everyone else ANOTHER
+    return people.name(alert.acknowledged_by)
 
 
 def _dispatch_notifications(opened_by_tenant: dict, individual: list) -> None:
