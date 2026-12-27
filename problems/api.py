@@ -38,7 +38,7 @@ from auth_api import rbac
 from oncall import steps
 from oncall.models import AlertDelivery, OnCallTeam
 
-from . import about, access, known, when, work
+from . import about, access, known, parts, when, work
 from .kinds import KINDS, as_uuid, find, live_names
 from .models import AFFECTED, RANK, Problem, ProblemEvent, ProblemReport
 
@@ -199,7 +199,14 @@ class SolveSerializer(serializers.Serializer):
         # "as" can't be the name of an attribute.
         return super().get_fields() | {"as": serializers.ChoiceField(
             source="as_", choices=[Problem.SOLVED, Problem.NOT_A_PROBLEM],
-            default=Problem.SOLVED)}
+            default=Problem.SOLVED), "at_fault": serializers.ListField(
+                child=serializers.UUIDField(), required=False, default=list, max_length=100,
+                help_text="The ids of suspected parts.")}
+
+
+class PartSerializer(serializers.Serializer):
+    object_type = serializers.CharField()
+    object_id = serializers.UUIDField()
 
 
 @extend_schema(summary="Report a problem", tags=["problems"], request=ReportSerializer,
@@ -469,7 +476,7 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         request, tenant = self.request, _tenant(self.request)
         said = self._row(p, self._shared([p]))
         found = find(request.user, tenant, p.object_type, p.object_id)
-        contacts = _contacts(tenant, p)
+        contacts, sight = _contacts(tenant, p), parts.sight_of(request.user, p)
         said |= {
             "merged_into": p.merged_into and {
                 "id": str(p.merged_into_id), "number": p.merged_into.code},
@@ -482,7 +489,8 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
                 "created_at": r.created_at, "works_at": r.works_at,
                 "object": {"object_type": r.object_type, "name": r.object_name},
             } for r in p.reports.select_related("reporter__profile")],
-            "events": _events(p, contacts, request.user),
+            "events": _events(p, contacts, request.user, sight),
+            "parts": sight.views(), "suspected": _suspected(sight),
             "facts": about.facts(request, tenant, *found) if found else {},
         }
         return Response(said)
@@ -558,8 +566,60 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
                    responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"])
     def solve(self, request, pk=None):
-        """``as``: solved, or not_a_problem."""
-        return self._do(SolveSerializer, work.solve)
+        """``as``: solved, or not_a_problem. ``at_fault``: which of the suspected
+        parts it was."""
+        return self._do(SolveSerializer, self._with_fault(work.solve))
+
+    def _with_fault(self, does):
+        """``at_fault`` counts for the suspected parts this person may view."""
+        def did(problem, actor, at_fault, **said):
+            sight = parts.sight_of(self.request.user, problem)
+            seen = {pk for pk, row in sight.rows.items() if row.suspected and sight.sees(row)}
+            if not set(at_fault) <= seen:
+                raise work.Refused("One of the parts isn't suspected any more. Choose again.")
+            return does(problem, actor, chosen=set(at_fault), seen=seen, **said)
+        return did
+
+    # ── parts ──
+
+    @extend_schema(summary="Suspect a part", tags=["problems"], request=PartSerializer,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"])
+    def suspect(self, request, pk=None):
+        """Any object :mod:`problems.parts` knows and this person may view."""
+        def does(problem, actor, object_type, object_id):
+            found = parts.find(request.user, problem.tenant, object_type, object_id)
+            if found is None:
+                raise NotFound()
+            return work.suspect(problem, actor, *found)
+
+        return self._do(PartSerializer, does)
+
+    @extend_schema(summary="No longer suspect a part", tags=["problems"],
+                   request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="not-suspected")
+    def not_suspected(self, request, pk=None):
+        class Said(serializers.Serializer):
+            part = serializers.UUIDField()
+
+        def does(problem, actor, part):
+            sight = parts.sight_of(request.user, problem)
+            row = sight.rows.get(part)
+            if row is None or not sight.sees(row):
+                raise NotFound()
+            return work.not_suspected(problem, actor, row)
+
+        return self._do(Said, does)
+
+    @extend_schema(summary="Say what was at fault", tags=["problems"],
+                   request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="at-fault")
+    def at_fault(self, request, pk=None):
+        """On a solved problem: all of the suspected parts that were."""
+        class Said(serializers.Serializer):
+            at_fault = serializers.ListField(child=serializers.UUIDField(), max_length=100)
+
+        return self._do(Said, self._with_fault(work.at_fault))
 
     @extend_schema(summary="Merge into another problem", tags=["problems"],
                    request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
@@ -582,7 +642,16 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 def _can(p, may: bool) -> dict:
     now, over = may and p.is_open, may and p.status in (p.SOLVED, p.NOT_A_PROBLEM)
     return {"take": now, "hand_over": now, "ask": now, "note": may, "message": now, "solve": now,
-            "merge": now, "reopen": over and p.team_id is not None}
+            "merge": now, "reopen": over and p.team_id is not None,
+            "suspect": may and p.status in work.WITH_PARTS}
+
+
+def _suspected(sight) -> dict:
+    """``{"parts": [{"id", "at_fault"}], "hidden": n}``"""
+    rows = [r for r in sight.rows.values() if r.suspected]
+    seen = [r for r in rows if sight.sees(r)]
+    return {"parts": [{"id": str(r.pk), "at_fault": r.at_fault} for r in seen],
+            "hidden": len(rows) - len(seen)}
 
 
 def _search(text: str) -> Q:
@@ -604,17 +673,29 @@ def _contacts(tenant, p) -> dict:
         tenant=tenant, user__in=who - {None}).select_related("user__profile")}
 
 
-_TEAM_ONLY = {E.NOTE, E.HANDED_OVER, E.MERGED}
+#: Kept with the parts in their text (problems.parts).
+_WITH_PARTS = {E.NOTE, E.SUSPECTED, E.NOT_SUSPECTED, E.AT_FAULT}
+_TEAM_ONLY = {E.HANDED_OVER, E.MERGED} | _WITH_PARTS
 _SAID_AS = {E.REPLIED: "answered"}
 
 
-def _events(p, contacts, user) -> list[dict]:
+def _said(e, sight) -> dict:
+    """The text of an event as this reader may read it, and in pieces when there
+    are parts in it."""
+    if e.kind not in _WITH_PARTS:
+        return {"text": e.text}
+    pieces = parts.pieces(e.text, sight)
+    return {"text": parts.plain(e.text, sight), **(
+        {"pieces": pieces} if any(isinstance(x, dict) for x in pieces) else {})}
+
+
+def _events(p, contacts, user, sight) -> list[dict]:
     """The timeline, with the mails to the people on call in it."""
     rows = [{
         "id": str(e.pk), "at": e.created_at, "kind": _SAID_AS.get(e.kind, e.kind),
         "person": about.person(contacts.get(e.actor_id), e.actor, e.actor_name or (
             e.report.reporter_name if e.report_id and e.kind != E.ASKED else "")),
-        "text": e.text, "team_only": e.kind in _TEAM_ONLY,
+        **_said(e, sight), "team_only": e.kind in _TEAM_ONLY,
         "report_id": str(e.report_id) if e.report_id else None,
         "mine": e.actor_id == user.pk,
     } for e in p.events.select_related("actor__profile", "report")]

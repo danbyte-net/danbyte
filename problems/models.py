@@ -275,12 +275,14 @@ class ProblemEvent(models.Model):
     HANDED_OVER, ASKED, REPLIED, NOTE = "handed_over", "asked", "replied", "note"
     MESSAGE, SOLVED, NOT_A_PROBLEM = "message", "solved", "not_a_problem"
     MERGED, REOPENED, WORKS = "merged", "reopened", "works"
+    SUSPECTED, NOT_SUSPECTED, AT_FAULT = "suspected", "not_suspected", "at_fault"
     KINDS = [
         (REPORTED, "Reported"), (JOINED, "Reported again"), (RAISED, "Everybody is affected"),
         (TAKEN, "Taken"), (HANDED_OVER, "Handed over"), (ASKED, "Asked"),
         (REPLIED, "Answered"), (NOTE, "Note"), (MESSAGE, "Message for everybody"),
         (SOLVED, "Solved"), (NOT_A_PROBLEM, "Not a problem"), (MERGED, "Merged"),
-        (REOPENED, "Reopened"), (WORKS, "Works again"),
+        (REOPENED, "Reopened"), (WORKS, "Works again"), (SUSPECTED, "Suspected"),
+        (NOT_SUSPECTED, "No longer suspected"), (AT_FAULT, "At fault"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -305,6 +307,53 @@ class ProblemEvent(models.Model):
 
     def __str__(self) -> str:
         return self.get_kind_display()
+
+
+class ProblemPart(models.Model):
+    """An object the team named on a problem: in a note, as suspected, or as what
+    was at fault. Three marks, for they mean three things. One row for each
+    object as it was called then (:mod:`problems.parts`).
+
+    Not in the change log: the timeline keeps it, and shows a name only to who
+    may view the object."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE, related_name="parts")
+    object_type = models.CharField(max_length=32)
+    object_id = models.UUIDField()
+    # As it was when it was named; all of it outlives the object.
+    name = models.CharField(max_length=255)
+    version = models.CharField(max_length=64, blank=True, default="", db_default="")
+    #: Its site: who may view its kind there reads the name when it is deleted.
+    at_site = models.UUIDField(null=True, blank=True)
+    #: The device or virtual machine it is on.
+    host_type = models.CharField(max_length=32, blank=True, default="", db_default="")
+    host_id = models.UUIDField(null=True, blank=True)
+    host_name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    #: What it is one of: the type of a device or module, an installed application.
+    of_type = models.CharField(max_length=32, blank=True, default="", db_default="")
+    of_id = models.UUIDField(null=True, blank=True)
+    noted = models.BooleanField(default=False, db_default=False)
+    suspected = models.BooleanField(default=False, db_default=False)
+    at_fault = models.BooleanField(default=False, db_default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "part of a problem"
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["problem", "object_type", "object_id", "name", "version"],
+                name="uniq_problempart"),
+        ]
+        indexes = [
+            models.Index(fields=["object_type", "object_id"]),
+            models.Index(fields=["host_type", "host_id"]),
+            models.Index(fields=["of_type", "of_id"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} {self.version}".strip()
 
 
 def closed_by(problems) -> set:
