@@ -86,6 +86,8 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 
 Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over.
 
+A problem that a user reported goes through the same steps, without a channel. What is different is in [Problems](problems.md#on-call).
+
 While mail is off, the rows wait where they are. In a tenant that is turned off or being deleted, nothing is planned and nothing is sent.
 
 ## Sending {#sending}
@@ -97,9 +99,9 @@ Planning and sending are apart, so nothing is locked while a mail server answers
 3. **Send**, outside any transaction: one mail with all of it.
 4. **Write down** the result. The time until the next step starts here.
 
-A person gets one mail a minute. What comes in between waits for the next one. A test mail doesn't count.
+A person gets one mail a minute. What comes in between waits for the next one. A test mail doesn't count. A mail about only [reported problems](problems.md#on-call) doesn't hold up one about an alert.
 
-Two workers can't send a step twice: the lock is held while a step is planned and while it is claimed, and a unique constraint on alert, team, round and step refuses a second one.
+Two workers can't send a step twice: the lock is held while a step is planned and while it is claimed, and a unique constraint on alert (or problem), team, round and step refuses a second one.
 
 | When | Then |
 |---|---|
@@ -128,7 +130,7 @@ The link in a mail works without signing in, on a phone at night. So the link it
 - A token that is wrong, ended or somebody else's gets the same 404. An answer never says which.
 - At most 60 requests a minute from one address, right or wrong.
 - No session, cookie or tenant of the visitor is read. So there is nothing for a CSRF attack to use.
-- The answer has the check, the target, the severity, the times and who acknowledged. No notes, ids or email addresses.
+- The answer has the check, the target, the severity, the times and who acknowledged. No notes, ids or email addresses. For a reported problem it has its number, the object and the text that stood in the mail.
 
 An acknowledgement goes through `alerts.set_acknowledged` like any other, with the contact in `acknowledged_by_contact`. The change log of the address names the contact.
 

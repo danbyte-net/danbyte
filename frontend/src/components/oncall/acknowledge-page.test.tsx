@@ -91,6 +91,40 @@ describe("the acknowledge page", () => {
     expect(screen.queryByRole("button")).toBeNull()
   })
 
+  it("takes a reported problem with the same button", async () => {
+    const problem = {
+      number: "P-12",
+      object: "srv-mail-01",
+      text: "Mail doesn't open.",
+      affected: "everybody" as const,
+      reported_at: "2026-12-26T12:00:00Z",
+      state: "open" as const,
+      acknowledged_by: null,
+      acknowledged_at: null,
+    }
+    answers[LOOK] = () => json({ ...OPEN, alerts: [], problems: [problem] })
+    answers[ACK] = () =>
+      json({
+        ...OPEN,
+        alerts: [],
+        problems: [
+          {
+            ...problem,
+            state: "acknowledged",
+            acknowledged_by: "Ann Holm",
+            acknowledged_at: "2026-12-26T12:05:00Z",
+          },
+        ],
+      })
+    render(<AcknowledgePage />)
+    const button = await screen.findByRole("button", { name: "Take" })
+    screen.getByText("Mail doesn't open.")
+    screen.getByText("Everybody")
+    fireEvent.click(button)
+    await screen.findByText("Taken")
+    expect(asked()).toEqual([LOOK, ACK])
+  })
+
   it("sends the token in the body only, without the session", async () => {
     render(<AcknowledgePage />)
     fireEvent.click(await screen.findByRole("button", { name: "Acknowledge" }))

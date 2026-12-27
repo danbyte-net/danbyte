@@ -1,5 +1,5 @@
 [Unit]
-Description=Danbyte retention (check results, change log, stored configs, housekeeping)
+Description=Danbyte retention (check results, change log, stored configs, problems, housekeeping)
 After=network.target
 Wants=danbyte-infra.service
 
@@ -10,6 +10,7 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/danbyte/.venv/bin/python manage.py prune_check_results
 ExecStart=%h/danbyte/.venv/bin/python manage.py prune_changelog
 ExecStart=%h/danbyte/.venv/bin/python manage.py prune_stored_configs
+ExecStart=%h/danbyte/.venv/bin/python manage.py prune_problems
 ExecStart=%h/danbyte/.venv/bin/python manage.py housekeeping
 
 # Triggered daily by danbyte-prune.timer.

@@ -29,7 +29,13 @@ from . import superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
-from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payload
+from .object_types import (
+    ACCESS_TYPES,
+    ACTIONS,
+    NAMED_ONLY_VERBS,
+    PERSONAL_TYPES,
+    registry_payload,
+)
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
@@ -918,7 +924,8 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin,
         "[...]} used to populate the permission-builder pickers. "
         "wildcard_excluded lists the types \"*\" does not reach; a grant "
         "reaches them only by naming them. named_only lists the actions "
-        "\"*\" never carries.",
+        "\"*\" never carries. not_announced lists the types webhooks, automation "
+        "targets and pipelines never hear of.",
     ),
 )
 @api_view(["GET"])
@@ -927,8 +934,9 @@ def rbac_object_types(request):
     return Response({
         "object_types": registry_payload(),
         "actions": ACTIONS,
-        "wildcard_excluded": list(ACCESS_TYPES),
+        "wildcard_excluded": [*ACCESS_TYPES, *PERSONAL_TYPES],
         "named_only": sorted(NAMED_ONLY_VERBS),
+        "not_announced": list(PERSONAL_TYPES),
     })
 
 

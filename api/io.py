@@ -1233,7 +1233,7 @@ class ExportOnlyIOHandler(ModelIOHandler):
 
 # ── registry ──────────────────────────────────────────────────────────────
 
-_REGISTRY: dict[str, ModelIOHandler] = {}
+_REGISTRY: dict[str, ModelIOHandler | None] = {}
 
 
 def register_io(handler: ModelIOHandler) -> None:
@@ -1248,6 +1248,12 @@ def _auto_handler(slug: str):
         return None
     cls = type(f"AutoIO_{slug}", (ModelIOHandler,), {"model": model})
     return cls()
+
+
+def no_io(slug: str) -> None:
+    """``slug`` is neither exported nor imported: who may read a row takes more
+    than the right on its type."""
+    _REGISTRY[slug] = None
 
 
 def io_for(slug: str):

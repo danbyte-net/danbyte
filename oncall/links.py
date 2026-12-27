@@ -25,6 +25,7 @@ from rest_framework.response import Response
 
 from . import roster
 from .models import AlertDelivery as Delivery
+from .steps import _over
 
 LIVES = dt.timedelta(days=7)
 #: Requests per address and minute, right or wrong. A team behind one address
@@ -45,8 +46,8 @@ def make_token() -> tuple[str, str]:
 
 
 def _messages(token, now) -> list:
-    """The alerts' messages of the mail this link is from. Empty when it is
-    none, or has ended."""
+    """The messages about alerts and problems of the mail this link is from. Empty
+    when it is none, or has ended."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         return []
     rows = list(Delivery.objects.filter(
@@ -55,8 +56,11 @@ def _messages(token, now) -> list:
     ).select_related(
         "contact__user", "team__tenant", "alert__target_ip__assigned_device", "alert__template",
         "alert__watched_endpoint", "alert__acknowledged_by", "alert__acknowledged_by_contact",
+        "problem",
     ).order_by("alert__opened_at", "alert"))
-    if not rows or all(d.alert.status != "firing" for d in rows):
+    # One that is with another team by now isn't theirs to take or to read.
+    rows = [d for d in rows if d.problem_id is None or d.problem.team_id == d.team_id]
+    if not rows or all(_over(d.subject) for d in rows):
         return []
     contact = rows[0].contact
     if (roster.unreachable(contact) is not None
@@ -93,8 +97,9 @@ def _who(alert) -> str:
 def _said(rows) -> dict:
     from .mail import alert_target, alert_title
 
-    alerts = {d.alert_id: d.alert for d in rows}.values()
-    return {
+    alerts = {d.alert_id: d.alert for d in rows if d.alert_id}.values()
+    problems = {d.problem_id: d.problem for d in rows if d.problem_id}.values()
+    said = {
         "contact_name": rows[0].contact.name,
         "team_names": sorted({d.team.name for d in rows}),
         "alerts": [{
@@ -104,6 +109,22 @@ def _said(rows) -> dict:
                      "acknowledged" if a.acknowledged_at else "open",
             "acknowledged_by": _who(a), "acknowledged_at": a.acknowledged_at,
         } for a in alerts],
+    }
+    if problems:
+        said["problems"] = [_problem(p) for p in problems]
+    return said
+
+
+def _problem(problem) -> dict:
+    """What stood in the mail, and who has it now."""
+    first = problem.first_report()
+    return {
+        "id": str(problem.pk), "number": problem.code, "object": problem.object_name, "text": first.text if first else "",
+        "affected": problem.affected, "reported_at": problem.created_at,
+        "state": "resolved" if not problem.is_open else
+                 "acknowledged" if problem.taken_at else "open",
+        "acknowledged_by": problem.taken_by_name.split("@")[0],
+        "acknowledged_at": problem.taken_at,
     }
 
 
@@ -118,15 +139,22 @@ class _Person:
 
 
 def _acknowledge(rows) -> None:
-    """Acknowledge what is still open, once however often this is asked."""
+    """Acknowledge the alerts and take the problems that are still open, once
+    however often this is asked."""
+    from audit.context import cause
     from audit.events import record
     from audit.models import ChangeAction
     from monitoring.alerts import set_acknowledged
     from monitoring.models import Alert
+    from problems.work import Actor, take
 
     from .mail import alert_title
 
     contact = rows[0].contact
+    with cause(f"{contact.name}, from an on-call mail"):
+        for problem in {d.problem_id: d.problem for d in rows if d.problem_id}.values():
+            take(problem, Actor(contact=contact), only_new=True,
+                 teams={d.team_id for d in rows if d.problem_id == problem.pk})
     with transaction.atomic():
         mine = Alert.objects.select_for_update(of=("self",), no_key=True).filter(
             pk__in={d.alert_id for d in rows}, status="firing", acknowledged_at__isnull=True,
@@ -143,6 +171,9 @@ _ANSWER = inline_serializer("OnCallLinkAnswer", {
     "contact_name": serializers.CharField(),
     "team_names": serializers.ListField(child=serializers.CharField()),
     "alerts": serializers.ListField(child=serializers.DictField()),
+    "problems": serializers.ListField(
+        child=serializers.DictField(), required=False,
+        help_text="Problems people reported. Only there when the mail is about some."),
 })
 _ASK = inline_serializer("OnCallLinkAsk", {"token": serializers.CharField()})
 
@@ -182,5 +213,6 @@ def look(request):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def acknowledge(request):
-    """Acknowledges all alerts of the mail that are still open, as its person."""
+    """Acknowledges all alerts of the mail that are still open, and takes its
+    problems, as its person."""
     return _answer(request, acknowledge=True)

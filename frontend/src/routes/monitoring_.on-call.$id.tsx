@@ -44,6 +44,7 @@ import {
   useRefreshOnCall,
   useWhen,
 } from "@/components/oncall/use-oncall"
+import { TeamRules } from "@/components/problems/problems-page"
 import { QueryError } from "@/components/query-error"
 import { RowActions } from "@/components/row-actions"
 import { Badge } from "@/components/ui/badge"
@@ -79,7 +80,7 @@ function OnCallTeamPage() {
 
 function Body({ team: t }: { team: OnCallTeam }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "shifts" | "mails" | "journal" | "history"
+    "overview" | "shifts" | "rules" | "mails" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -145,6 +146,9 @@ function Body({ team: t }: { team: OnCallTeam }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "shifts", label: "Shifts" },
+        ...(canDo("problemrule", "view")
+          ? [{ value: "rules", label: "Responsible for" }]
+          : []),
         { value: "mails", label: "Mails" },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -280,6 +284,11 @@ function Body({ team: t }: { team: OnCallTeam }) {
       <DetailTab value="shifts">
         <Shifts team={t} canChange={canChange} />
       </DetailTab>
+      {canDo("problemrule", "view") && (
+        <DetailTab value="rules">
+          <TeamRules teamId={t.id} />
+        </DetailTab>
+      )}
       <DetailTab value="mails">
         <TeamMails teamId={t.id} />
       </DetailTab>

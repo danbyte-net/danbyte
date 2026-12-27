@@ -21,7 +21,7 @@ You need *change* on users to open **Admin → Access**. Whoever has that is an 
 |---|---|
 | **Administrator** | Everything, also users and permissions |
 | **Operator** | See, add and change everything except users, groups and permissions. Not delete |
-| **Read-only** | See everything except users, groups and permissions |
+| **Read-only** | See everything except users, groups and permissions, and [reported problems](../architecture/problems.md#access) |
 
 Put people in a group under **Admin → Access → Users**. None of the three can read a stored password, open a terminal on a device or read a device's configuration. Give those by a permission of your own.
 

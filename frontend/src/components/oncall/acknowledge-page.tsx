@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { acknowledgeLink, linkProblem, lookAtLink } from "@/lib/acknowledge"
-import type { LinkAlert, LinkAnswer, LinkProblem } from "@/lib/acknowledge"
+import type {
+  LinkAlert,
+  LinkAnswer,
+  LinkProblem,
+  LinkReport,
+} from "@/lib/acknowledge"
 import { useLinkToken } from "@/lib/link-token"
 import { usePageTitle } from "@/lib/page-title"
 import { AuthCard } from "@/components/auth-card"
 import { Loading } from "@/components/loading"
 import { SeverityBadge } from "@/components/monitoring/severity-badge"
 import { useWhen } from "@/components/oncall/use-oncall"
+import { AffectedCell } from "@/components/problems/badges"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
@@ -77,7 +83,8 @@ function LinkAlerts({ token }: { token: string }) {
       <Loading />
     )
 
-  const open = answer.alerts.some((a) => a.state === "open")
+  const problems = answer.problems ?? []
+  const open = [...answer.alerts, ...problems].some((a) => a.state === "open")
   return (
     <div className="grid gap-4">
       <p className="text-[13px]">
@@ -93,6 +100,9 @@ function LinkAlerts({ token }: { token: string }) {
         {answer.alerts.map((a, i) => (
           <AlertRow key={i} alert={a} />
         ))}
+        {problems.map((p) => (
+          <ProblemRow key={p.number} problem={p} />
+        ))}
       </ul>
       {problem && (
         <p role="alert" className="text-[13px] text-destructive">
@@ -107,7 +117,16 @@ function LinkAlerts({ token }: { token: string }) {
             disabled={busy}
             onClick={() => void run(acknowledgeLink)}
           >
-            {busy ? "Acknowledging…" : "Acknowledge"}
+            {/* The word of the problem's page, when it is only that. */}
+            {answer.alerts.length === 0
+              ? busy
+                ? "Taking…"
+                : problems.length > 1
+                  ? `Take all ${problems.length} problems`
+                  : "Take"
+              : busy
+                ? "Acknowledging…"
+                : "Acknowledge"}
           </Button>
         </div>
       )}
@@ -125,17 +144,56 @@ function AlertRow({ alert: a }: { alert: LinkAlert }) {
       </div>
       <span className="font-mono wrap-anywhere">{a.target}</span>
       <span className="num text-muted-foreground">{when(a.opened_at)}</span>
-      {a.state === "acknowledged" && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant="success">Acknowledged</Badge>
-          <span className="num">
-            {[a.acknowledged_by, a.acknowledged_at && when(a.acknowledged_at)]
-              .filter(Boolean)
-              .join(", ")}
-          </span>
-        </div>
-      )}
-      {a.state === "resolved" && <Badge variant="secondary">Resolved</Badge>}
+      <State of={a} acknowledged="Acknowledged" resolved="Resolved" />
     </li>
+  )
+}
+
+function ProblemRow({ problem: p }: { problem: LinkReport }) {
+  const when = useWhen()
+  return (
+    <li className="grid gap-1 py-3 text-[13px] first:pt-0 last:pb-0">
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 font-medium wrap-anywhere">{p.object}</span>
+        <AffectedCell affected={p.affected} />
+      </div>
+      <span className="wrap-anywhere whitespace-pre-line">{p.text}</span>
+      <span className="num text-muted-foreground">
+        {p.number}, {when(p.reported_at)}
+      </span>
+      <State of={p} acknowledged="Taken" resolved="Solved" />
+      {p.id && p.state !== "open" && (
+        // A new page load: this one runs without a sign-in.
+        <a href={`/monitoring/problems/${p.id}`} className="link w-fit">
+          Open the problem
+        </a>
+      )}
+    </li>
+  )
+}
+
+/** Who took it already, or that it is over. */
+function State({
+  of: a,
+  acknowledged,
+  resolved,
+}: {
+  of: Pick<LinkAlert, "state" | "acknowledged_by" | "acknowledged_at">
+  acknowledged: string
+  resolved: string
+}) {
+  const when = useWhen()
+  if (a.state === "resolved")
+    return <Badge variant="secondary">{resolved}</Badge>
+  if (a.state !== "acknowledged") return null
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Badge variant="success">{acknowledged}</Badge>
+      <span className="num">
+        {[a.acknowledged_by, a.acknowledged_at && when(a.acknowledged_at)]
+          .filter(Boolean)
+          .join(", ")}
+      </span>
+    </div>
   )
 }

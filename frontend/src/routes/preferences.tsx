@@ -493,6 +493,12 @@ function TaskEmailsCard() {
         checked={on("notify_deliveries")}
         onChange={(v) => d.set("notify_deliveries", v)}
       />
+      <FormCheckbox
+        label="Problems I reported"
+        hint="The team takes it, asks you something or solves it"
+        checked={on("notify_problems")}
+        onChange={(v) => d.set("notify_problems", v)}
+      />
     </SettingsCard>
   )
 }

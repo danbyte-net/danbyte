@@ -264,8 +264,20 @@ class OnCallTurn(models.Model):
         return f"{self.state} from {self.start:%Y-%m-%d %H:%M}"
 
 
-class OnCallAlert(models.Model):
-    """How far one team is with one alert (:mod:`oncall.steps`)."""
+class About:
+    """What a row is about: an alert, or a problem somebody reported."""
+
+    @property
+    def subject(self):
+        return self.problem if self.alert_id is None else self.alert
+
+    @property
+    def subject_id(self):
+        return self.problem_id if self.alert_id is None else self.alert_id
+
+
+class OnCallAlert(About, models.Model):
+    """How far one team is with one alert or problem (:mod:`oncall.steps`)."""
 
     WAITING, STOPPED, DONE, OVER = "waiting", "stopped", "done", "over"
     STATES = [
@@ -275,9 +287,14 @@ class OnCallAlert(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
     alert = models.ForeignKey(
-        "monitoring.Alert", on_delete=models.CASCADE, related_name="oncall_rows")
+        "monitoring.Alert", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="oncall_rows")
+    problem = models.ForeignKey(
+        "problems.Problem", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="oncall_rows")
     team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="alert_rows")
-    #: ``done``: everybody was asked. ``over``: the alert is resolved.
+    #: ``done``: everybody was asked. ``over``: the alert is resolved, or the
+    #: problem is closed or with another team.
     state = models.CharField(max_length=8, choices=STATES, default=WAITING)
     #: The last step taken: 1 the person on call, 2 the standby, 3 the second,
     #: 4 the fallback.
@@ -292,6 +309,12 @@ class OnCallAlert(models.Model):
         verbose_name = "on-call alert"
         constraints = [
             models.UniqueConstraint(fields=["alert", "team"], name="uniq_oncallalert_alert_team"),
+            models.UniqueConstraint(
+                fields=["problem", "team"], name="uniq_oncallalert_problem_team"),
+            models.CheckConstraint(
+                name="oncallalert_one_subject",
+                condition=models.Q(alert__isnull=False, problem__isnull=True)
+                | models.Q(alert__isnull=True, problem__isnull=False)),
         ]
         indexes = [
             models.Index(fields=["tenant"], name="oncallalert_open",
@@ -302,7 +325,7 @@ class OnCallAlert(models.Model):
         return f"Step {self.step}, {self.state}"
 
 
-class AlertDelivery(models.Model):
+class AlertDelivery(About, models.Model):
     """A message to one person: what it is about, and what became of it. Those of
     one mail share its ``link_hash``. Written before the mail is sent, so a stop
     in between loses nothing (:mod:`oncall.steps`)."""
@@ -328,6 +351,9 @@ class AlertDelivery(models.Model):
     team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="deliveries")
     alert = models.ForeignKey(
         "monitoring.Alert", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="oncall_deliveries")
+    problem = models.ForeignKey(
+        "problems.Problem", on_delete=models.CASCADE, null=True, blank=True,
         related_name="oncall_deliveries")
     incident = models.ForeignKey(
         "monitoring.RootCauseIncident", on_delete=models.CASCADE, null=True, blank=True,
@@ -359,6 +385,16 @@ class AlertDelivery(models.Model):
             models.UniqueConstraint(
                 fields=["alert", "team", "round", "step"], name="uniq_alertdelivery_step",
                 condition=models.Q(step__isnull=False, status__in=["queued", "sending", "sent"])),
+            models.UniqueConstraint(
+                fields=["problem", "team", "round", "step"], name="uniq_problemdelivery_step",
+                condition=models.Q(problem__isnull=False, step__isnull=False,
+                                   status__in=["queued", "sending", "sent"])),
+            # None of them: a handover or a test.
+            models.CheckConstraint(
+                name="alertdelivery_one_subject",
+                condition=models.Q(alert__isnull=True, problem__isnull=True)
+                | models.Q(alert__isnull=True, incident__isnull=True)
+                | models.Q(problem__isnull=True, incident__isnull=True)),
         ]
         indexes = [
             models.Index(fields=["team", "-created_at"]),

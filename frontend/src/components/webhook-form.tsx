@@ -97,11 +97,13 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
   })
   const typeOptions = useMemo<CheckOption<string>[]>(
     () =>
-      (typesQuery.data?.object_types ?? []).map((t) => ({
-        value: t.slug,
-        label: t.label,
-        hint: t.group,
-      })),
+      (typesQuery.data?.object_types ?? [])
+        .filter((t) => !typesQuery.data?.not_announced?.includes(t.slug))
+        .map((t) => ({
+          value: t.slug,
+          label: t.label,
+          hint: t.group,
+        })),
     [typesQuery.data]
   )
 

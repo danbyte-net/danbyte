@@ -414,6 +414,20 @@ def listing(headers: list, rows: list, *, heading: str = "", more: int = 0) -> P
     return Part(html, "\n".join(text))
 
 
+def link(path: str, label: str) -> Part:
+    """A link to a page of this install beside the button. Nothing without an
+    address."""
+    from core.public_url import public_url
+
+    base = public_url()
+    if not base:
+        return Part("", "")
+    url = f"{base}{path}"
+    return Part(
+        f'<p style="margin:0 0 18px;font-size:14px;"><a href="{escape(url)}" '
+        f'style="color:{PALETTE["text"]};">{escape(label)}</a></p>', f"{label}: {url}")
+
+
 def _button(path: str, action: str, base: str) -> Part:
     if not (base and path):
         return Part("", "")

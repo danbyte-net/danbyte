@@ -25,6 +25,8 @@ export interface SimpleColumn<T> {
   align?: "right"
   /** Extra classes for both the header cell and body cells. */
   className?: string
+  /** For the cells only, not the header. */
+  cellClassName?: string
 }
 
 /**
@@ -44,6 +46,8 @@ export function SimpleTable<T>({
   canExpand,
   rowProps,
   bare = false,
+  initialOpen = null,
+  Row = TableRow,
 }: {
   columns: SimpleColumn<T>[]
   data: T[]
@@ -58,8 +62,13 @@ export function SimpleTable<T>({
   rowProps?: (row: T) => Record<`data-${string}`, string>
   /** No frame of its own: for a table under an opened row. */
   bare?: boolean
+  /** The key of the row that starts open, e.g. the one a link named. */
+  initialOpen?: React.Key | null
+  /** Draws the rows, for ones that can be dragged. Its `data-key` is the
+   * row's key. */
+  Row?: React.ComponentType<React.ComponentProps<typeof TableRow>>
 }) {
-  const [open, setOpen] = React.useState<React.Key | null>(null)
+  const [open, setOpen] = React.useState<React.Key | null>(initialOpen)
   const setMark = useSetMarks()
   // Several elastic columns share the width: at 100% each, the first would
   // take it all and push the others out of the table.
@@ -96,7 +105,8 @@ export function SimpleTable<T>({
               const isOpen = opens && open === key
               return (
                 <React.Fragment key={key}>
-                  <TableRow
+                  <Row
+                    data-key={Row === TableRow ? undefined : key}
                     data-set-mark={setMark(
                       (row as { id?: unknown } | null)?.id
                     )}
@@ -132,13 +142,14 @@ export function SimpleTable<T>({
                             ? "w-full max-w-0 truncate"
                             : "whitespace-nowrap",
                           c.align === "right" && "text-right",
-                          c.className
+                          c.className,
+                          c.cellClassName
                         )}
                       >
                         {c.cell(row, i)}
                       </TableCell>
                     ))}
-                  </TableRow>
+                  </Row>
                   {isOpen && (
                     <TableRow className="hover:bg-transparent">
                       <TableCell colSpan={span} className="bg-muted/30 py-3">
