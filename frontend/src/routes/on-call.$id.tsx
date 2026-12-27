@@ -44,10 +44,12 @@ import { EditShiftDialog } from "@/components/oncall/shift-dialog"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
 import {
   onCallKey,
+  useOnCallWork,
   useRefreshOnCall,
   useWhen,
 } from "@/components/oncall/use-oncall"
 import { TakeOverButtons } from "@/components/oncall/take-over"
+import { OnCallWorkView, workCount } from "@/components/oncall/work"
 import { TeamRules } from "@/components/problems/problems-page"
 import { QueryError } from "@/components/query-error"
 import { RowActions } from "@/components/row-actions"
@@ -84,7 +86,7 @@ function OnCallTeamPage() {
 
 function Body({ team: t }: { team: OnCallTeam }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "shifts" | "rules" | "mails" | "journal" | "history"
+    "overview" | "work" | "shifts" | "rules" | "mails" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -94,6 +96,8 @@ function Body({ team: t }: { team: OnCallTeam }) {
   const [deleting, setDeleting] = useState(false)
   const [dropping, setDropping] = useState<OnCallRotation | null>(null)
   const canChange = canDo("oncallteam", "change")
+  const work = useOnCallWork(t.id)
+  const sees = work.data?.sees
   const drop = useMutation({
     mutationFn: (id: string) =>
       api<void>(`/api/oncall/rotations/${id}/`, { method: "DELETE" }),
@@ -125,7 +129,10 @@ function Body({ team: t }: { team: OnCallTeam }) {
       actions={
         <>
           <Button size="sm" variant="outline" asChild>
-            <Link to="/on-call" search={{ team: t.id } as never}>
+            <Link
+              to="/on-call"
+              search={{ tab: "schedule", team: t.id } as never}
+            >
               <CalendarDays className="h-3.5 w-3.5" /> Schedule
             </Link>
           </Button>
@@ -147,6 +154,9 @@ function Body({ team: t }: { team: OnCallTeam }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        ...(sees && (sees.problems || sees.alerts)
+          ? [{ value: "work", label: "Work", count: workCount(work.data) }]
+          : []),
         { value: "shifts", label: "Shifts" },
         ...(canDo("problemrule", "view")
           ? [{ value: "rules", label: "Responsible for" }]
@@ -327,6 +337,9 @@ function Body({ team: t }: { team: OnCallTeam }) {
             />
           </Section>
         </div>
+      </DetailTab>
+      <DetailTab value="work">
+        {work.data && <OnCallWorkView work={work.data} team={t.id} single />}
       </DetailTab>
       <DetailTab value="shifts">
         <Shifts team={t} canChange={canChange} />
