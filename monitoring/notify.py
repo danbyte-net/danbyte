@@ -30,6 +30,7 @@ from django.conf import settings
 
 from core.ssrf import safe_post  # SSRF-guarded outbound
 
+from . import pagerduty
 from .channel_filters import (
     Place,
     ids_of,
@@ -949,7 +950,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             key = cfg.get("routing_key")
             if key:
                 _post(
-                    "https://events.pagerduty.com/v2/enqueue",
+                    pagerduty.events_url(cfg),
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if payload.get("resolved") else "trigger",
@@ -1347,7 +1348,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
         key = cfg.get("routing_key")
         if key:
             _post(
-                "https://events.pagerduty.com/v2/enqueue",
+                pagerduty.events_url(cfg),
                 json={
                     "routing_key": key,
                     "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1901,7 +1902,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             # A folded page resolves with the root's own alert.
             return
         _post(
-            "https://events.pagerduty.com/v2/enqueue",
+            pagerduty.events_url(cfg),
             json={
                 "routing_key": key,
                 "event_action": "resolve" if event == "resolved" else "trigger",

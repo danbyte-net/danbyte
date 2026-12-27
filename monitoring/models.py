@@ -1516,7 +1516,7 @@ class NotificationChannel(TimestampedModel):
     Credentials never stay in ``config`` - that column is returned by the API.
     They live in ``secrets`` (Fernet-encrypted, write-only in the serializer):
     the webhook URL of a Slack, Teams, Discord or webhook channel, the
-    PagerDuty routing key and the Telegram bot token. ``save()`` moves a
+    PagerDuty routing key and API key, and the Telegram bot token. ``save()`` moves a
     credential key found in ``config`` into ``secrets``, so no write path can
     leave one in the clear; senders read through :meth:`transport_config`.
     """
@@ -1527,11 +1527,11 @@ class NotificationChannel(TimestampedModel):
         "slack": ("url",),
         "teams": ("url",),
         "discord": ("url",),
-        "pagerduty": ("routing_key",),
+        "pagerduty": ("routing_key", "api_key"),
         "telegram": ("bot_token",),
     }
     #: Keys that are never kept in (or returned from) ``config``, whatever the kind.
-    CONFIG_SECRET_KEYS = ("url", "routing_key")
+    CONFIG_SECRET_KEYS = ("url", "routing_key", "api_key")
 
     class Kind(models.TextChoices):
         WEBHOOK = "webhook", "Webhook"
@@ -1550,8 +1550,8 @@ class NotificationChannel(TimestampedModel):
     kind = models.CharField(max_length=12, choices=Kind.choices)
     config = models.JSONField(default=dict, blank=True)
     # Transport credentials - Fernet-encrypted, never serialised back out.
-    # {"url": …} (webhook/Slack/Teams/Discord), {"routing_key": …} (PagerDuty),
-    # {"bot_token": …} (Telegram).
+    # {"url": …} (webhook/Slack/Teams/Discord), {"routing_key": …, "api_key": …}
+    # (PagerDuty), {"bot_token": …} (Telegram).
     secrets = EncryptedJSONField(default=dict, blank=True)
     on_statuses = models.JSONField(
         default=list,
