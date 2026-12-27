@@ -30,6 +30,16 @@ export interface IdOption {
   color?: string | null
 }
 
+/** The rows to pick from, with the ones the object has already: the reader may
+ * not have the right to list them. */
+export function withKnown(
+  options: readonly IdOption[],
+  known: readonly IdOption[] | undefined
+): IdOption[] {
+  const ids = new Set(options.map((o) => o.id))
+  return [...options, ...(known ?? []).filter((o) => !ids.has(o.id))]
+}
+
 const colored = (o: IdOption) => o.color !== undefined
 
 /** One chosen row, with its cross. */
