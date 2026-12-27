@@ -10,6 +10,7 @@ The endpoints behind [virtual machines](../../features/virtual-machines.md), [cl
 | Call | What it does |
 |---|---|
 | `/api/virtual-machines/` | VMs. Filters such as `cluster`, `intended`, `represents_device` and `vmid` |
+| `GET /api/virtual-machines/<id>/addresses/` | Where it can be reached, with the public address of a NAT rule |
 | `POST /api/virtual-machines/bulk-update/` | Changes several. `GET …/bulk-edit-fields/` lists the fields |
 | `POST /api/virtual-machines/bulk-delete/` | Deletes several. `"dry_run": true` only shows what goes |
 | `/api/vm-interfaces/` | Interfaces |

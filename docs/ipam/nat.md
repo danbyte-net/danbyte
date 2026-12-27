@@ -35,6 +35,18 @@ A port is one number (`443`) or a range (`8000-8100`).
 - ICMP and **Any** have no ports.
 - An outside range needs an inside range of the same size. Or leave the inside port empty to keep the port numbers.
 
+### An address for one device or VM {#one-to-one}
+
+A **Static (1:1) NAT** rule without ports translates a whole address, as a cloud does for the public address of a VM. The
+page of the device or VM inside then shows the address outside:
+
+- On the **Overview**, under **Management**, as **Public IP**. If it is a private address, it is called **External IP**.
+- On the **IPs** tab, in the table **Reached through NAT**.
+- In [**Connect**](../features/device-access.md#address), where you can choose it.
+
+The address is not assigned to the device or VM, so it isn't counted with its IPs. A rule with ports, for UDP or ICMP, or with
+the status *Planned* or *Disabled* isn't shown there. You need *view* on NAT rules and IP addresses.
+
 In [export templates](../features/export-templates.md), a device has its rules as `nat_rules`.
 
 ## FHRP groups {#fhrp-groups}
