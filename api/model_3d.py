@@ -26,6 +26,8 @@ import struct
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
+from . import model_views
+
 GLB_MAGIC = b"glTF"
 CHUNK_JSON = 0x4E4F534A
 CHUNK_BIN = 0x004E4942
@@ -602,6 +604,9 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
     ``far_url``) or null. Call ``installed_parts`` first for many devices;
     with ``load_parts`` False a device it wasn't called for lists none.
 
+    A model with views (api.model_views) also has ``views``, and a bay in a
+    moving part the ``view`` that opens it.
+
     A device with no model whose type generates one (api.model_generated)
     gets that, marked ``generated``, unless ``generate`` is False (a list,
     which never pays for the layouts)."""
@@ -624,10 +629,15 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
     mode = (owner.model_anchors or {}).get("empty_mode")
     if mode in ("filler", "hole", "nothing"):
         out["empty_mode"] = mode
+    views = model_views.offered(owner.model_anchors)
+    if views:
+        out["views"] = views
     if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
+        opens = model_views.bay_views(owner.model_anchors) if views else {}
         out["bays"] = [
             {"name": r["name"], "label": r.get("label", ""), "position": r["position"],
-             "installed": r["module"] is not None, "part": _part_urls(device, r)}
+             "installed": r["module"] is not None, "part": _part_urls(device, r),
+             **({"view": opens[r["name"]]} if r["name"] in opens else {})}
             for r in parts_of(device)
         ]
     return out

@@ -1,0 +1,299 @@
+"""Views with moving parts (api.model_views): the YAML, the
+``part:`` nodes in the scan, the pack checks, the import and what the viewer
+is offered. The model is api.tests_moving_model."""
+from __future__ import annotations
+
+import copy
+import shutil
+import tempfile
+from unittest import mock
+
+import yaml
+from django.test import SimpleTestCase, override_settings
+
+from . import model_views
+from . import tests_moving_model as sample
+from .model_3d import validate_glb
+from .model_anchors import apply_point, port_doc, scan
+from .model_pack_check import check_source
+from .models import Device, DeviceType, materialize_device_components
+from .tests_model_anchors import _Base, chassis
+
+
+def views_of(text: str) -> list:
+    return yaml.safe_load("x:\n" + text)["x"]["views"]
+
+
+class ReadViewsTests(SimpleTestCase):
+    GOOD = {"id": "mid-bay", "name": "Mid bay", "camera": "front",
+            "move": [{"part": "Mid Bay", "turn": 28}]}
+
+    def bad(self, text, **change):
+        view = {**copy.deepcopy(self.GOOD), **change}
+        views, notes = model_views.read_views([{k: v for k, v in view.items() if v is not None}])
+        self.assertEqual(views, [], change)
+        self.assertIn(text, " ".join(notes))
+
+    def test_a_good_list(self):
+        views, notes = model_views.read_views(views_of(sample.VIEWS))
+        self.assertEqual(notes, [])
+        self.assertEqual([v["id"] for v in views], ["mid-bay", "lid"])
+        self.assertEqual(views[0], {
+            "id": "mid-bay", "name": "Mid bay", "camera": "front-high", "look_at": "Mid Bay",
+            "pull_out_mm": 440.0,
+            "move": [{"part": "Lid", "slide": 250.0, "hide": True},
+                     {"part": "Mid Bay", "turn": 28.0, "step": 2}]})
+
+    def test_none(self):
+        self.assertEqual(model_views.read_views(None), ([], []))
+
+    def test_what_is_refused(self):
+        self.bad("unknown key: zoom", zoom=2)
+        self.bad("the id may have", id="Mid Bay")
+        self.bad("needs a name", name="")
+        self.bad("camera 'below'", camera="below")
+        self.bad("look_at 'Mid Bay'", look_at="Mid Bay")
+        self.bad("pull_out_mm", pull_out_mm=0)
+        self.bad("needs 'lid'", needs="lid")
+        self.bad("needs move, a list", move=None)
+        for move, text in (
+            ({"part": "A", "spin": 3, "turn": 1}, "unknown key in move: spin"),
+            ({"turn": 3}, "has no part"),
+            ({"part": "A", "turn": 3, "slide": 4}, "turn and slide together"),
+            ({"part": "A", "turn": 0}, "turn 0"),
+            ({"part": "A", "turn": float("nan")}, "turn nan"),
+            ({"part": "A", "slide": 99999}, "slide 99999"),
+            ({"part": "A"}, "needs turn, slide or hide"),
+            ({"part": "A", "turn": 1, "then": "fold"}, "then 'fold'"),
+            ({"part": "A", "turn": 1, "step": 5}, "step 5"),
+        ):
+            self.bad(text, move=[move])
+        self.bad("in move twice", move=[{"part": "A", "turn": 1}, {"part": "A", "hide": True}])
+
+    def test_the_same_id_twice_and_too_many(self):
+        views, notes = model_views.read_views([self.GOOD, self.GOOD])
+        self.assertEqual(len(views), 1)
+        self.assertIn("twice", notes[0])
+        many = [{**self.GOOD, "id": f"v{i}"} for i in range(9)]
+        views, notes = model_views.read_views(many)
+        self.assertEqual(len(views), 8)
+        self.assertIn("9 views", notes[0])
+
+
+class ScanTests(SimpleTestCase):
+    def scan(self, data):
+        return scan(validate_glb(data))
+
+    def test_the_parts_their_axes_and_what_is_in_them(self):
+        a, warnings = self.scan(sample.chassis())
+        self.assertEqual(warnings, [])
+        self.assertEqual(set(a["parts"]), {"Lid", "Mid Bay"})
+        # An empty's arrow is its local +Y: Blender's +Z after the export.
+        self.assertEqual(a["parts"]["Mid Bay"]["axis"], {"p": sample.AXIS, "d": [-1, 0, 0]})
+        self.assertEqual(a["parts"]["Lid"]["axis"]["d"], [0, 0, -1])
+        self.assertEqual({b for b, r in a["bays"].items() if r.get("part") == "Mid Bay"},
+                         {"Drive 12", "Drive 13", "Drive 14", "Drive 15"})
+        self.assertNotIn("part", a["bays"]["Drive 0"])
+        self.assertEqual(a["ports"]["Mid"]["part"], "Mid Bay")
+        self.assertEqual(a["leds"]["MID"]["part"], "Mid Bay")
+        self.assertEqual(set(a["view_points"]), {"lid"})
+        self.assertLess(a["view_points"]["lid"]["d"][1], 0)
+
+    def test_a_part_in_a_part(self):
+        def edit(g):
+            cage = next(i for i, n in enumerate(g.nodes) if n.get("name") == "part:Mid Bay")
+            door = g.node("part:Door", cage)
+            g.node("bay:Behind", door)
+
+        a, _ = self.scan(sample.chassis(edit=edit))
+        self.assertEqual(a["parts"]["Door"]["part"], "Mid Bay")
+        self.assertEqual(a["bays"]["Behind"]["part"], "Door")
+
+    def test_a_model_without_parts_is_scanned_as_before(self):
+        a, _ = self.scan(chassis())
+        self.assertEqual(set(a), {"v", "box", "bays", "empties", "ports", "leds",
+                                  "port_covers"})
+
+    def test_ports_name_their_part(self):
+        class Owner:
+            model_anchors = self.scan(sample.chassis())[0]
+            model_3d_up, model_3d_front = "y", "+z"
+
+        mod = {"ports": {"X": {"node": 0, "p": [0, 0, 0], "n": [0, 0, 1]}}}
+        doc = port_doc(Owner(), [("Drive 12", lambda n: "in 12", mod),
+                                 ("Drive 0", lambda n: "in 0", mod)])
+        self.assertEqual({p["name"]: p.get("part") for p in doc["ports"]},
+                         {"Gi1": None, "Mid": "Mid Bay", "in 12": "Mid Bay", "in 0": None})
+
+    def test_the_movement(self):
+        up = model_views.moved({"turn": 90}, {"p": [0, 1, 0], "d": [-1, 0, 0]})
+        # Right-handed about -X: what is in front of the axis comes up.
+        for got, want in zip(apply_point(up, [0, 1, 2]), [0, 3, 0], strict=True):
+            self.assertAlmostEqual(got, want)
+        back = model_views.moved({"slide": 250}, {"p": [0, 0, 0], "d": [0, 0, -1]})
+        self.assertEqual(apply_point(back, [1, 1, 1]), [1, 1, 0.75])
+
+
+class PackCheckTests(SimpleTestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def check(self, **kw):
+        rep = check_source(sample.write(self.root, **kw))
+        return rep, {lvl: "\n".join(f.message for f in rep.findings if f.level == lvl)
+                     for lvl in ("error", "warning")}
+
+    def error(self, text, **kw):
+        _rep, got = self.check(**kw)
+        self.assertIn(text, got["error"])
+
+    def warns(self, text, **kw):
+        rep, got = self.check(**kw)
+        self.assertEqual(got["error"], "")
+        self.assertIn(text, got["warning"])
+
+    def test_the_sample_is_clean(self):
+        rep, got = self.check()
+        self.assertEqual((got["error"], got["warning"]), ("", ""))
+
+    def test_a_part_that_is_not_there(self):
+        self.error("view mid-bay: the model has no part:Mid Tray.",
+                   views=sample.VIEWS.replace("part: Mid Bay", "part: Mid Tray"))
+        self.error("the model has no part:Tray",
+                   views=sample.VIEWS.replace("part:Mid Bay", "part:Tray"))
+
+    def test_a_part_without_an_axis(self):
+        self.error("part:Mid Bay has no axis", model=sample.chassis(axis=False),
+                   views=sample.VIEWS)
+
+    def test_no_camera(self):
+        self.error("needs a camera, or an empty view:rear",
+                   views=sample.VIEWS.replace("id: lid", "id: rear"))
+
+    def test_the_form_is_an_error(self):
+        self.error("unknown key: zoom",
+                   views=sample.VIEWS.replace("name: Lid", "name: Lid\n      zoom: 2"))
+        self.error("this id is there twice", views=sample.VIEWS.replace("id: lid", "id: mid-bay"))
+
+    def test_the_inside_file(self):
+        needs = sample.VIEWS.replace("name: Lid", "name: Lid\n      needs: inside")
+        self.error("needs the inside file", views=needs)
+        self.error("inside.glb is not in the pack",
+                   views=needs + "  inside: models/Acme/inside.glb\n")
+        rep, got = self.check(views=needs + "  inside: models/Acme/inside.glb\n",
+                              files={"models/Acme/inside.glb": sample.drive()})
+        self.assertEqual(got["error"], "")
+        with mock.patch.object(model_views, "INSIDE_BUDGET", (10, 100)):
+            _rep, got = self.check(views=needs + "  inside: models/Acme/inside.glb\n")
+        self.assertIn("the inside budget is 10", got["error"])
+        self.assertIn("the inside budget is 100", got["error"])
+
+    def test_a_bay_twice(self):
+        self.error("“bay:Drive 12” is in the model twice",
+                   model=sample.chassis(edit=lambda g: g.node("bay:Drive 12")))
+
+    def test_warnings(self):
+        self.warns("part:Spare: no view moves it",
+                   model=sample.chassis(edit=lambda g: g.node("part:Spare")))
+        self.warns("ends more than 1 m outside",
+                   views=sample.VIEWS.replace("slide: 250 }", "slide: 2500 }"))
+        self.warns("part: nodes in the far model",
+                   files={"models/Acme/MOVE-2U.far.glb": sample.chassis()})
+
+    def test_a_module_type_has_no_views(self):
+        self.error("only a device type has views", files={
+            "module-types/Acme/HDD-1.yaml": sample.MODULE + sample.VIEWS})
+
+
+class ImportTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.pack = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        self.addCleanup(shutil.rmtree, self.pack, True)
+        over = override_settings(MEDIA_ROOT=self.media)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def load(self, **kw):
+        from .model_pack import PackFiles, import_pack
+
+        files = PackFiles(sample.write(self.pack, **kw))
+        res = import_pack(self.tenant, files, dry_run=False)
+        self.assertEqual(res.errors, 0)
+        self.dt = DeviceType.objects.get(tenant=self.tenant, part_number="MOVE-2U")
+        return [n for t in res.types for n in t.notes]
+
+    def device(self):
+        dev = Device.objects.create(tenant=self.tenant, name="mover", device_type=self.dt,
+                                    site=self.site)
+        materialize_device_components(dev)
+        return dev
+
+    def test_stored_and_offered(self):
+        notes = self.load()
+        self.assertFalse([n for n in notes if "views" in n])
+        a = self.dt.model_anchors
+        self.assertEqual(a["views"][0]["pull_out_mm"], 440)
+        body = self.client.get(f"/api/device-types/{self.dt.id}/").json()
+        self.assertEqual([v["id"] for v in body["model_3d_views"]], ["mid-bay", "lid"])
+        self.assertNotIn("pull_out_mm", body["model_3d_views"][0])
+        row = self.client.get("/api/device-types/").json()["results"][0]
+        self.assertEqual(row["model_3d_views"], [])
+
+    def test_a_bad_view_is_left_out_with_a_note(self):
+        notes = self.load(views=sample.VIEWS.replace("part: Mid Bay", "part: Mid Tray"))
+        self.assertIn("model3d.views: view mid-bay: the model has no part:Mid Tray.", notes)
+        self.assertEqual([v["id"] for v in self.dt.model_anchors["views"]], ["lid"])
+
+    def test_a_view_that_needs_the_inside_is_kept_and_not_offered(self):
+        self.load(views=sample.VIEWS.replace("name: Lid", "name: Lid\n      needs: inside")
+                  + "  inside: models/Acme/inside.glb\n",
+                  files={"models/Acme/inside.glb": sample.drive()})
+        self.assertEqual(self.dt.model_anchors["inside"], "models/Acme/inside.glb")
+        self.assertEqual(len(self.dt.model_anchors["views"]), 2)
+        self.assertEqual([v["id"] for v in model_views.offered(self.dt.model_anchors)],
+                         ["mid-bay"])
+
+    def test_a_new_version_without_views_takes_them_away(self):
+        self.load()
+        self.load(views="")
+        self.assertNotIn("views", self.dt.model_anchors)
+
+    def test_an_uploaded_model_shows_the_views_it_can(self):
+        self.load()
+        self._upload(f"/api/device-types/{self.dt.id}/model/", chassis())
+        self.dt.refresh_from_db()
+        self.assertIn("views", self.dt.model_anchors)
+        self.assertEqual(model_views.offered(self.dt.model_anchors), [])
+
+    def test_the_device_names_the_view_of_each_bay(self):
+        self.load()
+        dev = self.device()
+        eff = self.client.get(f"/api/devices/{dev.id}/").json()["model_3d_effective"]
+        self.assertEqual([v["id"] for v in eff["views"]], ["mid-bay", "lid"])
+        opens = {b["name"]: b.get("view") for b in eff["bays"]}
+        self.assertEqual(opens, {"Drive 0": None, "Drive 1": None, "Drive 12": "mid-bay",
+                                 "Drive 13": "mid-bay", "Drive 14": "mid-bay",
+                                 "Drive 15": "mid-bay"})
+        fp = self.client.get(f"/api/devices/{dev.id}/face-ports/").json()
+        self.assertEqual({p["name"]: p.get("part") for p in fp["model"]},
+                         {"Gi1": None, "Mid": "Mid Bay"})
+
+    def test_photos_leave_out_what_is_behind_the_front(self):
+        from .model_projection import project_type
+
+        self.load()
+        got = project_type(self.dt)
+        names = [m["name"] for face in ("front", "rear") for m in got["image_ports"][face]]
+        self.assertEqual(names, ["Gi1"])
+        leds = [m["name"] for face in ("front", "rear") for m in got["image_leds"][face]]
+        self.assertEqual(leds, ["SYS"])
+
+    def test_a_model_without_views_answers_as_before(self):
+        self.load(views="", model=None)
+        dev = self.device()
+        self.assertNotIn("views", self.client.get(f"/api/devices/{dev.id}/").json()[
+            "model_3d_effective"])
