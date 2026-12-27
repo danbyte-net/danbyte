@@ -20,6 +20,9 @@ from monitoring import pagerduty_sync as sync
 from monitoring.alerts import set_acknowledged
 from monitoring.models import Alert, NotificationChannel, PagerDutyIncident
 from oncall.tests_steps import Alerts
+from problems import work
+from problems.models import EVERYBODY, Problem
+from problems.tests_base import Base as ProblemBase
 
 CHANNELS = "/api/monitoring/channels/"
 KEY = "u+ZZAPIKEY"
@@ -566,3 +569,138 @@ class FromPagerDutyTests(Both):
         run = ScheduledRun.objects.get(name="pagerduty")
         self.assertEqual((run.status, run.detail["read"]), ("ok", 1))
         self.assertIn("1 acknowledged in PagerDuty", run.summary)
+
+
+class ProblemTests(PagerDuty, ProblemBase):
+    """Reported problems on a channel that has their team."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.listen()
+        self.chan = self.pd(self.net)
+
+    told, acked, theirs, job = Both.told, Both.acked, Both.theirs, Both.job
+
+    def reported(self, **kw):
+        self.report(self.uma, **kw)
+        self.key = PagerDutyIncident.objects.get().dedup_key
+        return self.the_problem()
+
+    def change(self, what, *args, **kw):
+        with self.captureOnCommitCallbacks(execute=True):
+            return what(*args, **kw)
+
+    def test_from_report_to_solved(self):
+        p = self.reported(affected=EVERYBODY, text="secret words")
+        ((host, event),) = self.sent
+        self.assertEqual(host, "events.pagerduty.com")
+        self.assertEqual(event["payload"], {
+            "summary": f"Reported problem {p.code}: srv1 at South. Affected: Everybody.",
+            "source": "srv1", "severity": "critical", "component": "problem"})
+        self.assertEqual(event["links"][0]["href"],
+                         f"https://d.example/monitoring/problems/{p.pk}")
+        self.assertNotIn("secret", str(event))
+        self.told()
+        self.job()
+        self.assertEqual(self.told(), [])
+        self.change(work.take, p, work.Actor(self.admin))
+        self.assertEqual(self.told(), [("acknowledge", self.key)])
+        self.change(work.solve, p, work.Actor(self.admin))
+        self.assertEqual(self.told(), [("resolve", self.key)])
+        self.assertFalse(PagerDutyIncident.objects.exists())
+
+    def test_taken_in_pagerduty(self):
+        p = self.reported()
+        self.told()
+        self.theirs(self.acked(self.key))
+        self.assertEqual(self.job()["read"], 1)
+        p.refresh_from_db()
+        self.assertEqual((p.status, p.taken_by_name), (Problem.TAKEN, "Cas Jansen (PagerDuty)"))
+        self.job()
+        self.assertEqual(self.told(), [])
+        self.login(self.admin)
+        got = self.get(f"/api/problems/{p.pk}/")
+        self.assertIn("Cas Jansen (PagerDuty)", str(got["taken_by"]))
+
+    def test_handed_over_is_another_incident(self):
+        p = self.reported()
+        servers = self.team("Servers", members=[self.bo])
+        self.chan.oncall_teams.add(servers)
+        self.change(work.take, p, work.Actor(self.admin))
+        self.told()
+        self.change(work.hand_over, p, work.Actor(self.admin), servers)
+        first = self.key
+        self.key = PagerDutyIncident.objects.get().dedup_key
+        self.assertNotEqual(first, self.key)
+        self.assertEqual(self.told(), [("resolve", first), ("trigger", self.key)])
+        # The acknowledgement of the first one says nothing about this one.
+        self.theirs(self.acked(first))
+        self.assertEqual(self.job()["read"], 0)
+
+    def test_handed_over_to_a_team_that_is_not_here(self):
+        p = self.reported()
+        self.told()
+        self.change(work.hand_over, p, work.Actor(self.admin),
+                    self.team("Servers", members=[self.bo]))
+        self.assertEqual(self.told(), [("resolve", self.key)])
+
+    def test_opened_again(self):
+        p = self.reported()
+        self.change(work.solve, p, work.Actor(self.admin))
+        self.told()
+        self.change(work.reopen, p, work.Actor(self.admin))
+        self.assertEqual([a for a, _k in self.told()], ["trigger"])
+
+    def test_solved_while_it_was_being_sent(self):
+        real = self._post
+
+        def solved(url, **kw):
+            Problem.objects.update(status=Problem.SOLVED)
+            return real(url, **kw)
+
+        with mock.patch("monitoring.notify.safe_post", side_effect=solved):
+            self.report(self.uma)
+        self.assertEqual([a for a, _k in self.told()], ["trigger", "resolve"])
+
+    def test_solved_while_it_was_being_read(self):
+        self.reported()
+
+        def solves(params):
+            Problem.objects.update(status=Problem.SOLVED)
+            return {"incidents": [self.acked(self.key)]}
+
+        self.has["/incidents"] = solves
+        self.assertEqual(self.job()["read"], 0)
+        self.assertEqual(self.the_problem().status, Problem.SOLVED)
+
+    def test_refused_is_sent_by_the_job(self):
+        self.answers = [500]
+        self.report(self.uma)
+        self.assertIsNone(PagerDutyIncident.objects.get().sent_at)
+        self.told()
+        self.job()
+        self.assertEqual([a for a, _k in self.told()], ["trigger"])
+
+    def test_not_when_the_channel_is_for_another_team_or_tenant(self):
+        self.chan.oncall_teams.set([self.team("Servers")])
+        self.pd(self.team("Theirs", tenant=self.other), tenant=self.other, name="Theirs")
+        self.report(self.uma)
+        self.assertEqual(self.told(), [])
+        self.chan.oncall_teams.set([self.net])
+        self.chan.oncall_problems = False
+        self.chan.save()
+        self.job()
+        self.assertEqual(self.told(), [])
+
+    def test_the_hours_are_waited_for_and_old_ones_are_left(self):
+        self.reported()
+        PagerDutyIncident.objects.all().delete()
+        self.told()
+        Problem.objects.update(looked_at=timezone.now() + 5 * MIN)
+        self.job()
+        self.assertEqual(self.told(), [])
+        Problem.objects.update(looked_at=timezone.now() - 61 * MIN)
+        self.job()
+        self.assertEqual(self.told(), [])

@@ -15,6 +15,11 @@ which incidents are acknowledged. One counts when a person did it, after the
 alert was sent, and it is not the one an operator took back here. The writer
 above isn't called for it (``source``), so it never goes round.
 
+**Reported problems** (:mod:`problems`) go to a channel that has their team, with
+the same rows and the same job. Each time a team is asked is an incident of its
+own, so PagerDuty calls again when a problem is handed over or opened again, and
+the end of the one before can't close it.
+
 An event that is sent twice changes nothing in PagerDuty, so nothing is locked
 while it answers.
 
@@ -29,6 +34,7 @@ import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import chain
 
 from django.core.cache import cache
 from django.db import DatabaseError, transaction
@@ -179,7 +185,12 @@ def push(tenant_id: str) -> int:
 
 def run_all() -> dict:
     """Every minute. Returns what it did, for the page of jobs."""
+    from .models import PagerDutyIncident
+
     until = time.monotonic() + BUDGET
+    # Where the end was held back, as in maintenance: nobody asks any more.
+    PagerDutyIncident.objects.filter(
+        alert__resolved_at__lt=timezone.now() - GIVE_UP, over_at__isnull=True).delete()
     done = {"channels": 0, "sent": 0, "read": 0, "failed": 0}
     for channel in _shuffled(channels()):
         sent, not_told = _tell(channel, until)
@@ -203,7 +214,7 @@ def _tell(channel, until: float) -> tuple[int, bool]:
     try:
         if _waits(channel, "events"):
             return 0, True
-        for _event in _alert_events(channel):
+        for _event in chain(_alert_events(channel), _problem_events(channel)):
             n += 1
             if n >= EVENTS or time.monotonic() > until:
                 break
@@ -221,7 +232,8 @@ def _alert_events(channel):
     todo = Q(over_at__lt=now - AGAIN) | Q(
         over_at__isnull=True, acked_at__isnull=True, alert__status="firing",
         alert__acknowledged_at__isnull=False)
-    for row in list(_rows(channel).filter(todo, alert__isnull=False).order_by("sent_at")[:EVENTS]):
+    # In another order each time, so one that is refused can't hold up the rest.
+    for row in _shuffled(list(_rows(channel).filter(todo, alert__isnull=False)[:EVENTS])):
         if row.over_at is None:
             send(channel, "acknowledge", row.dedup_key)
             # Not when it was taken back in the meantime.
@@ -237,14 +249,98 @@ def _alert_events(channel):
         yield row
 
 
+# ─── reported problems ───────────────────────────────────────────────────────
+
+def _problem_key(p) -> str:
+    """Another one each time a team is asked."""
+    return f"problem:{p.pk}:{int(p.looked_at.timestamp() * 1000) if p.looked_at else 0}"
+
+
+def _teams(channel) -> set:
+    return set(channel.oncall_teams.values_list("pk", flat=True)) if channel.oncall_problems else set()
+
+
+def _problem_events(channel):
+    """Make PagerDuty have what it should have of the problems, one by one."""
+    from problems.models import Problem
+
+    now, teams = timezone.now(), _teams(channel)
+    known = _rows(channel).filter(problem__isnull=False)
+    ids = set(known.values_list("problem", flat=True))
+    if teams:
+        ids |= set(Problem.objects.filter(
+            tenant=channel.tenant_id, status=Problem.NEW, team__in=teams,
+            looked_at__lte=now, looked_at__gt=now - _window()).values_list("pk", flat=True))
+    for pk in _shuffled(list(ids)):
+        yield from _problem(channel, pk, teams, now)
+
+
+def _problem(channel, pk, teams, now):
+    """What there is to send about one problem. It is read again after each
+    event, as somebody may have changed it meanwhile."""
+    for _again in range(4):
+        p = _problem_now(channel, pk)
+        row = _rows(channel).filter(problem=pk).first()
+        wanted = (p is not None and p.is_open and p.team_id in teams
+                  and p.looked_at is not None and p.looked_at <= now)
+        if row is not None and (not wanted or row.dedup_key != _problem_key(p)):
+            send(channel, "resolve", row.dedup_key)
+            _rows(channel).filter(pk=row.pk, dedup_key=row.dedup_key).delete()
+            yield "resolve"
+        elif not wanted:
+            return
+        elif p.status == p.TAKEN:
+            if row is None or row.acked_at is not None:
+                return
+            send(channel, "acknowledge", row.dedup_key)
+            _rows(channel).filter(pk=row.pk).update(acked_at=timezone.now())
+            yield "acknowledge"
+        elif (row is not None and row.sent_at is not None) or p.looked_at <= now - _window():
+            return
+        else:
+            yield _open_problem(channel, p)
+
+
+def _window() -> dt.timedelta:
+    """How long after its moment a problem still goes out."""
+    from oncall.teams import WINDOW
+
+    return WINDOW
+
+
+def _problem_now(channel, pk):
+    from problems.models import Problem
+
+    return Problem.objects.filter(pk=pk, tenant=channel.tenant_id).select_related("site").first()
+
+
+def _open_problem(channel, p) -> str:
+    from core.public_url import link
+    from oncall.teams import problem_text
+    from problems.models import EVERYBODY
+
+    at, key = timezone.now(), _problem_key(p)
+    row, _made = _rows(channel).get_or_create(channel=channel, problem=p, defaults={
+        "tenant_id": channel.tenant_id, "dedup_key": key})
+    url = link(f"/monitoring/problems/{p.pk}")
+    send(channel, "trigger", key, payload={
+        "summary": problem_text(p), "source": p.object_name or p.code,
+        "severity": "critical" if p.affected == EVERYBODY else "warning", "component": "problem",
+    }, **({"links": [{"href": url, "text": "View in Danbyte"}]} if url else {}))
+    _rows(channel).filter(pk=row.pk, dedup_key=key).update(sent_at=at)
+    return "trigger"
+
+
 # ─── PagerDuty to Danbyte ────────────────────────────────────────────────────
 
 def _open_rows(channel):
     """What the channel sent and nobody has acknowledged."""
     return _rows(channel).filter(
-        over_at__isnull=True, sent_at__isnull=False,
-        alert__tenant=channel.tenant_id, alert__status="firing",
-        alert__acknowledged_at__isnull=True)
+        Q(alert__tenant=channel.tenant_id, alert__status="firing",
+          alert__acknowledged_at__isnull=True)
+        | Q(problem__tenant=channel.tenant_id, problem__status="new",
+            problem__team__in=_teams(channel)),
+        over_at__isnull=True, sent_at__isnull=False)
 
 
 def poll(channel, until: float) -> tuple[int, bool]:
@@ -262,7 +358,7 @@ def poll(channel, until: float) -> tuple[int, bool]:
             return 0, False
         for key, ack in _acknowledged(channel, waiting, until):
             for row in waiting.get(key, ()):
-                n += _take_over(channel, row, ack)
+                n += (_take_problem if row.problem_id else _take_over)(channel, row, ack)
         cache.delete(f"pagerduty:tries:reading:{channel.pk}")
         _say(channel, "")
     except Exception as exc:  # noqa: BLE001 - one channel must not stop the others
@@ -391,7 +487,30 @@ def _take_over(channel, row, ack: Ack) -> int:
         if alert is None or row is None or not _counts(row, ack):
             return 0
         _seen(channel, row, ack, PagerDutyIncident.objects.filter(alert=alert))
-        set_acknowledged(alert, True, source=SYSTEM, other=f"{ack.who or 'Somebody'} (PagerDuty)")
+        set_acknowledged(alert, True, source=SYSTEM, other=_said(ack))
+    return 1
+
+
+def _said(ack: Ack) -> str:
+    return f"{ack.who or 'Somebody'} (PagerDuty)"
+
+
+def _take_problem(channel, row, ack: Ack) -> int:
+    """Whoever acknowledged it in PagerDuty takes the problem, if nobody has it."""
+    from problems.models import Problem
+    from problems.work import Actor, take
+
+    from .models import PagerDutyIncident
+
+    with transaction.atomic():
+        p = Problem.objects.select_for_update(of=("self",), no_key=True).filter(
+            pk=row.problem_id, tenant=channel.tenant_id, status=Problem.NEW,
+            team__in=_teams(channel)).first()
+        row = _rows(channel).filter(pk=row.pk).first()
+        if p is None or row is None or row.dedup_key != _problem_key(p) or not _counts(row, ack):
+            return 0
+        _seen(channel, row, ack, PagerDutyIncident.objects.filter(problem=p))
+        take(p, Actor(name=_said(ack)), only_new=True)
     return 1
 
 

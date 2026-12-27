@@ -1660,7 +1660,7 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
     # config validation per transport: which key the channel needs to deliver.
     _URL_KINDS = {"webhook", "slack", "teams", "discord"}
-    _ONCALL_KINDS = {"email", "teams"}
+    _ONCALL_KINDS = {"email", "teams", "pagerduty"}
     # Credential keys carried inside ``config`` on write, never on read.
     _CONFIG_SECRETS = NotificationChannel.CONFIG_SECRET_KEYS
 
@@ -1812,8 +1812,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             teams = list(self.instance.oncall_teams.all()) if self.instance else []
         if teams and kind not in self._ONCALL_KINDS:
             raise serializers.ValidationError(
-                {"oncall_team_ids": "Only an email or Microsoft Teams channel can have "
-                                    "on-call teams."})
+                {"oncall_team_ids": "Only an email, Microsoft Teams or PagerDuty channel can "
+                                    "have on-call teams."})
         if not teams or kind != "teams":
             if attrs.get("oncall_turns"):
                 raise serializers.ValidationError(

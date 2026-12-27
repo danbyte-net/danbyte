@@ -37,12 +37,16 @@ def _enqueue(func, args, queue) -> None:
 
 def run_steps(tenant_id: str) -> None:
     """Now, instead of with the next minute."""
+    from monitoring import pagerduty_sync
     from oncall import steps, teams
 
     try:
         steps.run(tenant_id)
     finally:
-        teams.post_problems(tenant_id)
+        try:
+            teams.post_problems(tenant_id)
+        finally:
+            pagerduty_sync.push(tenant_id)
 
 
 # ─── the reporters ───────────────────────────────────────────────────────────
