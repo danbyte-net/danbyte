@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
+import runpy
+from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
 from django.test import SimpleTestCase
@@ -472,6 +476,44 @@ class SafetyTests(Links):
         self.assertEqual(r["Retry-After"], "60")
         r = self.anybody.get(path, REMOTE_ADDR="198.51.100.7")
         self.assertEqual(r.status_code, 200)
+
+
+class LogTests(SimpleTestCase):
+    """The key stands in no log that Danbyte sets up."""
+
+    def test_django(self):
+        with self.assertLogs("django.request") as got:
+            logging.getLogger("django.request").warning("other")
+            with mock.patch("oncall.feed._file", return_value=None), mock.patch(
+                    "auth_api.login_api._count_attempt", return_value=1):
+                self.client.get(f"{feed.PATH}?key=SECRET", secure=True)
+        self.assertGreater(len(got.output), 1)
+        self.assertNotIn("SECRET", str(got.output))
+
+    def test_gunicorn(self):
+        log = logging.getLogger("gunicorn.access")
+        had = list(log.filters)
+        self.addCleanup(lambda: [setattr(logging.getLogger(n), "filters", list(had))
+                                 for n in ("gunicorn.access", "gunicorn.error")])
+        runpy.run_path(str(Path(settings.BASE_DIR) / "deploy/gunicorn.conf.py"))
+        for name in ("gunicorn.access", "gunicorn.error"):
+            with self.assertLogs(name, "INFO") as got:
+                logging.getLogger(name).info(
+                    '%(h)s "%(r)s" %(s)s "%(f)s"', {
+                        "h": "192.0.2.1", "s": 200, "f": "-",
+                        "r": f"GET {feed.PATH}?key=SECRET-_1 HTTP/1.1"})
+                logging.getLogger(name).info("GET /api/devices/?key=kept")
+            self.assertIn(f'192.0.2.1 "GET {feed.PATH}?*** HTTP/1.1" 200', got.output[0])
+            self.assertIn("key=kept", got.output[1])
+
+    def test_nginx(self):
+        for path in ("deploy/nginx/danbyte.prod.conf.template", "deploy/nginx/danbyte.conf.template",
+                     "deploy/docker/nginx.conf"):
+            text = (Path(settings.BASE_DIR) / path).read_text()
+            block = re.search(rf"location = {re.escape(feed.PATH)} \{{([^}}]*)\}}", text)
+            self.assertIsNotNone(block, path)
+            for line in ("access_log off;", "error_log /dev/null crit;", "X-Forwarded-For"):
+                self.assertIn(line, block[1], path)
 
 
 class TextTests(SimpleTestCase):
