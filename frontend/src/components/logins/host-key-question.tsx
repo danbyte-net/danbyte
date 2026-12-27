@@ -8,6 +8,7 @@ export function HostKeyQuestion({
   question: q,
   machine,
   login,
+  chosen = false,
   busy,
   onAgree,
   onBack,
@@ -16,29 +17,44 @@ export function HostKeyQuestion({
   machine: string
   /** What the login is called: "AD admin". Empty for a typed one. */
   login: string
+  /** The person chose this address instead of the usual one. */
+  chosen?: boolean
   busy: boolean
   onAgree: () => void
   onBack: () => void
 }) {
   const moved = q.whole && q.changed === "address"
-  const said = moved
-    ? `The SSH host key of ${machine} was accepted for another address or port.`
-    : q.whole
-      ? `The SSH host key of ${machine} is not accepted yet.`
-      : q.changed === "key"
-        ? `${machine} has a different SSH host key than last time.`
-        : q.changed === "address"
-          ? `${machine} has a different address than last time.`
-          : login
-            ? `${login} was never used on ${machine} before.`
-            : `You never signed in to ${machine} with this key before.`
-  const known = moved
-    ? "Accept it only if you know why it changed."
-    : q.accepted
-      ? "This key is accepted for this host."
-      : q.seen
-        ? "Danbyte saw this key here before, but nobody accepted it."
-        : "Compare the host key with the one on the console of the host."
+  // Another address of the host, by choice: nothing has changed, but it is
+  // either the same key as elsewhere or another host.
+  const other = chosen && q.changed !== ""
+  const said =
+    other && q.changed === "key"
+      ? `${machine} has a different SSH host key at this address.`
+      : other && !q.whole
+        ? `${login || "This login"} was never used at this address of ${machine}.`
+        : moved
+          ? `The SSH host key of ${machine} was accepted for another address or port.`
+          : q.whole
+            ? `The SSH host key of ${machine} is not accepted yet.`
+            : q.changed === "key"
+              ? `${machine} has a different SSH host key than last time.`
+              : q.changed === "address"
+                ? `${machine} has a different address than last time.`
+                : login
+                  ? `${login} was never used on ${machine} before.`
+                  : `You never signed in to ${machine} with this key before.`
+  const known =
+    other && q.changed === "key"
+      ? "Another host may answer there. Compare the host key with the one on the console of the host."
+      : other
+        ? "It shows the same key as at another address of this host."
+        : moved
+          ? "Accept it only if you know why it changed."
+          : q.accepted
+            ? "This key is accepted for this host."
+            : q.seen
+              ? "Danbyte saw this key here before, but nobody accepted it."
+              : "Compare the host key with the one on the console of the host."
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm">
