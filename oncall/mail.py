@@ -316,7 +316,8 @@ def compose_test(team, contact) -> ek.Composed:
         "Open on-call", [team])
 
 
-def send(composed, contact, tenant_id) -> None:
+def send(composed, contact) -> None:
     """Raises what went wrong."""
-    ek.send_mail(composed, [contact.email], tenant=tenant_id, fail_silently=False,
+    # The tenant itself: whom the reader may see is asked with it.
+    ek.send_mail(composed, [contact.email], tenant=contact.tenant, fail_silently=False,
                  reader=contact.user)

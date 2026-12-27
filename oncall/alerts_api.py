@@ -227,7 +227,7 @@ def send_test(team) -> Response:
         row.save()
     if row.status == Delivery.SENDING:
         try:
-            send(compose_test(team, contact), contact, team.tenant_id)
+            send(compose_test(team, contact), contact)
         except Exception as exc:  # noqa: BLE001 - the answer says what went wrong
             steps.log.warning("on-call test mail of team %s failed: %s", team.pk, exc)
             row.status, row.error = Delivery.FAILED, steps.error_text(exc)
