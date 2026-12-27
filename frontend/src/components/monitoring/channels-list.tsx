@@ -28,6 +28,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
 
@@ -89,6 +94,22 @@ export function ChannelsList() {
             <Badge variant="outline" className="ml-2 h-4 px-1.5 text-[10px]">
               off
             </Badge>
+          )}
+          {row.original.sync_error && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge
+                  variant="warning"
+                  className="ml-2 h-4 px-1.5 text-[10px]"
+                >
+                  sync failed
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent variant="panel">
+                Acknowledgements are not read from PagerDuty.{" "}
+                {row.original.sync_error}
+              </TooltipContent>
+            </Tooltip>
           )}
         </>
       ),
