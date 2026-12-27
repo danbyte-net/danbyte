@@ -639,6 +639,12 @@ def _problem_news(kind, text=""):
     return make
 
 
+def _problem_named():
+    from problems.tell import named_mail
+
+    return named_mail(_problem(), "Anna Berg", "@bo can you look at kbh-sw1 Gi1/0/24?")
+
+
 def _oncall_ask(reason, step):
     return lambda: _oncall(
         (reason, step, _alert(kind="http"), None), minutes=15 if step < 3 else None)
@@ -758,6 +764,7 @@ SAMPLES = [
            _problem_news("solved", "The disk was full.")),
     Sample("problem_none", "Not a problem", _MO,
            _problem_news("not_a_problem", "The server moves to new hardware today.")),
+    Sample("problem_named", "Mentioned on a problem", _MO, _problem_named),
     Sample("status_change", "Status changes", _MO, _status_change),
     Sample("status_digest", "Status changes, collected", _MO, _status_digest),
     Sample("flapping", "Flapping", _MO, _flapping),

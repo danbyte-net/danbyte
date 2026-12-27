@@ -580,7 +580,7 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
             return does(problem, actor, chosen=set(at_fault), seen=seen, **said)
         return did
 
-    # ── parts ──
+    # ── parts and people ──
 
     def _worked_on(self):
         """The problem, for somebody who works on it: also to read what only
@@ -600,6 +600,21 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         the last 7 days."""
         return Response({"groups": pick.offered(
             request, self._worked_on(), request.query_params.get("search", ""))})
+
+    @extend_schema(summary="People to name on a problem", tags=["problems"],
+                   parameters=[OpenApiParameter("search", OpenApiTypes.STR)],
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="people")
+    def offer_people(self, request, pk=None):
+        """Only who may open the problem, its team first."""
+        from auth_api.avatars import avatar_for
+        from auth_api.people_scope import full_name
+
+        found = access.people_for(
+            request.user, self._worked_on(), request.query_params.get("search", ""))
+        return Response({"results": [{
+            "id": u.pk, "username": u.get_username(), "display_name": full_name(u),
+            "avatar": avatar_for(u), "team": team} for u, team in found]})
 
     @extend_schema(summary="Suspect a part", tags=["problems"], request=PartSerializer,
                    responses=OpenApiTypes.OBJECT)

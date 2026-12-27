@@ -5,6 +5,7 @@ change is saved, so an answer takes as long whether or not anybody is told.
 * A reporter: when their problem is taken, when they are asked, when it is over.
   One bell line and one mail for each, however often they reported it.
 * Who has taken it: the bell, when a reporter writes or says it works again.
+* Who is named with @ in a note, by bell and mail.
 """
 from __future__ import annotations
 
@@ -157,6 +158,48 @@ def tell_taker(event_id: str) -> None:
         [who], kind="problem", title=f"{_HEARD[event.kind]} {problem}",
         body=": ".join(t for t in (name, event.text) if t), tenant=problem.tenant,
         url=f"{PLACE}/{problem.pk}")
+
+
+# ─── who is named in a note ──────────────────────────────────────────────────
+
+def named_words(problem, who: str) -> dict:
+    return {"subject": f"{who} mentioned you: {problem.code}, {problem.object_name}",
+            "lead": f"{who} mentioned you in a note for the team."}
+
+
+def named_mail(problem, who: str, text: str):
+    from core import email as ek
+
+    words = named_words(problem, who)
+    return ek.compose(
+        words["subject"], words["lead"], ek.quoted(text, who),
+        ek.facts([("Problem", problem.code), ("Object", problem.object_name)]),
+        path=f"{PLACE}/{problem.pk}", action="Open the problem",
+        why="Somebody mentioned you.", off=ek.OWN_MAILS, kicker="Problems")
+
+
+def tell_named(event_id: str) -> None:
+    """Each reads the note as they may: a part they can't open has no name in
+    their mail either."""
+    from core import email as ek
+    from core.models import Notification
+
+    from .access import named_in
+    from .parts import plain, sight_of
+
+    event = E.objects.select_related(
+        "problem__tenant", "problem__team__tenant", "actor").filter(pk=event_id).first()
+    if event is None or event.actor is None:
+        return
+    problem = event.problem
+    for user in named_in(event.text, event.actor, problem):
+        text, words = plain(event.text, sight_of(user, problem)), named_words(
+            problem, event.actor_name)
+        Notification.push([user], kind="problem", title=words["subject"], body=text,
+                          url=f"{PLACE}/{problem.pk}", tenant=problem.tenant)
+        if not why_no_mail(user, PREF):
+            ek.send_mail(named_mail(problem, event.actor_name, text), [user.email],
+                         tenant=problem.tenant, reader=user)
 
 
 # ─── the mail to the people on call ──────────────────────────────────────────

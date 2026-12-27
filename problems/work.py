@@ -291,13 +291,17 @@ def ask(problem, actor: Actor, text: str, report=None) -> ProblemEvent:
 
 
 def note(problem, actor: Actor, text: str) -> ProblemEvent:
-    """The parts in it are only mentioned."""
+    """The parts in it are only mentioned, and who is named with @ hears of it.
+    Neither changes who works on the problem."""
     with transaction.atomic():
         try:
             text = parts.take_in(actor.user, problem, text)
         except parts.Unknown as err:
             raise Refused(str(err)) from None
-        return _event(problem, E.NOTE, actor=actor, text=text)
+        event = _event(problem, E.NOTE, actor=actor, text=text)
+        if "@" in text:
+            tell.after_commit(tell.tell_named, str(event.pk))
+        return event
 
 
 #: One that is solved can still say what it was: a reporter may have closed it.
