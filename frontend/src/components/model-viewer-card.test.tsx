@@ -28,6 +28,8 @@ vi.mock("@/components/floorplan3d/model-viewer", () => ({
     outlineAll?: boolean
     stackView?: boolean
     view?: { preset: string }
+    openView?: string | null
+    pickBay?: string | null
   }) => (
     <div
       data-testid="model-viewer"
@@ -37,6 +39,8 @@ vi.mock("@/components/floorplan3d/model-viewer", () => ({
       data-outline={String(!!p.outlineAll)}
       data-stack={String(!!p.stackView)}
       data-view={p.view?.preset}
+      data-open={p.openView ?? ""}
+      data-bay={p.pickBay ?? ""}
     />
   ),
 }))
@@ -138,5 +142,84 @@ describe("ModelViewerCard", () => {
     mount(<ModelViewerCard source={{ model: MODEL, templatePorts: null }} />)
     await screen.findByTestId("model-viewer")
     expect(screen.queryByRole("button", { name: "Ports" })).toBeNull()
+  })
+})
+
+describe("views with parts that move", () => {
+  const view = (id: string, name: string) => ({
+    id,
+    name,
+    camera: "front" as const,
+    move: [{ part: "Lid", slide: 100 }],
+  })
+  const TWO = [view("mid-bay", "Mid bay"), view("lid", "Lid")]
+  const viewer = () => screen.findByTestId("model-viewer")
+
+  it("adds nothing to a model without them", async () => {
+    mount(<ModelViewerCard source={{ model: MODEL }} />)
+    await viewer()
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(screen.queryByText("Views")).toBeNull()
+  })
+
+  it("opens one, reads it out, and closes on a side", async () => {
+    mount(<ModelViewerCard source={{ model: { ...MODEL, views: TWO } }} />)
+    const v = await viewer()
+    const mid = screen.getByRole("button", { name: "Mid bay" })
+    fireEvent.click(mid)
+    expect(v.dataset.open).toBe("mid-bay")
+    expect(mid.getAttribute("aria-pressed")).toBe("true")
+    expect(
+      screen.getByRole("button", { name: "Front" }).getAttribute("aria-pressed")
+    ).toBe("false")
+    expect(screen.getByRole("status").textContent).toBe("Mid bay, open")
+    fireEvent.click(screen.getByRole("button", { name: "Front" }))
+    expect(v.dataset.open).toBe("")
+    expect(v.dataset.view).toBe("front")
+    expect(screen.getByRole("status").textContent).toBe("Mid bay, closed")
+  })
+
+  it("closes on the same view again, into the 3D view", async () => {
+    mount(<ModelViewerCard source={{ model: { ...MODEL, views: TWO } }} />)
+    const v = await viewer()
+    fireEvent.click(screen.getByRole("button", { name: "Lid" }))
+    fireEvent.click(screen.getByRole("button", { name: "Fit" }))
+    expect(v.dataset.open).toBe("lid")
+    fireEvent.click(screen.getByRole("button", { name: "Lid" }))
+    expect(v.dataset.open).toBe("")
+    expect(v.dataset.view).toBe("iso")
+  })
+
+  it("puts more than three in a menu", async () => {
+    const four = [...TWO, view("fans", "Fans"), view("psu", "Power")]
+    mount(<ModelViewerCard source={{ model: { ...MODEL, views: four } }} />)
+    const v = await viewer()
+    expect(screen.queryByRole("button", { name: "Mid bay" })).toBeNull()
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Views" }), {
+      button: 0,
+      ctrlKey: false,
+    })
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Fans" })
+    )
+    expect(v.dataset.open).toBe("fans")
+  })
+
+  it("follows the page's address, and ignores a view it doesn't have", async () => {
+    const onOpenView = vi.fn()
+    const props = { source: { model: { ...MODEL, views: TWO } }, onOpenView }
+    mount(<ModelViewerCard {...props} openView="lid" pickBay="Drive 12" />)
+    const v = await viewer()
+    expect(v.dataset.open).toBe("lid")
+    expect(v.dataset.bay).toBe("Drive 12")
+    fireEvent.click(screen.getByRole("button", { name: "Mid bay" }))
+    expect(onOpenView).toHaveBeenLastCalledWith("mid-bay")
+    fireEvent.click(screen.getByRole("button", { name: "Rear" }))
+    expect(onOpenView).toHaveBeenLastCalledWith(null)
+    cleanup()
+    mount(<ModelViewerCard {...props} openView="gone" pickBay="Drive 12" />)
+    const w = await viewer()
+    expect(w.dataset.open).toBe("")
+    expect(w.dataset.bay).toBe("")
   })
 })
