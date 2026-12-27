@@ -200,6 +200,7 @@ nav = [
     { "Checks and policies" = "monitoring/checks.md" },
     { "Alerts" = "monitoring/alerts.md" },
     { "On-call" = "monitoring/on-call.md" },
+    { "Problems" = "monitoring/problems.md" },
     { "Notifications" = "monitoring/notifications.md" },
     { "SLAs" = [
       { "Overview" = "features/sla.md" },

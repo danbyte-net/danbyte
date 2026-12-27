@@ -69,15 +69,20 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 ### See who got a mail
 
 - **Alert history** lists the alerts and who acknowledged them. Click an alert for its mails.
-- **Mails** on the page of a team lists all its mails, also handovers, tests and root causes. Click the alert to open it in the list of alerts.
+- **Mails** on the page of a team lists all its mails, also handovers, tests, root causes and reported problems. Click the alert or problem to open it.
 - **On call** in the list of [alerts](alerts.md) says who is next, and when. Click it for the mails.
 
 | Status | |
 |---|---|
 | **Sending** | On its way, or tried again |
 | **Sent** | The mail server took it |
-| **Failed** | It couldn't be sent. **Problem** says why |
+| **Failed** | It couldn't be sent. **Error** says why |
 | **Skipped** | The person has no email address, or the account is turned off |
+
+## Get the problems users report
+
+Users can report a problem on the page of a device or another object. The tab **Responsible for** on the page of a team has the rules that say
+which objects this team answers for. See [Problems](problems.md#decide-who-is-responsible).
 
 ## Plan around the rotation
 

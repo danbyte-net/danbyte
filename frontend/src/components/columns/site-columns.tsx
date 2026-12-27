@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { ComplianceViolation, Site } from "@/lib/api"
+import { ProblemMarker } from "@/components/problems/badges"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
@@ -144,6 +145,7 @@ export function buildSiteColumns<T extends Site = Site>(
             objectType="api.site"
             objectId={row.original.id}
           />
+          <ProblemMarker kind="site" id={row.original.id} />
         </span>
       ),
     }),

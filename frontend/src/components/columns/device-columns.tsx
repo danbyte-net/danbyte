@@ -26,6 +26,7 @@ import {
   DeviceDriftMarker,
   type DeviceDriftRow,
 } from "@/components/monitoring/device-drift-badge"
+import { ProblemMarker } from "@/components/problems/badges"
 import {
   PlannedChangeMarker,
   type PlannedTargetRow,
@@ -298,6 +299,7 @@ export function buildDeviceColumns<T extends Device = Device>(
             />
           )}
           <OnTheWayMarker deviceId={row.original.id} />
+          <ProblemMarker kind="device" id={row.original.id} />
         </span>
       ),
     }),

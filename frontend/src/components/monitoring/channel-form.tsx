@@ -28,8 +28,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import type { SelectOption } from "@/components/forms"
-import { IdMultiSelect } from "@/components/cells/id-multi-select"
-import type { IdOption } from "@/components/cells/id-multi-select"
+import { IdMultiSelect, withKnown } from "@/components/cells/id-multi-select"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { DevicePicker } from "@/components/device-picker"
 import { CheckStatusBadge } from "./status-badge"
@@ -64,16 +63,6 @@ const SEVERITIES: SelectOption[] = (
     </span>
   ),
 }))
-
-/** The rows to pick from, with the ones the channel has already: the reader may
- * not have the right to list them. */
-function withKnown(
-  options: readonly IdOption[],
-  known: readonly IdOption[] | undefined
-): IdOption[] {
-  const ids = new Set(options.map((o) => o.id))
-  return [...options, ...(known ?? []).filter((o) => !ids.has(o.id))]
-}
 
 const idsOf = (rows: readonly { id: string }[] | undefined) =>
   (rows ?? []).map((r) => r.id)

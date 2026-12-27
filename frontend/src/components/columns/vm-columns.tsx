@@ -9,6 +9,7 @@ import type {
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
 import { PowerBadge } from "@/components/cells/power-badge"
+import { ProblemMarker } from "@/components/problems/badges"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
@@ -193,6 +194,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
             objectType="api.virtualmachine"
             objectId={row.original.id}
           />
+          <ProblemMarker kind="virtualmachine" id={row.original.id} />
         </span>
       ),
     }),
