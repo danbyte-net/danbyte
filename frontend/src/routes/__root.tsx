@@ -194,6 +194,7 @@ function AppLayout() {
   const side = useMenuLook().style === "side" && !isMobile
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const address = useRouterState({ select: (s) => s.location.href })
   // Routes reachable without a session - rendered bare, no sidebar, and the
   // auth guard never bounces them to /login. (Public share links were removed;
   // no /share/* exemption remains - every data route requires a session.)
@@ -249,11 +250,11 @@ function AppLayout() {
     if (!isLoading && !me.is_authenticated && !isPublic) {
       navigate({
         to: "/login",
-        search: { redirect: pathname },
+        search: { redirect: address },
         replace: true,
       })
     }
-  }, [isLoading, me.is_authenticated, isPublic, pathname, navigate])
+  }, [isLoading, me.is_authenticated, isPublic, address, navigate])
 
   // Public routes (sign-in and password pages) render bare (no sidebar chrome).
   if (isPublic) return <Outlet />

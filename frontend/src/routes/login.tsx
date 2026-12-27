@@ -12,7 +12,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useMe } from "@/lib/use-me"
 import { usePageTitle } from "@/lib/page-title"
-import { isServerPath, safeRedirect } from "@/lib/safe-redirect"
+import {
+  isServerPath,
+  rememberPlace,
+  safeRedirect,
+} from "@/lib/safe-redirect"
 
 export const Route = createFileRoute("/login")({
   validateSearch: (
@@ -104,7 +108,7 @@ function LoginPage() {
   const go = useCallback(() => {
     const to = safeRedirect(redirect)
     if (isServerPath(to)) window.location.assign(to)
-    else nav({ to, replace: true })
+    else nav({ href: to, replace: true })
   }, [nav, redirect])
 
   useEffect(() => {
@@ -228,6 +232,7 @@ function LoginPage() {
                         type="button"
                         className="w-full"
                         onClick={() => {
+                          rememberPlace(redirect)
                           window.location.href = `/api/auth/sso/${p.slug}/login/`
                         }}
                       >
@@ -307,6 +312,7 @@ function LoginPage() {
                         onClick={() => {
                           // Leaves the SPA - the backend 302-redirects to the
                           // IdP, so this must be a real navigation, not a Link.
+                          rememberPlace(redirect)
                           window.location.href = `/api/auth/sso/${p.slug}/login/`
                         }}
                       >
