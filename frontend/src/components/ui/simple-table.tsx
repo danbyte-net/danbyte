@@ -25,6 +25,8 @@ export interface SimpleColumn<T> {
   align?: "right"
   /** Extra classes for both the header cell and body cells. */
   className?: string
+  /** For the cells only, not the header. */
+  cellClassName?: string
 }
 
 /**
@@ -140,7 +142,8 @@ export function SimpleTable<T>({
                             ? "w-full max-w-0 truncate"
                             : "whitespace-nowrap",
                           c.align === "right" && "text-right",
-                          c.className
+                          c.className,
+                          c.cellClassName
                         )}
                       >
                         {c.cell(row, i)}

@@ -166,9 +166,11 @@ export interface OnCallNow {
 /** One mail to somebody on call. */
 export interface OnCallDelivery {
   id: string
-  /** Null for a handover, a test and a root cause. */
+  /** Null for a handover, a test, a root cause and a reported problem. */
   alert: OnCallAlert | null
   root_cause?: { id: string; name: string } | null
+  /** One a user reported. */
+  problem?: { id: string; number: string; object: string } | null
   team: OnCallTeamMini | null
   contact: { id: string | null; name: string; avatar?: UserAvatarInfo | null }
   address: string

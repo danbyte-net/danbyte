@@ -11,7 +11,7 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
-import { KINDS, NIGHT, fieldsFor, kindOf } from "@/lib/problems"
+import { KINDS, NIGHT, countOf, fieldsFor, kindOf } from "@/lib/problems"
 import type {
   ProblemKind,
   ProblemRule,
@@ -264,6 +264,12 @@ export function ProblemRuleForm({
           </FormSection>
 
           <FormSection title="Responsible for" card>
+            {rule?.problem === "limit_gone" && (
+              <p role="alert" className="text-[13px] text-destructive">
+                What this rule was limited to has been deleted, so it matches
+                nothing. Choose something else, or save it without a limit.
+              </p>
+            )}
             <Field
               label="Kinds of objects"
               error={fieldErrors.object_types}
@@ -429,9 +435,10 @@ function Preview({ body }: { body: Record<string, unknown> }) {
   })
   const kinds = useMemo(
     () =>
-      KINDS.filter((k) => q.data?.by_type[k.kind]).map(
-        (k) => `${q.data!.by_type[k.kind]} ${k.many.toLowerCase()}`
-      ),
+      KINDS.flatMap(({ kind }) => {
+        const n = q.data?.by_type[kind]
+        return n ? [countOf(kind, n)] : []
+      }),
     [q.data]
   )
   if (q.isError)
@@ -454,7 +461,7 @@ function Preview({ body }: { body: Record<string, unknown> }) {
         )}
         {taken > 0 && (
           <span className="block text-muted-foreground">
-            {taken} of them go to an earlier rule.
+            {taken === count ? "All" : taken} of them go to an earlier rule.
           </span>
         )}
       </p>

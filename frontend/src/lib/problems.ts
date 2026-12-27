@@ -348,6 +348,12 @@ export const KINDS = [
 export const kindOf = (kind: ProblemKind) =>
   KINDS.find((k) => k.kind === kind) ?? KINDS[0]
 
+/** "1 device", "12 virtual machines". */
+export const countOf = (kind: ProblemKind, n: number) => {
+  const k = kindOf(kind)
+  return `${n} ${(n === 1 ? k.one : k.many).toLowerCase()}`
+}
+
 /** `api.device` → `device`, for the kinds a problem can be about. */
 export function problemKind(
   objectType: string | undefined
@@ -404,7 +410,7 @@ export const NIGHT: { value: RuleNight; label: string }[] = [
 const EVENTS: Record<string, string | undefined> = {
   reported: "reported the problem",
   joined: "has it too",
-  raised: "said that everybody is affected",
+  raised: "everybody is affected now",
   taken: "took it",
   handed_over: "handed it over",
   asked: "asked the reporter",

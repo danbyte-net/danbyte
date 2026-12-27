@@ -2460,7 +2460,8 @@
         "reminder",
         "assigned",
         "my team's queue",
-        "changes at sites"
+        "changes at sites",
+        "report a problem"
       ],
       "fields": [
         "Assigned to me",
@@ -2469,6 +2470,7 @@
         "Change sets",
         "Deliveries",
         "New work for my team",
+        "Problems I reported",
         "Daily list of my tasks",
         "Site changes"
       ],

@@ -143,7 +143,7 @@ function Reported({ problem: p }: { problem: ProblemDetail }) {
             id: "text",
             header: "Report",
             flex: true,
-            className: "align-top",
+            cellClassName: "align-top",
             cell: (r) =>
               r.text ? (
                 <p className="wrap-anywhere whitespace-pre-line">{r.text}</p>
@@ -154,7 +154,7 @@ function Reported({ problem: p }: { problem: ProblemDetail }) {
           {
             id: "affected",
             header: "Affected",
-            className: "align-top",
+            cellClassName: "align-top",
             cell: (r) =>
               r.works_at ? (
                 <Badge variant="success">Works again</Badge>
@@ -165,13 +165,14 @@ function Reported({ problem: p }: { problem: ProblemDetail }) {
           {
             id: "who",
             header: "Reporter",
-            className: "align-top",
+            cellClassName: "align-top",
             cell: (r) => <ProblemPersonName person={r.reporter} />,
           },
           {
             id: "since",
             header: "Since",
-            className: "num align-top",
+            cellClassName: "align-top",
+            className: "num",
             cell: (r) => moment(r.since ?? r.created_at),
           },
         ]}
@@ -191,18 +192,19 @@ function Timeline({ events }: { events: ProblemEvent[] }) {
       <ul className="divide-y divide-border rounded-lg border border-border">
         {rows.map((e) => (
           <li key={e.id} className="flex gap-2.5 px-3 py-2 text-[13px]">
-            <span className="mt-0.5">
-              <OnCallAvatar
-                contact={e.person ?? { id: null, name: "Danbyte" }}
-                size="sm"
-              />
+            <span className="mt-0.5 w-5 shrink-0">
+              {e.person && <OnCallAvatar contact={e.person} size="sm" />}
             </span>
             <div className="min-w-0 flex-1">
               <p className="flex flex-wrap items-center gap-x-2">
-                <span>
-                  <span className="font-medium">
-                    {e.person?.name ?? "Danbyte"}
-                  </span>{" "}
+                <span
+                  className={
+                    e.person ? undefined : "inline-block first-letter:uppercase"
+                  }
+                >
+                  {e.person && (
+                    <span className="font-medium">{e.person.name} </span>
+                  )}
                   {eventText(e.kind)}
                 </span>
                 {e.team_only && <Badge variant="secondary">Team only</Badge>}
@@ -289,6 +291,12 @@ function State({ problem: p }: { problem: ProblemDetail }) {
     ...(p.rule ? [{ label: "Rule", value: p.rule.name }] : []),
   ]
   return <KvCard title="Problem" rows={rows} />
+}
+
+const CHANGED: Record<string, string | undefined> = {
+  create: "Created",
+  update: "Changed",
+  delete: "Deleted",
 }
 
 /** What Danbyte knows about the object. What the reader may not see isn't in
@@ -436,7 +444,7 @@ function Facts({ problem: p }: { problem: ProblemDetail }) {
                 id: "what",
                 header: "Change",
                 flex: true,
-                cell: (c) => c.summary || c.action,
+                cell: (c) => c.summary || (CHANGED[c.action] ?? c.action),
               },
               { id: "who", header: "By", cell: (c) => c.user || dash },
             ]}

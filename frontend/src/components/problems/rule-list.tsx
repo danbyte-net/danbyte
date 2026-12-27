@@ -29,6 +29,7 @@ import type { ProblemRule } from "@/lib/problems"
 import { objCan, useMe } from "@/lib/use-me"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
+import { useWhyWrite } from "@/components/change-sets/write-gate"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { RowActions } from "@/components/row-actions"
 import { Badge } from "@/components/ui/badge"
@@ -53,7 +54,8 @@ export function RuleList({
   const [deleting, setDeleting] = useState<ProblemRule | null>(null)
   const refresh = useRefreshProblems()
   const qc = useQueryClient()
-  const sortable = !team && canChange && rules.length > 1
+  const whyNot = useWhyWrite("POST /api/problems/rules/order/")
+  const sortable = !team && canChange && !whyNot && rules.length > 1
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, {

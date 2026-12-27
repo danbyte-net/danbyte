@@ -10,12 +10,7 @@ import {
 
 import { isOpen } from "@/lib/problems"
 import type { ProblemAction, ProblemDetail } from "@/lib/problems"
-import {
-  FormCombobox,
-  FormSelect,
-  FormTextarea,
-  useFieldErrors,
-} from "@/components/forms"
+import { FormCombobox, FormTextarea, useFieldErrors } from "@/components/forms"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -264,17 +259,16 @@ function ActionForm({
       }}
     >
       {asking === "ask" && p.reported.length > 1 && (
-        <FormSelect
+        <FormCombobox
           label="To"
-          value={picked ?? "all"}
-          onChange={(v) => setPicked(v === "all" ? null : v)}
-          options={[
-            { value: "all", label: "Everybody who reported it" },
-            ...p.reported.map((r) => ({
-              value: r.id,
-              label: r.reporter.name,
-            })),
-          ]}
+          value={picked}
+          onChange={setPicked}
+          options={p.reported.map((r) => ({
+            value: r.id,
+            label: r.reporter.name,
+          }))}
+          noneLabel="Everybody who reported it"
+          placeholder="Everybody who reported it"
           error={fieldErrors.report_id}
         />
       )}

@@ -147,7 +147,7 @@ function MailTable({
           },
           {
             id: "error",
-            header: "Problem",
+            header: "Error",
             flex: true,
             className: "min-w-40",
             cell: (d) =>
@@ -160,8 +160,12 @@ function MailTable({
   )
 }
 
-/** The alert or the root cause of a mail. */
-function About({ mail: { alert, root_cause } }: { mail: OnCallDelivery }) {
+/** The alert, the reported problem or the root cause of a mail. */
+function About({
+  mail: { alert, root_cause, problem },
+}: {
+  mail: OnCallDelivery
+}) {
   if (alert)
     return (
       <span className="whitespace-nowrap">
@@ -173,6 +177,19 @@ function About({ mail: { alert, root_cause } }: { mail: OnCallDelivery }) {
           {alert.title}
         </Link>{" "}
         <span className="font-mono text-muted-foreground">{alert.target}</span>
+      </span>
+    )
+  if (problem)
+    return (
+      <span className="whitespace-nowrap">
+        <Link
+          to="/monitoring/problems/$id"
+          params={{ id: problem.id }}
+          className="link num"
+        >
+          {problem.number}
+        </Link>{" "}
+        <span className="text-muted-foreground">{problem.object}</span>
       </span>
     )
   if (root_cause)
