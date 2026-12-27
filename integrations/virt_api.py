@@ -17,6 +17,7 @@ from api.serializers import (
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 
+from .azure_regions import region_name
 from .models import VirtChange, VirtNetwork, VirtPlacementRule, VirtPrefixLink
 from .toggles import IntegrationToggleMixin
 from .virt_sync import PROVIDERS
@@ -52,6 +53,11 @@ class VirtNetworkSerializer(serializers.ModelSerializer):
     vrf = serializers.SerializerMethodField()
     prefixes = serializers.SerializerMethodField()
     state = serializers.SerializerMethodField()
+    #: Azure: the name of the region whose code is in ``facts``.
+    region_name = serializers.SerializerMethodField()
+
+    def get_region_name(self, obj) -> str:
+        return region_name((obj.facts or {}).get("region") or "")
 
     def get_vrf(self, obj):
         """The routing context in force, and whether it was set here.
@@ -73,7 +79,7 @@ class VirtNetworkSerializer(serializers.ModelSerializer):
         model = VirtNetwork
         fields = ["id", "name", "ext_key", "vlan", "vswitch", "vswitch_name",
                   "vrf", "vrf_id", "vms", "sdn_zone", "sdn_alias", "sdn_tag",
-                  "facts", "prefixes", "state", "last_seen_at"]
+                  "facts", "region_name", "prefixes", "state", "last_seen_at"]
         # Everything else mirrors the hypervisor; the VRF is Danbyte's call.
         read_only_fields = [f for f in fields if f != "vrf_id"]
 
@@ -530,9 +536,12 @@ def provider_facts(request):
             source__tenant=tenant, source__kind__in=kinds, **{f"{field}__in": seen},
         ).select_related("source").first()
         if guest is not None and guest.facts:
+            facts = dict(guest.facts)
+            if facts.get("region"):  # Azure's code for it
+                facts["region_name"] = region_name(facts["region"])
             return Response({
                 "source": {"id": str(guest.source_id), "name": guest.source.name,
                            "kind": guest.source.kind},
-                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": guest.facts})
+                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": facts})
         break
     return Response({"source": None, "service": "", "read_at": None, "facts": {}})

@@ -225,12 +225,14 @@ it("lists the networks without the row of public addresses", async () => {
       vrf: null,
       prefixes: [{ id: "p", cidr: "10.0.0.0/16" }],
       facts: { region: "westeurope" },
+      region_name: "West Europe",
     },
     { id: "2", name: "Public addresses", ext_key: "public", state: "here" },
   ]
   mountWithRouter(() => <AzureNetworks sourceId="s1" onReview={noop} />)
   expect(await screen.findByText("10.0.0.0/16")).toBeTruthy()
   expect(screen.getByText("Global")).toBeTruthy()
+  expect(screen.getByText("West Europe")).toBeTruthy()
   expect(screen.queryByText("Public addresses")).toBeNull()
 })
 
@@ -244,11 +246,28 @@ it.each([
   [3, undefined, "VMs or networks there have no site yet."],
 ])("says what has no site: %s, networks %s", async (count, networks, text) => {
   const place = { scope: "datacenter", name: "westeurope", count, networks }
-  places = [{ ...place, similar: [] }]
+  places = [{ ...place, label: "West Europe", similar: [] }]
   mountWithRouter(() => (
     <VirtPlaces source={{ ...SOURCE, unplaced: [place] }} />
   ))
   expect(await screen.findByText(text)).toBeTruthy()
+})
+
+it("asks for a region by its name and answers with its code", async () => {
+  const place = { scope: "datacenter", name: "westeurope", count: 1 }
+  places = [{ ...place, networks: 0, label: "West Europe", similar: [] }]
+  mountWithRouter(() => (
+    <VirtPlaces source={{ ...SOURCE, unplaced: [place] }} />
+  ))
+  expect(await screen.findByText("Where is West Europe?")).toBeTruthy()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Create site “West Europe”" })
+  )
+  await waitFor(() => expect(sent("/places/")).toHaveLength(1))
+  expect(sent("/api/sites/")).toEqual([
+    { name: "West Europe", gateway_policy: "first" },
+  ])
+  expect(sent("/places/")[0]).toMatchObject({ name: "westeurope" })
 })
 
 it("asks for the secret again when the application changes", async () => {
@@ -290,12 +309,12 @@ it("says what a sync read", () => {
 
 it("shows what Azure says about a VM", () => {
   expect(
-    factRows({ size: "Standard_B1ls", region: "westeurope" }).map((r) => [
+    factRows({ size: "Standard_B1ls", region_name: "West Europe" }).map((r) => [
       r.label,
       r.value,
     ])
   ).toEqual([
-    ["Region", "westeurope"],
+    ["Region", "West Europe"],
     ["Size", "Standard_B1ls"],
   ])
   const active = { slug: "active", name: "Active" } as never

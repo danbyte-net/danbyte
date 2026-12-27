@@ -25,7 +25,7 @@ interface Facts {
   autorenew?: boolean
   /** Azure's. */
   size?: string
-  region?: string
+  region_name?: string
   subscription?: string
   group?: string
   image?: string
@@ -62,7 +62,7 @@ export function factRows(f: Facts): KvRow[] {
   const rows: [string, string | undefined][] = [
     ["Subscription", f.subscription],
     ["Resource group", f.group],
-    ["Region", f.region],
+    ["Region", f.region_name],
     ["Size", f.size],
     ["Data center", f.location],
     ["Host", f.node],

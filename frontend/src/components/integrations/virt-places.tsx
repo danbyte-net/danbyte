@@ -101,7 +101,7 @@ function PlaceQuestion({
         const made = await api<Site>("/api/sites/", {
           method: "POST",
           // The site form's own starting values.
-          body: JSON.stringify({ name: place.name, gateway_policy: "first" }),
+          body: JSON.stringify({ name: place.label, gateway_policy: "first" }),
         })
         invalidateSiteViews(qc, [made.id])
         void qc.invalidateQueries({ queryKey: ["sites-picker"] })
@@ -149,7 +149,7 @@ function PlaceQuestion({
       <div className="mr-auto min-w-64 self-center">
         <div className="flex items-center gap-2 text-sm font-medium">
           <MapPin className="h-4 w-4 text-muted-foreground" />
-          Where is {place.name}?
+          Where is {place.label}?
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {collecting
@@ -167,7 +167,7 @@ function PlaceQuestion({
               writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
-              {answer.isPending ? "Saving…" : `Create site “${place.name}”`}
+              {answer.isPending ? "Saving…" : `Create site “${place.label}”`}
             </Button>
           )}
           <div className="w-52">
@@ -224,7 +224,7 @@ function PlaceQuestion({
               writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
-              Create “{place.name}”
+              Create “{place.label}”
             </Button>
           )}
         </>

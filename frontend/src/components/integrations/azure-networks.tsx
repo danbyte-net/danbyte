@@ -95,7 +95,7 @@ export function AzureNetworks({
     },
     {
       id: "region",
-      accessorFn: (n) => n.facts?.region ?? "",
+      accessorFn: (n) => n.region_name ?? "",
       header: ({ column }) => <SortHeader column={column} label="Region" />,
     },
     {

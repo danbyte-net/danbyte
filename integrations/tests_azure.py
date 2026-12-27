@@ -368,7 +368,7 @@ class SyncCase(APITestCase):
         for t in (self.tenant, self.other):
             seed_builtin_statuses(t)
             IntegrationSettings.objects.create(tenant=t, virt_azure_enabled=True)
-        self.west = Site.objects.create(tenant=self.tenant, name="West Europe")
+        self.west = Site.objects.create(tenant=self.tenant, name="Amsterdam")
         self.source = VirtualizationSource.objects.create(
             tenant=self.tenant, name="Azure", kind="azure", host=ac.HOST, port=443,
             verify_ssl=True, credentials=KEYS, sync_mode=self.MODE, sync_nat=True)
@@ -556,7 +556,7 @@ class ReviewTests(SyncCase):
         vm = VirtualMachine.objects.get(name="web-01")
         self.assertEqual((vm.vcpus, vm.memory_mb, vm.status.slug, vm.cluster.name,
                           vm.cluster.group.name, vm.cluster.type.name, vm.group.name),
-                         (1, 512, "active", "Production / westeurope", "Production",
+                         (1, 512, "active", "Production / West Europe", "Production",
                           "Microsoft Azure", "rg-main"))
         self.assertEqual(set(self.where("10.0.1.4").values()), {"web-01", "lab-01"})
         self.assertEqual(vm.primary_ip.ip_address, "10.0.1.4")
@@ -684,8 +684,47 @@ class ReviewTests(SyncCase):
         self.accept(self.change("new_guest", "lab-01"))
         self.accept(self.change("new_prefix", "spoke-vnet"))
         sites = dict(VirtualMachine.objects.values_list("name", "site__name"))
-        self.assertEqual(sites, {"web-01": "West Europe", "lab-01": None})
-        self.assertEqual(set(Prefix.objects.values_list("site__name", flat=True)), {"West Europe"})
+        self.assertEqual(sites, {"web-01": "Amsterdam", "lab-01": None})
+        self.assertEqual(set(Prefix.objects.values_list("site__name", flat=True)), {"Amsterdam"})
+
+    def test_a_region_is_known_by_its_code_and_shown_by_its_name(self):
+        self.fake.machine("moon", [(self.fake.hub, "web", "10.0.1.99")], region="mooneast")
+        self.sync()
+        rows = self.client.get(f"{self.url}places/").data["results"]
+        self.assertEqual({r["name"]: r["label"] for r in rows}, {
+            "westeurope": "West Europe", "northeurope": "North Europe", "mooneast": "mooneast"})
+        got = self.client.get(f"/api/virt-networks/?source={self.source.pk}").data["results"]
+        self.assertEqual({(r["facts"].get("region"), r["region_name"]) for r in got}, {
+            ("westeurope", "West Europe"), ("northeurope", "North Europe"), (None, "")})
+
+    def test_a_site_with_the_name_of_the_region_needs_no_question(self):
+        # Made by the first version, and by this one.
+        old = Site.objects.create(tenant=self.tenant, name="westeurope")
+        new = Site.objects.create(tenant=self.tenant, name="North Europe")
+        Site.objects.create(tenant=self.other, name="West Europe")
+        self.sync()
+        self.assertEqual(self.source.unplaced, [])
+        self.accept_all()
+        self.assertEqual(dict(VirtualMachine.objects.values_list("name", "site")), {
+            "web-01": old.pk, "db-01": old.pk, "app-01": old.pk, "lab-01": new.pk})
+        # Where both are, the first one is kept to.
+        Site.objects.create(tenant=self.tenant, name="West Europe")
+        self.fake.machine("web-02", [(self.fake.hub, "web", "10.0.1.5")])
+        self.sync()
+        self.accept(self.change("new_guest", "web-02"))
+        self.assertEqual(VirtualMachine.objects.get(name="web-02").site, old)
+
+    def test_a_rule_may_have_either_name(self):
+        for scope, pattern in (("datacenter", "westeurope"), ("datacenter", "West Europe"),
+                               ("cluster", "Production / westeurope"),
+                               ("cluster", "Production / West Europe")):
+            with self.subTest(pattern=pattern):
+                rule = self.source.placement_rules.create(
+                    scope=scope, pattern=pattern, site=self.west)
+                self.sync()
+                asked = {u["name"]: u["count"] - u["networks"] for u in self.source.unplaced}
+                self.assertEqual(asked.get("westeurope", 0), 0)
+                rule.delete()
 
     def test_a_question_says_how_many_are_networks(self):
         def asked():
@@ -708,7 +747,7 @@ class ReviewTests(SyncCase):
         self.accept(self.change("new_prefix", "spoke-vnet"))
         VirtualizationSource.objects.filter(pk=self.source.pk).update(site=self.west)
         self.sync()
-        self.assertEqual(set(Prefix.objects.values_list("site__name", flat=True)), {"West Europe"})
+        self.assertEqual(set(Prefix.objects.values_list("site__name", flat=True)), {"Amsterdam"})
 
 
 class OverlapTests(SyncCase):
@@ -957,11 +996,31 @@ class AutoTests(SyncCase):
         self.assertTrue(VMInterface.objects.filter(name="web-01-nic").exists())
         self.assertFalse(VirtChange.objects.exists())
 
+    def test_a_cluster_of_the_first_version_is_found_again(self):
+        ctype = ClusterType.objects.create(
+            tenant=self.tenant, name="Microsoft Azure", slug="microsoft-azure")
+        old = Cluster.objects.create(
+            tenant=self.tenant, name="Production / westeurope", type=ctype)
+        Cluster.objects.create(tenant=self.other, name="Test / northeurope", type=ctype)
+        for _ in range(2):
+            self.sync()
+            self.assertEqual(
+                set(Cluster.objects.filter(tenant=self.tenant).values_list("name", flat=True)),
+                {"Production / westeurope", "Test / North Europe"})
+        self.assertEqual(set(VirtualMachine.objects.filter(
+            cluster=old).values_list("name", flat=True)), {"web-01", "db-01", "app-01"})
+        # Somebody gives it the new name by hand: it stays the same cluster.
+        Cluster.objects.filter(pk=old.pk).update(name="Production / West Europe")
+        self.fake.machine("web-02", [(self.fake.hub, "web", "10.0.1.5")])
+        self.sync()
+        self.assertEqual(Cluster.objects.filter(tenant=self.tenant).count(), 2)
+        self.assertEqual(VirtualMachine.objects.get(name="web-02").cluster, old)
+
     def test_two_subscriptions_with_one_name(self):
         self.fake.subscriptions[TEST] = "Production"
         self.sync()
         self.assertEqual(set(Cluster.objects.values_list("name", flat=True)), {
-            f"Production ({PROD[:8]}) / westeurope", f"Production ({TEST[:8]}) / northeurope"})
+            f"Production ({PROD[:8]}) / West Europe", f"Production ({TEST[:8]}) / North Europe"})
 
     def test_a_vrf_of_another_tenant_or_site_is_not_written_to(self):
         foreign = VRF.objects.create(tenant=self.other, name="F")
@@ -1226,3 +1285,5 @@ class ConnectionTests(SyncCase):
         got = self.client.get(f"/api/provider-facts/?virtual_machine={vm.pk}").data
         self.assertEqual((got["source"]["kind"], got["facts"]["size"], got["facts"]["tags"]),
                          ("azure", "Standard_B1ls", {"env": "prod"}))
+        self.assertEqual((got["facts"]["region"], got["facts"]["region_name"]),
+                         ("westeurope", "West Europe"))

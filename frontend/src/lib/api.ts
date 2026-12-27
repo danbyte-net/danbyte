@@ -8491,6 +8491,8 @@ export interface VirtNetwork {
     spaces?: string[]
     peers?: string[]
   }
+  /** The name of the region whose code is in `facts`. */
+  region_name?: string
   prefixes?: { id: string; cidr: string }[]
   state?: "" | "here" | "review" | "ignored" | "gone"
   last_seen_at: string | null
@@ -19044,6 +19046,8 @@ export interface AzureSubscription {
 export interface VirtPlaceQuestion {
   scope: string
   name: string
+  /** What people call it: Azure's region "denmarkeast" is Denmark East. */
+  label: string
   count: number
   /** Azure: how many of them are networks. The others are VMs. */
   networks?: number

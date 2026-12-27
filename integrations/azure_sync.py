@@ -35,6 +35,7 @@ from core import sync_lanes
 from . import datalix_sync, placement
 from .azure_client import AzureClient, key_of
 from .azure_diagnostics import keep_log
+from .azure_regions import region_name
 from .datalix_sync import _accept_gone as _accept_gone_vm
 from .datalix_sync import _started, _still_free, chosen_ids, remember_services
 from .servicenow_apply import Gone, Refused, _require
@@ -298,12 +299,21 @@ def _own_vrf(source, network, user=None):
 # ─── Networks ────────────────────────────────────────────────────────────────
 
 
+def _path(region: str, group: str = "", cluster: str = "", more=()) -> placement.PlacementPath:
+    """Where something is, for placement rules. The code of the region is its
+    key; a rule or site may have its name too. ``more`` are other names a rule
+    for the subscription may have."""
+    names = [name] if (name := region_name(region)) != region else []
+    return placement.PlacementPath(
+        datacenter=region, cluster=cluster, folders=[group] if group else [],
+        also={"datacenter": names, "cluster": list(more)}, site_names=names)
+
+
 def _place(source, region: str, group: str = "", more=()) -> placement.Placement:
     """Where a region is: a rule, the source's site, or a site of its name."""
     from api.models import Site
 
-    path = placement.PlacementPath(
-        datacenter=region, folders=[group] if group else [], also={"cluster": list(more)})
+    path = _path(region, group, more=more)
     rules = [r for r in source.placement_rules.select_related("site", "location")
              if r.site.tenant_id == source.tenant_id]
     by_name = {} if source.site_id else {
@@ -834,11 +844,30 @@ def _keep_os(machine: dict, was: dict) -> None:
         machine["os"] = was["ostype"]
 
 
-def _resource(source, machine: dict, labels: dict, cards: dict) -> dict:
+def _clusters(source, machines: list[dict], labels: dict) -> dict:
+    """``{(subscription, region): (its cluster, the other names it may have)}``.
+
+    A cluster is found by its name. The first version named it after the code
+    of the region, so one with that name is used as it is and never made twice.
+    A rule may be written for either name."""
+    from api.models import Cluster
+
+    names = {}
+    for where in {(m["subscription"], m["region"]) for m in machines}:
+        label = labels.get(where[0], "")
+        names[where] = f"{label} / {where[1]}", f"{label} / {region_name(where[1])}"
+    here = set(Cluster.objects.filter(
+        tenant=source.tenant, name__in=[old for old, _new in names.values()]).values_list(
+        "name", flat=True))
+    return {where: (old, [new]) if old in here else (new, [old])
+            for where, (old, new) in names.items()}
+
+
+def _resource(source, machine: dict, labels: dict, cards: dict, clusters: dict) -> dict:
     """A virtual machine as the shared pass wants it."""
     ips = [ip["ip"] for c in machine["cards"] if c in cards for ip in cards[c]["ips"]]
     subscription = labels.get(machine["subscription"], "")
-    cluster = f"{subscription} / {machine['region']}"
+    cluster, other_names = clusters[machine["subscription"], machine["region"]]
     sizes = [d["size"] for d in machine["disks"]]
     facts = {
         "size": machine["size"], "region": machine["region"], "group": machine["group"],
@@ -851,10 +880,8 @@ def _resource(source, machine: dict, labels: dict, cards: dict) -> dict:
         "maxmem": machine["memory_mb"] * MB,
         # One size that isn't known makes the sum wrong.
         "maxdisk": sum(sizes) * GB if sizes and all(sizes) else 0,
-        "path": placement.PlacementPath(
-            datacenter=machine["region"], cluster=cluster,
-            folders=[machine["group"]] if machine["group"] else [],
-            also={"cluster": [subscription, source.name]}),
+        "path": _path(machine["region"], machine["group"], cluster,
+                      [subscription, source.name, *other_names]),
         "facts": {k: v for k, v in facts.items() if v}, "cluster": cluster,
         "cluster_group": subscription, "group": machine["group"], "group_kind": "other",
         "os_name": machine["os"],
@@ -997,11 +1024,12 @@ def sync_azure(source) -> dict:
                 for c in m["cards"] if c in cards],
         "disks": m["disks"],
     } for m in machines}
+    clusters = _clusters(source, machines, labels)
+    resources = [_resource(source, m, labels, cards, clusters) for m in machines]
     with cause(CAUSE):
         return _run_pass(
-            source, source.name, [_resource(source, m, labels, cards) for m in machines], details, now,
-            counts, _interfaces, _no_ips, sync_disks_fn=_disks,
-            extra_warnings=account["warnings"],
+            source, source.name, resources, details, now, counts, _interfaces, _no_ips,
+            sync_disks_fn=_disks, extra_warnings=account["warnings"],
             post_fn=partial(_after_guests, source, account, machines, labels, now), label="azure")
 
 
