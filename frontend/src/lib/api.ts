@@ -19085,6 +19085,8 @@ export interface VirtChange {
   node: string
   /** Azure: the virtual network it is about. */
   network: string | null
+  /** Some of that network is in Danbyte already. */
+  network_known: boolean
   vm: string | null
   device: string | null
   /** The VM's or the device's name. */

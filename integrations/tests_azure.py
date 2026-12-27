@@ -626,6 +626,30 @@ class ReviewTests(SyncCase):
         self.accept(change)
         self.assertEqual(Prefix.objects.filter(cidr__startswith="10.1.").count(), 4)
 
+    def test_more_of_a_network_that_is_here_is_no_new_network(self):
+        def said():
+            rows = self.client.get(f"/api/virt-changes/?source={self.source.pk}").data["results"]
+            return {r["vm_name"]: (r["kind_display"], r["network_known"]) for r in rows
+                    if r["kind"] == "new_prefix"}
+
+        self.sync()
+        self.assertEqual(said()["spoke-vnet"], ("New network", False))
+        self.accept_all()
+        spaces = self.fake.find("spoke-vnet")["properties"]["addressSpace"]["addressPrefixes"]
+        spaces.append("10.7.0.0/16")
+        self.fake.address("one", "20.50.1.50")
+        self.sync()
+        self.assertEqual(said(), {"spoke-vnet": ("New prefix", True),
+                                  "Public addresses": ("New public address", True)})
+        spaces.append("10.8.0.0/16")
+        self.fake.address("two", "20.50.1.51")
+        self.sync()
+        self.assertEqual({v[0] for v in said().values()}, {"New prefixes", "New public addresses"})
+        # Nothing of it is left here: then it is a new one again.
+        Prefix.objects.filter(cidr__startswith="10.1.").delete()
+        self.sync()
+        self.assertEqual(said()["spoke-vnet"], ("New network", False))
+
     def test_a_subnet_with_a_new_name_keeps_its_prefix(self):
         self.sync()
         self.accept_all()

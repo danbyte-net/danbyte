@@ -127,6 +127,7 @@ describe("a virtual network in the change list", () => {
     vmid: null,
     node: "",
     network: "n1",
+    network_known: false,
     guest_key: "sub/1",
     vm_name: "hub-vnet",
     candidates: [],
@@ -169,6 +170,33 @@ describe("a virtual network in the change list", () => {
     )
     fireEvent.click(add)
     await waitFor(() => expect(sent("/accept/")).toEqual([{ vrf_id: null }]))
+  })
+
+  it("adds prefixes to a network that is in Danbyte", async () => {
+    const more = { network_known: true }
+    results = [
+      change({ ...more, id: "1", detail: { prefixes, vrf } }),
+      change({ ...more, id: "2", detail: { prefixes: [prefixes[0]], vrf } }),
+      change({
+        ...more,
+        id: "3",
+        guest_key: "public",
+        detail: { prefixes: [{ cidr: "20.0.0.1/32" }], vrf },
+      }),
+      change({
+        ...more,
+        id: "4",
+        kind: "match_prefix",
+        detail: { prefixes: [prefixes[0]], vrf },
+      }),
+    ]
+    mountWithRouter(() => <VirtChangesPanel source={SOURCE} />)
+    for (const name of ["Add prefixes", "Add prefix", "Add address"])
+      expect(await screen.findByRole("button", { name })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Add network" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Choose…" }))
+    await screen.findByRole("dialog")
+    expect(screen.getByRole("button", { name: "Add prefix" })).toBeTruthy()
   })
 
   it("is never offered as the same when another one has the range", async () => {
