@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Danbyte API
-  version: 0.22.2
+  version: 0.23.0-dev1
   description: 'REST API for Danbyte - IPAM / DCIM and network operations. Authenticate
     with a scoped **API token** (`Authorization: Token <key>`) or, from a browser
     session, the logged-in session cookie. Every request is scoped to your active
@@ -62638,6 +62638,1387 @@ paths:
                 type: object
                 additionalProperties: {}
           description: '`{dismissed: true}`.'
+  /api/oncall/absences/:
+    get:
+      operationId: oncall_absences_list
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      parameters:
+      - in: query
+        name: contact
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - in: query
+        name: from
+        schema:
+          type: string
+        description: A day or a time.
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: to
+        schema:
+          type: string
+        description: A day (included) or a time.
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAbsenceList'
+          description: ''
+    post:
+      operationId: oncall_absences_create
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Absence'
+          description: ''
+  /api/oncall/absences/{id}/:
+    get:
+      operationId: oncall_absences_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call absence.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Absence'
+          description: ''
+    put:
+      operationId: oncall_absences_update
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call absence.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Absence'
+          description: ''
+    patch:
+      operationId: oncall_absences_partial_update
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call absence.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAbsenceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAbsenceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAbsenceRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Absence'
+          description: ''
+    delete:
+      operationId: oncall_absences_destroy
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call absence.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/oncall/absences/bulk-delete/:
+    post:
+      operationId: oncall_absences_bulk_delete_create
+      description: |-
+        Who is away. People whose name the caller may not see are left out,
+        unless they are in a team the caller may view.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AbsenceRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Absence'
+          description: ''
+  /api/oncall/acknowledge/:
+    post:
+      operationId: oncall_acknowledge_create
+      description: |-
+        Acknowledges all alerts of the mail that are still open, and takes its
+        problems, as its person.
+      summary: Acknowledge the alerts of an on-call mail
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallLinkAnswer'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/acknowledge/look/:
+    post:
+      operationId: oncall_acknowledge_look_create
+      description: What the link of an on-call mail is about. Changes nothing.
+      summary: The alerts of an on-call mail
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallLinkAnswer'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/alerts/:
+    get:
+      operationId: oncall_alerts_retrieve
+      description: Newest first. Takes the right to view teams, and the alert.
+      summary: Alerts that went to people on call
+      parameters:
+      - in: query
+        name: state
+        schema:
+          type: string
+          enum:
+          - acknowledged
+          - open
+          - resolved
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/current/:
+    get:
+      operationId: oncall_current_retrieve
+      description: |-
+        Asked by every open page once a minute: the same few queries for any
+        number of teams.
+      summary: Who is on call now
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/deliveries/:
+    get:
+      operationId: oncall_deliveries_retrieve
+      description: Newest first. Those about something the caller may not see are
+        left out.
+      summary: Mails to people on call
+      parameters:
+      - in: query
+        name: alert
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      - in: query
+        name: problem
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/gaps/:
+    get:
+      operationId: oncall_gaps_retrieve
+      summary: When nobody can be reached
+      parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+        description: How far to look, 1 to 100. Default 30.
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/people/:
+    post:
+      operationId: oncall_people_create
+      description: |-
+        A team holds contacts. For somebody with an account and no contact yet,
+        this makes the contact, as attaching a person to an object does.
+      summary: The contact of a person
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallPersonRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallPersonRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallPersonRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/rotations/:
+    get:
+      operationId: oncall_rotations_list
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRotationList'
+          description: ''
+    post:
+      operationId: oncall_rotations_create
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rotation'
+          description: ''
+  /api/oncall/rotations/{id}/:
+    get:
+      operationId: oncall_rotations_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call rotation.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rotation'
+          description: ''
+    put:
+      operationId: oncall_rotations_update
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call rotation.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RotationRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rotation'
+          description: ''
+    patch:
+      operationId: oncall_rotations_partial_update
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call rotation.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRotationRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedRotationRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedRotationRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rotation'
+          description: ''
+    delete:
+      operationId: oncall_rotations_destroy
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call rotation.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/oncall/schedule/:
+    get:
+      operationId: oncall_schedule_retrieve
+      description: |-
+        What happened until now, and what the rules say from now on. The spans of
+        a team follow each other without holes.
+      summary: Who is on call, day by day
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        description: Included. At most 100 days.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/shifts/:
+    get:
+      operationId: oncall_shifts_list
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - in: query
+        name: from
+        schema:
+          type: string
+        description: A day or a time.
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: team
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      - in: query
+        name: to
+        schema:
+          type: string
+        description: A day (included) or a time.
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedShiftList'
+          description: ''
+    post:
+      operationId: oncall_shifts_create
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+  /api/oncall/shifts/{id}/:
+    get:
+      operationId: oncall_shifts_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call shift.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+    put:
+      operationId: oncall_shifts_update
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call shift.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShiftRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+    patch:
+      operationId: oncall_shifts_partial_update
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call shift.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedShiftRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedShiftRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedShiftRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+    delete:
+      operationId: oncall_shifts_destroy
+      description: |-
+        Read+write base.
+
+        Same tenant filter on the queryset as the read-only base, plus a
+        ``perform_create`` that stamps the active tenant onto the new row.
+        Write endpoints reject anonymous calls and refuse to touch rows from
+        a different tenant (defence-in-depth - the queryset filter already
+        hides them, but a hand-crafted PATCH could try).
+
+        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
+        mixin) and row constraints applied in ``get_queryset`` below.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call shift.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/oncall/teams/:
+    get:
+      operationId: oncall_teams_list
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTeamList'
+          description: ''
+    post:
+      operationId: oncall_teams_create
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/:
+    get:
+      operationId: oncall_teams_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+    put:
+      operationId: oncall_teams_update
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+    patch:
+      operationId: oncall_teams_partial_update
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTeamRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+    delete:
+      operationId: oncall_teams_destroy
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/oncall/teams/{id}/assign-site/:
+    post:
+      operationId: oncall_teams_assign_site_create
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/promote/:
+    post:
+      operationId: oncall_teams_promote_create
+      description: Make a site-local catalog entry global (owning_site → NULL).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/test/:
+    post:
+      operationId: oncall_teams_test_create
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      summary: Send a test mail to the person on call now
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/teams/{id}/used-elsewhere/:
+    get:
+      operationId: oncall_teams_used_elsewhere_retrieve
+      description: |-
+        What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more.
+      summary: Who uses this entry at other sites than one
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      - in: query
+        name: site
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/teams/bulk-delete/:
+    post:
+      operationId: oncall_teams_bulk_delete_create
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TeamRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+          description: ''
   /api/oui-ranges/:
     get:
       operationId: oui_ranges_list
@@ -71340,6 +72721,1161 @@ paths:
                 type: object
                 additionalProperties: {}
           description: '{''ok'': true}.'
+  /api/problems/:
+    get:
+      operationId: problems_retrieve
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: Reported problems
+      parameters:
+      - in: query
+        name: affected
+        schema:
+          type: string
+      - in: query
+        name: mine
+        schema:
+          type: string
+      - in: query
+        name: object_id
+        schema:
+          type: string
+      - in: query
+        name: object_type
+        schema:
+          type: string
+      - in: query
+        name: ordering
+        schema:
+          type: string
+      - in: query
+        name: rule
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: site
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      - in: query
+        name: taken_by
+        schema:
+          type: string
+      - in: query
+        name: team
+        schema:
+          type: string
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/:
+    get:
+      operationId: problems_retrieve_2
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: A reported problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/ask/:
+    post:
+      operationId: problems_ask_create
+      description: All of them, or with ``report_id`` one.
+      summary: Ask the reporters
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/hand-over/:
+    post:
+      operationId: problems_hand_over_create
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: Hand a problem to another team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/join/:
+    post:
+      operationId: problems_join_create
+      description: Add oneself to a problem one knows of, on an object one may view.
+      summary: I have this too
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/merge/:
+    post:
+      operationId: problems_merge_create
+      description: Its reports go to ``into``. The answer is that problem.
+      summary: Merge into another problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/message/:
+    post:
+      operationId: problems_message_create
+      description: For all who may know of the problem. Empty removes it.
+      summary: Write a message for everybody
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/note/:
+    post:
+      operationId: problems_note_create
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: Write a note for the team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/reopen/:
+    post:
+      operationId: problems_reopen_create
+      description: |-
+        Reported problems. For the people of the team, and for others with the
+        right on problems at the sites they reach.
+      summary: Reopen a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/solve/:
+    post:
+      operationId: problems_solve_create
+      description: '``as``: solved, or not_a_problem.'
+      summary: Solve a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/{id}/take/:
+    post:
+      operationId: problems_take_create
+      description: |-
+        The people on call aren't asked any more, and the reporters hear that
+        somebody works on it.
+      summary: Take a problem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/access/:
+    get:
+      operationId: problems_access_retrieve
+      summary: What of problems this user may use
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/for/:
+    get:
+      operationId: problems_for_retrieve
+      description: |-
+        Whether this user can report a problem on an object, who would get it, and
+        what is known already. 404 when they may not view the object.
+      summary: Report a problem on this object?
+      parameters:
+      - in: query
+        name: object_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: object_type
+        schema:
+          type: string
+          enum:
+          - application
+          - circuit
+          - device
+          - site
+          - virtualmachine
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/mine/:
+    get:
+      operationId: problems_mine_retrieve
+      summary: What this user reported
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/mine/{id}/reopen/:
+    post:
+      operationId: problems_mine_reopen_create
+      description: One's own report. ``reply/`` takes ``text``.
+      summary: Answer, works again, or reopen
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/mine/{id}/reply/:
+    post:
+      operationId: problems_mine_reply_create
+      description: One's own report. ``reply/`` takes ``text``.
+      summary: Answer, works again, or reopen
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/mine/{id}/works/:
+    post:
+      operationId: problems_mine_works_create
+      description: One's own report. ``reply/`` takes ``text``.
+      summary: Answer, works again, or reopen
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TextRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/open/:
+    get:
+      operationId: problems_open_retrieve
+      description: |-
+        For the badge in lists: the objects of a kind that this user may view and
+        that have an open problem they may know of.
+      summary: Objects with a reported problem
+      parameters:
+      - in: query
+        name: object_type
+        schema:
+          type: string
+          enum:
+          - application
+          - circuit
+          - device
+          - site
+          - virtualmachine
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/reports/:
+    post:
+      operationId: problems_reports_create
+      description: |-
+        On an object the user may view and somebody is responsible for. With an
+        open problem on it the report is added to that, unless ``other`` is set.
+      summary: Report a problem
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/rules/:
+    get:
+      operationId: problems_rules_list
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRuleList'
+          description: ''
+    post:
+      operationId: problems_rules_create
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+  /api/problems/rules/{id}/:
+    get:
+      operationId: problems_rules_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+    put:
+      operationId: problems_rules_update
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+    patch:
+      operationId: problems_rules_partial_update
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedRuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedRuleRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+    delete:
+      operationId: problems_rules_destroy
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/problems/rules/{id}/assign-site/:
+    post:
+      operationId: problems_rules_assign_site_create
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+  /api/problems/rules/{id}/promote/:
+    post:
+      operationId: problems_rules_promote_create
+      description: Make a site-local catalog entry global (owning_site → NULL).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+  /api/problems/rules/{id}/used-elsewhere/:
+    get:
+      operationId: problems_rules_used_elsewhere_retrieve
+      description: |-
+        What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more.
+      summary: Who uses this entry at other sites than one
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this problem rule.
+        required: true
+      - in: query
+        name: site
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/rules/bulk-delete/:
+    post:
+      operationId: problems_rules_bulk_delete_create
+      description: |-
+        Who is responsible for which objects. The first rule that matches counts;
+        an object picked by hand goes before all matching.
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+          description: ''
+  /api/problems/rules/order/:
+    post:
+      operationId: problems_rules_order_create
+      description: |-
+        ``{"ids": [...]}`` in the wanted order. They change places among
+        themselves; rules that aren't named stay where they are.
+      summary: Put rules in another order
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/rules/preview/:
+    post:
+      operationId: problems_rules_preview_create
+      description: |-
+        Of the objects the caller may view. ``taken_by_earlier``: match, but
+        belong to another rule. ``id``: the rule that is being edited.
+      summary: What a rule would match
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RuleRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/problems/settings/:
+    get:
+      operationId: problems_settings_retrieve
+      description: For whoever manages the tenant.
+      summary: Settings for problems
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+          description: ''
+    patch:
+      operationId: problems_settings_partial_update
+      description: For whoever manages the tenant.
+      summary: Change the settings for problems
+      tags:
+      - problems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSettingsRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+          description: ''
+  /api/problems/uncovered/:
+    get:
+      operationId: problems_uncovered_retrieve
+      description: Of those the caller may view. Takes the right to view rules.
+      summary: Objects nobody is responsible for
+      parameters:
+      - in: query
+        name: object_type
+        schema:
+          type: string
+          enum:
+          - application
+          - circuit
+          - device
+          - site
+          - virtualmachine
+      tags:
+      - problems
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/program-hosts/:
     get:
       operationId: program_hosts_retrieve
@@ -76480,7 +79016,8 @@ paths:
           description: '{object_types: [...], actions: [...], wildcard_excluded: [...]}
             used to populate the permission-builder pickers. wildcard_excluded lists
             the types "*" does not reach; a grant reaches them only by naming them.
-            named_only lists the actions "*" never carries.'
+            named_only lists the actions "*" never carries. not_announced lists the
+            types webhooks, automation targets and pipelines never hear of.'
   /api/rbac/site-access/:
     get:
       operationId: rbac_site_access_retrieve
@@ -100281,7 +102818,7 @@ paths:
   /api/virtualization-sources/{id}/diagnostics/:
     get:
       operationId: virtualization_sources_diagnostics_retrieve
-      description: 'How Datalix answered, by field names and types: no values.'
+      description: 'How Datalix or Azure answered, by field names and types: no values.'
       parameters:
       - in: path
         name: id
@@ -100456,7 +102993,8 @@ paths:
     get:
       operationId: virtualization_sources_services_retrieve
       description: |-
-        The services of a Datalix account as last listed. Nothing is read
+        The services of a Datalix account, or the subscriptions of an Azure
+        source, as last listed. Nothing is read
         about one until it is chosen: POST ``{"chosen": [ids], "seen": [ids]}``, where
         ``seen`` are the ones the person had in front of them.
       parameters:
@@ -100482,7 +103020,8 @@ paths:
     post:
       operationId: virtualization_sources_services_create
       description: |-
-        The services of a Datalix account as last listed. Nothing is read
+        The services of a Datalix account, or the subscriptions of an Azure
+        source, as last listed. Nothing is read
         about one until it is chosen: POST ``{"chosen": [ids], "seen": [ids]}``, where
         ``seen`` are the ones the person had in front of them.
       parameters:
@@ -100521,8 +103060,8 @@ paths:
     post:
       operationId: virtualization_sources_sync_create
       description: |-
-        Sync now, synchronously. A Datalix account is read in the
-        background, since its request limit makes that take minutes: ahead of
+        Sync now, synchronously. Datalix and Azure are read in the
+        background, since their request limits can make that take minutes: ahead of
         all scheduled work, and once more after a sync that is running.
       parameters:
       - in: path
@@ -106685,6 +109224,79 @@ components:
       required:
       - regex
       - sequence
+    Absence:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        contact:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        cover:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        note:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - contact
+      - cover
+      - created_at
+      - end
+      - id
+      - numid
+      - start
+      - updated_at
+    AbsenceRequest:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        cover_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        note:
+          type: string
+          maxLength: 255
+      required:
+      - contact_id
+      - end
+      - start
     AccessoryType:
       type: object
       properties:
@@ -106937,6 +109549,16 @@ components:
         * `vpnv6-unicast` - VPNv6 unicast
         * `l2vpn-evpn` - L2VPN EVPN
         * `ipv4-labeled-unicast` - IPv4 labeled unicast
+    AffectedEnum:
+      enum:
+      - me
+      - several
+      - everybody
+      type: string
+      description: |-
+        * `me` - Only me
+        * `several` - Several people
+        * `everybody` - Everybody
     AfiSafiEnum:
       enum:
       - ipv4-unicast
@@ -107152,6 +109774,11 @@ components:
         acknowledged_by_name:
           type: string
           readOnly: true
+        acknowledged_by_contact:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
         ack_note:
           type: string
           maxLength: 255
@@ -107161,6 +109788,13 @@ components:
         flapping:
           type: boolean
           description: Condition is opening/clearing repeatedly - renotify is paused.
+        oncall:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          description: How far the on-call steps are. Worked out once for the whole
+            page.
+          readOnly: true
         escalated:
           type: boolean
           description: Bumped to critical after firing unacked past the threshold.
@@ -107183,11 +109817,13 @@ components:
           readOnly: true
       required:
       - acknowledged
+      - acknowledged_by_contact
       - acknowledged_by_name
       - check_status
       - detail
       - id
       - kind
+      - oncall
       - root_cause
       - rule_name
       - silenced
@@ -117151,7 +119787,11 @@ components:
           - $ref: '#/components/schemas/ContactUser'
           readOnly: true
           nullable: true
+        account_off:
+          type: boolean
+          readOnly: true
       required:
+      - account_off
       - id
       - name
       - numid
@@ -132774,6 +135414,17 @@ components:
       required:
       - id
       - requeued
+    JoinRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          default: ''
+          maxLength: 10000
+        affected:
+          allOf:
+          - $ref: '#/components/schemas/AffectedEnum'
+          default: me
     JournalEntry:
       type: object
       properties:
@@ -137759,6 +140410,16 @@ components:
       required:
       - token
       - url
+    NightEnum:
+      enum:
+      - everybody
+      - always
+      - never
+      type: string
+      description: |-
+        * `everybody` - Only when everybody is affected
+        * `always` - Every report
+        * `never` - No report
     NotAllowedSeverityEnum:
       enum:
       - critical
@@ -137838,6 +140499,30 @@ components:
           format: uuid
           nullable: true
           description: Only notify for IPs assigned to this device; blank = all.
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        tags:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        oncall_teams:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
         bot_token_set:
           type: boolean
           readOnly: true
@@ -137865,8 +140550,12 @@ components:
       - id
       - kind
       - name
+      - oncall_teams
+      - roles
       - routing_key_set
+      - sites
       - status_change_last_run
+      - tags
       - updated_at
       - url_set
     NotificationChannelKindEnum:
@@ -137948,6 +140637,33 @@ components:
           format: uuid
           nullable: true
           description: Only notify for IPs assigned to this device; blank = all.
+        site_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        oncall_team_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
         bot_token:
           type: string
           writeOnly: true
@@ -138744,14 +141460,46 @@ components:
           description: Columns per section, in order; `list` for the objects' table.
         options:
           $ref: '#/components/schemas/ObjectReportOptionsRequest'
-    ObjectTypesEnum:
-      enum:
-      - device
-      - virtualmachine
-      type: string
-      description: |-
-        * `device` - device
-        * `virtualmachine` - virtualmachine
+    OnCallLinkAnswer:
+      type: object
+      properties:
+        contact_name:
+          type: string
+        team_names:
+          type: array
+          items:
+            type: string
+        alerts:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        problems:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: Problems people reported. Only there when the mail is about
+            some.
+      required:
+      - alerts
+      - contact_name
+      - team_names
+    OnCallLinkAskRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 1
+      required:
+      - token
+    OnCallPersonRequest:
+      type: object
+      properties:
+        user_id:
+          type: integer
+      required:
+      - user_id
     OrientationEnum:
       enum:
       - landscape
@@ -138998,6 +141746,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OutpostSnmpResultItemRequest'
+    OutsideHoursEnum:
+      enum:
+      - wait
+      - fallback
+      type: string
+      description: |-
+        * `wait` - Wait until the hours begin
+        * `fallback` - Use the fallback
     OverdueTask:
       type: object
       description: |-
@@ -139484,6 +142240,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ASPathListRule'
+    PaginatedAbsenceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Absence'
     PaginatedAccessoryTypeList:
       type: object
       required:
@@ -144613,6 +147392,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Room'
+    PaginatedRotationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rotation'
     PaginatedRouteTargetList:
       type: object
       required:
@@ -144705,6 +147507,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RoutingPolicyRule'
+    PaginatedRuleList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rule'
     PaginatedSSHHostKeyList:
       type: object
       required:
@@ -144958,6 +147783,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SharedCredential'
+    PaginatedShiftList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Shift'
     PaginatedSilenceList:
       type: object
       required:
@@ -145556,6 +148404,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TaskStatus'
+    PaginatedTeamList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Team'
     PaginatedTenantGroupList:
       type: object
       required:
@@ -146457,6 +149328,28 @@ components:
           description: e.g. "^65010_"
           maxLength: 255
         description:
+          type: string
+          maxLength: 255
+    PatchedAbsenceRequest:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        cover_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        note:
           type: string
           maxLength: 255
     PatchedAccessoryTypeRequest:
@@ -154473,6 +157366,33 @@ components:
           format: uuid
           nullable: true
           description: Only notify for IPs assigned to this device; blank = all.
+        site_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        oncall_team_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
         bot_token:
           type: string
           writeOnly: true
@@ -156695,6 +159615,44 @@ components:
           writeOnly: true
         custom_fields:
           description: User-defined custom fields
+    PatchedRotationRequest:
+      type: object
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 64
+        hours:
+          description: Weekly hours in which it counts, keyed 0 (Mon) to 6 (Sun),
+            on the clock of the team. Empty = always.
+        starts_on:
+          type: string
+          format: date
+        handover_time:
+          type: string
+          format: time
+        turn_days:
+          type: integer
+          maximum: 90
+          minimum: 1
+        member_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        standby_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            nullable: true
+          writeOnly: true
+          description: 'The standby of each of member_ids, in the same order; null
+            for none. Left out: everybody keeps the one they have.'
     PatchedRouteTargetRequest:
       type: object
       description: Read+write Route Target with vrf-usage counts for the list view.
@@ -156863,6 +159821,95 @@ components:
           type: integer
           maximum: 2147483647
           minimum: 0
+          nullable: true
+    PatchedRuleRequest:
+      type: object
+      description: |-
+        Local/global catalog fields (enhanced site separation).
+
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        enabled:
+          type: boolean
+        team_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        object_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleObjectTypesEnum'
+        site_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        device_type_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        manufacturer_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        text:
+          type: string
+          description: Shown above the form.
+          maxLength: 1000
+        night:
+          allOf:
+          - $ref: '#/components/schemas/NightEnum'
+          description: |-
+            Which reports are asked at once outside the hours.
+
+            * `everybody` - Only when everybody is affected
+            * `always` - Every report
+            * `never` - No report
+        hours:
+          description: Weekly hours on the clock of the team, keyed 0 (Mon) to 6 (Sun).
+            Empty = always.
+        visible:
+          oneOf:
+          - $ref: '#/components/schemas/VisibleEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        visible_group_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
           nullable: true
     PatchedSavedFilterRequest:
       type: object
@@ -157131,6 +160178,22 @@ components:
           writeOnly: true
         custom_fields:
           description: User-defined custom fields
+    PatchedSettingsRequest:
+      type: object
+      properties:
+        visible:
+          $ref: '#/components/schemas/VisibleEnum'
+        visible_group_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        keep_closed_months:
+          type: integer
+          maximum: 600
+          minimum: 1
+          nullable: true
     PatchedSharedCredentialRequest:
       type: object
       description: |-
@@ -157230,6 +160293,28 @@ components:
           writeOnly: true
           description: The same for virtual machines.
           maxItems: 1000
+    PatchedShiftRequest:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        contact_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        is_cover:
+          type: boolean
+        note:
+          type: string
+          maxLength: 255
     PatchedSilenceRequest:
       type: object
       description: |-
@@ -158203,7 +161288,7 @@ components:
         object_types:
           type: array
           items:
-            $ref: '#/components/schemas/ObjectTypesEnum'
+            $ref: '#/components/schemas/TagRuleObjectTypesEnum'
         condition: {}
         steps:
           type: array
@@ -158358,6 +161443,92 @@ components:
           type: boolean
           description: Copy this column onto newly created boards (instead of the
             built-in four). Deduplicated by name across boards.
+    PatchedTeamRequest:
+      type: object
+      description: |-
+        Adds a read-only ``permissions`` field - ``{"change": bool, "delete":
+        bool}`` for the *current user on this specific object*, in the active tenant.
+
+        Unlike the frontend's type-level ``canDo`` map, this is **constraint-aware**:
+        a grant restricted to certain rows (e.g. only ``status=active`` prefixes)
+        reports ``change: false`` for an object outside that set, so the UI can hide
+        an Edit button that would only 403. The API still enforces independently;
+        this is presentation, not the boundary.
+
+        The per-action constraint decision is resolved once per request and cached,
+        so serializing a list stays cheap: superuser / ungranted / unconstrained
+        rows never hit the DB; only a genuinely constrained grant runs one indexed
+        ``pk`` lookup per row.
+
+        Set ``rbac_object_type`` on the serializer to override the slug; it defaults
+        to the model's ``model_name``.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        color:
+          type: string
+          maxLength: 7
+        description:
+          type: string
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        timezone:
+          type: string
+          description: IANA time zone of the handovers and hours. Empty = the tenant's.
+          maxLength: 64
+        fallback_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        hours:
+          description: Weekly hours of the team, keyed 0 (Mon) to 6 (Sun). Empty =
+            always.
+        outside_hours:
+          $ref: '#/components/schemas/OutsideHoursEnum'
+        step_minutes:
+          type: integer
+          maximum: 1440
+          minimum: 1
+          description: Minutes without an answer before the next person.
+        second_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        skip_second:
+          type: boolean
+          description: Go straight to the fallback instead.
+        handover_mail:
+          type: boolean
+          description: Mail the person whose turn begins.
+        before_mail:
+          type: boolean
+          description: Mail the person the day before the turn.
+        end_mail:
+          type: boolean
+          description: Mail the person whose turn is over.
+        workday_mails:
+          type: boolean
+          description: Send the mails about turns in the working hours of the person
+            only. Mails about alerts are always sent at once.
+        holiday_calendar_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
     PatchedTenantGroupRequest:
       type: object
       description: |-
@@ -159303,6 +162474,14 @@ components:
         password:
           type: string
           writeOnly: true
+        directory_id:
+          type: string
+          writeOnly: true
+        client_id:
+          type: string
+          writeOnly: true
+        vrf_per_network:
+          type: boolean
         sync_mode:
           $ref: '#/components/schemas/VirtualizationSourceSyncModeEnum'
         poll_interval_minutes:
@@ -167426,6 +170605,34 @@ components:
         * `pdf` - PDF
         * `csv` - CSV
         * `both` - PDF and CSV
+    ReportRequest:
+      type: object
+      properties:
+        object_type:
+          type: string
+          minLength: 1
+        object_id:
+          type: string
+          minLength: 1
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        affected:
+          allOf:
+          - $ref: '#/components/schemas/AffectedEnum'
+          default: me
+        since:
+          type: string
+          format: date-time
+          nullable: true
+        other:
+          type: boolean
+          default: false
+      required:
+      - object_id
+      - object_type
+      - text
     ReportRequestRequest:
       type: object
       properties:
@@ -167855,6 +171062,95 @@ components:
         * `open` - Open
         * `recovering` - Recovering
         * `resolved` - Resolved
+    Rotation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        team_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 64
+        hours:
+          description: Weekly hours in which it counts, keyed 0 (Mon) to 6 (Sun),
+            on the clock of the team. Empty = always.
+        starts_on:
+          type: string
+          format: date
+        handover_time:
+          type: string
+          format: time
+        turn_days:
+          type: integer
+          maximum: 90
+          minimum: 1
+        members:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - members
+      - starts_on
+      - team_id
+      - updated_at
+    RotationRequest:
+      type: object
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 64
+        hours:
+          description: Weekly hours in which it counts, keyed 0 (Mon) to 6 (Sun),
+            on the clock of the team. Empty = always.
+        starts_on:
+          type: string
+          format: date
+        handover_time:
+          type: string
+          format: time
+        turn_days:
+          type: integer
+          maximum: 90
+          minimum: 1
+        member_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        standby_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            nullable: true
+          writeOnly: true
+          description: 'The standby of each of member_ids, in the same order; null
+            for none. Left out: everybody keeps the one they have.'
+      required:
+      - member_ids
+      - starts_on
+      - team_id
     RouteTarget:
       type: object
       description: Read+write Route Target with vrf-usage counts for the list view.
@@ -168437,6 +171733,142 @@ components:
           nullable: true
       required:
       - sequence
+    Rule:
+      type: object
+      description: |-
+        Local/global catalog fields (enhanced site separation).
+
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 128
+        enabled:
+          type: boolean
+        position:
+          type: integer
+          readOnly: true
+        team:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        object_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleObjectTypesEnum'
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        device_types:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        manufacturers:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        tags:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        picks:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: |-
+            Those of the objects the reader may view; the others stay as they
+            are when the rule is saved.
+          readOnly: true
+        text:
+          type: string
+          description: Shown above the form.
+          maxLength: 1000
+        night:
+          allOf:
+          - $ref: '#/components/schemas/NightEnum'
+          description: |-
+            Which reports are asked at once outside the hours.
+
+            * `everybody` - Only when everybody is affected
+            * `always` - Every report
+            * `never` - No report
+        hours:
+          description: Weekly hours on the clock of the team, keyed 0 (Mon) to 6 (Sun).
+            Empty = always.
+        visible:
+          oneOf:
+          - $ref: '#/components/schemas/VisibleEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        visible_groups:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        owning_site:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        problem:
+          type: string
+          readOnly: true
+          description: 'Why reports would reach nobody: team_empty, mail_off, limit_gone
+            (all of what a field was set to has been deleted), or never_open (the
+            hours of the rule and of the team never meet). Empty: they arrive.'
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - device_types
+      - id
+      - manufacturers
+      - name
+      - owning_site
+      - permissions
+      - picks
+      - position
+      - problem
+      - roles
+      - sites
+      - tags
+      - team
+      - updated_at
+      - visible_groups
     RuleEnum:
       enum:
       - danbyte
@@ -168447,6 +171879,112 @@ components:
         * `danbyte` - Keep Danbyte
         * `servicenow` - Use ServiceNow
         * `merge` - Merge
+    RuleObjectTypesEnum:
+      enum:
+      - device
+      - virtualmachine
+      - application
+      - circuit
+      - site
+      type: string
+      description: |-
+        * `device` - Device
+        * `virtualmachine` - Virtual machine
+        * `application` - Application
+        * `circuit` - Circuit
+        * `site` - Site
+    RuleRequest:
+      type: object
+      description: |-
+        Local/global catalog fields (enhanced site separation).
+
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        enabled:
+          type: boolean
+        team_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        object_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleObjectTypesEnum'
+        site_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        role_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        device_type_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        manufacturer_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        text:
+          type: string
+          description: Shown above the form.
+          maxLength: 1000
+        night:
+          allOf:
+          - $ref: '#/components/schemas/NightEnum'
+          description: |-
+            Which reports are asked at once outside the hours.
+
+            * `everybody` - Only when everybody is affected
+            * `always` - Every report
+            * `never` - No report
+        hours:
+          description: Weekly hours on the clock of the team, keyed 0 (Mon) to 6 (Sun).
+            Empty = always.
+        visible:
+          oneOf:
+          - $ref: '#/components/schemas/VisibleEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        visible_group_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+      required:
+      - name
+      - team_id
     RunAsEnum:
       enum:
       - caller
@@ -170028,6 +173566,24 @@ components:
         * `igp` - IGP
         * `egp` - EGP
         * `incomplete` - Incomplete
+    Settings:
+      type: object
+      properties:
+        visible:
+          $ref: '#/components/schemas/VisibleEnum'
+        visible_groups:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        keep_closed_months:
+          type: integer
+          maximum: 600
+          minimum: 1
+          nullable: true
+      required:
+      - visible_groups
     ShapeEnum:
       enum:
       - rect
@@ -170264,6 +173820,75 @@ components:
       required:
       - kind
       - name
+    Shift:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        team_id:
+          type: string
+          format: uuid
+        contact:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        is_cover:
+          type: boolean
+        note:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - contact
+      - created_at
+      - end
+      - id
+      - start
+      - team_id
+      - updated_at
+    ShiftRequest:
+      type: object
+      description: '``start`` before ``end``, as whole minutes.'
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        contact_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        is_cover:
+          type: boolean
+        note:
+          type: string
+          maxLength: 255
+      required:
+      - contact_id
+      - end
+      - start
+      - team_id
     Silence:
       type: object
       description: |-
@@ -173783,7 +177408,7 @@ components:
         object_types:
           type: array
           items:
-            $ref: '#/components/schemas/ObjectTypesEnum'
+            $ref: '#/components/schemas/TagRuleObjectTypesEnum'
         condition: {}
         refs:
           type: object
@@ -173841,6 +177466,14 @@ components:
       - runs_as_name
       - steps
       - updated_at
+    TagRuleObjectTypesEnum:
+      enum:
+      - device
+      - virtualmachine
+      type: string
+      description: |-
+        * `device` - device
+        * `virtualmachine` - virtualmachine
     TagRuleRequest:
       type: object
       properties:
@@ -173855,7 +177488,7 @@ components:
         object_types:
           type: array
           items:
-            $ref: '#/components/schemas/ObjectTypesEnum'
+            $ref: '#/components/schemas/TagRuleObjectTypesEnum'
         condition: {}
         steps:
           type: array
@@ -174365,6 +177998,227 @@ components:
       required:
       - board
       - name
+    Team:
+      type: object
+      description: |-
+        Adds a read-only ``permissions`` field - ``{"change": bool, "delete":
+        bool}`` for the *current user on this specific object*, in the active tenant.
+
+        Unlike the frontend's type-level ``canDo`` map, this is **constraint-aware**:
+        a grant restricted to certain rows (e.g. only ``status=active`` prefixes)
+        reports ``change: false`` for an object outside that set, so the UI can hide
+        an Edit button that would only 403. The API still enforces independently;
+        this is presentation, not the boundary.
+
+        The per-action constraint decision is resolved once per request and cached,
+        so serializing a list stays cheap: superuser / ungranted / unconstrained
+        rows never hit the DB; only a genuinely constrained grant runs one indexed
+        ``pk`` lookup per row.
+
+        Set ``rbac_object_type`` on the serializer to override the slug; it defaults
+        to the model's ``model_name``.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        name:
+          type: string
+          maxLength: 128
+        color:
+          type: string
+          maxLength: 7
+        description:
+          type: string
+        site:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        timezone:
+          type: string
+          description: IANA time zone of the handovers and hours. Empty = the tenant's.
+          maxLength: 64
+        effective_timezone:
+          type: string
+          description: 'The zone that counts: the team''s own, else the tenant''s.'
+          readOnly: true
+        fallback:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        hours:
+          description: Weekly hours of the team, keyed 0 (Mon) to 6 (Sun). Empty =
+            always.
+        outside_hours:
+          $ref: '#/components/schemas/OutsideHoursEnum'
+        step_minutes:
+          type: integer
+          maximum: 1440
+          minimum: 1
+          description: Minutes without an answer before the next person.
+        second:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        skip_second:
+          type: boolean
+          description: Go straight to the fallback instead.
+        handover_mail:
+          type: boolean
+          description: Mail the person whose turn begins.
+        before_mail:
+          type: boolean
+          description: Mail the person the day before the turn.
+        end_mail:
+          type: boolean
+          description: Mail the person whose turn is over.
+        workday_mails:
+          type: boolean
+          description: Send the mails about turns in the working hours of the person
+            only. Mails about alerts are always sent at once.
+        holiday_calendar:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        rotations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rotation'
+          readOnly: true
+        now:
+          type: object
+          additionalProperties: {}
+          description: Worked out once for the whole page.
+          readOnly: true
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+          readOnly: true
+        custom_fields:
+          description: User-defined custom fields
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - effective_timezone
+      - fallback
+      - holiday_calendar
+      - id
+      - name
+      - now
+      - numid
+      - permissions
+      - rotations
+      - second
+      - site
+      - tags
+      - updated_at
+    TeamRequest:
+      type: object
+      description: |-
+        Adds a read-only ``permissions`` field - ``{"change": bool, "delete":
+        bool}`` for the *current user on this specific object*, in the active tenant.
+
+        Unlike the frontend's type-level ``canDo`` map, this is **constraint-aware**:
+        a grant restricted to certain rows (e.g. only ``status=active`` prefixes)
+        reports ``change: false`` for an object outside that set, so the UI can hide
+        an Edit button that would only 403. The API still enforces independently;
+        this is presentation, not the boundary.
+
+        The per-action constraint decision is resolved once per request and cached,
+        so serializing a list stays cheap: superuser / ungranted / unconstrained
+        rows never hit the DB; only a genuinely constrained grant runs one indexed
+        ``pk`` lookup per row.
+
+        Set ``rbac_object_type`` on the serializer to override the slug; it defaults
+        to the model's ``model_name``.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        color:
+          type: string
+          maxLength: 7
+        description:
+          type: string
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        timezone:
+          type: string
+          description: IANA time zone of the handovers and hours. Empty = the tenant's.
+          maxLength: 64
+        fallback_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        hours:
+          description: Weekly hours of the team, keyed 0 (Mon) to 6 (Sun). Empty =
+            always.
+        outside_hours:
+          $ref: '#/components/schemas/OutsideHoursEnum'
+        step_minutes:
+          type: integer
+          maximum: 1440
+          minimum: 1
+          description: Minutes without an answer before the next person.
+        second_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        skip_second:
+          type: boolean
+          description: Go straight to the fallback instead.
+        handover_mail:
+          type: boolean
+          description: Mail the person whose turn begins.
+        before_mail:
+          type: boolean
+          description: Mail the person the day before the turn.
+        end_mail:
+          type: boolean
+          description: Mail the person whose turn is over.
+        workday_mails:
+          type: boolean
+          description: Send the mails about turns in the working hours of the person
+            only. Mails about alerts are always sent at once.
+        holiday_calendar_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
+      required:
+      - fallback_id
+      - name
     TemplateMini:
       type: object
       properties:
@@ -174803,6 +178657,10 @@ components:
           type: boolean
         sites_may_send:
           type: boolean
+        oncall_badge:
+          type: boolean
+        oncall_badge_hide_empty:
+          type: boolean
         change_sets_need_approval:
           type: boolean
         change_set_fields:
@@ -175013,6 +178871,15 @@ components:
       description: |-
         * `A` - A
         * `Z` - Z
+    TextRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+      required:
+      - text
     TimeStyleEnum:
       enum:
       - 24h
@@ -177149,12 +181016,18 @@ components:
         node:
           type: string
           readOnly: true
+          default: ''
         vm:
           type: string
           format: uuid
           readOnly: true
           nullable: true
         device:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        network:
           type: string
           format: uuid
           readOnly: true
@@ -177190,6 +181063,7 @@ components:
       - kind
       - kind_display
       - last_seen_at
+      - network
       - node
       - source
       - source_name
@@ -177207,6 +181081,7 @@ components:
       - match_device
       - new_prefix
       - gone
+      - match_prefix
       type: string
       description: |-
         * `new_guest` - New VM on hypervisor
@@ -177218,6 +181093,7 @@ components:
         * `match_device` - Which device is it?
         * `new_prefix` - New network
         * `gone` - No longer at the provider
+        * `match_prefix` - Is it the same network?
     VirtNetwork:
       type: object
       description: |-
@@ -177262,6 +181138,20 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        facts:
+          readOnly: true
+        prefixes:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: The prefixes of an Azure network, those the reader may see.
+          readOnly: true
+        state:
+          type: string
+          description: 'Of an Azure network: ``here``, ``review``, ``ignored`` or
+            ``gone``.'
+          readOnly: true
         last_seen_at:
           type: string
           format: date-time
@@ -177269,12 +181159,15 @@ components:
           nullable: true
       required:
       - ext_key
+      - facts
       - id
       - last_seen_at
       - name
+      - prefixes
       - sdn_alias
       - sdn_tag
       - sdn_zone
+      - state
       - vlan
       - vms
       - vrf
@@ -178343,6 +182236,8 @@ components:
           minimum: 0
         verify_ssl:
           type: boolean
+        vrf_per_network:
+          type: boolean
         credentials_set:
           type: boolean
           readOnly: true
@@ -178503,12 +182398,14 @@ components:
       - vcenter
       - vcloud
       - datalix
+      - azure
       type: string
       description: |-
         * `proxmox` - Proxmox VE
         * `vcenter` - VMware vCenter
         * `vcloud` - VMware Cloud Director
         * `datalix` - Datalix
+        * `azure` - Microsoft Azure
     VirtualizationSourceRequest:
       type: object
       description: |-
@@ -178547,6 +182444,14 @@ components:
         password:
           type: string
           writeOnly: true
+        directory_id:
+          type: string
+          writeOnly: true
+        client_id:
+          type: string
+          writeOnly: true
+        vrf_per_network:
+          type: boolean
         sync_mode:
           $ref: '#/components/schemas/VirtualizationSourceSyncModeEnum'
         poll_interval_minutes:
@@ -178627,6 +182532,15 @@ components:
         * `auto` - Automatic (mirror)
         * `review` - Review (scheduled detect, apply on accept)
         * `manual` - Manual (detect on demand, apply on accept)
+    VisibleEnum:
+      enum:
+      - all
+      - some
+      type: string
+      description: |-
+        * `` - As the tenant
+        * `all` - Everybody who can see the object
+        * `some` - Only the team and chosen groups
     VrfModeEnum:
       enum:
       - pinned
