@@ -17,6 +17,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { ScriptPicker } from "@/components/script-picker"
+import { OldSignatureInfo } from "@/components/old-signature-info"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface AutomationTargetFormProps {
@@ -45,6 +46,9 @@ export function AutomationTargetForm({
   )
   const [token, setToken] = useState("")
   const [sslVerify, setSslVerify] = useState(target?.ssl_verify ?? true)
+  const [oldSignature, setOldSignature] = useState(
+    target?.accept_old_signature ?? false
+  )
   const [autoOnChange, setAutoOnChange] = useState(
     target?.auto_on_change ?? false
   )
@@ -66,6 +70,7 @@ export function AutomationTargetForm({
     setJobTemplateId(target.job_template_id)
     setToken("")
     setSslVerify(target.ssl_verify)
+    setOldSignature(target.accept_old_signature)
     setAutoOnChange(target.auto_on_change)
     setDriftCheck(target.drift_check)
     setExtraVars(
@@ -75,6 +80,9 @@ export function AutomationTargetForm({
     )
     reset()
   }, [target, reset])
+
+  // A new target takes the new signature only, and without a secret none.
+  const signsResults = kind === "webhook" && !!target?.token_set
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -102,6 +110,7 @@ export function AutomationTargetForm({
         object_types: ["device"],
       }
       if (token.trim()) payload.token = token
+      if (signsResults) payload.accept_old_signature = oldSignature
       return saveObject<AutomationTarget>({
         objectType: "integrations.automationtarget",
         endpoint: "/api/automation-targets/",
@@ -214,6 +223,19 @@ export function AutomationTargetForm({
             checked={sslVerify}
             onChange={setSslVerify}
           />
+          {signsResults && (
+            <FormCheckbox
+              label="Accept the old signature"
+              checked={oldSignature}
+              onChange={setOldSignature}
+              hint={
+                oldSignature
+                  ? "Change your runner to the new signature, then turn this off"
+                  : undefined
+              }
+              info={<OldSignatureInfo lastUsed={target.old_signature_at} />}
+            />
+          )}
         </FormSection>
       )}
 

@@ -15811,6 +15811,10 @@ export interface AutomationTarget {
   script_name: string | null
   job_template_id: string
   token_set: boolean
+  /** Takes results signed over the body alone, from before 0.23. */
+  accept_old_signature: boolean
+  /** When a result last came with that signature. */
+  old_signature_at: string | null
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
@@ -15829,6 +15833,7 @@ export interface AutomationTargetWritePayload {
   script?: string | null
   job_template_id?: string
   token?: string
+  accept_old_signature?: boolean
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean

@@ -51,6 +51,11 @@ export function buildAutomationTargetColumns<
               disabled
             </Badge>
           )}
+          {row.original.accept_old_signature && (
+            <Badge variant="warning" className="text-[10px]">
+              old signature
+            </Badge>
+          )}
         </Link>
       ),
     }),
