@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
@@ -9,10 +10,19 @@ import {
   NotebookPen,
 } from "lucide-react"
 
+import { apiErrorMessage } from "@/lib/api"
+import { useWorkingSet } from "@/lib/change-set"
 import { isOpen } from "@/lib/problems"
 import type { ProblemAction, ProblemDetail } from "@/lib/problems"
 import { withPartIds } from "@/lib/problem-parts"
 import type { ChosenParts } from "@/lib/problem-parts"
+import { usePlannedTime } from "@/components/change-sets/approvals"
+import { mergeSet } from "@/components/change-sets/merge"
+import {
+  invalidateChangeSets,
+  isLive,
+  useWorkIn,
+} from "@/components/change-sets/parts"
 import {
   Field,
   FormCombobox,
@@ -31,13 +41,26 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { partsOf } from "./part-options"
 import { FaultField, faultOf } from "./suspected"
-import { useProblemAccess, useProblemAction, useProblems } from "./use-problems"
+import { MergeField, standing, useStanding } from "./merge-field"
+import {
+  problemKey,
+  useProblemAccess,
+  useProblemAction,
+  useProblems,
+} from "./use-problems"
 
 /** What opens a dialog. "Not a problem" is another way to solve. */
 type Asking =
   | Exclude<
       ProblemAction,
-      "take" | "reopen" | "ask" | "suspect" | "not_suspected"
+      | "take"
+      | "reopen"
+      | "ask"
+      | "suspect"
+      | "not_suspected"
+      | "make_set"
+      | "link_set"
+      | "unlink_set"
     >
   | "not_a_problem"
 
@@ -125,6 +148,7 @@ export function useProblemActions(p: ProblemDetail) {
   return {
     note: () => setAsking("note"),
     fault: () => setAsking("at_fault"),
+    solve: () => setAsking("solve"),
     actions: (
       <>
         {can.take && !taken && (
@@ -236,6 +260,17 @@ function ActionForm({
   const act = useProblemAction(p.id, { quiet: true })
   const nav = useNavigate()
   const picks = asking === "hand_over" || asking === "merge"
+  // A set that isn't live yet can go with it.
+  const sets =
+    asking === "solve" ? p.change_sets.sets.filter((s) => s.can_merge) : []
+  const waiting =
+    asking === "solve" && !sets.length
+      ? p.change_sets.sets.find((s) => isLive(s.state))
+      : undefined
+  const [chosenSet, setChosenSet] = useState<string | null>(null)
+  const setId = sets.find((s) => s.id === chosenSet)?.id ?? sets.at(0)?.id
+  const merge = useMergeAndSolve(p.id, setId, onClose)
+  const busy = act.isPending || merge.isPending
 
   const body = (): Record<string, unknown> => {
     if (asking === "hand_over") return { team_id: picked }
@@ -248,9 +283,15 @@ function ActionForm({
     return { text: text.trim() }
   }
   const ready = picks ? !!picked : OPTIONAL.includes(asking) || !!text.trim()
+  const both = () => merge.mutate({ text: text.trim(), at_fault: fault })
   const submit = () => {
-    if (!ready || act.isPending) return
+    if (merge.ready) return void (busy || both())
+    only()
+  }
+  const only = () => {
+    if (!ready || busy) return
     reset()
+    merge.reset()
     act.mutate(
       {
         action: asking === "not_a_problem" ? "solve" : asking,
@@ -333,21 +374,89 @@ function ActionForm({
           error={fieldErrors.at_fault}
         />
       )}
+      {setId && (
+        <MergeField
+          sets={sets}
+          value={setId}
+          onChange={(id) => {
+            setChosenSet(id)
+            merge.reset()
+          }}
+          disabled={busy}
+        />
+      )}
+      {waiting && (
+        <p className="text-[13px] text-muted-foreground">
+          {waiting.name} isn't merged yet.
+        </p>
+      )}
+      {merge.isError && (
+        <p role="alert" className="text-[13px] text-destructive">
+          {apiErrorMessage(merge.error)}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={onClose}
-          disabled={act.isPending}
-        >
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!ready || act.isPending}>
-          {act.isPending ? d.busy : d.verb}
-        </Button>
+        {setId ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={only}
+              disabled={busy}
+            >
+              {act.isPending ? d.busy : "Solve without merging"}
+            </Button>
+            <Button type="submit" disabled={!merge.ready || busy}>
+              {merge.isPending ? merge.says : "Merge and solve"}
+            </Button>
+          </>
+        ) : (
+          <Button type="submit" disabled={!ready || busy}>
+            {act.isPending ? d.busy : d.verb}
+          </Button>
+        )}
       </div>
     </form>
   )
+}
+
+/** The set goes live and the problem is solved, or neither. */
+function useMergeAndSolve(
+  problem: string,
+  setId: string | undefined,
+  onDone: () => void
+) {
+  const qc = useQueryClient()
+  const work = useWorkIn()
+  const working = useWorkingSet()
+  const { set, data } = useStanding(setId ?? null)
+  const planned = usePlannedTime(set)
+  const [says, setSays] = useState("Merging…")
+  const run = useMutation({
+    mutationFn: async (solve: { text: string; at_fault: string[] }) =>
+      setId &&
+      (await mergeSet(
+        setId,
+        { token: data?.review?.token, solve: { problem, ...solve } },
+        (done, all) => setSays(`Merging… ${done} / ${all}`)
+      )),
+    onSuccess: () => {
+      toast.success("Merged and solved")
+      onDone()
+      if (working?.id === setId) work(null)
+      // Every page may show something the set changed.
+      void qc.invalidateQueries()
+    },
+    onError: () => {
+      setSays("Merging…")
+      invalidateChangeSets(qc)
+      void qc.invalidateQueries({ queryKey: problemKey() })
+    },
+  })
+  return { ...run, says, ready: !!data && standing(data, planned).ready }
 }
 
 interface PickProps {

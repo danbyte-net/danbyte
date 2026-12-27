@@ -48,9 +48,9 @@ export function RiskBadge({ risk }: { risk: ChangeSet["risk"] }) {
 }
 
 /** "22 Dec 2026 22:00 to 23:30", the date once when it is one evening. */
-export function usePlannedTime(set: ChangeSet): string {
+export function usePlannedTime(set: ChangeSet | undefined): string {
   const f = useDateFormat()
-  const { planned_from: from, planned_to: to } = set
+  const { planned_from: from, planned_to: to } = set ?? {}
   if (!from || !to) return ""
   return f.formatSpan(from, to)
 }

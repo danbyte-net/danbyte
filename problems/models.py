@@ -276,6 +276,8 @@ class ProblemEvent(models.Model):
     MESSAGE, SOLVED, NOT_A_PROBLEM = "message", "solved", "not_a_problem"
     MERGED, REOPENED, WORKS = "merged", "reopened", "works"
     SUSPECTED, NOT_SUSPECTED, AT_FAULT = "suspected", "not_suspected", "at_fault"
+    SET_MADE, SET_LINKED, SET_UNLINKED = "set_made", "set_linked", "set_unlinked"
+    SET_MERGED, SET_UNDONE = "set_merged", "set_undone"
     KINDS = [
         (REPORTED, "Reported"), (JOINED, "Reported again"), (RAISED, "Everybody is affected"),
         (TAKEN, "Taken"), (HANDED_OVER, "Handed over"), (ASKED, "Asked"),
@@ -283,6 +285,9 @@ class ProblemEvent(models.Model):
         (SOLVED, "Solved"), (NOT_A_PROBLEM, "Not a problem"), (MERGED, "Merged"),
         (REOPENED, "Reopened"), (WORKS, "Works again"), (SUSPECTED, "Suspected"),
         (NOT_SUSPECTED, "No longer suspected"), (AT_FAULT, "At fault"),
+        (SET_MADE, "Change set made"), (SET_LINKED, "Change set linked"),
+        (SET_UNLINKED, "Change set unlinked"), (SET_MERGED, "Change set merged"),
+        (SET_UNDONE, "Change set undone"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -298,6 +303,10 @@ class ProblemEvent(models.Model):
         ProblemReport, on_delete=models.CASCADE, null=True, blank=True, related_name="events")
     #: The reports a question to everybody is for. A merge brings others.
     asked_of = ArrayField(models.UUIDField(), default=list, db_default=[], blank=True, editable=False)
+    #: The set it is about. Its name is never in the text: not every reader may
+    #: know it (problems.sets).
+    change_set = models.ForeignKey(
+        "planning.ChangeSet", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     text = models.TextField(blank=True, default="")
 
     class Meta:
@@ -354,6 +363,26 @@ class ProblemPart(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}".strip()
+
+
+class ProblemChangeSet(models.Model):
+    """A change set that is to fix a problem (:mod:`problems.sets`)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE, related_name="change_sets")
+    change_set = models.ForeignKey(
+        "planning.ChangeSet", on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "change set of a problem"
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["problem", "change_set"], name="uniq_problemchangeset"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.problem_id} {self.change_set_id}"
 
 
 def closed_by(problems) -> set:

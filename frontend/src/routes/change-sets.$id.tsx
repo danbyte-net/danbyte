@@ -58,6 +58,8 @@ import {
   ChangeSetActivityList,
   STEP,
 } from "@/components/change-sets/activity"
+import { ItsProblems } from "@/components/change-sets/its-problems"
+import { mergeSet } from "@/components/change-sets/merge"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -524,33 +526,20 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const busy = round?.busy ?? "Merging"
   const [merged, setMerged] = useState(`${busy}…`)
   const merging = useMutation({
-    mutationFn: async (why: {
+    mutationFn: (why: {
       reason?: string
       past_rule?: string
       outside_window?: string
-    }) => {
-      const out = await post<ChangeSet | { run: BackgroundRun }>("merge", {
-        token: review?.token,
-        background: true,
-        ...why,
-      })
-      if (!("run" in out)) return out
-      // A large set merges by itself, also when this page is left.
-      const all = out.run.total ?? 0
-      setMerged(`${busy}… 0 / ${all}`)
-      const run = await followRun(out.run, (r) =>
-        setMerged(`${busy}… ${r.done} / ${all}`)
-      )
-      if (run.state !== "done")
-        throw new Error(run.detail || "The merge was cancelled.")
-      return set
-    },
-    onSuccess: (done) => {
+    }) =>
+      mergeSet(set.id, { token: review?.token, ...why }, (done, all) =>
+        setMerged(`${busy}… ${done} / ${all}`)
+      ),
+    onSuccess: () => {
       setAsking(null)
       if (here) work(null)
       // Every list may hold something new.
       void qc.invalidateQueries()
-      toast.success(round?.done ?? `Merged ${done.name}`)
+      toast.success(round?.done ?? `Merged ${set.name}`)
       // The set it belongs to has the state, and the way on.
       if (set.origin)
         void nav({ to: "/change-sets/$id", params: { id: set.origin.id } })
@@ -1006,6 +995,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   {" · Changed since the review"}
                 </span>
               )}
+              <ItsProblems problems={data.problems} />
             </span>
           }
         />

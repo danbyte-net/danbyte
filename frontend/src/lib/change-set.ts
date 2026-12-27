@@ -327,11 +327,14 @@ export function pageCollects(
   pathname: string,
   takes: ReadonlySet<string>
 ): boolean {
+  // The work on a problem is the team's own, and saved right away in any set.
+  if (PROBLEM.test(pathname)) return true
   if (NEVER.test(pathname) || /\/bulk(-edit)?$/.test(pathname)) return false
   const label = typeOfPage(pathname)
   return label ? takes.has(label) : !FORM.test(pathname)
 }
 
+const PROBLEM = /^\/monitoring\/problems\/[0-9a-f-]{36}\/?$/i
 const FORM = /^(\/.+?)(?:\/new|\/[^/]+\/edit)$/
 
 function typeOfPage(pathname: string): string | undefined {

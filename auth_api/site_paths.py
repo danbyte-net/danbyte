@@ -447,6 +447,7 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
     "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
     "problems.problem": "problems.access.problems_of runs scope_generic_links, or the team's own",
+    "problems.problempart": "problems.parts.Sight names only parts the reader may view",
     "problems.problemreport": "read with its problem, or by who wrote it",
     "problems.problemrulepick": "the rule names only picks of objects the reader may view",
     "profiles.deviceprofileitemlink": "no API; read through its device profile",

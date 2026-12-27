@@ -17,6 +17,7 @@ How a report finds the team that is responsible, who may know of it, and why. Fo
 | `parts.py` | What can be named on a problem, and what a reader may be told of it |
 | `pick.py` | What the field that names a part offers |
 | `before.py` | The problems an object had before |
+| `sets.py` | The change sets of a problem, and merging one while solving it |
 | `tell.py` | Bell and mail |
 | `about.py` | The object beside the problem: alerts, changes, maintenance |
 | `api.py`, `rules_api.py` | The API |
@@ -110,6 +111,18 @@ The browser keeps the chosen parts beside the text and sends `#[kind:id]`. Anyth
 ### Naming a person {#mentions}
 
 `access.people_for()` offers and `tell.tell_named()` asks again in the job, with the same question the page asks: may this account open the problem. The names in the text are the usernames, as in planning. The mail has the note as its reader may read it. It never puts anybody on call.
+
+## Change sets {#sets}
+
+A `ProblemChangeSet` links a problem to a [change set](planning.md#change-sets) that is to fix it. Making, reviewing, approving, merging and undoing one stay with change sets. A set can be linked to several problems, and a problem to several sets. An undo can't be linked: it belongs to the set it undoes. When a problem is merged into another, its sets go along.
+
+- **Two rights, and neither gives the other.** `sets.visible()` is the only way from an id or a link to a set. Making one needs *add* and *change* on change sets. Linking needs *view*, for it changes nothing in the set. All of it also needs the right to work on the problem.
+- **Hidden names.** An event about a set has the set, never its name in the text. Each reader gets the name, or *One that you can't open*. `problems_of_set()` does the same on the page of the set. The name of a set that was made here has the number of the problem and the name of the object in it, so who may view the set reads those two.
+- **Merge and solve is a merge.** `POST /api/change-sets/<id>/merge/` takes `solve`. So approval, conflicts, rules, propose-only tokens and the words of a refusal are the same, and there is no second way to merge.
+- **One transaction.** `sets.solving()` gives the merge its last step. A refusal there undoes the merge. The other way, solving after the merge, could leave a set that is live and a problem that is open, with nobody to tell. A set with more than 100 changes merges in a job. The job does the same as the same person, with their rights of that moment.
+- **The question is asked twice**, before the merge and at its end. In between somebody may have closed the problem or taken the set off it.
+- **Lines from a merge** come by the signal `planning.signals.change_set_merged`, in the same transaction. Planning doesn't know who listens. An undo is a merge too, so it writes its line the same way. It never reopens: Danbyte can't tell whether the problem is back.
+- **Solved?** is asked for the last linked set that went live, until the problem is solved or reopened. It isn't a mail and has nothing to dismiss.
 
 ## Two at the same time {#races}
 

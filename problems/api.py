@@ -38,7 +38,7 @@ from auth_api import rbac
 from oncall import steps
 from oncall.models import AlertDelivery, OnCallTeam
 
-from . import about, access, before, known, parts, pick, when, work
+from . import about, access, before, known, parts, pick, sets, when, work
 from .kinds import KINDS, as_uuid, find, live_names
 from .models import AFFECTED, RANK, Problem, ProblemEvent, ProblemReport
 
@@ -477,6 +477,7 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         said = self._row(p, self._shared([p]))
         found = find(request.user, tenant, p.object_type, p.object_id)
         contacts, sight = _contacts(tenant, p), parts.sight_of(request.user, p)
+        its_sets = sets.Sight(request, p)
         said |= {
             "merged_into": p.merged_into and {
                 "id": str(p.merged_into_id), "number": p.merged_into.code},
@@ -489,8 +490,9 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
                 "created_at": r.created_at, "works_at": r.works_at,
                 "object": {"object_type": r.object_type, "name": r.object_name},
             } for r in p.reports.select_related("reporter__profile")],
-            "events": _events(p, contacts, request.user, sight),
+            "events": _events(p, contacts, request.user, sight, its_sets),
             "parts": sight.views(), "suspected": _suspected(sight),
+            "change_sets": its_sets.view(said["can"]["note"]),
             "facts": about.facts(request, tenant, *found) if found else {},
         }
         return Response(said)
@@ -571,13 +573,9 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         return self._do(SolveSerializer, self._with_fault(work.solve))
 
     def _with_fault(self, does):
-        """``at_fault`` counts for the suspected parts this person may view."""
         def did(problem, actor, at_fault, **said):
-            sight = parts.sight_of(self.request.user, problem)
-            seen = {pk for pk, row in sight.rows.items() if row.suspected and sight.sees(row)}
-            if not set(at_fault) <= seen:
-                raise work.Refused("One of the parts isn't suspected any more. Choose again.")
-            return does(problem, actor, chosen=set(at_fault), seen=seen, **said)
+            return does(problem, actor, **said, **sets.faults(
+                self.request.user, problem, at_fault))
         return did
 
     # ── parts and people ──
@@ -655,6 +653,42 @@ class ProblemViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 
         return self._do(Said, self._with_fault(work.at_fault))
 
+    # ── change sets ──
+
+    @extend_schema(summary="Make a change set for a problem", tags=["problems"], request=None,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="make-change-set")
+    def make_change_set(self, request, pk=None):
+        """Named after the problem and linked to it. ``made`` is the set. It needs
+        the rights to add and change change sets as well."""
+        made = []
+        out = self._do(serializers.Serializer, lambda problem, actor: made.append(
+            sets.make(request, problem, actor)))
+        if made:
+            out.data["made"] = {"id": str(made[0].pk), "name": made[0].name}
+        return out
+
+    @extend_schema(summary="Link a change set to a problem", tags=["problems"],
+                   request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="link-change-set")
+    def link_change_set(self, request, pk=None):
+        """``change_set``: the id of one this person may view."""
+        return self._do(self._its_set(), work.link_set)
+
+    @extend_schema(summary="Unlink a change set from a problem", tags=["problems"],
+                   request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="unlink-change-set")
+    def unlink_change_set(self, request, pk=None):
+        """The set itself stays as it is."""
+        return self._do(self._its_set(), work.unlink_set)
+
+    def _its_set(self):
+        class Said(serializers.Serializer):
+            change_set = serializers.PrimaryKeyRelatedField(
+                queryset=sets.visible(self.request, _tenant(self.request)))
+
+        return Said
+
     @extend_schema(summary="Merge into another problem", tags=["problems"],
                    request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"])
@@ -709,13 +743,16 @@ def _contacts(tenant, p) -> dict:
 
 #: Kept with the parts in their text (problems.parts).
 _WITH_PARTS = {E.NOTE, E.SUSPECTED, E.NOT_SUSPECTED, E.AT_FAULT}
-_TEAM_ONLY = {E.HANDED_OVER, E.MERGED} | _WITH_PARTS
+_OF_SETS = {E.SET_MADE, E.SET_LINKED, E.SET_UNLINKED, E.SET_MERGED, E.SET_UNDONE}
+_TEAM_ONLY = {E.HANDED_OVER, E.MERGED} | _WITH_PARTS | _OF_SETS
 _SAID_AS = {E.REPLIED: "answered"}
 
 
-def _said(e, sight) -> dict:
+def _said(e, sight, its_sets) -> dict:
     """The text of an event as this reader may read it, and in pieces when there
     are parts in it."""
+    if e.kind in _OF_SETS:
+        return its_sets.of_event(e)
     if e.kind not in _WITH_PARTS:
         return {"text": e.text}
     pieces = parts.pieces(e.text, sight)
@@ -723,13 +760,13 @@ def _said(e, sight) -> dict:
         {"pieces": pieces} if any(isinstance(x, dict) for x in pieces) else {})}
 
 
-def _events(p, contacts, user, sight) -> list[dict]:
+def _events(p, contacts, user, sight, its_sets) -> list[dict]:
     """The timeline, with the mails to the people on call in it."""
     rows = [{
         "id": str(e.pk), "at": e.created_at, "kind": _SAID_AS.get(e.kind, e.kind),
         "person": about.person(contacts.get(e.actor_id), e.actor, e.actor_name or (
             e.report.reporter_name if e.report_id and e.kind != E.ASKED else "")),
-        **_said(e, sight), "team_only": e.kind in _TEAM_ONLY,
+        **_said(e, sight, its_sets), "team_only": e.kind in _TEAM_ONLY,
         "report_id": str(e.report_id) if e.report_id else None,
         "mine": e.actor_id == user.pk,
     } for e in p.events.select_related("actor__profile", "report")]

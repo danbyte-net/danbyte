@@ -1,6 +1,7 @@
 import type {
   AlertSeverity,
   BusinessHours,
+  ChangeSetState,
   ObjectPerms,
   OnCallProgress,
   UserAvatarInfo,
@@ -150,6 +151,11 @@ export type ProblemEventKind =
   | "suspected"
   | "not_suspected"
   | "at_fault"
+  | "set_made"
+  | "set_linked"
+  | "set_unlinked"
+  | "set_merged"
+  | "set_undone"
 
 export interface ProblemEvent {
   id: string
@@ -159,6 +165,8 @@ export interface ProblemEvent {
   text: string
   /** The same with the parts apart, when it names some. */
   pieces?: Piece[]
+  /** The change set it is about; null when the reader can't open it. */
+  change_set?: Mini | null
   team_only: boolean
   /** Of one report; null is about all of them. */
   report_id?: string | null
@@ -208,6 +216,20 @@ export type ProblemAction =
   | "suspect"
   | "not_suspected"
   | "at_fault"
+  | "make_set"
+  | "link_set"
+  | "unlink_set"
+
+export interface ProblemSet {
+  id: string
+  name: string
+  state: ChangeSetState
+  state_label: string
+  /** How many changes it holds. */
+  changes: number
+  /** It is open, and the reader has the right to merge sets. */
+  can_merge: boolean
+}
 
 export interface ProblemDetail extends Problem {
   reported: ProblemReport[]
@@ -216,6 +238,15 @@ export interface ProblemDetail extends Problem {
   /** The named parts the reader can open, by id. */
   parts: Record<string, PartView>
   suspected: Suspected
+  change_sets: {
+    sets: ProblemSet[]
+    /** How many more the reader can't open. */
+    hidden: number
+    make: boolean
+    link: boolean
+    /** The set that went live: did that solve it? */
+    ask: string | null
+  }
   /** The problem a duplicate was merged into. */
   merged_into?: { id: string; number: string } | null
   can: Partial<Record<ProblemAction, boolean>>
@@ -449,6 +480,11 @@ const EVENTS: Record<string, string | undefined> = {
   suspected: "suspects",
   not_suspected: "no longer suspects",
   at_fault: "said what was at fault",
+  set_made: "made a change set",
+  set_linked: "linked a change set",
+  set_unlinked: "unlinked a change set",
+  set_merged: "merged a change set",
+  set_undone: "undid a change set",
 }
 
 export const eventText = (kind: string): string => EVENTS[kind] ?? kind

@@ -77,6 +77,8 @@ Everything goes live, or nothing does. If something changed since the review, no
 
 The change log names the set, who made it, who approved it and who merged it. You can [undo it](change-sets/undo.md) for 30 days.
 
+A set can be linked to a [reported problem](../monitoring/problems.md#prepare-the-fix-in-a-change-set). The line under its name has the link back.
+
 **Close** puts a set away without merging. You can open it again.
 
 ## Who is told {#who-hears-of-it}

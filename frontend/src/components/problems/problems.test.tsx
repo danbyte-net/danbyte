@@ -136,6 +136,7 @@ const detail = (over: Partial<ProblemDetail> = {}): ProblemDetail => ({
   solved_text: "",
   public_message: "",
   looked_at: "now",
+  change_sets: { sets: [], hidden: 0, make: false, link: false, ask: null },
   oncall: null,
   reported: [
     {
