@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { partKey } from "@/lib/problem-parts"
 import type { PartView } from "@/lib/problem-parts"
@@ -81,7 +81,9 @@ export function SuspectedCard({
     >
       {(rows.length > 0 || !hidden) && (
         <SimpleTable
-          data={rows}
+          data={
+            solved ? [...rows].sort((a, b) => +b.at_fault - +a.at_fault) : rows
+          }
           getRowKey={(r) => r.id}
           empty="Nothing suspected yet."
           columns={[
@@ -93,6 +95,9 @@ export function SuspectedCard({
               cell: (r) => (
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <PartLink part={r} />
+                  {solved && r.at_fault && (
+                    <Badge variant="destructive">At fault</Badge>
+                  )}
                   {r.deleted ? (
                     <Badge variant="secondary">Deleted</Badge>
                   ) : (
@@ -103,20 +108,6 @@ export function SuspectedCard({
                 </span>
               ),
             },
-            ...(solved
-              ? [
-                  {
-                    id: "fault",
-                    header: "At fault",
-                    cell: (r: Row) =>
-                      r.at_fault ? (
-                        <Badge variant="destructive">At fault</Badge>
-                      ) : (
-                        dash
-                      ),
-                  },
-                ]
-              : []),
             ...(connected
               ? [
                   {
@@ -181,10 +172,12 @@ export function FaultField({
           partKey({ object_type: r.object_type, id: r.object_id }) === added
       )
     : undefined
-  if (row) {
+  const now = row?.id
+  useEffect(() => {
+    if (!now) return
     setAdded(null)
-    if (!value.includes(row.id)) onChange([...value, row.id])
-  }
+    if (!value.includes(now)) onChange([...value, now])
+  }, [now, value, onChange])
   return (
     <Field label="What was at fault" error={error} group>
       <div className="grid gap-2">

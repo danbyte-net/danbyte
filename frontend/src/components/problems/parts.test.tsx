@@ -326,6 +326,17 @@ describe("Suspected", () => {
     })
   })
 
+  it("has what was at fault first once it is solved", async () => {
+    show(
+      <SuspectedCard
+        problem={problem({ status: "solved" })}
+        onFault={() => undefined}
+      />
+    )
+    const [, first] = await screen.findAllByRole("row")
+    expect(first.textContent).toContain("IOS XE 17.9At fault")
+  })
+
   it("adds one with the keys", async () => {
     show(<SuspectedCard problem={problem({})} onFault={() => undefined} />)
     fireEvent.click(await screen.findByRole("button", { name: "Add part" }))

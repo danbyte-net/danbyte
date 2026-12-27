@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AtSign, Hash } from "lucide-react"
 
@@ -89,6 +89,14 @@ export function MentionTextarea({
   chosen?: ChosenParts
 } & Omit<React.ComponentProps<"textarea">, "value" | "onChange">) {
   const ref = useRef<HTMLTextAreaElement>(null)
+  // Where the caret goes with the next text, before anybody types on.
+  const caret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (caret.current === null) return
+    ref.current?.focus()
+    ref.current?.setSelectionRange(caret.current, caret.current)
+    caret.current = null
+  }, [value])
   const listId = useId()
   const [token, setToken] = useState<Token | null>(null)
   // Where Escape was pressed: this one stays closed while it is typed on.
@@ -128,8 +136,8 @@ export function MentionTextarea({
   const words = token?.sign === "#" && /^\d+$|\s/.test(token.text)
   const active = Math.min(picked ?? (words ? -1 : 0), count - 1)
 
-  const refreshToken = (next: string, caret: number) => {
-    const now = tokenAt(next.slice(0, caret), signs, chosen)
+  const refreshToken = (next: string, at: number) => {
+    const now = tokenAt(next.slice(0, at), signs, chosen)
     if (!now || now.start !== closed) setClosed(null)
     setToken(now && now.start === closed ? null : now)
     setPicked(null)
@@ -137,11 +145,11 @@ export function MentionTextarea({
 
   const put = (name: string) => {
     if (!token) return
-    const caret = ref.current?.selectionStart ?? value.length
+    const at = ref.current?.selectionStart ?? value.length
     const said = `${token.sign}${name} `
-    onChange(value.slice(0, token.start) + said + value.slice(caret))
+    onChange(value.slice(0, token.start) + said + value.slice(at))
     setToken(null)
-    caretTo(token.start + said.length)
+    caret.current = token.start + said.length
   }
   const putPart = (p: PartOption) => {
     if (!chosen) return
@@ -149,21 +157,16 @@ export function MentionTextarea({
     chosen.set(name, partKey(p))
     put(name)
   }
-  const caretTo = (pos: number) =>
-    requestAnimationFrame(() => {
-      ref.current?.focus()
-      ref.current?.setSelectionRange(pos, pos)
-    })
   /** The buttons type the sign. */
   const start = (sign: Sign) => {
-    const caret = ref.current?.selectionStart ?? value.length
-    const before = value.slice(0, caret)
+    const at = ref.current?.selectionStart ?? value.length
+    const before = value.slice(0, at)
     const gap = before && !/\s$/.test(before) ? " " : ""
-    onChange(before + gap + sign + value.slice(caret))
+    onChange(before + gap + sign + value.slice(at))
     setClosed(null)
     setPicked(null)
-    setToken({ sign, start: caret + gap.length, text: "" })
-    caretTo(caret + gap.length + 1)
+    setToken({ sign, start: at + gap.length, text: "" })
+    caret.current = at + gap.length + 1
   }
 
   return (
