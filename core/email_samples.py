@@ -592,7 +592,7 @@ def _oncall(*rows, minutes=None):
 
     team = SimpleNamespace(name="Network", tenant=None)
     then = timezone.now() + timedelta(days=7)
-    turn = {"start": timezone.now() + timedelta(days=1), "end": then, "waiting": 0,
+    turn = {"start": timezone.now() + timedelta(days=1), "end": then, "waiting": 0, "rotation": "Night",
             "next": {"contact": {"name": "Carla Rossi"}, "start": then}}
     over = {**turn, "end": timezone.now(), "next": {**turn["next"], "start": timezone.now()}}
     return compose(Mail(

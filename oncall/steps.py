@@ -806,31 +806,47 @@ class Turn:
     contact: object
     start: dt.datetime
     end: dt.datetime
+    rotation: str = ""
+    #: What it is a turn of: a rotation, or a shift planned beside them.
+    line: object = ""
+    #: The person was on call until it began, or is from its end on.
+    goes_on_from: bool = False
+    goes_on: bool = False
 
 
 def turns_in(spans) -> list[Turn]:
+    """The turns in order of their start. With several rotations each has its
+    own: a week of days is one turn, whoever has the nights."""
+    spans = [s for s in spans if s.state != sc.OFF_HOURS]
+    several = any(s.rotation for s in spans)
     out: list[Turn] = []
+    last: dict = {}
+    before = None
     for s in spans:
-        if s.state == sc.OFF_HOURS:
-            continue
         who = s.contact if s.state == sc.ON else None
-        if out and out[-1].contact == who:
-            out[-1].end = s.end
-        else:
-            out.append(Turn(who, s.start, s.end))
+        line = (s.shift or s.rotation) if several else ""
+        turn = last.get(line)
+        if turn is None or turn.contact != who:
+            turn = last[line] = Turn(who, s.start, s.end, s.rotation, line)
+            turn.goes_on_from = before is not None and before.contact == who
+            out.append(turn)
+        if before is not None:
+            before.goes_on = before.contact == who
+        turn.end, turn.goes_on = s.end, False
+        before = turn
     return out
 
 
-def _due(team, turns, hours, now) -> list[tuple]:
+def _due(team, turns, hours, now, on_call=None, holiday=lambda day: None) -> list[tuple]:
     """``[(reason, turn, turn_at)]``: the mails about turns that are due.
     ``hours(contact)`` are the working hours that count, None for a contact that
-    is gone."""
-    on_call = next((t.contact for t in turns if t.start <= now < t.end), None)
+    is gone. ``on_call`` is who is on call now."""
+    first = min((t.start for t in turns), default=now)
 
     def fresh(turn, moment) -> bool:
         """Since the moment, or since the person was at work after it."""
         if team.workday_mails:
-            moment = workday.at_work(hours(turn.contact), moment)
+            moment = workday.at_work(hours(turn.contact), moment, holiday)
         return moment <= now < moment + TURN_WINDOW
 
     out = []
@@ -842,18 +858,20 @@ def _due(team, turns, hours, now) -> list[tuple]:
                 continue
             if team.workday_mails:
                 own = hours(turn.contact)
-                at = workday.day_before(own, turn.start)
-                due = at is not None and at <= now and workday.at_work(own, now) == now
+                at = workday.day_before(own, turn.start, holiday)
+                due = at is not None and at <= now and workday.at_work(own, now, holiday) == now
             else:
                 due = turn.start <= now + sc.DAY
             if due:
                 out.append((Delivery.BEFORE, turn, turn.start))
         # At this very moment: not written down yet, so the next minute.
         elif turn.start < now < turn.end:
-            if team.handover_mail and turn.start > turns[0].start and fresh(turn, turn.start):
+            # The first may have begun long before.
+            if team.handover_mail and turn.start > first and not turn.goes_on_from and (
+                    fresh(turn, turn.start)):
                 out.append((Delivery.HANDOVER, turn, turn.start))
-        elif turn.end < now and team.end_mail and turn.contact != on_call and (
-                fresh(turn, turn.end)):
+        elif turn.end < now and team.end_mail and not turn.goes_on and (
+                turn.contact != on_call and fresh(turn, turn.end)):
             out.append((Delivery.ENDED, turn, turn.end))
     return out
 
@@ -863,7 +881,8 @@ def _turn_mails(tenant_id, now) -> None:
     is over. What was, comes from the turns that were written down
     (:mod:`oncall.turns`), what comes from the plan as it is now."""
     with _locked(tenant_id):
-        teams = list(teams_with_mail(tenant_id).filter(MAILS_TURNS).select_related("tenant"))
+        teams = list(teams_with_mail(tenant_id).filter(MAILS_TURNS).select_related(
+            "tenant", "holiday_calendar"))
         if not teams:
             return
         book, spans = roster.spans(teams, now - TURN_LOOK, now + TURN_LOOK, now)
@@ -877,7 +896,10 @@ def _turn_mails(tenant_id, now) -> None:
                 found = book.contacts.get(contact)
                 return found and workday.hours_of(found, zone)
 
-            for reason, turn, at in _due(team, turns_in(spans[team.pk]), hours, now):
+            on_call = next((s.contact for s in spans[team.pk]
+                            if s.state == sc.ON and s.start <= now < s.end), None)
+            for reason, turn, at in _due(team, turns_in(spans[team.pk]), hours, now, on_call,
+                                         workday.holidays(team.holiday_calendar)):
                 if any(d.turn_at == at if reason == Delivery.BEFORE else d.created_at >= at
                        for d in done[team.pk, turn.contact, reason]):
                     continue

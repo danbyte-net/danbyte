@@ -106,7 +106,7 @@ def prepare(mail) -> None:
     """Read what the mail says besides its rows: how long until the next person
     is asked, and the turns that come, begin or are over."""
     from .models import OnCallAlert
-    from .steps import ABOUT_TURNS, LAST, _about, turns_in
+    from .steps import ABOUT_TURNS, LAST, _about
 
     steps = {(d.subject_id, d.team_id): d.team.step_minutes
              for d in mail.rows if d.step and d.step < LAST}
@@ -117,28 +117,39 @@ def prepare(mail) -> None:
     if about:
         now = timezone.now()
         teams = list({d.team_id: d.team for d in about}.values())
-        first = min([now, *(d.turn_at for d in about if d.turn_at)]) - dt.timedelta(minutes=1)
+        first = min([now, *(d.turn_at for d in about if d.turn_at)]) - sc.DAY
         book, spans = roster.spans(teams, first, now + sc.LOOK, now)
         for d in about:
             mail.turns[d.team_id, d.reason] = {
-                **_around(book, turns_in(spans[d.team_id]), d, now),
+                **_around(book, spans[d.team_id], d, now),
                 "waiting": OnCallAlert.objects.filter(
                     team=d.team, alert__status="firing").exclude(state=OnCallAlert.OVER).count()}
 
 
-def _around(book, turns, d, now) -> dict:
+def _around(book, spans, d, now) -> dict:
     """The turn a mail is about, and who comes after it. ``end`` is None when
     nothing changes in the time looked at."""
-    if d.reason == Delivery.ENDED:
-        at, i = d.turn_at, next((n for n, t in enumerate(turns) if t.end > now), len(turns)) - 1
-    else:
-        at = d.turn_at if d.reason == Delivery.BEFORE else now
-        i = next((n for n, t in enumerate(turns) if t.start <= at < t.end), len(turns))
-    after = turns[i + 1] if i + 1 < len(turns) else None
-    turn = turns[i] if 0 <= i < len(turns) else None
-    end = at if d.reason == Delivery.ENDED else turn and after and turn.end
-    return {"start": at, "end": end, "next": after and {
-        "contact": roster.named(book, after.contact), "start": after.start}}
+    from .steps import turns_in
+
+    turns = turns_in(spans)
+    ended = d.reason == Delivery.ENDED
+    at = now if d.reason == Delivery.HANDOVER else d.turn_at
+    mine = [t for t in turns if t.contact == d.contact_id and (
+        t.end == at if ended else t.start <= at < t.end)]
+    turn = mine[0] if mine else None
+    after = [t for t in turns if turn and t.line == turn.line and t.start >= turn.end]
+    if after:
+        # Of a mail that waited for the workday: who is on by now.
+        nxt = max((t for t in after if t.start <= now), key=lambda t: t.start, default=after[0])
+        after = nxt.contact, nxt.start
+    elif turn:
+        # The end of a shift: whoever the rules say.
+        after = next(((s.contact if s.state == sc.ON else None, s.start) for s in spans
+                      if s.end > max(turn.end, now if ended else turn.end)
+                      and s.state != sc.OFF_HOURS), None)
+    return {"start": at, "end": at if ended else turn and after and turn.end,
+            "rotation": turn.rotation if turn else "", "next": after and {
+                "contact": roster.named(book, after[0]), "start": after[1]}}
 
 
 def compose(mail) -> ek.Composed:
@@ -240,6 +251,7 @@ def _begins(team, turn, clock) -> tuple:
     return (
         f"You are on call now: {team.name}", f"Your turn for {team.name} begins.",
         ek.facts([
+            ("Rotation", turn["rotation"]),
             ("Until", clock.at(turn["end"]) if turn["end"] else ""),
             ("Then", _then(turn)),
             ("Open alerts", turn["waiting"] or "")]))
@@ -250,7 +262,7 @@ def _comes(team, turn, clock) -> tuple:
     return (
         f"On call from {start}: {team.name}", f"You are on call for {team.name} from {start}.",
         ek.facts([
-            ("From", start),
+            ("Rotation", turn["rotation"]), ("From", start),
             ("Until", clock.at(turn["end"]) if turn["end"] else ""),
             ("Then", _then(turn))]))
 
@@ -266,7 +278,8 @@ def _ended(team, turn, clock) -> tuple:
     return (
         f"Your on-call turn is over: {team.name}",
         f"You are no longer on call for {team.name}. {then}",
-        ek.facts([("Ended", clock.at(turn["end"])), ("Open alerts", turn["waiting"] or "")]))
+        ek.facts([("Rotation", turn["rotation"]), ("Ended", clock.at(turn["end"])),
+                  ("Open alerts", turn["waiting"] or "")]))
 
 
 _TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _ended}

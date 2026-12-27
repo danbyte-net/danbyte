@@ -3,6 +3,7 @@ state, else in :data:`USUAL`. Mails about alerts and problems never ask this."""
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from zoneinfo import ZoneInfo
 
 from api.business_hours import ScheduleError, _minutes, availability, validate_schedule
@@ -11,7 +12,7 @@ from .schedule import instant
 
 #: For somebody who states no hours, on the clock of the team.
 USUAL = {str(day): [["08:00", "17:00"]] for day in range(5)}
-#: How many days back the last workday before a turn is looked for.
+#: How many days the last or next workday is looked for.
 BACK = 14
 
 
@@ -31,13 +32,44 @@ def hours_of(contact, team_zone: str) -> tuple[dict, str]:
     return USUAL, team_zone
 
 
-def at_work(hours: tuple[dict, str], moment: dt.datetime) -> dt.datetime:
-    """``moment`` when it is in the hours, else when they next begin."""
-    now = availability(*hours, moment)
-    return moment if now is None or now["open"] else now["changes_at"]
+def holidays(calendar) -> Callable[[dt.date], str | None]:
+    """The name of the holiday a day is, or None. ``calendar`` may be None."""
+    from monitoring.sla_time import holiday
+
+    once, yearly = {}, {}
+    for raw in (calendar.dates if calendar else None) or ():
+        try:
+            day, name, every_year = holiday(raw)
+        except ValueError:
+            continue
+        if every_year:
+            yearly[day.month, day.day] = name or "Holiday"
+        else:
+            once[day] = name or "Holiday"
+    return lambda day: once.get(day) or yearly.get((day.month, day.day))
 
 
-def day_before(hours: tuple[dict, str], start: dt.datetime) -> dt.datetime | None:
+def _none(_day) -> None:
+    return None
+
+
+def at_work(hours: tuple[dict, str], moment: dt.datetime, holiday=_none) -> dt.datetime:
+    """``moment`` when it is in the hours, else when they next begin. A holiday
+    is no workday."""
+    zone = ZoneInfo(hours[1])
+    for _ in range(BACK):
+        now = availability(*hours, moment)
+        if now is not None and not now["open"]:
+            moment = now["changes_at"]
+        day = moment.astimezone(zone).date()
+        if not holiday(day):
+            break
+        moment = instant(day, 1440, zone)
+    return moment
+
+
+def day_before(hours: tuple[dict, str], start: dt.datetime,
+               holiday=_none) -> dt.datetime | None:
     """The start of the last workday on a day before that of ``start``."""
     schedule, name = hours
     zone = ZoneInfo(name)
@@ -45,7 +77,7 @@ def day_before(hours: tuple[dict, str], start: dt.datetime) -> dt.datetime | Non
     for n in range(1, BACK + 1):
         day = first - dt.timedelta(days=n)
         spans = schedule.get(str(day.weekday()))
-        if not spans:
+        if not spans or holiday(day):
             continue
         # A night's work that goes on over midnight began the day before.
         night = schedule.get(str((day.weekday() - 1) % 7))

@@ -20,7 +20,9 @@ from auth_api.models import (
     hash_api_key,
 )
 from core.models import Organization, Tenant, TenantSettings
+from monitoring.models import HolidayCalendar
 
+from . import turns
 from .models import (
     OnCallAbsence,
     OnCallMember,
@@ -135,6 +137,63 @@ class WriteTests(Base):
         said = ChangeLogEntry.objects.filter(object_type="oncall.oncallteam", action="update")
         self.assertEqual([list(e.changes) for e in said], [["rotation"], ["rotation"]])
         self.assertIn("Bo, Anna", said.order_by("timestamp").last().changes["rotation"]["old"])
+
+    def test_day_and_night_beside_each_other(self):
+        team = self.team()
+        first, anna, bo = str(timezone.now().date() - dt.timedelta(days=3)), self.anna, self.bo
+        every = lambda *spans: {str(d): [list(s) for s in spans] for d in range(7)}  # noqa: E731
+        day = self.post(R, team_id=str(team.pk), name="Day", starts_on=first, turn_days=7,
+                        hours=every(("08:00", "20:00")), member_ids=[str(anna.pk)])
+        night = self.post(R, team_id=str(team.pk), name=" Night ", starts_on=first, turn_days=7,
+                          hours=every(("00:00", "08:00"), ("20:00", "24:00")),
+                          member_ids=[str(bo.pk)])
+        self.assertEqual((day["name"], night["name"]), ("Day", "Night"))
+        q = f"?from={first}&to={timezone.now().date() + dt.timedelta(days=3)}"
+        rules = [s for s in self.get(f"/api/oncall/schedule/{q}")["spans"] if s["state"] == "on"]
+        self.assertEqual({(s["rotation"], s["contact"]["name"]) for s in rules},
+                         {("Day", "Anna"), ("Night", "Bo")})
+        self.assertIn(self.get(f"{T}{team.pk}/")["now"]["rotation"], ("Day", "Night"))
+        # Another day: the same rotation in a new order, whatever its case.
+        later = str(timezone.now().date() + dt.timedelta(days=5))
+        new = self.post(R, team_id=str(team.pk), name="night", starts_on=later,
+                        member_ids=[str(anna.pk)])
+        self.assertEqual(new["name"], "Night")
+        self.assertIn("starts_on", self.post(R, 400, team_id=str(team.pk), name="Night",
+                                             starts_on=later, member_ids=[str(anna.pk)]))
+        self.assertIn("hours", self.post(R, 400, team_id=str(team.pk), name="X", starts_on=first,
+                                         hours={"9": []}, member_ids=[str(anna.pk)]))
+        # A new name goes to all of it, and never to that of another.
+        turns.record()
+        self.assertIn("name", self.patch(f"{R}{night['id']}/", 400, name="day"))
+        self.patch(f"{R}{night['id']}/", name="Late")
+        self.assertEqual(sorted(team.rotations.values_list("name", flat=True)),
+                         ["Day", "Late", "Late"])
+        self.assertFalse(OnCallTurn.objects.filter(rotation="Night").exists())
+
+    def test_a_person_is_held_by_the_rotation_that_still_counts(self):
+        """A newer order of the day frees nobody who has the nights."""
+        team, long_ago = self.team(), timezone.now().date() - dt.timedelta(days=30)
+        self.rotation(team, self.anna, first=long_ago, name="Night")
+        self.rotation(team, self.bo, first=long_ago + dt.timedelta(days=9), name="Day")
+        with self.assertRaises(ProtectedError):
+            self.anna.delete()
+        self.rotation(team, self.bo, first=long_ago + dt.timedelta(days=9), name="Night")
+        self.anna.delete()
+
+    def test_holidays(self):
+        today = timezone.now().date()
+        theirs = HolidayCalendar.objects.create(tenant=self.other, name="Theirs")
+        ours = HolidayCalendar.objects.create(tenant=self.tenant, name="Denmark", dates=[
+            {"date": str(today), "name": "Midsummer"}])
+        team = self.team(timezone="UTC")
+        self.patch(f"{T}{team.pk}/", 400, holiday_calendar_id=str(theirs.pk))
+        got = self.patch(f"{T}{team.pk}/", holiday_calendar_id=str(ours.pk))
+        self.assertEqual(got["holiday_calendar"], {"id": str(ours.pk), "name": "Denmark"})
+        found = self.get(f"/api/oncall/schedule/?from={today}&to={today}")["holidays"]
+        self.assertEqual(found, [
+            {"date": str(today), "name": "Midsummer", "team_ids": [str(team.pk)]}])
+        ours.delete()
+        self.assertIsNone(self.get(f"{T}{team.pk}/")["holiday_calendar"])
 
     def test_what_is_refused_says_what_to_do(self):
         team = self.team(members=[self.anna])
@@ -298,7 +357,7 @@ class TenantTests(Base):
             self.assertEqual(self.post(f"{url}bulk-delete/", 200, ids=[str(row.pk)])["deleted"], 0)
         day = timezone.now().date()
         self.assertEqual(self.get(f"/api/oncall/schedule/?from={day}&to={day}&team={theirs.pk}"),
-                         {"teams": [], "spans": []})
+                         {"teams": [], "spans": [], "holidays": []})
         self.assertEqual(self.get("/api/oncall/gaps/"), [])
         self.assertEqual(self.get("/api/oncall/current/")["teams"], [])
 

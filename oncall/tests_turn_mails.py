@@ -77,7 +77,8 @@ class WorkdayTests(SimpleTestCase):
 class DueTests(SimpleTestCase):
     """Which mails are due, minute by minute."""
 
-    def sent(self, *turns, hours=(WEEK, "UTC"), first=at(1), last=at(16), **team):
+    def sent(self, *turns, hours=(WEEK, "UTC"), first=at(1), last=at(16),
+             holiday=lambda day: None, **team):
         """``[(when, reason, who)]``: each mail at the first minute it is due."""
         team = SimpleNamespace(**{"before_mail": True, "handover_mail": True, "end_mail": True,
                                   "workday_mails": False, **team})
@@ -85,7 +86,9 @@ class DueTests(SimpleTestCase):
                  *(steps.Turn(*t) for t in turns)]
         out, seen, now = [], set(), first
         while now < last:
-            for reason, turn, moment in steps._due(team, turns, lambda _: hours, now):
+            on_call = next((t.contact for t in turns if t.start <= now < t.end), None)
+            for reason, turn, moment in steps._due(
+                    team, turns, lambda _: hours, now, on_call, holiday):
                 if (reason, moment) not in seen:
                     seen.add((reason, moment))
                     out.append((now, reason, turn.contact))
@@ -150,6 +153,58 @@ class DueTests(SimpleTestCase):
         self.assertEqual([(t.contact, t.start, t.end) for t in turns], [
             ("anna", at(4, 8), at(5, 16)), (None, at(5, 16), at(6, 8)),
             ("anna", at(6, 8), at(6, 16))])
+
+
+class SeveralTests(SimpleTestCase):
+    """A week of days or nights is one turn."""
+
+    def spans(self, a, b, *shifts):
+        first = dt.date(2027, 1, 4)
+        return sc.Rules(UTC, (
+            sc.Rotation(first, dt.time(8), 7, ("anna", "bo"), (), "Day",
+                        {str(d): [["08:00", "20:00"]] for d in range(7)}),
+            sc.Rotation(first, dt.time(20), 7, ("carla", "david"), (), "Night",
+                        {str(d): [["00:00", "08:00"], ["20:00", "24:00"]] for d in range(7)})),
+            shifts).spans(a, b)
+
+    def read(self, spans):
+        return [(t.rotation, t.contact, t.start, t.end) for t in steps.turns_in(spans)]
+
+    def test_a_turn_is_the_whole_week(self):
+        self.assertEqual(self.read(self.spans(at(4, 8), at(18, 8))), [
+            ("Day", "anna", at(4, 8), at(10, 20)), ("Night", "carla", at(4, 20), at(11, 8)),
+            ("Day", "bo", at(11, 8), at(17, 20)), ("Night", "david", at(11, 20), at(18, 8))])
+
+    def test_a_cover_has_a_turn_of_its_own(self):
+        shift = sc.Shift("s", "eva", at(6, 20), at(7, 8), cover=True)
+        turns = self.read(self.spans(at(4, 8), at(11, 8), shift))
+        self.assertIn(("", "eva", at(6, 20), at(7, 8)), turns)
+        self.assertEqual(len(turns), 3)
+
+    def test_nobody_is_told_it_begins_who_goes_on(self):
+        spans = [sc.Span(at(4, 8), at(4, 14), sc.ON, "anna"),
+                 sc.Span(at(4, 14), at(4, 20), sc.ON, "anna", rotation="Day"),
+                 sc.Span(at(4, 20), at(5, 8), sc.ON, "bo", rotation="Night")]
+        turns = steps.turns_in(spans)
+        self.assertEqual([(t.contact, t.goes_on_from, t.goes_on) for t in turns], [
+            ("anna", False, True), ("anna", True, False), ("bo", False, False)])
+
+
+class HolidayTests(SimpleTestCase):
+    HOLIDAY = staticmethod(workday.holidays(SimpleNamespace(dates=[
+        {"date": "2027-01-08", "name": "Local day"}, {"date": "2020-01-11", "yearly": True},
+        "nonsense"])))
+
+    def test_which_days(self):
+        self.assertEqual([self.HOLIDAY(dt.date(2027, 1, d)) for d in (7, 8, 11)],
+                         [None, "Local day", "Holiday"])
+        self.assertIsNone(workday.holidays(None)(dt.date(2027, 1, 8)))
+
+    def test_a_holiday_is_no_workday(self):
+        hours = (WEEK, "UTC")
+        self.assertEqual(workday.at_work(hours, at(8, 9), self.HOLIDAY), at(12, 8))
+        self.assertEqual(workday.day_before(hours, at(9, 8), self.HOLIDAY), at(7, 8))
+        self.assertEqual(workday.day_before(hours, at(12, 8), self.HOLIDAY), at(7, 8))
 
 
 class SendTests(Alerts):
@@ -250,3 +305,18 @@ class SendTests(Alerts):
         self.choose(before_mail=True)
         self.plan(self.anna, 20, 40)
         self.assertEqual(steps.run_all(self.now), {"mails": 1, "failed": 0})
+
+    def test_with_several_rotations_the_mail_names_the_one(self):
+        from .models import OnCallRotation
+
+        self.choose(before_mail=True)
+        day = (self.now + dt.timedelta(hours=20)).date()
+        r = self.rotation(self.net, self.anna, self.bo)
+        OnCallRotation.objects.filter(pk=r.pk).update(
+            name="Day", starts_on=day, turn_days=30, hours={
+                str(d): [["00:00", "24:00"]] for d in range(7)},
+            handover_time=(self.now + 20 * HOUR).time())
+        type(self.net).objects.filter(pk=self.net.pk).update(timezone="UTC")
+        self.later(0)
+        self.assertIn("Day", mail.outbox[0].body)
+        self.assertEqual(self.to(), ["anna"])

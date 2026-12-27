@@ -12,6 +12,7 @@ import datetime as dt
 import re
 import uuid
 from datetime import UTC
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Prefetch, Q
@@ -30,6 +31,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.bulk_delete import SafeBulkDeleteMixin
+from api.business_hours import describe
 from api.contact_people import picked_contact
 from api.drawing_pdf import reader_zone
 from api.models import Contact, Site
@@ -55,13 +57,23 @@ from core.effective_settings import effective_datetime_values
 from core.models import Tag
 from core.tags import TAGS
 from core.timezones import resolve_timezone
+from monitoring.models import HolidayCalendar
 
-from . import roster
+from . import roster, workday
 from . import schedule as sc
-from .models import OnCallAbsence, OnCallMember, OnCallRotation, OnCallShift, OnCallTeam
+from .models import (
+    OnCallAbsence,
+    OnCallMember,
+    OnCallRotation,
+    OnCallShift,
+    OnCallTeam,
+    OnCallTurn,
+)
 
 MAX_DAYS = 100
 MAX_MEMBERS = 50
+#: Beside each other in one team.
+MAX_ROTATIONS = 10
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MEMBERS = Prefetch("members", queryset=OnCallMember.objects.select_related(
     "contact__user__profile", "standby__user__profile"))
@@ -168,7 +180,7 @@ class RotationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OnCallRotation
-        fields = ["id", "team_id", "starts_on", "handover_time", "turn_days", "members",
+        fields = ["id", "team_id", "name", "hours", "starts_on", "handover_time", "turn_days", "members",
                   "member_ids", "standby_ids", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
         # The answer of validate() says what to do; the constraint stays.
@@ -178,6 +190,12 @@ class RotationSerializer(serializers.ModelSerializer):
     def get_members(self, obj):
         return [{**roster.person(m.contact), "standby": roster.person(m.standby)}
                 for m in obj.members.all()]
+
+    def validate_name(self, value):
+        return value.strip()
+
+    def validate_hours(self, value):
+        return _weekly(value)
 
     def validate_handover_time(self, value):
         return value.replace(second=0, microsecond=0)
@@ -213,12 +231,26 @@ class RotationSerializer(serializers.ModelSerializer):
         self._check_standbys(attrs)
         team = attrs.get("team") or self.instance.team
         first = attrs.get("starts_on") or self.instance.starts_on
-        others = OnCallRotation.objects.filter(team=team, starts_on=first)
+        old = self.instance.name if self.instance else None
+        others = OnCallRotation.objects.filter(team=team)
         if self.instance is not None:
             others = others.exclude(pk=self.instance.pk)
-        if others.exists():
+        name = attrs.get("name", old or "")
+        # "night" after "Night" is the same one, not one beside it.
+        known = {n.casefold(): n for n in others.values_list("name", flat=True)}
+        if old is None:
+            name = known.get(name.casefold(), name)
+            if len({*known.values(), name}) > MAX_ROTATIONS:
+                raise serializers.ValidationError({
+                    "name": f"At most {MAX_ROTATIONS} rotations beside each other."})
+        elif name != old and name.casefold() != old.casefold() and name.casefold() in known:
             raise serializers.ValidationError({
-                "starts_on": f"{team.name} already has a rotation from this day. "
+                "name": f"{team.name} already has a rotation {name}." if name
+                else "Give this rotation a name."})
+        attrs["name"] = name
+        if others.filter(starts_on=first, name=old if old is not None else name).exists():
+            raise serializers.ValidationError({
+                "starts_on": f"{team.name} already has {_called(name)} from this day. "
                              "Change that one, or choose another day."})
         return attrs
 
@@ -244,11 +276,32 @@ class RotationSerializer(serializers.ModelSerializer):
     def update(self, instance, validated):
         contacts = validated.pop("member_contacts", None)
         standbys = validated.pop("standby_ids", None)
+        old = instance.name
         with transaction.atomic():
             rotation = super().update(instance, validated)
+            if rotation.name != old:
+                # Its name, on what it follows and on its turns too: a new name
+                # makes no new rotation.
+                same = {"team": rotation.team}
+                OnCallRotation.objects.filter(**same, name=old).update(name=rotation.name)
+                OnCallTurn.objects.filter(**same, rotation=old, source__in=[
+                    sc.ROTATION, sc.AWAY_COVER]).update(rotation=rotation.name)
             if contacts is not None or standbys is not None:
                 self._members(rotation, contacts, standbys)
         return rotation
+
+
+def _called(name: str) -> str:
+    return f"a rotation {name}" if name else "a rotation"
+
+
+def _weekly(value) -> dict:
+    from api.business_hours import ScheduleError, validate_schedule
+
+    try:
+        return validate_schedule(value)
+    except ScheduleError as err:
+        raise serializers.ValidationError(str(err)) from err
 
 
 def _same_team(instance, attrs) -> None:
@@ -276,6 +329,10 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
     fallback_id = ContactField(source="fallback", write_only=True, error_messages={
         "required": "Choose a fallback.", "null": "Choose a fallback."})
     second = PersonField()
+    holiday_calendar = serializers.SerializerMethodField()
+    holiday_calendar_id = TenantScopedPrimaryKeyRelatedField(
+        source="holiday_calendar", queryset=HolidayCalendar.objects.all(), write_only=True,
+        required=False, allow_null=True)
     second_id = ContactField(source="second", write_only=True, required=False, allow_null=True)
     rotations = RotationSerializer(many=True, read_only=True)
     now = serializers.SerializerMethodField()
@@ -291,7 +348,7 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
             "effective_timezone",
             "fallback", "fallback_id", "hours", "outside_hours", "step_minutes", "second",
             "second_id", "skip_second", "handover_mail", "before_mail", "end_mail",
-            "workday_mails", "rotations", "now", "tags", "tag_ids",
+            "workday_mails", "holiday_calendar", "holiday_calendar_id", "rotations", "now", "tags", "tag_ids",
             "custom_fields", "permissions",
             "created_at", "updated_at",
         ]
@@ -303,6 +360,11 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
     def get_site(self, obj):
         s = obj.owning_site
         return {"id": str(s.pk), "name": s.name} if s else None
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_holiday_calendar(self, obj):
+        c = obj.holiday_calendar
+        return {"id": str(c.pk), "name": c.name} if c else None
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_now(self, obj):
@@ -346,12 +408,7 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
         return found
 
     def validate_hours(self, value):
-        from api.business_hours import ScheduleError, validate_schedule
-
-        try:
-            return validate_schedule(value)
-        except ScheduleError as err:
-            raise serializers.ValidationError(str(err)) from err
+        return _weekly(value)
 
 
 class TeamPickerSerializer(NumIdModelSerializer):
@@ -365,7 +422,8 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     for somebody without the right on contacts."""
 
     queryset = OnCallTeam.objects.select_related(
-        "tenant", "fallback__user__profile", "second__user__profile").order_by(
+        "tenant", "fallback__user__profile", "second__user__profile",
+        "holiday_calendar").order_by(
         NATURAL_NAME)
     serializer_class = TeamSerializer
     rbac_action_map = {"bulk_delete": "delete", "test": "change"}
@@ -450,7 +508,7 @@ class _TeamPartViewSet(TenantScopedViewSet):
 
 class RotationViewSet(_TeamPartViewSet):
     queryset = OnCallRotation.objects.select_related("team").prefetch_related(MEMBERS).order_by(
-        "team__name", "starts_on")
+        "team__name", "name", "starts_on")
     serializer_class = RotationSerializer
     log_name = "rotation"
 
@@ -459,7 +517,9 @@ class RotationViewSet(_TeamPartViewSet):
         people = ", ".join(
             f"{m.contact.name} (standby {m.standby.name})" if m.standby else m.contact.name
             for m in obj.members.all())
-        return f"From {obj.starts_on} {obj.handover_time:%H:%M}, turns of {days}: {people}"
+        name = f"{obj.name}: from" if obj.name else "From"
+        hours = f", {describe(obj.hours)}" if obj.hours else ""
+        return f"{name} {obj.starts_on} {obj.handover_time:%H:%M}, turns of {days}{hours}: {people}"
 
 
 class _PeriodSerializer(serializers.ModelSerializer):
@@ -646,7 +706,23 @@ def _teams(request) -> list:
     if not rbac.has_action(request.user, tenant, "oncallteam", "view"):
         raise PermissionDenied("You may not see on-call teams.")
     return list(working_site.narrow(teams_of(request), request, "oncallteam")
-                .select_related("tenant", "fallback__user__profile").order_by(NATURAL_NAME))
+                .select_related("tenant", "fallback__user__profile", "holiday_calendar").order_by(NATURAL_NAME))
+
+
+def _holidays(teams, start, end, zones) -> list:
+    """The holidays from ``start`` to ``end``, each once, with whose they are."""
+    rows: dict = {}
+    for t in teams:
+        if t.holiday_calendar is None:
+            continue
+        named, zone = workday.holidays(t.holiday_calendar), ZoneInfo(zones[t.pk])
+        day, last = start.astimezone(zone).date(), end.astimezone(zone)
+        while sc.instant(day, 0, zone) < last:
+            if name := named(day):
+                rows.setdefault((day, name), []).append(str(t.pk))
+            day += sc.DAY
+    return [{"date": day, "name": name, "team_ids": ids}
+            for (day, name), ids in sorted(rows.items(), key=lambda r: r[0])]
 
 
 @extend_schema(
@@ -682,8 +758,9 @@ def schedule(request):
             "team_id": str(t.pk), "state": s.state, "contact": roster.named(found, s.contact),
             "start": s.start, "end": s.end, "source": s.source, "reason": s.reason,
             "shift_id": s.shift and str(s.shift),
-            "instead_of": roster.named(found, s.instead_of),
+            "instead_of": roster.named(found, s.instead_of), "rotation": s.rotation,
         } for t in teams for s in spans[t.pk]],
+        "holidays": _holidays(teams, start, end, found.zones),
     })
 
 
