@@ -14118,6 +14118,11 @@ export interface ChangeSetChanges {
   plainly: string[]
   /** The sites it changes something at; `shared`: also what is at no site. */
   sites: { names: string[]; shared: boolean }
+  /** The reported problems it is linked to; `hidden`: how many more. */
+  problems?: {
+    seen: { id: string; number: string; status: string; name: string }[]
+    hidden: number
+  }
   /** Of an undo or merging again: what it does to which objects. */
   in_words: string[]
   /** A large undo is reviewed and approved in the background: the reader's
