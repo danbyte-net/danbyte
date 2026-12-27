@@ -16,8 +16,12 @@ function NewOnCallTeamPage() {
       title="New on-call team"
     >
       <OnCallTeamForm
-        onSaved={() => nav({ to: "/on-call" })}
-        onCancel={() => nav({ to: "/on-call" })}
+        onSaved={() =>
+          nav({ to: "/on-call", search: { tab: "schedule" } as never })
+        }
+        onCancel={() =>
+          nav({ to: "/on-call", search: { tab: "schedule" } as never })
+        }
       />
     </EditPageShell>
   )

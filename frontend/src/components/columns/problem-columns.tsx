@@ -1,25 +1,52 @@
 import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
+import { toast } from "sonner"
 
 import { kindOf } from "@/lib/problems"
 import type { Problem } from "@/lib/problems"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
+import { actionsColumn } from "@/components/columns/actions-column"
 import {
   AffectedCell,
   ProblemObjectLink,
   ProblemPersonName,
   ProblemStatusBadge,
 } from "@/components/problems/badges"
-import { useMoment } from "@/components/problems/use-problems"
+import { useMoment, useProblemAction } from "@/components/problems/use-problems"
+import { Button } from "@/components/ui/button"
 
 export function Moment({ iso }: { iso: string }) {
   return <span className="num whitespace-nowrap">{useMoment()(iso)}</span>
 }
 
+/** Takes a new problem from its row. Not there for who may not, and once
+ * somebody has it. */
+function TakeButton({ problem: p }: { problem: Problem }) {
+  const act = useProblemAction(p.id)
+  if (p.status !== "new" || !p.can?.take) return null
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={act.isPending}
+      onClick={() =>
+        act.mutate(
+          { action: "take" },
+          { onSuccess: () => toast.success(`You have ${p.number}`) }
+        )
+      }
+    >
+      {act.isPending ? "Taking…" : "Take"}
+    </Button>
+  )
+}
+
 /** Reported problems: the one definition of their columns. The server pages
- * and orders them. */
-export function buildProblemColumns(): ColumnDef<Problem, unknown>[] {
+ * and orders them. `take` adds the button. */
+export function buildProblemColumns({
+  take = false,
+}: { take?: boolean } = {}): ColumnDef<Problem, unknown>[] {
   return [
     {
       id: "number",
@@ -133,5 +160,12 @@ export function buildProblemColumns(): ColumnDef<Problem, unknown>[] {
       header: "Kind",
       enableSorting: false,
     },
+    ...(take
+      ? [
+          actionsColumn<Problem>({
+            extra: (p) => <TakeButton problem={p} />,
+          }),
+        ]
+      : []),
   ]
 }

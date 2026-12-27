@@ -16,11 +16,16 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import type { MonitoringAlert } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import type { OnCallWorkAlert } from "@/lib/oncall"
 import { SortHeader } from "@/components/data-table"
+import { ColorBadge } from "@/components/cells/color-badge"
+import { dash } from "@/components/cells/dash"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
+import { Moment } from "@/components/columns/problem-columns"
 import { AlertProgress } from "@/components/oncall/alert-mails"
 import { SeverityBadge } from "@/components/monitoring/severity-badge"
+import { ProblemObjectLink } from "@/components/problems/badges"
 import { CheckStatusBadge } from "@/components/monitoring/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -105,8 +110,15 @@ export function ExplainedChip({
   )
 }
 
-/** The alert's chips: escalated, flapping, silenced, held, explained, ack. */
-export function AlertStateCell({ a }: { a: MonitoringAlert }) {
+/** The alert's chips: escalated, flapping, silenced, held, explained, ack.
+ * Without `ack` where a column says who acknowledged. */
+export function AlertStateCell({
+  a,
+  ack = true,
+}: {
+  a: MonitoringAlert
+  ack?: boolean
+}) {
   return (
     <div className="flex items-center gap-1.5">
       <CheckStatusBadge status={a.check_status} />
@@ -135,7 +147,7 @@ export function AlertStateCell({ a }: { a: MonitoringAlert }) {
         <HeldChip until={a.notify_after} />
       )}
       {a.root_cause && <ExplainedChip rootCause={a.root_cause} />}
-      {a.acknowledged && (
+      {ack && a.acknowledged && (
         <Chip
           tip={
             (a.acknowledged_by_name ? `by ${a.acknowledged_by_name}` : "Ack") +
@@ -157,8 +169,15 @@ export function AlertStateCell({ a }: { a: MonitoringAlert }) {
   )
 }
 
-/** Acknowledge / clear-acknowledgement toggle for one firing alert. */
-export function AlertAckButton({ a }: { a: MonitoringAlert }) {
+/** Acknowledge / clear-acknowledgement toggle for one firing alert. `labelled`:
+ * Acknowledge is a word, not only an icon. */
+export function AlertAckButton({
+  a,
+  labelled = false,
+}: {
+  a: MonitoringAlert
+  labelled?: boolean
+}) {
   const qc = useQueryClient()
 
   const ack = useMutation({
@@ -176,6 +195,18 @@ export function AlertAckButton({ a }: { a: MonitoringAlert }) {
     onError: (err) => apiErrorToast(err),
   })
 
+  if (labelled && !a.acknowledged)
+    return (
+      <Button
+        writes="POST /api/monitoring/alerts/{}/ack/"
+        size="xs"
+        variant="outline"
+        disabled={ack.isPending}
+        onClick={() => ack.mutate(false)}
+      >
+        {ack.isPending ? "Acknowledging…" : "Acknowledge"}
+      </Button>
+    )
   return (
     <Button
       writes="POST /api/monitoring/alerts/{}/ack/"
@@ -315,4 +346,61 @@ export function buildAlertColumns(
     ],
   ]
   return cols.filter(([id]) => id === null || !omit.has(id)).map(([, c]) => c)
+}
+
+/** The open alerts of on-call teams: the columns above, with what the address
+ * belongs to, the teams, and who acknowledged. */
+export function buildWorkAlertColumns(): ColumnDef<OnCallWorkAlert, unknown>[] {
+  const shared = buildAlertColumns({ omit: ["duration"] })
+  const of = (id: string) =>
+    shared.find((c) => c.id === id) as ColumnDef<OnCallWorkAlert, unknown>
+  return [
+    // The server pages and orders them.
+    { ...of("severity"), header: "Severity" },
+    {
+      id: "object",
+      accessorFn: (a) => a.object?.name ?? "",
+      header: "Object",
+      enableSorting: false,
+      cell: ({ row: { original: a } }) =>
+        a.object ? <ProblemObjectLink object={a.object} /> : dash,
+    },
+    { ...of("ip"), header: "Where" },
+    of("check"),
+    {
+      ...of("state"),
+      cell: ({ row }) => <AlertStateCell a={row.original} ack={false} />,
+    },
+    {
+      id: "team",
+      accessorFn: (a) => a.teams.map((t) => t.name).join(", "),
+      header: "Team",
+      enableSorting: false,
+      cell: ({ row: { original: a } }) => (
+        <span className="flex items-center gap-1">
+          {a.teams.map((t) => (
+            <ColorBadge key={t.id} name={t.name} color={t.color} />
+          ))}
+        </span>
+      ),
+    },
+    {
+      id: "acknowledged_by",
+      accessorFn: (a) => a.acknowledged_by_name ?? "",
+      header: "Acknowledged by",
+      enableSorting: false,
+      cell: ({ row: { original: a } }) =>
+        a.acknowledged ? a.acknowledged_by_name || "Yes" : dash,
+    },
+    {
+      id: "opened",
+      accessorKey: "opened_at",
+      header: "Since",
+      enableSorting: false,
+      cell: ({ row: { original: a } }) => <Moment iso={a.opened_at} />,
+    },
+    actionsColumn<OnCallWorkAlert>({
+      extra: (a) => <AlertAckButton a={a} labelled />,
+    }),
+  ]
 }

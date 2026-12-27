@@ -209,7 +209,7 @@ function CalendarPage() {
           onOpen: (span: OnCallSpan) =>
             void navigate({
               to: "/on-call",
-              search: { day: turnDay(span, start) },
+              search: { tab: "schedule", day: turnDay(span, start) },
             }),
         }
       : undefined

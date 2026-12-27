@@ -6,6 +6,18 @@ icon: lucide/phone-call
 
 See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Organization → On-call**.
 
+## See what is open {#work}
+
+The tab **Work** has what is open for your teams. It comes first when you may see problems or alerts of a team.
+
+| | |
+|---|---|
+| **Open problems** | What users [reported](problems.md). Those nobody has taken come first, then the oldest. Press **Take** to work on one |
+| **Open alerts** | Alerts that went to the team, or that are on a device or virtual machine it is [responsible for](problems.md#decide-who-is-responsible). Those nobody has acknowledged come first, then the most severe. Press **Acknowledge** to stop the mails |
+
+At first you see the teams you are in. Choose another team, or **All teams**, at the top right.
+You see only the problems and alerts you may view. The page of a team has the same tab for that team alone.
+
 ## Make a team
 
 1. Open **Organization → On-call** and press **Add team**.
@@ -183,7 +195,7 @@ Time away counts in every team the person is in.
 | **Nobody** | Nobody is on call, and at least one team should have somebody |
 | **Off hours** | All teams are outside their hours |
 
-Press it to see who is on call, call them or send a mail. An administrator can
+Press it to see who is on call, call them or send a mail. When something is open for your teams, a line such as **2 open problems** leads to [the work](#work). An administrator can
 [turn it off](../reference/app-settings.md#monitoring-oncall).
 
 ## Who can see and change it
@@ -192,4 +204,5 @@ Press it to see who is on call, call them or send a mail. An administrator can
 |---|---|
 | **View** on on-call teams | See the schedule, with the **name, phone and email** of the people in it, also without a right on contacts |
 | **Change** on on-call teams | Also rotations, shifts and covers |
+| **View** on problems, IP addresses and watched hosts | The problems and alerts on the tab [Work](#work). People of a team see and take its problems without a right; its alerts take the right |
 | On-call absences | Time away has rights of its own |
