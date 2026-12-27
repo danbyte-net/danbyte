@@ -12,12 +12,13 @@ import {
   WEEKDAY_NAMES,
   hoursText,
   refreshIn,
-  rotationOn,
+  rotationLines,
   turnMailsText,
   turnText,
   weekdayOf,
 } from "@/lib/oncall"
 import type { OnCallRotation, OnCallShift, OnCallTeam } from "@/lib/oncall"
+import { naturalCompare } from "@/lib/natural-sort"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton, EditButton } from "@/components/action-ribbon"
@@ -101,10 +102,14 @@ function Body({ team: t }: { team: OnCallTeam }) {
     },
     onError: (e) => apiErrorToast(e),
   })
-  const counts = rotationOn(t.rotations, today)
-  const rotations = [...t.rotations].sort((a, b) =>
-    b.starts_on.localeCompare(a.starts_on)
+  const counts = new Set(rotationLines(t.rotations, today).map((r) => r.id))
+  const rotations = [...t.rotations].sort(
+    (a, b) =>
+      naturalCompare(a.name ?? "", b.name ?? "") ||
+      b.starts_on.localeCompare(a.starts_on)
   )
+  const named = rotations.some((r) => r.name)
+  const limited = rotations.some((r) => Object.keys(r.hours ?? {}).length > 0)
 
   return (
     <DetailShell
@@ -182,6 +187,9 @@ function Body({ team: t }: { team: OnCallTeam }) {
                 },
                 { label: "Site", value: t.site?.name ?? "All sites" },
                 { label: "Time zone", value: t.timezone || "The tenant's" },
+                ...(t.holiday_calendar
+                  ? [{ label: "Holidays", value: t.holiday_calendar.name }]
+                  : []),
               ]}
             />
             <KvCard
@@ -220,12 +228,21 @@ function Body({ team: t }: { team: OnCallTeam }) {
               layout="cards"
             />
           </div>
-          <Section title="Rotation">
+          <Section title={named ? "Rotations" : "Rotation"}>
             <SimpleTable
               data={rotations}
               getRowKey={(r) => r.id}
               empty="No rotation. This team has shifts only."
               columns={[
+                ...(named
+                  ? [
+                      {
+                        id: "name",
+                        header: "Name",
+                        cell: (r: OnCallRotation) => r.name || dash,
+                      },
+                    ]
+                  : []),
                 {
                   id: "from",
                   header: "From",
@@ -233,9 +250,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   cell: (r) => (
                     <span className="inline-flex items-center gap-2">
                       {formatDate(r.starts_on)}
-                      {r.id === counts?.id && (
-                        <Badge variant="success">Now</Badge>
-                      )}
+                      {counts.has(r.id) && <Badge variant="success">Now</Badge>}
                       {r.starts_on > today && (
                         <Badge variant="secondary">Later</Badge>
                       )}
@@ -248,6 +263,16 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   flex: true,
                   cell: (r) => <OnCallMembers members={r.members} />,
                 },
+                ...(limited
+                  ? [
+                      {
+                        id: "hours",
+                        header: "Hours",
+                        className: "num",
+                        cell: (r: OnCallRotation) => hoursText(r.hours ?? {}),
+                      },
+                    ]
+                  : []),
                 {
                   id: "turn",
                   header: "Turn",
@@ -310,7 +335,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
       <ConfirmDialog
         open={!!dropping}
         onOpenChange={(o) => !o && setDropping(null)}
-        title={`Delete the rotation from ${dropping && formatDate(dropping.starts_on)}?`}
+        title={`Delete the rotation ${dropping?.name ? `${dropping.name} ` : ""}from ${dropping && formatDate(dropping.starts_on)}?`}
         description={
           t.rotations.length > 1
             ? "The other rotations then count for its time."

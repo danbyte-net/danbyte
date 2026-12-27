@@ -1,4 +1,4 @@
-import type { OnCallSchedule, OnCallSpan } from "@/lib/oncall"
+import type { OnCallHoliday, OnCallSchedule, OnCallSpan } from "@/lib/oncall"
 import { sourceText } from "@/lib/oncall"
 import { layOutSpans, placeIn } from "@/lib/oncall-calendar"
 import type { SpanBar } from "@/lib/oncall-calendar"
@@ -169,6 +169,13 @@ export function OnCallCalendar({
                       >
                         {day.getDate()}
                       </span>
+                      <DayHolidays
+                        holidays={(schedule.holidays ?? []).filter(
+                          (h) => h.date === iso(day)
+                        )}
+                        teams={teams}
+                        first={di === 0}
+                      />
                       {di === 0 && (
                         <span className="num absolute top-1.5 right-1.5 text-[9px] leading-none text-muted-foreground/60">
                           W{isoWeek(row[3])}
@@ -202,6 +209,46 @@ export function OnCallCalendar({
         </div>
       </div>
     </div>
+  )
+}
+
+/** The holiday a day is, beside its number, and whose it is where not all the
+ * teams shown have it. */
+function DayHolidays({
+  holidays,
+  teams,
+  first,
+}: {
+  holidays: OnCallHoliday[]
+  teams: OnCallSchedule["teams"]
+  /** The week's number is on the first day. */
+  first: boolean
+}) {
+  if (holidays.length === 0) return null
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          data-holiday
+          className={cn(
+            "absolute top-1.5 left-7 truncate text-[11px] text-muted-foreground",
+            first ? "right-7" : "right-1"
+          )}
+        >
+          {[...new Set(holidays.map((h) => h.name))].join(", ")}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        {holidays
+          .map((h) => {
+            const whose = teams.filter((t) => h.team_ids.includes(t.id))
+            return whose.length === teams.length
+              ? h.name
+              : `${h.name}: ${whose.map((t) => t.name).join(", ")}`
+          })
+          .join(". ")}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

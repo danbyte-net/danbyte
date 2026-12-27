@@ -2,7 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import { dayIn } from "@/lib/datetime"
-import { rotationOn, turnText } from "@/lib/oncall"
+import { rotationLines, turnText } from "@/lib/oncall"
 import type { OnCallMember, OnCallTeam } from "@/lib/oncall"
 import { SortHeader } from "@/components/data-table"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -21,18 +21,24 @@ export function membersText(members: readonly OnCallMember[]): string {
     .join(", ")
 }
 
-/** The people of the rotation that counts today, in their order. */
+const today = () => dayIn(Date.now(), "UTC")
+
+/** The people of the rotations that count today, in their order. */
 export function rotationText(t: OnCallTeam): string {
-  const r = rotationOn(t.rotations, dayIn(Date.now(), "UTC"))
-  if (!r) return ""
-  return `${membersText(r.members)} · ${turnText(r.turn_days).toLowerCase()}`
+  return rotationLines(t.rotations, today())
+    .map(
+      (r) =>
+        `${r.name ? `${r.name}: ` : ""}${membersText(r.members)} · ${turnText(r.turn_days).toLowerCase()}`
+    )
+    .join("; ")
 }
 
 /** Who is asked in turn: "Standby, next in the rotation, fallback". */
 export function secondText(t: OnCallTeam): string {
-  const r = rotationOn(t.rotations, dayIn(Date.now(), "UTC"))
   const who = [
-    r?.members.some((m) => m.standby) && "standby",
+    rotationLines(t.rotations, today()).some((r) =>
+      r.members.some((m) => m.standby)
+    ) && "standby",
     !t.skip_second && (t.second?.name ?? "next in the rotation"),
     "fallback",
   ].filter((v): v is string => !!v)
