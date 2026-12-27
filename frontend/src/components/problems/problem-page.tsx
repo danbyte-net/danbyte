@@ -220,6 +220,7 @@ function Talk({ problem: p }: { problem: ProblemDetail }) {
           >
             {several && (
               <Combobox
+                aria-label="To"
                 className="w-64"
                 value={to}
                 onChange={setTo}

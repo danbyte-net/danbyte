@@ -18,7 +18,7 @@ import { VMPicker } from "@/components/vm-picker"
 const CIRCUIT: ObjectPickerSpec<Circuit, { id: string; cid: string }> = {
   noun: "circuit",
   serverSearch: true,
-  pickerEndpoint: "/api/circuits/?picker=1",
+  pickerEndpoint: "/api/circuits/",
   pickerQueryKey: ["circuits-picker"],
   optionLabel: (c) => c.cid,
   detailEndpoint: (id) => `/api/circuits/${id}/`,
