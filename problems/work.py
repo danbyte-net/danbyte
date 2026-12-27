@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from api.models import NumIdSequence
@@ -19,6 +20,10 @@ from .models import EVERYBODY, RANK, Problem, ProblemEvent, ProblemReport
 E = ProblemEvent
 
 PER_HOUR = 20
+#: A new report on a problem nobody took asks the team again after this.
+ASK_AGAIN = dt.timedelta(hours=4)
+#: How often one reporter's reopening may ask the team about one problem.
+REOPEN_ASKS = dt.timedelta(hours=1)
 REOPEN_WITHIN = dt.timedelta(days=7)
 
 
@@ -68,12 +73,46 @@ def _untake(problem) -> None:
     problem.taken_by_name = ""
 
 
-def _ask(problem, now) -> None:
-    """The on-call steps start, now or when the hours begin."""
+def _ask(problem, now, after=None) -> None:
+    """The on-call steps start, now or when the hours begin. Not before
+    ``after``."""
     from oncall import steps
 
-    problem.looked_at = when.looked_at(problem.rule, problem.team, problem.affected, now)
-    steps.begin_problem(problem, now)
+    at = max(now, after or now)
+    problem.looked_at = when.looked_at(problem.rule, problem.team, problem.affected, at)
+    steps.begin_problem(problem, now, at)
+
+
+def _move(problem, team, now, actor=None) -> None:
+    """To another team, which is asked from step 1. The caller saves."""
+    from oncall import steps
+
+    _event(problem, E.HANDED_OVER, actor=actor, text=f"{problem.team_name} to {team.name}")
+    steps.end_problem(problem)
+    _untake(problem)
+    problem.team, problem.team_name = team, team.name
+    problem.reports.update(team_name=team.name)
+    _ask(problem, now)
+
+
+def _wake(problem, rule, now, *, asked: bool) -> None:
+    """A new report on a problem that nobody took. When its team can't be
+    reached any more it goes to the team of the rule that counts now; when all
+    of the team were asked and it is a while ago, they are asked again."""
+    from oncall import steps
+
+    if problem.status != Problem.NEW:
+        return
+    if not when.reaches_somebody(problem.tenant, problem.team):
+        if rule is None or rule.team_id == problem.team_id:
+            return
+        problem.rule = rule
+        _move(problem, rule.team, now)
+    elif asked or not steps.all_asked(problem, now - ASK_AGAIN):
+        return
+    else:
+        _ask(problem, now)
+    problem.save()
 
 
 def _soon(problem) -> None:
@@ -85,7 +124,10 @@ def _soon(problem) -> None:
 
 def check_limit(user, now=None) -> None:
     since = (now or timezone.now()) - dt.timedelta(hours=1)
-    if ProblemReport.objects.filter(reporter=user, created_at__gt=since).count() >= PER_HOUR:
+    reopened = E.objects.filter(
+        kind=E.REOPENED, report__reporter=user, created_at__gt=since).count()
+    if reopened + ProblemReport.objects.filter(
+            reporter=user, created_at__gt=since).count() >= PER_HOUR:
         raise TooMany(f"At most {PER_HOUR} reports an hour. Try again later, or call the team.")
 
 
@@ -100,7 +142,7 @@ def _candidates(tenant, kind, obj) -> list:
 def report(request, tenant, kind, obj, rule, *, text, affected, since=None, other=False):
     """A user reports ``obj``. ``(report, joined)``: joined when it went to an
     open problem this person may know of."""
-    from .known import visible_ids
+    from .known import open_problems
 
     with transaction.atomic():
         with connection.cursor() as cur:
@@ -109,7 +151,8 @@ def report(request, tenant, kind, obj, rule, *, text, affected, since=None, othe
         known, problem = set(), None
         if not other:
             rows = _candidates(tenant, kind, obj)
-            known = visible_ids(request, tenant, rows)
+            known = {k.problem.pk for k in open_problems(
+                request, tenant, kind.slug, [obj.pk]).get(obj.pk, []) if k.full}
             for row in sorted(rows, key=lambda p: p.pk not in known):
                 row = _lock(row)
                 if row.is_open:
@@ -117,7 +160,8 @@ def report(request, tenant, kind, obj, rule, *, text, affected, since=None, othe
                     break
         said = {"text": text, "affected": affected, "since": since}
         if problem is not None:
-            return _join(request.user, problem, kind, obj, **said), problem.pk in known
+            joined = problem.pk in known
+            return _join(request.user, problem, kind, obj, rule, joined, **said), joined
         return _new(request.user, tenant, kind, obj, rule, **said), False
 
 
@@ -131,7 +175,8 @@ def join(user, problem, *, text="", affected) -> ProblemReport:
         if problem.reports.filter(reporter=user, works_at__isnull=True).exists():
             raise Refused("You already reported this.")
         obj = kind.of_tenant(problem.tenant).filter(pk=problem.object_id).first()
-        return _join(user, problem, kind, obj, text=text, affected=affected, since=None)
+        rule = obj and when.rule_that_answers(problem.tenant, kind, obj)
+        return _join(user, problem, kind, obj, rule, True, text=text, affected=affected, since=None)
 
 
 def _made(user, tenant, problem, number, kind, obj, now, **said) -> ProblemReport:
@@ -153,7 +198,8 @@ def _new(user, tenant, kind, obj, rule, *, affected, **said) -> ProblemReport:
         object_name=str(getattr(obj, kind.name))[:255], site_id=kind.site_of(obj), rule=rule,
         team=rule.team, team_name=rule.team.name, affected=affected, created_at=now)
     problem.save(force_insert=True)
-    made = _made(user, tenant, problem, number, kind, obj, now, affected=affected, **said)
+    made = _made(user, tenant, problem, number, kind, obj, now, affected=affected, rule=rule,
+                 team_name=rule.team.name, **said)
     _event(problem, E.REPORTED, actor=Actor(user), report=made, reporter=True)
     _ask(problem, now)
     problem.save(update_fields=["looked_at"])
@@ -161,41 +207,47 @@ def _new(user, tenant, kind, obj, rule, *, affected, **said) -> ProblemReport:
     return made
 
 
-def _join(user, problem, kind, obj, *, affected, **said) -> ProblemReport:
+def _join(user, problem, kind, obj, rule, knows, *, affected, **said) -> ProblemReport:
+    """``rule``: that of the object now. ``knows``: this person may know that the
+    problem was there before."""
     now = timezone.now()
     made = _made(user, problem.tenant, problem, _number(problem.tenant), kind, obj, now,
-                 affected=affected, **said)
+                 affected=affected, rule=rule or problem.rule,
+                 team_name=problem.team_name if knows or rule is None else rule.team.name, **said)
     _event(problem, E.JOINED, actor=Actor(user), report=made, reporter=True)
-    _raise(problem, affected, now)
+    _wake(problem, rule, now, asked=_raise(problem, affected, now))
     _soon(problem)  # also when nothing follows: the answer takes as long
     return made
 
 
-def _raise(problem, affected, now) -> None:
+def _raise(problem, affected, now) -> bool:
     """More people are affected than was known. Only when it becomes everybody
-    the team is asked again."""
+    the team is asked again: True."""
     if RANK[affected] <= RANK[problem.affected]:
-        return
-    problem.affected = affected
+        return False
+    problem.affected, asked = affected, False
     if affected == EVERYBODY:
         raised = _event(problem, E.RAISED)
         if problem.status == Problem.NEW:
             _ask(problem, now)
+            asked = True
         else:
             tell.after_commit(tell.tell_taker, str(raised.pk))
     problem.save()
+    return asked
 
 
 # ─── the team ────────────────────────────────────────────────────────────────
 
-def take(problem, actor: Actor, *, only_new=False, quiet=False) -> Problem:
+def take(problem, actor: Actor, *, only_new=False, quiet=False, teams=None) -> Problem:
     """``actor`` works on it from now. ``only_new``: not when somebody has it.
-    ``quiet``: the reporters get another message now."""
+    ``quiet``: the reporters get another message now. ``teams``: only while one
+    of these has it."""
     with transaction.atomic():
         problem = _lock(problem) if only_new else _lock_open(problem)
         mine = problem.status == Problem.TAKEN and (
             only_new or (actor.user is not None and problem.taken_by_id == actor.user.pk))
-        if mine or not problem.is_open:
+        if mine or not problem.is_open or (teams is not None and problem.team_id not in teams):
             return problem
         first, now = problem.status == Problem.NEW, timezone.now()
         problem.status, problem.taken_by = Problem.TAKEN, actor.user
@@ -211,19 +263,13 @@ def take(problem, actor: Actor, *, only_new=False, quiet=False) -> Problem:
 
 
 def hand_over(problem, actor: Actor, team) -> Problem:
-    from oncall import steps
-
     with transaction.atomic():
         problem, now = _lock_open(problem), timezone.now()
         if problem.team_id == team.pk:
             raise Refused(f"{team.name} already has this problem.")
         if not when.reaches_somebody(problem.tenant, team):
             raise Refused(f"Nobody in {team.name} can be reached by mail.")
-        _event(problem, E.HANDED_OVER, actor=actor, text=f"{problem.team_name} to {team.name}")
-        steps.end_problem(problem)
-        _untake(problem)
-        problem.team, problem.team_name = team, team.name
-        _ask(problem, now)
+        _move(problem, team, now, actor)
         problem.save()
         _soon(problem)
         return problem
@@ -233,7 +279,11 @@ def ask(problem, actor: Actor, text: str, report=None) -> ProblemEvent:
     """Whoever asks works on it: else the next person of the team gets a mail."""
     with transaction.atomic():
         take(problem, actor, only_new=True, quiet=report is None)
-        event = _event(_lock_open(problem), E.ASKED, actor=actor, report=report, text=text)
+        problem = _lock_open(problem)
+        event = _event(problem, E.ASKED, actor=actor, report=report, text=text)
+        if report is None:
+            event.asked_of = list(problem.reports.values_list("pk", flat=True))
+            event.save(update_fields=["asked_of"])
         tell.after_commit(tell.tell_reporters, str(event.pk))
         return event
 
@@ -277,8 +327,11 @@ def merge(problem, actor: Actor, into) -> Problem:
         problem, into, now = locked[problem.pk], locked[into.pk], timezone.now()
         if not problem.is_open or not into.is_open:
             raise Refused("Both problems must be open.")
-        ProblemEvent.objects.filter(problem=problem, report__isnull=False).update(problem=into)
-        ProblemReport.objects.filter(problem=problem).update(problem=into)
+        # What was asked and answered goes with the reports.
+        ProblemEvent.objects.filter(problem=problem).filter(
+            Q(report__isnull=False) | Q(kind=E.ASKED)).update(problem=into)
+        ProblemReport.objects.filter(problem=problem).update(
+            problem=into, team_name=into.team_name)
         problem.status, problem.solved_at, problem.merged_into = Problem.DUPLICATE, now, into
         problem.save()
         _event(problem, E.MERGED, actor=actor, text=f"Into {into.code}")
@@ -288,13 +341,13 @@ def merge(problem, actor: Actor, into) -> Problem:
         return into
 
 
-def _open_again(problem, now) -> None:
+def _open_again(problem, now, after=None) -> None:
     if problem.team is None:
         raise Refused("The team of this problem was deleted. Report it again.")
     _untake(problem)
     problem.solved_at, problem.solved_text = None, ""
     problem.public_message, problem.message_at = "", None
-    _ask(problem, now)
+    _ask(problem, now, after)
     problem.save()
     _soon(problem)
 
@@ -354,7 +407,19 @@ def can_reopen(report, now=None) -> bool:
             and report.problem.status != Problem.DUPLICATE)
 
 
+def _not_before(problem, user, now):
+    """A reporter who opens and closes it in turn doesn't mail the team each
+    time."""
+    from oncall import steps
+
+    again = problem.events.filter(
+        kind=E.REOPENED, report__reporter=user, created_at__gt=now - 2 * REOPEN_ASKS).exists()
+    last = steps.last_asked(problem) if again else None
+    return last and last + REOPEN_ASKS
+
+
 def reopen_report(report, user) -> None:
+    check_limit(user)
     with transaction.atomic():
         problem, now = _lock(report.problem), timezone.now()
         report.refresh_from_db()
@@ -363,9 +428,10 @@ def reopen_report(report, user) -> None:
             raise Refused("This report is open.")
         if not can_reopen(report, now):
             raise Refused("It was closed more than 7 days ago. Report the problem again.")
+        after = None if problem.is_open else _not_before(problem, user, now)
         problem.reports.filter(reporter=user).update(works_at=None)
         _event(problem, E.REOPENED, actor=Actor(user), report=report, reporter=True)
         if not problem.is_open:
-            _open_again(problem, now)
+            _open_again(problem, now, after)
         else:
             tell.after_commit(tell.tell_taker, str(problem.events.latest("created_at").pk))

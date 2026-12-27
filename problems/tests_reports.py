@@ -249,6 +249,8 @@ class ReporterMailTests(Base):
         self.do(f"{P}{p.pk}/ask/", 200, text="Which port?",
                 report_id=str(p.reports.get(reporter__username="bob").pk))
         self.assertIn("Which port?", mail.outbox[0].body)
+        self.assertIn("Network wrote to you about the problem you reported.", mail.outbox[0].body)
+        self.assertTrue(mail.outbox[0].subject.startswith("Message about P-"))
         self.assertEqual(self.to(), ["bob"])
         self.do(f"{P}{p.pk}/solve/", 200, text="New cable")
         self.assertIn("New cable", mail.outbox[0].body)

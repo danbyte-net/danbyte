@@ -207,7 +207,8 @@ class Problem(models.Model):
 
     @property
     def protected_label(self) -> str:
-        return f"problem {self.code}"
+        # Whoever deletes a team may not know of the problem: no number.
+        return "reported problems"
 
     def first_report(self):
         return self.reports.order_by("created_at", "number").first()
@@ -227,6 +228,13 @@ class ProblemReport(models.Model):
     object_type = models.CharField(max_length=32, choices=KIND_CHOICES)
     object_id = models.UUIDField()
     object_name = models.CharField(max_length=255, blank=True, default="")
+    #: The rule of that object at the time. Whoever may not know of its problems
+    #: doesn't after a merge either (problems.known).
+    rule = models.ForeignKey(
+        ProblemRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    #: Who has it, as far as the reporter knows: not that an earlier report had
+    #: been handed to another team before.
+    team_name = models.CharField(max_length=128, blank=True, default="")
     source = models.CharField(max_length=16, default=DANBYTE)
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=forget_person, null=True, blank=True,
@@ -286,6 +294,8 @@ class ProblemEvent(models.Model):
     #: The report it is about. A question without one is for every reporter.
     report = models.ForeignKey(
         ProblemReport, on_delete=models.CASCADE, null=True, blank=True, related_name="events")
+    #: The reports a question to everybody is for. A merge brings others.
+    asked_of = ArrayField(models.UUIDField(), default=list, blank=True, editable=False)
     text = models.TextField(blank=True, default="")
 
     class Meta:
