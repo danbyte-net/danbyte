@@ -58,7 +58,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import roster, takeover, workday
+from . import feed, roster, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -443,7 +443,7 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     serializer_class = TeamSerializer
     # Taking over is decided in oncall.takeover: people of the team may.
     rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
-                       "give_back": "view"}
+                       "give_back": "view", "calendar_link": "view"}
 
     @extend_schema(summary="Send a test mail to the person on call now", request=None,
                    responses=OpenApiTypes.OBJECT)
@@ -472,6 +472,17 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         team = self.get_object()
         takeover.give_back(request, team, shift_line)
         return self._now(request, team)
+
+    @extend_schema(methods=["GET"], responses=feed.LINK, summary="Your calendar link to a team")
+    @extend_schema(methods=["POST"], request=None, responses={201: feed.NEW_LINK},
+                   summary="Make a calendar link to a team")
+    @extend_schema(methods=["DELETE"], responses={204: None},
+                   summary="Remove your calendar link to a team")
+    @action(detail=True, methods=["get", "post", "delete"], url_path="calendar-link")
+    def calendar_link(self, request, pk=None):
+        """Your own link: nobody else's changes. A new one ends the one before."""
+        team = self.get_object()
+        return feed.answer(request, team.tenant, team)
 
     def _now(self, request, team) -> Response:
         return Response(roster.now_of(

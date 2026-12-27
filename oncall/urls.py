@@ -2,7 +2,7 @@
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
-from . import alerts_api, api, links
+from . import alerts_api, api, feed, links
 
 router = SimpleRouter()
 router.register(r"teams", api.TeamViewSet, basename="oncall-team")
@@ -19,5 +19,7 @@ urlpatterns = [
     path("alerts/", alerts_api.alerts, name="oncall-alerts"),
     path("acknowledge/look/", links.look, name="oncall-link-look"),
     path("acknowledge/", links.acknowledge, name="oncall-link-acknowledge"),
+    path("calendar-link/", feed.own_link, name="oncall-calendar-link"),
+    path("calendar.ics", feed.calendar_ics, name="oncall-calendar-ics"),
     *router.urls,
 ]

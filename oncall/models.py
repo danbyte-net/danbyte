@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.deletion import CASCADE, SET_NULL, ProtectedError
@@ -466,3 +467,30 @@ class ChannelPost(models.Model):
                 fields=["channel", "team", "problem", "at"], name="uniq_channelpost",
                 nulls_distinct=False),
         ]
+
+
+class CalendarLink(models.Model):
+    """The calendar link of one person: to the shifts of ``team``, or to their own
+    in every team of the tenant. A calendar program can't sign in, so the link
+    itself is the key (:mod:`oncall.feed`)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="oncall_calendar_links")
+    team = models.ForeignKey(
+        OnCallTeam, on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+        help_text="Empty = the person's own shifts.")
+    #: SHA-256 of the key. The key itself is shown once, when it is made.
+    key_hash = models.CharField(max_length=64, unique=True, editable=False)
+    made_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "on-call calendar link"
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "user", "team"], name="uniq_calendarlink",
+                                    nulls_distinct=False),
+        ]
+
+    def __str__(self) -> str:
+        return f"Calendar link from {self.made_at:%Y-%m-%d}"
