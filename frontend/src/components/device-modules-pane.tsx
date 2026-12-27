@@ -129,6 +129,15 @@ function ModuleStatusCell({
   )
 }
 
+/** Instead of a module, in a bay that a wide one in another bay fills. */
+function CoveredBy({ by }: { by: NonNullable<ModuleBayRow["covered_by"]> }) {
+  return (
+    <span className="text-muted-foreground">
+      Covered by {by.module_type} in {by.bay}
+    </span>
+  )
+}
+
 /** The device's module bays and what's installed in them. Installing a
  * module stamps its interfaces onto the device ({module} → bay position);
  * removing it takes them away again. */
@@ -213,6 +222,8 @@ export function DeviceModulesPane({
                       >
                         {b.module.module_type.name}
                       </Link>
+                    ) : b.covered_by ? (
+                      <CoveredBy by={b.covered_by} />
                     ) : (
                       <span className="flex items-center gap-2 text-muted-foreground">
                         {b.suggested_type ? (
@@ -241,7 +252,14 @@ export function DeviceModulesPane({
                     {b.module?.serial_number || "-"}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    {b.description || "-"}
+                    {b.module && b.covered_by ? (
+                      <Badge variant="warning">
+                        Overlaps {b.covered_by.module_type} in{" "}
+                        {b.covered_by.bay}
+                      </Badge>
+                    ) : (
+                      b.description || "-"
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center justify-end gap-2">
@@ -270,7 +288,7 @@ export function DeviceModulesPane({
                           >
                             Remove
                           </Button>
-                        ) : (
+                        ) : b.covered_by ? null : (
                           <span className="flex items-center gap-2">
                             {b.suggested_type && (
                               <Button

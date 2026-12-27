@@ -134,6 +134,10 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
       ),
     },
     { label: "Part number", value: mono(m.part_number) },
+    {
+      label: "Bays it fills",
+      value: <span className="num">{m.bay_width ?? 1}</span>,
+    },
     { label: "Cooling", value: <CoolingMethodText value={m.cooling_method} /> },
     {
       label: "Installed",

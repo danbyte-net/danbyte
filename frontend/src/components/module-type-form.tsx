@@ -44,6 +44,7 @@ export function ModuleTypeForm({
   const [coolingMethod, setCoolingMethod] = useState<string | null>(
     moduleType?.cooling_method || null
   )
+  const [bayWidth, setBayWidth] = useState(String(moduleType?.bay_width ?? 1))
   const [description, setDescription] = useState(moduleType?.description ?? "")
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export function ModuleTypeForm({
     setManufacturerId(moduleType.manufacturer?.id ?? null)
     setPartNumber(moduleType.part_number)
     setCoolingMethod(moduleType.cooling_method || null)
+    setBayWidth(String(moduleType.bay_width ?? 1))
     setDescription(moduleType.description)
     reset()
   }, [moduleType, reset])
@@ -70,6 +72,7 @@ export function ModuleTypeForm({
         manufacturer_id: manufacturerId,
         part_number: partNumber.trim(),
         cooling_method: coolingMethod ?? "",
+        bay_width: Number(bayWidth) || 1,
         description: description.trim(),
       }
       return saveObject<ModuleType>({
@@ -140,6 +143,13 @@ export function ModuleTypeForm({
             placeholder="Unspecified"
             options={choices.cooling_method}
             error={fieldErrors.cooling_method}
+          />
+          <FormText
+            label="Bays it fills"
+            type="number"
+            value={bayWidth}
+            onChange={setBayWidth}
+            error={fieldErrors.bay_width}
           />
         </div>
       </FormSection>

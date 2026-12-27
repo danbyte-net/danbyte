@@ -5287,6 +5287,8 @@ export interface ModuleType {
   faceplate: FaceplateDoc | null
   /** How the module is cooled (#434); "" = not recorded. */
   cooling_method?: string
+  /** How many bays it fills, counting its own. */
+  bay_width?: number
   /** Its 3D model's download URL, posed at a chassis' `bay:` anchor. */
   model_3d?: string | null
   model_3d_fit?: Model3DFit
@@ -5318,6 +5320,7 @@ export interface ModuleTypeWritePayload {
   name: string
   manufacturer_id?: string | null
   part_number?: string
+  bay_width?: number
   cooling_method?: string
   description?: string
   tag_ids?: number[]
@@ -5830,6 +5833,8 @@ export interface ModuleBayRow {
   description: string
   /** Installed module, or null when the bay is empty. */
   module: InstalledModuleMini | null
+  /** The wide module in another bay that fills this one too. */
+  covered_by?: { module_id: string; bay: string; module_type: string } | null
   /** Part numbers of the module types that fit, from the type's bay
    * template - offered first on install. */
   suggested_modules?: string[]
