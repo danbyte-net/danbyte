@@ -61,6 +61,15 @@ describe("isHitOnly", () => {
     const hit = new THREE.Mesh(box, new THREE.MeshBasicMaterial())
     hit.material.visible = false
     expect(isHitOnly(hit)).toBe(true)
+    // A stack member's box: visible to the pointer, drawing nothing.
+    const member = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+    })
+    expect(isHitOnly(new THREE.Mesh(box, member))).toBe(true)
+    // One that writes depth hides what is behind it on purpose.
+    const mask = new THREE.MeshBasicMaterial({ colorWrite: false })
+    expect(isHitOnly(new THREE.Mesh(box, mask))).toBe(false)
     expect(isHitOnly(new THREE.Mesh(box, new THREE.MeshBasicMaterial()))).toBe(
       false
     )
