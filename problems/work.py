@@ -360,6 +360,34 @@ def at_fault(problem, actor: Actor, chosen, seen) -> Problem:
         return problem
 
 
+def note_set(problem, actor: Actor, change_set, kind) -> ProblemEvent:
+    event = _event(problem, kind, actor=actor)
+    event.change_set = change_set
+    event.save(update_fields=["change_set"])
+    return event
+
+
+def link_set(problem, actor: Actor, change_set):
+    """``change_set``: one this person may view, or what makes a new one. The
+    set."""
+    with transaction.atomic():
+        problem, made = _lock_with_parts(problem), callable(change_set)
+        if made:
+            change_set = change_set()
+        _row, new = problem.change_sets.get_or_create(change_set=change_set)
+        if new:
+            note_set(problem, actor, change_set, E.SET_MADE if made else E.SET_LINKED)
+        return change_set
+
+
+def unlink_set(problem, actor: Actor, change_set) -> Problem:
+    with transaction.atomic():
+        problem = _lock_with_parts(problem)
+        if problem.change_sets.filter(change_set=change_set).delete()[0]:
+            note_set(problem, actor, change_set, E.SET_UNLINKED)
+        return problem
+
+
 def message(problem, actor: Actor, text: str) -> Problem:
     with transaction.atomic():
         if text:
@@ -406,6 +434,9 @@ def merge(problem, actor: Actor, into) -> Problem:
         problem.status, problem.solved_at, problem.merged_into = Problem.DUPLICATE, now, into
         problem.save()
         parts.copy_suspected(problem, into)
+        for row in problem.change_sets.all():
+            into.change_sets.get_or_create(change_set=row.change_set)
+        problem.change_sets.all().delete()
         _event(problem, E.MERGED, actor=actor, text=f"Into {into.code}")
         _event(into, E.MERGED, actor=actor, text=f"{problem.code} added")
         _raise(into, problem.affected, now)
