@@ -30,6 +30,7 @@ from django.conf import settings
 
 from core.ssrf import safe_post  # SSRF-guarded outbound
 
+from . import pagerduty
 from .channel_filters import (
     Place,
     ids_of,
@@ -949,7 +950,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             key = cfg.get("routing_key")
             if key:
                 _post(
-                    "https://events.pagerduty.com/v2/enqueue",
+                    pagerduty.events_url(cfg),
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if payload.get("resolved") else "trigger",
@@ -1346,23 +1347,26 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     elif kind == "pagerduty":
         key = cfg.get("routing_key")
         if key:
-            _post(
-                "https://events.pagerduty.com/v2/enqueue",
-                json={
-                    "routing_key": key,
-                    "event_action": "resolve" if event == "resolved" else "trigger",
-                    "dedup_key": alert.dedup_key,
-                    "payload": {
-                        "summary": text,
-                        "severity": _PD_SEV.get(alert.severity, "warning"),
-                        "source": ip,
-                        "component": alert.kind,
+            from .pagerduty_sync import reported
+
+            with reported(channel, alert, event):
+                _post(
+                    pagerduty.events_url(cfg),
+                    json={
+                        "routing_key": key,
+                        "event_action": "resolve" if event == "resolved" else "trigger",
+                        "dedup_key": alert.dedup_key,
+                        "payload": {
+                            "summary": text,
+                            "severity": _PD_SEV.get(alert.severity, "warning"),
+                            "source": ip,
+                            "component": alert.kind,
+                        },
+                        **({"links": [{"href": url, "text": "View in Danbyte"}]} if url else {}),
                     },
-                    **({"links": [{"href": url, "text": "View in Danbyte"}]} if url else {}),
-                },
-                timeout=timeout,
-                proxies=proxies,
-            )
+                    timeout=timeout,
+                    proxies=proxies,
+                )
     elif kind == "webhook":
         if cfg.get("url"):
             payload = _alert_payload(alert, event, ip)
@@ -1901,7 +1905,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             # A folded page resolves with the root's own alert.
             return
         _post(
-            "https://events.pagerduty.com/v2/enqueue",
+            pagerduty.events_url(cfg),
             json={
                 "routing_key": key,
                 "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1980,4 +1984,10 @@ def send_test(channel) -> None:
         log.info("test email for channel %s → %s", channel.name, recipients)
         return
 
-    _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+    def send():
+        _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+
+    if channel.kind == "pagerduty":
+        pagerduty.test(channel, send)
+    else:
+        send()

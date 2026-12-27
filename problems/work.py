@@ -38,12 +38,14 @@ class TooMany(Refused):
 # ─── small parts ─────────────────────────────────────────────────────────────
 
 class Actor:
-    """Who does something: an account, or a contact with a link from a mail."""
+    """Who does something: an account, a contact with a link from a mail, or
+    somebody in another system, of whom there is only a ``name``."""
 
-    def __init__(self, user=None, contact=None):
+    def __init__(self, user=None, contact=None, name=""):
         self.contact = contact
         self.user = user or (contact.user if contact is not None else None)
-        self.name = full_name(user) if user is not None else contact.name
+        self.name = (full_name(user) if user is not None
+                     else contact.name if contact is not None else name)
 
 
 def _event(problem, kind, *, actor=None, report=None, text="", reporter=False) -> ProblemEvent:

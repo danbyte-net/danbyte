@@ -227,6 +227,15 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         stops="A changed rotation then also changes the past in the schedule.",
     ),
     ScheduledTask(
+        unit="danbyte-pagerduty",
+        commands=("pagerduty_sync",),
+        every=MINUTE,
+        title="PagerDuty",
+        does="Reads who acknowledged an alert in PagerDuty, and sends what PagerDuty missed.",
+        stops="An alert acknowledged in PagerDuty stays open here. What PagerDuty did not take is "
+              "not sent again.",
+    ),
+    ScheduledTask(
         unit="danbyte-external-sync",
         commands=("external_sync",),
         every=MINUTE,

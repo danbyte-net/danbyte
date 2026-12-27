@@ -84,6 +84,11 @@ A line on top of the on-call page says when no mails can go out, with a link to 
 Add the team to a [Microsoft Teams channel](notifications.md#microsoft-teams) as well. Each alert then mentions the person on call, with a button to acknowledge.
 The mails are what goes on to the next person when nobody acknowledges, so keep the email channel.
 
+### In PagerDuty
+
+When PagerDuty calls your people, add a [PagerDuty channel](notifications.md#pagerduty). An alert acknowledged on one side is acknowledged on the other,
+and the mails stop too.
+
 ### If nobody acknowledges
 
 | Mail to | When |

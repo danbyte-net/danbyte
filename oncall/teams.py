@@ -179,6 +179,13 @@ def _turns(now) -> int:
     return n
 
 
+def problem_text(p) -> str:
+    """A reported problem in one line, for a chat or a pager."""
+    at = f" at {plain(p.site.name)}" if p.site else ""
+    return (f"Reported problem {p.code}: {plain(p.object_name)}{at}. "
+            f"Affected: {p.get_affected_display()}.")
+
+
 def post_problems(tenant_id=None, now=None) -> int:
     """Reported problems, when the people on call are asked too: at once, or when
     the hours of the rule begin."""
@@ -199,11 +206,8 @@ def post_problems(tenant_id=None, now=None) -> int:
         for p in rows:
             if p.team_id not in teams or p.tenant_id != channel.tenant_id:
                 continue
-            at = f" at {plain(p.site.name)}" if p.site else ""
-            text = (f"Reported problem {p.code}: {plain(p.object_name)}{at}. "
-                    f"Affected: {p.get_affected_display()}.")
-            n += _once(channel, p.team, p.looked_at, lambda c=channel, p=p, t=text: post_card(
-                c, t, on_call([p.team], now), path=f"/monitoring/problems/{p.pk}",
+            n += _once(channel, p.team, p.looked_at, lambda c=channel, p=p: post_card(
+                c, problem_text(p), on_call([p.team], now), path=f"/monitoring/problems/{p.pk}",
                 action="Open the problem"), problem=p)
     return n
 

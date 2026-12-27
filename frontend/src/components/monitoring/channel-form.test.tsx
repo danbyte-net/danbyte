@@ -126,6 +126,54 @@ describe("ChannelForm credentials", () => {
 
 const TEAM = { id: "t1", name: "Network", color: "#2563eb" }
 
+describe("ChannelForm for PagerDuty (#245)", () => {
+  const pagerduty = (over: Partial<NotificationChannel> = {}) =>
+    channel({
+      kind: "pagerduty",
+      routing_key_set: true,
+      config: { region: "eu" },
+      ...over,
+    })
+  const save = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save channel" }))
+    await waitFor(() => expect(apiMock).toHaveBeenCalled())
+    return sentBody()
+  }
+
+  it("keeps the region and sends a new API key", async () => {
+    renderForm(pagerduty({ oncall_teams: [TEAM] }))
+    const box = screen.getByLabelText("API key")
+    expect(box).toHaveProperty("type", "password")
+    expect(box).toHaveProperty("required", false)
+    fireEvent.change(box, { target: { value: " abc " } })
+    const body = await save()
+    expect(body.config).toEqual({ region: "eu", api_key: "abc" })
+    expect(body.oncall_team_ids).toEqual(["t1"])
+    expect(body.oncall_problems).toBe(true)
+  })
+
+  it("keeps a stored API key, and removes it when asked", async () => {
+    renderForm(pagerduty({ api_key_set: true }))
+    expect(screen.getByLabelText("API key")).toHaveProperty("value", "")
+    expect((await save()).config).toEqual({ region: "eu" })
+    apiMock.mockClear()
+    fireEvent.click(screen.getByLabelText("Remove the stored API key"))
+    expect((await save()).config).toEqual({ region: "eu", api_key: "" })
+  })
+
+  it("says why acknowledgements are not read", () => {
+    renderForm(
+      pagerduty({
+        api_key_set: true,
+        sync_error: "PagerDuty doesn't accept the API key.",
+      })
+    )
+    expect(
+      screen.getByText("PagerDuty doesn't accept the API key.")
+    ).toBeTruthy()
+  })
+})
+
 describe("ChannelForm on call (#245)", () => {
   it("needs no address when a team is on call", () => {
     renderForm(

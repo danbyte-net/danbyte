@@ -69,7 +69,16 @@ const idsOf = (rows: readonly { id: string }[] | undefined) =>
 
 const URL_KINDS: ChannelKind[] = ["slack", "teams", "discord", "webhook"]
 /** The kinds that can tell the person on call. */
-const ONCALL_KINDS: ChannelKind[] = ["email", "teams"]
+const ONCALL_KINDS: ChannelKind[] = ["email", "teams", "pagerduty"]
+
+/** What on-call teams do on a channel of this kind. */
+const TEAMS_INFO: Partial<Record<ChannelKind, string>> = {
+  email: "The person on call in each team gets the mail.",
+  teams:
+    "The person on call in each team is mentioned in alerts, with a button to acknowledge.",
+  pagerduty:
+    "Problems that users report to these teams open an incident too. Alerts don't need a team here.",
+}
 
 export function ChannelForm({
   channel,
@@ -100,6 +109,10 @@ export function ChannelForm({
   const [routingKey, setRoutingKey] = useState("")
   const urlStored = channel?.url_set ?? false
   const keyStored = channel?.routing_key_set ?? false
+  const [region, setRegion] = useState(cfg.region === "eu" ? "eu" : "us")
+  const [apiKey, setApiKey] = useState("")
+  const [removeApiKey, setRemoveApiKey] = useState(false)
+  const apiKeyStored = channel?.api_key_set ?? false
   const [chatId, setChatId] = useState(String(cfg.chat_id ?? ""))
   const [threadId, setThreadId] = useState(String(cfg.message_thread_id ?? ""))
   // Write-only: a stored token never comes back, so blank means "keep it".
@@ -132,6 +145,8 @@ export function ChannelForm({
   // A channel's target is one field to the server; this one says which it is.
   const topicError =
     "config" in fieldErrors && fieldErrors.config.includes("message_thread_id")
+  const apiKeyError =
+    "config" in fieldErrors && fieldErrors.config.includes("API key")
   const [teamIds, setTeamIds] = useState(() => idsOf(channel?.oncall_teams))
   const [siteIds, setSiteIds] = useState(() => idsOf(channel?.sites))
   const [roleIds, setRoleIds] = useState(() => idsOf(channel?.roles))
@@ -158,7 +173,15 @@ export function ChannelForm({
   const buildConfig = (): Record<string, unknown> => {
     if (URL_KINDS.includes(kind)) return url.trim() ? { url: url.trim() } : {}
     if (kind === "pagerduty")
-      return routingKey.trim() ? { routing_key: routingKey.trim() } : {}
+      return {
+        region,
+        ...(routingKey.trim() ? { routing_key: routingKey.trim() } : {}),
+        ...(apiKey.trim()
+          ? { api_key: apiKey.trim() }
+          : removeApiKey
+            ? { api_key: "" }
+            : {}),
+      }
     if (kind === "telegram")
       return {
         chat_id: chatId.trim(),
@@ -176,12 +199,8 @@ export function ChannelForm({
 
   const teamsField = seesTeams && (
     <Field
-      label="On-call teams"
-      info={
-        kind === "teams"
-          ? "The person on call in each team is mentioned in alerts, with a button to acknowledge."
-          : "The person on call in each team gets the mail."
-      }
+      label={kind === "pagerduty" ? "Problems reported to" : "On-call teams"}
+      info={TEAMS_INFO[kind]}
       error={fieldErrors.oncall_team_ids}
     >
       <IdMultiSelect
@@ -226,7 +245,8 @@ export function ChannelForm({
             ? teamIds
             : undefined,
         oncall_turns: kind === "teams" && teamIds.length > 0 && tellTurns,
-        oncall_problems: tellProblems,
+        // On a PagerDuty channel the teams are there for nothing else.
+        oncall_problems: kind === "pagerduty" || tellProblems,
         site_ids: siteIds,
         role_ids: roleIds,
         tag_ids: tagIds,
@@ -344,20 +364,58 @@ export function ChannelForm({
             )}
 
             {kind === "pagerduty" && (
-              <FormText
-                label="Routing key"
-                required={!keyStored}
-                type="password"
-                autoComplete="new-password"
-                mono
-                value={routingKey}
-                onChange={setRoutingKey}
-                placeholder={
-                  keyStored ? "Stored - type to replace" : "R0123456789ABCDEF…"
-                }
-                hint="PagerDuty Events API v2 integration key"
-                error={fieldErrors.config}
-              />
+              <>
+                <FormSelect
+                  label="Region"
+                  value={region}
+                  onChange={(v) => setRegion(v === "eu" ? "eu" : "us")}
+                  options={[
+                    { value: "us", label: "United States" },
+                    { value: "eu", label: "Europe" },
+                  ]}
+                  info="Where your PagerDuty account is. The address of a European account ends in eu.pagerduty.com."
+                />
+                <FormText
+                  label="Integration key"
+                  required={!keyStored}
+                  type="password"
+                  autoComplete="new-password"
+                  mono
+                  value={routingKey}
+                  onChange={setRoutingKey}
+                  placeholder={
+                    keyStored
+                      ? "Stored - type to replace"
+                      : "R0123456789ABCDEF…"
+                  }
+                  info="Sends alerts to a service in PagerDuty. You find it on the service, under Integrations, on an Events API v2 integration."
+                  error={apiKeyError ? undefined : fieldErrors.config}
+                />
+                <FormText
+                  label="API key"
+                  hint="optional"
+                  type="password"
+                  autoComplete="new-password"
+                  mono
+                  value={apiKey}
+                  onChange={setApiKey}
+                  placeholder={apiKeyStored ? "Stored - type to replace" : ""}
+                  info="With it, an incident acknowledged in PagerDuty is acknowledged here too. Make a read-only key in PagerDuty under Integrations, API Access Keys."
+                  error={
+                    apiKeyError
+                      ? fieldErrors.config
+                      : channel?.sync_error || undefined
+                  }
+                />
+                {apiKeyStored && !apiKey.trim() && (
+                  <FormCheckbox
+                    label="Remove the stored API key"
+                    checked={removeApiKey}
+                    onChange={setRemoveApiKey}
+                  />
+                )}
+                {teamsField}
+              </>
             )}
 
             {kind === "telegram" && (

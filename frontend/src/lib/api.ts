@@ -13507,22 +13507,26 @@ export interface NotificationChannel {
   match_prefix: string | null
   match_ip: string | null
   match_device: string | null
-  /** Email: their person on call gets the mail. Microsoft Teams: is mentioned
-   *  (#245). */
+  /** Email: their person on call gets the mail. Microsoft Teams: is mentioned.
+   *  PagerDuty: gets the problems reported to them (#245). */
   oncall_teams?: { id: string; name: string; color: string }[]
   /** Microsoft Teams: a message when somebody else comes on call. */
   oncall_turns?: boolean
-  /** Microsoft Teams: a message for each problem reported to the teams. */
+  /** Microsoft Teams and PagerDuty: also the problems reported to the teams. */
   oncall_problems?: boolean
   /** Only alerts of these. Empty is no limit. */
   sites?: { id: string; name: string }[]
   roles?: { id: string; name: string; color?: string }[]
   tags?: Tag[]
   /** Credentials are write-only; reads only say whether one is stored. The
-   *  webhook `url` and PagerDuty `routing_key` are sent inside `config`. */
+   *  webhook `url` and PagerDuty `routing_key` and `api_key` are sent inside
+   *  `config`. */
   bot_token_set: boolean
   url_set: boolean
   routing_key_set: boolean
+  api_key_set?: boolean
+  /** PagerDuty: why acknowledgements can't be read from there now. */
+  sync_error?: string
   auto_created: boolean
   created_at: string
   updated_at: string
