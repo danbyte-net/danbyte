@@ -106,6 +106,18 @@ describe("the subscriptions", () => {
   })
 })
 
+it("doesn't say the state of a subscription without access", async () => {
+  listed = [
+    subscription("a", "Prod", true),
+    { ...subscription("b", "Lab", true), state: "", gone: true },
+  ]
+  mountWithRouter(() => <AzureSubscriptions source={SOURCE} onChosen={noop} />)
+  const row = (await screen.findByText("No access")).closest("tr")
+  expect(row?.textContent).toContain("Lab")
+  expect(row?.textContent).not.toContain("Enabled")
+  expect(screen.getByText("-").closest("tr")).toBe(row)
+})
+
 describe("a virtual network in the change list", () => {
   const change = (more: Partial<VirtChange>): Partial<VirtChange> => ({
     id: "x",

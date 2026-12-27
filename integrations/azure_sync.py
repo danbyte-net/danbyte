@@ -105,8 +105,10 @@ def subscription_rows(source, *, user) -> list[dict]:
             source=source, prefix_links__isnull=False).distinct().values_list(
             "ext_key", flat=True):
         networks[key.partition("/")[0]] += 1
-    return [{"id": s["id"], "name": s["name"], "state": s["product"], "gone": s["gone"],
-             "chosen": s["chosen"], "networks": networks[s["id"]], "machines": machines[s["id"]]}
+    # The state is what Azure said last: without access nobody knows it now.
+    return [{"id": s["id"], "name": s["name"], "state": "" if s["gone"] else s["product"],
+             "gone": s["gone"], "chosen": s["chosen"],
+             "networks": networks[s["id"]], "machines": machines[s["id"]]}
             for s in source.services]
 
 

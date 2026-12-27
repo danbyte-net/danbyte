@@ -467,6 +467,17 @@ class ChoosingTests(SyncCase):
         self.fake.unreadable = {TEST}
         self.assertIn("Can't be read: Test.", self.look().data["detail"])
 
+    def test_the_state_of_one_without_access_is_unknown(self):
+        self.fake.subscriptions.pop(TEST)
+        self.look()
+        rows = self.client.get(f"{self.url}services/").data["results"]
+        self.assertEqual([(r["name"], r["state"], r["gone"]) for r in rows],
+                         [("Production", "Enabled", False), ("Test", "", True)])
+        self.fake.subscriptions[TEST] = "Test"
+        self.look()
+        rows = self.client.get(f"{self.url}services/").data["results"]
+        self.assertEqual({r["state"] for r in rows}, {"Enabled"})
+
     def test_nothing_is_read_until_one_is_chosen(self):
         self.choose([])
         self.fake.sent.clear()

@@ -19030,7 +19030,7 @@ export interface DatalixService {
 export interface AzureSubscription {
   id: string
   name: string
-  /** As Azure writes it: Enabled, Disabled, Warned. */
+  /** As Azure writes it: Enabled, Disabled, Warned. "" without access. */
   state: string
   gone: boolean
   /** Null until somebody decides. */

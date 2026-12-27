@@ -131,10 +131,12 @@ export function AzureSubscriptions({
       header: "State in Azure",
       enableSorting: false,
       cell: ({ row: { original: s } }) =>
-        s.state && (
+        s.state ? (
           <Badge variant={s.state === "Enabled" ? "success" : "warning"}>
             {s.state}
           </Badge>
+        ) : (
+          <span className="text-muted-foreground">-</span>
         ),
     },
     {
