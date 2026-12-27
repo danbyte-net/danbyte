@@ -11,9 +11,12 @@ import { detectRenderQuality, storedQualitySetting } from "@/lib/render-quality"
 import type { RenderQuality } from "@/lib/render-quality"
 import { cn } from "@/lib/utils"
 
+import { lightBareMetal } from "./bare-metal"
 import { CameraRig } from "./camera-rig"
 import { PortPickPrecedence } from "./port-pick"
 import { RenderStatsProbe, renderStatsOn } from "./render-stats"
+
+lightBareMetal()
 
 /**
  * The stage every 3D view in this folder stands on - the room, one rack,
@@ -92,8 +95,16 @@ export function stageLight(quality: RenderQuality): {
   environment: number
   toneMapping: THREE.ToneMapping | null
 } {
+  // An ambient light of π would show a surface at its own colour, and light
+  // metal would then be lost against a white page.
   if (quality === "flat")
-    return { ambient: 1.15, key: 0, fill: 0, environment: 0, toneMapping: null }
+    return {
+      ambient: 2,
+      key: 0,
+      fill: 0,
+      environment: 0,
+      toneMapping: null,
+    }
   if (quality === "high")
     return {
       ambient: 0.3,
