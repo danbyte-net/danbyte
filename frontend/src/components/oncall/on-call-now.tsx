@@ -95,11 +95,16 @@ function TeamCard({ team: t }: { team: OnCallNowTeam }) {
       data-team={t.name}
       className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px]"
     >
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      {/* The buttons stand here, so the name has the width of the card. The
+          height is that of a button, also without one. */}
+      <div className="flex min-h-6 min-w-0 items-center gap-2">
         <TeamLink team={t} />
         {t.rotation && (
           <span className="truncate text-muted-foreground">{t.rotation}</span>
         )}
+        <span className="ml-auto shrink-0">
+          <TakeOverButtons team={t} />
+        </span>
       </div>
       <div className="flex min-w-0 items-center gap-3">
         {t.state === "on" && t.contact && (
@@ -118,17 +123,16 @@ function TeamCard({ team: t }: { team: OnCallNowTeam }) {
             )}
           </div>
           {t.cover?.instead_of && t.state === "on" && (
-            <p>
+            <p className="truncate">
               <InsteadOf cover={t.cover} />
             </p>
           )}
           {t.end && (
-            <p className="num text-muted-foreground">Until {when(t.end)}</p>
+            <p className="num truncate text-muted-foreground">
+              Until {when(t.end)}
+            </p>
           )}
         </div>
-        <span className="ml-auto self-start">
-          <TakeOverButtons team={t} />
-        </span>
       </div>
       {(reach?.phone || reach?.email) && (
         <div className="grid min-w-0 gap-1">
