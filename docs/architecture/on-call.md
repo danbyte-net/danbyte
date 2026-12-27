@@ -117,6 +117,18 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 `AlertDelivery` and `OnCallAlert` are not in the change log: they are a log themselves, one row per message. Changes to a team and to a channel are in it, also the teams, sites, roles and tags of a channel.
 
+## Microsoft Teams {#teams}
+
+`oncall/teams.py`. Everything goes through the webhook of the channel, so there is no Teams app to install.
+
+- A mention is an `msteams` entity on the Adaptive Card. Its id is the preference `teams_address`, or else the email address of the contact.
+- **Acknowledge** opens `/alerts?ack_ids=…`, which asks to sign in and to confirm. The link in a mail belongs to one person; everybody in the
+  channel sees this one, so it carries no right of its own. More than 40 alerts don't fit in an address, and get no button.
+- When the person on call can't be found out, the alert goes out without a mention.
+- Messages about turns (`oncall_turns` on the channel) and reported problems (`oncall_problems`) come from the job that runs every minute. A
+  `ChannelPost` per channel, team and moment keeps one from being sent twice. One that fails is removed again, and tried for an hour.
+- The same person before and after closed hours is no change. With several rotations there is a message at each change between them.
+
 ## Mails about turns {#handover}
 
 `_turn_mails` in `oncall/steps.py` looks nine days back and ahead: what was comes from `OnCallTurn`, what comes from the plan as it is now. Hours the team doesn't work don't end a turn, so somebody who goes on in the morning gets no mail. Time with nobody on call does.

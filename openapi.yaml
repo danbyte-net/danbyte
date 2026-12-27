@@ -49356,6 +49356,11 @@ paths:
         description: 'Alerts a down upstream explains (#450): include (default), exclude,
           or only them.'
       - in: query
+        name: ids
+        schema:
+          type: string
+        description: Only these alerts, their ids separated by commas.
+      - in: query
         name: ip
         schema:
           type: string
@@ -140523,6 +140528,13 @@ components:
             type: object
             additionalProperties: {}
           readOnly: true
+        oncall_turns:
+          type: boolean
+          description: 'Microsoft Teams: also say when somebody else comes on call.'
+        oncall_problems:
+          type: boolean
+          description: 'Microsoft Teams: also send the problems reported to the on-call
+            teams.'
         bot_token_set:
           type: boolean
           readOnly: true
@@ -140664,6 +140676,13 @@ components:
             format: uuid
             writeOnly: true
           writeOnly: true
+        oncall_turns:
+          type: boolean
+          description: 'Microsoft Teams: also say when somebody else comes on call.'
+        oncall_problems:
+          type: boolean
+          description: 'Microsoft Teams: also send the problems reported to the on-call
+            teams.'
         bot_token:
           type: string
           writeOnly: true
@@ -157393,6 +157412,13 @@ components:
             format: uuid
             writeOnly: true
           writeOnly: true
+        oncall_turns:
+          type: boolean
+          description: 'Microsoft Teams: also say when somebody else comes on call.'
+        oncall_problems:
+          type: boolean
+          description: 'Microsoft Teams: also send the problems reported to the on-call
+            teams.'
         bot_token:
           type: string
           writeOnly: true

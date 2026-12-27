@@ -1664,6 +1664,19 @@ Which emails you get about tasks.
 
 More: [Personal emails, the bell & @mentions](../features/planning/boards.md#personal-emails-the-bell-mentions).
 
+### Microsoft Teams {#prefs-teams}
+
+**Preferences → Profile → Microsoft Teams**  
+Level: you. Who: every user.
+
+Whom Teams mentions when you are on call.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Microsoft account** | The address you sign in to Teams with. Only needed when it is not your email address. | Empty |
+
+More: [Microsoft Teams](../monitoring/notifications.md#microsoft-teams).
+
 ### Navigation {#prefs-navigation}
 
 **Preferences → Menu → Navigation**  

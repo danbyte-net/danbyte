@@ -41,10 +41,29 @@ Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts fo
 
 ### The person on call {#on-call}
 
-Add teams under **On-call teams** on an email channel. The person on call in each team gets the alert, besides the other recipients.
-See [On-call](on-call.md#mail).
+Add teams under **On-call teams**:
 
-### Microsoft Teams
+- On an email channel, the person on call in each team gets a mail, besides the other recipients. See [On-call](on-call.md#mail).
+- On a Microsoft Teams channel, that person is [mentioned](#microsoft-teams).
+
+### Microsoft Teams {#microsoft-teams}
+
+1. In Teams, open the channel and choose **Workflows**. Pick the template that posts to a channel when a webhook request is received.
+2. Copy the URL it gives you into **Webhook URL**.
+3. Add your team under **On-call teams**, if you use [on-call](on-call.md).
+
+With an on-call team, each alert mentions the person on call and has an **Acknowledge** button. The button opens Danbyte, where you sign in and confirm.
+Outside the hours of the team, the fallback is mentioned, or nobody when the team waits for its hours. A resolved alert mentions nobody.
+
+Under **Also send**:
+
+- **Problems that users report to these teams**: a message with the object, the site and who is affected. What the user wrote is only in Danbyte.
+- **When somebody else comes on call**: a message with who it is now and who it was before.
+
+A mention needs the address that person signs in to Teams with. Danbyte uses the email address. If it is another one, set it yourself under
+**Preferences → Profile → Microsoft Teams**.
+
+**Send test** also mentions the person on call.
 
 Teams answers *accepted* before anything is posted. When the test succeeds but no message shows, look at the run history of the workflow
 in Teams.

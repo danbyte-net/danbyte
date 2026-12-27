@@ -76,6 +76,11 @@ With several teams, make a channel for each.
 
 A line on top of the on-call page says when no mails can go out, with a link to the place that fixes it.
 
+### In Microsoft Teams
+
+Add the team to a [Microsoft Teams channel](notifications.md#microsoft-teams) as well. Each alert then mentions the person on call, with a button to acknowledge.
+The mails are what goes on to the next person when nobody acknowledges, so keep the email channel.
+
 ### If nobody acknowledges
 
 | Mail to | When |
