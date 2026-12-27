@@ -606,8 +606,13 @@ class NothingLeaksTests(_Sets):
         from django.core.cache import caches
         from rq import Queue
 
+        from audit import bookkeeping
+
         RedisCache = type(caches["default"])
 
+        # Kept for a minute from any save before this: it must not run out inside.
+        bookkeeping.forget()
+        bookkeeping.everything()
         real_set, real_add = RedisCache.set, RedisCache.add
 
         def spy(real):
