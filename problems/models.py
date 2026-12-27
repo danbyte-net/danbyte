@@ -17,7 +17,7 @@ from django.db import models
 from django.db.models.deletion import SET_NULL, ProtectedError
 from django.utils import timezone
 
-from core.models import Tenant, TimestampedModel
+from core.models import SettingsRow, Tenant, TimestampedModel
 
 from .kinds import CHOICES as KIND_CHOICES
 
@@ -234,7 +234,7 @@ class ProblemReport(models.Model):
         ProblemRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     #: Who has it, as far as the reporter knows: not that an earlier report had
     #: been handed to another team before.
-    team_name = models.CharField(max_length=128, blank=True, default="")
+    team_name = models.CharField(max_length=128, blank=True, default="", db_default="")
     source = models.CharField(max_length=16, default=DANBYTE)
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=forget_person, null=True, blank=True,
@@ -295,7 +295,7 @@ class ProblemEvent(models.Model):
     report = models.ForeignKey(
         ProblemReport, on_delete=models.CASCADE, null=True, blank=True, related_name="events")
     #: The reports a question to everybody is for. A merge brings others.
-    asked_of = ArrayField(models.UUIDField(), default=list, blank=True, editable=False)
+    asked_of = ArrayField(models.UUIDField(), default=list, db_default=[], blank=True, editable=False)
     text = models.TextField(blank=True, default="")
 
     class Meta:
@@ -320,7 +320,7 @@ def closed_by(problems) -> set:
     return {(problem, contacts[user]) for problem, user in who if user in contacts}
 
 
-class ProblemSettings(TimestampedModel):
+class ProblemSettings(SettingsRow):
     """The tenant's settings. No row: the defaults."""
 
     VISIBLE = [(ALL, "Everybody who can see the object"),

@@ -72,6 +72,8 @@ FIXED_LATER = {
     ("core.0072_deploymentsettings_whats_new", "deploymentsettings",
      "version_first_seen"),  # 0074
     ("core.0075_delivery_settings", "sitesettings", "delivery_mailbox"),  # 0076
+    ("problems.0002_who_knows", "problemevent", "asked_of"),  # 0004
+    ("problems.0002_who_knows", "problemreport", "team_name"),  # 0004
 }
 
 
