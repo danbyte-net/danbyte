@@ -12,6 +12,7 @@ urlpatterns = [
     path("access/", api.my_access, name="problems-access"),
     path("for/", api.for_object, name="problems-for"),
     path("open/", api.open_objects, name="problems-open"),
+    path("before/", api.problems_before, name="problems-before"),
     path("reports/", api.reports, name="problems-reports"),
     path("settings/", rules_api.settings, name="problems-settings"),
     path("uncovered/", rules_api.uncovered, name="problems-uncovered"),

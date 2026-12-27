@@ -38,7 +38,7 @@ from auth_api import rbac
 from oncall import steps
 from oncall.models import AlertDelivery, OnCallTeam
 
-from . import about, access, known, parts, pick, when, work
+from . import about, access, before, known, parts, pick, when, work
 from .kinds import KINDS, as_uuid, find, live_names
 from .models import AFFECTED, RANK, Problem, ProblemEvent, ProblemReport
 
@@ -741,6 +741,21 @@ def _events(p, contacts, user, sight) -> list[dict]:
         problem=p, step__isnull=False, status=AlertDelivery.SENT).select_related(
         "contact__user__profile", "team")]
     return sorted(rows, key=lambda r: r["at"])
+
+
+@extend_schema(summary="Problems an object was named on", tags=["problems"], parameters=[
+    OpenApiParameter("object_type", OpenApiTypes.STR, required=True), OBJECT_PARAMS[1],
+    OpenApiParameter("version", OpenApiTypes.STR)], responses=OpenApiTypes.OBJECT)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def problems_before(request):
+    """The problems this user may open that were reported on the object, or where it
+    or a part of it was suspected, at fault or mentioned. The open ones first."""
+    tenant, params = _tenant(request), request.query_params
+    found = parts.find(request.user, tenant, params.get("object_type"), params.get("object_id"))
+    if found is None:
+        raise NotFound()
+    return before.answer(request, tenant, *found, params.get("version", ""))
 
 
 @extend_schema(summary="I have this too", tags=["problems"], request=JoinSerializer,
