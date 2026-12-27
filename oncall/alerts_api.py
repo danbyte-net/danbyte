@@ -1,12 +1,8 @@
-"""Alerts and on-call over the API: which alerts went to whom, the test mail,
-and what an alert says about its steps (:mod:`oncall.steps`)."""
+"""Alerts and on-call over the API: which alerts went to whom, and
+what an alert says about its steps (:mod:`oncall.steps`)."""
 from __future__ import annotations
 
-import datetime as dt
-
-from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
-from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import permissions
@@ -20,12 +16,9 @@ from auth_api.avatars import avatar_for
 from auth_api.people_scope import current
 from monitoring.alerts import acknowledged_by
 
-from . import roster, steps
+from . import steps
 from .models import AlertDelivery as Delivery
-from .models import OnCallAlert, OnCallTeam
-
-#: Between two test mails of a team.
-TEST_EVERY = dt.timedelta(minutes=1)
+from .models import OnCallAlert
 
 
 def outlook_for(request, alerts) -> dict:
@@ -192,50 +185,3 @@ def alerts(request):
         "target_ip__assigned_device", "template", "watched_endpoint", "acknowledged_by",
         "acknowledged_by_contact").order_by("-opened_at", "pk")
     return _paged(request, rows, lambda page: _alert_rows(request, teams, page))
-
-
-# ─── the test mail ───────────────────────────────────────────────────────────
-
-def send_test(team) -> Response:
-    """To whoever an alert would go to now. The team may already be read by
-    ``change``; its row is locked only to count, not while the mail is sent."""
-    from .mail import compose_test, send
-
-    now = timezone.now()
-    row = Delivery(tenant_id=team.tenant_id, team=team, reason=Delivery.TEST, claimed_at=now,
-                   created_at=now, status=Delivery.SENDING, tries=1)
-    with transaction.atomic():
-        OnCallTeam.objects.select_for_update().get(pk=team.pk)
-        if Delivery.objects.filter(team=team, reason=Delivery.TEST,
-                                   created_at__gt=now - TEST_EVERY).exists():
-            return Response({"detail": "One test a minute. Try again in a moment."}, status=429)
-        book = steps.Book([team], now)
-        who = steps.who_now(team, book.span(team, now))
-        contact = book.contacts.get(who[0]) if who else None
-        if contact is not None:
-            row.contact, row.contact_name, row.address = contact, contact.name, contact.email
-        why = contact and roster.unreachable(contact)
-        if who is None:
-            row.status = Delivery.SKIPPED
-            row.error = "Nobody is asked now. The team waits until its hours start."
-        elif contact is None:
-            row.status, row.error = Delivery.SKIPPED, "The team has no fallback."
-        elif not steps.mail_on(team.tenant_id):
-            row.status, row.error = Delivery.FAILED, "Email is turned off."
-        elif why:
-            row.status, row.error = Delivery.SKIPPED, steps.WHY_NOT[why]
-        row.save()
-    if row.status == Delivery.SENDING:
-        try:
-            send(compose_test(team, contact), contact)
-        except Exception as exc:  # noqa: BLE001 - the answer says what went wrong
-            steps.log.warning("on-call test mail of team %s failed: %s", team.pk, exc)
-            row.status, row.error = Delivery.FAILED, steps.error_text(exc)
-        else:
-            row.status, row.sent_at = Delivery.SENT, timezone.now()
-        row.save(update_fields=["status", "error", "sent_at"])
-    return Response({
-        "contact": contact and {"id": str(contact.pk), "name": contact.name},
-        "address": row.address, "status": row.status, "error": row.error,
-        "reason": who[1] if who else "",
-    })

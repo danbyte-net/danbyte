@@ -259,6 +259,11 @@ class Rules:
     def is_away(self, contact, moment) -> bool:
         return self._absence(contact, moment) is not None
 
+    def away_until(self, contact, moment) -> dt.datetime | None:
+        """When they are back, by the one that ends last."""
+        return max((a.end for a in self._away.get(contact, ()) if a.start <= moment < a.end),
+                   default=None)
+
     def _decide(self, moment, shifts) -> tuple:
         """The :attr:`Span.answer` at ``moment``, inside the team's hours."""
         planned = [s for s in shifts if s.start <= moment < s.end]

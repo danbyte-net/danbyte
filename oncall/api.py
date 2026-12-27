@@ -58,7 +58,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import feed, roster, takeover, workday
+from . import feed, reach, roster, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -445,13 +445,21 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
                        "give_back": "view", "calendar_link": "view"}
 
-    @extend_schema(summary="Send a test mail to the person on call now", request=None,
+    @extend_schema(methods=["GET"], summary="Whom alerts of a team reach, and why not",
                    responses=OpenApiTypes.OBJECT)
-    @action(detail=True, methods=["post"])
+    @extend_schema(
+        methods=["POST"], summary="Send a test mail to one person of a team",
+        request=inline_serializer("OnCallTest", {"contact_id": serializers.UUIDField(
+            required=False, allow_null=True,
+            help_text="Left out: whoever gets an alert now.")}),
+        responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get", "post"])
     def test(self, request, pk=None):
-        from .alerts_api import send_test
-
-        return send_test(self.get_object())
+        """Takes the right to change the team, also to look."""
+        team = self.get_object()
+        if request.method == "GET":
+            return reach.listed(request, team)
+        return reach.send_test(request, team)
 
     @extend_schema(summary="Take over from the person on call now", request=TakeOverSerializer,
                    responses=OpenApiTypes.OBJECT)
