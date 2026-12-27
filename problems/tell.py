@@ -4,7 +4,7 @@ change is saved, so an answer takes as long whether or not anybody is told.
 * The people on call: the steps of :mod:`oncall.steps`.
 * A reporter: when their problem is taken, when they are asked, when it is over.
   One bell line and one mail for each, however often they reported it.
-* Who has taken it: the bell, when a reporter answers or says it works again.
+* Who has taken it: the bell, when a reporter writes or says it works again.
 """
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ def _reports(event) -> list:
     ).exclude(reporter=event.actor_id).select_related("reporter__profile")
     if event.report_id:
         rows = rows.filter(pk=event.report_id)
+    elif event.kind == E.ASKED:
+        rows = rows.filter(pk__in=event.asked_of)
     return list({r.reporter_id: r for r in rows.order_by("-created_at")}.values())
 
 
@@ -72,13 +74,13 @@ def _may_know(report) -> bool:
 def reporter_words(event, report) -> dict:
     """What happened, for one reporter. It names the team, not the person."""
     about = f"{report.code}, {report.object_name}"
-    team = event.problem.team_name or "The team"
+    team = report.team_name or "The team"
     if event.kind == E.TAKEN:
         return {"subject": f"Taken: {about}", "lead": f"{team} works on the problem you reported.",
                 "action": "Open your report"}
     if event.kind == E.ASKED:
-        return {"subject": f"Question about {about}",
-                "lead": f"{team} has a question about the problem you reported.",
+        return {"subject": f"Message about {about}",
+                "lead": f"{team} wrote to you about the problem you reported.",
                 "said": (event.text, team), "action": "Answer"}
     if event.kind == E.NOT_A_PROBLEM:
         return {"subject": f"Not a problem: {about}",
@@ -123,7 +125,7 @@ def tell_reporters(event_id: str) -> None:
 
 # ─── the one who works on it ─────────────────────────────────────────────────
 
-_HEARD = {E.REPLIED: "Answer on", E.WORKS: "Works again:", E.REOPENED: "Reopened:",
+_HEARD = {E.REPLIED: "Message on", E.WORKS: "Works again:", E.REOPENED: "Reopened:",
           E.RAISED: "Everybody is affected:"}
 
 

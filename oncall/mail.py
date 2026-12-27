@@ -53,6 +53,7 @@ def _problem_parts(problems, clock) -> list:
         parts.append(ek.facts(facts))
         if text:
             parts.append(ek.quoted(text, "What is wrong"))
+        parts.append(ek.link(f"/monitoring/problems/{p.pk}", "Open the problem"))
     if len(problems) > LISTED:
         parts.append(ek.small(f"And {len(problems) - LISTED} more."))
     return parts
@@ -153,7 +154,9 @@ def compose(mail) -> ek.Composed:
             does = "acknowledges" if alerts else "takes it"
             parts.append(ek.small(f"If nobody {does}, the next person gets a mail at {at}."))
         # After the #: browsers don't send it, so it stands in no log.
-        path, action = f"/acknowledge#{mail.token}", "Acknowledge" if alerts else "Take"
+        path = f"/acknowledge#{mail.token}"
+        action = ("Acknowledge" if alerts else "Take" if len(problems) == 1
+                  else f"Take all {len(problems)} problems")
     for d in causes:
         event = "resolved" if d.reason == Delivery.RESOLVED else "opened"
         said = _root_cause_text(d.incident, event, "critical")
