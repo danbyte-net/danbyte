@@ -14,6 +14,9 @@ How a report finds the team that is responsible, who may know of it, and why. Fo
 | `access.py` | Who may work on which problem |
 | `known.py` | Who may know that an object has a problem, and what they are told |
 | `work.py` | Everything that changes a problem |
+| `parts.py` | What can be named on a problem, and what a reader may be told of it |
+| `pick.py` | What the field that names a part offers |
+| `before.py` | The problems an object had before |
 | `tell.py` | Bell and mail |
 | `about.py` | The object beside the problem: alerts, changes, maintenance |
 | `api.py`, `rules_api.py` | The API |
@@ -78,6 +81,36 @@ A problem can be handed to the teams somebody may view, and to their own.
 
 The change log has problems, rules and settings. The entries of a problem are for who can open it. Webhooks, automation targets and pipelines never hear of a problem, also not with "Everything" (`PERSONAL_TYPES`). It doesn't have what people wrote in their reports. Problems are in no export. Rules can be exported, not imported.
 
+## Parts {#parts}
+
+A `ProblemPart` is an object the team named, with three marks: in a note (`noted`), `suspected` and `at_fault`. They stay apart, or one harmless mention would give a piece of software a bad name. A part at fault is always also suspected. Reopening takes *at fault* back.
+
+A row keeps the name, version, device and type as they were. Named again after an upgrade or a new name, the object gets a second row. So "at fault in 17.9.4" stays true, and a list by type still has modules that are gone. A platform has a version only through the device of the problem.
+
+**A new kind** is one entry in `PARTS`: its right, its page or the tab that shows it, how it is found on a device, and its name. `KindTests` checks the page, the right and the tenant of each. Not in it on purpose: people, contacts, credentials, tokens, key chains, IPsec profiles, settings, and the catalogs behind objects such as statuses and tags.
+
+### Who reads a name {#part-names}
+
+Being in the team gives no right on parts. `parts.find()` is the only way from an id a client sent to an object, and `parts.Sight` the only way from a row to a name. Both ask for the reader's own right to view, in the active tenant.
+
+- The text of a note has the id of the row, `#[<id>]`, never a name. Each reader gets it in `pieces`, and `text` as they may read it. A hidden part is counted, or *a part you can't open*.
+- The device of a part, the version of a platform and the other end of a cable each need the right on that device.
+- An object that was deleted can't be asked. Its kept name is for who may view that kind at the site it had. A right with a filter can't be checked any more, so it doesn't count.
+- An object that is in another tenant now isn't deleted, but hidden.
+- The change log doesn't have parts: `ProblemPart` isn't in `AUDITED_MODELS`. An entry would carry the name to everybody who can open the problem. The timeline is the record.
+- A list of problems before counts a part only when the reader may view it.
+- The search of problems never looks in notes or parts.
+
+### What the field offers {#part-field}
+
+The server limits: six of a kind while nothing is typed, eight while searching, one query per kind however many interfaces there are. Two facts put a part first, and the list shows them: an open alert, and a change by a person in the last 7 days that the reader may see in the change log. Danbyte doesn't suggest a cause.
+
+The browser keeps the chosen parts beside the text and sends `#[kind:id]`. Anything else after a `#` is text.
+
+### Naming a person {#mentions}
+
+`access.people_for()` offers and `tell.tell_named()` asks again in the job, with the same question the page asks: may this account open the problem. The names in the text are the usernames, as in planning. The mail has the note as its reader may read it. It never puts anybody on call.
+
 ## Two at the same time {#races}
 
 A report takes an advisory lock on the object, then looks for an open problem. So two people at the same moment give one problem. Every change locks the row of the problem and looks at it again. A merge locks both in the order of their ids. A message to all reporters remembers for which reports it was (`asked_of`), so the merge doesn't show it to the others. The lock of the on-call steps is always taken last.
@@ -104,7 +137,7 @@ A problem goes through the steps of [on-call](on-call.md#alerts), beside alerts.
 
 ## Who hears what {#mail}
 
-A reporter hears by bell and mail when it is taken, when they are asked and when it is closed: one mail per event, however often they reported. It names the team, not the person. The job checks again that the account is on, still in the tenant and may still view the object. `notify_problems` in the preferences turns off the mails.
+A reporter hears by bell and mail when it is taken, when they are asked and when it is closed: one mail per event, however often they reported. It names the team, not the person. The job checks again that the account is on, still in the tenant and may still view the object. `notify_problems` in the preferences turns off the mails, also those to somebody who is named in a note.
 
 All that people write is plain text. Mails escape it, and `core.email.compose` takes line breaks out of the subject.
 

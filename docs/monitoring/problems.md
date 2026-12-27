@@ -31,7 +31,7 @@ Open **Monitoring → Problems → My reports** and click the report. You can al
 | Say that it works | **It works again** |
 | Say that it still doesn't work | **Reopen** on a solved report |
 
-You get a mail when the team takes your report, writes to you or solves it. Turn that off under
+You get a mail when the team takes your report, writes to you or solves it, and when somebody mentions you in a note. Turn that off under
 [**Preferences → Profile → Task emails**](../reference/app-settings.md#prefs-task-emails).
 
 ## Work on a problem
@@ -47,7 +47,7 @@ They can also go to [PagerDuty](notifications.md#pagerduty). Who acknowledges th
 | **Take** | You work on it. The mails to the others stop, and the reporters hear it |
 | **Solve** | It works again. Write what it was; the reporters read it |
 | **Message for everybody** | A line on the page of the object, such as "Back at 14:00" |
-| **More → Note for the team** | Only the team reads it |
+| **Note for the team** | Beside the timeline. Only the team reads it |
 | **More → Take over** | Somebody else has it, and you work on it from now on |
 | **More → Hand over** | Another team gets it |
 | **More → Merge** | It is the same as another problem. Its reporters follow that one |
@@ -62,6 +62,38 @@ Write to the reporters under **Reporter** on the page of the problem, to one of 
 | **Solved** | It works again |
 | **Not a problem** | Closed without a fix |
 | **Duplicate** | Merged into another problem |
+
+### Say what you suspect
+
+Under **Suspected** on the page of the problem press **Add part**. The list starts with the parts of the object: interfaces, routing, software, modules, power, VLANs, addresses and cables. A part with an open alert comes first, then one that was changed in the last 7 days. Type to find any other, also on another device: `aalborg-sw1 gi1/0/24`.
+
+**Not this** takes one off the list. The timeline keeps that you thought of it.
+
+When you press **Solve**, tick **What was at fault**. You can also do that later, on the solved problem.
+
+### Name parts and people in a note
+
+| In a note | |
+|---|---|
+| Type `#`, or press **Add part** | Names a part. It becomes a link with the name and version it has now, and keeps them |
+| Type `@`, or press **Add person** | Names a person. They get a mail and a message under the bell. Only people who can open the problem are offered, the team first |
+
+Choose with the arrow keys and Enter; Escape closes the list. `#12` that you don't choose from the list stays text. A part that is only named in a note isn't suspected, and naming a person doesn't give them the problem.
+
+Reporters see none of this. Somebody in the team who can't view a part reads *a part you can't open*.
+
+### Problems before
+
+The pages of a device, virtual machine, interface, circuit, device type, module type, platform and application have the tab **Problems before** once there is one. It lists the problems you can open, and says what the object was in each:
+
+| | |
+|---|---|
+| **At fault** | It was the cause |
+| **Reported** | The problem was reported on it, or on a device of this type |
+| **Suspected** | The team thought of it |
+| **Only mentioned** | It stands in a note |
+
+A device also has the problems of its parts. For software, choose a version above the list. **Suspected in** under the name shows an open problem in which the object is suspected.
 
 ## Decide who is responsible
 
