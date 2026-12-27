@@ -674,7 +674,8 @@ def _oncall_cause():
 def _oncall_test():
     from oncall.mail import compose_test
 
-    return compose_test(SimpleNamespace(name="Network"), SimpleNamespace(name="Anna Berg"))
+    return compose_test(SimpleNamespace(name="Network", tenant=None),
+                        SimpleNamespace(user=None), "Carla Rossi")
 
 
 _IN, _PL, _CS, _DE = "Sign-in", "Planning", "Change sets", "Deliveries"

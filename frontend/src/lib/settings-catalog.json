@@ -2489,6 +2489,26 @@
       "docs": "monitoring/notifications/#microsoft-teams"
     },
     {
+      "key": "prefs.oncall-calendar",
+      "label": "On-call calendar",
+      "description": "Your turns in Outlook, Google Calendar or Apple Calendar",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": [
+        "on-call",
+        "calendar",
+        "outlook",
+        "google",
+        "apple",
+        "ical",
+        "ics",
+        "subscribe",
+        "link"
+      ],
+      "scopes": ["user"],
+      "docs": "monitoring/on-call/#calendar"
+    },
+    {
       "key": "prefs.sidebar",
       "label": "Sidebar",
       "description": "Hide and reorder menu sections and pages",

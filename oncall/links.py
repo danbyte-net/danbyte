@@ -35,23 +35,29 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 ENDED = {"detail": "This link has ended."}
 
 
-def _hash(token: str) -> str:
+def digest(token: str) -> str:
+    """What is stored of a token."""
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def is_token(token) -> bool:
+    """Whether it looks like one."""
+    return isinstance(token, str) and _TOKEN.fullmatch(token) is not None
 
 
 def make_token() -> tuple[str, str]:
     """``(token, what is stored of it)``."""
     token = secrets.token_urlsafe(32)
-    return token, _hash(token)
+    return token, digest(token)
 
 
 def _messages(token, now) -> list:
     """The messages about alerts and problems of the mail this link is from. Empty
     when it is none, or has ended."""
-    if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+    if not is_token(token):
         return []
     rows = list(Delivery.objects.filter(
-        link_hash=_hash(token), step__isnull=False, claimed_at__gt=now - LIVES,
+        link_hash=digest(token), step__isnull=False, claimed_at__gt=now - LIVES,
         contact__isnull=False, tenant__is_active=True, tenant__deleting_at__isnull=True,
     ).select_related(
         "contact__user", "team__tenant", "alert__target_ip__assigned_device", "alert__template",

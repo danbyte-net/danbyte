@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from api.models import Contact, Device, DeviceRole, IPAddress, Prefix, Site
 from api.test_utils import status_for
-from core.models import DeploymentSettings, Tenant
+from core.models import DeploymentSettings, Tenant, TenantSettings
 from monitoring import notify
 from monitoring.alerts import _dispatch_notifications, set_acknowledged
 from monitoring.escalation import run_alert_maintenance
@@ -104,6 +104,15 @@ class Alerts(Base):
 
 
 class StepTests(Alerts):
+    def test_a_reader_who_sees_only_some_people_gets_the_mail(self):
+        TenantSettings.objects.update_or_create(tenant=self.tenant, defaults={
+            "override_separation": True, "people_visibility": "site"})
+        user = self.person("anna", (["site"], ["view"], [self.site]))
+        Contact.objects.filter(pk=self.anna.pk).update(user=user)
+        self.begin(self.alert())
+        self.assertEqual(self.rows(), [("Anna", "on_call", "sent")])
+        self.assertEqual(self.to(), ["anna"])
+
     def test_the_three_steps_and_then_nobody(self):
         self.begin(self.alert())
         self.assertIn("You are on call for Network.", mail.outbox[0].body)

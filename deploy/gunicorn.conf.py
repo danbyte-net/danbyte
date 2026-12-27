@@ -6,8 +6,10 @@ HTTP wedges plain requests (a hard-won lesson). Gunicorn here is sync WSGI.
 
 Tune worker count with WEB_CONCURRENCY; bind with GUNICORN_BIND.
 """
+import logging
 import multiprocessing
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -48,6 +50,23 @@ if _log_dir and _rotated and os.path.isdir(_log_dir) and os.access(_log_dir, os.
 else:
     accesslog = "-"
     errorlog = "-"
+
+
+class _NoCalendarKey(logging.Filter):
+    """The calendar link of on-call has its key in the address (#245). It is in
+    neither log, also when a request fails."""
+
+    key = re.compile(r"(/api/oncall/calendar\.ics\?)[^\s\"']+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        said = record.getMessage()
+        if self.key.search(said):
+            record.msg, record.args = self.key.sub(r"\1***", said), ()
+        return True
+
+
+for _name in ("gunicorn.access", "gunicorn.error"):
+    logging.getLogger(_name).addFilter(_NoCalendarKey())
 proc_name = "danbyte-web"
 # Gunicorn 24+ opens a control socket in $XDG_RUNTIME_DIR (else ~/.gunicorn/)
 # that Danbyte never uses. Under the unit sandbox those are read-only, and

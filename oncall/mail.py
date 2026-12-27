@@ -308,15 +308,29 @@ _TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _e
          Delivery.CHANGED: _changed}
 
 
-def compose_test(team, contact) -> ek.Composed:
+def compose_test(team, contact, sender: str) -> ek.Composed:
+    """As a mail about an alert, with an example in it."""
+    from types import SimpleNamespace
+
+    from auth_api.user_prefs import Clock
+    from monitoring.notify import _alert_facts
+
+    example = SimpleNamespace(
+        target_ip=None, kind="icmp", severity="critical", check_status="down",
+        opened_at=timezone.now())
+    clock = Clock(contact.user, team.tenant)
     return _laid_out(
         f"Test: on-call mail for {team.name}",
-        f"This is a test: nothing is down. Alerts for {team.name} come to this address when "
-        "you are on call.", [ek.facts([("Name", contact.name)])], "/on-call",
-        "Open on-call", [team])
+        f"This is a test: nothing is down. You don't have to do anything. Sent by {sender}.",
+        [ek.small("An alert looks like this:"),
+         ek.facts([(f[0], f[1](clock) if callable(f[1]) else f[1], *f[2:])
+                   for f in _alert_facts(example, "192.0.2.10, only an example")]),
+         ek.small("A real one has the button Acknowledge here.")],
+        "/on-call", "Open on-call", [team])
 
 
-def send(composed, contact, tenant_id) -> None:
+def send(composed, contact) -> None:
     """Raises what went wrong."""
-    ek.send_mail(composed, [contact.email], tenant=tenant_id, fail_silently=False,
+    # The tenant itself: whom the reader may see is asked with it.
+    ek.send_mail(composed, [contact.email], tenant=contact.tenant, fail_silently=False,
                  reader=contact.user)

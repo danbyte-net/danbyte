@@ -123,7 +123,7 @@ class LinkTests(Alerts):
     def test_wrong_tokens(self):
         self.ended("A" * 43)
         for bad in ("", "x", self.token[:-1], self.token + "A", "\x00" * 43, "é" * 43,
-                    links._hash(self.token)):
+                    links.digest(self.token)):
             self.ended(bad)
         for body in ({}, {"token": None}, {"token": 5}, {"token": [self.token]},
                      {"token": {"a": 1}}):

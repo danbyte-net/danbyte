@@ -51,7 +51,8 @@ A mail channel with `oncall_team_ids` sends its alerts to the person on call, se
 |---|---|
 | `GET /api/oncall/alerts/` | Alerts that went to people on call, newest first. Filters `team` and `state`: `open`, `acknowledged`, `resolved` |
 | `GET /api/oncall/deliveries/` | The mails, newest first. Filters `alert`, `problem` and `team` |
-| `POST /api/oncall/teams/<id>/test/` | Sends a test mail to whoever gets an alert now. Takes *change* on the team. Once a minute, then 429 |
+| `GET /api/oncall/teams/<id>/test/` | The people of the team, and why an alert would not reach them now. Takes *change* on the team |
+| `POST /api/oncall/teams/<id>/test/` | Sends a test mail to `contact_id`, somebody of the team. Left out: whoever gets an alert now. Takes *change* on the team. One a minute to the same person and five to a team, then 429 |
 
 Both lists take *view* on the teams. Alerts that you may not view are left out.
 
@@ -65,6 +66,14 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 - `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back) or `test`. `step` is 1, 2 or 3, and empty for the last five.
 - `alert` is empty for a mail about a turn, a test and a root cause. `root_cause` then has the `id` and `name` of it.
 - `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
+
+In `test/`, `role` is the part of a person in an alert that opens now: `first`, `standby`, `second`, `fallback` or empty. Each of the `reasons` has:
+
+| Field | |
+|---|---|
+| `code` | `no_server`, `no_channel`, `account_off`, `no_email`, `away`, `off_hours` or `not_now` |
+| `blocks` | True: no alert reaches them until it is fixed. False: only not now |
+| `until` | The end of `away` and `off_hours`, and the next turn for `not_now`. Can be empty |
 
 `GET /api/monitoring/alerts/` has two fields for this:
 
@@ -96,6 +105,18 @@ The button in an on-call mail opens `/acknowledge#<token>`. That page uses two c
 | `POST /api/oncall/acknowledge/` | The same, after acknowledging the alerts and taking the problems that are still open |
 
 A token that is wrong or has ended answers 404 `This link has ended.` A link ends after 7 days, when all its alerts are resolved, or when the person left the team. More than 60 calls a minute from one address answer 429. All rules are in [how it works](../../architecture/on-call.md#link).
+
+## The calendar link {#calendar}
+
+| Call | |
+|---|---|
+| `/api/oncall/calendar-link/` | Your own turns, in all teams you may view |
+| `/api/oncall/teams/<id>/calendar-link/` | Everybody in one team |
+| `GET /api/oncall/calendar.ics?key=<key>` | The file, for a calendar program. Needs no login, only the key |
+
+- On the first two, `GET` answers `made_at`, which is empty without a link. `POST` makes one and answers its `path` once; the link you had stops working. `DELETE` removes it.
+- They need a signed-in session. An API token gets 403.
+- A key that is wrong or has ended answers 404 `This link has ended.` More than 60 calls a minute from one address answer 429. All rules are in [how it works](../../architecture/on-call.md#calendar).
 
 ## Plan it
 

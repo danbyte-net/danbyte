@@ -1677,6 +1677,15 @@ Whom Teams mentions when you are on call.
 
 More: [Microsoft Teams](../monitoring/notifications.md#microsoft-teams).
 
+### On-call calendar {#prefs-oncall-calendar}
+
+**Preferences → Profile → On-call calendar**  
+Level: you. Who: everybody who may see on-call teams.
+
+Make a link that shows your turns in Outlook, Google Calendar or Apple Calendar, make a new one, or remove it.
+
+More: [In your own calendar](../monitoring/on-call.md#calendar).
+
 ### Navigation {#prefs-navigation}
 
 **Preferences → Menu → Navigation**  

@@ -137,7 +137,7 @@ class TestMailTests(Alerts):
         got = self.post(self.url(), 200)
         self.assertEqual(got, {
             "contact": {"id": str(self.anna.pk), "name": "Anna"}, "address": "anna@example.com",
-            "status": "sent", "error": "", "reason": "on_call"})
+            "status": "sent", "error": "", "reason": "on_call", "reasons": []})
         self.assertIn("nothing is down", mail.outbox[0].body)
         self.post(self.url(), 429)
         self.assertEqual(self.to(), ["anna"])

@@ -769,7 +769,7 @@ def deliver(tenant_id, now=None) -> int:
         mine = Delivery.objects.filter(link_hash=mail.link_hash, status=Delivery.SENDING)
         try:
             prepare(mail)
-            send(compose(mail), mail.contact, tenant_id)
+            send(compose(mail), mail.contact)
         except Exception as exc:  # noqa: BLE001 - every failure is written down
             kind, text = failure(exc), error_text(exc)
             log.warning("on-call mail to contact %s failed (%s): %s", mail.contact.pk, kind, text,

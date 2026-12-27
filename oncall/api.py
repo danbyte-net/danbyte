@@ -12,7 +12,6 @@ import datetime as dt
 import re
 import uuid
 from datetime import UTC
-from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Prefetch, Q
@@ -59,7 +58,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import roster, takeover, workday
+from . import feed, reach, roster, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -444,15 +443,23 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     serializer_class = TeamSerializer
     # Taking over is decided in oncall.takeover: people of the team may.
     rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
-                       "give_back": "view"}
+                       "give_back": "view", "calendar_link": "view"}
 
-    @extend_schema(summary="Send a test mail to the person on call now", request=None,
+    @extend_schema(methods=["GET"], summary="Whom alerts of a team reach, and why not",
                    responses=OpenApiTypes.OBJECT)
-    @action(detail=True, methods=["post"])
+    @extend_schema(
+        methods=["POST"], summary="Send a test mail to one person of a team",
+        request=inline_serializer("OnCallTest", {"contact_id": serializers.UUIDField(
+            required=False, allow_null=True,
+            help_text="Left out: whoever gets an alert now.")}),
+        responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get", "post"])
     def test(self, request, pk=None):
-        from .alerts_api import send_test
-
-        return send_test(self.get_object())
+        """Takes the right to change the team, also to look."""
+        team = self.get_object()
+        if request.method == "GET":
+            return reach.listed(request, team)
+        return reach.send_test(request, team)
 
     @extend_schema(summary="Take over from the person on call now", request=TakeOverSerializer,
                    responses=OpenApiTypes.OBJECT)
@@ -473,6 +480,17 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         team = self.get_object()
         takeover.give_back(request, team, shift_line)
         return self._now(request, team)
+
+    @extend_schema(methods=["GET"], responses=feed.LINK, summary="Your calendar link to a team")
+    @extend_schema(methods=["POST"], request=None, responses={201: feed.NEW_LINK},
+                   summary="Make a calendar link to a team")
+    @extend_schema(methods=["DELETE"], responses={204: None},
+                   summary="Remove your calendar link to a team")
+    @action(detail=True, methods=["get", "post", "delete"], url_path="calendar-link")
+    def calendar_link(self, request, pk=None):
+        """Your own link: nobody else's changes. A new one ends the one before."""
+        team = self.get_object()
+        return feed.answer(request, team.tenant, team)
 
     def _now(self, request, team) -> Response:
         return Response(roster.now_of(
@@ -754,22 +772,6 @@ def _teams(request) -> list:
                 .select_related("tenant", "fallback__user__profile", "holiday_calendar").order_by(NATURAL_NAME))
 
 
-def _holidays(teams, start, end, zones) -> list:
-    """The holidays from ``start`` to ``end``, each once, with whose they are."""
-    rows: dict = {}
-    for t in teams:
-        if t.holiday_calendar is None:
-            continue
-        named, zone = workday.holidays(t.holiday_calendar), ZoneInfo(zones[t.pk])
-        day, last = start.astimezone(zone).date(), end.astimezone(zone)
-        while sc.instant(day, 0, zone) < last:
-            if name := named(day):
-                rows.setdefault((day, name), []).append(str(t.pk))
-            day += sc.DAY
-    return [{"date": day, "name": name, "team_ids": ids}
-            for (day, name), ids in sorted(rows.items(), key=lambda r: r[0])]
-
-
 @extend_schema(
     summary="Who is on call, day by day", tags=["oncall"], responses=OpenApiTypes.OBJECT,
     parameters=[
@@ -805,7 +807,7 @@ def schedule(request):
             "shift_id": s.shift and str(s.shift),
             "instead_of": roster.named(found, s.instead_of), "rotation": s.rotation,
         } for t in teams for s in spans[t.pk]],
-        "holidays": _holidays(teams, start, end, found.zones),
+        "holidays": workday.holidays_of(teams, start, end, found.zones),
     })
 
 

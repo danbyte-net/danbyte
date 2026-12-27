@@ -63008,6 +63008,51 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/oncall/calendar-link/:
+    get:
+      operationId: oncall_calendar_link_retrieve
+      description: A new link ends the one before.
+      summary: Your calendar link to your own shifts
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallCalendarLink'
+          description: ''
+    post:
+      operationId: oncall_calendar_link_create
+      description: A new link ends the one before.
+      summary: Make a calendar link to your own shifts
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallNewCalendarLink'
+          description: ''
+    delete:
+      operationId: oncall_calendar_link_destroy
+      description: A new link ends the one before.
+      summary: Remove the calendar link to your own shifts
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/oncall/current/:
     get:
       operationId: oncall_current_retrieve
@@ -63898,6 +63943,78 @@ paths:
               schema:
                 $ref: '#/components/schemas/Team'
           description: ''
+  /api/oncall/teams/{id}/calendar-link/:
+    get:
+      operationId: oncall_teams_calendar_link_retrieve
+      description: 'Your own link: nobody else''s changes. A new one ends the one
+        before.'
+      summary: Your calendar link to a team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallCalendarLink'
+          description: ''
+    post:
+      operationId: oncall_teams_calendar_link_create
+      description: 'Your own link: nobody else''s changes. A new one ends the one
+        before.'
+      summary: Make a calendar link to a team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallNewCalendarLink'
+          description: ''
+    delete:
+      operationId: oncall_teams_calendar_link_destroy
+      description: 'Your own link: nobody else''s changes. A new one ends the one
+        before.'
+      summary: Remove your calendar link to a team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/oncall/teams/{id}/give-back/:
     post:
       operationId: oncall_teams_give_back_create
@@ -64002,12 +64119,10 @@ paths:
                 additionalProperties: {}
           description: ''
   /api/oncall/teams/{id}/test/:
-    post:
-      operationId: oncall_teams_test_create
-      description: |-
-        On-call teams. The people in them read with name, phone and email, also
-        for somebody without the right on contacts.
-      summary: Send a test mail to the person on call now
+    get:
+      operationId: oncall_teams_test_retrieve
+      description: Takes the right to change the team, also to look.
+      summary: Whom alerts of a team reach, and why not
       parameters:
       - in: path
         name: id
@@ -64018,6 +64133,42 @@ paths:
         required: true
       tags:
       - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: oncall_teams_test_create
+      description: Takes the right to change the team, also to look.
+      summary: Send a test mail to one person of a team
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallTestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallTestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallTestRequest'
       security:
       - apiToken: []
       - cookieAuth: []
@@ -141906,6 +142057,16 @@ components:
           description: Columns per section, in order; `list` for the objects' table.
         options:
           $ref: '#/components/schemas/ObjectReportOptionsRequest'
+    OnCallCalendarLink:
+      type: object
+      properties:
+        made_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Null: there is no link.'
+      required:
+      - made_at
     OnCallLinkAnswer:
       type: object
       properties:
@@ -141939,6 +142100,18 @@ components:
           minLength: 1
       required:
       - token
+    OnCallNewCalendarLink:
+      type: object
+      properties:
+        made_at:
+          type: string
+          format: date-time
+        path:
+          type: string
+          description: Shown this once.
+      required:
+      - made_at
+      - path
     OnCallPersonRequest:
       type: object
       properties:
@@ -141946,6 +142119,14 @@ components:
           type: integer
       required:
       - user_id
+    OnCallTestRequest:
+      type: object
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'Left out: whoever gets an alert now.'
     OrientationEnum:
       enum:
       - landscape

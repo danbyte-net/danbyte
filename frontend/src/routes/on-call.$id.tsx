@@ -33,6 +33,7 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { KvCard, dash } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { TeamMails } from "@/components/oncall/alert-mails"
+import { CalendarLinkButton } from "@/components/oncall/calendar-link"
 import {
   OnCallNowPerson,
   OnCallMembers,
@@ -129,6 +130,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
               <CalendarDays className="h-3.5 w-3.5" /> Schedule
             </Link>
           </Button>
+          <CalendarLinkButton team={t} />
           {canChange && <SendTestButton team={t} />}
         </>
       }

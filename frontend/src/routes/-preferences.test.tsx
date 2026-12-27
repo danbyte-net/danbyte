@@ -65,6 +65,10 @@ vi.mock("@/lib/use-user-prefs", () => ({
     saving: false,
   }),
 }))
+vi.mock("@/lib/use-me", async (load) => ({
+  ...(await load<object>()),
+  useMe: () => ({ me: { username: "alice" }, canDo: () => true }),
+}))
 vi.mock("@/lib/use-timezones", () => ({ useTimezoneOptions: () => [] }))
 vi.mock("@/lib/datetime", async (load) => ({
   ...(await load<object>()),

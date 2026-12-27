@@ -11,35 +11,13 @@ on-screen calendar shows that token's user, RBAC and all.
 """
 from __future__ import annotations
 
-from datetime import UTC, date, timedelta
+from datetime import date, datetime, timedelta
 
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-
-def _escape(value: str) -> str:
-    """RFC 5545 TEXT escaping."""
-    return (
-        value.replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace("\r\n", "\\n")
-        .replace("\n", "\\n")
-    )
-
-
-def _fold(line: str) -> str:
-    """RFC 5545 folds lines at 75 octets with a leading space."""
-    out = []
-    while len(line.encode()) > 73:
-        cut = 73
-        while len(line[:cut].encode()) > 73:
-            cut -= 1
-        out.append(line[:cut])
-        line = " " + line[cut:]
-    out.append(line)
-    return "\r\n".join(out)
+from core.ical import calendar, escape, stamp
 
 
 def _all_day(uid: str, summary: str, start: str, end_exclusive: str,
@@ -49,22 +27,18 @@ def _all_day(uid: str, summary: str, start: str, end_exclusive: str,
         f"UID:{uid}@danbyte",
         f"DTSTART;VALUE=DATE:{start.replace('-', '')}",
         f"DTEND;VALUE=DATE:{end_exclusive.replace('-', '')}",
-        f"SUMMARY:{_escape(summary)}",
+        f"SUMMARY:{escape(summary)}",
     ]
     if description:
-        lines.append(f"DESCRIPTION:{_escape(description)}")
+        lines.append(f"DESCRIPTION:{escape(description)}")
     lines.append("END:VEVENT")
     return lines
 
 
 def _stamp(iso: str) -> str:
     """ISO datetime → iCal UTC form (``20260814T220000Z``)."""
-    from datetime import datetime
-
     d = datetime.fromisoformat(iso)
-    if timezone.is_naive(d):
-        d = timezone.make_aware(d)
-    return d.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return stamp(timezone.make_aware(d) if timezone.is_naive(d) else d)
 
 
 def _next_day(day: str) -> str:
@@ -129,7 +103,7 @@ def calendar_ics(request):
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
         "PRODID:-//Danbyte//Planning//EN",
-        f"X-WR-CALNAME:Danbyte - {_escape(token.tenant.name)}",
+        f"X-WR-CALNAME:Danbyte - {escape(token.tenant.name)}",
     ]
     for t in data["tasks"]:
         s = t["start_date"] or t["due_date"]
@@ -168,8 +142,8 @@ def calendar_ics(request):
             f"UID:event-{uid}@danbyte",
             f"DTSTART:{_stamp(e['starts_at'])}",
             f"DTEND:{_stamp(e['ends_at'] or e['etr'] or e['starts_at'])}",
-            f"SUMMARY:{_escape(f'{kind}: {e['name']}')}",
-            f"DESCRIPTION:{_escape((e['provider_name'] or 'Internal') + ' · ' + e['status_name'])}",
+            f"SUMMARY:{escape(f'{kind}: {e['name']}')}",
+            f"DESCRIPTION:{escape((e['provider_name'] or 'Internal') + ' · ' + e['status_name'])}",
             "END:VEVENT",
         ]
     for e in data["change_sets"]:
@@ -178,11 +152,10 @@ def calendar_ics(request):
             f"UID:change-set-{e['id']}@danbyte",
             f"DTSTART:{_stamp(e['starts_at'])}",
             f"DTEND:{_stamp(e['ends_at'])}",
-            f"SUMMARY:{_escape(('Change: ' if e['approved'] else 'Not approved: ') + e['name'])}",
-            f"DESCRIPTION:{_escape(' · '.join(x for x in (e['status_name'], *e['sites'], e['impact']) if x))}",
+            f"SUMMARY:{escape(('Change: ' if e['approved'] else 'Not approved: ') + e['name'])}",
+            f"DESCRIPTION:{escape(' · '.join(x for x in (e['status_name'], *e['sites'], e['impact']) if x))}",
             "END:VEVENT",
         ]
     lines.append("END:VCALENDAR")
 
-    body = "\r\n".join(_fold(line) for line in lines) + "\r\n"
-    return HttpResponse(body, content_type="text/calendar; charset=utf-8")
+    return HttpResponse(calendar(lines), content_type="text/calendar; charset=utf-8")
