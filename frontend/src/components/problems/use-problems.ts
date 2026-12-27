@@ -1,0 +1,175 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+
+import { api } from "@/lib/api"
+import type { Paginated } from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
+import { apiErrorToast } from "@/lib/api-toast"
+import { dayIn, useDateFormat } from "@/lib/datetime"
+import type {
+  Affected,
+  MyReport,
+  OpenProblems,
+  Problem,
+  ProblemAccess,
+  ProblemAction,
+  ProblemDetail,
+  ProblemKind,
+  ProblemRule,
+  ProblemsFor,
+  ReportAnswer,
+} from "@/lib/problems"
+import { useWhen } from "@/components/oncall/use-oncall"
+
+/** Every query about problems starts with this. */
+const KEY = "problems"
+export const problemKey = (...rest: string[]) => [KEY, ...rest]
+
+export function useRefreshProblems() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries({ queryKey: [KEY] })
+}
+
+/** What one object's page asks: may the user report, and what is known. The
+ * page never waits for it, and a refusal only means no button. */
+export function useProblemsFor(kind: ProblemKind | null, id: string) {
+  return useQuery({
+    queryKey: problemKey("for", kind ?? "", id),
+    queryFn: () =>
+      api<ProblemsFor>(
+        `/api/problems/for/?object_type=${kind}&object_id=${id}`
+      ),
+    enabled: !!kind && !!id,
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+/** The open problem of one row of a list. The list asks once, for all rows. */
+export function useOpenProblem(kind: ProblemKind, id: string) {
+  return useQuery({
+    queryKey: problemKey("open", kind),
+    queryFn: () => api<OpenProblems>(`/api/problems/open/?object_type=${kind}`),
+    select: (d) => d.ids[id] ?? null,
+    staleTime: 60_000,
+    retry: false,
+  }).data
+}
+
+export function useProblemAccess() {
+  return useQuery({
+    queryKey: problemKey("access"),
+    queryFn: () => api<ProblemAccess>("/api/problems/access/"),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
+export function useProblems(params: string) {
+  return useQuery({
+    queryKey: problemKey("list", params),
+    queryFn: () => api<Paginated<Problem>>(`/api/problems/?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useProblem(id: string) {
+  return useQuery({
+    queryKey: problemKey("one", id),
+    queryFn: () => api<ProblemDetail>(`/api/problems/${id}/`),
+    refetchInterval: 60_000,
+    retry: false,
+  })
+}
+
+export function useMyReports(params: string) {
+  return useQuery({
+    queryKey: problemKey("mine", params),
+    queryFn: () => api<Paginated<MyReport>>(`/api/problems/mine/?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useProblemRules(team?: string) {
+  return useQuery({
+    queryKey: problemKey("rules", team ?? ""),
+    queryFn: () =>
+      apiAll<ProblemRule>(`/api/problems/rules/${team ? `?team=${team}` : ""}`),
+  })
+}
+
+export interface NewReport {
+  object_type: ProblemKind
+  object_id: string
+  text: string
+  affected: Affected
+  since?: string
+  other: boolean
+}
+
+export const sendReport = (body: NewReport) =>
+  api<ReportAnswer>("/api/problems/reports/", {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+
+export const joinProblem = (
+  id: string,
+  body: { text: string; affected: Affected }
+) =>
+  api<unknown>(`/api/problems/${id}/join/`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+
+const PATHS: Record<ProblemAction, string> = {
+  take: "take",
+  hand_over: "hand-over",
+  ask: "ask",
+  note: "note",
+  message: "message",
+  solve: "solve",
+  merge: "merge",
+  reopen: "reopen",
+}
+
+/** One of the team's actions. The page is asked again afterwards. `quiet`: a
+ * form shows what went wrong itself. */
+export function useProblemAction(id: string, { quiet = false } = {}) {
+  const refresh = useRefreshProblems()
+  return useMutation({
+    mutationFn: ({
+      action,
+      body = {},
+    }: {
+      action: ProblemAction
+      body?: Record<string, unknown>
+    }) =>
+      api<unknown>(`/api/problems/${id}/${PATHS[action]}/`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => refresh(),
+    onError: (e) => {
+      if (!quiet) apiErrorToast(e)
+      // Somebody else was faster: show what holds now.
+      void refresh()
+    },
+  })
+}
+
+/** "09:12" today, else "Mon 2026-12-28 08:00". */
+export function useMoment() {
+  const { settings, today, formatTime } = useDateFormat()
+  const when = useWhen()
+  return (iso: string) =>
+    dayIn(Date.parse(iso), settings.timezone) === today
+      ? formatTime(iso)
+      : when(iso)
+}

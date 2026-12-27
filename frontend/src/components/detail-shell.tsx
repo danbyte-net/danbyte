@@ -23,6 +23,11 @@ import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
 import { ChangeSetMark } from "@/components/change-sets/change-set-mark"
 import { ObjectSiteNote } from "@/components/object-site-note"
+import {
+  ProblemHeroBadge,
+  ReportedProvider,
+  useObjectProblems,
+} from "@/components/problems/object-problems"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
 import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
 import { PartOfDeployment } from "@/components/blueprints/deployment-state"
@@ -228,6 +233,7 @@ export function DetailShell({
 }) {
   usePageTitle(nodeText(title))
   const io = useDetailIO()
+  const problems = useObjectProblems(nodeText(title))
   const plan = usePlanFromObject()
   const planning = useObjectPlanning(tabs, tab, onTabChange)
   const grouped = planning.tabs.some((t) => t.group)
@@ -267,6 +273,8 @@ export function DetailShell({
           <PartOfDeployment />
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
+          {/* First: it comes after the page, and moves nothing beside it. */}
+          {problems.button}
           <PlannedForRoute />
           <ChangeSetMark />
           {actions}
@@ -294,10 +302,12 @@ export function DetailShell({
           {edit}
           {remove}
           {io.dialog}
+          {problems.dialog}
         </div>
       </header>
 
-      {hero}
+      <ReportedProvider reported={problems.reported}>{hero}</ReportedProvider>
+      {problems.line}
 
       {planning.target && (
         <ObjectOverdueWarning
@@ -474,6 +484,7 @@ export function DetailHero({
             {title}
           </h1>
           {badges}
+          <ProblemHeroBadge />
         </div>
         {/* Subtitle chips and tags share one row (a hairline between them
             when both are present) - stacking them one per line made a device

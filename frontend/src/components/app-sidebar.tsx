@@ -118,6 +118,7 @@ import {
   Shapes,
   Cable,
   Library,
+  Megaphone,
   MonitorDown,
   Spline,
 } from "lucide-react"
@@ -1444,6 +1445,12 @@ export const sections: NavSection[] = [
             url: "/monitoring/on-call",
             icon: PhoneCall,
             objectType: "oncallteam",
+          },
+          {
+            // For everybody: a user finds their own reports here.
+            title: "Problems",
+            url: "/monitoring/problems",
+            icon: Megaphone,
           },
           {
             title: "SLAs",

@@ -5,6 +5,7 @@ import type { Circuit } from "@/lib/api"
 import { fmtKbps } from "@/lib/speed"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
+import { ProblemMarker } from "@/components/problems/badges"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
@@ -101,6 +102,7 @@ export function buildCircuitColumns<T extends Circuit = Circuit>(
             objectType="api.circuit"
             objectId={row.original.id}
           />
+          <ProblemMarker kind="circuit" id={row.original.id} />
         </span>
       ),
     }),

@@ -285,6 +285,7 @@ describe("sidebar active entry (#418)", () => {
           "/monitoring/checks",
           "/alerts",
           "/monitoring/on-call",
+          "/monitoring/problems",
           "/monitoring/sla",
           "/monitoring/performance",
           "/discovery",

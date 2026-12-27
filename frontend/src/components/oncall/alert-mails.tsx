@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
-import type { MonitoringAlert, Paginated } from "@/lib/api"
+import type { MonitoringAlert, OnCallProgress, Paginated } from "@/lib/api"
 import { dayIn, useDateFormat } from "@/lib/datetime"
 import { alertSearch, mailReasonText } from "@/lib/oncall"
 import type { OnCallDelivery } from "@/lib/oncall"
@@ -213,7 +213,35 @@ const DONE = {
   done: { label: "Not acknowledged", variant: "warning" },
 } as const
 
-/** "Next: Carla Rossi at 14:35", or how the mails ended. Opens the list. */
+/** "Next: Carla Rossi at 14:35", or how the mails ended. */
+export function OnCallProgressText({
+  progress: p,
+}: {
+  progress: OnCallProgress
+}) {
+  const { settings, today, formatTime } = useDateFormat()
+  const when = useWhen()
+  if (p.state !== "waiting")
+    return <Badge variant={DONE[p.state].variant}>{DONE[p.state].label}</Badge>
+  const at =
+    p.next_at &&
+    (dayIn(Date.parse(p.next_at), settings.timezone) === today
+      ? formatTime(p.next_at)
+      : when(p.next_at))
+  return (
+    <span className="num inline-flex items-center gap-1">
+      Next:{" "}
+      {p.next_contact ? (
+        <OnCallPerson contact={p.next_contact} link={false} />
+      ) : (
+        "nobody"
+      )}
+      {at && ` at ${at}`}
+    </span>
+  )
+}
+
+/** The same for an alert in a list. Opens the list of its mails. */
 export function AlertProgress({
   alert: a,
   onOpen,
@@ -222,29 +250,8 @@ export function AlertProgress({
   onOpen: () => void
 }) {
   const { canDo } = useMe()
-  const { settings, today, formatTime } = useDateFormat()
-  const when = useWhen()
-  const p = a.oncall
-  if (!p) return dash
-  const at =
-    p.next_at &&
-    (dayIn(Date.parse(p.next_at), settings.timezone) === today
-      ? formatTime(p.next_at)
-      : when(p.next_at))
-  const text =
-    p.state === "waiting" ? (
-      <span className="num inline-flex items-center gap-1">
-        Next:{" "}
-        {p.next_contact ? (
-          <OnCallPerson contact={p.next_contact} link={false} />
-        ) : (
-          "nobody"
-        )}
-        {at && ` at ${at}`}
-      </span>
-    ) : (
-      <Badge variant={DONE[p.state].variant}>{DONE[p.state].label}</Badge>
-    )
+  if (!a.oncall) return dash
+  const text = <OnCallProgressText progress={a.oncall} />
   if (!canDo("oncallteam", "view")) return text
   return (
     <button
