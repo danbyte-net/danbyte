@@ -13,7 +13,9 @@ How Danbyte decides who is on call, and why. For developers of Danbyte. The endp
 | `turns.py` | Writes down who was on call, every minute |
 | `steps.py` | Who is asked about an alert, when, and the sending |
 | `mail.py` | What the mails say |
+| `reach.py` | Whether alerts reach a person, and the test mail |
 | `links.py` | The acknowledge link: two public endpoints |
+| `feed.py` | The calendar link: a public file. `core/ical.py` writes the format |
 | `api.py`, `alerts_api.py` | The API |
 
 The schedule, the badge, the gaps and the job all ask the same function, so they can't disagree.
@@ -117,6 +119,20 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 `AlertDelivery` and `OnCallAlert` are not in the change log: they are a log themselves, one row per message. Changes to a team and to a channel are in it, also the teams, sites, roles and tags of a channel.
 
+## Whether alerts reach somebody {#reach}
+
+`reach.py` asks what the steps ask: `steps.who_now`, `teams_with_mail`, `mail_on` and `roster.unreachable`. So the test and a real alert can't disagree.
+
+| `code` | `blocks` | |
+|---|---|---|
+| `no_server`, `no_channel`, `account_off`, `no_email` | Yes | No alert gets there until it is fixed |
+| `away`, `off_hours`, `not_now` | No | Not at this moment. `until` is when that changes |
+
+- Only somebody of the team can be picked, by the same rule as for a take-over. Everybody else gets the same answer as an id that doesn't exist.
+- `away` is only told to who may view absences. Who may not reads `not_now`.
+- The name of the sender is in the mail, or "Another user" when the reader may not see that person.
+- One test a minute to a person and five to a team, counted in `AlertDelivery` under a lock on the team.
+
 ## Microsoft Teams {#teams}
 
 `oncall/teams.py`. Everything goes through the webhook of the channel, so there is no Teams app to install.
@@ -201,6 +217,29 @@ The link in a mail works without signing in, on a phone at night. So the link it
 An acknowledgement goes through `alerts.set_acknowledged` like any other, with the contact in `acknowledged_by_contact`. The change log of the address names the contact.
 
 Whoever forwards the mail forwards the right to acknowledge its alerts, and nothing else.
+
+## The calendar link {#calendar}
+
+A calendar program can't sign in and can't send a header, so the address is the key. `GET /api/oncall/calendar.ics?key=…` is public, and these rules protect it:
+
+- 32 random bytes. Only their SHA-256 is stored, in `CalendarLink`. One link per account, tenant and team, so a new one ends the old.
+- It opens this file and nothing else: no other endpoint takes the key. It only reads.
+- **Every request asks again** who the link belongs to: the account is on, still has the tenant, the tenant is on, and the account may still view that team, by the same rights and sites as on the page. The file has no more than what they would see there.
+- A key that is wrong, was removed, or has no right any more gets the same 404.
+- At most 60 requests a minute from one address, right or wrong.
+- `Cache-Control: private, no-store`, so no proxy keeps a copy.
+- An API token can't make a link. It could end sooner than the link it made.
+- The file has names of people, teams, rotations and holidays, and times. No phone numbers, email addresses, notes or ids of people.
+
+**Logs.** The key is after the `?`, because Django writes only the path of a failed request. The nginx configurations don't log this path at all, and `deploy/gunicorn.conf.py` replaces the key with `***`. An nginx set up by hand needs the same `location` block. A proxy in front of Danbyte has its own log.
+
+**What is in it.** The same rules and the same rows of the past as the schedule, from the first day of last month until six months ahead. Turns that only partly fall in that time are given whole, so an event doesn't change when the window moves on. An event is one span of the schedule: a cover in the middle of a turn makes three.
+
+- Times are in UTC. Every program shows them on its own clock, so the file needs no time zones and a change of the clock can't move a turn. Holidays are whole days.
+- The `UID` is made of the link's kind, the team and the start. The person isn't in it, so who takes over a turn changes the event and doesn't add one. When the start of a turn moves, the old event goes and a new one comes.
+- Standbys are only given from now on: `OnCallTurn` has no standby. A gap is only given while it is still to come.
+- Events are free time (`TRANSP:TRANSPARENT`): a week on call doesn't make a week of meetings impossible.
+- Text is escaped and folded as RFC 5545 says. Control characters are taken out, so a name can't add a line.
 
 ## Rights {#rights}
 
