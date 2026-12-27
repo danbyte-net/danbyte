@@ -17,6 +17,11 @@ Two parts, so that nothing is sent while the database is held:
 A process that dies between the two leaves a claimed message. After
 :data:`LEASE` it is sent again: rather one mail twice than none.
 
+A problem that a user reported (:mod:`problems`) goes through the same steps, for
+the team of its rule. It is acknowledged when somebody takes it, and waits for the
+hours of its rule. What is only about alerts - channels, silences, flapping, root
+causes - doesn't touch it.
+
 :func:`begin` and :func:`settle` are called by the alert engine, :func:`run_all`
 every minute by the alert_maintenance job. docs/architecture/on-call.md
 """
@@ -126,6 +131,31 @@ def who_now(team, span) -> tuple | None:
     return (team.fallback_id, Delivery.FALLBACK) if team.outside_hours == team.FALLBACK else None
 
 
+def _over(subject) -> bool:
+    """A resolved alert, or a closed problem."""
+    return not subject.is_open if hasattr(subject, "is_open") else subject.status != "firing"
+
+
+def _acknowledged(subject) -> bool:
+    """Somebody has the alert, or took the problem."""
+    return (subject.taken_at if hasattr(subject, "is_open") else subject.acknowledged_at) is not None
+
+
+def _about(ids) -> Q:
+    """The rows about these alerts and problems."""
+    ids = list(ids)
+    return Q(alert__in=ids) | Q(problem__in=ids)
+
+
+def _quiet_until(row, zone, moment) -> dt.datetime | None:
+    """Until when nobody is asked about a problem, by the hours of its rule."""
+    if row.problem_id is None:
+        return None
+    from problems.when import quiet_until
+
+    return quiet_until(row.problem.rule, row.problem.affected, zone, moment)
+
+
 def _message(tenant_id, team, contacts, contact_id, reason, **more) -> Delivery:
     contact = contacts.get(contact_id)
     return Delivery(
@@ -165,6 +195,13 @@ class Book:
         if key not in self._spans:
             self._spans[key] = self.roster.rules[team.pk].spans(moment, self.now + AHEAD * 2)[0]
         return self._spans[key]
+
+    def ask(self, row, past, moment) -> Ask:
+        """The next step of one alert or problem."""
+        wait = _quiet_until(row, self.roster.rules[row.team_id].zone, moment)
+        if wait is not None:
+            return Ask(wait=wait)
+        return self.next(row.team, row.step, *past.of(row), moment)
 
     def next(self, team, step: int, asked: set, failed: set, moment) -> Ask:
         """After ``step``, with ``asked`` who has the alert in this round, and
@@ -217,28 +254,28 @@ class _Past:
         if not rows:
             return
         for d in Delivery.objects.filter(
-                alert__in={r.alert_id for r in rows}, step__isnull=False).only(
-                "alert", "team", "round", "step", "contact", "status", "error", "created_at"):
-            asked, failed = self.round[d.alert_id, d.team_id, d.round]
+                _about({r.subject_id for r in rows}), step__isnull=False).only(
+                "alert", "problem", "team", "round", "step", "contact", "status", "error", "created_at"):
+            asked, failed = self.round[d.subject_id, d.team_id, d.round]
             reached = d.status in Delivery.LIVE or d.error == ALREADY
             (asked if reached else failed).add(d.contact_id)
             if d.status in (Delivery.SENDING, Delivery.SENT):
-                key = (d.alert_id, d.contact_id, d.step)
+                key = (d.subject_id, d.contact_id, d.step)
                 self.got[key] = max(d.created_at, self.got.get(key, d.created_at))
 
     def of(self, row) -> tuple[set, set]:
-        return self.round[row.alert_id, row.team_id, row.round]
+        return self.round[row.subject_id, row.team_id, row.round]
 
     def has(self, row, ask: Ask) -> bool:
         """Whether this person got this alert at this step from another team."""
-        at = self.got.get((row.alert_id, ask.contact, ask.step))
-        return at is not None and at >= (row.round_at or row.alert.opened_at)
+        at = self.got.get((row.subject_id, ask.contact, ask.step))
+        return at is not None and at >= (row.round_at or row.subject.opened_at)
 
 
 # ─── planning ────────────────────────────────────────────────────────────────
 
 _ALERT = ("alert__target_ip__assigned_device__site", "alert__target_ip__prefix__site",
-          "alert__template", "alert__watched_endpoint", "alert__root_cause")
+          "alert__template", "alert__watched_endpoint", "alert__root_cause", "problem__rule")
 
 
 def _stopped(rows, tenant_id, now) -> dict:
@@ -247,14 +284,15 @@ def _stopped(rows, tenant_id, now) -> dict:
     from monitoring.models import Alert, RootCauseIncident
     from monitoring.notify import open_silences, silence_covers
 
+    out = {r.pk: "taken" for r in rows if r.problem_id and _acknowledged(r.problem)}
+    rows = [r for r in rows if r.alert_id]
     if not rows:
-        return {}
+        return out
     silences = open_silences(tenant_id, now)
     if any(s.match_tag_slugs for s in silences):
         prefetch_related_objects([r.alert.target_ip for r in rows if r.alert.target_ip], TAGS)
     paused = paused_ip_ids({r.alert.target_ip_id for r in rows})
     teams = set(teams_with_mail(tenant_id).values_list("pk", flat=True))
-    out = {}
     for r in rows:
         a = r.alert
         if a.acknowledged_at is not None:
@@ -280,46 +318,60 @@ def _drop(rows, why: dict) -> None:
     """Messages of these rows that aren't on their way yet are not needed."""
     by_why = defaultdict(Q)
     for r in rows:
-        by_why[why[r.pk]] |= Q(alert=r.alert_id, team=r.team_id)
+        about = {"alert": r.alert_id} if r.alert_id else {"problem": r.problem_id}
+        by_why[why[r.pk]] |= Q(team=r.team_id, **about)
     for text, which in by_why.items():
         Delivery.objects.filter(which, status=Delivery.QUEUED, step__isnull=False).update(
             status=Delivery.SKIPPED, error=f"Not sent: {text}.")
 
 
 def _close(rows, now) -> list:
-    """The alerts of these rows are resolved: those who got one hear of it."""
-    from monitoring.notify import open_silences, silence_covers
-
+    """The alerts and problems of these rows are over: those who got one hear of
+    it. Nobody hears of a problem that was taken, or from who closed it."""
     if not rows:
         return []
-    _drop(rows, {r.pk: "resolved" for r in rows})
-    silences = open_silences(rows[0].tenant_id, now)
-    loud = {r.alert_id: r for r in rows if not r.alert.flapping
-            and not any(silence_covers(s, r.alert) for s in silences)}
-    told, out = set(), []
+    _drop(rows, {r.pk: "resolved" if r.alert_id else "closed" for r in rows})
+    loud, told, out = _loud(rows, now), set(), []
+    if any(r.problem_id for r in rows):
+        from problems.models import closed_by
+
+        told |= closed_by({r.problem_id for r in rows if r.problem_id})
     for d in Delivery.objects.filter(
-            alert__in=loud, step__isnull=False, contact__isnull=False,
+            _about(loud), step__isnull=False, contact__isnull=False,
             status__in=(Delivery.SENDING, Delivery.SENT)).select_related("contact", "team"):
-        if (d.alert_id, d.contact_id) not in told:
-            told.add((d.alert_id, d.contact_id))
+        if (d.subject_id, d.contact_id) not in told:
+            told.add((d.subject_id, d.contact_id))
             out.append(_message(d.tenant_id, d.team, {d.contact_id: d.contact}, d.contact_id,
-                                Delivery.RESOLVED, alert_id=d.alert_id, created_at=now))
+                                Delivery.RESOLVED, alert_id=d.alert_id, problem_id=d.problem_id,
+                                created_at=now))
     for r in rows:
         r.state, r.next_at = r.OVER, None
     return out
 
 
+def _loud(rows, now) -> set:
+    """The ids of what is over and was still open for the people who got it."""
+    from monitoring.notify import open_silences, silence_covers
+
+    alerts = [r.alert for r in rows if r.alert_id]
+    silences = open_silences(rows[0].tenant_id, now) if alerts else []
+    return {a.pk for a in alerts if not a.flapping
+            and not any(silence_covers(s, a) for s in silences)} | {
+        r.problem_id for r in rows if r.problem_id and not _acknowledged(r.problem)
+        and r.problem.status != r.problem.DUPLICATE}
+
+
 def _plan(tenant_id, now) -> None:
-    """Look at every open alert of the tenant that has steps: stop, start again,
-    take the next step, or close. The number of queries doesn't depend on how
-    many there are."""
+    """Look at every open alert and problem of the tenant that has steps: stop,
+    start again, take the next step, or close. The number of queries doesn't
+    depend on how many there are."""
     with _locked(tenant_id):
         rows = list(OnCallAlert.objects.filter(tenant_id=tenant_id).exclude(
             state=OnCallAlert.OVER).select_related("team__tenant", *_ALERT))
         if not rows:
             return
-        over = [r for r in rows if r.alert.status != "firing"]
-        firing = [r for r in rows if r.alert.status == "firing"]
+        over = [r for r in rows if _over(r.subject)]
+        firing = [r for r in rows if not _over(r.subject)]
         messages, changed = _close(over, now), list(over)
         why = _stopped(firing, tenant_id, now)
         stop = [r for r in firing if r.pk in why and r.state != r.STOPPED]
@@ -353,9 +405,9 @@ def _ask(due, tenant_id, now) -> list:
     book = Book(list({r.team_id: r.team for r in due}.values()), now)
     past, out = _Past(due), []
     for r in due:
-        asked, failed = past.of(r)
-        ask = book.next(r.team, r.step, asked, failed, now)
-        about = {"alert_id": r.alert_id, "round": r.round, "created_at": now}
+        ask = book.ask(r, past, now)
+        about = {"alert_id": r.alert_id, "problem_id": r.problem_id, "round": r.round,
+                 "created_at": now}
         for step, contact, reason, text in ask.skipped:
             out.append(_message(tenant_id, r.team, book.contacts, contact, reason, step=step,
                                 status=Delivery.SKIPPED, error=text, **about))
@@ -368,8 +420,9 @@ def _ask(due, tenant_id, now) -> list:
         r.state = r.DONE if ask.step == LAST else r.WAITING
         r.next_at = None if ask.step == LAST else now + dt.timedelta(minutes=r.team.step_minutes)
         if ask.contact is None:
-            if not asked:
-                log.warning("alert %s: nobody of team %s was reached", r.alert_id, r.team_id)
+            if not past.of(r)[0]:
+                log.warning("%s %s: nobody of team %s was reached",
+                            "alert" if r.alert_id else "problem", r.subject_id, r.team_id)
                 _again(r, now, now + NOBODY)
             continue
         out.append(_message(
@@ -417,6 +470,29 @@ def _begin(tenant_id, alerts, channels, now) -> None:
     OnCallAlert.objects.bulk_create(
         [OnCallAlert(tenant_id=tenant_id, alert_id=a, team_id=t, next_at=now) for a, t in pairs],
         ignore_conflicts=True, batch_size=500)
+
+
+def begin_problem(problem, now=None) -> None:
+    """Start the steps of a problem in its team, or start them again. Inside the
+    transaction that changes the problem; the caller sees to :func:`run`."""
+    now = now or timezone.now()
+    with _locked(problem.tenant_id):
+        row, made = OnCallAlert.objects.get_or_create(
+            problem=problem, team=problem.team,
+            defaults={"tenant_id": problem.tenant_id, "next_at": now})
+        if not made:
+            _drop([row], {row.pk: "asked again"})
+            _again(row, now, now)
+            row.save(update_fields=["state", "step", "round", "round_at", "next_at"])
+
+
+def end_problem(problem) -> None:
+    """Its team doesn't have it any more. Nobody hears of that from here."""
+    with _locked(problem.tenant_id):
+        rows = list(OnCallAlert.objects.filter(problem=problem).exclude(state=OnCallAlert.OVER))
+        _drop(rows, {r.pk: "with another team" for r in rows})
+        OnCallAlert.objects.filter(pk__in=[r.pk for r in rows]).update(
+            state=OnCallAlert.OVER, next_at=None)
 
 
 def settle(tenant_id, now=None) -> None:
@@ -504,14 +580,14 @@ def _advance(messages, now, *, sent: bool) -> None:
     """The clock of a step runs from the moment its mail was sent. When it
     can't be sent, the next step is due at once. After the last one the steps
     start again later, unless somebody got the alert."""
-    steps = {(d.alert_id, d.team_id, d.round, d.step) for d in messages if d.step}
+    steps = {(d.subject_id, d.team_id, d.round, d.step) for d in messages if d.step}
     if not steps:
         return
     rows = [r for r in OnCallAlert.objects.filter(
-                alert__in={s[0] for s in steps}, team__in={s[1] for s in steps},
+                _about({s[0] for s in steps}), team__in={s[1] for s in steps},
                 state__in=[OnCallAlert.WAITING] if sent else [OnCallAlert.WAITING, OnCallAlert.DONE],
             ).select_related("team")
-            if (r.alert_id, r.team_id, r.round, r.step) in steps]
+            if (r.subject_id, r.team_id, r.round, r.step) in steps]
     past = _Past([r for r in rows if r.state == r.DONE])
     for r in rows:
         if r.state == r.WAITING:
@@ -564,7 +640,8 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             _give_up([first], now, Delivery.SKIPPED, "The contact was deleted.")
             return True
         rows = list(waiting.filter(contact=first.contact_id).select_related(
-            "team", "contact__user", "incident__device__site", *_ALERT).order_by("created_at", "pk"))
+            "team__tenant", "contact__user", "incident__device__site", "problem__site",
+            *_ALERT).order_by("created_at", "pk"))
         contact = rows[0].contact
         why = roster.unreachable(contact)
         if why:
@@ -572,7 +649,7 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             return True
         # Acknowledged or resolved while other mails were sent.
         late = [d for d in rows if d.step
-                and (d.alert.acknowledged_at is not None or d.alert.status != "firing")]
+                and (_acknowledged(d.subject) or _over(d.subject))]
         if late:
             Delivery.objects.filter(pk__in=[d.pk for d in late]).update(
                 status=Delivery.SKIPPED, error="Not sent: acknowledged or resolved.")
@@ -741,27 +818,37 @@ _RANK = {OnCallAlert.WAITING: 0, OnCallAlert.STOPPED: 1, OnCallAlert.DONE: 2}
 def outlook(alerts, teams, now=None) -> dict:
     """``{alert id: {state, next_at, next_contact}}`` for the firing alerts with
     steps in one of ``teams`` (a queryset). A few queries for any number."""
-    firing = {a.pk: a for a in alerts if a.status == "firing"}
-    rows = list(OnCallAlert.objects.filter(alert__in=firing, team__in=teams).exclude(
-        state=OnCallAlert.OVER).select_related("team__tenant", "alert")) if firing else []
+    return _outlook([a for a in alerts if not _over(a)], "alert", teams, now)
+
+
+def outlook_problems(problems, teams, now=None) -> dict:
+    """The same for open problems."""
+    return _outlook([p for p in problems if p.is_open], "problem", teams, now)
+
+
+def _outlook(subjects, name: str, teams, now) -> dict:
+    firing = {s.pk: s for s in subjects}
+    rows = list(OnCallAlert.objects.filter(**{f"{name}__in": firing}, team__in=teams).exclude(
+        state=OnCallAlert.OVER).select_related(
+        "team__tenant", *(["problem__rule"] if name == "problem" else ["alert"]))) if firing else []
     if not rows:
         return {}
     now = now or timezone.now()
     first: dict = {}
     for r in sorted(rows, key=lambda r: (_RANK[r.state], r.next_at or now)):
-        first.setdefault(r.alert_id, r)
+        first.setdefault(r.subject_id, r)
     waiting = [r for r in first.values()
-               if r.state == r.WAITING and firing[r.alert_id].acknowledged_at is None]
+               if r.state == r.WAITING and not _acknowledged(firing[r.subject_id])]
     book = Book(list({r.team_id: r.team for r in waiting}.values()), now)
     past = _Past(waiting)
     out = {}
     for pk, r in first.items():
         said = {"state": r.state, "next_at": None, "next_contact": None}
-        if firing[pk].acknowledged_at is not None:
+        if _acknowledged(firing[pk]):
             said["state"] = "acknowledged"
         elif r.state == r.WAITING and r.next_at is not None:
             moment = min(max(r.next_at, now), now + AHEAD)
-            who = book.contacts.get(book.next(r.team, r.step, *past.of(r), moment).contact)
+            who = book.contacts.get(book.ask(r, past, moment).contact)
             said |= {"next_at": r.next_at,
                      "next_contact": who and {
                          "id": str(who.pk), "name": who.name, "avatar": avatar_for(who.user)}}

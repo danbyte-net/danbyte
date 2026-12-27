@@ -251,6 +251,10 @@ AUDITED_MODELS = [
     # Rotations and shifts are logged on their team (oncall.api).
     "oncall.OnCallTeam",
     "oncall.OnCallAbsence",
+    # What people wrote in a report isn't logged (problems.models).
+    "problems.Problem",
+    "problems.ProblemRule",
+    "problems.ProblemSettings",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",
     "blueprints.BlueprintDeploymentRevision",

@@ -40,7 +40,10 @@ NAMED_ONLY_VERBS: frozenset[str] = frozenset({"merge_unapproved", "override_bloc
 # the "Access" group label, so a plugin cannot join or leave the set by picking
 # a label. Migration auth_api 0024 keeps a frozen copy; a test pins the two.
 ACCESS_TYPES: tuple[str, ...] = ("user", "group", "objectpermission")
-WILDCARD_EXCLUDED: frozenset[str] = frozenset(ACCESS_TYPES)
+#: What "*" doesn't reach besides: what people wrote in a problem they reported
+#: is for who works on it, not for everybody who may view everything.
+PERSONAL_TYPES: tuple[str, ...] = ("problem",)
+WILDCARD_EXCLUDED: frozenset[str] = frozenset(ACCESS_TYPES + PERSONAL_TYPES)
 
 
 def grant_covers(object_types, slug: str) -> bool:
@@ -406,6 +409,10 @@ _ENTRIES: list[tuple[str, str, str]] = [
     # phone and email of its people, also without the right on contacts.
     ("oncall.OnCallTeam", "On-call teams", "Monitoring"),
     ("oncall.OnCallAbsence", "On-call absences", "Monitoring"),
+    # What users report. The people of a team see the problems of their team
+    # without it (problems.access).
+    ("problems.Problem", "Problems", "Monitoring"),
+    ("problems.ProblemRule", "Problem rules", "Monitoring"),
     # ─── Customize ──────────────────────────────────────────────────
     ("api.Status", "Statuses", "Customize"),
     ("api.SensitivityLabel", "Sensitivity labels", "Customize"),

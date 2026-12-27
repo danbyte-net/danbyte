@@ -84,6 +84,9 @@ def _delivery(d) -> dict:
         "alert": d.alert and {
             "id": str(d.alert_id), "title": alert_title(d.alert), "severity": d.alert.severity,
             "status": d.alert.status, "target": alert_target(d.alert)},
+        "problem": d.problem and {
+            "id": str(d.problem_id), "number": d.problem.code, "object": d.problem.object_name,
+            "status": d.problem.status},
         "root_cause": d.incident and {"id": str(d.incident_id), "name": d.incident.device.name},
         "team": _team(d.team), "contact": _contact(d), "address": d.address, "step": d.step,
         "reason": d.reason, "status": _STATUS.get(d.status, d.status), "error": d.error,
@@ -94,12 +97,14 @@ def _delivery(d) -> dict:
 @extend_schema(
     summary="Mails to people on call", tags=["oncall"], responses=OpenApiTypes.OBJECT,
     parameters=[OpenApiParameter("alert", OpenApiTypes.UUID, many=True),
+                OpenApiParameter("problem", OpenApiTypes.UUID, many=True),
                 OpenApiParameter("team", OpenApiTypes.UUID, many=True)])
 @api_view(["GET"])
 @permission_classes([permissions.IsAuthenticated])
 def deliveries(request):
     """Newest first. Those about something the caller may not see are left out."""
     from monitoring.root_cause_api import _incidents
+    from problems.access import problems_of
 
     from .api import _teams, _uuids
 
@@ -108,11 +113,14 @@ def deliveries(request):
         Q(alert__isnull=True) | Q(alert__in=_alerts_seen(request).values("pk"))).filter(
         Q(incident__isnull=True)
         | Q(incident__in=_incidents(request, _get_active_tenant(request)).values("pk"))
+    ).filter(
+        Q(problem__isnull=True)
+        | Q(problem__in=problems_of(request, _get_active_tenant(request)).values("pk"))
     ).select_related(
-        "team", "contact__user__profile", "incident__device",
+        "team", "problem", "contact__user__profile", "incident__device",
         "alert__target_ip__assigned_device", "alert__template",
         "alert__watched_endpoint").order_by("-created_at", "pk")
-    for name in ("alert", "team"):
+    for name in ("alert", "problem", "team"):
         if wanted := _uuids(request.query_params, name):
             rows = rows.filter(**{f"{name}__in": wanted})
     return _paged(request, rows, lambda page: [_delivery(d) for d in page])

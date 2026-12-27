@@ -21,9 +21,45 @@ _WHY = {
 }
 
 
+#: The same about a problem somebody reported.
+_WHY_PROBLEM = {
+    Delivery.STANDBY: "Nobody took it yet. You are on standby for {team}.",
+    Delivery.SECOND: "Nobody took it yet. You are the second for {team}.",
+}
+
+
 def _once(rows) -> list:
     """The alerts of these messages, each once."""
-    return list({d.alert_id: d.alert for d in rows}.values())
+    return list({d.alert_id: d.alert for d in rows if d.alert_id}.values())
+
+
+def _problems(rows) -> list:
+    """The reported problems of these messages, each once."""
+    return list({d.problem_id: d.problem for d in rows
+                 if getattr(d, "problem_id", None)}.values())
+
+
+def _why(delivery) -> str:
+    about = _WHY_PROBLEM if getattr(delivery, "problem_id", None) else {}
+    return (about.get(delivery.reason) or _WHY[delivery.reason]).format(team=delivery.team.name)
+
+
+def _problem_parts(problems, clock) -> list:
+    from problems.tell import oncall_facts
+
+    parts = []
+    for p in problems[:LISTED]:
+        facts, text = oncall_facts(p, clock)
+        parts.append(ek.facts(facts))
+        if text:
+            parts.append(ek.quoted(text, "What is wrong"))
+    if len(problems) > LISTED:
+        parts.append(ek.small(f"And {len(problems) - LISTED} more."))
+    return parts
+
+
+def _closed_text(problem) -> str:
+    return "is not a problem" if problem.status == problem.NOT_A_PROBLEM else "is solved"
 
 
 def alert_title(alert) -> str:
@@ -68,12 +104,12 @@ def prepare(mail) -> None:
     is asked, and the turns that begin."""
     from . import roster
     from .models import OnCallAlert
-    from .steps import LAST
+    from .steps import LAST, _about
 
-    steps = {(d.alert_id, d.team_id): d.team.step_minutes
+    steps = {(d.subject_id, d.team_id): d.team.step_minutes
              for d in mail.rows if d.step and d.step < LAST}
     if steps and OnCallAlert.objects.filter(
-            alert__in={k[0] for k in steps}, state=OnCallAlert.WAITING).exists():
+            _about({k[0] for k in steps}), state=OnCallAlert.WAITING).exists():
         mail.next_minutes = min(steps.values())
     teams = {d.team_id: d.team for d in mail.rows if d.reason == Delivery.HANDOVER}
     if teams:
@@ -84,33 +120,40 @@ def prepare(mail) -> None:
 
 
 def compose(mail) -> ek.Composed:
-    """One mail about all of ``mail.rows``: the alerts to take, then what is
-    over, root causes, and the turn that begins."""
+    """One mail about all of ``mail.rows``: the alerts and problems to take, then
+    what is over, root causes, and the turn that begins."""
     from auth_api.user_prefs import Clock
     from monitoring.notify import _alert_facts, _root_cause_text
 
     rows = mail.rows
     clock = Clock(mail.contact.user, rows[0].team.tenant)
     asking = [d for d in rows if d.step]
-    alerts = _once(asking)
-    over = _once([d for d in rows if d.reason == Delivery.RESOLVED and d.alert_id])
+    alerts, problems = _once(asking), _problems(asking)
+    over = _once([d for d in rows if d.reason == Delivery.RESOLVED])
+    closed = _problems([d for d in rows if d.reason == Delivery.RESOLVED])
     causes = {(d.incident_id, d.reason): d for d in rows if d.incident_id}.values()
     turns = [d for d in rows if d.reason == Delivery.HANDOVER]
     subjects, leads, parts = [], [], []
     path = action = ""
 
+    leads += dict.fromkeys(_why(d) for d in asking)
     if alerts:
         subjects.append(_summary(alerts, "firing"))
-        leads += dict.fromkeys(_WHY[d.reason].format(team=d.team.name) for d in asking)
         parts.append(ek.facts([
             (f[0], f[1](clock) if callable(f[1]) else f[1], *f[2:])
             for f in _alert_facts(alerts[0], alerts[0].where)])
             if len(alerts) == 1 else _table(alerts))
+    if problems:
+        subjects.append(f"Problem reported: {problems[0].object_name}" if len(problems) == 1
+                        else f"{len(problems)} problems reported")
+        parts += _problem_parts(problems, clock)
+    if asking:
         if mail.next_minutes is not None:
             at = clock.at(timezone.now() + dt.timedelta(minutes=mail.next_minutes))
-            parts.append(ek.small(f"If nobody acknowledges, the next person gets a mail at {at}."))
+            does = "acknowledges" if alerts else "takes it"
+            parts.append(ek.small(f"If nobody {does}, the next person gets a mail at {at}."))
         # After the #: browsers don't send it, so it stands in no log.
-        path, action = f"/acknowledge#{mail.token}", "Acknowledge"
+        path, action = f"/acknowledge#{mail.token}", "Acknowledge" if alerts else "Take"
     for d in causes:
         event = "resolved" if d.reason == Delivery.RESOLVED else "opened"
         said = _root_cause_text(d.incident, event, "critical")
@@ -136,6 +179,17 @@ def compose(mail) -> ek.Composed:
                 leads.append("These alerts are over.")
             parts.append(_table(over, heading="Resolved", title=_was))
         path, action = path or "/alerts", action or "Open the alerts"
+    for p in closed:
+        said = f"{p}: {_closed_text(p)}"
+        subjects.append(said)
+        if len(rows) == 1:
+            leads.append(f"The problem {_closed_text(p)}. You don't have to do anything.")
+        else:
+            parts.append(ek.says(said))
+        if p.solved_text:
+            parts.append(ek.quoted(p.solved_text, p.code))
+        path = path or f"/monitoring/problems/{p.pk}"
+        action = action or "Open the problem"
     for d in turns:
         subject, said, facts = _turn(d.team, *mail.turns[d.team_id], clock)
         subjects.append(subject)

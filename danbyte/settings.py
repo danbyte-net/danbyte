@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "deliveries.apps.DeliveriesConfig",
     "blueprints.apps.BlueprintsConfig",
     "oncall.apps.OncallConfig",
+    "problems.apps.ProblemsConfig",
     "backups.apps.BackupsConfig",
     "scripting.apps.ScriptingConfig",
     "agents.apps.AgentsConfig",

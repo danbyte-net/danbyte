@@ -53,6 +53,7 @@ BY_HAND: dict[str, tuple[str, str]] = {
     # Whom an alert reaches
     **_of("On-call teams", "/monitoring/on-call",
           "oncallteam", "oncallrotation", "oncallshift", "oncallabsence"),
+    **_of("Problems and their rules", "/monitoring/problems", "problem", "problemrule"),
     **_of("SLA report schedules", "/monitoring/sla", "slareportschedule"),
 }
 
