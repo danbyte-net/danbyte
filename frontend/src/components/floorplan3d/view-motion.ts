@@ -27,7 +27,7 @@ export interface Pose {
 export const CLOSED: Pose = { parts: {}, clip: null }
 
 /** One step's length (s). */
-export const STEP_SECONDS = 0.4
+export const STEP_SECONDS = 0.8
 
 /** One movement: from one pose to the next. */
 export interface Phase {
@@ -127,7 +127,7 @@ export function motionSeconds(phases: readonly Phase[]): number {
   return phases.reduce((n, p) => n + p.seconds, 0)
 }
 
-const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t))
+const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10)
 
 /** The pose `t` seconds into `phases`; null once they are over. A part that
  * goes hidden shows until it has arrived, and shows again before it moves. */
