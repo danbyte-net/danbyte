@@ -181,6 +181,8 @@ class SerializerHidingIsDeclaredTests(APITestCase):
         # Answers the way with its hops resolved against the rack's
         # pathways, the same for everyone who may read the cable.
         "CableWaySerializer",
+        # Adds the Azure directory and client ID, the same for everyone.
+        "VirtualizationSourceSerializer",
     }
 
     def test_every_override_is_accounted_for(self):
