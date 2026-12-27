@@ -1820,6 +1820,9 @@ def check_run_view(request, run_id):
         OpenApiParameter(name="root_cause", type=OpenApiTypes.UUID,
                          location=OpenApiParameter.QUERY,
                          description="Alerts a root-cause incident explains."),
+        OpenApiParameter(name="ids", type=OpenApiTypes.STR,
+                         location=OpenApiParameter.QUERY,
+                         description="Only these alerts, their ids separated by commas."),
     ],
     responses=OpenApiResponse(
         response=OpenApiTypes.OBJECT,
@@ -1862,6 +1865,12 @@ def alerts_view(request):
     root_cause = request.query_params.get("root_cause")
     if root_cause:
         qs = qs.filter(root_cause_id=root_cause)
+    ids = request.query_params.get("ids")
+    if ids:
+        try:
+            qs = qs.filter(pk__in={uuid.UUID(i) for i in ids.split(",")})
+        except ValueError:
+            return Response({"detail": "ids must be alert ids, separated by commas."}, status=400)
     status = request.query_params.get("status", "firing")
     if status in ("firing", "resolved"):
         qs = qs.filter(status=status)
