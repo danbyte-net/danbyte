@@ -415,6 +415,18 @@ def me_prefs(request):
             return JsonResponse(
                 {"error": "on_call_view must be grid or list."}, status=400
             )
+        if body.get("teams_address") is not None:
+            from django.core.exceptions import ValidationError
+            from django.core.validators import validate_email
+
+            address = body["teams_address"]
+            address = body["teams_address"] = address.strip() if isinstance(address, str) else "?"
+            try:
+                if address:
+                    validate_email(address)
+            except ValidationError:
+                return JsonResponse(
+                    {"error": "Enter the address as name@company.com."}, status=400)
         # The sidebar layout is a structured value - store only its cleaned
         # form (#285). None resets it to the tenant default.
         if body.get("sidebar") is not None:

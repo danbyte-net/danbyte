@@ -37,9 +37,12 @@ def _enqueue(func, args, queue) -> None:
 
 def run_steps(tenant_id: str) -> None:
     """Now, instead of with the next minute."""
-    from oncall import steps
+    from oncall import steps, teams
 
-    steps.run(tenant_id)
+    try:
+        steps.run(tenant_id)
+    finally:
+        teams.post_problems(tenant_id)
 
 
 # ─── the reporters ───────────────────────────────────────────────────────────

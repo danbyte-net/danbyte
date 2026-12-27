@@ -67,6 +67,9 @@ DEFAULTS: dict[str, Any] = {
     # "On call now" as cards or as rows: grid | list. None = by how many
     # teams there are.
     "on_call_view": None,
+    # The address you sign in to Microsoft with, for a mention in Teams. None =
+    # your email address.
+    "teams_address": None,
 
     # ─── Prefix list ─────────────────────────────────────────────────────
     # What the list is grouped by while it shows all sites: vrf | site.

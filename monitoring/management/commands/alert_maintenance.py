@@ -1,5 +1,5 @@
 """Run periodic alert maintenance - renotify, escalation, flap dampening (A5),
-and the mails to whoever is on call (oncall.steps).
+and the messages to whoever is on call (oncall.steps, oncall.teams).
 
 Run every minute by the scheduler's alert-maintenance job.
 
@@ -11,11 +11,11 @@ from django.core.management.base import BaseCommand
 
 from core.scheduled_runs import record_run
 from monitoring.escalation import run_alert_maintenance
-from oncall import steps
+from oncall import steps, teams
 
 
 class Command(BaseCommand):
-    help = "Renotify / escalate / flap-dampen firing alerts, and mail whoever is on call."
+    help = "Renotify / escalate / flap-dampen firing alerts, and tell whoever is on call."
     # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
     requires_system_checks: list = []
 
@@ -25,7 +25,10 @@ class Command(BaseCommand):
             try:
                 r = run_alert_maintenance()
             finally:
-                oncall = steps.run_all()
+                try:
+                    oncall = steps.run_all()
+                finally:
+                    teams.run_all()
             self.stdout.write(
                 self.style.SUCCESS(
                     f"alert maintenance: {r['flapping']} flapping, "

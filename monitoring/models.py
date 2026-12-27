@@ -1627,7 +1627,16 @@ class NotificationChannel(TimestampedModel):
     )
     oncall_teams = models.ManyToManyField(
         "oncall.OnCallTeam", blank=True, related_name="channels",
-        help_text="Alerts also go to the person on call in these teams. Email channels only.",
+        help_text="Alerts also go to the person on call in these teams. Email: a mail to them. "
+        "Microsoft Teams: they are mentioned. Not for other kinds.",
+    )
+    oncall_turns = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Microsoft Teams: also say when somebody else comes on call.",
+    )
+    oncall_problems = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Microsoft Teams: also send the problems reported to the on-call teams.",
     )
     # Auto-created by the per-prefix/IP "Notify me" shortcut - one shared channel
     # per scope, hidden from the manual channel list and cleaned up when its last

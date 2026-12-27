@@ -146,7 +146,8 @@ def _enrich(transitions: list) -> list[dict]:
     return out
 
 
-def _teams_card(text: str, url: str | None = None) -> dict:
+def _teams_card(text: str, url: str | None = None, *, mentions=(), acknowledge: str | None = None,
+                action: str = "View in Danbyte") -> dict:
     """Wrap ``text`` in an Adaptive Card message envelope for Teams.
 
     Teams cannot take Slack's bare ``{"text": ...}``: both the Workflows webhook
@@ -155,6 +156,9 @@ def _teams_card(text: str, url: str | None = None) -> dict:
     after the webhook has already answered 202, so the failure is invisible to
     us. TextBlock renders a markdown subset, so the summary text goes in raw
     like it does for Slack and Discord.
+
+    ``mentions`` (:class:`oncall.teams.Mention`): who is on call. ``acknowledge``:
+    where that button goes.
     """
     card = {
         "type": "AdaptiveCard",
@@ -162,10 +166,20 @@ def _teams_card(text: str, url: str | None = None) -> dict:
         "version": "1.4",
         "body": [{"type": "TextBlock", "text": text, "wrap": True}],
     }
-    if url:
-        card["actions"] = [
-            {"type": "Action.OpenUrl", "title": "View in Danbyte", "url": url}
-        ]
+    if mentions:
+        # Without an address somebody is named, not mentioned.
+        said = ", ".join(f"{f'<at>{m.name}</at>' if m.address else m.name} ({m.teams})"
+                         for m in mentions)
+        card["body"].append({"type": "TextBlock", "text": f"On call: {said}", "wrap": True})
+        entities = [{"type": "mention", "text": f"<at>{m.name}</at>",
+                     "mentioned": {"id": m.address, "name": m.name}}
+                    for m in mentions if m.address]
+        if entities:
+            card["msteams"] = {"entities": entities}
+    actions = [{"type": "Action.OpenUrl", "title": title, "url": to}
+               for title, to in (("Acknowledge", acknowledge), (action, url)) if to]
+    if actions:
+        card["actions"] = actions
     return {
         "type": "message",
         "attachments": [
@@ -176,6 +190,28 @@ def _teams_card(text: str, url: str | None = None) -> dict:
             }
         ],
     }
+
+
+def _teams_alert(channel, text: str, url: str | None, alerts, event: str) -> dict:
+    """The card about these alerts, with who is on call for the channel. Nobody
+    has to come for the end of an alert."""
+    if not ids_of(channel, "team_ids"):
+        return _teams_card(text, url)
+    from oncall import teams
+
+    return _teams_card(text, url, mentions=() if event == "resolved" else teams.mentions(channel),
+                       acknowledge=teams.acknowledge_url(alerts, event))
+
+
+def post_card(channel, text: str, mentions=(), *, path: str, action: str) -> None:
+    """A message in Teams that is not about an alert. Raises when it can't."""
+    from core.public_url import link
+
+    dep = _deployment()
+    url = channel.transport_config().get("url")
+    if url:
+        _post(url, json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
+              timeout=_timeout(dep), proxies=_proxies(dep))
 
 
 _TELEGRAM_API = "https://api.telegram.org"
@@ -1296,7 +1332,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
         if cfg.get("url"):
             _post(
                 cfg["url"],
-                json=_teams_card(text, url),  # the link is a card action, not text
+                json=_teams_alert(channel, text, url, [alert], event),
                 timeout=timeout,
                 proxies=proxies,
             )
@@ -1552,7 +1588,7 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
         if cfg.get("url"):
             _post(
                 cfg["url"],
-                json=_teams_card(text, url),  # the link is a card action, not text
+                json=_teams_alert(channel, text, url, alerts, event),
                 timeout=timeout,
                 proxies=proxies,
             )
@@ -1851,7 +1887,8 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
     elif kind == "teams":
         if cfg.get("url"):
-            _post(cfg["url"], json=_teams_card(text, url), timeout=timeout, proxies=proxies)
+            _post(cfg["url"], json=_teams_alert(ch, text, url, (), event),
+                  timeout=timeout, proxies=proxies)
     elif kind == "discord":
         if cfg.get("url"):
             _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)

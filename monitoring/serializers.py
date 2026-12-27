@@ -1644,7 +1644,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             "status_change_mode", "status_change_interval_minutes",
             "status_change_last_run", "match_prefix", "match_ip", "match_device",
             "sites", "site_ids", "roles", "role_ids", "tags", "tag_ids",
-            "oncall_teams", "oncall_team_ids", "bot_token", "bot_token_set", "url_set", "routing_key_set",
+            "oncall_teams", "oncall_team_ids", "oncall_turns", "oncall_problems",
+            "bot_token", "bot_token_set", "url_set", "routing_key_set",
             "auto_created", "created_at", "updated_at",
         ]
         read_only_fields = [
@@ -1654,6 +1655,7 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
     # config validation per transport: which key the channel needs to deliver.
     _URL_KINDS = {"webhook", "slack", "teams", "discord"}
+    _ONCALL_KINDS = {"email", "teams"}
     # Credential keys carried inside ``config`` on write, never on read.
     _CONFIG_SECRETS = NotificationChannel.CONFIG_SECRET_KEYS
 
@@ -1795,9 +1797,16 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
         teams = attrs.get("oncall_teams")
         if teams is None:
             teams = list(self.instance.oncall_teams.all()) if self.instance else []
-        if teams and kind != "email":
+        if teams and kind not in self._ONCALL_KINDS:
             raise serializers.ValidationError(
-                {"oncall_team_ids": "Only an email channel can have on-call teams."})
+                {"oncall_team_ids": "Only an email or Microsoft Teams channel can have "
+                                    "on-call teams."})
+        if not teams or kind != "teams":
+            if attrs.get("oncall_turns"):
+                raise serializers.ValidationError(
+                    {"oncall_turns": "Only a Microsoft Teams channel with on-call teams "
+                                     "can have this."})
+            attrs["oncall_turns"] = False
         if kind == "email" and not config.get("recipients") and not teams:
             raise serializers.ValidationError(
                 {"config": "email needs a 'recipients' list, or an on-call team."}

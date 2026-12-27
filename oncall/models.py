@@ -440,3 +440,27 @@ class AlertDelivery(About, models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_reason_display()}, {self.status}"
+
+
+class ChannelPost(models.Model):
+    """A message to a Teams channel about a turn that began at ``at``, or about a
+    problem the team was asked about then. Kept so that it goes out once
+    (:mod:`oncall.teams`)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    channel = models.ForeignKey(
+        "monitoring.NotificationChannel", on_delete=models.CASCADE, related_name="+")
+    team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="+")
+    problem = models.ForeignKey(
+        "problems.Problem", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    at = models.DateTimeField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "on-call channel message"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "team", "problem", "at"], name="uniq_channelpost",
+                nulls_distinct=False),
+        ]
