@@ -503,6 +503,12 @@ export const sections: NavSection[] = [
             anyOf: ["task", "changeset", "plannedchange"],
           },
           {
+            title: "On-call",
+            url: "/on-call",
+            icon: PhoneCall,
+            objectType: "oncallteam",
+          },
+          {
             title: "Maintenance",
             url: "/maintenance",
             icon: Wrench,
@@ -1439,12 +1445,6 @@ export const sections: NavSection[] = [
             url: "/alerts",
             icon: BellRing,
             anyOf: ["alertrule", "notificationchannel", "silence"],
-          },
-          {
-            title: "On-call",
-            url: "/monitoring/on-call",
-            icon: PhoneCall,
-            objectType: "oncallteam",
           },
           {
             // For everybody: a user finds their own reports here.

@@ -146,7 +146,7 @@ export function RuleList({
             cell: (r: ProblemRule) =>
               r.team ? (
                 <Link
-                  to="/monitoring/on-call/$id"
+                  to="/on-call/$id"
                   params={{ id: r.team.id }}
                   className="inline-flex"
                 >

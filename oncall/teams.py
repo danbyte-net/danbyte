@@ -175,7 +175,7 @@ def _turns(now) -> int:
                 team, span, before = changes[pk]
                 text, who = _turn_text(team, span, before, book, now, channel.tenant)
                 n += _once(channel, team, span.start, lambda c=channel, t=text, w=who, p=pk:
-                           post_card(c, t, w, path=f"/monitoring/on-call/{p}", action="Open the team"))
+                           post_card(c, t, w, path=f"/on-call/{p}", action="Open the team"))
     return n
 
 

@@ -19,7 +19,7 @@ import { OnCallScheduleView } from "@/components/oncall/on-call-schedule"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
 import { useOnCallTeams } from "@/components/oncall/use-oncall"
 
-export const Route = createFileRoute("/monitoring_/on-call/")({
+export const Route = createFileRoute("/on-call/")({
   component: OnCallPage,
 })
 
@@ -51,7 +51,7 @@ function OnCallPage() {
       buildOnCallTeamColumns({
         humanIds,
         actions: {
-          editTo: canChange ? "/monitoring/on-call/$id/edit" : undefined,
+          editTo: canChange ? "/on-call/$id/edit" : undefined,
           editParams: (t) => ({ id: t.id }),
           onDelete: canDelete ? setDeleting : undefined,
           removes: "DELETE /api/oncall/teams/{}/",
@@ -62,7 +62,7 @@ function OnCallPage() {
 
   const addTeam = canAdd && (
     <Button size="sm" asChild>
-      <Link to="/monitoring/on-call/new">Add team</Link>
+      <Link to="/on-call/new">Add team</Link>
     </Button>
   )
   const day = (n: number) =>

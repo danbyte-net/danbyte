@@ -75,7 +75,7 @@ Use **Text for the user** for a hint above the form, such as what to try first.
 
 The first rule that matches counts. Drag the rules to change the order. An object under **Also these** goes before all of them.
 
-**Not covered** lists the objects without a rule. The rules of one team are also on its page under **Monitoring → On-call**, tab **Responsible for**.
+**Not covered** lists the objects without a rule. The rules of one team are also on its page under **Organization → On-call**, tab **Responsible for**.
 
 ### Nights and weekends
 

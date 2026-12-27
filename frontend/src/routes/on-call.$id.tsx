@@ -56,7 +56,7 @@ import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
 
-export const Route = createFileRoute("/monitoring_/on-call/$id")({
+export const Route = createFileRoute("/on-call/$id")({
   component: OnCallTeamPage,
 })
 
@@ -115,19 +115,17 @@ function Body({ team: t }: { team: OnCallTeam }) {
 
   return (
     <DetailShell
-      backTo="/monitoring/on-call"
+      backTo="/on-call"
       backLabel="On-call"
       title={t.name}
       presence={{ type: "oncallteam", id: t.id }}
       edit={
-        canChange && (
-          <EditButton to="/monitoring/on-call/$id/edit" params={{ id: t.id }} />
-        )
+        canChange && <EditButton to="/on-call/$id/edit" params={{ id: t.id }} />
       }
       actions={
         <>
           <Button size="sm" variant="outline" asChild>
-            <Link to="/monitoring/on-call" search={{ team: t.id } as never}>
+            <Link to="/on-call" search={{ team: t.id } as never}>
               <CalendarDays className="h-3.5 w-3.5" /> Schedule
             </Link>
           </Button>
@@ -144,11 +142,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
           title={t.name}
           badges={t.now && <OnCallStateBadge state={t.now.state} />}
           description={t.description}
-          tags={
-            !!t.tags?.length && (
-              <TagList tags={t.tags} listTo="/monitoring/on-call" />
-            )
-          }
+          tags={!!t.tags?.length && <TagList tags={t.tags} listTo="/on-call" />}
         />
       }
       tabs={[
@@ -356,7 +350,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
         team={deleting ? t : null}
         onClose={() => setDeleting(false)}
         onDeleted={() =>
-          nav({ to: "/monitoring/on-call", search: { tab: "teams" } as never })
+          nav({ to: "/on-call", search: { tab: "teams" } as never })
         }
       />
       <ConfirmDialog

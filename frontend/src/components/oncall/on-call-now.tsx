@@ -29,7 +29,7 @@ import { useWhen } from "./use-oncall"
 /** A team's badge, to its page. */
 export function TeamLink({ team }: { team: OnCallTeamMini }) {
   return (
-    <Link to="/monitoring/on-call/$id" params={{ id: team.id }}>
+    <Link to="/on-call/$id" params={{ id: team.id }}>
       <ColorBadge name={team.name} color={team.color} />
     </Link>
   )

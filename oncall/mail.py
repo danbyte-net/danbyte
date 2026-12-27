@@ -238,7 +238,7 @@ def compose(mail) -> ek.Composed:
         subjects.append(subject)
         leads.append(said)
         parts.append(facts)
-        path, action = path or "/monitoring/on-call", action or "Open on-call"
+        path, action = path or "/on-call", action or "Open on-call"
     return _laid_out(subjects[0], " ".join(leads), parts, path, action, [d.team for d in rows])
 
 
@@ -247,7 +247,7 @@ def _laid_out(subject, lead, parts, path, action, teams) -> ek.Composed:
     return ek.compose(
         subject, lead, *parts, path=path, action=action, kicker="On-call",
         why=f"You are in the on-call plan of {names}.",
-        off=ek.Off("/monitoring/on-call", "Open on-call", "Monitoring, On-call"))
+        off=ek.Off("/on-call", "Open on-call", "Organization, On-call"))
 
 
 def _then(turn) -> str:
@@ -312,7 +312,7 @@ def compose_test(team, contact) -> ek.Composed:
     return _laid_out(
         f"Test: on-call mail for {team.name}",
         f"This is a test: nothing is down. Alerts for {team.name} come to this address when "
-        "you are on call.", [ek.facts([("Name", contact.name)])], "/monitoring/on-call",
+        "you are on call.", [ek.facts([("Name", contact.name)])], "/on-call",
         "Open on-call", [team])
 
 

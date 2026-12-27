@@ -51,7 +51,7 @@ BY_HAND: dict[str, tuple[str, str]] = {
     **_of("Webhooks", "/webhooks", "webhook"),
     **_of("Notification channels", "/alerts?tab=channels", "notificationchannel"),
     # Whom an alert reaches
-    **_of("On-call teams", "/monitoring/on-call",
+    **_of("On-call teams", "/on-call",
           "oncallteam", "oncallrotation", "oncallshift", "oncallabsence"),
     **_of("Problems and their rules", "/monitoring/problems", "problem", "problemrule"),
     **_of("SLA report schedules", "/monitoring/sla", "slareportschedule"),

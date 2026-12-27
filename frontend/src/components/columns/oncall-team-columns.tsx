@@ -64,7 +64,7 @@ export function buildOnCallTeamColumns(opts: {
       accessorKey: "name",
       header: ({ column }) => <SortHeader column={column} label="Team" />,
       cell: ({ row: { original: t } }) => (
-        <Link to="/monitoring/on-call/$id" params={{ id: t.id }}>
+        <Link to="/on-call/$id" params={{ id: t.id }}>
           <ColorBadge name={t.name} color={t.color} />
         </Link>
       ),

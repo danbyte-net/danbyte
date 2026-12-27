@@ -231,7 +231,7 @@ class TurnTests(Cards, Alerts):
         self.assertIn("Before: Anna.", said)
         self.assertEqual(who, ["bo@example.com"])
         self.assertEqual(
-            buttons, {"Open the team": f"https://d.example/monitoring/on-call/{self.net.pk}"})
+            buttons, {"Open the team": f"https://d.example/on-call/{self.net.pk}"})
         self.assertEqual(self.at(10, 2), 0)
         self.assertEqual(self.at(12), 1)
         self.assertEqual(self.card()[1], ["anna@example.com"])

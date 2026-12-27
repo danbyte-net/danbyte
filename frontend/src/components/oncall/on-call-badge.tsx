@@ -58,7 +58,7 @@ export function OnCallBadge() {
               className="w-full"
               onClick={() => setOpen(false)}
             >
-              <Link to="/monitoring/on-call">See all</Link>
+              <Link to="/on-call">See all</Link>
             </Button>
           </div>
         </PopoverContent>

@@ -4,11 +4,11 @@ icon: lucide/phone-call
 
 # On-call
 
-See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Monitoring → On-call**.
+See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Organization → On-call**.
 
 ## Make a team
 
-1. Open **Monitoring → On-call** and press **Add team**.
+1. Open **Organization → On-call** and press **Add team**.
 2. Give it a name. Its color marks it on the calendar.
 3. Under **Rotation**, add the people in the order they take turns. Drag a person or use the arrows to change the order.
 4. Choose a **Standby** next to a person, if there is one: who gets the alert when that person doesn't acknowledge. A standby doesn't have to be in the rotation.

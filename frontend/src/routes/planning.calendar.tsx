@@ -208,7 +208,7 @@ function CalendarPage() {
           now,
           onOpen: (span: OnCallSpan) =>
             void navigate({
-              to: "/monitoring/on-call",
+              to: "/on-call",
               search: { day: turnDay(span, start) },
             }),
         }

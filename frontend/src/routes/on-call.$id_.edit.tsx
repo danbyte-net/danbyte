@@ -9,7 +9,7 @@ import { OnCallTeamForm } from "@/components/oncall/team-form"
 import { onCallKey } from "@/components/oncall/use-oncall"
 import { QueryError } from "@/components/query-error"
 
-export const Route = createFileRoute("/monitoring_/on-call/$id_/edit")({
+export const Route = createFileRoute("/on-call/$id_/edit")({
   component: EditOnCallTeamPage,
 })
 
@@ -20,15 +20,15 @@ function EditOnCallTeamPage() {
     queryKey: onCallKey("team", id),
     queryFn: () => api<OnCallTeam>(`/api/oncall/teams/${id}/`),
   })
-  const back = () => nav({ to: "/monitoring/on-call/$id", params: { id } })
+  const back = () => nav({ to: "/on-call/$id", params: { id } })
   return (
     <EditPageShell
       wide
       crumbs={[
-        { label: "On-call", to: "/monitoring/on-call" },
+        { label: "On-call", to: "/on-call" },
         {
           label: q.data?.name ?? "…",
-          to: "/monitoring/on-call/$id",
+          to: "/on-call/$id",
           params: { id },
         },
         { label: "Edit" },

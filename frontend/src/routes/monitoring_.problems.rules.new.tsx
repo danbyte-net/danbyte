@@ -15,7 +15,7 @@ function NewProblemRulePage() {
   const back = () =>
     team
       ? nav({
-          to: "/monitoring/on-call/$id",
+          to: "/on-call/$id",
           params: { id: team },
           search: { tab: "rules" } as never,
         })
