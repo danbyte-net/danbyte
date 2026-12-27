@@ -32,9 +32,11 @@ interface Named {
 export function OnCallAvatar({
   contact,
   size = "xs",
+  className,
 }: {
   contact: Named
   size?: UserAvatarSize
+  className?: string
 }) {
   return (
     <UserAvatar
@@ -42,6 +44,7 @@ export function OnCallAvatar({
       avatar={contact.avatar}
       id={contact.id}
       size={size}
+      className={className}
     />
   )
 }
@@ -51,15 +54,18 @@ export function OnCallAvatar({
 export function OnCallPerson({
   contact,
   link = true,
+  avatar = true,
 }: {
   contact: Named
+  /** Off where a larger one stands beside the name. */
+  avatar?: boolean
   /** Off inside anything that is itself clicked. */
   link?: boolean
 }) {
   const { canDo } = useMe()
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle">
-      <OnCallAvatar contact={contact} />
+      {avatar && <OnCallAvatar contact={contact} />}
       {/* A past turn keeps the name of a contact that is gone. */}
       {link && contact.id && canDo("contact", "view") ? (
         <Link

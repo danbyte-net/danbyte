@@ -63,6 +63,11 @@ DEFAULTS: dict[str, Any] = {
     # A square per address over the table on a prefix's Monitoring tab.
     "monitoring_board": True,
 
+    # ─── On-call ─────────────────────────────────────────────────────────
+    # "On call now" as cards or as rows: grid | list. None = by how many
+    # teams there are.
+    "on_call_view": None,
+
     # ─── Prefix list ─────────────────────────────────────────────────────
     # What the list is grouped by while it shows all sites: vrf | site.
     "prefix_group": "vrf",

@@ -24,7 +24,7 @@ import { Combobox } from "@/components/ui/combobox"
 import { Section } from "@/components/ui/section"
 import { AwayDialog, AwayList } from "./away"
 import { OnCallCalendar } from "./on-call-calendar"
-import { GapList, OnCallNowTable } from "./on-call-now"
+import { GapList, OnCallNowSection } from "./on-call-now"
 import { EditShiftDialog, ShiftDialog } from "./shift-dialog"
 import { SpanDialog } from "./span-dialog"
 import {
@@ -73,7 +73,7 @@ export function OnCallScheduleView({
   const teams = nowQ.data.teams
   return (
     <div className="space-y-6">
-      <OnCallNowTable teams={teams} />
+      <OnCallNowSection teams={teams} />
       {gapsQ.isError && <QueryError error={gapsQ.error} />}
       <GapList gaps={gapsQ.data ?? []} onFill={onAdding} />
       <CalendarSection

@@ -25,7 +25,7 @@ import type {
   ShiftDraft,
 } from "@/lib/oncall"
 import { OnCallBadge } from "./on-call-badge"
-import { GapList } from "./on-call-now"
+import { GapList, OnCallNowSection } from "./on-call-now"
 import { ShiftDialog } from "./shift-dialog"
 import { OnCallTeamForm } from "./team-form"
 
@@ -197,6 +197,39 @@ describe("the badge", () => {
     await screen.findByText("bar")
     expect(screen.queryByText("On-call")).toBeNull()
     expect(apiMock).not.toHaveBeenCalledWith("/api/oncall/current/")
+  })
+})
+
+describe("on call now", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      ...NOW.teams[0],
+      id: `t${i}`,
+      name: `Team ${i}`,
+    }))
+
+  it("is a grid for a few teams and a list for more", async () => {
+    const few = show(<OnCallNowSection teams={many(5)} />)
+    await screen.findByText("Team 0")
+    expect(screen.queryByRole("table")).toBeNull()
+    few.unmount()
+    show(<OnCallNowSection teams={many(6)} />)
+    await screen.findByRole("table")
+  })
+
+  it("keeps what somebody chose", async () => {
+    show(<OnCallNowSection teams={many(2)} />)
+    fireEvent.click(await screen.findByText("List"))
+    screen.getByRole("table")
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          path: "/api/me/prefs/",
+          method: "PUT",
+          body: { on_call_view: "list" },
+        },
+      ])
+    )
   })
 })
 
@@ -390,6 +423,89 @@ describe("the team form", () => {
     const start = Date.parse(`${sent[1].body.starts_on as string}T08:00:00Z`)
     expect(start).toBeGreaterThan(Date.now())
     expect(start - Date.now()).toBeLessThanOrEqual(7 * 86_400_000)
+  })
+
+  it("adds a night beside the rotation, which becomes the day", async () => {
+    const onSaved = vi.fn()
+    const begun = { ...TEAM.rotations[0], starts_on: "2020-01-06" }
+    show(
+      <OnCallTeamForm
+        team={{ ...TEAM, rotations: [begun] }}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a rotation" })
+    )
+    expect(
+      screen
+        .getAllByLabelText(/Name of the rotation/)
+        .map((e) => (e as HTMLInputElement).value)
+    ).toEqual(["Day", "Night"])
+    // Without its people it can't be saved.
+    const save = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save changes",
+    })
+    expect(save.disabled).toBe(true)
+    const adds = screen.getAllByRole("combobox", { name: /Add a person/ })
+    fireEvent.click(adds[1])
+    fireEvent.click(await screen.findByRole("option", { name: /Ben Keller/ }))
+    // Both have their hours, so nobody is missing.
+    expect(screen.queryByText(/Nobody is on call:/)).toBeNull()
+    fireEvent.click(save)
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      "PATCH /api/oncall/teams/t1/",
+      "PATCH /api/oncall/rotations/r1/",
+      "POST /api/oncall/rotations/",
+      "POST /api/oncall/rotations/",
+    ])
+    expect(sent[1].body).toEqual({ name: "Day" })
+    expect(sent[2].body).toMatchObject({
+      name: "Day",
+      hours: { "0": [["08:00", "20:00"]] },
+    })
+    expect(sent[3].body).toMatchObject({
+      name: "Night",
+      handover_time: "20:00",
+      member_ids: ["ben"],
+      hours: {
+        "0": [
+          ["00:00", "08:00"],
+          ["20:00", "24:00"],
+        ],
+      },
+    })
+  })
+
+  it("removes a rotation with all it was before", async () => {
+    const [r] = TEAM.rotations
+    show(
+      <OnCallTeamForm
+        team={{
+          ...TEAM,
+          rotations: [
+            { ...r, id: "d", name: "Day" },
+            { ...r, id: "n1", name: "Night", starts_on: "2020-01-06" },
+            { ...r, id: "n2", name: "Night" },
+          ],
+        }}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    fireEvent.click(
+      (
+        await screen.findAllByRole("button", { name: "Remove this rotation" })
+      )[1]
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(sent).toHaveLength(3))
+    expect(sent.slice(1).map((s) => `${s.method} ${s.path}`)).toEqual([
+      "DELETE /api/oncall/rotations/n1/",
+      "DELETE /api/oncall/rotations/n2/",
+    ])
   })
 
   it("does not add the team twice when its rotation was refused", async () => {
