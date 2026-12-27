@@ -74,6 +74,23 @@ export function ProblemMarker({ kind, id }: { kind: ProblemKind; id: string }) {
   return open ? <Marker open={open} /> : null
 }
 
+/** The state of the open problem, in a column of its own. */
+export function ProblemStateCell({
+  kind,
+  id,
+}: {
+  kind: ProblemKind
+  id: string
+}) {
+  const open = useOpenProblem(kind, id)
+  if (!open) return <span className="text-muted-foreground">-</span>
+  return open.state === "taken" ? (
+    <ProblemStatusBadge status="taken" />
+  ) : (
+    <Badge variant="warning">Reported</Badge>
+  )
+}
+
 function Marker({ open }: { open: OpenProblems["ids"][string] }) {
   const moment = useMoment()
   return (

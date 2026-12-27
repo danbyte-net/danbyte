@@ -17,7 +17,7 @@ No button? Then no team is responsible for this object. Tell an administrator.
 
 ### Somebody reported it already
 
-The page then shows **Problem reported**, and lists show it beside the name. Under the name you read since when, and what the team says about it. **Answer** is there when the team wrote to you.
+The page then shows **Problem reported**, and lists show it beside the name. The lists of devices, virtual machines and circuits have the filter **Problem**: *Reported* or *Taken*. Under the name you read since when, and what the team says about it. **Answer** is there when the team wrote to you.
 
 Press **I have this too** beside it and choose who is affected. The team then sees how many people have the problem. For another problem on the same object, press **Report something else**.
 

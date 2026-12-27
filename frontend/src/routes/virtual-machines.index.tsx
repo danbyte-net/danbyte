@@ -64,6 +64,7 @@ const EMPTY_MON: Record<string, BulkStatusEntry> = {}
  * the page's rows, so they stay out of the rail and their headers don't
  * sort. */
 const VM_FACETS = [
+  "problem",
   "cluster",
   "group",
   "status",

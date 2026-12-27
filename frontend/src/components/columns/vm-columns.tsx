@@ -10,6 +10,7 @@ import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
 import { PowerBadge } from "@/components/cells/power-badge"
 import { ProblemMarker } from "@/components/problems/badges"
+import { problemColumn } from "@/components/columns/problem-column"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
@@ -65,6 +66,7 @@ export type VmColumnId =
   | "cluster"
   | "group"
   | "status"
+  | "problem"
   | "monitoring"
   | "prtg"
   | "sla"
@@ -96,6 +98,7 @@ const CANONICAL_ORDER: VmColumnId[] = [
   "cluster",
   "group",
   "status",
+  "problem",
   "monitoring",
   "prtg",
   "sla",
@@ -176,6 +179,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
     !omit.has(id) && (!opts.include || opts.include.includes(id))
 
   const byId: Record<VmColumnId, () => ColumnDef<T, unknown>> = {
+    problem: () => problemColumn<T>("virtualmachine"),
     numid: () => numidColumn<T>({ get: (r) => r.numid }),
     name: () => ({
       id: "name",
