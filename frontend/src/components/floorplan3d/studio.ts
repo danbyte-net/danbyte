@@ -36,6 +36,7 @@ import { acquireModel, fittedModel, releaseModel } from "./device-model"
 import type { ModelEntry } from "./device-model"
 import { assembleModel } from "./model-assembly"
 import type { AssemblyPart } from "./model-assembly"
+import { isPartNode } from "./part-rig"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { modelTargetM } from "./world"
 
@@ -462,6 +463,9 @@ function collect(root: THREE.Object3D): {
   const p = new THREE.Vector3()
   const visit = (o: THREE.Object3D, bay: string | undefined) => {
     if (!o.visible) return
+    // A picture shows the closed model: what is in a part that moves is
+    // behind it.
+    if (isPartNode(o)) return
     const here =
       typeof o.userData.danbyteBay === "string" ? o.userData.danbyteBay : bay
     const a = parseAnchor(o.userData.gltfName)

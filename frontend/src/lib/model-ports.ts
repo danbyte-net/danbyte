@@ -32,6 +32,8 @@ export interface ModelPort {
   /** The opening's corners when it is no rectangle (an RJ45's latch notch):
    * x, y, x, y, … in shares of its width and height. */
   o?: number[]
+  /** The part of the model it sits in, when that part can move. */
+  part?: string
 }
 
 export interface ModelPortsDoc {

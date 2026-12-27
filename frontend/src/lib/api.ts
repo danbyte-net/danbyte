@@ -2322,6 +2322,8 @@ export interface DeviceType extends LifecycleInfo {
     model_ports: ModelPortsDoc | null
     bays?: number
   } | null
+  /** The model's views with parts that move (detail reads only). */
+  model_3d_views?: ModelView[]
   /** Saved front-panel layout (drag-and-drop builder); null = auto layout. */
   faceplate: FaceplateDoc | null
   /** Port markers anchored on the front/rear photo; null = none placed. */
@@ -2585,6 +2587,31 @@ export interface ModelBay {
   installed: boolean
   /** The installed module type's model, or null. */
   part: { url: string; far_url: string | null } | null
+  /** The view that opens the part this bay sits in (`Model3DEffective.views`);
+   * absent for a bay that is always reachable. */
+  view?: string
+}
+
+/** A view of a 3D model with parts that move (`model3d: views:` in a pack,
+ * api.model_views). */
+export interface ModelView {
+  id: string
+  name: string
+  /** Where the camera stands; without it the model's `view:<id>` empty says. */
+  camera?:
+    "front" | "rear" | "top" | "left" | "right" | "front-high" | "rear-high"
+  /** The part it looks at; without it the whole device. */
+  look_at?: string
+  /** `turn` in degrees about the part's axis, `slide` in mm along it. */
+  move?: {
+    part: string
+    turn?: number
+    slide?: number
+    hide?: boolean
+    step?: number
+  }[]
+  /** An animation in the model, instead of `move`. */
+  play?: string
 }
 
 /** What the 3D room draws for a device: its own model, else its type's. */
@@ -2601,6 +2628,8 @@ export interface Model3DEffective {
   /** The device's module bays when the model names bays, else empty. */
   bays?: ModelBay[]
   empty_mode?: ModelEmptyMode
+  /** Its views with parts that move; absent when it has none. */
+  views?: ModelView[]
 }
 
 /** What an uploaded model's named anchors hold (api.model_anchors):
@@ -4516,6 +4545,8 @@ export interface FacePort {
   /** The opening's corners when it is no rectangle: x, y, x, y, … in shares
    * of its width and height. */
   o?: number[]
+  /** The part of the model it sits in, when that part can move. */
+  part?: string
   /** A mapped interface's untagged VLAN. */
   vlan?: { vlan_id: number; name: string } | null
 }

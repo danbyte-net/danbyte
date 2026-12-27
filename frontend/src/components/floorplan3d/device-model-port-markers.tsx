@@ -42,6 +42,7 @@ import {
 
 import { PORT_MARKERS_KEY } from "./port-pick"
 import { KeepInView } from "./keep-in-view"
+import { useOnParts } from "./part-motion"
 import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
 
 /**
@@ -135,10 +136,14 @@ export function ModelPortMarkers({
   plugged,
   transceivers,
   onHoverChange,
+  frame = null,
 }: {
   deviceId: string
   /** The fitted model's upright size (m). */
   size: V3
+  /** The fit (device-model fitMatrix), for the ports in a part that moves;
+   * without it those are left out. */
+  frame?: THREE.Matrix4 | null
   /** The ports (by name) a plug is seated in: their pick reaches over the
    * plug. */
   plugged?: ReadonlySet<string>
@@ -174,10 +179,11 @@ export function ModelPortMarkers({
   )
   // Keyed on the names: the set is rebuilt on every render.
   const pluggedKey = plugged ? [...plugged].sort().join("\u0000") : ""
-  const placed = useMemo(
+  const closed = useMemo(
     () =>
       ports.map((fp) => ({
         port: fp,
+        part: fp.part,
         at: portLocal(fp.p!, size),
         normal: fp.n!,
         // A recessed port (a stepped front, a jack under a ledge) reaches
@@ -186,7 +192,7 @@ export function ModelPortMarkers({
           pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
             ? PLUG_REACH_M
             : 0,
-          depthToBox(portLocal(fp.p!, size), fp.n!, size)
+          fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
         ),
         front: plugOverlay?.fronts.get(fp.name) ?? 0,
         seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
@@ -206,6 +212,7 @@ export function ModelPortMarkers({
     // `frontsKey` stands for the overlay's fronts.
     [ports, size, pluggedKey, frontsKey, plugOverlay]
   )
+  const placed = useOnParts(closed, frame, turnShape)
   const hexes = useMemo(
     () =>
       placed.map((pk) =>
@@ -281,15 +288,18 @@ export function TemplatePortMarkers({
   ports,
   size,
   outlineAll = false,
+  frame = null,
 }: {
   ports: readonly ModelPort[]
   size: V3
   outlineAll?: boolean
+  frame?: THREE.Matrix4 | null
 }) {
-  const placed = useMemo(
+  const closed = useMemo(
     () =>
       ports.map((mp) => ({
         port: mp,
+        part: mp.part,
         at: portLocal(mp.p, size),
         normal: mp.n,
         shape: markerShape(
@@ -299,6 +309,7 @@ export function TemplatePortMarkers({
       })),
     [ports, size]
   )
+  const placed = useOnParts(closed, frame, turnShape)
   const lookOf = useCallback(
     (_pk: unknown, mode: MarkerMode) =>
       markerLook({}, MODEL_PORT_TEMPLATE, mode, outlineAll),
@@ -316,6 +327,15 @@ export function TemplatePortMarkers({
       )}
     />
   )
+}
+
+/** A port's shape turned with the part it sits in. */
+function turnShape<T extends { shape: MarkerShape }>(
+  port: T,
+  dir: (v: V3) => V3
+): T {
+  const { u, v, n } = port.shape
+  return { ...port, shape: { ...port.shape, u: dir(u), v: dir(v), n: dir(n) } }
 }
 
 function shapeOf(points: [number, number][]): THREE.Shape {
