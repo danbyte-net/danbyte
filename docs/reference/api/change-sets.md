@@ -38,7 +38,7 @@ Send `X-Danbyte-View: <set>` with a `GET`. The same header is in the answer: `<s
 |---|---|
 | `GET /` | Sets. Filters `state`, `waiting=me`, `author`, `submitted_by`, `approver` (an id or `me`), `without_approval=1`. `sites=1` adds the sites |
 | `POST /` | Starts one: `name`, `description`, `risk` (`low`, `medium`, `high`), `planned_from`, `planned_to`, `impact`, `rollback`, `change_number`, `change_url` |
-| `GET <id>/changes/` | The changes with the result of the last review, its `token`, the `rules` it breaks, and `approval` |
+| `GET <id>/changes/` | The changes with the result of the last review, its `token`, the `rules` it breaks, `approval`, and the linked `problems` |
 | `POST <id>/changes/<change>/remove/` | Takes a change out |
 | `POST <id>/changes/<change>/settle/` | `field`, and `keep`: `mine` or `live`. In an undo, `field` can be `object`, and `keep` also `ask` |
 | `GET <id>/compare/?with=<other>` | Objects that both sets change |
@@ -47,7 +47,7 @@ Send `X-Danbyte-View: <set>` with a `GET`. The same header is in the answer: `<s
 | `POST <id>/approve/` | Technical: `token`, `comment` |
 | `POST <id>/approve-business/` | Business: `token`, `plan` (from `approval.plan`), `comment` |
 | `POST <id>/send-back/`, `withdraw-approval/` | `comment` |
-| `POST <id>/merge/` | `token` |
+| `POST <id>/merge/` | `token`. `solve` (`problem`, `text`, `at_fault`) also solves a linked problem: both happen, or neither |
 | `POST <id>/undo/` | Prepares an undo, or merging again. Answers 201 with a new set |
 | `POST <id>/close/`, `reopen/` | |
 | `GET <id>/activity/`, `report/` | What happened, and the PDF |

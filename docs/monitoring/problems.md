@@ -71,6 +71,21 @@ Under **Suspected** on the page of the problem press **Add part**. The list star
 
 When you press **Solve**, tick **What was at fault**. You can also do that later, on the solved problem.
 
+### Prepare the fix in a change set
+
+A [change set](../features/change-sets.md) collects your changes until they are ready. Under **Change sets** press **Make a change set**. It gets the name of the problem, and you work in it at once: the top bar says **Not live**. **Link** takes one that is there already, **Unlink** takes it off.
+
+A change set changes what is recorded in Danbyte. It doesn't configure the switch.
+
+| When you press **Solve** | |
+|---|---|
+| **Merge and solve** | The change set goes live and the problem is solved. If it can't be merged, the problem stays open and you read why |
+| **Solve without merging** | The change set stays as it is |
+
+With several open change sets, choose the one to merge. One that wasn't reviewed yet has **Review** beside it. If it needs [approval](../features/change-sets/approval.md), ask for it on the page of the change set.
+
+Merging on the page of the change set doesn't solve the problem. The page of the problem then asks **Solved?**. Undoing a merge doesn't reopen the problem. The timeline keeps all of it.
+
 ### Name parts and people in a note
 
 | In a note | |
@@ -149,6 +164,8 @@ Nobody but the team sees who reported a problem and what they wrote. Reporters s
 | The people of an on-call team | See and work on the problems of that team, without any other right |
 | **View** or **Change** on problems | See, or work on, the problems of all teams at the sites they have |
 | Rights on problem rules | See or change the rules |
+
+Working on a problem gives no right on change sets, and the other way round. You need [both](../features/change-sets.md#permissions) to merge and solve. Of a change set you can't open you only read that there is one more.
 
 The right on problems is not part of "everything". Choose it by name. Link the contact of each person in the team to their account under
 [Contacts](../features/contacts.md), else Danbyte doesn't know that they are in the team.
