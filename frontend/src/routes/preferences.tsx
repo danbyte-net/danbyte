@@ -19,6 +19,7 @@ import {
   FormText,
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
+import { OnCallCalendarCard } from "@/components/oncall/calendar-link"
 import { TwoFactorSection } from "@/components/two-factor-section"
 import { MyLoginsCard } from "@/components/logins/my-logins-card"
 import { PasswordSection } from "@/components/password-section"
@@ -83,6 +84,7 @@ function PreferencesPage() {
                   <WorkingHoursCard />
                   <TaskEmailsCard />
                   <TeamsCard />
+                  <OnCallCalendarCard />
                 </SettingsGrid>
               ),
             },

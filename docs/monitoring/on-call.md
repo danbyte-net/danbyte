@@ -73,11 +73,29 @@ Mails about alerts and reported problems are always sent at once.
 1. Open **Monitoring → Alerts → Channels** and press **New channel**, or edit an email channel.
 2. Choose **Email** and add the team under **On-call teams**. Other **Recipients** are optional then.
 3. Under **Only for**, choose the sites, device roles or tags whose alerts this team gets. Empty is all.
-4. Open the team and press **Send test**. Point at the button to see who gets it. Outside the hours of a team that waits, nobody does.
+4. Open the team and [send a test](#test).
 
 With several teams, make a channel for each.
 
 A line on top of the on-call page says when no mails can go out, with a link to the place that fixes it.
+
+### Send a test mail {#test}
+
+1. Open the team and press **Send test**.
+2. Choose a person of the team. At first it is whoever gets the alerts now.
+3. Read what the form says about that person, and press **Send**.
+
+The mail looks like one about an alert, and says that it is a test. You can send one a minute to the same person.
+
+| The form says | Do this |
+|---|---|
+| **Fix this**: The contact has no email address | Add one to the contact |
+| **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
+| **Fix this**: The team is on no email channel | [Add the team to a channel](#mail). A test goes out anyway |
+| **Fix this**: Email is turned off in the settings | [Set up email](../features/email.md) |
+| **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
+
+No setting under **Preferences** turns off the mails about alerts.
 
 ### In Microsoft Teams
 
@@ -150,6 +168,29 @@ Press **Give back** when the other person can go on. When the time is over, the 
 | Who may change the team | Choose who takes over, and for how long. On your own turn the button is **Hand over** |
 
 The others get a mail that says who is on call now, if the team is on an [email channel](#mail). The change log of the team has it too.
+
+## In your own calendar {#calendar}
+
+See the turns in Outlook, Google Calendar or Apple Calendar. The calendar program reads them from a link and keeps them up to date.
+
+1. For your own turns in all teams, press **Calendar link** on the on-call page, or open **Preferences → Profile → On-call calendar**. For everybody in a team, press **Calendar link** on the page of that team.
+2. Press **Make link**, then **Copy**. The link is shown only once.
+3. Add it to your calendar program:
+
+| Program | |
+|---|---|
+| **Outlook** | **Calendar → Add calendar → Subscribe from web**. Paste the link |
+| **Google Calendar** | On a computer, **Other calendars → + → From URL**. Paste the link |
+| **Apple Calendar** | On a Mac, **File → New Calendar Subscription**. Paste the link |
+
+- It shows the last month and the next six, with covers, take-overs, time away, standbys and holidays. Times are on the clock of your computer.
+- The calendar of a team also shows when nobody is on call.
+- The program decides how often it reads the link. With Google and Outlook on the web that can take many hours, so look in Danbyte for who is on call right now.
+- Google and Outlook on the web read the link from their own servers. They only get it when your Danbyte can be reached from the internet.
+- Your own calendar is empty? Then no team has the contact that is linked to your account, or that contact has no email address.
+
+Keep the link to yourself: anybody who has it can read the turns, with the names. Did somebody else get it? **Make a new link** ends the old one at once, and **Remove** ends it without a new one.
+It also ends when your account is turned off, or when you may no longer see on-call.
 
 ## Plan around the rotation
 

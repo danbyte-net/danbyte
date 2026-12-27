@@ -14,6 +14,7 @@ import { TableActions } from "@/components/table-actions"
 import { Button } from "@/components/ui/button"
 import { buildOnCallTeamColumns } from "@/components/columns/oncall-team-columns"
 import { OnCallHistory } from "@/components/oncall/alert-history"
+import { CalendarLinkButton } from "@/components/oncall/calendar-link"
 import { MailProblem } from "@/components/oncall/mail-problem"
 import { OnCallScheduleView } from "@/components/oncall/on-call-schedule"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
@@ -106,16 +107,20 @@ function OnCallPage() {
       }
       actions={
         schedule ? (
-          !none &&
-          canDo("oncallabsence", "add") && (
-            <Button
-              size="sm"
-              variant="outline"
-              writes="POST /api/oncall/absences/"
-              onClick={() => setAway("new")}
-            >
-              Time away
-            </Button>
+          !none && (
+            <>
+              <CalendarLinkButton />
+              {canDo("oncallabsence", "add") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  writes="POST /api/oncall/absences/"
+                  onClick={() => setAway("new")}
+                >
+                  Time away
+                </Button>
+              )}
+            </>
           )
         ) : tab === "teams" ? (
           <TableActions ioType="oncallteam" />
