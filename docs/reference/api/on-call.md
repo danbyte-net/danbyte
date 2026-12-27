@@ -58,8 +58,8 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 | `failed` | It can't be sent. The next person was asked |
 | `skipped` | Not sent, for example because there is no address. `error` says why |
 
-- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `handover` or `test`. `step` is 1, 2 or 3, and empty for the last four.
-- `alert` is empty for a handover, a test and a root cause. `root_cause` then has the `id` and `name` of it.
+- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over) or `test`. `step` is 1, 2 or 3, and empty for the last four.
+- `alert` is empty for a mail about a turn, a test and a root cause. `root_cause` then has the `id` and `name` of it.
 - `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
 
 `GET /api/monitoring/alerts/` has two fields for this:
@@ -107,7 +107,7 @@ A token that is wrong or has ended answers 404 `This link has ended.` A link end
 - `hours` has the form of the business hours of a contact: `{"0": [["08:00", "16:00"]]}` is Monday from 8 to 16. Empty is always.
 - An empty `timezone` is the time zone of the tenant. `effective_timezone` is the one that counts.
 - `step_minutes` is the time until the next person gets the alert. `second_id` is who that is; empty is the next in the rotation.
-- `handover_mail` sends a mail to the person whose turn begins. It is on unless you turn it off.
+- `before_mail`, `handover_mail` and `end_mail` send a mail the day before a turn, when it begins and when it ends. Only `handover_mail` is on unless you turn it off. With `workday_mails` they are sent in the working hours of the person only.
 - Rotations and shifts are in the change log of their team.
 - A contact that a team needs can't be deleted. The answer is 409 and names the team. The same goes for somebody who covers an absence that isn't over.
 

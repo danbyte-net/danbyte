@@ -23,7 +23,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | **Time zone** | The handovers and hours are on this clock |
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
-| **Handover mail** | A mail to the person whose turn begins. The team must be on an [email channel](#mail) |
+| **Mails about turns** | [Mails to the person](#turn-mails) the day before a turn, when it begins and when it ends |
 | **If nobody acknowledges** | How many minutes each person has, and who comes after the standby: the next in the rotation, a person you choose, or the fallback. The table below shows the order |
 
 A team without a rotation has only the shifts you add.
@@ -32,6 +32,24 @@ A team without a rotation has only the shifts you add.
 
 Edit the team. **Change from** is the day the new order begins, at first the next handover. The turns before it stay as they are.
 The first person in the list has the first turn.
+
+### Mails about turns {#turn-mails}
+
+Choose them on the team. The team must be on an [email channel](#mail).
+
+| Mail | |
+|---|---|
+| **The day before** | From when until when, and who comes next |
+| **When a turn begins** | Until when, who comes next, and how many alerts are open |
+| **When a turn ends** | Who is on call now |
+
+Turn on **Only in working hours** if people should not get these mails in their time off:
+
+- The mail for the day before comes when the last workday before the turn starts. For a turn that begins on Monday, that is Friday morning.
+- The other two wait until the next workday starts. A turn that is over by then gets no mail that it began.
+
+These are the working hours each person sets under **Preferences**, or those of the contact. Without any, it is Monday to Friday, 08:00 to 17:00, on the clock of the team.
+Mails about alerts and reported problems are always sent at once.
 
 ## Mail alerts to the person on call {#mail}
 
@@ -69,7 +87,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 ### See who got a mail
 
 - **Alert history** lists the alerts and who acknowledged them. Click an alert for its mails.
-- **Mails** on the page of a team lists all its mails, also handovers, tests, root causes and reported problems. Click the alert or problem to open it.
+- **Mails** on the page of a team lists all its mails, also mails about turns, tests, root causes and reported problems. Click the alert or problem to open it.
 - **On call** in the list of [alerts](alerts.md) says who is next, and when. Click it for the mails.
 
 | Status | |

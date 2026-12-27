@@ -115,9 +115,19 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 `AlertDelivery` and `OnCallAlert` are not in the change log: they are a log themselves, one row per message. Changes to a team and to a channel are in it, also the teams, sites, roles and tags of a channel.
 
-## Handover mail {#handover}
+## Mails about turns {#handover}
 
-The job compares the newest turn of each team with the one before (`OnCallTurn`). A mail goes out when it is another person, the turn began in the last hour and that person is still on call. Time outside the hours in between doesn't count: somebody who goes on in the morning gets none. Only teams with `handover_mail`, on a mail channel that is turned on, are looked at.
+`_turn_mails` in `oncall/steps.py` looks nine days back and ahead: what was comes from `OnCallTurn`, what comes from the plan as it is now. Hours the team doesn't work don't end a turn, so somebody who goes on in the morning gets no mail. Time with nobody on call does.
+
+| `reason` | Goes out | Sent once by |
+|---|---|---|
+| `before` | From 24 hours until 1 hour before | `turn_at`, the start: a turn that moves is announced again |
+| `handover` | In the hour after the start, while the person is still on call | A mail since the start |
+| `ended` | In the hour after the end, unless the person is on call again | A mail since the end |
+
+With `workday_mails`, `oncall/workday.py` moves the moment: `before` to the start of the last workday on an earlier day, the others to when the person is next at work. The hours are those of the contact, then of the profile, then Monday to Friday 08:00 to 17:00 on the clock of the team. Nothing is queued to wait: every minute asks again, so a change of the plan counts until the mail goes out.
+
+A `before` mail that couldn't be sent until the turn had begun is skipped.
 
 ## The acknowledge link {#link}
 
