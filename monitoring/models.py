@@ -1702,6 +1702,48 @@ class NotificationChannel(TimestampedModel):
         return cfg
 
 
+class PagerDutyIncident(models.Model):
+    """An alert or a reported problem that a PagerDuty channel sent and that is
+    still open there. It is deleted when it is resolved. Only what has a row here
+    is acknowledged or resolved in PagerDuty, or acknowledged from there
+    (:mod:`monitoring.pagerduty_sync`)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    channel = models.ForeignKey(
+        NotificationChannel, on_delete=models.CASCADE, related_name="pagerduty_incidents")
+    alert = models.ForeignKey(
+        "monitoring.Alert", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    problem = models.ForeignKey(
+        "problems.Problem", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    dedup_key = models.CharField(max_length=255)
+    #: When it was sent. Empty for a problem that PagerDuty has not taken yet.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    #: Both sides have the acknowledgement.
+    acked_at = models.DateTimeField(null=True, blank=True)
+    #: When the acknowledgement was taken back in Danbyte.
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    #: The last acknowledgement read from PagerDuty, on its clock.
+    seen_at = models.DateTimeField(null=True, blank=True)
+    #: It is over here, and PagerDuty has not been told.
+    over_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "PagerDuty incident"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "alert", "problem"], name="uniq_pagerdutyincident",
+                nulls_distinct=False),
+            models.CheckConstraint(
+                condition=models.Q(alert__isnull=False, problem__isnull=True)
+                | models.Q(alert__isnull=True, problem__isnull=False),
+                name="pagerdutyincident_one_subject"),
+        ]
+
+    def __str__(self) -> str:
+        return self.dedup_key
+
+
 class NotificationSubscription(TimestampedModel):
     """Who receives a channel's emails - a user or a whole group, on one channel.
 

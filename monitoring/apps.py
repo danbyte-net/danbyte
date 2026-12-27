@@ -35,6 +35,12 @@ class MonitoringConfig(AppConfig):
 
         external_hooks.connect()
 
+        # An alert acknowledged here is acknowledged in PagerDuty too (#245).
+        from . import pagerduty_sync
+
+        external_hooks.register_ack_writer(
+            external_hooks.ANY, pagerduty_sync.write_back, system=pagerduty_sync.SYSTEM)
+
         # A deleted record's managed secret leaves the store with it (#509).
         from . import secret_refs
 

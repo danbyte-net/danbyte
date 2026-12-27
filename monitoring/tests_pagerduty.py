@@ -2,15 +2,26 @@
 Everything goes to a made-up PagerDuty; nothing leaves the test."""
 from __future__ import annotations
 
+import datetime as dt
 from unittest import mock
 
+from django.core.cache import cache
+from django.db import DatabaseError
+from django.utils import timezone
+
+from api.models import IPAddress, Prefix
+from api.test_utils import status_for
+from core.models import Tenant
 from monitoring import notify
-from monitoring.models import NotificationChannel
+from monitoring import pagerduty_sync as sync
+from monitoring.alerts import set_acknowledged
+from monitoring.models import Alert, NotificationChannel, PagerDutyIncident
 from oncall.tests_steps import Alerts
 
 CHANNELS = "/api/monitoring/channels/"
 KEY = "u+ZZAPIKEY"
 ROUTING = "ZZROUTINGKEY"
+MIN = dt.timedelta(minutes=1)
 
 
 class Answer:
@@ -98,3 +109,180 @@ class ChannelTests(PagerDuty, Alerts):
         for bad in ("evil.example", "eu.pagerduty.com", ["eu"], {"a": 1}):
             self.make(400, region=bad)
         self.assertEqual(self.make()["config"], {"region": "us"})
+
+
+class Both(PagerDuty, Alerts):
+    """One PagerDuty channel and one alert it sent."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.listen()
+        self.chan = self.pd()
+        self.a = self.alert()
+        self.fire(self.a)
+        self.sent.clear()
+
+    def fire(self, *alerts, event="firing"):
+        with self.captureOnCommitCallbacks(execute=True):
+            for a in alerts:
+                notify.notify_alert(a, event)
+
+    def ack(self, alert, on=True, **kw):
+        with self.captureOnCommitCallbacks(execute=True):
+            set_acknowledged(alert, on, **kw)
+
+    def told(self):
+        """``(action, key)`` of the events since the last time."""
+        out = [(e["event_action"], e["dedup_key"]) for _h, e in self.sent]
+        self.sent.clear()
+        return out
+
+    def their_alert(self):
+        """One of another tenant, with the same key."""
+        prefix = Prefix.objects.create(
+            tenant=self.other, cidr="10.0.0.0/8", status=status_for(self.other, "container"))
+        ip = IPAddress.objects.create(tenant=self.other, ip_address="10.1.0.1", prefix=prefix)
+        return self.alert(tenant=self.other, template=None, target_ip=ip,
+                          dedup_key=self.a.dedup_key)
+
+    def row(self, alert=None):
+        return PagerDutyIncident.objects.filter(alert=alert or self.a).first()
+
+
+class ToPagerDutyTests(Both):
+    def test_an_alert_acknowledged_here_is_acknowledged_there(self):
+        self.ack(self.a, actor=self.admin)
+        self.assertEqual(self.sent, [("events.pagerduty.com", {
+            "routing_key": ROUTING, "event_action": "acknowledge", "dedup_key": self.a.dedup_key})])
+        self.told()
+        sync.push(str(self.tenant.pk))
+        self.assertEqual(self.told(), [])
+
+    def test_without_an_api_key_too(self):
+        NotificationChannel.objects.filter(pk=self.chan.pk).update(
+            secrets={"routing_key": ROUTING})
+        self.ack(self.a)
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+
+    def test_only_what_the_channel_sent(self):
+        self.chan.min_severity = "critical"
+        self.chan.save()
+        quiet = self.alert(severity="info")
+        self.fire(quiet)
+        self.ack(quiet)
+        self.assertEqual(self.told(), [])
+        # Its filters now don't matter: PagerDuty has the incident.
+        self.chan.on_statuses = ["degraded"]
+        self.chan.save()
+        self.ack(self.a)
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+
+    def test_the_same_key_in_another_tenant(self):
+        theirs = self.pd(tenant=self.other, name="Theirs")
+        alert = self.their_alert()
+        self.fire(alert)
+        self.sent.clear()
+        self.ack(self.a)
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+        self.assertIsNone(self.row(alert).acked_at)
+        self.assertEqual(self.row(alert).channel, theirs)
+
+    def test_one_that_is_refused_is_sent_by_the_job(self):
+        self.answers = [500]
+        self.ack(self.a)
+        self.assertIsNone(self.row().acked_at)
+        self.told()
+        sync.run_all()
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+        self.assertIsNotNone(self.row().acked_at)
+
+    def test_one_channel_does_not_stop_the_next(self):
+        self.pd(name="Second")
+        b = self.alert()
+        self.fire(b)
+        self.told()
+        self.answers = [ConnectionError("no")]
+        self.ack(b)
+        self.assertEqual(len(self.told()), 2)
+
+    def test_too_many_events_waits_longer_each_time(self):
+        self.answers = [Answer({}, 429, {"Retry-After": "5000"})]
+        self.ack(self.a)
+        self.told()
+        with mock.patch.object(cache, "set", wraps=cache.set) as put:
+            sync.run_all()
+            self.assertEqual(self.told(), [])
+            for _n in range(6):
+                cache.delete(f"pagerduty:wait:events:{self.chan.pk}")
+                self.answers = [429]
+                sync.run_all()
+        waits = [c.args[2] for c in put.call_args_list if ":wait:" in c.args[0]]
+        self.assertEqual(waits, [120, 240, 480, 900, 900, 900])
+
+    def test_taken_back_and_acknowledged_again(self):
+        self.ack(self.a)
+        self.told()
+        self.ack(self.a, False)
+        sync.run_all()
+        self.assertEqual(self.told(), [])  # PagerDuty can't take it back
+        self.ack(self.a)
+        self.assertEqual(self.told(), [("acknowledge", self.a.dedup_key)])
+
+    def test_acknowledged_while_it_was_being_sent(self):
+        b = self.alert()
+        Alert.objects.filter(pk=b.pk).update(acknowledged_at=timezone.now())
+        self.fire(b)
+        self.assertEqual(self.told(), [("trigger", b.dedup_key), ("acknowledge", b.dedup_key)])
+
+    def test_over_while_it_was_being_sent(self):
+        b = self.alert()
+        Alert.objects.filter(pk=b.pk).update(status="resolved")
+        self.fire(b)
+        self.assertEqual(self.told(), [("trigger", b.dedup_key), ("resolve", b.dedup_key)])
+        self.assertIsNone(self.row(b))
+
+    def test_an_end_that_is_refused_is_sent_again(self):
+        self.resolve(self.a)
+        self.answers = [503]
+        self.fire(self.a, event="resolved")
+        self.told()
+        sync.run_all()
+        self.assertEqual(self.told(), [])  # not at the same moment as the sender
+        PagerDutyIncident.objects.update(over_at=timezone.now() - 2 * MIN)
+        sync.run_all()
+        self.assertEqual(self.told(), [("resolve", self.a.dedup_key)])
+        self.assertIsNone(self.row())
+
+    def test_an_old_end_does_not_close_the_next_outage(self):
+        self.resolve(self.a)
+        self.answers = [503]
+        self.fire(self.a, event="resolved")
+        PagerDutyIncident.objects.update(over_at=timezone.now() - 2 * MIN)
+        again = self.alert(dedup_key=self.a.dedup_key, target_ip=self.a.target_ip)
+        self.fire(again)
+        self.told()
+        sync.run_all()
+        self.assertEqual(self.told(), [])
+        self.assertIsNone(self.row())
+        self.assertIsNotNone(self.row(again))
+
+    def test_the_end_takes_the_row(self):
+        self.resolve(self.a)
+        self.fire(self.a, event="resolved")
+        self.assertEqual(self.told(), [("resolve", self.a.dedup_key)])
+        self.assertFalse(PagerDutyIncident.objects.exists())
+
+    def test_the_alert_goes_out_when_it_cannot_be_kept(self):
+        with mock.patch("monitoring.pagerduty_sync._rows", side_effect=DatabaseError):
+            self.fire(b := self.alert())
+        self.assertEqual(self.told(), [("trigger", b.dedup_key)])
+
+    def test_a_channel_that_is_off_and_a_tenant_that_is_off(self):
+        NotificationChannel.objects.update(enabled=False)
+        self.ack(self.a)
+        NotificationChannel.objects.update(enabled=True)
+        Tenant.objects.filter(pk=self.tenant.pk).update(is_active=False)
+        sync.run_all()
+        self.assertEqual(self.told(), [])
