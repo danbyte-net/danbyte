@@ -9,7 +9,7 @@ import { ProblemRuleForm } from "@/components/problems/rule-form"
 import { problemKey } from "@/components/problems/use-problems"
 import { QueryError } from "@/components/query-error"
 
-export const Route = createFileRoute("/monitoring_/problems/rules/$id_/edit")({
+export const Route = createFileRoute("/problems/rules/$id_/edit")({
   component: EditProblemRulePage,
 })
 
@@ -20,13 +20,12 @@ function EditProblemRulePage() {
     queryKey: problemKey("rule", id),
     queryFn: () => api<ProblemRule>(`/api/problems/rules/${id}/`),
   })
-  const back = () =>
-    nav({ to: "/monitoring/problems", search: { tab: "rules" } as never })
+  const back = () => nav({ to: "/problems", search: { tab: "rules" } as never })
   return (
     <EditPageShell
       wide
       crumbs={[
-        { label: "Problems", to: "/monitoring/problems" },
+        { label: "Problems", to: "/problems" },
         { label: q.data?.name ?? "…" },
         { label: "Edit" },
       ]}

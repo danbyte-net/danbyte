@@ -359,7 +359,7 @@ describe("The page of the set", () => {
   it("names its problems, and counts what one can't open", async () => {
     show(<ItsProblems problems={{ seen: [one], hidden: 1 }} />)
     const link = await screen.findByRole("link", { name: "P-12 srv1" })
-    expect(link.getAttribute("href")).toBe("/monitoring/problems/p1")
+    expect(link.getAttribute("href")).toBe("/problems/p1")
     expect(document.body.textContent).toContain("1 more that you can't open")
     cleanup()
     show(<ItsProblems problems={{ seen: [], hidden: 1 }} />)

@@ -164,7 +164,7 @@ function ProblemRow({ problem: p }: { problem: LinkReport }) {
       <State of={p} acknowledged="Taken" resolved="Solved" />
       {p.id && p.state !== "open" && (
         // A new page load: this one runs without a sign-in.
-        <a href={`/monitoring/problems/${p.id}`} className="link w-fit">
+        <a href={`/problems/${p.id}`} className="link w-fit">
           Open the problem
         </a>
       )}

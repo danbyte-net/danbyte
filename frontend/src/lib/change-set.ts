@@ -334,7 +334,7 @@ export function pageCollects(
   return label ? takes.has(label) : !FORM.test(pathname)
 }
 
-const PROBLEM = /^\/monitoring\/problems\/[0-9a-f-]{36}\/?$/i
+const PROBLEM = /^\/problems\/[0-9a-f-]{36}\/?$/i
 const FORM = /^(\/.+?)(?:\/new|\/[^/]+\/edit)$/
 
 function typeOfPage(pathname: string): string | undefined {

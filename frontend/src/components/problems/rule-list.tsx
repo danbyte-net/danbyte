@@ -112,7 +112,7 @@ export function RuleList({
         <span className="inline-flex items-center gap-1.5">
           {objCan(r, "change", canChange) ? (
             <Link
-              to="/monitoring/problems/rules/$id/edit"
+              to="/problems/rules/$id/edit"
               params={{ id: r.id }}
               className="link font-medium"
             >
@@ -165,7 +165,7 @@ export function RuleList({
         <RowActions
           editTo={
             objCan(r, "change", canChange)
-              ? "/monitoring/problems/rules/$id/edit"
+              ? "/problems/rules/$id/edit"
               : undefined
           }
           editParams={{ id: r.id }}

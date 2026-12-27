@@ -49,7 +49,7 @@ class PeopleTests(PartsBase):
         self.note("@bo @blind @uma @nobody look at", self.eth)
         [m] = mail.outbox
         self.assertEqual(m.to, ["bo@example.com"])
-        self.assertIn(f"/monitoring/problems/{self.problem.pk}", m.body)
+        self.assertIn(f"/problems/{self.problem.pk}", m.body)
         self.assertEqual(Notification.objects.filter(title__contains="mentioned").get().user,
                          self.bo_user)
         self.problem.refresh_from_db()

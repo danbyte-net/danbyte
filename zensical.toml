@@ -48,6 +48,8 @@ nav = [
       { "Undo a merge" = "features/change-sets/undo.md" },
       { "Propose only" = "features/change-sets/propose.md" },
     ] },
+    { "On-call" = "monitoring/on-call.md" },
+    { "Problems" = "monitoring/problems.md" },
     { "Maintenance" = "features/maintenance.md" },
     { "Deliveries" = "features/deliveries.md" },
     { "Blueprints" = [
@@ -199,8 +201,6 @@ nav = [
     { "Monitoring" = "features/monitoring.md" },
     { "Checks and policies" = "monitoring/checks.md" },
     { "Alerts" = "monitoring/alerts.md" },
-    { "On-call" = "monitoring/on-call.md" },
-    { "Problems" = "monitoring/problems.md" },
     { "Notifications" = "monitoring/notifications.md" },
     { "SLAs" = [
       { "Overview" = "features/sla.md" },

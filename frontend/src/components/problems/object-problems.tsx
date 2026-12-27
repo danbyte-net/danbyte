@@ -103,7 +103,7 @@ export function KnownProblems({
             {p.waiting && (
               <Button size="xs" variant="outline" asChild>
                 <Link
-                  to="/monitoring/problems"
+                  to="/problems"
                   search={{ tab: "mine", report: p.report_id } as never}
                 >
                   Answer

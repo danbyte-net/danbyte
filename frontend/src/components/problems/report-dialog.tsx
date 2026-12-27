@@ -133,7 +133,7 @@ function ReportForm({
           label: "My reports",
           onClick: () =>
             void navigate({
-              to: "/monitoring/problems",
+              to: "/problems",
               search: { tab: "mine" } as never,
             }),
         },

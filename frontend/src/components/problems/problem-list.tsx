@@ -115,7 +115,7 @@ export function ProblemList({
           initialColumnVisibility={HIDDEN}
           refreshing={list.isPlaceholderData}
           onRowClick={(p) =>
-            void nav({ to: "/monitoring/problems/$id", params: { id: p.id } })
+            void nav({ to: "/problems/$id", params: { id: p.id } })
           }
           serverPagination={{
             page,

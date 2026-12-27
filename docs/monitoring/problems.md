@@ -23,7 +23,7 @@ Press **I have this too** beside it and choose who is affected. The team then se
 
 ### Follow your report
 
-Open **Monitoring → Problems → My reports** and click the report. You can also report a new problem from there. The same list is on **Your page**, tab **Reports**.
+Open **Organization → Problems → My reports** and click the report. You can also report a new problem from there. The same list is on **Your page**, tab **Reports**.
 
 | To | Do this |
 |---|---|
@@ -36,7 +36,7 @@ You get a mail when the team takes your report, writes to you or solves it, and 
 
 ## Work on a problem
 
-**Monitoring → Problems** lists the problems of your teams, the open ones first. To get the mails about them you are [on call](on-call.md).
+**Organization → Problems** lists the problems of your teams, the open ones first. To get the mails about them you are [on call](on-call.md).
 
 The button in the mail opens a page with the problem, and **Take** on it. You don't have to sign in.
 
@@ -114,7 +114,7 @@ A device also has the problems of its parts. For software, choose a version abov
 
 A rule says which [on-call team](on-call.md) gets the problems of which objects. Only objects with a rule have the button.
 
-1. Open **Monitoring → Problems → Rules** and press **Add rule**.
+1. Open **Organization → Problems → Rules** and press **Add rule**.
 2. Give it a name and choose the team under **Goes to**.
 3. Choose the kinds of objects, and limit them by site, role, device type, manufacturer or tag. An empty field means all.
 4. Add single objects under **Also these**, and leave some out under **Except**.
@@ -147,7 +147,7 @@ Until then its objects have no button.
 
 ## Decide who sees it
 
-Open **Monitoring → Problems → Settings**.
+Open **Organization → Problems → Settings**.
 
 | Setting | |
 |---|---|

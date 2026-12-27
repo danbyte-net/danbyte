@@ -317,7 +317,7 @@ class ProblemTests(Cards, ProblemBase):
         self.assertNotIn("secret", said)
         self.assertEqual(who, ["anna@example.com"])
         self.assertEqual(
-            buttons, {"Open the problem": f"https://d.example/monitoring/problems/{p.pk}"})
+            buttons, {"Open the problem": f"https://d.example/problems/{p.pk}"})
         teams.run_all()
         self.assertEqual(len(self.sent), 1)
 

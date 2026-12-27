@@ -28,7 +28,7 @@ export function buildProblemColumns(): ColumnDef<Problem, unknown>[] {
       enableSorting: false,
       cell: ({ row: { original: p } }) => (
         <Link
-          to="/monitoring/problems/$id"
+          to="/problems/$id"
           params={{ id: p.id }}
           className="link num font-medium"
         >

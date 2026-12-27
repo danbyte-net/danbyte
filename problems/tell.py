@@ -21,7 +21,7 @@ log = logging.getLogger("problems")
 
 PREF = "notify_problems"
 E = ProblemEvent
-PLACE = "/monitoring/problems"
+PLACE = "/problems"
 
 
 def after_commit(func, *args, queue="low") -> None:

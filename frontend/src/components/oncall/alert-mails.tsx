@@ -183,7 +183,7 @@ function About({
     return (
       <span className="whitespace-nowrap">
         <Link
-          to="/monitoring/problems/$id"
+          to="/problems/$id"
           params={{ id: problem.id }}
           className="link num"
         >

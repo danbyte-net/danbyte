@@ -142,8 +142,8 @@ describe("pageCollects", () => {
     ["/prtg", false],
     ["/monitoring", false],
     // The work on a problem is saved in any set, its rules are not.
-    [`/monitoring/problems/${LIVE}`, true],
-    ["/monitoring/problems/rules/new", false],
+    [`/problems/${LIVE}`, true],
+    ["/problems/rules/new", false],
     ["/dhcp-scopes", false],
     // A form this list doesn't know: better to say so than to let it fill.
     ["/silences/new", false],

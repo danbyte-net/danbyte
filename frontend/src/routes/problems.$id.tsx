@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 
 import { ProblemPage } from "@/components/problems/problem-page"
 
-export const Route = createFileRoute("/monitoring_/problems/$id")({
+export const Route = createFileRoute("/problems/$id")({
   component: ProblemRoute,
 })
 

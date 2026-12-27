@@ -20,7 +20,7 @@ import {
 
 type Tab = "problems" | "mine" | "rules" | "uncovered" | "settings"
 
-/** Monitoring → Problems. Everybody has My reports; the other tabs are there
+/** The page Problems. Everybody has My reports; the other tabs are there
  * for who may open them. */
 export function ProblemsPage() {
   const access = useProblemAccess()
@@ -91,10 +91,7 @@ export function ProblemsPage() {
 export function AddRule({ team }: { team?: string }) {
   return (
     <Button size="sm" asChild>
-      <Link
-        to="/monitoring/problems/rules/new"
-        search={(team ? { team } : {}) as never}
-      >
+      <Link to="/problems/rules/new" search={(team ? { team } : {}) as never}>
         Add rule
       </Link>
     </Button>
