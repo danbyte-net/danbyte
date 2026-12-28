@@ -47,14 +47,25 @@ export function HostKeysPanel({
       proven(() =>
         api<HostKeyAcceptResult>("/api/discovery/host-keys/accept/", {
           method: "POST",
-          body: JSON.stringify({ ids: acceptable.map((k) => k.id) }),
+          body: JSON.stringify({
+            ids: acceptable.map((k) => k.id),
+            // For the address that was on the screen, and no other.
+            addresses: Object.fromEntries(
+              acceptable.map((k) => [k.id, k.address])
+            ),
+          }),
         })
       ),
     onSuccess: (r) => {
       const n = r.accepted.length
       toast.success(`${n} ${n === 1 ? "key" : "keys"} accepted`)
       if (r.refused.length)
-        toast.warning(`${r.refused.length} refused: differs from accepted key`)
+        toast.warning(
+          `${r.refused.length} ${r.refused.length === 1 ? "key" : "keys"} not accepted`,
+          {
+            description: [...new Set(r.refused.map((x) => x.reason))].join(" "),
+          }
+        )
       setSelected([])
       qc.invalidateQueries({ queryKey })
       qc.invalidateQueries({ queryKey: ["discovery"] })
