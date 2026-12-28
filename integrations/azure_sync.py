@@ -992,8 +992,9 @@ def _settle(source) -> None:
     VirtGuest.objects.filter(pk__in=drop).delete()
 
 
-def _after_guests(source, account, machines, labels, now, *, warnings, counts, fresh_changes,
-                  unplaced, unplaced_networks, **_pass) -> None:
+def _after_guests(source, account, machines, labels, dns, now, *, warnings, counts,
+                  fresh_changes, unplaced, unplaced_networks, **_pass) -> None:
+    from . import azure_dns
     from .models import VirtGuest
 
     _settle(source)
@@ -1022,6 +1023,9 @@ def _after_guests(source, account, machines, labels, now, *, warnings, counts, f
     counts.update(done)
     if source.sync_nat:
         counts["nat_rules"] = _nat(space, guests, publics, now)
+    # After the addresses and their names from Azure: a name in a zone never
+    # replaces one of those, it is a difference for a person.
+    azure_dns.bring_in(space, dns, now, warnings=warnings, counts=counts)
 
 
 def _fill_platform(guest) -> None:
@@ -1036,6 +1040,7 @@ def _fill_platform(guest) -> None:
 
 def sync_azure(source) -> dict:
     """Read the chosen subscriptions, then bring the inventory in line."""
+    from . import azure_dns
     from .models import VirtGuest
 
     with AzureClient(source, patient=True) as client:
@@ -1051,6 +1056,7 @@ def sync_azure(source) -> dict:
                     f"Azure no longer shows {', '.join(sorted(lost)[:5])}. Nothing was changed. "
                     "Give the application its role back, or turn the subscription off here.")
             account = client.read(labels, sync_lanes.progress)
+            dns = azure_dns.read(client, source, labels)
         finally:
             keep_log(source, "run", client.log)
     # Reading can take minutes: use the source, and the choice, as it is now.
@@ -1097,7 +1103,7 @@ def sync_azure(source) -> dict:
         return _run_pass(
             source, source.name, resources, details, now, counts, _interfaces, _no_ips,
             sync_disks_fn=_disks, extra_warnings=account["warnings"],
-            post_fn=partial(_after_guests, source, account, machines, labels, now), label="azure")
+            post_fn=partial(_after_guests, source, account, machines, labels, dns, now), label="azure")
 
 
 # ─── Accepting a change ──────────────────────────────────────────────────────
