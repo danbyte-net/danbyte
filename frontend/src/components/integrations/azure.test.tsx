@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { VirtChange, VirtualizationSource } from "@/lib/api"
+import type { DnsRecord, VirtChange, VirtualizationSource } from "@/lib/api"
 import { powerDiffers } from "@/components/cells/power-badge"
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
 import { SourceDialog } from "@/routes/virtualization-sources.index"
@@ -11,7 +11,9 @@ import { AzureSubscriptions } from "./azure-subscriptions"
 import { factRows } from "./provider-facts"
 import { VirtChangesPanel } from "./virt-changes-dialog"
 import { VirtPlaces } from "./virt-places"
-import { syncResult } from "./virt-sync-state"
+import { AzureDnsPanel, DnsPanel } from "./dns-panel"
+import { addable } from "./dns-records-table"
+import { SyncChanges, syncResult } from "./virt-sync-state"
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
@@ -292,7 +294,101 @@ it("asks for the secret again when the application changes", async () => {
     secret: "s",
     sync_nat: true,
     vrf_per_network: false,
+    sync_dns: false,
   })
+})
+
+describe("the DNS zones", () => {
+  const zone = {
+    id: "z1",
+    name: "danbyte.internal",
+    zone_type: "Private",
+    source: "s1",
+    source_name: "Azure",
+    connection: null,
+    connection_name: "",
+    state: "gone",
+    sync: true,
+    record_count: 4,
+    drift_count: 1,
+    networks: [],
+  }
+  const drift = {
+    id: "d1",
+    zone: "z1",
+    zone_name: "danbyte.internal",
+    kind: "mismatch",
+    kind_display: "Name differs",
+    record_type: "A",
+    ip: "10.77.1.4",
+    danbyte_name: "mine.example",
+    server_name: "vm-one.danbyte.internal",
+  }
+  beforeEach(() => {
+    apiMock.mockImplementation((path) =>
+      Promise.resolve(
+        path.includes("dns-drifts")
+          ? { results: [drift], count: 1 }
+          : { results: [zone], count: 1 }
+      )
+    )
+  })
+
+  it("are offered when they aren't read", async () => {
+    const on = vi.fn()
+    mountWithRouter(() => <AzureDnsPanel source={SOURCE} onTurnOn={on} />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read DNS zones" })
+    )
+    expect(on).toHaveBeenCalled()
+    expect(apiMock).not.toHaveBeenCalled()
+  })
+
+  it("can only be accepted, never pushed", async () => {
+    mountWithRouter(() => (
+      <AzureDnsPanel source={{ ...SOURCE, sync_dns: true }} />
+    ))
+    expect(await screen.findByRole("button", { name: "Accept" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Push ours" })).toBeNull()
+    expect(screen.getByText("No longer in Azure")).toBeTruthy()
+  })
+
+  it("keep the push for a Windows server", async () => {
+    mountWithRouter(() => (
+      <DnsPanel conn={{ id: "w1", dns_enabled: true } as never} />
+    ))
+    expect(
+      await screen.findByRole("button", { name: "Push ours" })
+    ).toBeTruthy()
+    expect(apiMock.mock.calls.map(([p]) => p)).toContain(
+      "/api/dns-drifts/?connection=w1&page_size=500"
+    )
+  })
+
+  it("don't offer to add an address whose VRF isn't sure", () => {
+    const record = { ip_address: null, unlinked: "" } as never as DnsRecord
+    expect(addable(record)).toBe(true)
+    expect(addable({ ...record, unlinked: "several" })).toBe(false)
+    expect(addable({ ...record, ip_address: "x" })).toBe(false)
+  })
+})
+
+it("says how much a sync changed, and links to the log", async () => {
+  const open = vi.fn()
+  const source = (changes?: number) => ({
+    ...SOURCE,
+    last_sync_counts: changes === undefined ? {} : { changes },
+  })
+  mountWithRouter(() => (
+    <>
+      <SyncChanges source={source()} onLog={open} />
+      <SyncChanges source={source(0)} onLog={open} />
+      <SyncChanges source={source(2)} onLog={open} />
+    </>
+  ))
+  expect(await screen.findByText("Nothing changed")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "2 changes" }))
+  expect(open).toHaveBeenCalled()
 })
 
 it("says what a sync read", () => {

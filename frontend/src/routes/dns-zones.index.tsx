@@ -23,6 +23,9 @@ export const Route = createFileRoute("/dns-zones/")({
   component: DnsZonesPage,
 })
 
+const deletable = (z: DnsZone) =>
+  z.managed || z.state === "gone" || z.state === "off"
+
 function DnsZonesPage() {
   const qc = useQueryClient()
   const { canDo } = useMe()
@@ -54,33 +57,37 @@ function DnsZonesPage() {
 
   // The zone name is the Open link; a zone's settings (reconcile, auto-add)
   // live on its detail page, so there is no row Edit. Delete only applies to
-  // Danbyte-authored zones - a synced zone would just return on the next
-  // sync. With no managed zones every cell would be empty, so the column
-  // itself is dropped rather than left as a sliver.
-  const hasManaged = rows.some((z) => z.managed)
+  // Danbyte-authored zones and to those Azure no longer has - a synced zone
+  // would just return on the next sync. With none of them every cell would be
+  // empty, so the column itself is dropped rather than left as a sliver.
+  const hasDeletable = rows.some(deletable)
   const onServer = useOnServer("dns")
+  const inAzure = useOnServer("azure")
   const columns = useMemo(
     () =>
       buildDnsZoneColumns<DnsZone>({
         selection: selectable,
         actions:
-          canDelete && hasManaged
+          canDelete && hasDeletable
             ? {
                 onDelete: (z) => del.mutate(z),
-                canDelete: (z) => z.managed,
+                canDelete: deletable,
                 deleteLabel: "Delete zone",
-                outside: (r) => onServer(r.connection),
+                outside: (r) => onServer(r.connection) ?? inAzure(r.source),
               }
             : undefined,
       }),
-    [selectable, canDelete, hasManaged, del, onServer]
+    [selectable, canDelete, hasDeletable, del, onServer, inAzure]
   )
 
   const { rail, filtered } = useFacetRail(rows, [
     {
       key: "server",
-      label: "Server",
-      get: (r) => ({ value: r.connection_name, label: r.connection_name }),
+      label: "Source",
+      get: (r) => {
+        const from = r.source_name || r.connection_name
+        return { value: from, label: from }
+      },
     },
     {
       key: "direction",
@@ -122,9 +129,10 @@ function DnsZonesPage() {
     >
       {rows.length === 0 && query.data && !q ? (
         <EmptyState title="No DNS zones yet.">
-          Connect a Windows DNS server under Integrations → Windows servers to
-          sync its zones, or use <strong>Add zone</strong> to author one. Turn
-          on reconcile for a synced zone to store its records.
+          Connect a Windows DNS server under Integrations → Windows servers, or
+          turn on <strong>Read DNS zones</strong> for an Azure source. Or use{" "}
+          <strong>Add zone</strong> to author one. Turn on reconcile for a
+          synced zone to store its records.
         </EmptyState>
       ) : (
         <DataTable

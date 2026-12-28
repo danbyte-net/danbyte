@@ -14,6 +14,53 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
 // The one source of truth for "a table of DNS zones" - /dns-zones builds here.
 
+/** What there is to say about a zone that is read from Azure. */
+export function AzureZoneBadge({ zone }: { zone: DnsZone }) {
+  if (zone.state === "gone")
+    return (
+      <Badge variant="warning" className="text-[10px]">
+        No longer in Azure
+      </Badge>
+    )
+  if (zone.state === "off")
+    return (
+      <Badge variant="secondary" className="text-[10px]">
+        Not read
+      </Badge>
+    )
+  return null
+}
+
+/** Where a zone comes from: a Windows server, an Azure source or Danbyte. */
+export function ZoneSource({ zone }: { zone: DnsZone }) {
+  if (zone.source)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Link
+          to="/virtualization-sources/$id"
+          params={{ id: zone.source }}
+          className="link"
+        >
+          {zone.source_name}
+        </Link>
+        <Badge variant="outline" className="text-[10px]">
+          Azure
+        </Badge>
+      </span>
+    )
+  if (zone.connection)
+    return (
+      <Link
+        to="/windows-servers/$id"
+        params={{ id: zone.connection }}
+        className="link"
+      >
+        {zone.connection_name}
+      </Link>
+    )
+  return <span className="text-muted-foreground">Local</span>
+}
+
 export type DnsZoneColumnId =
   "name" | "type" | "server" | "records" | "reconcile" | "drift"
 
@@ -71,6 +118,7 @@ export function buildDnsZoneColumns<T extends DnsZone = DnsZone>(
               </TooltipContent>
             </Tooltip>
           )}
+          <AzureZoneBadge zone={row.original} />
         </span>
       ),
     }),
@@ -87,20 +135,13 @@ export function buildDnsZoneColumns<T extends DnsZone = DnsZone>(
     }),
     server: () => ({
       id: "server",
-      accessorKey: "connection_name",
-      header: "Server",
-      cell: ({ row }) =>
-        row.original.connection ? (
-          <Link
-            to="/windows-servers/$id"
-            params={{ id: row.original.connection }}
-            className="link text-xs"
-          >
-            {row.original.connection_name}
-          </Link>
-        ) : (
-          <span className="text-xs text-muted-foreground">Local</span>
-        ),
+      accessorFn: (z) => z.source_name || z.connection_name,
+      header: "Source",
+      cell: ({ row }) => (
+        <span className="text-xs">
+          <ZoneSource zone={row.original} />
+        </span>
+      ),
     }),
     records: () => ({
       id: "records",

@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { ListPageShell } from "@/components/list-page-shell"
 import {
   DnsRecordsTable,
+  addable,
   useDnsBulkImport,
 } from "@/components/integrations/dns-records-table"
 import { DnsRecordDialog } from "@/components/integrations/dns-record-dialog"
@@ -50,8 +51,11 @@ function DnsRecordsPage() {
   const { rail, filtered } = useFacetRail(rows, [
     {
       key: "server",
-      label: "Server",
-      get: (r) => ({ value: r.connection_name, label: r.connection_name }),
+      label: "Source",
+      get: (r) => {
+        const from = r.source_name || r.connection_name
+        return { value: from, label: from }
+      },
     },
     {
       key: "type",
@@ -69,7 +73,7 @@ function DnsRecordsPage() {
   ])
 
   // What Add all takes: the records the filters show that IPAM lacks.
-  const pending = filtered.filter((r) => !r.ip_address)
+  const pending = filtered.filter(addable)
 
   return (
     <ListPageShell

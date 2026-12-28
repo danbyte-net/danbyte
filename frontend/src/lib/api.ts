@@ -18864,8 +18864,23 @@ export interface DhcpLease {
 
 export interface DnsZone {
   id: string
-  connection: string
+  /** The Windows server it is on. Null for Azure's and Danbyte's own. */
+  connection: string | null
   connection_name: string
+  /** The Azure source it is read from. Danbyte never writes to it. */
+  source: string | null
+  source_name: string
+  /** Of an Azure zone: still read, gone from Azure, or no longer read. */
+  state: "" | "read" | "gone" | "off"
+  /** The virtual networks a private zone is linked to. Only for one zone. */
+  networks: {
+    name: string
+    /** VMs in it get a record by themselves. */
+    registration: boolean
+    known: boolean
+    vrfs: string[]
+  }[]
+  missing_since: string | null
   name: string
   zone_type: string
   is_reverse: boolean
@@ -18986,7 +19001,8 @@ export interface VirtualizationSource {
       | "public_ips"
       | "scale_sets"
       | "scale_set_vms"
-      | "address_blocks",
+      | "address_blocks"
+      | "changes",
       number
     >
   >
@@ -18995,6 +19011,8 @@ export interface VirtualizationSource {
   client_id: string
   /** Azure: every virtual network gets a VRF of its own. */
   vrf_per_network: boolean
+  /** Azure: list the DNS zones too. */
+  sync_dns: boolean
   /** Datalix: services brought in, and servers nobody decided on yet.
    * Azure: subscriptions. */
   services_chosen: number
@@ -19113,8 +19131,12 @@ export interface DnsRecord {
   id: string
   zone: string
   zone_name: string
-  connection: string
+  connection: string | null
   connection_name: string
+  source: string | null
+  source_name: string
+  /** Azure: why the address isn't matched. "" when no prefix holds it. */
+  unlinked: "" | "several" | "waiting" | "no_vrf"
   name: string
   record_type: DnsRecordType
   data: string

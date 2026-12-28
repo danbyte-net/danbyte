@@ -22,6 +22,7 @@ import { DataTable, SortHeader } from "@/components/data-table"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { dash } from "@/components/cells/dash"
 import { EmptyState } from "@/components/empty-state"
+import { Loading } from "@/components/loading"
 import { KvCard, mono, type KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
 import { StatusBadge } from "@/components/status-badge"
@@ -29,6 +30,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import {
   DnsRecordsTable,
   DnsTypeBadge,
+  UNLINKED,
 } from "@/components/integrations/dns-records-table"
 import { useUrlTab } from "@/lib/use-url-tab"
 
@@ -122,8 +124,7 @@ function DnsNamePage() {
     onSettled: () => refresh(),
   })
 
-  if (records.isLoading || ips.isLoading)
-    return <div className="p-6 text-sm text-muted-foreground">Loading...</div>
+  if (records.isLoading || ips.isLoading) return <Loading />
   if (records.isError)
     return (
       <div className="p-6">
@@ -151,22 +152,26 @@ function DnsNamePage() {
     ip: DnsRecord["ip_detail"]
     ipId: string | null
     via: string
+    unlinked: DnsRecord["unlinked"]
   }[] = []
   for (const r of rows) {
     if (r.record_type !== "A" && r.record_type !== "AAAA") continue
     const addr = r.ip ?? r.data
-    if (seen.has(addr)) continue
-    seen.add(addr)
+    // One address of Azure's can be in several VRFs: those are two.
+    const which = r.source ? (r.ip_address ?? r.id) : addr
+    if (seen.has(which)) continue
+    seen.add(which)
     addresses.push({
       key: r.id,
       address: addr,
       ip: r.ip_detail,
       ipId: r.ip_address,
       via: r.zone_name,
+      unlinked: r.unlinked,
     })
   }
   for (const ip of ipRows) {
-    if (seen.has(ip.ip_address)) continue
+    if (seen.has(ip.ip_address) || seen.has(ip.id)) continue
     seen.add(ip.ip_address)
     addresses.push({
       key: ip.id,
@@ -181,6 +186,7 @@ function DnsNamePage() {
       },
       ipId: ip.id,
       via: "reverse DNS",
+      unlinked: "",
     })
   }
 
@@ -254,7 +260,7 @@ function DnsNamePage() {
           </Link>
         ) : (
           <span className="font-mono text-xs text-muted-foreground">
-            {row.original.address} · not in IPAM
+            {row.original.address} · {UNLINKED[row.original.unlinked]}
           </span>
         ),
     },
@@ -326,13 +332,16 @@ function DnsNamePage() {
   ]
   // Same rule as the records table: only offer the column when some row can
   // use it, so it never renders as an empty sliver.
-  if (canDo("ipaddress", "add") && addresses.some((a) => !a.ipId))
+  if (
+    canDo("ipaddress", "add") &&
+    addresses.some((a) => !a.ipId && !a.unlinked)
+  )
     addressColumns.push({
       id: "import",
       header: "",
       enableSorting: false,
       cell: ({ row }) =>
-        row.original.ipId ? null : (
+        row.original.ipId || row.original.unlinked ? null : (
           <Button
             writes="POST /api/dns-records/{}/import/"
             size="sm"

@@ -40,8 +40,33 @@ function azureResult(source: VirtualizationSource): string {
   return `${parts.join(", ")}.`
 }
 
+/** "2 changes" of the last sync, a link to its log, or "Nothing changed". Nothing
+ * for a sync from before this was counted. */
+export function SyncChanges({
+  source,
+  onLog,
+}: {
+  source: VirtualizationSource
+  onLog: () => void
+}) {
+  const changes = source.last_sync_counts.changes
+  if (changes === undefined) return null
+  if (!changes) return <span>Nothing changed</span>
+  return (
+    <button type="button" className="link" onClick={onLog}>
+      {n(changes, "change")}
+    </button>
+  )
+}
+
 /** The line under the tabs of a Datalix or Azure source: going on, went wrong, done. */
-export function ProviderSyncLine({ source }: { source: VirtualizationSource }) {
+export function ProviderSyncLine({
+  source,
+  onLog,
+}: {
+  source: VirtualizationSource
+  onLog: () => void
+}) {
   if (source.syncing)
     return (
       <p className="text-sm" role="status">
@@ -63,7 +88,7 @@ export function ProviderSyncLine({ source }: { source: VirtualizationSource }) {
   if (!source.last_sync_at) return null
   return (
     <p className="text-sm text-muted-foreground" role="status">
-      {syncResult(source)}
+      {syncResult(source)} <SyncChanges source={source} onLog={onLog} />
     </p>
   )
 }

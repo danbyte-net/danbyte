@@ -8,6 +8,7 @@ import { useWorkingSet } from "@/lib/change-set"
 const SAYS = {
   dhcp: "The DHCP server is changed at once, so this can’t wait in a change set",
   dns: "It belongs to a synced DNS server, so it can’t wait in a change set",
+  azure: "It is read from Azure, so it can’t wait in a change set",
 }
 
 /** Why a record on a server (`connection`) can't be saved now, or null: it is

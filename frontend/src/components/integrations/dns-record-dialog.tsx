@@ -144,10 +144,9 @@ export function DnsRecordDialog({
               label="Zone"
               value={zone}
               onChange={(v) => setZone(v ?? "")}
-              options={(zones.data?.results ?? []).map((z) => ({
-                value: z.id,
-                label: z.name,
-              }))}
+              options={(zones.data?.results ?? [])
+                .filter((z) => !z.source) // Azure is only read
+                .map((z) => ({ value: z.id, label: z.name }))}
               error={outside ?? fieldErrors.zone}
               searchPlaceholder="Search zones…"
               emptyText="No zones."

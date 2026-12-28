@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -18,7 +18,13 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
 import { TimeCell } from "@/components/cells/time-ago"
+import {
+  AzureZoneBadge,
+  ZoneSource,
+} from "@/components/columns/dns-zone-columns"
+import { DnsDrifts } from "@/components/integrations/dns-panel"
 import { DnsRecordsTable } from "@/components/integrations/dns-records-table"
+import { Loading } from "@/components/loading"
 
 const OBJECT_TYPE = "integrations.dnszone"
 const TABS = ["overview", "records", "live", "journal", "history"] as const
@@ -34,8 +40,7 @@ function ZoneDetail() {
     queryKey: ["dns-zone", id],
     queryFn: () => api<DnsZone>(`/api/dns-zones/${id}/`),
   })
-  if (q.isLoading)
-    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+  if (q.isLoading) return <Loading />
   if (q.isError)
     return (
       <div className="p-6">
@@ -52,6 +57,7 @@ function Body({ zone }: { zone: DnsZone }) {
   const [tab, setTab] = useUrlTab<Tab>("overview", "tab", TABS)
 
   const canImport = canDo("ipaddress", "add")
+  const azure = !!zone.source
 
   const patchZone = useMutation({
     mutationFn: (body: Partial<Pick<DnsZone, "sync" | "auto_create">>) =>
@@ -61,6 +67,7 @@ function Body({ zone }: { zone: DnsZone }) {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["dns-zone"] })
+      qc.invalidateQueries({ queryKey: ["dns-zones"] })
       qc.invalidateQueries({ queryKey: ["dns-records"] })
     },
     onError: (e) => apiErrorToast(e),
@@ -75,7 +82,9 @@ function Body({ zone }: { zone: DnsZone }) {
     onSuccess: (r) => {
       toast.success(
         `Imported ${r.created} record${r.created === 1 ? "" : "s"}` +
-          (r.skipped ? ` - ${r.skipped} skipped (no prefix)` : "")
+          (r.skipped
+            ? ` - ${r.skipped} skipped (no prefix${azure ? " or VRF" : ""})`
+            : "")
       )
       qc.invalidateQueries({ queryKey: ["dns-records"] })
     },
@@ -85,18 +94,8 @@ function Body({ zone }: { zone: DnsZone }) {
   const attributes: KvRow[] = [
     { label: "Zone", value: <span className="font-mono">{zone.name}</span> },
     {
-      label: "Server",
-      value: zone.connection ? (
-        <Link
-          to="/windows-servers/$id"
-          params={{ id: zone.connection }}
-          className="link"
-        >
-          {zone.connection_name}
-        </Link>
-      ) : (
-        dash
-      ),
+      label: azure ? "Source" : "Server",
+      value: azure || zone.connection ? <ZoneSource zone={zone} /> : dash,
     },
     {
       label: "Type",
@@ -108,14 +107,50 @@ function Body({ zone }: { zone: DnsZone }) {
       label: "Direction",
       value: zone.is_reverse ? "Reverse (PTR)" : "Forward",
     },
+    ...(zone.networks.length > 0
+      ? [
+          {
+            label: "Virtual networks",
+            value: (
+              <span className="flex flex-col gap-1">
+                {zone.networks.map((n, i) => (
+                  <span key={i} className="flex items-center gap-2">
+                    {n.name}
+                    {n.registration && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Registers VMs
+                      </Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {n.vrfs.length
+                        ? `VRF ${n.vrfs.join(", ")}`
+                        : n.known
+                          ? "No prefix yet"
+                          : "Not in Danbyte"}
+                    </span>
+                  </span>
+                ))}
+              </span>
+            ),
+          },
+        ]
+      : []),
     {
-      label: "Records on server",
+      label: azure ? "Record sets in Azure" : "Records on server",
       value: <span className="num">{zone.record_count}</span>,
     },
     {
       label: "Last seen by sync",
       value: zone.last_seen_at ? <TimeCell iso={zone.last_seen_at} /> : dash,
     },
+    ...(zone.missing_since
+      ? [
+          {
+            label: "Gone from Azure since",
+            value: <TimeCell iso={zone.missing_since} />,
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -134,6 +169,12 @@ function Body({ zone }: { zone: DnsZone }) {
                 {zone.zone_type || "zone"}
                 {zone.is_reverse ? " · reverse" : ""}
               </Badge>
+              {azure && (
+                <Badge variant="outline" className="text-[10px]">
+                  Azure
+                </Badge>
+              )}
+              <AzureZoneBadge zone={zone} />
               {zone.managed && (
                 <Badge
                   variant="outline"
@@ -155,7 +196,7 @@ function Body({ zone }: { zone: DnsZone }) {
           }
           subtitle={
             <span className="text-[12px] text-muted-foreground">
-              {zone.connection_name}
+              {zone.source_name || zone.connection_name}
             </span>
           }
         />
@@ -193,9 +234,12 @@ function Body({ zone }: { zone: DnsZone }) {
         {
           value: "records",
           label: "Records",
-          count: zone.sync ? zone.record_count : undefined,
+          // Azure counts record sets of every type, which are not these.
+          count: zone.sync && !azure ? zone.record_count : undefined,
         },
-        ...(zone.connection ? [{ value: "live", label: "Live records" }] : []),
+        ...(zone.connection || zone.state === "read"
+          ? [{ value: "live", label: "Live records" }]
+          : []),
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -212,11 +256,12 @@ function Body({ zone }: { zone: DnsZone }) {
         {!zone.sync ? (
           <EmptyState title="This zone isn't reconciled.">
             Turn on Reconcile to store its A/AAAA/PTR records here and link them
-            to your IP addresses. The Live records tab always shows the server's
-            current contents.
+            to your IP addresses. The Live records tab always shows{" "}
+            {azure ? "what Azure has now" : "the server's current contents"}.
           </EmptyState>
         ) : (
           <div className="space-y-2">
+            {azure && <DnsDrifts of={{ zone: zone.id }} azure />}
             <div className="flex items-center justify-between gap-3">
               <h3 className="flex items-center gap-1.5 text-sm font-medium">
                 Records
@@ -252,7 +297,9 @@ function Body({ zone }: { zone: DnsZone }) {
       </DetailTab>
 
       <DetailTab value="live">
-        {zone.connection && <LiveRecords zone={zone} />}
+        {(zone.connection || zone.state === "read") && (
+          <LiveRecords zone={zone} />
+        )}
       </DetailTab>
 
       <DetailTab value="journal">
@@ -289,9 +336,12 @@ function LiveRecords({ zone }: { zone: DnsZone }) {
   const q = useQuery({
     queryKey: ["dns-zone-records", zone.id],
     queryFn: () =>
-      api<{ ok: boolean; records: DnsLiveRecord[]; error?: string }>(
-        `/api/dns-zones/${zone.id}/records/`
-      ),
+      api<{
+        ok: boolean
+        records: DnsLiveRecord[]
+        more?: boolean
+        error?: string
+      }>(`/api/dns-zones/${zone.id}/records/`),
     staleTime: 30_000,
   })
   const rows = q.data?.records ?? []
@@ -299,12 +349,17 @@ function LiveRecords({ zone }: { zone: DnsZone }) {
     <div>
       {q.isLoading && (
         <p className="text-sm text-muted-foreground">
-          Asking the server directly…
+          {zone.source ? "Asking Azure…" : "Asking the server directly…"}
         </p>
       )}
       {q.isError && <QueryError error={q.error} />}
       {q.data && !q.data.ok && (
         <p className="text-sm text-destructive">{q.data.error}</p>
+      )}
+      {q.data?.more && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          The first 500 record sets. The rest is in the Azure portal.
+        </p>
       )}
       {rows.length > 0 && (
         <div className="max-h-[70vh] overflow-auto">
