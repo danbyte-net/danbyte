@@ -106,6 +106,11 @@ class HostileHostTests(SimpleTestCase):
                     opening.cancel()
                     return worst, None
                 reason, unsent = session.reason, session.line.unsent
+                line = session.line
+                self.seen = (f"after {time.monotonic() - began:.1f} s: ended {session.ended}, "
+                             f"cut {line.why!r}, unsent {unsent}, stops {sorted(line._stops)}, "
+                             f"waiting to be cut {line._deaf is not None}, "
+                             f"host's exit {host.returncode}")
                 session.end("over", "test")
                 with mock.patch.object(ssh_sessions, "CLOSE_SECONDS", 0):
                     await asyncio.sleep(0.2)
@@ -123,7 +128,7 @@ class HostileHostTests(SimpleTestCase):
         with mock.patch.object(ssh_line, "UNSENT_SECONDS", 1.5):
             worst, (reason, _unsent) = self._run("asks", 20_000_000, seconds=120)
         self.assertLess(worst, 0.5)
-        self.assertEqual(reason, ssh_line.DEAF)
+        self.assertEqual(reason, ssh_line.DEAF, self.seen)
 
     def test_what_is_queued_for_a_host_has_a_ceiling(self):
         worst, (_reason, unsent) = self._run("asks", 200_000, seconds=3)
