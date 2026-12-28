@@ -288,7 +288,11 @@ describe("HostTerminalDialog on a VM", () => {
     open()
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
     expect(
-      (await screen.findByLabelText<HTMLInputElement>("Username")).value
+      (
+        await screen.findByRole<HTMLInputElement>("textbox", {
+          name: "Username",
+        })
+      ).value
     ).toBe("alice")
     // One address: nothing to choose.
     expect(screen.queryByText("Address")).toBeNull()

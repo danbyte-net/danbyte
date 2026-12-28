@@ -178,12 +178,14 @@ function AddMappingDialog({
         >
           <FormCombobox
             label="Source"
+            required
             value={source}
             onChange={setSource}
             options={data.sources.map((s) => ({ value: s.id, label: s.name }))}
           />
           <FormCombobox
             label="Group"
+            required
             value={group}
             onChange={setGroup}
             options={data.groups.map((g) => ({

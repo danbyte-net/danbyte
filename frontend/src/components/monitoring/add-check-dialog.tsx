@@ -160,6 +160,7 @@ export function AddCheckDialog({
           {mode === "existing" ? (
             <FormCombobox
               label="Check template"
+              required
               value={templateId}
               onChange={setTemplateId}
               placeholder="Pick a check"

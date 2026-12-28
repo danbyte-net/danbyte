@@ -734,6 +734,7 @@ function CategoryField({
       <div className="grid gap-2 rounded-md border border-border bg-muted/30 p-3">
         <FormText
           label="Category name"
+          required
           autoFocus
           value={newName}
           onChange={setNewName}

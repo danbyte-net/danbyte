@@ -274,6 +274,7 @@ export function CircuitTerminationDialog({
           {kind === "site" ? (
             <FormCombobox
               label="Site"
+              required
               value={siteId}
               onChange={setSiteId}
               placeholder={onVm ? "VM's site" : "Pick site"}
@@ -288,6 +289,7 @@ export function CircuitTerminationDialog({
           ) : (
             <FormCombobox
               label="Provider network"
+              required
               value={providerNetworkId}
               onChange={setProviderNetworkId}
               placeholder="Pick provider network"
@@ -323,6 +325,7 @@ export function CircuitTerminationDialog({
               />
               <FormCombobox
                 label="VM interface"
+                required
                 value={vmInterfaceId}
                 onChange={setVmInterfaceId}
                 placeholder={vmId ? "Pick interface" : "Pick VM first"}

@@ -173,7 +173,12 @@ export function RejectLinkDialog({
             if (reason.trim() && !reject.isPending) reject.mutate()
           }}
         >
-          <FormTextarea label="Reason" value={reason} onChange={setReason} />
+          <FormTextarea
+            label="Reason"
+            required
+            value={reason}
+            onChange={setReason}
+          />
         </form>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>

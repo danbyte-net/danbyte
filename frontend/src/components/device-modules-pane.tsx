@@ -674,6 +674,7 @@ export function InstallModuleDialog({
           {mode !== "edit" && !fromStock && (
             <FormCombobox
               label="Module type"
+              required
               value={moduleTypeId}
               onChange={(v) => {
                 setModuleTypeId(v)

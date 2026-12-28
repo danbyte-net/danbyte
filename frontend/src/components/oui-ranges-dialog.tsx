@@ -159,6 +159,7 @@ export function OuiRangesDialog({
             >
               <FormText
                 label="Prefix"
+                required
                 value={prefix}
                 onChange={setPrefix}
                 mono
@@ -167,6 +168,7 @@ export function OuiRangesDialog({
               />
               <FormText
                 label="Label"
+                required
                 value={vendor}
                 onChange={setVendor}
                 placeholder="Lab VM cluster"

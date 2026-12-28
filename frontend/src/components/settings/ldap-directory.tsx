@@ -688,6 +688,7 @@ function GroupMappings({
           </Field>
           <FormCombobox
             label="Danbyte group"
+            required
             value={groupId}
             onChange={setGroupId}
             options={groupOptions}

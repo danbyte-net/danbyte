@@ -326,6 +326,7 @@ function TerminalOpener({
           <FormRow>
             <FormText
               label="Username"
+              required
               mono
               value={username}
               onChange={setUsername}

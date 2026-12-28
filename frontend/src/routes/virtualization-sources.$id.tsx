@@ -1267,6 +1267,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
             />
             <FormCombobox
               label="Site"
+              required
               value={siteId}
               onChange={(v) => {
                 setSiteId(v)

@@ -185,6 +185,7 @@ export function AddToSlaDialog({
           {agreement && (
             <FormCombobox
               label="Group"
+              required
               value={pickedGroup}
               onChange={setGroup}
               options={groupRows.map((g) => ({ value: g.id, label: g.name }))}

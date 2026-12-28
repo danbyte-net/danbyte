@@ -438,6 +438,7 @@ function StatusDialog({
           {!isEdit && (
             <FormCombobox
               label="Board"
+              required
               value={board}
               onChange={setBoard}
               options={[

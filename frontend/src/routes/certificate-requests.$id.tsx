@@ -401,6 +401,7 @@ function AcmeTab({
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <FormCombobox
                 label="Issuer"
+                required
                 value={issuerId}
                 onChange={setIssuerId}
                 placeholder="Choose a CA…"

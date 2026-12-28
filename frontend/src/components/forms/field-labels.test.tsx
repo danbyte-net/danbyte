@@ -330,3 +330,27 @@ describe("Field labels name their control (#428)", () => {
     expect(input.getAttribute("aria-invalid")).toBeNull()
   })
 })
+
+it("marks a field that must be filled in with a star", () => {
+  render(
+    withQuery(
+      <>
+        <FormText label="Name" required value="" onChange={noop} />
+        <FormTextarea label="Reason" required value="" onChange={noop} />
+        <FormText label="Address" value="" onChange={noop} />
+      </>
+    )
+  )
+  const label = (text: string) =>
+    [...document.querySelectorAll("label")].find((l) =>
+      l.textContent.startsWith(text)
+    )?.textContent
+  expect(label("Name")).toBe("Name*")
+  expect(label("Reason")).toBe("Reason*")
+  expect(label("Address")).toBe("Address")
+  // Screen readers hear "required" from the input, not the star.
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty(
+    "required",
+    true
+  )
+})

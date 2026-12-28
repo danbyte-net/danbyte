@@ -27,6 +27,7 @@ export function SiteStep({ c }: { c: SetupController }) {
       <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
         <FormText
           label="Site name"
+          required={!draft.createdSite}
           value={draft.siteName}
           onChange={(siteName) => update({ siteName })}
           placeholder="HQ, DC-1, Home lab…"

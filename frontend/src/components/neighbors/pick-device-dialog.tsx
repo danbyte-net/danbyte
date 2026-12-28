@@ -52,6 +52,7 @@ export function PickDeviceDialog({
         {neighbor.candidates.length > 0 ? (
           <FormCombobox
             label="Device"
+            required
             placeholder="Select a device…"
             value={device}
             onChange={setDevice}

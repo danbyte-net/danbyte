@@ -218,6 +218,7 @@ export function SendToSiteDialog({
           <div className="grid grid-cols-2 gap-3">
             <FormSelect
               label="To"
+              required
               value={to}
               onChange={(v) => {
                 setTo(v)
