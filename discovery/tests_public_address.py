@@ -613,8 +613,11 @@ class ApiTests(PublicMixin, ApiBase):
         self.assertEqual((r.status_code, r.json()["accepted"]), (200, []))
         self.assertFalse(HostKeyAcceptance.objects.filter(address=OUT).exists())
 
-    def test_who_can_accept_is_not_said_when_nothing_answered(self):
+    def test_who_can_accept_is_not_said_when_nobody_should(self):
         self.login(self.su)
+        run, _ = self.go({OUT: result})
+        [h] = self.client.get(f"/api/discovery/runs/{run.pk}/hosts/").json()["results"]
+        self.assertEqual((h["message"], h["can_accept_key"]), (runner.PUBLIC_OTHER_KEY, ""))
         fake = FakeCollector({})
         fake.observe = mock.AsyncMock(return_value=None)
         run, _ = self.go(fake=fake)

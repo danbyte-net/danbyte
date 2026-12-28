@@ -40,6 +40,8 @@ OPEN = ("queued", "running")
 #: Host results that mean "left alone by a rule", not "something is wrong".
 DELIBERATE = ("exempt", "denied", "maintenance")
 OUTSIDE_WINDOW = "Outside the profile's window."
+PUBLIC_OTHER_KEY = ("The public address shows another SSH host key than the accepted one. Another "
+                    "machine may answer there: check the NAT rule before anybody accepts it.")
 ADDRESS_CHANGED = ("Its public address changed while the run was going, so no login was sent. Run "
                    "again.")
 
@@ -746,9 +748,7 @@ def _public_key_says(tenant, t, observed) -> tuple[str, str]:
         tenant=tenant, uploaded=True, key_type=observed.get("key_type") or "",
         **{t.kind: t.host}).values_list("fingerprint_sha256", flat=True)
     if accepted and observed.get("fingerprint") not in accepted:
-        return "host_key_refused", (
-            "The public address shows another SSH host key than the accepted one. Another machine "
-            "may answer there: check the NAT rule before anybody accepts it.")
+        return "host_key_refused", PUBLIC_OTHER_KEY
     return "host_key_refused", f"{PUBLIC_NO_KEY}. Accept it under Host keys, then run again."
 
 

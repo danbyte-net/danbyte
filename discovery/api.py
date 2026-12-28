@@ -134,8 +134,8 @@ def _who_can_accept(accepters, h) -> str:
     """Names, for a host whose login stayed home for want of an accepted key;
     as whoever reads the result may see them, and as things are now."""
     host = h.device or h.virtual_machine
-    if h.inside_address and h.status == "unreachable":
-        return ""  # it showed no key to accept
+    if h.inside_address and (h.status == "unreachable" or h.message == runner.PUBLIC_OTHER_KEY):
+        return ""  # it showed no key, or one that nobody should accept yet
     if host is None or not (h.status == "host_key_refused" or any(
             "SSH host key" in str(a.get("reason") or "") for a in h.attempts or [])):
         return ""
