@@ -447,7 +447,9 @@ class PlacesTests(DnsCase):
         record = self.record("10.0.1.77")
         r = self.client.post(f"/api/dns-records/{record.pk}/import/")
         self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(IPAddress.objects.get(ip_address="10.0.1.77").vrf, self.lab_row.vrf)
+        row = IPAddress.objects.get(ip_address="10.0.1.77")
+        self.assertEqual(row.vrf, self.lab_row.vrf)
+        self.assertEqual(row.status.slug, "active")
 
     def test_import_without_a_prefix_names_the_vrf(self):
         self.linked(self.fake.lab, records=[("far", "A", "172.20.1.1")])

@@ -20,6 +20,7 @@ from typing import NamedTuple
 from django.db import transaction
 from rq.timeouts import BaseTimeoutException
 
+from api.status_registry import resolve_status
 from auth_api import rbac
 
 from . import sync_changes
@@ -367,6 +368,7 @@ def import_record(record):
                 reason="no_prefix", vrf_id=at.vrf_id)
         row = IPAddress.objects.create(
             tenant=zone.tenant, ip_address=record.ip, prefix=prefix, dns_name=name,
+            status=resolve_status(zone.tenant, "active", "ipaddress"),
             description=f"Imported from Azure DNS «{zone.source.name}»")
     elif name and not row.dns_name:
         places.fill(row, name)
