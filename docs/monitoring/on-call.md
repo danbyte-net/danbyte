@@ -239,7 +239,7 @@ Time away counts in every team the person is in.
 | **Nobody** | Nobody is on call, and at least one team should have somebody |
 | **Off hours** | All teams are outside their hours |
 
-Press it to see who is on call, call them or send a mail. When something is open for your teams, a line such as **2 open problems** leads to [the work](#work). An administrator can
+Press it to see who is on call and the phone number, call them or send a mail. When something is open for your teams, a line such as **2 open problems** leads to [the work](#work). An administrator can
 [turn it off](../reference/app-settings.md#monitoring-oncall).
 
 ## Who can see and change it

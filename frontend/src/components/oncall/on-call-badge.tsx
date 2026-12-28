@@ -5,6 +5,7 @@ import { badgeState, openWorkText, reachNow, sortNow } from "@/lib/oncall"
 import type { OnCallNowTeam } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { PhoneLink } from "@/components/cells/phone-link"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -103,6 +104,11 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
         </div>
         {!on && reach && (
           <p className="truncate text-xs">Fallback: {reach.name}</p>
+        )}
+        {reach?.phone && (
+          <p className="truncate text-xs">
+            <PhoneLink phone={reach.phone} />
+          </p>
         )}
         {team.standby && (
           <p className="truncate text-xs">Standby: {team.standby.name}</p>

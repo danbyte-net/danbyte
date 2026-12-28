@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
@@ -182,6 +183,8 @@ describe("the badge", () => {
     expect(
       screen.getByRole("link", { name: "Call Eve Madsen" }).getAttribute("href")
     ).toBe("tel:+4570101010")
+    // The number itself too: not every computer can call.
+    expect(within(rows[0]).getByText(/^\+45/)).toBeTruthy()
     expect(
       screen.getByRole("link", { name: "Email Ann Holm" }).getAttribute("href")
     ).toBe("mailto:ann@example.org")
