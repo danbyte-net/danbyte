@@ -110,7 +110,7 @@ QUERIES = {
         f"resources | where type =~ '{_PRIVATE_ZONE}/virtualnetworklinks'"
         " | project id=tolower(id), network=tostring(properties.virtualNetwork.id),"
         " registration=tostring(properties.registrationEnabled) | order by id asc"),
-    # What is compared, and the SOA record that every zone has.
+    # What is compared, and the SOA record: it says that a zone was read.
     "private DNS records": (
         f"dnsresources | where type in~ ('{_PRIVATE_ZONE}/a', '{_PRIVATE_ZONE}/aaaa',"
         f" '{_PRIVATE_ZONE}/ptr', '{_PRIVATE_ZONE}/soa')" + _RECORD_COLUMNS),
