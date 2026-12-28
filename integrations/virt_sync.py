@@ -788,7 +788,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # Back from the dead: a guest that reappears starts its grace
             # period over rather than resuming a part-spent one (#160).
             guest.missing_since = None
-            guest.facts = r.get("facts") or {}
+            facts = r.get("facts") or {}
+            if guest.vm_id and guest.facts:
+                sync_changes.say_facts(guest.vm.name, facts, guest.facts)
+            guest.facts = facts
             guest.save()
             # Skipped, not absent. `seen` already has this vmid, so a powered
             # off guest is never a candidate for pruning - it exists, we are

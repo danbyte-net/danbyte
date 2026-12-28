@@ -64,6 +64,18 @@ def say_power(name: str, now: str, before: str) -> None:
     say(name, f"power is now {clean(now).capitalize() or 'unknown'}{was}")
 
 
+def say_facts(name: str, now: dict, before: dict) -> None:
+    """The size and the tags of a VM in a cloud. They are on its page only."""
+    if now.get("size") and before.get("size") and now["size"] != before["size"]:
+        say(name, f"size is now {clean(now['size'])}, was {clean(before['size'])}")
+    tags, old = now.get("tags") or {}, before.get("tags") or {}
+    for key in sorted({*tags, *old}):
+        value, was = (f"{clean(key)}: {clean(t[key])}" if key in t else "" for t in (tags, old))
+        if value != was:
+            say(name, f"tag {value} added" if not was else f"tag {was} removed" if not value
+                else f"tag is now {value}, was {clean(old[key]) or 'empty'}")
+
+
 @contextmanager
 def if_kept():
     """What is said in the block is taken back when the block fails, as its

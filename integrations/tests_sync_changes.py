@@ -140,6 +140,21 @@ class AzureLogTests(SyncCase):
         self.fake.resources.append(kept)
         self.assertIn("spoke-vnet: virtual network is in Azure again", self.fresh())
 
+    def test_the_tags_and_the_size_of_a_vm(self):
+        self.sync()
+        web = self.fake.find("web-01")
+        size = web["properties"]["hardwareProfile"]["vmSize"]
+        web["tags"] = {"env": "test", "team": "net\nwork"}
+        got = self.fresh()
+        self.assertIn("web-01: tag is now env: test, was prod", got)
+        self.assertIn("web-01: tag team: net work added", got)
+        self.assertEqual(self.fresh()[-1], "Nothing changed")
+        web["tags"] = None
+        web["properties"]["hardwareProfile"]["vmSize"] = "Standard_X1"
+        got = self.fresh()
+        self.assertIn("web-01: tag env: test removed", got)
+        self.assertIn(f"web-01: size is now Standard_X1, was {size}", got)
+
     def test_the_bound(self):
         with mock.patch.object(sync_changes, "SHOWN", 5):
             got = self.fresh()
