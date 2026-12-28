@@ -360,9 +360,10 @@ class DnsRecordWriteSerializer(TenantScopedModelSerializer):
 class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     """Read stored A/AAAA/PTR records from reconciled zones. Filter by
     ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
-    ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-    IPAM (needs ``ipaddress.add``). No integration gate - records in local
-    zones are authorable with no Windows server at all."""
+    ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+    ``import_unmatched`` pull untracked records into IPAM (needs
+    ``ipaddress.add``). No integration gate - records in local zones are
+    authorable with no Windows server at all."""
 
     tenant_field = "zone__connection__tenant"
     http_method_names = ["get", "post", "patch", "delete"]

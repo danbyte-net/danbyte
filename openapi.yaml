@@ -29987,11 +29987,9 @@ paths:
     get:
       operationId: dns_drifts_list
       description: |-
-        404 the whole viewset while the integration is off for the active tenant.
-
-        ``integration_keys`` holds one or more toggle keys; any enabled key opens
-        the viewset (a Windows connection can serve DHCP and DNS, so its endpoint
-        stays reachable while either toggle is on).
+        What differs between a zone and the DNS names of addresses. That of a
+        Windows server is here while DNS sync is on, that of Azure while Azure sync
+        is.
       parameters:
       - name: count
         required: false
@@ -30039,11 +30037,9 @@ paths:
     post:
       operationId: dns_drifts_create
       description: |-
-        404 the whole viewset while the integration is off for the active tenant.
-
-        ``integration_keys`` holds one or more toggle keys; any enabled key opens
-        the viewset (a Windows connection can serve DHCP and DNS, so its endpoint
-        stays reachable while either toggle is on).
+        What differs between a zone and the DNS names of addresses. That of a
+        Windows server is here while DNS sync is on, that of Azure while Azure sync
+        is.
       tags:
       - dns-drifts
       security:
@@ -30090,7 +30086,8 @@ paths:
 
         accept - the server wins: take its name onto the IP (or clear the
         name when the server has no record). push - Danbyte wins: rewrite
-        the record on the server to match the IP's DNS name.
+        the record on the server to match the IP's DNS name. Azure is only
+        read, so there is no push for its zones.
       parameters:
       - in: path
         name: id
@@ -30116,10 +30113,11 @@ paths:
       operationId: dns_records_list
       description: |-
         Read stored A/AAAA/PTR records from reconciled zones. Filter by
-        ``?zone=``, ``?connection=``, ``?ip=``, ``?prefix=<id>``, ``?type=``,
-        ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-        IPAM (needs ``ipaddress.add``). No integration gate - records in local
-        zones are authorable with no Windows server at all.
+        ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
+        ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+        ``import_unmatched`` pull untracked records into IPAM (needs
+        ``ipaddress.add``). No integration gate - records in local zones are
+        authorable with no Windows server at all.
       parameters:
       - name: count
         required: false
@@ -30168,10 +30166,11 @@ paths:
       operationId: dns_records_create
       description: |-
         Read stored A/AAAA/PTR records from reconciled zones. Filter by
-        ``?zone=``, ``?connection=``, ``?ip=``, ``?prefix=<id>``, ``?type=``,
-        ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-        IPAM (needs ``ipaddress.add``). No integration gate - records in local
-        zones are authorable with no Windows server at all.
+        ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
+        ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+        ``import_unmatched`` pull untracked records into IPAM (needs
+        ``ipaddress.add``). No integration gate - records in local zones are
+        authorable with no Windows server at all.
       tags:
       - dns-records
       requestBody:
@@ -30226,10 +30225,11 @@ paths:
       operationId: dns_records_partial_update
       description: |-
         Read stored A/AAAA/PTR records from reconciled zones. Filter by
-        ``?zone=``, ``?connection=``, ``?ip=``, ``?prefix=<id>``, ``?type=``,
-        ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-        IPAM (needs ``ipaddress.add``). No integration gate - records in local
-        zones are authorable with no Windows server at all.
+        ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
+        ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+        ``import_unmatched`` pull untracked records into IPAM (needs
+        ``ipaddress.add``). No integration gate - records in local zones are
+        authorable with no Windows server at all.
       parameters:
       - in: path
         name: id
@@ -30265,10 +30265,11 @@ paths:
       operationId: dns_records_destroy
       description: |-
         Read stored A/AAAA/PTR records from reconciled zones. Filter by
-        ``?zone=``, ``?connection=``, ``?ip=``, ``?prefix=<id>``, ``?type=``,
-        ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-        IPAM (needs ``ipaddress.add``). No integration gate - records in local
-        zones are authorable with no Windows server at all.
+        ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
+        ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+        ``import_unmatched`` pull untracked records into IPAM (needs
+        ``ipaddress.add``). No integration gate - records in local zones are
+        authorable with no Windows server at all.
       parameters:
       - in: path
         name: id
@@ -30503,7 +30504,9 @@ paths:
   /api/dns-zones/{id}/records/:
     get:
       operationId: dns_zones_records_retrieve
-      description: The zone's records, straight off the server (capped at 500).
+      description: |-
+        The zone's records, straight off the server or from Azure (capped
+        at 500).
       parameters:
       - in: path
         name: id
@@ -127716,6 +127719,14 @@ components:
       description: |-
         * `one-way` - One way
         * `both` - Both ways
+    DisplayEnum:
+      enum:
+      - icon
+      - photo
+      type: string
+      description: |-
+        * `icon` - Icon
+        * `photo` - Photo
     DnsDrift:
       type: object
       properties:
@@ -127842,6 +127853,18 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        source:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        source_name:
+          type: string
+          readOnly: true
+        unlinked:
+          allOf:
+          - $ref: '#/components/schemas/UnlinkedEnum'
+          readOnly: true
       required:
       - connection
       - connection_name
@@ -127854,7 +127877,10 @@ components:
       - managed
       - name
       - record_type
+      - source
+      - source_name
       - ttl
+      - unlinked
       - zone
       - zone_name
     DnsRecordIP:
@@ -128009,6 +128035,32 @@ components:
           type: string
           format: date-time
           readOnly: true
+        source:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        source_name:
+          type: string
+          readOnly: true
+        state:
+          type: string
+          readOnly: true
+          description: 'Of an Azure zone: "read", "gone" from Azure, or "off", no
+            longer read.'
+        networks:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+          description: The virtual networks an Azure private zone is linked to. Only
+            for one zone.
+        missing_since:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
       required:
       - connection
       - connection_name
@@ -128017,8 +128069,13 @@ components:
       - is_reverse
       - last_seen_at
       - managed
+      - missing_since
       - name
+      - networks
       - record_count
+      - source
+      - source_name
+      - state
       - updated_at
       - zone_type
     DnsZoneRequest:
@@ -163277,6 +163334,8 @@ components:
           writeOnly: true
         vrf_per_network:
           type: boolean
+        sync_dns:
+          type: boolean
         sync_mode:
           $ref: '#/components/schemas/VirtualizationSourceSyncModeEnum'
         poll_interval_minutes:
@@ -180492,6 +180551,16 @@ components:
         * `m` - m
         * `in` - in
         * `ft` - ft
+    UnlinkedEnum:
+      enum:
+      - several
+      - waiting
+      - no_vrf
+      type: string
+      description: |-
+        * `several` - In several VRFs
+        * `waiting` - Its virtual network isn't in Danbyte yet
+        * `no_vrf` - VRF not known
     UpdateChannelEnum:
       enum:
       - stable
@@ -183063,6 +183132,8 @@ components:
           type: boolean
         vrf_per_network:
           type: boolean
+        sync_dns:
+          type: boolean
         credentials_set:
           type: boolean
           readOnly: true
@@ -183276,6 +183347,8 @@ components:
           type: string
           writeOnly: true
         vrf_per_network:
+          type: boolean
+        sync_dns:
           type: boolean
         sync_mode:
           $ref: '#/components/schemas/VirtualizationSourceSyncModeEnum'
