@@ -125,6 +125,15 @@ It prints the generated admin password when it finishes - open
 > Everything else is bundled - a fresh box needs nothing else, and the bundle
 > works fully offline.
 
+### In Azure
+
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdanbyte-net%2Fdanbyte%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
+
+Installs Danbyte on one server in your own Azure subscription. Azure bills you
+for it. See the [Azure guide](docs/getting-started/azure.md).
+
+### Other ways
+
 Prefer containers? A production **Docker / Podman** compose stack ships too.
 Building from source or setting up a dev checkout? See the
 **[installation guide](https://docs.danbyte.net/getting-started/installation/)**.
