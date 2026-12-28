@@ -56,6 +56,8 @@ KEPT = {
     "danbyte_checks/netguard.py": "the server's settings",
     "deliveries/services.py": WRITES, "discovery/nmap.py": "the program on this server",
     "integrations/providers.py": WIRED, "integrations/vcloud_client.py": CODE,
+    "integrations/sync_changes.py":
+        "what one run of a sync said, dropped when it ends; a change set runs no sync",
     "jobs/followups.py": "how many workers there are",
     "jobs/runs.py": WIRED, "monitoring/acme_trust.py": "a folder on this server",
     "monitoring/engine_drivers.py": WIRED, "monitoring/external/beat.py": WIRED,

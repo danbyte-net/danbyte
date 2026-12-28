@@ -676,6 +676,7 @@ function SourceDetailPage() {
                   ? () => readDns.mutate()
                   : undefined
               }
+              writes="PATCH /api/virtualization-sources/{}/"
               busy={readDns.isPending}
             />
           </div>

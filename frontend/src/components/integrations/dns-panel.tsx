@@ -40,11 +40,14 @@ export function DnsPanel({ conn }: { conn: WindowsConnection }) {
 export function AzureDnsPanel({
   source,
   onTurnOn,
+  writes,
   busy,
 }: {
   source: VirtualizationSource
   /** Turns on the reading, or undefined for who may not. */
   onTurnOn?: () => void
+  /** The request `onTurnOn` makes, which a change set refuses. */
+  writes?: string
   busy?: boolean
 }) {
   if (!source.sync_dns)
@@ -57,7 +60,7 @@ export function AzureDnsPanel({
         </p>
         {onTurnOn && (
           <Button
-            writes="PATCH /api/virtualization-sources/{}/"
+            writes={writes}
             size="sm"
             className="mt-3"
             disabled={busy}
