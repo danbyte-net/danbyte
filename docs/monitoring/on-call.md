@@ -98,7 +98,7 @@ A line on top of the on-call page says when no mails can go out, with a link to 
 
 1. Open the team and press **Send test**.
 2. Choose a person of the team. At first it is whoever gets the alerts now.
-3. Read what the form says about that person, and press **Send**.
+3. Read what the form says about that person, and press **Send**. The link beside a reason leads to the place that solves it.
 
 The mail looks like one about an alert, and says that it is a test. You can send one a minute to the same person.
 

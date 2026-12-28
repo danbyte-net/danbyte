@@ -368,7 +368,7 @@ describe("Send test", () => {
     screen.getByText("Alerts don't reach Ann Holm")
     const rows = screen.getAllByRole("listitem").map((r) => r.textContent)
     expect(rows).toEqual([
-      "Fix thisThe contact has no email address.",
+      "Fix thisThe contact has no email address.Open contact",
       "InfoNot on call now. The fallback: gets an alert that nobody acknowledged.",
     ])
   })
@@ -381,5 +381,25 @@ describe("Send test", () => {
       }),
     ])
     expect(send.disabled).toBe(false)
+    expect(
+      screen.getByRole("link", { name: "Add channel" }).getAttribute("href")
+    ).toBe("/channels/new?team=t1")
+  })
+
+  it("has a way out of each reason for who may go there only", async () => {
+    denied.add("contact.view")
+    denied.add("notificationchannel.add")
+    await open([
+      person({
+        role: "first",
+        reasons: [
+          { code: "no_channel", blocks: true, until: null },
+          { code: "no_email", blocks: true, until: null },
+          { code: "no_server", blocks: true, until: null },
+        ],
+      }),
+    ])
+    const links = screen.getAllByRole("link").map((l) => l.textContent)
+    expect(links).toEqual(["Mail server"])
   })
 })

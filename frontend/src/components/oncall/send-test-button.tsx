@@ -1,4 +1,6 @@
 import { useState } from "react"
+import type { ReactNode } from "react"
+import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Send } from "lucide-react"
 import { toast } from "sonner"
@@ -6,7 +8,14 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { reachText, testCanGo } from "@/lib/oncall"
-import type { OnCallReach, OnCallTeam, OnCallTestAnswer } from "@/lib/oncall"
+import type {
+  OnCallReach,
+  OnCallReachReason,
+  OnCallTeam,
+  OnCallTestAnswer,
+} from "@/lib/oncall"
+import { toSetting } from "@/lib/settings-catalog"
+import { useMe } from "@/lib/use-me"
 import { FormCombobox, FormFooter } from "@/components/forms"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -107,7 +116,7 @@ function SendTest({ team, onClose }: { team: Team; onClose: () => void }) {
           ),
         }))}
       />
-      <Reasons person={person} />
+      <Reasons person={person} teamId={team.id} />
       <FormFooter
         onCancel={onClose}
         submitting={send.isPending}
@@ -120,7 +129,41 @@ function SendTest({ team, onClose }: { team: Team; onClose: () => void }) {
   )
 }
 
-function Reasons({ person }: { person: OnCallReach }) {
+/** The way to the place that solves it, for who may go there. */
+function useFix(person: OnCallReach, teamId: string) {
+  const { canDo, canManage } = useMe()
+  const look = "ml-2 underline underline-offset-2"
+  return (code: OnCallReachReason["code"]): ReactNode => {
+    if (code === "no_server")
+      return (
+        canManage && (
+          <Link {...toSetting("email.server")} className={look}>
+            Mail server
+          </Link>
+        )
+      )
+    if (code === "no_channel")
+      return (
+        canDo("notificationchannel", "add") && (
+          <Link to="/channels/new" search={{ team: teamId }} className={look}>
+            Add channel
+          </Link>
+        )
+      )
+    if (code === "no_email" || code === "account_off")
+      return (
+        canDo("contact", "view") && (
+          <Link to="/contacts/$id" params={{ id: person.id }} className={look}>
+            Open contact
+          </Link>
+        )
+      )
+    return null
+  }
+}
+
+function Reasons({ person, teamId }: { person: OnCallReach; teamId: string }) {
+  const fix = useFix(person, teamId)
   const when = useWhen()
   const blocked = person.reasons.some((r) => r.blocks)
   return (
@@ -142,7 +185,10 @@ function Reasons({ person }: { person: OnCallReach }) {
               >
                 {r.blocks ? "Fix this" : "Info"}
               </Badge>
-              <span className="min-w-0">{reachText(r, person.role, when)}</span>
+              <span className="min-w-0">
+                {reachText(r, person.role, when)}
+                {fix(r.code)}
+              </span>
             </li>
           ))}
         </ul>
