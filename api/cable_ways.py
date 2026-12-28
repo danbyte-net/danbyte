@@ -63,7 +63,8 @@ def geo_of(rack) -> eng.Geo:
 
 
 def _marker(device, kind: str, name: str):
-    """``(photo side, share across)`` of the port's photo marker, or None."""
+    """``(photo side, share across)`` of the middle of the port's photo
+    marker (its ``x``), or None."""
     from .face_ports import effective_image_ports, render_marker_name
 
     layout = effective_image_ports(device)
@@ -78,7 +79,7 @@ def _marker(device, kind: str, name: str):
             got = render_marker_name(str(m.get("name") or ""), device.vc_position)
             if got.strip().lower() == want:
                 try:
-                    return side, float(m.get("x", 0)) + float(m.get("w", 0)) / 2
+                    return side, float(m.get("x", 0))
                 except (TypeError, ValueError):
                     return None
     return None
