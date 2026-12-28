@@ -134,6 +134,8 @@ The ordinary recipients of the channel get their mail as before. An address that
 - Only somebody of the team can be picked, by the same rule as for a take-over. Everybody else gets the same answer as an id that doesn't exist.
 - `away` is only told to who may view absences. Who may not reads `not_now`.
 - The name of the sender is in the mail, or "Another user" when the reader may not see that person.
+- The line on top of the on-call page comes from `mail_problems` in `alerts_api.py`. `effective_settings.mail_works` says whether mail can be sent: it is on, and there is a server or an `EMAIL_BACKEND` that doesn't only print or save. The same function stops alert mails and tests, so nothing that was only printed counts as sent.
+- `NotificationChannel.last_error` is why the last message of a channel failed, of any kind. It has our own sentence or the reply of the mail server, never the address or token of a receiver.
 - One test a minute to a person and five to a team, counted in `AlertDelivery` under a lock on the team.
 
 ## Microsoft Teams {#teams}

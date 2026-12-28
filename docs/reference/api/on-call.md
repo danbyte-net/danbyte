@@ -39,7 +39,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.
 - In `current/`, `next` is the next time somebody else is on call. `end` is empty when nothing changes in the next 100 days.
 - `cover` is set while a cover counts: its `shift_id`, and `instead_of`, who would be on call without it. `can_take_over` and `can_give_back` say what you may do.
-- `uses_fallback` says that an alert would go to the fallback now.
+- `uses_fallback` says that an alert would go to the fallback now. `fallback` is who would get it: who covers while the fallback is away.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
 - `mail_ready` says that nothing keeps alerts from the people on call. When something does, `mail_problems` lists it, each with a `code` and the `teams` it is about. No `teams` means all. `mail_problem` is the first `code`.
@@ -72,7 +72,7 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 | `failed` | It can't be sent. The next person was asked |
 | `skipped` | Not sent, for example because there is no address. `error` says why |
 
-- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back) or `test`. `step` is 1, 2 or 3, and empty for the last five.
+- `reason` is `on_call`, `standby`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back) or `test`. `step` is 1 (on call), 2 (standby), 3 (second) or 4 (fallback), and empty for a mail that isn't a step.
 - `alert` is empty for a mail about a turn, a test and a root cause. `root_cause` then has the `id` and `name` of it.
 - `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
 
@@ -109,7 +109,7 @@ The open problems are at `GET /api/problems/?status=open&team=<id>`.
 
 | Field | |
 |---|---|
-| `oncall_team_ids` | Only for `kind` `email`. Such a channel can go without `recipients` |
+| `oncall_team_ids` | For `kind` `email`, `teams` and `pagerduty`. An `email` channel with teams can go without `recipients` |
 | `site_ids` | The site of the device or virtual machine, else of the address, else of its prefix |
 | `role_ids` | The role of the device or virtual machine |
 | `tag_ids` | A tag on the address, its device or its virtual machine |

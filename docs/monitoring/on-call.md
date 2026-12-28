@@ -6,6 +6,23 @@ icon: lucide/phone-call
 
 See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Organization → On-call**.
 
+## Before you start {#before}
+
+| You need | Where |
+|---|---|
+| A mail server | [Settings → Email](../features/email.md) |
+| The address of Danbyte, for the button **Acknowledge** in the mails | [Settings → Network](../features/email.md#address-of-danbyte) |
+| An email address on each person, also the fallback | The contact |
+| Checks, and an alert rule that opens alerts | [Checks](checks.md) and [Alerts](alerts.md) |
+| A team | [Make a team](#make-a-team) |
+| An email channel with the team on it | [Mail alerts to the person on call](#mail) |
+
+Then [send a test](#test) to each person, also the fallback. For a test of everything, let a check fail on purpose, such as a ping to an address that nobody uses, and wait until the fallback got the mail too.
+
+**No mail for an alert?** Look at the channel: **Minimum severity**, **Only these statuses** and **Only for** can leave an alert out.
+
+**Wake up at night.** A mail makes little noise. Give the sender address of Danbyte a loud sound in the mail app of your phone, and let it through *Do not disturb*. To be called, use [PagerDuty](#in-pagerduty).
+
 ## See what is open {#work}
 
 The tab **Work** has what is open for your teams. It comes first when you may see problems or alerts of a team.
@@ -115,6 +132,10 @@ The mail looks like one about an alert, and says that it is a test. You can send
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
 
 No setting under **Preferences** turns off the mails about alerts.
+
+### What doesn't go to a team
+
+Warnings that are not alerts go only to the other **Recipients** of a channel: a prefix that fills up, a port that is too busy, new vulnerabilities, a failed backup. Add an address for them.
 
 ### In Microsoft Teams
 
