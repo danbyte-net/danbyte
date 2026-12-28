@@ -140,6 +140,7 @@ export function SpeedScale({
           />
           idle
         </span>
+        <Swatch hex={PORT_NEUTRAL.cabled} label="cabled, no speed" />
         <Swatch hex={PORT_NEUTRAL.disabled} label="off" dashed />
         {live && <Swatch hex={PORT_NEUTRAL.down} label="down" />}
         {extras}
