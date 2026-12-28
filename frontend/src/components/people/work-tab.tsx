@@ -25,6 +25,16 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "delivery", label: "Deliveries" },
 ]
 
+/** Both lists of the tab: what is open, and the blueprints deployed. Nothing
+ * until the second is known. */
+export function workCount(
+  work: PersonPage["work"],
+  deployments: number | undefined
+): number | undefined {
+  if (deployments === undefined) return undefined
+  return Object.values(work).reduce((n, w) => n + w.count, deployments)
+}
+
 /** What is open for them, late first, and the blueprints they deployed. */
 export function PersonWorkTab({ person }: { person: PersonPage }) {
   const { canDo } = useMe()

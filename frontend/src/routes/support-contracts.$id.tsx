@@ -23,7 +23,11 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { CustomFieldValues } from "@/components/custom-field-display"
-import { ObjectDocuments } from "@/components/object-documents"
+import {
+  ObjectDocuments,
+  currentDocuments,
+  objectDocumentsQuery,
+} from "@/components/object-documents"
 import { ContractStateBadge } from "@/components/cells/coverage-cell"
 import { buildDeviceColumns } from "@/components/columns/device-columns"
 import {
@@ -62,6 +66,15 @@ function Body({ contract: c }: { contract: SupportContract }) {
   const { canDo, humanIds } = useMe()
   const [deleting, setDeleting] = useState<SupportContract | null>(null)
   const goBack = useCallback(() => nav({ to: "/support-contracts" }), [nav])
+  const seesDocuments = canDo("document", "view")
+  const documents = useQuery({
+    ...objectDocumentsQuery("api.supportcontract", c.id),
+    enabled: seesDocuments,
+  })
+  const documentCount =
+    seesDocuments && documents.data
+      ? currentDocuments(documents.data.results).length
+      : undefined
   const canEdit = c.permissions?.change ?? canDo("supportcontract", "change")
   const canDelete = c.permissions?.delete ?? canDo("supportcontract", "delete")
 
@@ -102,7 +115,7 @@ function Body({ contract: c }: { contract: SupportContract }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "devices", label: "Devices", count: c.device_count },
-        { value: "documents", label: "Documents" },
+        { value: "documents", label: "Documents", count: documentCount },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

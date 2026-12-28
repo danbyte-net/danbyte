@@ -67,6 +67,20 @@ interface DocDialogState {
   presetName?: string
 }
 
+export const objectDocumentsQuery = (objectType: string, objectId: string) => ({
+  queryKey: ["object-documents", objectType, objectId],
+  queryFn: () =>
+    apiAll<Document>(
+      `/api/documents/?object_type=${objectType}&object_id=${objectId}`
+    ),
+})
+
+/** The documents that no newer one replaces: the others are folded away. */
+export function currentDocuments(docs: Document[]): Document[] {
+  const older = new Set(docs.map((d) => d.supersedes).filter(Boolean))
+  return docs.filter((d) => !older.has(d.id))
+}
+
 export function ObjectDocuments({
   objectType,
   objectId,
@@ -87,14 +101,7 @@ export function ObjectDocuments({
   const [deleting, setDeleting] = useState<Document | null>(null)
   const [showOlder, setShowOlder] = useState(false)
 
-  const docsKey = ["object-documents", objectType, objectId]
-  const q = useQuery({
-    queryKey: docsKey,
-    queryFn: () =>
-      apiAll<Document>(
-        `/api/documents/?object_type=${objectType}&object_id=${objectId}`
-      ),
-  })
+  const q = useQuery(objectDocumentsQuery(objectType, objectId))
 
   const inheritedQ = useQuery({
     queryKey: [
@@ -121,15 +128,11 @@ export function ObjectDocuments({
     () => new Set(docs.map((d) => d.supersedes).filter(Boolean) as string[]),
     [docs]
   )
-  const current = docs.filter((d) => !supersededIds.has(d.id))
+  const current = currentDocuments(docs)
   const older = docs.filter((d) => supersededIds.has(d.id))
   // Inherited docs render current versions only, read-only - editing them
   // belongs on the object they're attached to.
-  const inheritedDocs = inheritedQ.data?.results ?? []
-  const inheritedSuperseded = new Set(
-    inheritedDocs.map((d) => d.supersedes).filter(Boolean) as string[]
-  )
-  const inherited = inheritedDocs.filter((d) => !inheritedSuperseded.has(d.id))
+  const inherited = currentDocuments(inheritedQ.data?.results ?? [])
 
   return (
     <div className="space-y-4">
