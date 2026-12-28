@@ -120,15 +120,16 @@ function Body({ run: r }: { run: InventoryRun }) {
   const canScan = canDo("inventoryprofile", "scan")
   const scan = r.kind === "service_scan"
   const follow = r.kind === "follow"
+  const seesIps = canDo("ipaddress", "view")
   const findings = useListCount(
     ["discovery", "findings", "run", r.id],
     `/api/discovery/findings/?run=${r.id}`,
-    !follow
+    !follow && (seesIps || canDo("installedsoftware", "view"))
   )
   const services = useListCount(
     ["discovery", "services", "run", r.id],
     `/api/discovery/services/?run=${r.id}`,
-    scan
+    scan && seesIps
   )
   const keys = useQuery({ ...runKeysQuery(r.id), enabled: !follow })
   const cancel = useMutation({
