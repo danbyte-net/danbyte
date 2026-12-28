@@ -122,6 +122,7 @@ You can add users and groups to a mail channel, besides the addresses on it.
 
 - **Notifications → Subscriptions** shows what you get and why. You can leave what you joined yourself.
 - What an administrator gave you, or your group, you can't leave.
+- An account that is turned off gets no mail.
 - A channel marked **self-subscribable** can be joined by users with *subscribe* on notification channels. Administrators don't have that
   permission by default. Superusers do.
 

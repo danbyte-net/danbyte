@@ -297,8 +297,8 @@ def _send_webhook(channel, events: list[dict]) -> None:
 def resolve_recipients(channel) -> list[str]:
     """Every email address a channel delivers to: its free-text
     ``config.recipients`` plus each subscription - a subscribed user's email, and
-    every member email of a subscribed group. Deduped, blanks dropped, order
-    stable (config first). Subscriptions only add *people*, so this is meaningful
+    every member email of a subscribed group, but for accounts that are turned
+    off. Deduped, blanks dropped, order stable (config first). Subscriptions only add *people*, so this is meaningful
     for email channels; other transports ignore it.
     """
     seen: set[str] = set()
@@ -315,9 +315,9 @@ def resolve_recipients(channel) -> list[str]:
     subs = channel.subscriptions.select_related("user", "group")
     for sub in subs:
         if sub.user_id:
-            _add(getattr(sub.user, "email", ""))
+            _add(sub.user.email if sub.user.is_active else "")
         elif sub.group_id:
-            for email in sub.group.user_set.exclude(email="").values_list(
+            for email in sub.group.user_set.filter(is_active=True).exclude(email="").values_list(
                 "email", flat=True
             ):
                 _add(email)
