@@ -80,7 +80,7 @@ A new VM gets the status *Active*. If Azure has turned it off, its power shows t
 
 ### The public address of a VM {#public-address}
 
-Azure translates the public address to the private one, so it isn't assigned to the VM itself. The page of the VM shows it as **Public IP**, and on the **IPs** tab under **Reached through NAT**. To connect from outside Azure, choose it under **Address** in [Connect](device-access.md#address). Danbyte uses the private address until you do.
+Azure translates the public address to the private one, so it isn't assigned to the VM itself. The page of the VM shows it as **Public IP** with its **Public DNS name**, and on the **IPs** tab under **Reached through NAT**. To connect from outside Azure, choose it under **Address** in [Connect](device-access.md#address). Danbyte uses the private address until you do.
 
 ### DNS names of public addresses {#dns-names}
 

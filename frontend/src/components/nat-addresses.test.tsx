@@ -65,6 +65,23 @@ describe("natAddressRows", () => {
     ])
   })
 
+  it("has the DNS name of the outside address below it", () => {
+    const named = {
+      ...rule("r-a"),
+      external_ip: { id: "a", ip_address: "x", dns_name: "vm.example.com" },
+    }
+    const rows = natAddressRows({
+      ...DATA,
+      nat_rules: [named, rule("r-b"), rule("r-c")],
+    })
+    expect(rows.map((r) => r.label)).toEqual([
+      "Public IP",
+      "Public DNS name",
+      "External IP",
+    ])
+    expect(rows[1].copy).toBe("vm.example.com")
+  })
+
   it("has none without a rule", () => {
     expect(natAddressRows(undefined)).toEqual([])
     expect(
