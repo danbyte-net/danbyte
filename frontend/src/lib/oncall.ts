@@ -167,6 +167,8 @@ export interface OnCallGap {
   reason: OnCallReason
   contact: OnCallContact | null
   fallback: OnCallContact
+  /** Why the fallback can't be reached either. */
+  fallback_reason?: OnCallReason | null
 }
 
 export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
@@ -184,14 +186,20 @@ export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
   next: OnCallNext | null
 }
 
+/** Without teams it is about all of them. */
+export interface OnCallMailProblem {
+  code: "no_server" | "server_failing" | "no_channel" | "no_fallback"
+  teams: OnCallTeamMini[]
+}
+
 export interface OnCallNow {
   enabled: boolean
   hide_when_empty: boolean
   active: boolean
   teams: OnCallNowTeam[]
   mail_ready?: boolean
-  /** Why alerts reach nobody by mail; empty when they do. */
-  mail_problem?: "" | "no_server" | "no_channel"
+  /** What keeps alerts from people. */
+  mail_problems?: OnCallMailProblem[]
   /** What is open for the teams the reader is in, up to 100 of each. Null when
    * they are in none. */
   open_work?: { problems: number; alerts: number } | null

@@ -89,7 +89,11 @@ Mails about alerts and reported problems are always sent at once.
 
 With several teams, make a channel for each.
 
-A line on top of the on-call page says when no mails can go out, with a link to the place that fixes it.
+A line on top of the on-call page, and of the page of the team, says when alerts don't get through, with a link to the place that fixes it:
+
+- There is no mail server, or it hasn't answered for 5 minutes.
+- A team is on no channel.
+- The fallback of a team has no email address, or an account that is turned off.
 
 ### Send a test mail {#test}
 

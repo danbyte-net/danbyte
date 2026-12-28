@@ -133,6 +133,18 @@ def teams_with_mail(tenant_id):
             tenant_id=tenant_id, enabled=True, kind="email", oncall_teams=OuterRef("pk"))))
 
 
+def channel_kinds(tenant_id) -> dict:
+    """``{team id: the kinds of enabled channels that tell it of alerts}``."""
+    from monitoring.models import NotificationChannel
+
+    out = defaultdict(set)
+    for team, kind in NotificationChannel.objects.filter(
+            tenant_id=tenant_id, enabled=True, oncall_teams__isnull=False,
+    ).values_list("oncall_teams", "kind"):
+        out[team].add(kind)
+    return out
+
+
 def _channels(tenant_id) -> list:
     from monitoring.channel_filters import ids_of, with_filters
     from monitoring.models import NotificationChannel

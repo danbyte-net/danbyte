@@ -34,6 +34,7 @@ import { KvCard, dash } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { TeamMails, useTeamMailCount } from "@/components/oncall/alert-mails"
 import { CalendarLinkButton } from "@/components/oncall/calendar-link"
+import { MailProblem } from "@/components/oncall/mail-problem"
 import {
   OnCallNowPerson,
   OnCallMembers,
@@ -182,6 +183,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
     >
       <DetailTab value="overview">
         <div className="space-y-6">
+          <MailProblem team={t.id} />
           <div className="grid gap-6 lg:grid-cols-2">
             <KvCard
               title="Team"

@@ -32,6 +32,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 
 - A `state` is `on`, `gap` (nobody can be reached) or `off_hours`.
 - The `reason` of a gap is `nobody` (nothing is planned), `away`, `account_off` (the login of the contact was deleted or turned off) or `no_email`. `contact` is then the person it should have been.
+- `fallback_reason` in `gaps/` says why the fallback can't be reached either: `account_off` or `no_email`.
 - `source` is `rotation`, `shift`, `cover` or `away_cover`. When somebody stands in, `instead_of` is the person who is away.
 - `rotation` is the name of the rotation that a span comes from. Empty for a shift, and in a team that has no names.
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
@@ -41,7 +42,14 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `uses_fallback` says that an alert would go to the fallback now.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
-- `mail_ready` says that alerts reach the people on call by mail. When not, `mail_problem` is `no_server` (email is off, or there is no mail server) or `no_channel` (none of your teams is on a mail channel that is turned on).
+- `mail_ready` says that nothing keeps alerts from the people on call. When something does, `mail_problems` lists it, each with a `code` and the `teams` it is about. No `teams` means all. `mail_problem` is the first `code`.
+
+| `code` | |
+|---|---|
+| `no_server` | Email is off, or there is no mail server |
+| `server_failing` | A mail has waited for more than 5 minutes because it can't be sent |
+| `no_channel` | The teams are on no channel that is turned on |
+| `no_fallback` | The fallback of the teams can't be reached |
 
 ## Alerts
 
