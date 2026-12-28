@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 
 import { ChannelsList } from "./channels-list"
 
@@ -14,6 +14,8 @@ vi.mock("@tanstack/react-router", async (orig) => ({
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({ me: {}, canDo: () => true }),
 }))
+
+afterEach(cleanup)
 
 const channel = (over: object) => ({
   id: "1",
