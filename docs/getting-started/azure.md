@@ -29,11 +29,9 @@ Azure bills you for the server, the disk and the public address, also when nobod
 
 ## Install
 
-1. Get the file `deploy/azure/azuredeploy.json` from Danbyte's source code.
-2. In the [Azure portal](https://portal.azure.com), search for **Deploy a custom template** and open it.
-3. Press **Build your own template in the editor → Load file**, choose the file and press **Save**.
-4. At **Resource group**, press **Create new** and give it a name, such as `danbyte`. Use it for nothing else.
-5. Choose the **Region** and fill in the rest:
+1. Open **[Deploy to Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdanbyte-net%2Fdanbyte%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)** and sign in.
+2. At **Resource group**, press **Create new** and give it a name, such as `danbyte`. Use it for nothing else.
+3. Choose the **Region** and fill in the rest:
 
     | Field | What to write |
     |---|---|
@@ -45,8 +43,10 @@ Azure bills you for the server, the disk and the public address, also when nobod
     | **Your Own Domain** | Your own name for the site, such as `danbyte.example.com`. Empty uses the name in Azure |
     | **Location** | Leave it as it is |
 
-6. Press **Review + create**, then **Create**.
-7. When Azure is done, open **Outputs**. `site` is the address of Danbyte and `ssh` is the command to sign in to the server.
+4. Press **Review + create**, then **Create**.
+5. When Azure is done, open **Outputs**. `site` is the address of Danbyte and `ssh` is the command to sign in to the server.
+
+**To upload the template yourself,** get `deploy/azure/azuredeploy.json` from Danbyte's source code. Search for **Deploy a custom template** in the portal, press **Build your own template in the editor → Load file** and choose the file.
 
 If Azure made the key, add the file you downloaded to that command: `ssh -i danbyte.pem azureuser@…`. You can only
 download it once.
