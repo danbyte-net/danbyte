@@ -104,7 +104,7 @@ The mail looks like one about an alert, and says that it is a test. You can send
 | **Fix this**: The contact has no email address | Add one to the contact |
 | **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
 | **Fix this**: The team is on no email channel | [Add the team to a channel](#mail). A test goes out anyway |
-| **Fix this**: Email is turned off in the settings | [Set up email](../features/email.md) |
+| **Fix this**: Email is not set up in the settings | [Set up email](../features/email.md) |
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
 
 No setting under **Preferences** turns off the mails about alerts.

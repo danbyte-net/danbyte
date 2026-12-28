@@ -13,6 +13,8 @@ Danbyte sends mail for alerts, invitations, sign-in codes and summaries. It need
 3. Fill in the sender.
 4. Press **Send test**. An error from the mail server is shown as it is.
 
+Danbyte sends no mail without a mail server, and email can't be turned on without one.
+
 This is for all tenants. A tenant can have its own server. The password is stored encrypted and is never shown again.
 
 A proxy and a timeout for webhooks are under **Settings → Network → Notification channels**.

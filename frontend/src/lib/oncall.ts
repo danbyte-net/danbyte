@@ -362,7 +362,7 @@ export function reachText(
 ): string {
   switch (code) {
     case "no_server":
-      return "Email is turned off in the settings."
+      return "Email is not set up in the settings."
     case "no_channel":
       return "The team is on no email channel."
     case "account_off":

@@ -31,7 +31,7 @@ from .effective_settings import effective_device_fields, effective_email
 from .email import send_test_mail
 from .models import DeploymentSettings, TenantSettings
 from .public_url import public_url
-from .stored_secret import require_smtp_password
+from .stored_secret import require_mail_server, require_smtp_password
 
 
 class TenantSettingsSerializer(serializers.ModelSerializer):
@@ -200,6 +200,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         attrs = ask_one_timezone(super().validate(attrs))
         inst = self.instance
         require_smtp_password(inst, attrs)
+        require_mail_server(inst, attrs)
         warn = attrs.get("capacity_warn_pct", getattr(inst, "capacity_warn_pct", 80))
         crit = attrs.get("capacity_critical_pct", getattr(inst, "capacity_critical_pct", 95))
         if warn >= crit:

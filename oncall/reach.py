@@ -142,7 +142,7 @@ def send_test(request, team) -> Response:
     elif contact is None:
         row.status, row.error = Delivery.SKIPPED, "The team has no fallback."
     elif look.no_mail == NO_SERVER:
-        row.status, row.error = Delivery.FAILED, "Email is turned off."
+        row.status, row.error = Delivery.FAILED, steps.why_no_mail(team.tenant_id)
     elif why:
         row.status, row.error = Delivery.SKIPPED, steps.WHY_NOT[why]
     with transaction.atomic():

@@ -3,8 +3,10 @@ tenant's time, and why the address gets them."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from django.core import mail
+from django.test import override_settings
 
 from api.models import Device, DeviceType, Manufacturer, Site
 from core.models import DeploymentSettings, TenantSettings
@@ -42,6 +44,15 @@ class ChannelMailTests(Base):
             "tenant": self.tenant, "target_ip": self.ip, "template": self.template,
             "kind": "icmp", "severity": "critical", "check_status": "down", "dedup_key": "k",
             "opened_at": AT, **kw})
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_without_a_mail_server_nothing_is_only_printed(self):
+        with mock.patch("core.email.send_mail") as send, self.assertLogs("monitoring", "ERROR"):
+            notify.notify_alert(self.alert(), "firing")
+            notify.notify_plain(self.channel, "Backup failed")
+            with self.assertRaisesMessage(RuntimeError, "There is no mail server."):
+                notify.send_test(self.channel)
+        send.assert_not_called()
 
     def test_an_alert(self):
         notify.notify_alert(self.alert(), "firing")

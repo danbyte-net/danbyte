@@ -7,6 +7,7 @@ import uuid
 from django.contrib.auth.models import User
 from django.core import mail
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 
 from api.models import Contact, Site
@@ -123,6 +124,20 @@ class ReachTests(Alerts):
         got = self.send(self.anna)
         self.assertEqual((got["status"], got["error"]), ("failed", "Email is turned off."))
         self.assertEqual(mail.outbox, [])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_a_mail_that_is_only_printed_is_not_sent(self):
+        self.assertEqual(self.get("/api/oncall/current/")["mail_problem"], "no_server")
+        got = self.send(self.anna)
+        self.assertEqual([r["code"] for r in got["reasons"]], ["no_server"])
+        self.assertEqual((got["status"], got["error"]), ("failed", "There is no mail server."))
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.assertFalse(AlertDelivery.objects.exists())
+        dep = DeploymentSettings.load()
+        dep.smtp_host = "mail.example"
+        dep.save()
+        self.assertEqual(self.reasons(self.anna), [])
 
     def test_outside_the_hours(self):
         self.net.hours = NIGHT

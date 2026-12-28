@@ -41,7 +41,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `uses_fallback` says that an alert would go to the fallback now.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
-- `mail_ready` says that alerts reach the people on call by mail. When not, `mail_problem` is `no_server` (mail is off) or `no_channel` (none of your teams is on a mail channel that is turned on).
+- `mail_ready` says that alerts reach the people on call by mail. When not, `mail_problem` is `no_server` (email is off, or there is no mail server) or `no_channel` (none of your teams is on a mail channel that is turned on).
 
 ## Alerts
 

@@ -108,9 +108,16 @@ def _locked(tenant_id):
 
 
 def mail_on(tenant_id) -> bool:
+    from core.effective_settings import mail_works
+
+    return mail_works(tenant_id)
+
+
+def why_no_mail(tenant_id) -> str:
     from core.effective_settings import effective_email
 
-    return bool(effective_email(tenant_id).email_enabled)
+    return ("There is no mail server." if effective_email(tenant_id).email_enabled
+            else "Email is turned off.")
 
 
 def _open_tenant(tenant_id) -> bool:

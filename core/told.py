@@ -46,12 +46,9 @@ def why_no_mail(user, pref: str) -> str:
 def mail_state(ok: bool, tenant, site=None) -> str:
     """What became of a mail that was tried. Without a mail server Danbyte
     only prints it, which is not sending."""
-    from django.conf import settings
+    from core.effective_settings import effective_email, has_mail_server
 
-    from core.effective_settings import effective_email
-
-    if ok and not effective_email(tenant, site).smtp_host and (
-            settings.EMAIL_BACKEND.endswith((".console.EmailBackend", ".dummy.EmailBackend"))):
+    if ok and not has_mail_server(effective_email(tenant, site)):
         return Mail.NO_SERVER
     return Mail.SENT if ok else Mail.FAILED
 

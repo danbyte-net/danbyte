@@ -258,24 +258,17 @@ def _enrolling_user(request):
     return user, pending
 
 
-# Django backends that deliver nothing: with one of these and no deployment
-# SMTP host there is no deployment relay to send through.
-_NON_DELIVERING_BACKENDS = frozenset({
-    "django.core.mail.backends.console.EmailBackend",
-    "django.core.mail.backends.dummy.EmailBackend",
-    "django.core.mail.backends.filebased.EmailBackend",
-    "django.core.mail.backends.locmem.EmailBackend",
-})
-
-
 def deployment_relay_configured() -> bool:
     """Whether the deployment can send mail itself: an SMTP host in the
     deployment email settings, or a delivering ``EMAIL_BACKEND``."""
+    from core.effective_settings import has_mail_server
     from core.models import DeploymentSettings
 
-    if DeploymentSettings.load().smtp_host:
-        return True
-    return settings.EMAIL_BACKEND not in _NON_DELIVERING_BACKENDS
+    dep = DeploymentSettings.load()
+    # The backend of the tests keeps a mail; it is no relay.
+    if not dep.smtp_host and settings.EMAIL_BACKEND.endswith(".locmem.EmailBackend"):
+        return False
+    return has_mail_server(dep)
 
 
 def mail_tenant_for(user, tenant):
