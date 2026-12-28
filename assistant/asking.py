@@ -112,7 +112,7 @@ def for_tags(ctx, name: str, arguments: dict, missing: list[str]) -> str | None:
     if name == "create" or set(payload) - {"add_tags", "remove_tags"}:
         ctx.changed += 1  # It changes more than tags: must_ask counts it.
     return json.dumps({"for_tags": {
-        "name": name, "arguments": arguments, "tags": missing,
+        "name": name, "arguments": arguments, "missing": missing,
         "shown": str(shown or arguments.get("type"))[:120]}})
 
 
@@ -123,13 +123,13 @@ def waiting(name: str, result: str) -> dict | None:
     return json.loads(result)["for_tags"]
 
 
-def tags_of(waits: list[dict]) -> list[str]:
-    return list({t.strip().lower(): t.strip() for w in waits for t in w["tags"]}.values())
+def to_make(waits: list[dict]) -> list[str]:
+    return list({t.strip().lower(): t.strip() for w in waits for t in w["missing"]}.values())
 
 
 def tag_question(waits: list[dict]) -> dict:
     """The ``ask`` frame for these writes: a line and one button."""
-    tags = tags_of(waits)
+    tags = to_make(waits)
     quoted = ", ".join(f'"{t}"' for t in tags)
     to = ", ".join(dict.fromkeys(w["shown"] for w in waits))
     one = len(tags) == 1

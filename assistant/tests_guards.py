@@ -279,6 +279,10 @@ class TagTests(ChatBase):
         self.assertEqual([(f["name"], f["error"]) for f in frames[:2]],
                          [("create", ""), ("update", "")])
         self.assertEqual(self.tags(), {"azure-test"})
+        self.assertEqual(frames[0]["card"]["type_label"], "Tag")
+        self.assertEqual([t["name"] for t in frames[1]["card"]["tags"]], ["azure-test"])
+        line = ChangeLogEntry.objects.get(object_id=str(self.old.pk), changes__has_key="tags")
+        self.assertEqual((line.user, line.via), (self.user, "chat"))
         self.assertIn("update Old office: done", self.sent[0])
 
     def test_words_make_nothing(self):

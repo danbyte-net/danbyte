@@ -19,6 +19,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from django.utils.text import capfirst
+
 from agents import dispatch, redact, rule_tools
 from agents import tools as tool_registry
 from agents.dispatch import ToolError
@@ -365,8 +367,12 @@ def preview_of(payload) -> dict | None:
     if lat in (None, "") and isinstance(obj.get("site"), dict):
         lat, lon = obj["site"].get("latitude"), obj["site"].get("longitude")
 
+    model = dispatch.model_of(kind)
     return {
         "type": kind,
+        "type_label": capfirst(model._meta.verbose_name) if model else "",
+        "tags": [{k: t.get(k) for k in ("id", "name", "slug", "color", "text_color", "automatic")}
+                 for t in obj.get("tags") or [] if isinstance(t, dict)][:12],
         "id": str(obj["id"]),
         "title": str(
             name_of(obj) or obj.get("cid") or obj.get("address")
@@ -548,7 +554,7 @@ def tags_pressed(ctx, waits: list[dict]) -> tuple[list[dict], str]:
                        "card": redact.scrub(card, args)})
         told.append(f"{what}: {error or 'done'}")
 
-    for tag in asking.tags_of(waits):
+    for tag in asking.to_make(waits):
         run("create", {"type": "tag", "payload": {"name": tag}}, f"create tag {tag}")
     for wait in waits:
         run(wait["name"], wait["arguments"], f"{wait['name']} {wait['shown']}")
