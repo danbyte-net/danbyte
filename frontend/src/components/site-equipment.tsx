@@ -35,16 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-/** A site's equipment by where it stands: arriving, ready, installed
- * (docs/models/site.md). Installed is a count with a link - the Devices list
- * pages, sorts and filters thousands on the server. */
-export function SiteEquipmentTab({
-  siteId,
-  siteName,
-}: {
-  siteId: string
-  siteName: string
-}) {
+function useSiteEquipment(siteId: string, enabled = true) {
   // Which device statuses mean ready: in the URL, else the server's answer.
   const [readyPick, setReadyPick] = useUrlSet("ready")
   const ready = [...readyPick].sort().join(",")
@@ -56,7 +47,28 @@ export function SiteEquipmentTab({
       ),
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === siteId ? prev : undefined,
+    enabled,
   })
+  return { q, setReadyPick }
+}
+
+/** What the tab lists: arriving and ready. Installed is a link below it. */
+export function useSiteEquipmentCount(siteId: string, enabled: boolean) {
+  const { data } = useSiteEquipment(siteId, enabled).q
+  return enabled && data ? data.arriving.count + data.ready.count : undefined
+}
+
+/** A site's equipment by where it stands: arriving, ready, installed
+ * (docs/models/site.md). Installed is a count with a link - the Devices list
+ * pages, sorts and filters thousands on the server. */
+export function SiteEquipmentTab({
+  siteId,
+  siteName,
+}: {
+  siteId: string
+  siteName: string
+}) {
+  const { q, setReadyPick } = useSiteEquipment(siteId)
   const [selected, setSelected] = useState<SiteEquipmentRow[]>([])
   const [dialog, setDialog] = useState<
     "add" | "receive" | "install" | "send" | null

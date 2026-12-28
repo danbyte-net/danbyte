@@ -60,7 +60,10 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { useMe, objCan } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import {
   PrtgSensorsSection,
   usePrtgSensors,
@@ -149,6 +152,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     objCan(ip, "change", canDo("ipaddress", "change"))
 
   const family: 4 | 6 = ip.ip_address.includes(":") ? 6 : 4
+  const flows = useFlowCount({ kind: "ip", id: ip.id })
   const dnsEnabled = useDnsEnabled()
   const nat = useIpNat(ip)
   // An address of its own machine never shows somebody else's.
@@ -632,7 +636,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
             ]
           : []),
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
+          ? [{ value: "flows", label: "Flows", count: flows }]
           : []),
         { value: "documents", label: "Documents", count: ip.document_count },
         { value: "journal", label: "Journal" },

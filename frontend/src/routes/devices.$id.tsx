@@ -226,7 +226,10 @@ import {
 } from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import { RoutingPanel } from "@/components/routing/device-routing-panel"
 import { DeviceChecksPanel } from "@/components/monitoring/device-checks-panel"
 import { ExplainedBy } from "@/components/monitoring/explained-by"
@@ -237,6 +240,7 @@ import {
 import { AssignIpDialog } from "@/components/assign-ip-dialog"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import type { AssignIpTarget } from "@/components/assign-ip-dialog"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe, objCan } from "@/lib/use-me"
 import { ioDeviceText } from "@/lib/io-systems"
 import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
@@ -434,6 +438,13 @@ function Body({ device: d }: { device: Device }) {
   const dependencyIds = useDeviceDependencyIds(
     d.id,
     tab === "history" && canDo("devicedependency", "view")
+  )
+  const flows = useFlowCount({ kind: "device", id: d.id })
+  // The links of its own; those further up and down open from the tree.
+  const dependencies = useListCount(
+    ["device-dependencies", "device", d.id],
+    `/api/device-dependencies/?device=${d.id}`,
+    canDo("devicedependency", "view")
   )
   const vuln = useVulnSettings()
   const pkgs = usePackagesTab("device", d.id)
@@ -699,12 +710,20 @@ function Body({ device: d }: { device: Device }) {
               {
                 value: "dependencies",
                 label: "Dependencies",
+                count: dependencies || undefined,
                 group: "Connections",
               },
             ]
           : []),
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          ? [
+              {
+                value: "flows",
+                label: "Flows",
+                group: "Connections",
+                count: flows || undefined,
+              },
+            ]
           : []),
         ...(canViewIo && (ioCount > 0 || tab === "io-systems")
           ? [

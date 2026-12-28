@@ -95,6 +95,7 @@ function Body({ t }: { t: SlaTemplate }) {
       )
       qc.invalidateQueries({ queryKey: ["sla-template-agreements", t.id] })
       qc.invalidateQueries({ queryKey: ["sla-agreement"] })
+      qc.invalidateQueries({ queryKey: ["sla-revisions"] })
       qc.invalidateQueries({ queryKey: ["sla-agreements"] })
     },
     onError: (e) => apiErrorToast(e),

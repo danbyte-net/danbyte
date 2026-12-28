@@ -145,6 +145,12 @@ export function CatalystModelsPanel({ id }: { id: string }) {
   )
 }
 
+export const catalystRunsQuery = (id: string, lastSync: string | null) => ({
+  queryKey: ["catalyst-runs", id, lastSync],
+  queryFn: () =>
+    api<{ results: CatalystRun[] }>(`/api/catalyst-connections/${id}/runs/`),
+})
+
 /** The connection's recent runs, newest first. */
 export function CatalystRunsPanel({
   id,
@@ -154,11 +160,7 @@ export function CatalystRunsPanel({
   /** Refetches when a run ends. */
   lastSync: string | null
 }) {
-  const q = useQuery({
-    queryKey: ["catalyst-runs", id, lastSync],
-    queryFn: () =>
-      api<{ results: CatalystRun[] }>(`/api/catalyst-connections/${id}/runs/`),
-  })
+  const q = useQuery(catalystRunsQuery(id, lastSync))
   const columns = useMemo(() => buildCatalystRunColumns(), [])
   if (q.isPending) return <Loading />
   if (q.isError) return <QueryError error={q.error} />

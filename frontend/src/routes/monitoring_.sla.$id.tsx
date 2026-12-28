@@ -64,7 +64,10 @@ import {
   fmtSla,
 } from "@/components/monitoring/sla-figure"
 import { SlaAnalysisView } from "@/components/monitoring/sla-analysis"
-import { SlaReportSchedules } from "@/components/monitoring/sla-report-schedules"
+import {
+  SlaReportSchedules,
+  slaSchedulesQuery,
+} from "@/components/monitoring/sla-report-schedules"
 import { SlaStaleChange } from "@/components/monitoring/sla-stale-change"
 import { SlaTemplateLine } from "@/components/monitoring/sla-templates"
 import {
@@ -149,12 +152,16 @@ function Body({ a }: { a: SlaAgreement }) {
         `/api/monitoring/sla-check-groups/?agreement=${a.id}&page_size=200`
       ),
   })
+  const exclusions = useQuery(exclusionsQuery(a.id))
+  const schedules = useQuery(slaSchedulesQuery(a.id))
+  const revisions = useQuery(revisionsQuery(a.id))
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ["sla-figures", a.id] })
     qc.invalidateQueries({ queryKey: ["sla-periods", a.id] })
     qc.invalidateQueries({ queryKey: ["sla-agreement", a.id] })
     qc.invalidateQueries({ queryKey: ["sla-members", a.id] })
+    qc.invalidateQueries({ queryKey: ["sla-revisions", a.id] })
   }
   const recompute = useMutation({
     mutationFn: () => api(`${base}/recompute/`, { method: "POST" }),
@@ -280,10 +287,27 @@ function Body({ a }: { a: SlaAgreement }) {
         { value: "overview", label: "Overview" },
         { value: "members", label: "Members", count: a.member_count },
         { value: "groups", label: "Check groups", count: a.group_count },
-        { value: "incidents", label: "Incidents" },
-        { value: "exclusions", label: "Exclusions" },
-        { value: "schedules", label: "Schedules" },
-        { value: "revisions", label: "Revisions" },
+        {
+          value: "incidents",
+          label: "Incidents",
+          // Of the period picked under Report, as the tab lists them.
+          count: figures.data?.incidents?.length,
+        },
+        {
+          value: "exclusions",
+          label: "Exclusions",
+          count: exclusions.data?.count,
+        },
+        {
+          value: "schedules",
+          label: "Schedules",
+          count: schedules.data?.count,
+        },
+        {
+          value: "revisions",
+          label: "Revisions",
+          count: revisions.data?.length,
+        },
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
@@ -706,6 +730,14 @@ function Incidents({
   )
 }
 
+const exclusionsQuery = (agreementId: string) => ({
+  queryKey: ["sla-exclusions", agreementId],
+  queryFn: () =>
+    api<Paginated<SlaExclusion>>(
+      `/api/monitoring/sla-exclusions/?agreement=${agreementId}&page_size=200`
+    ),
+})
+
 function Exclusions({
   agreement: a,
   figures,
@@ -717,13 +749,7 @@ function Exclusions({
 }) {
   const { canDo } = useMe()
   const [adding, setAdding] = useState(false)
-  const q = useQuery({
-    queryKey: ["sla-exclusions", a.id],
-    queryFn: () =>
-      api<Paginated<SlaExclusion>>(
-        `/api/monitoring/sla-exclusions/?agreement=${a.id}&page_size=200`
-      ),
-  })
+  const q = useQuery(exclusionsQuery(a.id))
   const del = useMutation({
     mutationFn: (id: string) =>
       api<void>(`/api/monitoring/sla-exclusions/${id}/`, { method: "DELETE" }),
@@ -863,19 +889,21 @@ const RULE_LABEL: Record<string, string> = {
   currency: "Currency",
 }
 
+const revisionsQuery = (agreementId: string) => ({
+  queryKey: ["sla-revisions", agreementId],
+  queryFn: () =>
+    api<
+      {
+        number: number
+        rules: Record<string, unknown>
+        created_at: string
+        created_by: string | null
+      }[]
+    >(`/api/monitoring/sla-agreements/${agreementId}/revisions/`),
+})
+
 function Revisions({ agreementId }: { agreementId: string }) {
-  const q = useQuery({
-    queryKey: ["sla-revisions", agreementId],
-    queryFn: () =>
-      api<
-        {
-          number: number
-          rules: Record<string, unknown>
-          created_at: string
-          created_by: string | null
-        }[]
-      >(`/api/monitoring/sla-agreements/${agreementId}/revisions/`),
-  })
+  const q = useQuery(revisionsQuery(agreementId))
   if (q.isLoading) return <Loading />
   const revs = q.data ?? []
   return (

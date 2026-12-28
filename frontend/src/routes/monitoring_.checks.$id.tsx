@@ -78,6 +78,7 @@ function Body({
   const [tab, setTab] = useUrlTab<"overview" | "changes" | "results">(
     "overview"
   )
+  const changes = useQuery(changesQuery(c, 1))
   const f = c.figures
   const windowTabs = (
     <SegmentedTabs
@@ -132,7 +133,11 @@ function Body({
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "changes", label: "Status changes" },
+        {
+          value: "changes",
+          label: "Status changes",
+          count: changes.data?.count,
+        },
         { value: "results", label: "Results" },
       ]}
       tab={tab}
@@ -269,20 +274,24 @@ function Body({
 
 const PAGE = 25
 
+const changesQuery = (c: CheckDetail, page: number) => ({
+  queryKey: ["monitoring-check-transitions", c.id, page],
+  queryFn: () =>
+    api<TransitionsResponse>(
+      `/api/monitoring/transitions/${transitionsQuery({
+        ip: c.target_ip.id,
+        template: c.template.id,
+        days: 365,
+        page,
+        page_size: PAGE,
+      })}`
+    ),
+})
+
 function Changes({ check: c }: { check: CheckDetail }) {
   const [page, setPage] = useState(1)
   const q = useQuery({
-    queryKey: ["monitoring-check-transitions", c.id, page],
-    queryFn: () =>
-      api<TransitionsResponse>(
-        `/api/monitoring/transitions/${transitionsQuery({
-          ip: c.target_ip.id,
-          template: c.template.id,
-          days: 365,
-          page,
-          page_size: PAGE,
-        })}`
-      ),
+    ...changesQuery(c, page),
     placeholderData: keepPreviousData,
   })
   if (q.isError) return <QueryError error={q.error} />

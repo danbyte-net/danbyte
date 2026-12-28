@@ -58,7 +58,10 @@ import {
 } from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
 import { MonitoredAddressSection } from "@/components/monitoring/monitored-addresses"
 import {
@@ -190,6 +193,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
     | "journal"
     | "history"
   >("overview")
+  const flows = useFlowCount({ kind: "vm", id: vm.id })
   const vuln = useVulnSettings()
   const drift = useVmDrift(vm.id, vm.drift_count > 0)
   const pkgs = usePackagesTab("virtual_machine", vm.id)
@@ -367,7 +371,14 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           count: vm.routing_count || undefined,
         },
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          ? [
+              {
+                value: "flows",
+                label: "Flows",
+                group: "Connections",
+                count: flows || undefined,
+              },
+            ]
           : []),
         {
           value: "software",

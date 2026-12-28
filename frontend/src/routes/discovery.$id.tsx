@@ -158,8 +158,13 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
     ...scopeHostsQuery(p.id, "inventory"),
     enabled: reads,
   })
-  const findings = useProfileCount("findings", p.id, true)
-  const services = useProfileCount("services", p.id, scan)
+  const seesIps = canDo("ipaddress", "view")
+  const findings = useProfileCount(
+    "findings",
+    p.id,
+    seesIps || canDo("installedsoftware", "view")
+  )
+  const services = useProfileCount("services", p.id, scan && seesIps)
   const keys = useQuery({ ...profileKeysQuery(p.id), enabled: reads })
 
   const run = useMutation({

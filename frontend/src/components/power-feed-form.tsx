@@ -154,6 +154,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["power-feeds"] })
+      qc.invalidateQueries({ queryKey: ["embedded-power-feeds"] })
       qc.invalidateQueries({ queryKey: ["power-feed", saved.id] })
       qc.invalidateQueries({ queryKey: ["power-panels"] })
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)

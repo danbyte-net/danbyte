@@ -24,7 +24,10 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EmbeddedCoolingFeedTable } from "@/components/embedded-tables"
-import { AffectedPanel } from "@/components/feed-affected-panel"
+import {
+  AffectedPanel,
+  useAffectedCount,
+} from "@/components/feed-affected-panel"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import {
   fmtRating,
@@ -59,6 +62,7 @@ function Body({ source: s }: { source: CoolingSource }) {
   const nav = useNavigate()
   const { canDo } = useMe()
   const [deleting, setDeleting] = useState<CoolingSource | null>(null)
+  const affected = useAffectedCount("coolingsource", s.id)
   const goBack = useCallback(() => nav({ to: "/cooling-sources" }), [nav])
 
   return (
@@ -92,7 +96,7 @@ function Body({ source: s }: { source: CoolingSource }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "feeds", label: "Feeds", count: s.feed_count },
-        { value: "affected", label: "Affected" },
+        { value: "affected", label: "Affected", count: affected },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

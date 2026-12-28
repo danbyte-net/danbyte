@@ -5,13 +5,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { InventoryHostResult, InventoryRun, Paginated } from "@/lib/api"
+import type {
+  InventoryHostResult,
+  InventoryRun,
+  Paginated,
+  PendingHostKey,
+} from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
@@ -81,6 +87,13 @@ function n(r: InventoryRun, k: string) {
   return <span className="num">{r.counts[k] ?? 0}</span>
 }
 
+const keysUrl = (id: string) => `/api/discovery/runs/${id}/host-keys/`
+
+const runKeysQuery = (id: string) => ({
+  queryKey: ["discovery", "run", id, "host-keys"],
+  queryFn: () => api<{ results: PendingHostKey[]; count: number }>(keysUrl(id)),
+})
+
 function Body({ run: r }: { run: InventoryRun }) {
   const [tab, setTab] = useUrlTab<Tab>("overview", "tab", TABS)
   const hosts = useQuery({
@@ -90,8 +103,35 @@ function Body({ run: r }: { run: InventoryRun }) {
       apiAll<InventoryHostResult>(`/api/discovery/runs/${r.id}/hosts/`),
   })
   const qc = useQueryClient()
+  // A run that just ended has brought what the other tabs list.
+  const active = isRunActive(r.status)
+  const wasActive = useRef(active)
+  useEffect(() => {
+    if (wasActive.current && !active)
+      for (const key of [
+        ["findings"],
+        ["services"],
+        ["run", r.id, "host-keys"],
+      ])
+        void qc.invalidateQueries({ queryKey: ["discovery", ...key] })
+    wasActive.current = active
+  }, [active, qc, r.id])
   const { canDo } = useMe()
   const canScan = canDo("inventoryprofile", "scan")
+  const scan = r.kind === "service_scan"
+  const follow = r.kind === "follow"
+  const seesIps = canDo("ipaddress", "view")
+  const findings = useListCount(
+    ["discovery", "findings", "run", r.id],
+    `/api/discovery/findings/?run=${r.id}`,
+    !follow && (seesIps || canDo("installedsoftware", "view"))
+  )
+  const services = useListCount(
+    ["discovery", "services", "run", r.id],
+    `/api/discovery/services/?run=${r.id}`,
+    scan && seesIps
+  )
+  const keys = useQuery({ ...runKeysQuery(r.id), enabled: !follow })
   const cancel = useMutation({
     mutationFn: () =>
       api<InventoryRun>(`/api/discovery/runs/${r.id}/cancel/`, {
@@ -169,8 +209,6 @@ function Body({ run: r }: { run: InventoryRun }) {
   const reasons: KvRow[] = Object.entries(HOST_STATUS_LABELS)
     .filter(([k]) => k !== "ok" && k !== "ready" && (r.counts[k] ?? 0) > 0)
     .map(([k, label]) => ({ label, value: n(r, k) }))
-  const scan = r.kind === "service_scan"
-  const follow = r.kind === "follow"
   const counts: KvRow[] = follow
     ? [
         { label: "Devices", value: n(r, "hosts") },
@@ -263,9 +301,33 @@ function Body({ run: r }: { run: InventoryRun }) {
           label: scan ? "Addresses" : follow ? "Devices" : "Hosts",
           count: hosts.data?.count,
         },
-        ...(follow ? [] : [{ value: "findings" as const, label: "Findings" }]),
-        ...(scan ? [{ value: "services" as const, label: "Open ports" }] : []),
-        ...(follow ? [] : [{ value: "keys" as const, label: "Host keys" }]),
+        ...(follow
+          ? []
+          : [
+              {
+                value: "findings" as const,
+                label: "Findings",
+                count: findings,
+              },
+            ]),
+        ...(scan
+          ? [
+              {
+                value: "services" as const,
+                label: "Open ports",
+                count: services,
+              },
+            ]
+          : []),
+        ...(follow
+          ? []
+          : [
+              {
+                value: "keys" as const,
+                label: "Host keys",
+                count: keys.data?.count,
+              },
+            ]),
       ]}
       actions={
         <>
@@ -326,8 +388,8 @@ function Body({ run: r }: { run: InventoryRun }) {
       )}
       <DetailTab value="keys">
         <HostKeysPanel
-          endpoint={`/api/discovery/runs/${r.id}/host-keys/`}
-          queryKey={["discovery", "run", r.id, "host-keys"]}
+          endpoint={keysUrl(r.id)}
+          queryKey={runKeysQuery(r.id).queryKey}
         />
       </DetailTab>
     </DetailShell>

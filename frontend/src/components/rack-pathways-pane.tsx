@@ -74,6 +74,20 @@ export function pathwaysKey(o: Owner) {
   return ["rack-pathways", o.rackId ?? o.rackTypeId]
 }
 
+const pathwaysQuery = (o: Owner) => ({
+  queryKey: pathwaysKey(o),
+  queryFn: () =>
+    api<ResolvedPathways>(`${ENDPOINT}resolved/?${ownerParams(o)}`),
+})
+
+/** How many pathways the tab lists, hidden ones too. */
+export function usePathwayCount(o: Owner) {
+  const { canDo } = useMe()
+  const enabled = canDo("rackpathway", "view")
+  const q = useQuery({ ...pathwaysQuery(o), enabled })
+  return enabled ? q.data?.items.length : undefined
+}
+
 /** Who may do what to a level's pathways - the table's rules, which the
  * elevation's layer follows too (the server still checks). */
 export function usePathwayRights(level: "rack" | "type") {
@@ -139,11 +153,7 @@ export function RackPathwaysPane(owner: Owner) {
   const [editing, setEditing] = useState<ResolvedPathway | null>(null)
   const [adding, setAdding] = useState(false)
 
-  const q = useQuery({
-    queryKey: pathwaysKey(owner),
-    queryFn: () =>
-      api<ResolvedPathways>(`${ENDPOINT}resolved/?${ownerParams(owner)}`),
-  })
+  const q = useQuery(pathwaysQuery(owner))
   const { overlay, remove, invalidate } = usePathwayWrites(owner)
 
   const columns = useMemo(

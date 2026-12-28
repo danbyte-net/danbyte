@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import type { ServiceNowConnection } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { Badge } from "@/components/ui/badge"
@@ -35,13 +36,17 @@ import { ServiceNowImportSetupDialog } from "@/components/servicenow/import-setu
 import {
   ServiceNowLinksPanel,
   ServiceNowModelsPanel,
+  serviceNowModelsQuery,
 } from "@/components/servicenow/import-panels"
 import {
   ServiceNowReview,
   useServiceNowChangeCounts,
 } from "@/components/servicenow/review"
 import { refreshServiceNow } from "@/components/servicenow/change-dialog"
-import { ServiceNowRunsPanel } from "@/components/servicenow/runs-panel"
+import {
+  ServiceNowRunsPanel,
+  serviceNowRunsQuery,
+} from "@/components/servicenow/runs-panel"
 import { useServiceNowTest } from "@/components/servicenow/use-connection-test"
 import {
   ServiceNowSetupChecklist,
@@ -111,6 +116,21 @@ export function ServiceNowConnectionDetail({
   const canReview = canDo("servicenowchange", "view")
   const canLinks = canDo("servicenowlink", "view")
   const counts = useServiceNowChangeCounts(conn.id, canReview)
+  // Before the import is set up these tabs ask for that instead.
+  const ready = !!conn.setup_at
+  const linked = useListCount(
+    ["servicenow-links", conn.id],
+    `/api/servicenow-links/?connection=${conn.id}`,
+    canLinks && ready
+  )
+  const runs = useQuery({
+    ...serviceNowRunsQuery(conn.id, conn.last_sync_at),
+    enabled: ready,
+  })
+  const models = useQuery({
+    ...serviceNowModelsQuery(conn.id),
+    enabled: ready,
+  })
   const accepting = useConnectionAccepting("servicenow", conn.id, {
     enabled: canReview,
     onReview: tab === "review",
@@ -254,9 +274,15 @@ export function ServiceNowConnectionDetail({
               },
             ]
           : []),
-        ...(canLinks ? [{ value: "linked", label: "Linked" }] : []),
-        { value: "runs", label: "Runs" },
-        { value: "models", label: "Unmatched models" },
+        ...(canLinks
+          ? [{ value: "linked", label: "Linked", count: linked }]
+          : []),
+        { value: "runs", label: "Runs", count: runs.data?.results.length },
+        {
+          value: "models",
+          label: "Unmatched models",
+          count: models.data?.results.length,
+        },
         // Reading columns uses the stored login, so it takes change.
         ...(canChange ? [{ value: "columns", label: "Columns" }] : []),
         { value: "journal", label: "Journal" },

@@ -4,6 +4,7 @@ import { SlidersHorizontal } from "lucide-react"
 
 import { api, ApiError } from "@/lib/api"
 import type { PersonPage } from "@/lib/api"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { Badge } from "@/components/ui/badge"
@@ -18,7 +19,7 @@ import { PersonAccessTab } from "@/components/people/access-tab"
 import { PersonActivityTab } from "@/components/people/activity-tab"
 import { PersonChangeSetsTab } from "@/components/people/change-sets-tab"
 import { PersonOverviewTab } from "@/components/people/overview-tab"
-import { PersonWorkTab } from "@/components/people/work-tab"
+import { PersonWorkTab, workCount } from "@/components/people/work-tab"
 import { MyReportsTab } from "@/components/problems/my-reports"
 import { useMyReportCount } from "@/components/problems/use-problems"
 
@@ -57,13 +58,37 @@ function PersonRoute() {
 function Person({ person: p }: { person: PersonPage }) {
   const { canDo, canManageDeployment } = useMe()
   const reports = useMyReportCount(p.is_you)
+  // The tab opens on the sets they made.
+  const changeSets = useListCount(
+    ["change-sets", "person", p.id],
+    `/api/change-sets/?author=${p.id}`,
+    !!p.change_sets
+  )
+  const seesDeployments = canDo("blueprintdeployment", "view")
+  const deployments = useListCount(
+    ["blueprint-deployments", "person", p.id],
+    `/api/blueprint-deployments/?person=${p.id}`,
+    seesDeployments
+  )
   const tabs: { value: Tab; label: string; count?: number }[] = [
     { value: "overview", label: "Overview" },
     ...(p.change_sets
-      ? [{ value: "change-sets" as const, label: "Change sets" }]
+      ? [
+          {
+            value: "change-sets" as const,
+            label: "Change sets",
+            count: changeSets,
+          },
+        ]
       : []),
-    ...(Object.keys(p.work).length || canDo("blueprintdeployment", "view")
-      ? [{ value: "work" as const, label: "Work" }]
+    ...(Object.keys(p.work).length || seesDeployments
+      ? [
+          {
+            value: "work" as const,
+            label: "Work",
+            count: workCount(p.work, seesDeployments ? deployments : 0),
+          },
+        ]
       : []),
     // Only on one's own page: what the team says is for the reporter.
     ...(p.is_you

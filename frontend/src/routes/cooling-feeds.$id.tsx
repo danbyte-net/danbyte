@@ -23,7 +23,10 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { CustomFieldValues } from "@/components/custom-field-display"
-import { AffectedPanel } from "@/components/feed-affected-panel"
+import {
+  AffectedPanel,
+  useAffectedCount,
+} from "@/components/feed-affected-panel"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { fmtRating } from "@/components/columns/cooling-source-columns"
 import {
@@ -68,6 +71,7 @@ function Body({ feed: f }: { feed: CoolingFeed }) {
   const nav = useNavigate()
   const { canDo } = useMe()
   const [deleting, setDeleting] = useState<CoolingFeed | null>(null)
+  const affected = useAffectedCount("coolingfeed", f.id)
   const goBack = useCallback(() => nav({ to: "/cooling-feeds" }), [nav])
 
   return (
@@ -110,7 +114,7 @@ function Body({ feed: f }: { feed: CoolingFeed }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "affected", label: "Affected" },
+        { value: "affected", label: "Affected", count: affected },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

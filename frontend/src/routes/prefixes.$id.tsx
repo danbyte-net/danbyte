@@ -98,7 +98,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ScrollFrame } from "@/components/table-scroll"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import { Loading } from "@/components/loading"
 import { EmptyState } from "@/components/empty-state"
 import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
@@ -162,6 +165,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
     | "history"
   >("overview")
   // The DNS tab only makes sense when Windows DNS sync is on for the tenant.
+  const flows = useFlowCount({ kind: "prefix", id: p.id })
   const dnsEnabled = useDnsEnabled()
 
   // Prefix-level delete confirm.
@@ -417,7 +421,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
           count: p.static_route_count,
         },
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
+          ? [{ value: "flows", label: "Flows", count: flows }]
           : []),
         {
           value: "documents",

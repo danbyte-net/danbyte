@@ -19,6 +19,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { FLOW_PROTOCOLS, PORTLESS_PROTOCOLS } from "@/lib/flows"
 import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import {
@@ -79,6 +80,16 @@ export const flowsQueryKey = (s: FlowScope) =>
   ["application-flows", s.kind, s.id] as const
 
 const ENDPOINT = "/api/application-flows/"
+
+/** How many flows the pane lists, for its tab. */
+export function useFlowCount(scope: FlowScope) {
+  const { canDo } = useMe()
+  return useListCount(
+    flowsQueryKey(scope),
+    `${ENDPOINT}?${scope.kind}=${scope.id}`,
+    canDo("applicationflow", "view")
+  )
+}
 
 export function ApplicationFlowPane({ scope }: { scope: FlowScope }) {
   const qc = useQueryClient()

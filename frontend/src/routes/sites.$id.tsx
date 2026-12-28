@@ -58,10 +58,14 @@ import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
 import { SiteAddressPlan } from "@/components/site-address-plan"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { SiteCapacityTab, showCapacityTab } from "@/components/site-capacity"
-import { SiteEquipmentTab } from "@/components/site-equipment"
+import {
+  SiteEquipmentTab,
+  useSiteEquipmentCount,
+} from "@/components/site-equipment"
 import { SiteFloorPlans } from "@/components/site-floor-plans"
 import { Badge } from "@/components/ui/badge"
 import { InfoTip } from "@/components/ui/info-tip"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/sites/$id")({ component: SiteDetail })
@@ -121,6 +125,12 @@ function SiteDetailBody({ site: s }: { site: Site }) {
   const showEquipment =
     canDo("device", "view") || canDo("inventoryitem", "view")
   const showFloorPlans = canDo("floorplan", "view")
+  const floorPlans = useListCount(
+    ["floor-plan-stacks", { site: s.id }],
+    `/api/floor-plan-stacks/?site=${s.id}`,
+    showFloorPlans
+  )
+  const equipment = useSiteEquipmentCount(s.id, showEquipment)
   const [deleting, setDeleting] = useState<Site | null>(null)
   const [capturing, setCapturing] = useState(false)
   const openDelete = useCallback(() => setDeleting(s), [s])
@@ -213,13 +223,27 @@ function SiteDetailBody({ site: s }: { site: Site }) {
           count: s.cabinet_count,
         },
         ...(showFloorPlans
-          ? [{ value: "floorplans", label: "Floor plans", group: "Space" }]
+          ? [
+              {
+                value: "floorplans",
+                label: "Floor plans",
+                group: "Space",
+                count: floorPlans,
+              },
+            ]
           : []),
         ...(showCapacity
           ? [{ value: "capacity", label: "Capacity", group: "Space" }]
           : []),
         ...(showEquipment
-          ? [{ value: "equipment", label: "Equipment", group: "Equipment" }]
+          ? [
+              {
+                value: "equipment",
+                label: "Equipment",
+                group: "Equipment",
+                count: equipment,
+              },
+            ]
           : []),
         {
           value: "vms",

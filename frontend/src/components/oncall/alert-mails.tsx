@@ -65,6 +65,20 @@ export function TeamMails({ teamId }: { teamId: string }) {
   return <MailTable by="team" id={teamId} page={page} onPage={setPage} />
 }
 
+const mailsQuery = (by: "alert" | "team", id: string, page: number) => ({
+  queryKey: onCallKey("deliveries", by, id, String(page)),
+  queryFn: () =>
+    api<Paginated<OnCallDelivery>>(
+      `/api/oncall/deliveries/?${by}=${id}&page=${page}&page_size=${PAGE}`
+    ),
+  refetchInterval: 60_000,
+})
+
+/** How many mails the tab of a team has. */
+export function useTeamMailCount(teamId: string) {
+  return useQuery(mailsQuery("team", teamId, 1)).data?.count
+}
+
 function MailTable({
   by,
   id,
@@ -80,13 +94,8 @@ function MailTable({
 }) {
   const when = useWhen()
   const q = useQuery({
-    queryKey: onCallKey("deliveries", by, id, String(page)),
-    queryFn: () =>
-      api<Paginated<OnCallDelivery>>(
-        `/api/oncall/deliveries/?${by}=${id}&page=${page}&page_size=${PAGE}`
-      ),
+    ...mailsQuery(by, id, page),
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
   })
   if (q.isError) return <QueryError error={q.error} />
   if (!q.data) return <Loading />
