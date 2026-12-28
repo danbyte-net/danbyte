@@ -444,9 +444,10 @@ _QUOTED = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"")
 _LOCKS = re.compile(r"\bFOR (?:NO KEY )?(?:UPDATE|SHARE)\b|\bFOR KEY SHARE\b")
 #: What PostgreSQL itself refuses here, by its code.
 _REFUSED = {"25006": "It writes.", "57014": "It takes too long."}
-_LEAD = r"(?:[\s(]|/\*.*?\*/|--[^\n]*\n)*"
+#: A comment is taken whole or not at all, so a row of them stays quick.
+_LEAD = r"(?:[\s(]|(?>/\*.*?\*/)|--[^\n]*\n)*+"
 _HEAD = re.compile(_LEAD + r"([A-Za-z]+)", re.S)
-_WITH = re.compile(r"(?:\s|/\*.*?\*/|--[^\n]*\n)*WITH\s+(RECURSIVE\s+)?", re.I | re.S)
+_WITH = re.compile(r"(?:\s|(?>/\*.*?\*/)|--[^\n]*\n)*+WITH\s+(RECURSIVE\s+)?", re.I | re.S)
 _READS = frozenset({"SELECT", "WITH", "SAVEPOINT", "RELEASE", "ROLLBACK", "SET", "SHOW", "VALUES",
                     "EXPLAIN", "DECLARE", "FETCH", "CLOSE"})
 
