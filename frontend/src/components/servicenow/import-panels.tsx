@@ -79,15 +79,17 @@ export function ServiceNowLinksPanel({ id }: { id: string }) {
   )
 }
 
+export const serviceNowModelsQuery = (id: string) => ({
+  queryKey: ["servicenow-models", id],
+  queryFn: () =>
+    api<{ results: ServiceNowUnmatchedModel[] }>(
+      `/api/servicenow-connections/${id}/models/`
+    ),
+})
+
 /** Models no device type of the tenant matches. */
 export function ServiceNowModelsPanel({ id }: { id: string }) {
-  const q = useQuery({
-    queryKey: ["servicenow-models", id],
-    queryFn: () =>
-      api<{ results: ServiceNowUnmatchedModel[] }>(
-        `/api/servicenow-connections/${id}/models/`
-      ),
-  })
+  const q = useQuery(serviceNowModelsQuery(id))
   const columns = useMemo(() => buildServiceNowModelColumns(), [])
   if (q.isPending) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
