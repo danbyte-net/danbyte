@@ -217,12 +217,13 @@ describe("a turn on the calendar", () => {
     shift_id: null,
     instead_of: null,
   })
+  const onClose = vi.fn()
   const open = (contact: OnCallContact) =>
     show(
       <SpanDialog
         span={span(contact)}
         team={{ id: "t1", name: "Network", color: "", timezone: "UTC" }}
-        onClose={() => {}}
+        onClose={onClose}
         onCover={() => {}}
         onEditShift={() => {}}
       />
@@ -233,7 +234,14 @@ describe("a turn on the calendar", () => {
     open(ANN)
     await screen.findByRole("button", { name: "Cover this turn" })
     await press("Hand over")
-    await screen.findByRole("combobox", { name: /Who takes the turn/ })
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Who takes the turn/ })
+    )
+    fireEvent.click(await screen.findByText("Eva Skov"))
+    expect(onClose).not.toHaveBeenCalled()
+    await press("Ask")
+    // What it showed is over.
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
   it("is not, when it is somebody else's", async () => {

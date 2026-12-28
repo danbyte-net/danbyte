@@ -58,6 +58,7 @@ export function OwnTurnButton({
   at,
   canStepAway,
   size = "xs",
+  onSaved,
   handOver,
 }: {
   team: TeamRef
@@ -65,12 +66,18 @@ export function OwnTurnButton({
   at?: string
   canStepAway: boolean
   size?: "xs" | "sm"
+  /** After the turn went to somebody, or was asked for. */
+  onSaved?: () => void
   /** The form that hands it over, for who doesn't have to ask. */
   handOver?: (onClose: () => void) => React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<"away" | "ask">("away")
   const close = () => setOpen(false)
+  const saved = () => {
+    close()
+    onSaved?.()
+  }
   const away = canStepAway && tab === "away"
   return (
     <>
@@ -108,11 +115,11 @@ export function OwnTurnButton({
             />
           )}
           {away ? (
-            <StepAwayForm team={team} at={at} onClose={close} />
+            <StepAwayForm team={team} at={at} onClose={close} onSaved={saved} />
           ) : handOver ? (
             handOver(close)
           ) : (
-            <HandOverForm team={team} at={at} onClose={close} />
+            <HandOverForm team={team} at={at} onClose={close} onSaved={saved} />
           )}
         </DialogContent>
       </Dialog>
@@ -137,9 +144,10 @@ interface FormProps {
   team: TeamRef
   at?: string
   onClose: () => void
+  onSaved: () => void
 }
 
-function HandOverForm({ team, at, onClose }: FormProps) {
+function HandOverForm({ team, at, onClose, onSaved }: FormProps) {
   const when = useWhen()
   const turn = useMyTurn(team.id, at)
   const refresh = useRefreshOnCall()
@@ -162,7 +170,7 @@ function HandOverForm({ team, at, onClose }: FormProps) {
           ? `${row.contact?.name} is asked. You keep the turn until they accept.`
           : `${row.contact?.name} has your turn`
       )
-      onClose()
+      onSaved()
     },
     onError: (e) => {
       const said = handleApiError(e)
@@ -229,7 +237,7 @@ function HandOverForm({ team, at, onClose }: FormProps) {
   )
 }
 
-function StepAwayForm({ team, at, onClose }: FormProps) {
+function StepAwayForm({ team, at, onClose, onSaved }: FormProps) {
   const when = useWhen()
   const [until, setUntil] = useState<string | undefined>()
   const first = useMyTurn(team.id, at)
@@ -249,7 +257,7 @@ function StepAwayForm({ team, at, onClose }: FormProps) {
       }),
     onSuccess: () => {
       toast.success("You are away")
-      onClose()
+      onSaved()
     },
     onError: (e) => {
       const said = handleApiError(e)

@@ -129,6 +129,7 @@ export function SpanDialog({
                   }
                   canStepAway={!!team.self_away}
                   size="sm"
+                  onSaved={onClose}
                 />
               )}
               {canChange && span.shift_id && (
