@@ -97,6 +97,16 @@ describe("Display > Photos", () => {
     expect(mutate).toHaveBeenCalledWith({ tile_icons: false })
   })
 
+  it("Direction line is All by default; Racks is saved on the plan", async () => {
+    const mutate = vi.fn()
+    render(<Harness mutate={mutate} />)
+    fireEvent.click(screen.getByRole("button", { name: /Display/ }))
+    const all = await screen.findByRole("button", { name: "All" })
+    expect(all.getAttribute("aria-current")).toBe("page")
+    fireEvent.click(screen.getByRole("button", { name: "Racks" }))
+    expect(mutate).toHaveBeenCalledWith({ direction_lines: "racks" })
+  })
+
   it("Detail is Auto by default; Always full is saved on the plan", async () => {
     const mutate = vi.fn()
     render(<Harness mutate={mutate} />)

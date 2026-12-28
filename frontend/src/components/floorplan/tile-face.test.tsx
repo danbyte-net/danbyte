@@ -508,6 +508,18 @@ describe("export parity", () => {
     expect(root.querySelectorAll("use")).toHaveLength(4)
   })
 
+  it("prints the direction line as Display says", () => {
+    const tiles = [ups, rack({ id: "r1", x: 4 })]
+    const lines = (directionLines?: "all" | "racks" | "off") =>
+      planSvg({ plan, tiles, tileIcons: true, directionLines }).split(
+        'data-part="facing"'
+      ).length - 1
+    expect(lines()).toBe(2)
+    expect(lines("all")).toBe(2)
+    expect(lines("racks")).toBe(1)
+    expect(lines("off")).toBe(0)
+  })
+
   it("prints plain tiles with Tile icons off", () => {
     const svg = planSvg({ plan, tiles: [ups] })
     expect(svg).not.toContain("<use")
@@ -551,6 +563,27 @@ describe("the canvas", () => {
     expect(uses).toHaveLength(3)
     const id = container.querySelector("symbol")!.id
     for (const u of uses) expect(u.getAttribute("href")).toBe(`#${id}`)
+  })
+
+  it("shows the direction line as Display says, a selected tile's always", () => {
+    const ups = tile({ id: "u1", x: 6, width: 2, height: 2 })
+    const tiles = [...racks, ups]
+    const lines = (
+      p: Partial<React.ComponentProps<typeof FloorCanvas>> = {}
+    ) => {
+      const r = draw({ tiles, ...p })
+      const n = r.container.querySelectorAll('[data-part="facing"]').length
+      r.unmount()
+      return n
+    }
+    expect(lines()).toBe(4)
+    expect(lines({ directionLines: "racks" })).toBe(3)
+    expect(lines({ directionLines: "off" })).toBe(0)
+    expect(lines({ directionLines: "off", selectedId: "u1" })).toBe(1)
+    // As the plan saved it, when nobody says.
+    expect(
+      lines({ plan: { ...plan, state: { direction_lines: "racks" } } })
+    ).toBe(3)
   })
 
   it("goes back to plain tiles with Tile icons off, or as the plan saved it", () => {

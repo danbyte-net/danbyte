@@ -20,7 +20,7 @@ import {
 import type { CableColorBy } from "./cable-draw"
 import { planSvg } from "./plan-svg"
 import type { PlanBox } from "./plan-svg"
-import type { ObjectSize } from "./readable"
+import type { DirectionLines, ObjectSize } from "./readable"
 import { shapeBounds, shapesOf } from "./shapes"
 import type { AreaShape, PlanShape } from "./shapes"
 
@@ -191,6 +191,8 @@ export interface LevelLook {
   iconTiles: boolean
   /** Display > Tile icons (plan-svg.ts `tileIcons`). */
   tileIcons?: boolean
+  /** Display > Direction line. */
+  directionLines?: DirectionLines
   /** Display > Camera FOV cones, and whether racks block them. */
   showFov?: boolean
   fovRacksBlock?: boolean
@@ -242,6 +244,7 @@ export async function drawLevel(
     objectSize: look.objectSize,
     iconTiles: look.iconTiles,
     tileIcons: look.tileIcons ?? false,
+    directionLines: look.directionLines,
     callouts: look.callouts ?? true,
     cameras: look.showFov
       ? { racksBlock: look.fovRacksBlock ?? false }

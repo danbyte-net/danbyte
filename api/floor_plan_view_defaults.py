@@ -37,7 +37,7 @@ BOOL_KEYS = frozenset({
 #: unknown name, so only the type and length are checked here.
 CHOICE_KEYS = frozenset({
     "show_3d_names_scope", "shell_3d", "color_by", "cable_color_by",
-    "object_size", "callouts", "detail",
+    "object_size", "callouts", "direction_lines", "detail",
 })
 #: Display options that are objects: the eyes, the area names' default look.
 OBJECT_KEYS = frozenset({"hidden", "area_names"})

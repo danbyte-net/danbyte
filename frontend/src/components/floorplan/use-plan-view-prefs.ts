@@ -17,11 +17,12 @@ import type { CableColorBy } from "./cable-draw"
 import { readFloorHidden } from "./hidden"
 import {
   readCallouts,
+  readDirectionLines,
   readIconTiles,
   readObjectSize,
   readTileIcons,
 } from "./readable"
-import type { CalloutMode, ObjectSize } from "./readable"
+import type { CalloutMode, DirectionLines, ObjectSize } from "./readable"
 import { readDetailMode } from "./plan-detail"
 import type { DetailMode } from "./plan-detail"
 import type { FloorHidden } from "./hidden"
@@ -62,6 +63,7 @@ export type ViewPrefKey =
   | "icon_tiles"
   | "tile_icons"
   | "callouts"
+  | "direction_lines"
   | "detail"
   | "mute_background"
   | "show_fov_coverage"
@@ -156,6 +158,9 @@ export function usePlanViewPrefs({
   // Callouts: a name that will not sit cleanly by its tile in a box off
   // to the side - Auto unless the plan chose Off.
   const [calloutsLocal, setCalloutsLocal] = useState<CalloutMode | null>(null)
+  const [directionLocal, setDirectionLocal] = useState<DirectionLines | null>(
+    null
+  )
   // Detail: Auto draws one clear picture per zoom (plan-detail.ts), Always
   // full everything at every zoom.
   const [detailLocal, setDetailLocal] = useState<DetailMode | null>(null)
@@ -206,6 +211,7 @@ export function usePlanViewPrefs({
     setIconTilesLocal(null)
     setTileIconsLocal(null)
     setCalloutsLocal(null)
+    setDirectionLocal(null)
     setMuteBackgroundLocal(null)
   }, [id])
 
@@ -338,6 +344,8 @@ export function usePlanViewPrefs({
   const iconTiles = iconTilesLocal ?? readIconTiles(plan?.state.icon_tiles)
   const tileIcons = tileIconsLocal ?? readTileIcons(plan?.state.tile_icons)
   const callouts = calloutsLocal ?? readCallouts(plan?.state.callouts)
+  const directionLines =
+    directionLocal ?? readDirectionLines(plan?.state.direction_lines)
   const detail = detailLocal ?? readDetailMode(plan?.state.detail)
   // Muted unless the plan turned it off: a map or a photo at full colour
   // drowns the racks, trays and cables drawn over it.
@@ -373,10 +381,13 @@ export function usePlanViewPrefs({
       | CableColorBy
       | ObjectSize
       | CalloutMode
+      | DirectionLines
       | DetailMode
   ) => {
     if (key === "object_size") setObjectSizeLocal(value as ObjectSize)
     else if (key === "callouts") setCalloutsLocal(value as CalloutMode)
+    else if (key === "direction_lines")
+      setDirectionLocal(value as DirectionLines)
     else if (key === "detail") setDetailLocal(value as DetailMode)
     else if (key === "icon_tiles") setIconTilesLocal(value as boolean)
     else if (key === "tile_icons") setTileIconsLocal(value as boolean)
@@ -453,6 +464,7 @@ export function usePlanViewPrefs({
     setIconTilesLocal(null)
     setTileIconsLocal(null)
     setCalloutsLocal(null)
+    setDirectionLocal(null)
     setDetailLocal(null)
     setHiddenLocal(null)
     setAreaNamesLocal(null)
@@ -495,6 +507,7 @@ export function usePlanViewPrefs({
     iconTiles,
     tileIcons,
     callouts,
+    directionLines,
     detail,
     muteBackground,
     quality3d,

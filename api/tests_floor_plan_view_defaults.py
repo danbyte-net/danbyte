@@ -70,6 +70,13 @@ class MergeTests(_Base):
         self.assertTrue(self.plan.state["show_3d_ceiling"])
         self.assertEqual(self.plan.state["shell_3d"], "xray")
 
+    def test_direction_lines_takes_a_name_only(self):
+        r = self.client.patch(self.url, {"direction_lines": "racks"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["state"]["direction_lines"], "racks")
+        r = self.client.patch(self.url, {"direction_lines": False}, format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+
     def test_null_removes_a_key(self):
         r = self.client.patch(self.url, {"detail": None, "show_trays": False},
                               format="json")

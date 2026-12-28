@@ -171,6 +171,25 @@ export function readCallouts(v: unknown): CalloutMode {
   return v === "off" ? "off" : "auto"
 }
 
+/** Display > Direction line: which tiles show the line along their front. */
+export const DIRECTION_LINES = ["all", "racks", "off"] as const
+export type DirectionLines = (typeof DIRECTION_LINES)[number]
+
+/** A stored value as the Direction line option: All unless the plan chose. */
+export function readDirectionLines(v: unknown): DirectionLines {
+  return v === "racks" || v === "off" ? v : "all"
+}
+
+/** Whether a tile shows its direction line; Racks counts cabinets too. */
+export function showsDirection(
+  tile: FloorPlanTile,
+  lines: DirectionLines
+): boolean {
+  if (lines !== "racks") return lines === "all"
+  const k = tile.linked?.kind
+  return k === "rack" || k === "cabinet"
+}
+
 /** Under this long side on screen (px) a tile turns into its icon. */
 export const ICON_TILE_PX = 40
 /** Over this long side (px) an icon tile turns back into the tile. */

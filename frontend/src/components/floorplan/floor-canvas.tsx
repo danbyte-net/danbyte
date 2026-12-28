@@ -76,7 +76,9 @@ import {
   readableHit,
   readableOrder,
   readableShape,
+  readDirectionLines,
   readTileIcons,
+  showsDirection,
   splitGrown,
 } from "./readable"
 import { MuteFilter, muteFilterId, mutesBasemap } from "./background-look"
@@ -96,7 +98,12 @@ import {
   laneOrder,
   layoutCables,
 } from "./cable-draw"
-import type { CalloutMode, ObjectSize, ShapeOf } from "./readable"
+import type {
+  CalloutMode,
+  DirectionLines,
+  ObjectSize,
+  ShapeOf,
+} from "./readable"
 import { isCapacityMetric, tileFill } from "./tile-paint"
 import {
   buildingFootprint,
@@ -351,6 +358,9 @@ export interface FloorCanvasProps {
   /** Display > Tile icons: tiles drawn solid in their colour with a
    * glyph of what they are (tile-face.ts); off, the plain tint. */
   tileIcons?: boolean
+  /** Display > Direction line: which tiles show the line along their
+   * front; left out, `plan.state.direction_lines`. */
+  directionLines?: DirectionLines
   /** The plan's default look for its areas' names (Display > Area
    * names); left out, `plan.state.area_names`. */
   areaNameDefault?: AreaNameStyle
@@ -703,6 +713,7 @@ export function FloorCanvas({
   objectSize = "real",
   iconTiles = true,
   tileIcons: tileIconsProp,
+  directionLines: directionLinesProp,
   areaNameDefault: areaNameDefaultProp,
   callouts = "off",
   calloutLines,
@@ -829,6 +840,8 @@ export function FloorCanvas({
   const { theme } = useTheme()
   // Unless the caller says, as the plan saved it (on by default).
   const tileIcons = tileIconsProp ?? readTileIcons(plan.state.tile_icons)
+  const directionLines =
+    directionLinesProp ?? readDirectionLines(plan.state.direction_lines)
   const areaNameDefault = areaNameDefaultProp ?? plan.state.area_names
   // The icons the tiles draw, each once in the canvas's sprite.
   const glyphPrefix = spritePrefix(useId())
@@ -2660,6 +2673,7 @@ export function FloorCanvas({
           showZoneLabels={showZoneLabels}
           photoOutline={photoOutlines}
           icons={tileIcons}
+          direction={showsDirection(shown, directionLines)}
           theme={theme}
           glyphs={glyphSheet}
           live={liveState?.tiles[tile.id]}
