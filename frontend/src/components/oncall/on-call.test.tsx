@@ -457,7 +457,8 @@ describe("the team form", () => {
     const save = screen.getByRole<HTMLButtonElement>("button", {
       name: "Save changes",
     })
-    expect(save.disabled).toBe(true)
+    fireEvent.click(save)
+    expect(sent).toEqual([])
     const adds = screen.getAllByRole("combobox", { name: /Add a person/ })
     fireEvent.click(adds[1])
     fireEvent.click(await screen.findByRole("option", { name: /Ben Keller/ }))
@@ -516,6 +517,24 @@ describe("the team form", () => {
       "DELETE /api/oncall/rotations/n1/",
       "DELETE /api/oncall/rotations/n2/",
     ])
+  })
+
+  it("says at the field what is missing, and sends nothing", async () => {
+    show(<OnCallTeamForm onSaved={vi.fn()} onCancel={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: "New" },
+    })
+    expect(screen.queryByText("Select a person.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }))
+    await screen.findByText("Select a person.")
+    const fallback = screen.getByRole("combobox", { name: /Fallback/ })
+    await waitFor(() => expect(document.activeElement).toBe(fallback))
+    expect(sent).toEqual([])
+    fireEvent.click(fallback)
+    fireEvent.click(await screen.findByRole("option", { name: /Eve Madsen$/ }))
+    expect(screen.queryByText("Select a person.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
   })
 
   it("does not add the team twice when its rotation was refused", async () => {

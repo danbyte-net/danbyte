@@ -28,6 +28,7 @@ import {
   FormTags,
   FormText,
   FormTextarea,
+  showFirstError,
   useFieldErrors,
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
@@ -39,6 +40,7 @@ import {
   hoursOf,
   isMoved,
   newDraft,
+  rotationLacks,
   turnDaysOf,
 } from "./rotation-fields"
 import type { RotationDraft } from "./rotation-fields"
@@ -328,14 +330,20 @@ export function OnCallTeamForm({
   const names = rotations.map((d) => d.name.trim().toLowerCase())
   const rotationsReady = rotations.every((d) =>
     d.members.length > 0
-      ? turnDaysOf(d) >= 1 &&
-        !!d.start &&
-        (!several || !!d.name.trim()) &&
-        (d.when !== "weekly" || Object.keys(d.weekly).length > 0)
+      ? Object.keys(rotationLacks(d)).length === 0 &&
+        (!several || !!d.name.trim())
       : !d.base && !several
   )
   const sameName = several && new Set(names).size < names.length
-  const teamErrors = refused ? {} : fieldErrors
+  /** What is missing is said once the button was pressed. */
+  const [tried, setTried] = useState(false)
+  const teamErrors: Partial<Record<string, string>> = {
+    ...(refused ? {} : fieldErrors),
+    ...(tried && !fallback && { fallback_id: "Select a person." }),
+    ...(tried && !second && { second_id: "Select a person." }),
+  }
+  const ready =
+    !!fallback && (then !== "person" || !!second) && rotationsReady && !sameName
 
   return (
     <form
@@ -343,7 +351,9 @@ export function OnCallTeamForm({
       onSubmit={(e) => {
         e.preventDefault()
         reset()
-        save.mutate()
+        setTried(true)
+        if (ready) save.mutate()
+        else showFirstError()
       }}
     >
       <FormColumns>
@@ -408,6 +418,19 @@ export function OnCallTeamForm({
             />
           </FormSection>
 
+          <FormSection title="If nobody is on call" card>
+            <FormCombobox
+              label="Fallback"
+              required
+              value={fallback}
+              onChange={setFallback}
+              options={people.options}
+              tabs={people.tabs}
+              placeholder="Select a person…"
+              error={teamErrors.fallback_id}
+            />
+          </FormSection>
+
           <FormSection title="Hours" card>
             <FormSelect
               label="On call"
@@ -439,80 +462,6 @@ export function OnCallTeamForm({
                   error={teamErrors.outside_hours}
                 />
               </>
-            )}
-          </FormSection>
-        </FormColumn>
-
-        <FormColumn>
-          {rotations.map((d) => (
-            <RotationFields
-              key={d.key}
-              draft={d}
-              onChange={(next) =>
-                setRotations((rows) =>
-                  rows.map((x) => (x.key === d.key ? next : x))
-                )
-              }
-              onRemove={several ? () => removeRotation(d) : undefined}
-              several={several}
-              people={people}
-              clock={clock}
-              holder={holderOf(d)}
-              holderUntil={team?.now?.next?.start}
-              holderStandby={team?.now?.standby}
-              errors={refused === d.key ? fieldErrors : {}}
-            />
-          ))}
-          {sameName && (
-            <p role="alert" className="text-[13px] text-destructive">
-              Give each rotation a name of its own.
-            </p>
-          )}
-          {(several || rotations.some((d) => d.when !== "always")) &&
-            hoursProblems.map((text) => (
-              <p
-                key={text}
-                role="alert"
-                className="text-[13px] text-amber-700 dark:text-amber-400"
-              >
-                {text}
-              </p>
-            ))}
-          {filled.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="justify-self-start"
-              onClick={addRotation}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add a rotation
-            </Button>
-          )}
-
-          <FormSection title="Mails about turns" card>
-            <FormCheckbox
-              label="The day before"
-              checked={beforeMail}
-              onChange={setBeforeMail}
-            />
-            <FormCheckbox
-              label="When a turn begins"
-              checked={handoverMail}
-              onChange={setHandoverMail}
-            />
-            <FormCheckbox
-              label="When a turn ends"
-              checked={endMail}
-              onChange={setEndMail}
-            />
-            {(beforeMail || handoverMail || endMail) && (
-              <FormCheckbox
-                label="Only in working hours"
-                info="A mail outside a person's working hours waits until their next workday starts. Without working hours it is Monday to Friday, 08:00 to 17:00. Alerts are always sent at once."
-                checked={workdayMails}
-                onChange={setWorkdayMails}
-              />
             )}
           </FormSection>
 
@@ -580,18 +529,82 @@ export function OnCallTeamForm({
             )}
           </FormSection>
 
-          <FormSection title="If nobody is on call" card>
-            <FormCombobox
-              label="Fallback"
-              required
-              value={fallback}
-              onChange={setFallback}
-              options={people.options}
-              tabs={people.tabs}
-              placeholder="Select a person…"
-              error={teamErrors.fallback_id}
+          <FormSection title="Mails about turns" card>
+            <FormCheckbox
+              label="The day before"
+              checked={beforeMail}
+              onChange={setBeforeMail}
             />
+            <FormCheckbox
+              label="When a turn begins"
+              checked={handoverMail}
+              onChange={setHandoverMail}
+            />
+            <FormCheckbox
+              label="When a turn ends"
+              checked={endMail}
+              onChange={setEndMail}
+            />
+            {(beforeMail || handoverMail || endMail) && (
+              <FormCheckbox
+                label="Only in working hours"
+                info="A mail outside a person's working hours waits until their next workday starts. Without working hours it is Monday to Friday, 08:00 to 17:00. Alerts are always sent at once."
+                checked={workdayMails}
+                onChange={setWorkdayMails}
+              />
+            )}
           </FormSection>
+        </FormColumn>
+
+        <FormColumn>
+          {rotations.map((d) => (
+            <RotationFields
+              key={d.key}
+              draft={d}
+              onChange={(next) =>
+                setRotations((rows) =>
+                  rows.map((x) => (x.key === d.key ? next : x))
+                )
+              }
+              onRemove={several ? () => removeRotation(d) : undefined}
+              several={several}
+              people={people}
+              clock={clock}
+              holder={holderOf(d)}
+              holderUntil={team?.now?.next?.start}
+              holderStandby={team?.now?.standby}
+              errors={{
+                ...(refused === d.key ? fieldErrors : {}),
+                ...(tried ? rotationLacks(d) : {}),
+              }}
+            />
+          ))}
+          {sameName && (
+            <p role="alert" className="text-[13px] text-destructive">
+              Give each rotation a name of its own.
+            </p>
+          )}
+          {(several || rotations.some((d) => d.when !== "always")) &&
+            hoursProblems.map((text) => (
+              <p
+                key={text}
+                role="alert"
+                className="text-[13px] text-amber-700 dark:text-amber-400"
+              >
+                {text}
+              </p>
+            ))}
+          {filled.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="justify-self-start"
+              onClick={addRotation}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add a rotation
+            </Button>
+          )}
         </FormColumn>
       </FormColumns>
 
@@ -610,12 +623,6 @@ export function OnCallTeamForm({
         onCancel={onCancel}
         submitting={save.isPending}
         submitLabel={team ? "Save changes" : "Create team"}
-        disabled={
-          !fallback ||
-          (then === "person" && !second) ||
-          !rotationsReady ||
-          sameName
-        }
         // A save with a rotation makes two requests; the stricter one counts.
         writes={
           writesRotation

@@ -159,6 +159,19 @@ export function newDraft(
   }
 }
 
+/** What keeps a rotation with people from being saved, by field. */
+export function rotationLacks(d: RotationDraft): Record<string, string> {
+  if (d.members.length === 0) return {}
+  return {
+    ...(!(turnDaysOf(d) >= 1) && { turn_days: "At least 1 day." }),
+    ...(!d.start && { starts_on: "Choose a day." }),
+    ...(d.when === "weekly" &&
+      Object.keys(d.weekly).length === 0 && {
+        hours: "Choose hours on at least one day.",
+      }),
+  }
+}
+
 /** Whether the order, the people, the length or the hours are other ones. */
 export function changesTurns(d: RotationDraft): boolean {
   const { base } = d

@@ -4,6 +4,23 @@ import { ApiError, apiErrorMessage, firstErrorText } from "@/lib/api"
 import { ProofCancelled } from "@/lib/prove"
 import { SaveStopped } from "@/lib/edit-conflict"
 
+/** Bring the first errored field into view once it has rendered. */
+export function showFirstError() {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>("[data-field-error]")
+    if (!el) return
+    el.scrollIntoView({ behavior: "smooth", block: "center" })
+    // The control Field marked invalid first: a plain "first button"
+    // would land on the (i) inside the label.
+    ;(
+      el.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      el.querySelector<HTMLElement>("input, textarea, button, select")
+    )?.focus({
+      preventScroll: true,
+    })
+  })
+}
+
 // Manages the per-field error map that DRF 400 responses populate.
 // Pass the result of `catch(handleApiError)` into the mutation's onError.
 //
@@ -48,19 +65,7 @@ export function useFieldErrors() {
       // isn't looking at - the save just seems to do nothing. Bring the
       // first errored field into view once it has rendered.
       if (Object.keys(errs).length > 0 && typeof document !== "undefined") {
-        requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLElement>("[data-field-error]")
-          if (!el) return
-          el.scrollIntoView({ behavior: "smooth", block: "center" })
-          // The control Field marked invalid first: a plain "first button"
-          // would land on the (i) inside the label.
-          ;(
-            el.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-            el.querySelector<HTMLElement>("input, textarea, button, select")
-          )?.focus({
-            preventScroll: true,
-          })
-        })
+        showFirstError()
       }
       const first = Object.entries(errs)[0]
       if (first) {
