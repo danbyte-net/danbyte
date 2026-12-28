@@ -338,6 +338,7 @@ export function ProfileDialog({
   const [accept, setAccept] = useState<AutoAccept | "">("")
   const [map, setMap] = useState<AutoMap | "">("")
   const [follow, setFollow] = useState(false)
+  const [publicAddress, setPublicAddress] = useState(false)
   const [sharedId, setSharedId] = useState<string | null>(null)
   /** Null until somebody ticks: then the default counts. */
   const [ticked, setTicked] = useState<DiscoveryProfileKind[] | null>(null)
@@ -374,7 +375,10 @@ export function ProfileDialog({
     )
   const scan = kinds.includes("service_scan")
   const reads = kinds.includes("inventory")
-  const gains = !!profile && kinds.some((k) => !profile.kinds.includes(k))
+  const gains =
+    !!profile &&
+    (kinds.some((k) => !profile.kinds.includes(k)) ||
+      (publicAddress && runsOn === "server" && !profile.use_public_address))
   const shared = useQuery({
     queryKey: ["shared-credentials", "discovery"],
     queryFn: () =>
@@ -415,6 +419,7 @@ export function ProfileDialog({
     setTiming(String(profile?.nmap_timing ?? 3))
     setRunsOn(profile?.runs_on ?? "server")
     setFollow(profile?.follow_neighbours ?? false)
+    setPublicAddress(profile?.use_public_address ?? false)
     setOutpostId(profile?.outpost_id ?? null)
     if (!profile && fromPolicy) copyPolicy(fromPolicy)
     // copyPolicy only reads its argument and the setters.
@@ -476,6 +481,7 @@ export function ProfileDialog({
         max_concurrency: Number(concurrency),
         runs_on: runsOn,
         follow_neighbours: follow,
+        use_public_address: publicAddress && runsOn === "server",
         auto_accept: accept,
         auto_map: map,
         outpost_id: runsOn === "outpost" ? outpostId : null,
@@ -636,6 +642,18 @@ export function ProfileDialog({
               </div>
             )}
           </div>
+          <FormCheckbox
+            label="Use the public address"
+            checked={publicAddress && runsOn === "server"}
+            onChange={setPublicAddress}
+            disabled={runsOn !== "server"}
+            hint={
+              runsOn === "server"
+                ? undefined
+                : "Only when it runs on the server. An Outpost uses the private address."
+            }
+            info="For a machine with a private address and a static 1:1 NAT rule, such as a cloud VM: it is reached at the public address of that rule. Accept its SSH host key for the public address first. Turning it on needs a new authorisation."
+          />
 
           <Field
             label="Scope"
@@ -934,8 +952,8 @@ export function ProfileDialog({
             }
             info={
               scan
-                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, ports, engine, a higher nmap intensity or timing, Runs on, Follow neighbours turned on, accepting more automatically."
-                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, Runs on, Follow neighbours turned on, accepting more automatically."
+                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, ports, engine, a higher nmap intensity or timing, Runs on, Use the public address or Follow neighbours turned on, accepting more automatically."
+                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, what it does, Runs on, Use the public address or Follow neighbours turned on, accepting more automatically."
             }
           />
           {!!profile?.authorisation &&
