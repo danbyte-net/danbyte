@@ -159,7 +159,7 @@ function MailTable({
                 </Badge>
                 {d.error && (
                   <div className="mt-1 text-xs text-muted-foreground">
-                    <TruncatedText>{d.error}</TruncatedText>
+                    <TruncatedText className="block">{d.error}</TruncatedText>
                   </div>
                 )}
               </>
