@@ -711,6 +711,18 @@ export function ownContact(
   return people.find((p) => p?.user_id === userId) ?? null
 }
 
+/** The team filter's value for one's own turns. */
+export const ONLY_ME = "me"
+
+/** The turns of one account, and the teams they are in. */
+export function onlyOf(s: OnCallSchedule, userId: number): OnCallSchedule {
+  const spans = s.spans.filter(
+    (x) => x.state === "on" && x.contact?.user_id === userId
+  )
+  const ids = new Set(spans.map((x) => x.team_id))
+  return { ...s, spans, teams: s.teams.filter((t) => ids.has(t.id)) }
+}
+
 /** The rotation that counts on a day. */
 export function rotationOn(
   rotations: readonly OnCallRotation[],

@@ -25,9 +25,11 @@ import type {
   OnCallTeam,
   ShiftDraft,
 } from "@/lib/oncall"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { AwayDialog } from "./away"
 import { OnCallBadge } from "./on-call-badge"
 import { GapList, OnCallNowSection } from "./on-call-now"
+import { OnCallScheduleView } from "./on-call-schedule"
 import { ShiftDialog } from "./shift-dialog"
 import { TakeOverButtons } from "./take-over"
 import { OnCallTeamForm } from "./team-form"
@@ -152,7 +154,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function show(ui: ReactNode) {
+function show(ui: ReactNode, at = "/") {
   const root = createRootRoute()
   const router = createRouter({
     routeTree: root.addChildren([
@@ -162,14 +164,16 @@ function show(ui: ReactNode) {
         component: () => ui,
       }),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router as never} />
+      <TooltipProvider>
+        <RouterProvider router={router as never} />
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -568,6 +572,71 @@ describe("the team form", () => {
       "PATCH /api/oncall/teams/t9/",
       "POST /api/oncall/rotations/",
     ])
+  })
+})
+
+describe("the calendar", () => {
+  const open = async (members: OnCallContact[]) => {
+    const answer = apiMock.getMockImplementation()!
+    const turn = (team_id: string, contact: OnCallContact, from: number) => ({
+      team_id,
+      contact,
+      state: "on",
+      start: `2026-12-${from}T07:00:00Z`,
+      end: `2026-12-${from + 1}T07:00:00Z`,
+      source: "rotation",
+      reason: null,
+      shift_id: null,
+      instead_of: null,
+    })
+    const spans = [
+      turn("t1", members[0], 21),
+      turn("t1", members[1], 22),
+      turn("t2", members[0], 21),
+    ]
+    apiMock.mockImplementation((path, init) => {
+      if (path === "/api/oncall/teams/")
+        return Promise.resolve(
+          list([{ ...TEAM, rotations: [{ ...TEAM.rotations[0], members }] }])
+        )
+      if (path.startsWith("/api/oncall/schedule/"))
+        return Promise.resolve({
+          teams: NOW.teams.map((t) => ({ ...t, timezone: "UTC" })),
+          spans,
+        })
+      if (path.startsWith("/api/oncall/gaps/")) return Promise.resolve([])
+      return answer(path, init)
+    })
+    show(
+      <OnCallScheduleView
+        adding={null}
+        onAdding={vi.fn()}
+        away={null}
+        onAway={vi.fn()}
+      />,
+      "/?day=2026-12-21"
+    )
+    await screen.findAllByRole("button", { name: /^Network: Ann Holm/ })
+    fireEvent.click(screen.getByRole("combobox", { name: "Team" }))
+  }
+
+  it("can show only your own turns", async () => {
+    await open([ANN, { ...BEN, user_id: 7 }])
+    fireEvent.click(await screen.findByRole("option", { name: "Only me" }))
+    await waitFor(() =>
+      expect(screen.queryAllByRole("button", { name: /: Ann Holm/ })).toEqual(
+        []
+      )
+    )
+    screen.getByRole("button", { name: /^Network: Ben Keller/ })
+    // The server is not asked for a team "me".
+    expect(apiMock.mock.calls.some(([p]) => p.includes("team=me"))).toBe(false)
+  })
+
+  it("has no Only me for who is in no team", async () => {
+    await open([ANN, BEN])
+    await screen.findByRole("option", { name: "Servers" })
+    expect(screen.queryByRole("option", { name: "Only me" })).toBeNull()
   })
 })
 

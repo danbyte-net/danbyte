@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
 import type { Paginated } from "@/lib/api"
+import { ONLY_ME } from "@/lib/oncall"
 import type { OnCallWork, OnCallWorkAlert } from "@/lib/oncall"
 import type { Problem } from "@/lib/problems"
 import { useUrlInt, useUrlPatch, useUrlText } from "@/lib/use-url-state"
@@ -29,7 +30,9 @@ export const workCount = (work: OnCallWork | undefined) =>
  * "all", or empty for the reader's own teams. One they may not see, or that is
  * gone, is as if there were none. */
 export function useWork() {
-  const [asked] = useUrlText("team")
+  const [inUrl] = useUrlText("team")
+  // The schedule's "Only me" is the reader's own teams here.
+  const asked = inUrl === ONLY_ME ? "" : inUrl
   const q = useOnCallWork(asked)
   const gone =
     asked !== "" &&

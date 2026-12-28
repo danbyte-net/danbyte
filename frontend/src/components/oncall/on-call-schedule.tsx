@@ -3,7 +3,14 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { api } from "@/lib/api"
-import { addDays, formatCustom, isIsoDate, useDateFormat } from "@/lib/datetime"
+import {
+  addDays,
+  dayIn,
+  formatCustom,
+  isIsoDate,
+  useDateFormat,
+} from "@/lib/datetime"
+import { ONLY_ME, onlyOf, ownContact } from "@/lib/oncall"
 import type {
   OnCallAbsence,
   OnCallGap,
@@ -12,6 +19,7 @@ import type {
   ShiftDraft,
 } from "@/lib/oncall"
 import { mondayOf, monthOf, shiftMonth } from "@/lib/oncall-calendar"
+import { useMe } from "@/lib/use-me"
 import { useUrlEnum, useUrlText } from "@/lib/use-url-state"
 import { isOtherZone, offsetAt, placeOf } from "@/lib/zones"
 import { Loading } from "@/components/loading"
@@ -32,6 +40,7 @@ import {
   useMinute,
   useOnCallNow,
   useOnCallSchedule,
+  useOnCallTeams,
 } from "./use-oncall"
 
 const VIEWS = ["month", "week"] as const
@@ -126,6 +135,10 @@ function CalendarSection({
   const [asked, setDay] = useUrlText("day")
   const [team, setTeam] = useUrlText("team")
   const day = isIsoDate(asked) ? asked : today
+  const { me } = useMe()
+  const allTeams = useOnCallTeams().data?.results
+  const inTeam = ownContact(allTeams ?? [], me.id ?? null) !== null
+  const mine = inTeam && team === ONLY_ME
   const picked = teams.some((t) => t.id === team) ? team : ""
 
   const { year, month } = monthOf(day)
@@ -141,6 +154,19 @@ function CalendarSection({
   const q = useOnCallSchedule(iso(days[0]), iso(days[days.length - 1]), {
     team: picked,
   })
+  const shown = useMemo(
+    () => (q.data && mine && me.id != null ? onlyOf(q.data, me.id) : q.data),
+    [q.data, mine, me.id]
+  )
+  const noTurns =
+    mine &&
+    shown !== undefined &&
+    !shown.spans.some(
+      (s) =>
+        dayIn(Date.parse(s.end) - 1, settings.timezone) >= iso(days[0]) &&
+        dayIn(Date.parse(s.start), settings.timezone) <=
+          iso(days[days.length - 1])
+    )
   const shift = (by: number) =>
     setDay(view === "month" ? shiftMonth(day, by) : addDays(day, by * 7))
   const label =
@@ -194,18 +220,21 @@ function CalendarSection({
               {placeOf(settings.timezone)} time
             </Badge>
           )}
-          {teams.length > 1 && (
+          {(teams.length > 1 || inTeam) && (
             <Combobox
               aria-label="Team"
               className="h-8 w-44 shrink-0 text-xs"
-              value={picked || null}
+              value={mine ? ONLY_ME : picked || null}
               onChange={(v) => setTeam(v ?? "")}
-              options={teams.map((t) => ({
-                value: t.id,
-                label: t.name,
-                color: t.color,
-                badge: true,
-              }))}
+              options={[
+                ...(inTeam ? [{ value: ONLY_ME, label: "Only me" }] : []),
+                ...teams.map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                  color: t.color,
+                  badge: true,
+                })),
+              ]}
               noneLabel="All teams"
               placeholder="All teams"
             />
@@ -218,19 +247,24 @@ function CalendarSection({
           />
         </div>
       </div>
+      {noTurns && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          You are not on call in these weeks.
+        </p>
+      )}
       {q.isError ? (
         <QueryError error={q.error} />
-      ) : q.data ? (
+      ) : shown ? (
         <OnCallCalendar
           days={days}
           month={view === "month" ? month : null}
-          schedule={q.data}
+          schedule={shown}
           today={today}
           now={now}
           onOpen={(span) =>
             onOpen(
               span,
-              q.data.teams.find((t) => t.id === span.team_id)
+              shown.teams.find((t) => t.id === span.team_id)
             )
           }
         />

@@ -166,6 +166,8 @@ which objects this team answers for. See [Problems](problems.md#decide-who-is-re
 
 **On call now** shows each team with the person, phone number and email, the standby and who is next. Choose **Grid** or **List**; Danbyte remembers it for you. Until you choose, up to 5 teams are a grid and more are a list.
 
+The **Calendar** below has everybody's turns. Choose a team at the top right, or **Only me** for your own turns in all teams.
+
 ## Take over {#take-over}
 
 Is the person on call sick, or busy for an hour?

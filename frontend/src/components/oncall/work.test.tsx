@@ -228,6 +228,12 @@ describe("the on-call page", () => {
     )
   })
 
+  it("shows the reader's teams after Only me on the schedule", async () => {
+    page("/?tab=work&team=me")
+    await screen.findByText("Open problems")
+    expect(asked().some((p) => p.includes("team=me"))).toBe(false)
+  })
+
   it("says so when nothing is open", async () => {
     work = { ...work, problems: 0, alerts: 0 }
     page()
