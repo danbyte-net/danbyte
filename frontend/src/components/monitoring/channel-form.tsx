@@ -82,10 +82,13 @@ const TEAMS_INFO: Partial<Record<ChannelKind, string>> = {
 
 export function ChannelForm({
   channel,
+  teamId,
   onSaved,
   onCancel,
 }: {
   channel?: NotificationChannel
+  /** A new channel starts as an email channel for this on-call team. */
+  teamId?: string
   onSaved: () => void
   onCancel: () => void
 }) {
@@ -95,7 +98,9 @@ export function ChannelForm({
   const cfg = (channel?.config ?? {}) as Record<string, unknown>
 
   const [name, setName] = useState(channel?.name ?? "")
-  const [kind, setKind] = useState<ChannelKind>(channel?.kind ?? "slack")
+  const [kind, setKind] = useState<ChannelKind>(
+    channel?.kind ?? (teamId ? "email" : "slack")
+  )
   const [minSeverity, setMinSeverity] = useState<MinSeverity>(
     channel?.min_severity ?? "warning"
   )
@@ -147,7 +152,9 @@ export function ChannelForm({
     "config" in fieldErrors && fieldErrors.config.includes("message_thread_id")
   const apiKeyError =
     "config" in fieldErrors && fieldErrors.config.includes("API key")
-  const [teamIds, setTeamIds] = useState(() => idsOf(channel?.oncall_teams))
+  const [teamIds, setTeamIds] = useState(() =>
+    channel || !teamId ? idsOf(channel?.oncall_teams) : [teamId]
+  )
   const [siteIds, setSiteIds] = useState(() => idsOf(channel?.sites))
   const [roleIds, setRoleIds] = useState(() => idsOf(channel?.roles))
   const [tagIds, setTagIds] = useState(() =>
