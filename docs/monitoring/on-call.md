@@ -212,7 +212,7 @@ It also ends when your account is turned off, or when you may no longer see on-c
 | To | Do this |
 |---|---|
 | Let somebody else be on call from now | [**Take over**](#take-over) |
-| Let somebody take a turn | Click the turn on the calendar and press **Cover this turn** |
+| Let somebody take a turn | Click the turn on the calendar and press **Cover this turn**. It must be somebody else than who has the turn |
 | Add a period by hand | **Add shift** |
 | Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |
 

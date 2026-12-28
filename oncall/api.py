@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
+from dataclasses import replace
 from datetime import UTC
 
 from django.db import transaction
@@ -618,7 +619,30 @@ class ShiftSerializer(_PeriodSerializer):
 
     def validate(self, attrs):
         _same_team(self.instance, attrs)
-        return super().validate(attrs)
+        attrs = super().validate(attrs)
+        team, contact, start, end, cover = (
+            attrs[k] if k in attrs else getattr(self.instance, k, None)
+            for k in ("team", "contact", "start", "end", "is_cover"))
+        if cover and self._changes(attrs) and self._has_it(team, contact, start, end):
+            raise serializers.ValidationError(
+                {"contact_id": f"{contact.name} is on call in all of this time already."})
+        return attrs
+
+    def _changes(self, attrs) -> bool:
+        """Whether it is about other people or times. A new note is always fine."""
+        return self.instance is None or any(
+            k in attrs and attrs[k] != getattr(self.instance, k)
+            for k in ("contact", "start", "end", "is_cover"))
+
+    def _has_it(self, team, contact, start, end) -> bool:
+        """Whether ``contact`` is on call all the time without this turn."""
+        rules = roster.load([team], start, end).rules[team.pk]
+        if self.instance is not None:
+            rules = replace(rules, shifts=tuple(
+                s for s in rules.shifts if s.id != self.instance.pk))
+        spans = [s for s in rules.spans(start, end) if s.state != sc.OFF_HOURS]
+        return bool(spans) and all(
+            s.state == sc.ON and s.contact == contact.pk for s in spans)
 
 
 def _in_period(qs, request):

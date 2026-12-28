@@ -243,6 +243,22 @@ class WriteTests(Base):
         self.assertEqual(self.get(f"{A}?contact={self.bo.pk}")["count"], 0)
         self.get(f"{S}?team=x", 400)
 
+    def test_a_cover_by_who_has_the_turn_is_refused(self):
+        team = self.team(members=[self.anna])
+        day = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        day += dt.timedelta(days=2)
+        body = {"team_id": str(team.pk), "start": day.isoformat(), "is_cover": True,
+                "end": (day + dt.timedelta(hours=6)).isoformat()}
+        said = self.post(S, 400, contact_id=str(self.anna.pk), **body)
+        self.assertEqual(said["contact_id"], ["Anna is on call in all of this time already."])
+        cover = self.post(S, contact_id=str(self.bo.pk), note="Dentist", **body)
+        url = f"{S}{cover['id']}/"
+        # Nor by editing it, but its note can be changed.
+        self.assertIn("contact_id", self.patch(url, 400, contact_id=str(self.anna.pk)))
+        self.patch(url, note="Vacation")
+        # Bo has it now, so Anna can take it back.
+        self.post(S, contact_id=str(self.anna.pk), **body)
+
     def test_a_shift_is_in_the_history_of_its_team(self):
         team = self.team()
         row = self.post(S, team_id=str(team.pk), contact_id=str(self.anna.pk), is_cover=True,
