@@ -103,7 +103,7 @@ Let's Encrypt limits how many certificates it gives for one domain. All names in
 
 ## Who may use SSH
 
-Open `danbyte-nsg` in the portal, then **Settings → Inbound security rules**. Change the source of the rule `ssh`, or add a rule for port 22 with your address as source. You change nothing on the server.
+Open `danbyte-nsg` in the portal and choose **Inbound security rules** in its menu. Change the source of the rule `ssh`, or add a rule for port 22 with your address as source. You change nothing on the server.
 
 `danbyte-harden status` says that SSH is open for every address. That is the firewall on the server. Azure's is in front of it.
 
@@ -129,6 +129,9 @@ sudo danbyte-first-boot status
 | **done** | Danbyte is installed |
 | **failed** | It says why. Look at the end of the log: `sudo tail -n 50 /var/lib/danbyte-first-boot/private/install.log`. Then `sudo danbyte-first-boot retry` |
 | Command not found | Wait a minute, the server is starting |
+
+**If Azure says *Changing property 'osProfile.customData' is not allowed*,** there is a Danbyte server in that resource
+group already. It isn't changed. Open the template again and choose **Create new** at **Resource group**.
 
 ## Remove it
 
