@@ -126,6 +126,47 @@ The ODA File Converter also works, but its licence doesn't allow Danbyte to ship
 - bubblewrap needs user namespaces, which Docker's own profiles refuse. Scripts then run with Landlock and Danbyte's own filter.
 - An upgrade from inside a container can't work: the process can't rebuild its image. It would leave a new database with old code.
 
+## The Azure template {#azure-template}
+
+`deploy/azure/` makes the server of [Install in Azure](../getting-started/azure.md).
+
+| File | What |
+|---|---|
+| `azuredeploy.json` | The template, written by hand. Azure makes the form from its parameters |
+| `first-boot.sh` | Installs Danbyte on the VM. The template carries a copy of it: run `python3 deploy/azure/embed.py` after a change |
+
+For a new release, change `danbyteVersion` and `danbyteSha256` in the template. The second is the SHA-256 of the bundle on the release's page. `core/tests_azure_template.py` tests all of it with stand-ins for the downloads and the installer.
+
+**The release is fixed** by its version and its SHA-256, so what is tested is what is installed. The checksum beside the bundle on GitHub only finds a broken download, and whoever could change one could change both.
+
+### First boot
+
+cloud-init writes the script, its settings and a unit, and starts the unit. It doesn't run the installer itself: cloud-init runs a command once, and a restart in the middle would end it. The unit is turned off when it is done or has failed.
+
+- **Half an installation is taken away before another try.** With `manage.py` and `.env` there, `install.sh` takes it for a working one and upgrades it. A complete `.env` stays, because the database may have its password already.
+- **`/etc/danbyte/host-sync.json` says that it is installed.** It is the last file the installer writes. With it there, the installer is never run again.
+- **Limits:** 6 downloads and 4 installations, also counted over restarts. Then it says `failed` until somebody runs `retry`.
+- **needrestart** restarts services after `apt`. The unit has `RefuseManualStop`, so that it isn't one of them.
+- **Under 4 GB of memory,** or with `danbyte` as the name of the person, it stops before the download. That account would get the rights of the person, who can use `sudo`.
+
+### The first password
+
+The installer prints it. cloud-init's log, the journal and the serial console can be read by more people than root, and Azure keeps outputs and custom data. So the unit has no output, and all goes to a log with mode `0600` in a folder with `0700`. Afterwards the script moves the password out of `.env` and the log to a file of its own. That file is deleted an hour after it is first shown, and not at once: Run Command can run the script and still lose the answer. A restart loses the timer, so a rule in `/etc/tmpfiles.d` deletes it at the next start.
+
+Run Command leaves the answer in `/var/lib/waagent/run-command/download/*/stdout`, mode `0600`, and hands it to Azure as the status of the extension. The activity log shows who ran a command. Its documented fields hold no output, but that is not promised. So the page says to change the password at once.
+
+The user `admin` is made before the web server starts, and there is no page to make a first user. So nobody else can take over a new installation.
+
+### Two firewalls
+
+Azure's own decides who reaches port 22. `danbyte-harden` runs with `--allow any --allow-ssh any`, so its firewall closes all other ports but leaves SSH to Azure's. With the same list in both, a person whose address changes would open the one in the portal and still be locked out by the other. SSH takes only keys, and fail2ban blocks who guesses.
+
+It runs after the installer and not through `--harden`, so that a fault there is tried again without another installation. With `-y` nobody has to confirm. A restart in the middle leaves the [way back](hardening.md#the-way-back) armed: the script puts all back first and starts over.
+
+### Names
+
+The site always has a name, because Danbyte can get a certificate from Let's Encrypt for a name and not for an address. `cloudapp.azure.com` isn't on the Public Suffix List, so Let's Encrypt counts the names under it to the limit of `azure.com`, which all customers share. It also means that other hosts under `azure.com` can set cookies that a browser sends to this one. Your own domain avoids both.
+
 ## The database of a new installation {#new-installation}
 
 There are more than 900 migrations, and Django redraws all models after each one: about ten minutes on an empty database.

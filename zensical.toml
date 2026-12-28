@@ -29,6 +29,7 @@ nav = [
     { "From source" = "getting-started/from-source.md" },
     { "Sizing" = "getting-started/sizing.md" },
     { "Docker" = "getting-started/docker.md" },
+    { "Azure" = "getting-started/azure.md" },
     { "First-time setup" = "features/onboarding.md" },
     { "Upgrading" = "getting-started/upgrading.md" },
     { "Upgrade notes" = "getting-started/upgrade-notes.md" },
