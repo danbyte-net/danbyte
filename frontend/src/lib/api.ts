@@ -22879,6 +22879,9 @@ export interface InventoryProfile {
   /** Neighbours may be followed into its ranges (#581); switching it on
    * clears the authorisation unless a new statement comes with it. */
   follow_neighbours: boolean
+  /** Reads a host at the address outside of a static 1:1 NAT rule for its
+   * primary one. On the server only. */
+  use_public_address: boolean
   /** Its own setting; "" = the tenant's. */
   auto_accept: AutoAccept | ""
   /** What the next run accepts: never more than was authorised. */
@@ -23034,6 +23037,8 @@ export interface InventoryHostResult {
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   status: InventoryHostStatus
   transport: InventoryTransport | ""
   /** Each transport considered, in order: skipped (and why) or what it
@@ -23261,6 +23266,8 @@ export interface InventoryScopeHost {
   id: string
   name: string
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   status: InventoryHostStatus | "ready"
   message: string
   credential: { id: string; name: string } | null
@@ -23285,6 +23292,8 @@ export interface PendingHostKey {
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   key_type: string
   fingerprint: string
   first_seen: string | null

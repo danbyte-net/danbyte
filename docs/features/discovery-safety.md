@@ -21,7 +21,8 @@ Under **Scope** you pick what it covers. All that you pick is added together. A 
 | Regions, VRFs, platforms, device types, device roles | The hosts that a [monitoring policy](../monitoring/checks.md#where-checks-apply) on it would cover | Their addresses |
 | Everything in this tenant | All, also those you add later | The same |
 
-- A host is read at its primary address, else at a device's OOB address.
+- A host is read at its primary address, else at a device's OOB address. With **Use the public address** it is read at
+  the [public address](discovery-credentials.md#public-address) of its primary one, if it has one.
 - **Use a monitoring policy's scope** copies a policy's scope. A later change of the policy doesn't change the profile.
 - The tab **Hosts** or **Addresses** shows what would be read, without contacting anything.
 
@@ -44,7 +45,7 @@ These changes need it again:
 - the scope, or **Runs on**;
 - the ports or the engine of a scan, or more nmap probes or a faster timing;
 - one more thing under **What it does**, such as *Installed software*, which signs in;
-- turning on **Follow neighbours**;
+- turning on **Use the public address** or **Follow neighbours**;
 - letting **Accept automatically** or **Map software to its product** do more.
 
 Tick **Authorise again with this statement** if the text still holds. To write one, you need *scan* on the profile.

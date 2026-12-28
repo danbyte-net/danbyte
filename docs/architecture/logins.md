@@ -74,7 +74,9 @@ A NAT rule is weaker ground than the primary IP:
 
 So someone who can't touch a host could give it an address outside that is a computer of their own. What keeps the logins safe:
 
-- **It is never used by itself.** Someone must choose it. Discovery doesn't use it: `address_of` is still the primary IP.
+- **It is never used by itself.** Someone must choose it: a person in Connect, or a discovery profile with
+  [**Use the public address**](discovery.md#public-address). `address_of`, which everything else asks, is still the
+  primary IP.
 - **Only who sees all of it can choose it**: the host, the rule and both its addresses. A rule at a site that the user
   can't see isn't there.
 - **The host key counts for one address.** One accepted for the primary IP says nothing here. A login of the host, or a

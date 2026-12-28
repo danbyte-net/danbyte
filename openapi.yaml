@@ -29214,6 +29214,11 @@ paths:
         accepted key of the same type on its host is refused, never accepted in
         bulk; ids of another tenant or out of the caller's scope count as not
         found. Each acceptance is change-logged.
+
+        ``addresses`` (``{id: address}``, as the list gave them) says for which
+        address: the host's own, or a public one that a NAT rule gives it and the
+        caller may view. One that is neither any more is refused. Without it, the
+        host's own.
       summary: Accept observed SSH host keys
       tags:
       - discovery
@@ -135388,6 +135393,8 @@ components:
           readOnly: true
         follow_neighbours:
           type: boolean
+        use_public_address:
+          type: boolean
         auto_accept:
           oneOf:
           - $ref: '#/components/schemas/AutoAcceptEnum'
@@ -135603,6 +135610,8 @@ components:
           format: uuid
           nullable: true
         follow_neighbours:
+          type: boolean
+        use_public_address:
           type: boolean
         auto_accept:
           oneOf:
@@ -156687,6 +156696,8 @@ components:
           format: uuid
           nullable: true
         follow_neighbours:
+          type: boolean
+        use_public_address:
           type: boolean
         auto_accept:
           oneOf:

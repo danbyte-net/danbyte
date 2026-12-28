@@ -47,6 +47,15 @@ def addresses_q(kind: str, obj) -> Q:
     return Q(**{direct: obj.pk}) | Q(**{f"{fk}__in": ports}) | Q(pk__in=held)
 
 
+def uses(kind: str, obj, ip) -> bool:
+    """Whether ``obj`` uses ``ip``, whose interfaces are loaded."""
+    direct, via_iface, slots = _KINDS[kind]
+    iface, owner = via_iface.split("__")
+    port = getattr(ip, iface)
+    return obj.pk in (getattr(ip, direct), port and getattr(port, owner)) or any(
+        getattr(obj, slot) == ip.pk for slot in slots)
+
+
 def address_total(kind: str, obj) -> int:
     """How many addresses ``obj`` uses."""
     attach_address_counts(kind, [obj])

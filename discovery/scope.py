@@ -42,6 +42,20 @@ host with no accepted SSH key can still be read over WinRM, whose server
 certificate is verified instead. ``Target.extra["skipped"]`` says why each
 transport not tried was left out.
 
+A profile with ``use_public_address`` reads a host at the outside address of its
+primary one, by a static 1:1 NAT rule in force (``monitoring.connect_addresses``),
+from the server only. Without one it is the primary address as ever; with
+several nobody said which, so the host is left alone (``no_address``). Whoever
+writes NAT rules need not be allowed to change the host, so there:
+
+* the addresses inside and outside both have to pass the rules above;
+* the host key has to be accepted for that very address and port by a person,
+  never on first use (:mod:`discovery.runner`);
+* WinRM is left out: the name its certificate is checked for would come from the
+  record of the outside address;
+* a person's run only knows the rules and addresses that person may view;
+* all of it is worked out again just before each connection (``only``).
+
 Hosts that pass carry their logins (``monitoring.credentials``: the host's
 own credential, the profile's pinned shared credential, then matching
 shared credentials) and accepted keys; the secret is resolved later, at
@@ -67,6 +81,16 @@ KIND_TRANSPORT = {k: t for t, k in TRANSPORT_KINDS}
 TRANSPORT_LABELS = {"ssh_key": "SSH key", "ssh_password": "SSH password",
                     "winrm": "WinRM HTTPS"}
 OUTPOST_NO_WINRM = "Outposts read over SSH only"
+PUBLIC_NO_WINRM = "WinRM is not used at a public address"
+#: Where a host is read at its public address: which of the two was refused,
+#: and what to do about a key.
+PUBLIC_SAYS = {"exempt": "Its public address is exempt from discovery.",
+               "denied": "Its public address is in a deny subnet.",
+               "blocked": "The server's target policy refuses its public address."}
+PUBLIC_SEVERAL = ("It has more than one public address, so Discovery does not know which one to "
+                  "use.")
+PUBLIC_NO_KEY = "The SSH host key is not accepted for the public address"
+PUBLIC_ACCEPT = "Run the profile once, then accept the key under Host keys."
 NO_USER_NAME = "The login has no username."
 LINK_LOCAL = "Link-local (cloud metadata) addresses are never discovered."
 #: Never a Discovery target, whatever the target policy or its allowlist
@@ -121,6 +145,9 @@ class Target:
     logins: list = field(default_factory=list)
     known_hosts: bytes | None = None
     extra: dict = field(default_factory=dict)
+    #: Read at its public address: the host's own one. ``address`` is then the
+    #: one outside.
+    inside: str = ""
 
 
 def _nets(rows) -> list[tuple]:
@@ -138,7 +165,64 @@ def _in(addr, nets, vrf_id=None, *, any_vrf=False) -> bool:
                and (any_vrf or v == vrf_id) for net, v in nets)
 
 
-def _host_querysets(profile, user=None):
+class Limits:
+    """What must not be contacted in ``tenant``, whoever asks: read once, asked
+    for every address."""
+
+    def __init__(self, tenant, *, deny_subnets, outpost: bool = False):
+        from api.models import Prefix
+        from monitoring.models import MonitoringDenySubnet
+
+        self.outpost = outpost
+        self.exempt = _nets(Prefix.objects.filter(tenant=tenant, scan_exempt=True)
+                            .values_list("cidr", "vrf_id"))
+        self.deny_any = _nets((c, None) for c in deny_subnets or [])
+        self.deny_vrf = _nets(MonitoringDenySubnet.objects.filter(tenant=tenant)
+                              .values_list("cidr", "vrf_id"))
+
+    def refuses(self, ip, host=None) -> tuple[str, str]:
+        """``(status, message)`` for ``ip`` of ``host``; ``("", "")`` when it may
+        be contacted."""
+        from danbyte_checks import netguard
+
+        address = str(ip.ip_address).split("/")[0]
+        try:
+            addr = ipaddress.ip_address(address)
+        except ValueError:
+            return "no_address", "The address is not valid."
+        if link_local(addr):
+            return "blocked", LINK_LOCAL
+        if ip.scan_exempt or (host is not None and host.scan_exempt) \
+                or (ip.prefix_id and ip.prefix.scan_exempt) or _in(addr, self.exempt, ip.vrf_id):
+            return "exempt", "Exempt from discovery."
+        if _in(addr, self.deny_any, any_vrf=True) or _in(addr, self.deny_vrf, ip.vrf_id):
+            return "denied", "In a deny subnet."
+        if not self.outpost and netguard.target_blocked(address):
+            return "blocked", "The server's target policy refuses this address."
+        return "", ""
+
+    def refuses_public(self, ip) -> tuple[str, str]:
+        """The same for the outside address of a host, which may be written down
+        as another machine's."""
+        from .services import host_of
+
+        status, message = self.refuses(ip, host_of(ip)[1])
+        return status, PUBLIC_SAYS.get(status, message)
+
+
+def public_addresses(profile, hosts, user) -> dict:
+    """``{(kind, id): [IPAddress]}`` for the hosts ``profile`` reads at a public
+    address; empty without the switch, and on Outposts, which are there to reach
+    the address inside."""
+    from monitoring.connect_addresses import outside_of
+
+    if not profile.use_public_address or profile.runs_on != "server":
+        return {}
+    return outside_of(profile.tenant, hosts, user)
+
+
+def _host_querysets(profile, user=None, only=None):
+    """``only``: ``(kind, id)`` of the one host that is asked about."""
     from api.models import Device, VirtualMachine
 
     tenant = profile.tenant
@@ -154,6 +238,10 @@ def _host_querysets(profile, user=None):
 
         devices = rbac.restrict_queryset(devices, user, tenant, "device", "view")
         vms = rbac.restrict_queryset(vms, user, tenant, "virtualmachine", "view")
+    if only is not None:
+        kind, pk = only
+        devices = devices.filter(pk=pk) if kind == "device" else devices.none()
+        vms = vms.filter(pk=pk) if kind == "virtual_machine" else vms.none()
 
     def by_prefix(qs, ip_fields):
         if not prefixes:
@@ -218,7 +306,8 @@ OUTSIDE = "No login for this host: the profile's own doesn't cover it."
 MOVED = "The SSH host key was accepted for another address or port"
 
 
-def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Target]:
+def resolve(profile, *, user=None, now=None, outpost: bool = False,
+            only=None) -> list[Target]:
     """Every host in ``profile``'s scope as a :class:`Target`, skipped ones
     with their reason. At most :data:`MAX_HOSTS` (the rest are dropped and
     the run reports it).
@@ -226,32 +315,29 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
     ``outpost``: the hosts are read by Outposts, not the server. The
     server's target policy is then not the one that applies (the Outpost
     applies its own, as it does to checks), and WinRM is left out: an
-    Outpost reads over SSH only."""
-    from api.models import Prefix
-    from danbyte_checks import netguard
+    Outpost reads over SSH only.
+
+    ``only``: ``(kind, id)``, just that host, if it is in the scope."""
     from monitoring.credentials import MAX_TRIES, CredentialResolver
     from monitoring.host_key_trust import accepted_at
-    from monitoring.models import MonitoringDenySubnet, SSHHostKey
+    from monitoring.models import SSHHostKey
 
     from .models import DiscoverySettings
 
     tenant = profile.tenant
     now = now or timezone.now()
-    devices, vms = _host_querysets(profile, user)
+    devices, vms = _host_querysets(profile, user, only)
     hosts = [("device", d) for d in devices[:MAX_HOSTS + 1]]
     hosts += [("virtual_machine", v) for v in vms[:MAX_HOSTS + 1 - len(hosts)]]
 
-    exempt_nets = _nets(Prefix.objects.filter(tenant=tenant, scan_exempt=True)
-                        .values_list("cidr", "vrf_id"))
     settings_row = DiscoverySettings.for_tenant(tenant)
-    deny_any = _nets((c, None) for c in settings_row.deny_subnets or [])
+    limits = Limits(tenant, deny_subnets=settings_row.deny_subnets, outpost=outpost)
+    public = {} if outpost else public_addresses(profile, hosts[:MAX_HOSTS], user)
     on, off = transports(settings_row)
     if outpost and "winrm" in on:
         on.remove("winrm")
         off["winrm"] = OUTPOST_NO_WINRM
     kinds = tuple(k for t, k in TRANSPORT_KINDS if t in on)
-    deny_vrf = _nets(MonitoringDenySubnet.objects.filter(tenant=tenant)
-                     .values_list("cidr", "vrf_id"))
     in_maintenance = _open_maintenance(tenant, now)
 
     dev_ids = [h.pk for k, h in hosts if k == "device"]
@@ -276,24 +362,18 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
             t.skip, t.message = "no_address", "No primary address."
             continue
         t.address = str(ip.ip_address).split("/")[0]
-        try:
-            addr = ipaddress.ip_address(t.address)
-        except ValueError:
-            t.skip, t.message = "no_address", "The address is not valid."
+        t.skip, t.message = limits.refuses(ip, host)
+        if t.skip:
             continue
-        if link_local(addr):
-            t.skip, t.message = "blocked", LINK_LOCAL
+        outside = public.get((kind, host.pk), ())
+        if len(outside) > 1:
+            t.skip, t.message = "no_address", PUBLIC_SEVERAL
             continue
-        if host.scan_exempt or ip.scan_exempt or (ip.prefix_id and ip.prefix.scan_exempt) \
-                or _in(addr, exempt_nets, ip.vrf_id):
-            t.skip, t.message = "exempt", "Exempt from discovery."
-            continue
-        if _in(addr, deny_any, any_vrf=True) or _in(addr, deny_vrf, ip.vrf_id):
-            t.skip, t.message = "denied", "In a deny subnet."
-            continue
-        if not outpost and netguard.target_blocked(t.address):
-            t.skip, t.message = "blocked", "The server's target policy refuses this address."
-            continue
+        if outside:
+            t.inside, t.address = t.address, str(outside[0].ip_address).split("/")[0]
+            t.skip, t.message = limits.refuses_public(outside[0])
+            if t.skip:
+                continue
         label = "api.device" if kind == "device" else "api.virtualmachine"
         if (label, str(host.pk)) in in_maintenance:
             t.skip, t.message = "maintenance", "In an open maintenance event."
@@ -301,8 +381,12 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
         # The resolver's order: the host's own, the pinned one, the matching
         # shared ones; a key before a password within each.
         # An SSH login without a user name is never guessed (no root).
-        logins, nameless = [], []
-        for x in resolver.logins(host):
+        logins, nameless, kept = [], [], resolver.logins(host)
+        no_winrm = bool(t.inside) and "winrm" in on
+        winrm_only = no_winrm and kept and all(x.kind == WINRM_KIND for x in kept)
+        if no_winrm:
+            kept = [x for x in kept if x.kind != WINRM_KIND]
+        for x in kept:
             unnamed = x.kind in SSH_KINDS and not (x.credential.username or "").strip()
             (nameless if unnamed else logins).append(x)
         logins = logins[:MAX_TRIES]
@@ -312,12 +396,17 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
                      "reason": NO_USER_NAME} for x in nameless[:MAX_TRIES]]
         have = {KIND_TRANSPORT.get(x.kind) for x in [*logins, *nameless]}
         skipped += [{"transport": tr, "outcome": "skipped", "reason": "No login"}
-                    for tr in on if tr not in have]
+                    for tr in on if tr not in have and not (no_winrm and tr == "winrm")]
+        if no_winrm:
+            skipped.append({"transport": "winrm", "outcome": "skipped",
+                            "reason": PUBLIC_NO_WINRM})
         t.extra["server_name"] = (getattr(ip, "dns_name", "") or "").strip()
         if not logins:
             t.skip, t.message = "no_credential", NO_USER_NAME if nameless else \
                 (OUTSIDE if profile.shared_credential_id and not profile.login_beyond_scope
                  else "No login for this host on a transport that is on.")
+            if winrm_only:
+                t.message = f"{PUBLIC_NO_WINRM}, and this host has no SSH login."
             t.extra["skipped"] = skipped
             continue
         accepted = [(key.key_type, key.public_key, port)
@@ -332,12 +421,15 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
             t.extra["no_key"] = True
             # Then it isn't a first key: a person has to look at it.
             t.extra["declared"] = (kind, host.pk) in declared
-            why = MOVED if t.extra["declared"] else "No accepted SSH host key"
+            why = PUBLIC_NO_KEY if t.inside else (
+                MOVED if t.extra["declared"] else "No accepted SSH host key")
             skipped += [{"transport": KIND_TRANSPORT[x.kind], "outcome": "skipped",
                          "reason": why} for x in logins if x not in rest]
             if not rest:
                 t.logins, t.credential = logins, logins[0].credential
                 t.skip, t.message = "host_key_refused", f"{why}."
+                if t.inside:
+                    t.message = f"{why}. {PUBLIC_ACCEPT}"
                 t.extra["skipped"] = skipped
                 continue
             logins = rest

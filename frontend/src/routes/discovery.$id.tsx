@@ -384,6 +384,14 @@ function Overview({
   const reads = p.kinds.includes("inventory")
   const schedule: KvRow[] = [
     { label: "Runs on", value: runsOnLabel(p) },
+    ...(p.runs_on === "server"
+      ? [
+          {
+            label: "Use the public address",
+            value: p.use_public_address ? "Yes" : "No",
+          },
+        ]
+      : []),
     { label: "Schedule", value: scheduleLabel(p) },
     {
       label: "Accept automatically",

@@ -9,6 +9,10 @@ Run now still holds ``scan`` on it. The scope is resolved then too
 (``scope.resolve``), so a host that left the tenant, became exempt or went
 into maintenance since is not contacted.
 
+A host that is read at its public address (``scope``) is looked up once more
+just before each connection to it (:func:`_still_there`): a run can last hours,
+and the rule that led there may be gone or changed.
+
 Credentials are resolved from the secret store at this point, held in
 memory for the connection and dropped; nothing secret is written to the
 run, its host results or the log.
@@ -20,7 +24,7 @@ import logging
 from datetime import datetime, time, timedelta
 from functools import partial
 
-from django.db import transaction
+from django.db import close_old_connections, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -36,6 +40,10 @@ OPEN = ("queued", "running")
 #: Host results that mean "left alone by a rule", not "something is wrong".
 DELIBERATE = ("exempt", "denied", "maintenance")
 OUTSIDE_WINDOW = "Outside the profile's window."
+PUBLIC_OTHER_KEY = ("The public address shows another SSH host key than the accepted one. Another "
+                    "machine may answer there: check the NAT rule before anybody accepts it.")
+ADDRESS_CHANGED = ("Its public address changed while the run was going, so no login was sent. Run "
+                   "again.")
 
 
 class RunRefused(Exception):
@@ -232,23 +240,76 @@ def login_dicts(creds) -> list[dict]:
             for login, cred in creds]
 
 
+def _still_there(run_id, kind: str, host_id, address: str) -> tuple[str, str, bytes | None]:
+    """``(status, message, known_hosts)`` for a public address about to be
+    dialled, all worked out again from nothing: the run and its profile, the
+    rights of whoever started it, the rule, the limits and the accepted keys.
+    ``status`` is "" only when the login may go to ``address``."""
+    from . import scope
+    from .models import InventoryRun
+
+    run = InventoryRun.objects.select_related(
+        "profile__tenant", "profile__shared_credential", "started_by").filter(
+        pk=run_id, status="running").first()
+    reason = "The run is over." if run is None else _still_allowed(run, window=False)
+    if reason:
+        return "failed", reason, None
+    now = scope.resolve(run.profile, only=(kind, host_id),
+                        user=run.started_by if run.trigger == "manual" else None)
+    if not now or (not now[0].skip and (now[0].address != address or not now[0].inside)):
+        return "failed", ADDRESS_CHANGED, None
+    if now[0].skip:
+        return now[0].skip, now[0].message, None
+    return "", "", now[0].known_hosts
+
+
+async def _apart(fn, *args):
+    """``fn`` in a thread with a database connection of its own: the event loop
+    of a run may not ask the database itself."""
+
+    def call():
+        close_old_connections()
+        try:
+            return fn(*args)
+        finally:
+            connections.close_all()
+
+    return await asyncio.to_thread(call)
+
+
 async def _read_all(work: list, concurrency: int, timeout: float, collect, observe,
-                    collect_winrm=None):
+                    collect_winrm=None, run_id=None):
     """``work``: ``(target, mode)`` - ``read`` tries the target's logins in
     order (``danbyte_checks.inventory.read_with_logins``,
     the loop Outposts run too), ``observe`` only reads the host key (a key
     exchange, no login). Returns ``(target, result, observed, login,
     attempts)``."""
-    from danbyte_checks.inventory import read_with_logins
+    from danbyte_checks.inventory import InventoryResult, read_with_logins
 
     sem = asyncio.Semaphore(concurrency)
+
+    async def there(target):
+        return await _apart(_still_there, run_id, target.kind, target.host.pk, target.address)
+
+    def checked(target):
+        """``collect`` for a public address: what is dialled is what was checked."""
+
+        async def get(address, **kw):
+            status, message, known = await there(target)
+            if status:
+                return InventoryResult(status, message)
+            kw.pop("first_use", None)
+            return await collect(address, **{**kw, "known_hosts": known})
+
+        return get
 
     async def read(target):
         creds = target.extra["creds"]
         result, observed, used, tried = await read_with_logins(
             target.address, login_dicts(creds), known_hosts=target.known_hosts,
-            first_use=bool(target.extra.get("first_use")), timeout=timeout,
-            collect=collect, observe=observe, collect_winrm=collect_winrm,
+            first_use=bool(target.extra.get("first_use")) and not target.inside,
+            timeout=timeout, collect=checked(target) if target.inside else collect,
+            observe=observe, collect_winrm=None if target.inside else collect_winrm,
             server_name=target.extra.get("server_name") or "")
         return target, result, observed, creds[used][0] if used is not None else None, tried
 
@@ -256,6 +317,12 @@ async def _read_all(work: list, concurrency: int, timeout: float, collect, obser
         async with sem:
             if mode == "observe":
                 port = target.extra.get("port") or 22
+                if target.inside:
+                    status, message, _known = await there(target)
+                    if status not in ("", target.skip):
+                        target.skip, target.message = status, message
+                        target.extra["not_asked"] = True
+                        return target, None, None, None, []
                 return target, None, await observe(target.address, port=port,
                                                    timeout=min(timeout, 10)), None, []
             return await read(target)
@@ -321,7 +388,8 @@ def run_outcome(rows) -> str:
     * ``ok`` - every host was read or left alone on purpose;
     * ``nothing_read`` - no host was logged in to, because each was left
       alone before a login (no credential, no accepted key, no address …):
-      nothing failed, there was nothing to read with;
+      nothing failed, there was nothing to read with. Or a scan of ports that
+      no address answered;
     * ``failed`` - logins were tried and none read;
     * ``partial`` - some read, some not.
     """
@@ -360,13 +428,16 @@ SUMMARY_LABELS = {
 
 def summary(counts: dict) -> str:
     """One line by reason: "61 without a credential, 3 unreachable"."""
-    parts = []
+    parts, labels = [], dict(SUMMARY_LABELS)
     if "step" in counts and counts.get("found"):
         parts.append(f"{counts['found']} neighbours found")
     if "services" in counts:
         # A service scan.
+        labels["unreachable"] = "without an answer"
         if counts.get("ok"):
             parts.append(f"{counts['ok']} scanned")
+        elif counts.get("unreachable"):
+            parts.append("Nothing answered")
         parts.append(f"{counts.get('services', 0)} open ports")
         if counts.get("new"):
             parts.append(f"{counts['new']} new")
@@ -374,7 +445,7 @@ def summary(counts: dict) -> str:
             parts.append(f"{counts['gone']} closed since")
     elif counts.get("ok"):
         parts.append(f"{counts['ok']} read")
-    for status, label in SUMMARY_LABELS.items():
+    for status, label in labels.items():
         n = counts.get(status)
         if n:
             parts.append(f"{n} {label}")
@@ -444,9 +515,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
 
         counts, errors = services.execute(run, profile, user=user, now=now, scanner=scanner)
         rows = list(InventoryHostResult.objects.filter(run=run).values_list("status", flat=True))
-        # "failed" was contacted (or meant to be); the rest are rules.
-        status = run_outcome([(st, st == "failed") for st in rows]) if rows else (
-            "failed" if errors else "ok")
+        status = services.outcome(rows) if rows else ("failed" if errors else "ok")
         InventoryRun.objects.filter(pk=run.pk).update(
             status=status, finished_at=timezone.now(), counts=counts, errors=errors[:50])
         after_run(run.pk)
@@ -472,7 +541,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
     timeout = host_timeout(profile)
     try:
         results = asyncio.run(_read_all(work, concurrency, timeout, collect, observe,
-                                        collect_winrm)) if work else []
+                                        collect_winrm, run.pk)) if work else []
     finally:
         # The secrets go with the work list.
         for t, _mode in work:
@@ -550,11 +619,15 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
     first_use, why_not = _first_use_allowed(run, user)
     if why_not:
         errors.append(why_not)
+    if first_use and any(t.inside and t.extra.get("no_key") for t in targets):
+        errors.append("New host keys are not accepted by themselves at a public address. "
+                      "Accept them under Host keys.")
     key_sites = _key_sites(user, tenant) if first_use else None
     work = []
     for t in targets:
+        # Never at a public address: a NAT rule is no word of the host's own.
         if t.skip == "host_key_refused" and t.extra.get("no_key") and first_use \
-                and not t.extra.get("declared") \
+                and not t.inside and not t.extra.get("declared") \
                 and (key_sites is None or getattr(t.host, "site_id", None) in key_sites):
             t.skip, t.message = "", ""
             t.extra["first_use"] = True
@@ -599,13 +672,18 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
     tenant = run.tenant
     status, message = (t.skip, t.message) if r is None else (r.status, r.message)
     row = InventoryHostResult(
-        tenant=tenant, run=run, address=t.address, status=status or "failed",
+        tenant=tenant, run=run, address=t.address, inside_address=t.inside,
+        status=status or "failed",
         message=(message or "")[:300], finished_at=timezone.now(),
         transport=transport if r is not None else "",
         credential_source=(credential_source or "")[:140],
         attempts=[*t.extra.get("skipped", []), *tried][:10], engine=engine[:64],
         **{t.kind: t.host})
-    if r is not None and t.extra.get("first_use") and r.host_key:
+    if t.inside and (r is None or r.status == "host_key_refused") \
+            and row.status == "host_key_refused" and not t.extra.get("not_asked"):
+        if observed or r is None:
+            row.status, row.message = _public_key_says(tenant, t, observed)
+    if r is not None and t.extra.get("first_use") and not t.inside and r.host_key:
         try:
             row.key_first_use = _accept_first_use(
                 run, tenant, t.host, r.host_key, user, t.address, t.extra.get("ssh_port") or 22)
@@ -653,6 +731,25 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
         # the host's own view; the run's errors name no host.
         counts[row.status] = counts.get(row.status, 0) + 1
     return row
+
+
+def _public_key_says(tenant, t, observed) -> tuple[str, str]:
+    """``(status, message)`` for a host whose key keeps the login from its public
+    address, from the key it showed there: what to do next."""
+    from monitoring.models import SSHHostKey
+
+    from .scope import PUBLIC_NO_KEY
+
+    if not observed:
+        return "unreachable", (
+            f"No SSH answer at the public address on port {t.extra.get('port') or 22}. Check the "
+            "firewall or security group in front of it, then run again.")
+    accepted = SSHHostKey.objects.filter(
+        tenant=tenant, uploaded=True, key_type=observed.get("key_type") or "",
+        **{t.kind: t.host}).values_list("fingerprint_sha256", flat=True)
+    if accepted and observed.get("fingerprint") not in accepted:
+        return "host_key_refused", PUBLIC_OTHER_KEY
+    return "host_key_refused", f"{PUBLIC_NO_KEY}. Accept it under Host keys, then run again."
 
 
 def new_read() -> dict:

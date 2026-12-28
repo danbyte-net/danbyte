@@ -30,6 +30,11 @@ import {
   kindsLabel,
 } from "@/components/discovery/profile-kinds"
 import { InfoTip } from "@/components/ui/info-tip"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { PackageCveBadge } from "@/components/vulnerabilities/badges"
 
 // Built-in discovery (#451 B2): the one column factory per discovery table -
@@ -461,6 +466,30 @@ function HostLink({
   return dash
 }
 
+/** The address that is used, marked when that is the public one of the host. */
+function ReadAddress({
+  row,
+}: {
+  row: { address: string; inside_address?: string }
+}) {
+  if (!row.address) return dash
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className="font-mono text-xs">{row.address}</span>
+      {row.inside_address && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Badge variant="outline">NAT</Badge>
+          </TooltipTrigger>
+          <TooltipContent>
+            The public address of {row.inside_address}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </span>
+  )
+}
+
 const statusFacet = <T extends { status: string }>() => ({
   kind: "enum" as const,
   label: "Status",
@@ -508,12 +537,7 @@ export function buildInventoryHostResultColumns(
       id: "address",
       accessorKey: "address",
       header: ({ column }) => <SortHeader column={column} label="Address" />,
-      cell: ({ row }) =>
-        row.original.address ? (
-          <span className="font-mono text-xs">{row.original.address}</span>
-        ) : (
-          dash
-        ),
+      cell: ({ row }) => <ReadAddress row={row.original} />,
       meta: { label: "Address" },
     },
     {
@@ -649,7 +673,7 @@ export function buildInventoryHostResultColumns(
       enableSorting: false,
       cell: ({ row }) =>
         row.original.message ? (
-          <span className="line-clamp-1 text-xs text-muted-foreground">
+          <span className="block min-w-64 text-xs whitespace-normal text-muted-foreground">
             {row.original.message}
             {row.original.can_accept_key &&
               ` ${row.original.can_accept_key} can accept it.`}
@@ -707,12 +731,7 @@ export function buildInventoryScopeHostColumns(
       id: "address",
       accessorKey: "address",
       header: ({ column }) => <SortHeader column={column} label="Address" />,
-      cell: ({ row }) =>
-        row.original.address ? (
-          <span className="font-mono text-xs">{row.original.address}</span>
-        ) : (
-          dash
-        ),
+      cell: ({ row }) => <ReadAddress row={row.original} />,
       meta: { label: "Address" },
     },
     {
@@ -738,6 +757,21 @@ export function buildInventoryScopeHostColumns(
       header: ({ column }) => <SortHeader column={column} label="State" />,
       cell: ({ row }) => <HostStatusBadge status={row.original.status} />,
       meta: { label: "State", facet: statusFacet<InventoryScopeHost>() },
+    },
+    {
+      id: "message",
+      accessorKey: "message",
+      header: "Detail",
+      enableSorting: false,
+      cell: ({ row }) =>
+        row.original.message ? (
+          <span className="block min-w-64 text-xs whitespace-normal text-muted-foreground">
+            {row.original.message}
+          </span>
+        ) : (
+          dash
+        ),
+      meta: { label: "Detail" },
     },
   ]
   if (opts.exemptAction) {
@@ -786,12 +820,7 @@ export function buildPendingHostKeyColumns(): ColumnDef<
       id: "address",
       accessorKey: "address",
       header: ({ column }) => <SortHeader column={column} label="Address" />,
-      cell: ({ row }) =>
-        row.original.address ? (
-          <span className="font-mono text-xs">{row.original.address}</span>
-        ) : (
-          dash
-        ),
+      cell: ({ row }) => <ReadAddress row={row.original} />,
       meta: { label: "Address" },
     },
     {

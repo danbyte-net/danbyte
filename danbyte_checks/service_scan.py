@@ -376,12 +376,25 @@ async def _danbyte(address: str, port: int, limiter: RateLimiter, *, tls: bool,
             "confidence": "high" if version else "medium"}
 
 
+def _is_answer(exc) -> bool:
+    """Whether a failed connection was the host saying no, not silence."""
+    return isinstance(exc, (ConnectionError, ssl.SSLError))
+
+
+def silent(address: str, ports: int) -> HostResult:
+    """The result of a host that said nothing, not even no."""
+    where = "the port" if ports == 1 else f"any of the {ports} ports"
+    return HostResult(address, "unreachable", f"Nothing answered on {where}. The host may be "
+                                              "off, or a firewall drops the connections.")
+
+
 async def probe_port(address: str, port: int, limiter: RateLimiter, *,
                      connect_timeout: float = CONNECT_TIMEOUT,
                      greeting_seconds: float = GREETING_SECONDS,
                      http_seconds: float = HTTP_SECONDS,
-                     observe_key=None) -> PortResult | None:
-    """Probe one port; ``None`` when it is not open."""
+                     observe_key=None, heard: set | None = None) -> PortResult | None:
+    """Probe one port; ``None`` when it is not open. A port where anything came
+    back, a refusal too, is added to ``heard``."""
     await limiter.acquire()
     tls = port in TLS_PORTS
     writer = None
@@ -391,7 +404,9 @@ async def probe_port(address: str, port: int, limiter: RateLimiter, *,
                                     server_hostname="" if tls else None,
                                     ssl_handshake_timeout=connect_timeout + 3 if tls else None),
             connect_timeout + (3 if tls else 0))
-    except (OSError, TimeoutError, ssl.SSLError, ValueError):
+    except (OSError, TimeoutError, ssl.SSLError, ValueError) as exc:
+        if heard is not None and _is_answer(exc):
+            heard.add(port)
         if not tls:
             return None
         # Open but not TLS (or a TLS failure): fall back to a plain greeting.
@@ -399,7 +414,9 @@ async def probe_port(address: str, port: int, limiter: RateLimiter, *,
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port),
                                                     connect_timeout)
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError) as exc:
+            if heard is not None and _is_answer(exc):
+                heard.add(port)
             return None
         tls = False
     result = PortResult(port=port)
@@ -454,13 +471,17 @@ async def scan_host(address: str, ports: list[int], limiter: RateLimiter, *,
         return HostResult(address, "blocked", "The target policy refuses this address.")
     sem = asyncio.Semaphore(max(1, min(port_concurrency, PORT_CONCURRENCY)))
     before = limiter.count
+    heard: set[int] = set()
 
     async def one(p):
         async with sem:
-            return await probe_port(address, p, limiter, observe_key=observe_key, **timeouts)
+            return await probe_port(address, p, limiter, observe_key=observe_key, heard=heard,
+                                    **timeouts)
 
-    found = await asyncio.gather(*(one(p) for p in ports[:MAX_PORTS]))
-    out = HostResult(address, open=[r for r in found if r is not None])
+    ports = ports[:MAX_PORTS]
+    found = [r for r in await asyncio.gather(*(one(p) for p in ports)) if r is not None]
+    out = HostResult(address, open=found) if found or heard or not ports \
+        else silent(address, len(ports))
     out.connects = limiter.count - before
     return out
 

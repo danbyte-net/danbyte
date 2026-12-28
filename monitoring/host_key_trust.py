@@ -34,9 +34,10 @@ def host_filter(host) -> dict:
 
 
 def address_of(host) -> str:
-    """Where Danbyte reaches ``host``: its primary address, else a device's
-    out-of-band one. The one rule the terminal and Discovery use too. A lone
-    address is itself."""
+    """Where Danbyte reaches ``host`` unless somebody says otherwise: its primary
+    address, else a device's out-of-band one. A lone address is itself. Who can
+    say otherwise, for an address that isn't the host's own: a person in Connect
+    and a discovery profile (:mod:`monitoring.connect_addresses`)."""
     if "ip_address" in host_filter(host):
         return bare(host.ip_address)
     for name in ("primary_ip", "oob_ip"):
@@ -81,11 +82,11 @@ class Reach:
             shared_credential__kind__in=SSH_KINDS).values_list("shared_credential__port", flat=True)
         return sorted({22, *self.of_logins(host), *(p or 22 for p in chosen)})[:MAX_PORTS]
 
-    def counts_here(self, key) -> bool:
-        """Whether ``key`` is accepted where its machine is reached now, on
-        every port its logins use."""
+    def counts_here(self, key, address: str = "") -> bool:
+        """Whether ``key`` is accepted at ``address`` (where its machine is
+        reached now), on every port its logins use."""
         host = key.host
-        address = address_of(host)
+        address = bare(address) or address_of(host)
         have = {a.port for a in key.acceptances.all()
                 if not a.checks_only and bare(a.address) == address}
         return bool(address) and have >= self.of_logins(host)
@@ -151,10 +152,10 @@ def places_of(key, address: str, ports=None) -> list[tuple[str, int]]:
     return sorted(places | set(_checked(host)))
 
 
-def accepted_already(key) -> bool:
-    """Whether accepting ``key`` once more would change nothing: then there is
-    nothing to ask, or to do."""
-    places = places_of(key, address_of(key.host))
+def accepted_already(key, address: str = "") -> bool:
+    """Whether accepting ``key`` once more, for ``address`` (the machine's
+    present one), would change nothing: then there is nothing to ask, or to do."""
+    places = places_of(key, bare(address) or address_of(key.host))
     have = {(bare(a.address), a.port) for a in key.acceptances.all() if not a.checks_only}
     return key.uploaded and bool(places) and have >= set(places)
 

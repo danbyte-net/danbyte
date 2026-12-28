@@ -38,7 +38,7 @@ import threading
 import xml.etree.ElementTree as ET
 
 from . import fingerprints
-from .service_scan import BANNER_KEEP, MAX_PORTS, HostResult, PortResult, clean
+from .service_scan import BANNER_KEEP, MAX_PORTS, HostResult, PortResult, clean, silent
 
 INTENSITY_RANGE = (0, 5)
 TIMING_RANGE = (2, 4)
@@ -239,6 +239,12 @@ def parse_xml(raw: bytes, addresses) -> list[HostResult]:
                     addr = ""
                 break
         if addr not in wanted:
+            continue
+        states = [(s.get("state") or "", 1) for s in host.iter("state")] + [
+            (x.get("state") or "", _int_attr(x, "count")) for x in host.iter("extraports")]
+        if states and all(state == "filtered" for state, _n in states):
+            # Not even a refusal came back.
+            found.setdefault(addr, silent(wanted[addr], sum(n for _s, n in states)))
             continue
         result = found.setdefault(addr, HostResult(wanted[addr]))
         for port in host.iter("port"):

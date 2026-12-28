@@ -54,6 +54,7 @@ function profile(over: Partial<InventoryProfile> = {}): InventoryProfile {
     nmap_timing: 3,
     runs_on: "server",
     follow_neighbours: false,
+    use_public_address: false,
     auto_accept: "",
     accepts: "off",
     auto_map: "",

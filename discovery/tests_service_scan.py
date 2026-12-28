@@ -332,6 +332,25 @@ class EngineTests(SimpleTestCase):
 # ─── fingerprints ────────────────────────────────────────────────────────────
 
 
+    def _scan_with(self, *answers):
+        """The scan of a host whose ports answer a connection with ``answers``."""
+        with mock.patch("asyncio.open_connection", side_effect=list(answers)):
+            return asyncio.run(ss.scan_host(LOCAL, [22, 80, 3306][:len(answers)],
+                                            ss.RateLimiter(1000)))
+
+    def test_silence_is_not_an_ok(self):
+        r = self._scan_with(TimeoutError(), TimeoutError(), OSError(113, "No route to host"))
+        self.assertEqual((r.status, r.open), ("unreachable", []))
+        self.assertTrue(r.message.startswith("Nothing answered on any of the 3 ports."))
+        again = ss.host_result_from_dict(ss.host_result_as_dict(r), address=LOCAL,
+                                         ports=[22, 80, 3306])
+        self.assertEqual((again.status, again.message), (r.status, r.message))
+
+    def test_a_refusal_is_an_answer(self):
+        r = self._scan_with(TimeoutError(), ConnectionRefusedError())
+        self.assertEqual((r.status, r.open, r.message), ("ok", [], ""))
+
+
 class FingerprintTests(SimpleTestCase):
     def test_recorded_banners(self):
         cases = json.loads((DATA / "service-banners.json").read_text())
@@ -533,6 +552,28 @@ class ScopeAndRunTests(ScanBase):
             object_type="discovery.observedservice").exists())
         self.assertTrue(ChangeLogEntry.objects.filter(
             object_type="discovery.inventoryrun", object_id=str(run.pk)).exists())
+
+    def test_a_run_nobody_answers_says_so(self):
+        self.go(self.p, Fake({"10.0.0.1": [port(22)]}))
+
+        def silent(addresses, plan):
+            return [ss.silent(a, len(plan["ports"])) for a in addresses]
+
+        run = self.go(self.p, silent)
+        self.assertEqual((run.status, run.counts["ok"]), ("nothing_read", 0))
+        self.assertEqual(runner.summary(run.counts),
+                         "Nothing answered, 0 open ports, 1 closed since, 3 without an answer")
+        row = InventoryHostResult.objects.filter(run=run, address="10.0.0.1").get()
+        self.assertEqual(row.status, "unreachable")
+        self.assertIn("Nothing answered on any of the", row.message)
+        self.assertIsNotNone(ObservedService.objects.get().gone_at)
+
+        # Addresses nobody uses are no problem beside one that answers.
+        run = self.go(self.p, lambda addresses, plan: [
+            ss.HostResult(a) if a == "10.0.0.1" else ss.silent(a, 1) for a in addresses])
+        self.assertEqual(run.status, "ok")
+        self.assertEqual(runner.summary(run.counts),
+                         "1 scanned, 0 open ports, 2 without an answer")
 
     def test_closed_port_gets_gone_at_and_comes_back(self):
         self.go(self.p, Fake({"10.0.0.1": [port(22), port(80, service="http", product="")]}))

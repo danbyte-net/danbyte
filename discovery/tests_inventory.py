@@ -246,3 +246,24 @@ class ConnectOptionTests(SimpleTestCase):
                                         known_hosts=b"x", timeout=5))
         self.assertEqual(r.status, inv.AUTH_FAILED)
         self.assertNotIn("hunter2", r.message)
+
+
+class NoAnswerTests(SimpleTestCase):
+    def test_it_says_how_long_it_really_waited(self):
+        """Connecting is given up long before the time for a whole host."""
+        clock = [100.0]
+
+        class Never:
+            async def __aenter__(self):
+                clock[0] += 15.2
+                raise TimeoutError
+
+            async def __aexit__(self, *_exc):
+                return False
+
+        with mock.patch("asyncssh.connect", return_value=Never()) as connect, \
+                mock.patch.object(inv.time, "monotonic", side_effect=lambda: clock[0]):
+            r = asyncio.run(inv.collect("203.0.113.9", timeout=60, username="u", password="p",
+                                        known_hosts=b"203.0.113.9 ssh-ed25519 AAAA"))
+        self.assertEqual(connect.call_args.kwargs["connect_timeout"], 15)
+        self.assertEqual((r.status, r.message), (inv.TIMEOUT, "No answer within 15 s."))

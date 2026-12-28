@@ -101,6 +101,20 @@ class XmlTests(SimpleTestCase):
         # 198.51.100.99 was not asked for and is ignored.
         self.assertNotIn("198.51.100.99", [h.address for h in hosts])
 
+    def test_a_host_with_only_filtered_ports_did_not_answer(self):
+        def scan(*rows):
+            [h] = nm.parse_xml(b'<nmaprun><host><address addr="10.0.0.1" addrtype="ipv4"/>'
+                               b"<ports>" + b"".join(rows) + b"</ports></host></nmaprun>",
+                               ["10.0.0.1"])
+            return h.status
+
+        quiet = b'<port protocol="tcp" portid="22"><state state="filtered"/></port>'
+        rest = b'<extraports state="filtered" count="40"/>'
+        refused = b'<port protocol="tcp" portid="80"><state state="closed"/></port>'
+        self.assertEqual(scan(quiet, rest), "unreachable")
+        self.assertEqual(scan(quiet, rest, refused), "ok")
+        self.assertEqual(scan(), "ok")  # it doesn't say
+
     def test_entities_and_foreign_doctypes_are_refused(self):
         lol = (b'<?xml version="1.0"?><!DOCTYPE nmaprun [<!ENTITY a "aaaa">'
                b'<!ENTITY b "&a;&a;&a;&a;">]><nmaprun>&b;</nmaprun>')
