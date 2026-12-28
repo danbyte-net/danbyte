@@ -232,6 +232,16 @@ describe("on call now", () => {
     await screen.findByRole("table")
   })
 
+  it("keeps Take over in view in the list", async () => {
+    show(
+      <OnCallNowSection
+        teams={many(6).map((t) => ({ ...t, can_take_over: true }))}
+      />
+    )
+    const [button] = await screen.findAllByRole("button", { name: "Take over" })
+    expect(button.closest("td")?.className).toContain("sticky")
+  })
+
   it("keeps what somebody chose", async () => {
     show(<OnCallNowSection teams={many(2)} />)
     fireEvent.click(await screen.findByText("List"))

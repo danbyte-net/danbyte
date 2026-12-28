@@ -197,7 +197,7 @@ function NowTable({ teams }: { teams: OnCallNowTeam[] }) {
           id: "person",
           header: "Person",
           flex: true,
-          className: "min-w-64",
+          className: "min-w-52",
           cell: (t) => <OnCallNowPerson team={t} />,
         },
         ...(teams.some((t) => t.rotation)
@@ -272,6 +272,7 @@ function NowTable({ teams }: { teams: OnCallNowTeam[] }) {
                 id: "actions",
                 header: "",
                 align: "right" as const,
+                stuck: true,
                 cell: (t: OnCallNowTeam) => <TakeOverButtons team={t} />,
               },
             ]
