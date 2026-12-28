@@ -35,6 +35,7 @@ import { isKind, useRules } from "@/components/rules/rules"
 import { RulesList } from "@/components/rules/rules-list"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch, toggled, useKnown, useUrlSet } from "@/lib/url-filters"
+import { cssColor } from "@/lib/utils"
 
 export const Route = createFileRoute("/tags/")({ component: TagsPage })
 
@@ -305,7 +306,7 @@ function buildColumns({
           <span className="inline-flex items-center gap-1.5">
             <span
               className="h-3 w-3 rounded-sm border border-border"
-              style={{ backgroundColor: row.original.color }}
+              style={{ backgroundColor: cssColor(row.original.color) }}
             />
             <span className="font-mono text-xs">{row.original.color}</span>
           </span>

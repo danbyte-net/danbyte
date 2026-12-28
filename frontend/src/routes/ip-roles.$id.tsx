@@ -18,6 +18,7 @@ import { EmbeddedIpTable } from "@/components/embedded-tables"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { useMe } from "@/lib/use-me"
+import { cssColor } from "@/lib/utils"
 
 export const Route = createFileRoute("/ip-roles/$id")({
   component: IpRoleDetail,
@@ -122,7 +123,7 @@ function IpRoleOverview({ role: r }: { role: IPRole }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: r.color }}
+            style={{ backgroundColor: cssColor(r.color) }}
           />
           <span className="font-mono">{r.color}</span>
         </span>

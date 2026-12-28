@@ -27,6 +27,7 @@ import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useUrlSearch } from "@/lib/url-filters"
+import { cssColor } from "@/lib/utils"
 
 export const Route = createFileRoute("/floor-tile-types/")({
   component: FloorTileTypesPage,
@@ -146,7 +147,7 @@ function buildColumns({
           <span className="inline-flex items-center gap-1.5">
             <span
               className="h-3 w-3 rounded-sm border border-border"
-              style={{ backgroundColor: row.original.color }}
+              style={{ backgroundColor: cssColor(row.original.color) }}
             />
             <span className="font-mono text-xs">{row.original.color}</span>
           </span>

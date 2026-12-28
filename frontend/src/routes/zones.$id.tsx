@@ -29,6 +29,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { useMe } from "@/lib/use-me"
+import { cssColor } from "@/lib/utils"
 
 export const Route = createFileRoute("/zones/$id")({
   component: ZoneDetail,
@@ -147,7 +148,7 @@ function ZoneOverview({ zone: z }: { zone: Zone }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: z.color }}
+            style={{ backgroundColor: cssColor(z.color) }}
           />
           <span className="font-mono">{z.color}</span>
         </span>

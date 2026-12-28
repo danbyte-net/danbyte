@@ -24,7 +24,7 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { objCan, useMe } from "@/lib/use-me"
-import { asRecord } from "@/lib/utils"
+import { asRecord, cssColor } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { FiberMap } from "@/components/fiber/fiber-map"
 import type { StrandAnno } from "@/components/fiber/fiber-map"
@@ -295,7 +295,7 @@ function CableOverview({ cable: c }: { cable: Cable }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: c.color }}
+            style={{ backgroundColor: cssColor(c.color) }}
           />
           <span className="font-mono">{c.color}</span>
         </span>
