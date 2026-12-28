@@ -31,8 +31,8 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 ```
 
 - A `state` is `on`, `gap` (nobody can be reached) or `off_hours`.
-- The `reason` of a gap is `nobody` (nothing is planned), `away`, `account_off` (the login of the contact was deleted or turned off) or `no_email`. `contact` is then the person it should have been.
-- `fallback_reason` in `gaps/` says why the fallback can't be reached either: `account_off` or `no_email`.
+- The `reason` of a gap is `nobody` (nothing is planned), `away`, `account_off` (the login of the contact was deleted or turned off), `no_access` (the login may not open this tenant any more) or `no_email`. `contact` is then the person it should have been.
+- `fallback_reason` in `gaps/` says why the fallback can't be reached either: `account_off`, `no_access` or `no_email`.
 - `source` is `rotation`, `shift`, `cover` or `away_cover`. When somebody stands in, `instead_of` is the person who is away.
 - `rotation` is the name of the rotation that a span comes from. Empty for a shift, and in a team that has no names.
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
@@ -80,7 +80,7 @@ In `test/`, `role` is the part of a person in an alert that opens now: `first`, 
 
 | Field | |
 |---|---|
-| `code` | `no_server`, `no_channel`, `account_off`, `no_email`, `away`, `off_hours` or `not_now` |
+| `code` | `no_server`, `no_channel`, `account_off`, `no_access`, `no_email`, `away`, `off_hours` or `not_now` |
 | `blocks` | True: no alert reaches them until it is fixed. False: only not now |
 | `until` | The end of `away` and `off_hours`, and the next turn for `not_now`. Can be empty |
 

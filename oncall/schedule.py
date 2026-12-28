@@ -30,6 +30,8 @@ ON, GAP, OFF_HOURS = "on", "gap", "off_hours"
 ROTATION, SHIFT, COVER, AWAY_COVER = "rotation", "shift", "cover", "away_cover"
 #: Why nobody can be reached.
 NOBODY, AWAY, ACCOUNT_OFF, NO_EMAIL = "nobody", "away", "account_off", "no_email"
+#: The account isn't one of the tenant any more.
+NO_ACCESS = "no_access"
 
 #: How far :meth:`Rules.at` looks for the end of what is now, and back for its
 #: start: a turn is at most 90 days.

@@ -297,6 +297,18 @@ class StepTests(Alerts):
         self.later(16)
         self.assertEqual(self.to(), ["anna", "boss"])
 
+    def test_an_account_that_lost_the_tenant(self):
+        user = self.person("anna")
+        Contact.objects.filter(pk=self.anna.pk).update(user=user)
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["anna"])
+        user.profile.tenants.clear()
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["boss"])
+        self.assertEqual(AlertDelivery.objects.get(status="skipped").error,
+                         "The account may not open this tenant.")
+        self.assertEqual(self.get("/api/oncall/gaps/")[0]["reason"], "no_access")
+
     def test_outside_the_hours(self):
         self.net.hours, self.net.outside_hours = NIGHT, "fallback"
         self.net.save()

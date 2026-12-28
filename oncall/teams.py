@@ -56,7 +56,7 @@ def _said(contacts: dict, reached: dict) -> list[Mention]:
     return [Mention(plain(contacts[pk].name), _address(contacts[pk]),
                     " and ".join(plain(t) for t in teams))
             for pk, teams in reached.items()
-            if pk in contacts and roster.unreachable(contacts[pk]) != sc.ACCOUNT_OFF]
+            if pk in contacts and roster.unreachable(contacts[pk]) in (None, sc.NO_EMAIL)]
 
 
 def on_call(teams, now=None) -> list[Mention]:

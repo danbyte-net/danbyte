@@ -25,10 +25,31 @@ def person(contact) -> dict | None:
             "account_off": contact.account_off, "avatar": avatar_for(contact.user)}
 
 
+def look_up_access(contacts, tenant) -> None:
+    """Whether the accounts of these contacts may still work in ``tenant``, in
+    one query. :func:`unreachable` asks for each that wasn't looked up."""
+    from django.contrib.auth import get_user_model
+
+    from auth_api.people_api import member_q
+
+    contacts = [c for c in contacts if c.user_id]
+    inside = set(get_user_model().objects.filter(
+        pk__in={c.user_id for c in contacts}).filter(member_q(tenant)).values_list(
+        "pk", flat=True)) if contacts else set()
+    for c in contacts:
+        c.has_access = c.user_id in inside
+
+
 def unreachable(contact) -> str | None:
-    """Why this contact can't be reached, or None."""
+    """Why this contact can't be reached, or None. An account that lost the
+    tenant doesn't get its alerts; a contact without an account does."""
     if contact.account_off or (contact.user_id and not contact.user.is_active):
         return sc.ACCOUNT_OFF
+    if contact.user_id:
+        if not hasattr(contact, "has_access"):
+            look_up_access([contact], contact.tenant_id)
+        if not contact.has_access:
+            return sc.NO_ACCESS
     return None if contact.email else sc.NO_EMAIL
 
 
@@ -79,6 +100,7 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     named |= {t.fallback_id for t in teams} | {t.second_id for t in teams}
     contacts = Contact.objects.filter(tenant=tenant).select_related("user__profile").in_bulk(
         [pk for pk in named if pk is not None])
+    look_up_access(contacts.values(), tenant)
     off = {pk: why for pk, c in contacts.items() if (why := unreachable(c))}
     tenant_zone = effective_datetime_values(tenant)["timezone"]
     zones = {t.pk: zone_name(t, tenant_zone) for t in teams}

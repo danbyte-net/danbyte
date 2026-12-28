@@ -158,7 +158,7 @@ class ReachTests(Alerts):
         self.assertEqual(self.reasons(self.bo), [("not_now", False)])
 
     def test_the_personal_mail_settings_change_nothing(self):
-        user = User.objects.create_user("anna", password="x")
+        user = self.person("anna")
         self.change(self.anna, user=user)
         self.login(user)
         r = self.client.put("/api/me/prefs/", {"notify_problems": False}, format="json")

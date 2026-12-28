@@ -24,6 +24,7 @@ from .models import AlertDelivery, OnCallShift, OnCallTeam
 #: How long somebody may take over when nobody comes after the turn.
 LONGEST = dt.timedelta(days=7)
 NOT_REACHED = {sc.ACCOUNT_OFF: "{} can't be reached: the account is turned off.",
+               sc.NO_ACCESS: "{} can't be reached: the account may not open this tenant.",
                sc.NO_EMAIL: "{} can't be reached: no email address."}
 
 

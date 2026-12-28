@@ -86,7 +86,8 @@ AHEAD = dt.timedelta(days=8)
 LAST = 4
 
 ASKING = (Delivery.ON_CALL, Delivery.STANDBY, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
-WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address."}
+WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address.",
+           sc.NO_ACCESS: "The account may not open this tenant."}
 ABOUT_TURNS = (Delivery.BEFORE, Delivery.HANDOVER, Delivery.ENDED)
 MAILS_TURNS = Q(before_mail=True) | Q(handover_mail=True) | Q(end_mail=True)
 ALREADY = "Already has this alert from another team."

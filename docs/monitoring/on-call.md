@@ -108,6 +108,7 @@ The mail looks like one about an alert, and says that it is a test. You can send
 |---|---|
 | **Fix this**: The contact has no email address | Add one to the contact |
 | **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
+| **Fix this**: The Danbyte account may not open this tenant | Give the account the tenant again, or take the person out of the team |
 | **Fix this**: The team is on no email channel | [Add the team to a channel](#mail). A test goes out anyway |
 | **Fix this**: Email is not set up in the settings | [Set up email](../features/email.md) |
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
@@ -235,6 +236,7 @@ Time away counts in every team the person is in. Give the fallback of a team som
 | **Away** | The person is away and nobody covers |
 | **No email** | The contact has no email address |
 | **Account turned off** | The person's Danbyte account is turned off |
+| **No access to this tenant** | The person's Danbyte account may not open this tenant any more |
 
 ## The badge in the top bar
 

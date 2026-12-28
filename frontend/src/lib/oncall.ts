@@ -28,7 +28,8 @@ export interface OnCallContact {
 }
 
 export type OnCallState = "on" | "gap" | "off_hours"
-export type OnCallReason = "account_off" | "no_email" | "away" | "nobody"
+export type OnCallReason =
+  "account_off" | "no_access" | "no_email" | "away" | "nobody"
 export type OnCallSource = "rotation" | "shift" | "cover" | "away_cover"
 
 export interface OnCallNext {
@@ -307,6 +308,7 @@ export interface OnCallReachReason {
     | "no_server"
     | "no_channel"
     | "account_off"
+    | "no_access"
     | "no_email"
     | "away"
     | "off_hours"
@@ -327,6 +329,7 @@ export interface OnCallReach extends OnCallContact {
 
 const REASONS: Record<OnCallReason, string> = {
   account_off: "Account turned off",
+  no_access: "No access to this tenant",
   no_email: "No email",
   away: "Away",
   nobody: "Nobody planned",
@@ -376,6 +379,8 @@ export function reachText(
       return "The team is on no email channel."
     case "account_off":
       return "The Danbyte account is turned off."
+    case "no_access":
+      return "The Danbyte account may not open this tenant."
     case "no_email":
       return "The contact has no email address."
     case "away":

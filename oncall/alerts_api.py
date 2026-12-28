@@ -58,6 +58,7 @@ def mail_problems(teams, now) -> list[dict]:
     kinds = steps.channel_kinds(tenant_id)
     if left := [t for t in teams if not kinds.get(t.pk)]:
         tell("no_channel", left)
+    roster.look_up_access([t.fallback for t in teams], tenant_id)
     if left := [t for t in teams if "email" in kinds.get(t.pk, ())
                 and roster.unreachable(t.fallback)]:
         tell("no_fallback", left)

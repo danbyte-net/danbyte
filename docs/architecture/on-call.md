@@ -51,7 +51,7 @@ The hours of a team follow the same rule. `instant()` is the only place that tur
 
 ## Gaps {#gaps}
 
-A gap is time in the hours of the team when nobody can be reached: `nobody`, `away`, `account_off` or `no_email`.
+A gap is time in the hours of the team when nobody can be reached: `nobody`, `away`, `account_off`, `no_access` (the account lost the tenant, so it doesn't get its alerts either) or `no_email`.
 
 Somebody who is away is passed over, because that is planned. Somebody without an email address or with a login that is turned off is **not**. The turn becomes a gap, and it shows. Otherwise the next person would be on call without knowing it.
 
@@ -126,7 +126,7 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 | `code` | `blocks` | |
 |---|---|---|
-| `no_server`, `no_channel`, `account_off`, `no_email` | Yes | No alert gets there until it is fixed |
+| `no_server`, `no_channel`, `account_off`, `no_access`, `no_email` | Yes | No alert gets there until it is fixed |
 | `away`, `off_hours`, `not_now` | No | Not at this moment. `until` is when that changes |
 
 - Only somebody of the team can be picked, by the same rule as for a take-over. Everybody else gets the same answer as an id that doesn't exist.
