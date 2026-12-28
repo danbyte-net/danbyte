@@ -12,7 +12,7 @@ from django.utils import timezone
 from core.models import TenantSettings
 from integrations.models import Webhook
 from monitoring.models import Alert, NotificationChannel
-from oncall import steps
+from oncall import roster, steps
 from oncall.models import AlertDelivery, OnCallAlert
 
 from .models import Problem, ProblemRule, ProblemSettings
@@ -61,23 +61,47 @@ class AskedTests(Review):
         ProblemRule.objects.update(night="always")
         self.assertEqual(self.get(f"{RULES}{self.rule.pk}/")["problem"], "")
 
-    def test_a_rule_that_changes_leaves_no_problem_behind(self):
-        """The hours of the team alone count then."""
+    def reopened_at(self, hour, minute):
+        """A problem whose rule changed, solved and open again at this time
+        tomorrow. The team works from 18 to 22."""
         self.waits(EVENING)
+        zone = roster.load([self.net], self.now, self.now).rules[self.net.pk].zone
+        real = timezone.now
+        ahead = (real() + dt.timedelta(days=1)).astimezone(zone).replace(
+            hour=hour, minute=minute, second=0) - real()
+        clock = mock.patch("django.utils.timezone.now", lambda: real() + ahead)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.report(self.uma)
         self.to()
-        p = self.the_problem()
         ProblemRule.objects.update(hours=WORKDAYS)
         self.act("solve")
         self.act("reopen")
         self.aged()
         self.to()
-        p.refresh_from_db()
-        begins = steps.Book([self.net], timezone.now()).span(self.net, timezone.now())
-        self.assertEqual(p.looked_at, begins.end if begins.state == "off_hours" else p.looked_at)
+        return self.the_problem()
+
+    def test_a_rule_that_changes_leaves_no_problem_behind(self):
+        """The hours of the team alone count then."""
+        p = self.reopened_at(12, 0)
+        now = timezone.now()
+        begins = steps.Book([self.net], now).span(self.net, now)
+        self.assertEqual((begins.state, p.looked_at), ("off_hours", begins.end))
         steps.run(self.tenant.pk, p.looked_at + dt.timedelta(minutes=1))
-        steps.run(self.tenant.pk, p.looked_at + HOUR)
-        self.assertIn("anna", self.to())
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_opened_again_in_the_evening(self):
+        p = self.reopened_at(19, 30)
+        steps.run(self.tenant.pk, p.looked_at + dt.timedelta(minutes=1))
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_opened_again_in_the_last_minute(self):
+        """Nobody is asked at night, and Anna is asked the next evening."""
+        p = self.reopened_at(21, 59)
+        for wait, asked in ((dt.timedelta(minutes=2), []), (12 * HOUR, []),
+                            (20 * HOUR + dt.timedelta(minutes=2), ["anna"])):
+            steps.run(self.tenant.pk, p.looked_at + wait)
+            self.assertEqual(self.to(), asked)
 
     def test_the_first_moment_in_both(self):
         """The rule opens at 8 and the team at 14: nobody at 8, Anna at 14."""
