@@ -52,6 +52,8 @@ class AddressTarget:
     host: object = None
     skip: str = ""
     message: str = ""
+    #: The address of a host that ``ip`` and ``address`` are the public one of.
+    inside: str = ""
 
 
 def host_of(ip) -> tuple[str, object]:
@@ -121,51 +123,57 @@ def address_queryset(profile, user=None):
 def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[AddressTarget]:
     """Every address in scope as an :class:`AddressTarget`, skipped ones with
     their reason. At most ``scope.MAX_HOSTS``. ``outpost``: scanned by
-    Outposts, which apply their own target policy instead of the server's."""
-    from api.models import Prefix
-    from danbyte_checks import netguard
-    from monitoring.models import MonitoringDenySubnet
+    Outposts, which apply their own target policy instead of the server's.
 
+    With ``use_public_address`` the outside address of a host's primary one takes
+    its place. What is found there is that address's own, never the host's: it
+    was a NAT rule that led there, and no key says who answered."""
     from .models import DiscoverySettings
-    from .scope import LINK_LOCAL, MAX_HOSTS, _in, _nets, _open_maintenance, link_local
+    from .scope import MAX_HOSTS, PUBLIC_SEVERAL, Limits, _open_maintenance, public_addresses
 
     tenant = profile.tenant
     now = now or timezone.now()
-    exempt_nets = _nets(Prefix.objects.filter(tenant=tenant, scan_exempt=True)
-                        .values_list("cidr", "vrf_id"))
-    deny_any = _nets((c, None) for c in DiscoverySettings.for_tenant(tenant).deny_subnets or [])
-    deny_vrf = _nets(MonitoringDenySubnet.objects.filter(tenant=tenant)
-                     .values_list("cidr", "vrf_id"))
+    limits = Limits(tenant, deny_subnets=DiscoverySettings.for_tenant(tenant).deny_subnets,
+                    outpost=outpost)
     in_maintenance = _open_maintenance(tenant, now)
+
+    def maintained(kind, host) -> tuple[str, str]:
+        label = "api.device" if kind == "device" else "api.virtualmachine"
+        if host is not None and (label, str(host.pk)) in in_maintenance:
+            return "maintenance", "In an open maintenance event."
+        return "", ""
+
+    ips = [(ip, *host_of(ip)) for ip in address_queryset(profile, user)[:MAX_HOSTS]]
+    primary = {ip.pk: (kind, host) for ip, kind, host in ips
+               if host is not None and host.primary_ip_id == ip.pk}
+    public = {} if outpost else public_addresses(profile, primary.values(), user)
+    # Scanned in place of the one inside, so not once more by itself.
+    taken = {found[0].pk for found in public.values() if len(found) == 1}
+    done: set = set()
     out: list[AddressTarget] = []
-    for ip in address_queryset(profile, user)[:MAX_HOSTS]:
-        address = str(ip.ip_address).split("/")[0]
-        kind, host = host_of(ip)
-        t = AddressTarget(ip=ip, address=address, kind=kind, host=host)
+    for ip, kind, host in ips:
+        if ip.pk in taken:
+            continue
+        t = AddressTarget(ip=ip, address=str(ip.ip_address).split("/")[0], kind=kind, host=host)
         out.append(t)
-        try:
-            addr = ipaddress.ip_address(address)
-        except ValueError:
-            t.skip, t.message = "no_address", "The address is not valid."
+        t.skip, t.message = limits.refuses(ip, host)
+        if not t.skip:
+            t.skip, t.message = maintained(kind, host)
+        found = public.get((kind, host.pk), ()) if ip.pk in primary else ()
+        if t.skip or not found:
             continue
-        if link_local(addr):
-            t.skip, t.message = "blocked", LINK_LOCAL
+        if len(found) > 1:
+            t.skip, t.message = "no_address", PUBLIC_SEVERAL
             continue
-        if ip.scan_exempt or (ip.prefix_id and ip.prefix.scan_exempt) \
-                or (host is not None and host.scan_exempt) or _in(addr, exempt_nets, ip.vrf_id):
-            t.skip, t.message = "exempt", "Exempt from discovery."
+        if found[0].pk in done:
+            t.skip, t.message = "no_address", "Another host has the same public address."
             continue
-        if _in(addr, deny_any, any_vrf=True) or _in(addr, deny_vrf, ip.vrf_id):
-            t.skip, t.message = "denied", "In a deny subnet."
-            continue
-        if not outpost and netguard.target_blocked(address):
-            t.skip, t.message = "blocked", "The server's target policy refuses this address."
-            continue
-        if host is not None:
-            label = "api.device" if kind == "device" else "api.virtualmachine"
-            if (label, str(host.pk)) in in_maintenance:
-                t.skip, t.message = "maintenance", "In an open maintenance event."
-                continue
+        done.add(found[0].pk)
+        t.ip, t.inside, t.address = found[0], t.address, str(found[0].ip_address).split("/")[0]
+        t.kind, t.host = host_of(t.ip)
+        t.skip, t.message = limits.refuses_public(t.ip)
+        if not t.skip:
+            t.skip, t.message = maintained(t.kind, t.host)
     return out
 
 
@@ -269,7 +277,8 @@ def host_row(tenant, run, t, r, now, counts: dict, *, engine: str = "server"):
     if status != "ok":
         counts[status] = counts.get(status, 0) + 1
     return InventoryHostResult(
-        tenant=tenant, run=run, ip_address=t.ip, address=t.address, status=status,
+        tenant=tenant, run=run, ip_address=t.ip, address=t.address,
+        inside_address=t.inside, status=status,
         message=(message or "")[:300], finished_at=timezone.now(), services=n_open,
         connects=getattr(r, "connects", 0) if r is not None else 0, engine=engine,
         **({t.kind: t.host} if t.host is not None else {}))
