@@ -6,32 +6,55 @@ icon: lucide/cloudy
 
 Danbyte reads the virtual networks and virtual machines of the Azure subscriptions you choose. Since 0.23. It can't change, start or stop anything in Azure. How syncs and reviews work is on [Integrations](external-sync.md).
 
-!!! note "Check the first sync"
-    This was only tested with a copy made from Microsoft's documentation, not with a real subscription. Leave the mode on **Review** at first.
-
 ## Connect it {#connect}
+
+You use two of Microsoft's pages: the [Entra admin center](https://entra.microsoft.com) for the application, and the [Azure portal](https://portal.azure.com) for its role. The menu at the top left of both takes you to the other one.
 
 ### 1. Register an application in Azure {#app}
 
-1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com). You need at least the role *Cloud Application Administrator*.
-2. Open **Entra ID → App registrations** and press **New registration**. Give it a name, such as `danbyte-read`, for accounts in this directory only.
-3. On its **Overview**, copy the **Directory (tenant) ID** and the **Application (client) ID**.
-4. Open **Certificates & secrets → Client secrets** and press **New client secret**. Copy its **Value** now. Azure shows it only once.
+You need at least the role *Cloud Application Administrator* in Entra.
+
+1. In the Entra admin center, open **Entra ID → App registrations** and press **New registration**.
+2. Give it a name, such as `danbyte-read`, and keep **Single tenant only**. Leave the rest empty and press **Register**.
+
+    ![The form Register an application, with a name and Single tenant only](../assets/integrations/azure-register.png)
+
+3. On **Overview**, copy the **Application (client) ID** and the **Directory (tenant) ID**. You don't need the *Object ID*.
+
+    ![The overview of the application, with its two IDs under Essentials](../assets/integrations/azure-app-ids.png)
+
+4. Open **Certificates & secrets → Client secrets**, press **New client secret**, choose how long it is valid and press **Add**.
+5. Copy its **Value** now, not the *Secret ID*. Azure shows it only once.
+
+    ![The new client secret in the list. Value is the one to copy](../assets/integrations/azure-secret.png)
 
 ### 2. Give it the role Reader {#role}
 
 Do this for each subscription that Danbyte may read. You need the right to assign roles there.
 
-1. In the [Azure portal](https://portal.azure.com), open **Subscriptions** and the subscription.
-2. Open **Access control (IAM)**, press **Add → Add role assignment** and pick the role **Reader**.
-3. Under **Members**, press **Select members**, search for the name of the application and select it.
-4. Press **Review + assign**. A new role can take 10 minutes to work.
+1. In the Azure portal, open **Subscriptions** and the subscription.
+2. Open **Access control (IAM)** and press **Add → Add role assignment**.
+
+    ![Access control of a subscription, with Add role assignment in the menu Add](../assets/integrations/azure-add-role.png)
+
+3. Choose **Reader** and press **Next**.
+
+    ![The list of roles, with Reader chosen](../assets/integrations/azure-role-reader.png)
+
+4. Press **Select members** and type the name of the application. It isn't in the list before you search. Choose it and press **Select**.
+
+    ![The application is found by its name and selected](../assets/integrations/azure-select-members.png)
+
+5. Press **Review + assign** twice. A new role can take 10 minutes to work.
 
 ### 3. Add it in Danbyte {#add}
 
 1. Turn on **Azure sync** under **Settings → Integrations → Integrations**.
 2. Open **Integrations → Virtualization sources**, press **Add source** and pick **Microsoft Azure**.
-3. Enter the two IDs and the client secret.
+3. Enter the two IDs and the client secret, and press **Add source**. Leave the mode on **Review** at first.
+
+    ![The form for an Azure source in Danbyte](../assets/integrations/azure-source.png)
+
 4. On the **Subscriptions** tab, turn on what Danbyte may read, and press **Save and sync**.
 5. If it asks **Where is West Europe?**, pick a site or make one. Networks and VMs come in without a site until then.
 6. Accept the networks and VMs under **Review**. Addresses follow when their network is in Danbyte.
@@ -54,6 +77,10 @@ A subscription that you give access to later shows as **New** and waits. When yo
 IPv6 works like IPv4, but Danbyte sets no gateway. The card **At** *source* on the VM shows its size, image, region and Azure tags.
 
 A new VM gets the status *Active*. If Azure has turned it off, its power shows that. Azure only says the name and version of the operating system while a VM runs, so Danbyte keeps the last one.
+
+### The public address of a VM {#public-address}
+
+Azure translates the public address to the private one, so it isn't assigned to the VM itself. The page of the VM shows it as **Public IP**, and on the **IPs** tab under **Reached through NAT**. To connect from outside Azure, choose it under **Address** in [Connect](device-access.md#address). Danbyte uses the private address until you do.
 
 ### DNS names of public addresses {#dns-names}
 
