@@ -49,6 +49,7 @@ import {
   useRefreshOnCall,
   useWhen,
 } from "@/components/oncall/use-oncall"
+import { YourTurns } from "@/components/oncall/own-turn"
 import { TakeOverButtons } from "@/components/oncall/take-over"
 import { OnCallWorkView, workCount } from "@/components/oncall/work"
 import { TeamRules } from "@/components/problems/problems-page"
@@ -182,6 +183,7 @@ function Body({ team: t }: { team: OnCallTeam }) {
     >
       <DetailTab value="overview">
         <div className="space-y-6">
+          <YourTurns team={t.id} />
           <div className="grid gap-6 lg:grid-cols-2">
             <KvCard
               title="Team"
@@ -242,6 +244,14 @@ function Body({ team: t }: { team: OnCallTeam }) {
                   label: "If nobody is on call",
                   value: <OnCallPerson contact={t.fallback} />,
                 },
+                ...(t.self_away
+                  ? [
+                      {
+                        label: "Can't be on call",
+                        value: "People can say so themselves",
+                      },
+                    ]
+                  : []),
                 ...(t.handover_mail === undefined
                   ? []
                   : [

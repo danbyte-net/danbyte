@@ -296,6 +296,7 @@ A calendar program can't sign in and can't send a header, so the address is the 
 
 - A rotation or shift is part of its team. Adding, changing or deleting one asks for *change* on the team and is logged on the team.
 - Taking over (`oncall/takeover.py`) makes a cover that starts now. People of the team may do it for themselves with *view* alone, until somebody else would be on call by the plan. They are its rotations from now on, its shifts that aren't over, its second and its fallback. Everything more asks for *change*.
+- Handing over one's own turn and saying that one can't be on call ask for *view* and that it is their turn, by the account of the contact. Only the account of the person asked answers a request, or the link of the mail. A superuser can't answer for them.
 - A cover may be ended by who has it, by who would be on call without it, and with *change*. One that ran keeps its time, so the past stays right.
 - Viewing a team shows name, phone and email of its people, also people who are hidden from the reader elsewhere. Who to call must not depend on the right on contacts.
 - So a contact id is only taken when the writer may view that contact, or it already is in a team they may view. Otherwise somebody could put any id in a team to read its phone number.

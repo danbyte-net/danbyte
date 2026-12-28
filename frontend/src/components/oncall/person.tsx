@@ -131,18 +131,30 @@ export function InsteadOf({ cover }: Pick<OnCallNowTeam, "cover">) {
   ) : null
 }
 
+/** Whose turn it is by the plan, while somebody else gets the alerts. */
+export function AwayBadge({ contact }: { contact: Named }) {
+  return (
+    <Badge variant="secondary" className="max-w-full">
+      <span className="truncate">{contact.name} is away</span>
+    </Badge>
+  )
+}
+
 /** Who is on call for a team now. With nobody there it says so, and why. */
 export function OnCallNowPerson({
   team,
 }: {
   team: Pick<OnCallNowTeam, "state" | "contact" | "reason"> &
-    Partial<Pick<OnCallNowTeam, "fallback" | "uses_fallback" | "cover">>
+    Partial<
+      Pick<OnCallNowTeam, "fallback" | "uses_fallback" | "cover" | "away">
+    >
 }) {
   if (team.state === "on" && team.contact)
     return (
       <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5">
         <OnCallPerson contact={team.contact} />
         <InsteadOf cover={team.cover} />
+        {team.away && <AwayBadge contact={team.away} />}
       </span>
     )
   const gap = team.state === "gap"

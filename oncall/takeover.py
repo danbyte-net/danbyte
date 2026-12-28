@@ -41,7 +41,8 @@ class Viewer:
         mine = me is not None and span.state == sc.ON and span.contact == me
         return {
             "can_take_over": span.state != sc.OFF_HOURS and (
-                change or me is not None and me != span.contact and me in people(team, rules, now)),
+                change or me is not None and me != span.contact and me in people(team, rules, now)
+                and not rules.is_away(me, now)),
             "can_give_back": span.source == sc.COVER and (
                 change or me is not None and me in (span.contact, under)),
             # With the right to change the team, taking over does it.

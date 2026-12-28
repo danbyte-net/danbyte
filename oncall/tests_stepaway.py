@@ -81,7 +81,7 @@ class StepAwayTests(AwayBase):
         now = self.now()
         self.assertEqual((now["state"], now["contact"]["name"], now["away"]["name"]),
                          ("on", "Carla", self.first.name))
-        self.assertFalse(now["can_step_away"])
+        self.assertFalse(now["can_step_away"] or now["can_take_over"])
         absence = OnCallAbsence.objects.get()
         self.assertEqual((absence.team, absence.skip_next, absence.cover), (self.net, True, None))
         self.assertEqual([r["state"] for r in self.get(H)], ["away"])

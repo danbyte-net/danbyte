@@ -262,7 +262,7 @@ function TurnBar({
   onOpen,
 }: {
   bar: SpanBar
-  team: { name: string; color: string }
+  team: { name: string; color: string; fallback?: { name: string } }
   laneHeight: number
   times: boolean
   named: boolean
@@ -273,7 +273,12 @@ function TurnBar({
   const when = useWhen()
   const { span } = bar
   const gap = span.state === "gap"
-  const who = gap ? "Nobody" : (span.contact?.name ?? "")
+  const away = gap && span.reason === "away" ? span.contact : span.instead_of
+  const who = gap
+    ? away
+      ? `Nobody, ${away.name} is away`
+      : "Nobody"
+    : (span.contact?.name ?? "")
   const color = cssColor(team.color) ?? "var(--muted-foreground)"
   const period = `${when(span.start)} to ${when(span.end)}`
   return (
@@ -324,6 +329,14 @@ function TurnBar({
           {team.name}: {who}
         </p>
         <p className="num text-muted-foreground">{period}</p>
+        {gap && team.fallback && (
+          <p className="text-muted-foreground">
+            Alerts go to the fallback, {team.fallback.name}
+          </p>
+        )}
+        {!gap && away && (
+          <p className="text-muted-foreground">{away.name} is away</p>
+        )}
         {span.source && (
           <p className="text-muted-foreground">{sourceText(span)}</p>
         )}

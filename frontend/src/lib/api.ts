@@ -812,6 +812,7 @@ export type RBACAction =
   | "merge"
   | "merge_unapproved"
   | "override_block"
+  | "hand_over_unasked"
 
 export interface RBACUser {
   id: number

@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
+import { TeamLink } from "./on-call-now"
 import { OnCallPerson } from "./person"
 import {
   onCallKey,
@@ -81,6 +82,16 @@ export function AwayList({ onEdit }: { onEdit: (a: OnCallAbsence) => void }) {
             header: "Person",
             cell: (a) => <OnCallPerson contact={a.contact} />,
           },
+          ...(rows.some((a) => a.team)
+            ? [
+                {
+                  id: "team",
+                  header: "Team",
+                  cell: (a: OnCallAbsence) =>
+                    a.team ? <TeamLink team={a.team} /> : "All teams",
+                },
+              ]
+            : []),
           { id: "from", header: "From", cell: (a) => when(a.start) },
           { id: "to", header: "To", cell: (a) => when(a.end) },
           {
@@ -197,6 +208,7 @@ function AwayForm({
     },
   })
 
+  const nobody = absence?.skip_next ? "The standby" : "Next in the rotation"
   return (
     <form
       className="grid gap-4"
@@ -235,8 +247,8 @@ function AwayForm({
           (o) => !contact || !people.same(o.value, contact)
         )}
         tabs={people.tabs}
-        noneLabel="Next in the rotation"
-        placeholder="Next in the rotation"
+        noneLabel={nobody}
+        placeholder={nobody}
         error={fieldErrors.cover_id}
       />
       <FormText

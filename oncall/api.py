@@ -843,7 +843,8 @@ def schedule(request):
     found, spans = roster.spans(teams, start, end, timezone.now())
     return Response({
         "teams": [{"id": str(t.pk), "name": t.name, "color": t.color,
-                   "timezone": found.zones[t.pk], "self_away": t.self_away} for t in teams],
+                   "timezone": found.zones[t.pk], "self_away": t.self_away,
+                   "fallback": roster.named(found, t.fallback_id)} for t in teams],
         "spans": [{
             "team_id": str(t.pk), "state": s.state, "contact": roster.named(found, s.contact),
             "start": s.start, "end": s.end, "source": s.source, "reason": s.reason,

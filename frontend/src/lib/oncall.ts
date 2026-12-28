@@ -42,6 +42,69 @@ export interface OnCallMay {
   cover?: { shift_id: string; instead_of: OnCallContact | null } | null
   can_take_over?: boolean
   can_give_back?: boolean
+  /** Their own turn, to somebody who accepts it. */
+  can_hand_over?: boolean
+  /** Their own turn, in a team that lets people say they can't be on call. */
+  can_step_away?: boolean
+  /** Whose turn it is by the plan, while they are away. */
+  away?: OnCallContact | null
+}
+
+/** A turn somebody lets go of: a question to `contact`, or time `away`. */
+export interface OnCallHandOver {
+  id: string
+  state:
+    "open" | "accepted" | "declined" | "withdrawn" | "ended" | "away" | "back"
+  start: string
+  end: string
+  team: OnCallTeamMini
+  asker: OnCallContact
+  contact: OnCallContact | null
+  note: string
+  /** The reader is the one who is asked. */
+  for_me: boolean
+}
+
+/** Who gets the alerts while somebody is away. */
+export interface OnCallInstead {
+  contact: OnCallContact | null
+  role: "standby" | "fallback" | "cover"
+  problem: "" | "account_off" | "no_email" | "away"
+  start: string
+  end: string
+}
+
+/** The reader's own turn, and what can be done with it. */
+export interface OnCallMyTurn {
+  start: string
+  end: string
+  /** The other person has to accept first. */
+  asks: boolean
+  waiting_for: OnCallContact | null
+  /** `problem`: why they can't take it. */
+  people: (OnCallContact & { problem: string })[]
+  can_step_away: boolean
+  instead: OnCallInstead[]
+}
+
+/** "The standby", after the name. */
+export function alertsGoTo(role: OnCallInstead["role"]): string {
+  return { standby: "standby", fallback: "fallback", cover: "covers" }[role]
+}
+
+/** What to say when they won't hear of an alert either. */
+export function cantReach(r: OnCallInstead): string | null {
+  const who = r.contact?.name ?? "The fallback"
+  switch (r.problem) {
+    case "":
+      return null
+    case "away":
+      return `${who} is away too. Nobody may see the alerts in time.`
+    case "no_email":
+      return `${who} has no email address. Nobody gets the alerts.`
+    case "account_off":
+      return `The account of ${who} is turned off. Nobody gets the alerts.`
+  }
 }
 
 /** A place in a rotation, with who is asked when they don't acknowledge. */
@@ -86,6 +149,8 @@ export interface OnCallTeam {
   end_mail?: boolean
   /** Mails about turns only in the working hours of the person. */
   workday_mails?: boolean
+  /** People can say themselves that they can't be on call. */
+  self_away?: boolean
   holiday_calendar?: { id: string; name: string } | null
   /** Null: the next in the rotation. */
   second: OnCallContact | null
@@ -126,6 +191,10 @@ export interface OnCallAbsence {
   start: string
   end: string
   cover: OnCallContact | null
+  /** Null: away in every team. */
+  team?: OnCallTeamMini | null
+  /** Without a cover only the standby, never the next in the rotation. */
+  skip_next?: boolean
   note: string
 }
 
@@ -155,7 +224,11 @@ export interface OnCallHoliday {
 }
 
 export interface OnCallSchedule {
-  teams: (OnCallTeamMini & { timezone: string })[]
+  teams: (OnCallTeamMini & {
+    timezone: string
+    self_away?: boolean
+    fallback?: OnCallContact
+  })[]
   spans: OnCallSpan[]
   holidays?: OnCallHoliday[]
 }
@@ -251,6 +324,11 @@ export interface OnCallDelivery {
     | "handover"
     | "ended"
     | "changed"
+    | "asked"
+    | "answered"
+    | "given"
+    | "away"
+    | "back"
     | "test"
     | "root_cause"
     | "resolved"
@@ -337,6 +415,11 @@ const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   handover: "Handover",
   ended: "End of turn",
   changed: "Take-over",
+  asked: "Hand-over: question",
+  answered: "Hand-over: answer",
+  given: "Hand-over",
+  away: "Away",
+  back: "Back",
   test: "Test",
   root_cause: "Root cause",
   resolved: "Resolved",

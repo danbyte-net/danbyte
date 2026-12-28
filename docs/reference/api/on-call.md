@@ -38,6 +38,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `source` is `rotation`, `shift`, `cover` or `away_cover`. When somebody stands in, `instead_of` is the person who is away.
 - `rotation` is the name of the rotation that a span comes from. Empty for a shift, and in a team that has no names.
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
+- Each of the `teams` in `schedule/` has its `timezone`, its `fallback` and `self_away`.
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.
 - In `current/`, `next` is the next time somebody else is on call. `end` is empty when nothing changes in the next 100 days.
 - `cover` is set while a cover counts: its `shift_id`, and `instead_of`, who would be on call without it. `away` is the person whose turn it is by the plan, while they are away. `can_take_over`, `can_give_back`, `can_hand_over` and `can_step_away` say what you may do.

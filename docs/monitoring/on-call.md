@@ -36,6 +36,7 @@ A person marked **No email** or **Account turned off** can be added, but counts 
 | **Holidays** | A holiday calendar, the same ones as for [SLAs](../features/sla/rules.md). The days show on the calendar, and [mails about turns](#turn-mails) don't count them as workdays. They don't change who is on call |
 | **On call** | **Always**, or **Only in these hours** |
 | **Outside these hours** | Wait until the hours start, or go to the fallback |
+| **People can say that they can't be on call** | They stop their own turn, and alerts go to the standby or the fallback. [More](#cant) |
 | **Mails about turns** | [Mails to the person](#turn-mails) the day before a turn, when it begins and when it ends |
 | **If nobody acknowledges** | How many minutes each person has, and who comes after the standby: the next in the rotation, a person you choose, or the fallback. The table below shows the order |
 
@@ -165,7 +166,7 @@ which objects this team answers for. See [Problems](problems.md#decide-who-is-re
 
 ## Take over {#take-over}
 
-Is the person on call sick, or busy for an hour?
+Is the person on call away, or busy for an hour?
 
 1. Press **Take over** beside who is on call, on the page of the team or under **On call now**.
 2. Choose until when. At first it is the end of this turn.
@@ -180,6 +181,38 @@ Press **Give back** when the other person can go on. When the time is over, the 
 | Who may change the team | Choose who takes over, and for how long. On your own turn the button is **Hand over** |
 
 The others get a mail that says who is on call now, if the team is on an [email channel](#mail). The change log of the team has it too.
+
+## Hand over your turn {#hand-over}
+
+Ask somebody in the team to take your turn. They have to accept first.
+
+1. Press **Hand over** beside your name under **On call now**. For a coming turn, click it on the calendar.
+2. Choose a person and press **Ask**.
+
+They get a mail with a button to a page where they answer **Yes** or **No**, without signing in. On the on-call page they see the same under **Your turns**, with **Accept** and **Decline**. You get a mail with the answer.
+
+Until they accept, the turn is yours and you get the alerts. No answer changes nothing.
+**Your turns** shows who you wait for. Press **Withdraw** to stop asking. When you ask somebody else for the same turn, the first request ends.
+
+You hand over the rest of the turn you have now, or all of a coming one. In a team with several rotations, each day or night is a turn.
+Who may change the team, or has the right **Hand over without asking**, doesn't wait for an answer.
+
+## I can't be on call {#cant}
+
+Your team can let you say so yourself. The button is then **I can't be on call** instead of **Hand over**.
+
+1. Press **I can't be on call** beside your name, or click your coming turn on the calendar.
+2. Choose until when. At first it is the end of the turn.
+3. Look at **Alerts go to**, and press **I'm away**.
+
+It counts at once, for this team only. Alerts go to your standby, or else to the fallback. An alert that nobody has acknowledged goes to them too.
+The form warns you when they can't be reached either. **Ask somebody** in the same form hands the turn over instead.
+
+- Whoever gets the alerts has a mail at once. The rest of the team gets one in their working hours.
+- Nobody is asked why. The others see that you are away, and your note if you write one.
+- Press **I'm back** under **Your turns** when you can be on call again. Those who were told get a mail.
+
+To turn it on for a team, edit the team and choose **People can say that they can't be on call** under **If nobody is on call**.
 
 ## In your own calendar {#calendar}
 
@@ -212,13 +245,14 @@ It also ends when your account is turned off, or when you may no longer see on-c
 | To | Do this |
 |---|---|
 | Let somebody else be on call from now | [**Take over**](#take-over) |
+| Let somebody else have your turn | [**Hand over**](#hand-over) |
 | Let somebody take a turn | Click the turn on the calendar and press **Cover this turn** |
 | Add a period by hand | **Add shift** |
 | Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 
-Time away counts in every team the person is in.
+Time away counts in every team the person is in. Only when people [say it themselves](#cant) it is for one team.
 
 ## When nobody is on call
 
@@ -246,7 +280,8 @@ Press it to see who is on call and the phone number, call them or send a mail. W
 
 | Right | |
 |---|---|
-| **View** on on-call teams | See the schedule, with the **name, phone and email** of the people in it, also without a right on contacts |
+| **View** on on-call teams | See the schedule, with the **name, phone and email** of the people in it, also without a right on contacts. People of the team can take over and [hand over](#hand-over) their own turn |
+| **Hand over without asking** on on-call teams | Your own turn goes to the other person at once. No group has it at first. Limit the permission to some teams with its constraints |
 | **Change** on on-call teams | Also rotations, shifts and covers |
 | **View** on problems, IP addresses and watched hosts | The problems and alerts on the tab [Work](#work). People of a team see and take its problems without a right; its alerts take the right |
 | On-call absences | Time away has rights of its own |
