@@ -680,9 +680,14 @@ fi
 step "PostgreSQL role + database"
 # The password may come from a .env the service account wrote: psql quotes it
 # (:'pw'), so no value can end the string and run SQL as postgres.
+# It goes in on stdin: sudo writes the arguments of a command to the system log.
+pg_role_sql() {
+  local pw="${DB_PASSWORD//\\/\\\\}"
+  pw="${pw//\'/\'\'}"
+  printf '%s\n' "\\set pw '$pw'" "CREATE ROLE danbyte LOGIN PASSWORD :'pw';"
+}
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='danbyte'" | grep -q 1 \
-  || printf '%s\n' "CREATE ROLE danbyte LOGIN PASSWORD :'pw';" \
-     | sudo -u postgres psql -q -v ON_ERROR_STOP=1 -v pw="$DB_PASSWORD"
+  || pg_role_sql | sudo -u postgres psql -q -v ON_ERROR_STOP=1
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='danbyte'" | grep -q 1 \
   || sudo -u postgres psql -qc "CREATE DATABASE danbyte OWNER danbyte"
 
