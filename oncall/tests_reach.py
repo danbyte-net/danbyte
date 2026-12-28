@@ -219,3 +219,21 @@ class ReachTests(Alerts):
                 self.get(self.url())
             counts.append(len(q))
         self.assertEqual(counts[0], counts[1])
+
+    def test_in_a_gap_the_standby_is_first_as_for_an_alert(self):
+        carla = self.contact("Carla")
+        self.net.shifts.all().delete()
+        OnCallMember.objects.update(standby=carla)
+        Contact.objects.filter(pk__in=[self.anna.pk, self.bo.pk]).update(email="")
+        roles = {p["name"]: p["role"] for p in self.get(self.url())["people"]}
+        self.assertEqual(roles, {"Anna": "", "Bo": "", "Boss": "fallback", "Carla": "first"})
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["carla"])
+
+    def test_who_covers_for_the_fallback(self):
+        dora = self.contact("Dora")
+        OnCallAbsence.objects.create(tenant=self.tenant, contact=self.boss, cover=dora,
+                                     start=self.now - HOUR, end=self.now + HOUR)
+        roles = {p["name"]: p["role"] for p in self.get(self.url())["people"]}
+        self.assertEqual((roles["Dora"], roles["Boss"]), ("fallback", ""))
+        self.assertEqual(self.send(dora)["status"], "sent")

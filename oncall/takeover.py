@@ -62,7 +62,7 @@ def viewer(request, teams) -> Viewer:
 def people(team, rules, now) -> set:
     """Everybody the team has from now on."""
     ahead = replace(rules, shifts=tuple(s for s in rules.shifts if s.end > now))
-    return (ahead.part_of(now) | {team.fallback_id, team.second_id}) - {None}
+    return ahead.part_of(now, team.fallback_id, team.second_id)
 
 
 def without(rules, shift, now) -> sc.Span:

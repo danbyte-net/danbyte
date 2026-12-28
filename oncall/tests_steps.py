@@ -159,6 +159,48 @@ class StepTests(Alerts):
         self.later(16)
         self.assertEqual(self.to(), ["anna", "carla"])
 
+    def away(self, contact, cover=None):
+        from .models import OnCallAbsence
+
+        return OnCallAbsence.objects.create(
+            tenant=self.tenant, contact=contact, cover=cover,
+            start=self.now - 9 * MIN, end=self.now + 900 * MIN)
+
+    def test_a_chosen_second_who_is_away(self):
+        carla, dora = self.contact("Carla"), self.contact("Dora")
+        self.net.second = carla
+        self.net.save()
+        away = self.away(carla, dora)
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "dora"])
+        # Without a cover the fallback comes right after.
+        away.cover = None
+        away.save()
+        Alert.objects.all().delete()
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "boss"])
+
+    def test_a_fallback_who_is_away(self):
+        self.net.skip_second = True
+        self.net.save()
+        away = self.away(self.boss, self.bo)
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "bo"])
+        self.assertEqual(
+            self.get("/api/oncall/current/")["teams"][0]["fallback"]["name"], "Bo")
+        # Nobody comes after them, so without a cover they are asked.
+        away.cover = None
+        away.save()
+        Alert.objects.all().delete()
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "boss"])
+
     def test_acknowledged_stops_and_taken_back_starts_again(self):
         a = self.alert()
         self.begin(a)

@@ -90,7 +90,8 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
 
 
 def now_of(teams, now: dt.datetime, viewer=None) -> dict:
-    """``{team id: {state, contact, standby, start, end, reason, cover, next}}``. ``end`` is
+    """``{team id: {state, contact, standby, fallback, start, end, reason, cover,
+    next}}``. ``end`` is
     null when nothing changes in the next 100 days. With a ``viewer``
     (:class:`oncall.takeover.Viewer`) also what they may do."""
     from .takeover import without
@@ -107,6 +108,7 @@ def now_of(teams, now: dt.datetime, viewer=None) -> dict:
             "state": span.state,
             "contact": roster.person(span.contact),
             "standby": None if standby == span.contact else roster.person(standby),
+            "fallback": roster.person(rules.last_resort(team.fallback_id, now)),
             "start": span.start,
             "end": span.end if ends else None,
             "reason": span.reason,

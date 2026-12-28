@@ -155,14 +155,19 @@ def _channels(tenant_id) -> list:
     return [c for c in rows if ids_of(c, "team_ids")]
 
 
-def who_now(team, span) -> tuple | None:
-    """``(contact id, reason)`` a message to ``team`` goes to now. None outside
-    the hours of a team that waits."""
+def who_now(team, rules, span, moment) -> tuple | None:
+    """``(contact id, reason)`` a message to ``team`` goes to at ``moment``, as
+    step 1 of an alert does. None outside the hours of a team that waits."""
     if span.state == sc.ON:
         return span.contact, Delivery.ON_CALL
     if span.state == sc.GAP:
-        return team.fallback_id, Delivery.GAP
-    return (team.fallback_id, Delivery.FALLBACK) if team.outside_hours == team.FALLBACK else None
+        standby = rules.standby(moment)
+        if standby is not None and standby not in rules.unreachable:
+            return standby, Delivery.STANDBY
+        return rules.last_resort(team.fallback_id, moment), Delivery.GAP
+    if team.outside_hours == team.FALLBACK:
+        return rules.last_resort(team.fallback_id, moment), Delivery.FALLBACK
+    return None
 
 
 def _over(subject) -> bool:
@@ -263,9 +268,13 @@ class Book:
             return Ask(span.contact, 1, Delivery.ON_CALL)
         else:
             standby = rules.standby(moment)
-            second = None if team.skip_second else team.second_id or next(
-                (c for c in rules.order(moment)
-                 if c not in (span.contact, standby) and c not in asked), None)
+            if team.skip_second:
+                second = None
+            elif team.second_id:
+                second = rules.here(team.second_id, moment)
+            else:
+                second = next((c for c in rules.order(moment)
+                               if c not in (span.contact, standby) and c not in asked), None)
             # A handover since the last step: the person on call now comes first.
             asks = [(step + 1, span.contact, Delivery.ON_CALL),
                     (2, standby, Delivery.STANDBY), (3, second, Delivery.SECOND)]
@@ -274,7 +283,7 @@ class Book:
                     and can(who, n, why)):
                 return Ask(who, n, why, skipped)
         # The fallback is asked also when they were before: nobody acknowledged.
-        who = team.fallback_id
+        who = rules.last_resort(team.fallback_id, moment)
         if who in failed or not can(who, LAST, reason):
             who = None
         return Ask(who, LAST, reason, skipped)
@@ -612,7 +621,7 @@ def root_cause(incident, event: str, team_ids) -> None:
             tenant_id=tenant_id, pk__in=team_ids).select_related("tenant"))
         book = Book(teams, now)
         for team in teams:
-            who = who_now(team, book.span(team, now))
+            who = who_now(team, book.roster.rules[team.pk], book.span(team, now), now)
             if who is None:
                 continue
             why = book.roster.rules[team.pk].unreachable.get(who[0])

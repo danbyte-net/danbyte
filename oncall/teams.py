@@ -68,7 +68,8 @@ def on_call(teams, now=None) -> list[Mention]:
     book = roster.load(teams, now, now + LOOK)
     reached: dict = {}
     for team in book.teams:
-        who = who_now(team, book.rules[team.pk].spans(now, now + LOOK)[0])
+        rules = book.rules[team.pk]
+        who = who_now(team, rules, rules.spans(now, now + LOOK)[0], now)
         if who and who[0]:
             reached.setdefault(who[0], []).append(team.name)
     return _said(book.contacts, reached)
@@ -137,6 +138,8 @@ def _change(spans, now) -> tuple | None:
 def _turn_text(team, span, before, book, now, tenant) -> tuple[str, list]:
     from auth_api.user_prefs import Clock
 
+    from .steps import who_now
+
     called = plain(team.name)
     if span.state == sc.ON:
         who = _said(book.contacts, {span.contact: [team.name]})
@@ -145,10 +148,11 @@ def _turn_text(team, span, before, book, now, tenant) -> tuple[str, list]:
             text += f", until {Clock(None, tenant).at(span.end)}"
         text += "."
     else:
-        who, back = [], book.contacts.get(team.fallback_id)
+        who, (asked, why) = [], who_now(team, book.rules[team.pk], span, now)
         text = f"Nobody is on call for {called} now."
-        if back is not None:
-            text += f" The fallback is {plain(back.name)}."
+        if asked in book.contacts:
+            text += (f" The {'standby' if why == 'standby' else 'fallback'} is "
+                     f"{plain(book.contacts[asked].name)}.")
     was = roster.named(book, before)
     if was:
         text += f" Before: {plain(was['name'])}."

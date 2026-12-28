@@ -311,20 +311,29 @@ class Rules:
         rotation = self._rotation(moment)
         if rotation is None:
             return None
-        who = rotation.standby(rotation.number(moment, self.zone))
+        return self.here(rotation.standby(rotation.number(moment, self.zone)), moment)
+
+    def here(self, who: Hashable | None, moment: dt.datetime) -> Hashable | None:
+        """``who``, or who covers for them while they are away."""
         away = None if who is None else self._absence(who, moment)
         if away is None:
             return who
         covered = away.cover is not None and self._absence(away.cover, moment) is None
         return away.cover if covered else None
 
-    def part_of(self, moment: dt.datetime) -> set:
+    def last_resort(self, fallback: Hashable, moment: dt.datetime) -> Hashable:
+        """The fallback, or who covers for them. Away without a cover who can be
+        reached, they are asked all the same: nobody comes after them."""
+        who = self.here(fallback, moment)
+        return fallback if who is None or who in self.unreachable else who
+
+    def part_of(self, moment: dt.datetime, *also) -> set:
         """Everybody in a rotation that counts at ``moment`` or a later one, in
-        a shift that was loaded, or covering for one of them."""
+        a shift that was loaded, of ``also``, or covering for one of them."""
         people = {m for starts, rows in self._lines for i, r in enumerate(rows)
                   if i + 1 == len(rows) or starts[i + 1] > moment
                   for m in (*r.members, *r.standbys) if m is not None}
-        people |= {s.contact for s in self.shifts}
+        people |= {s.contact for s in self.shifts} | (set(also) - {None})
         return people | {a.cover for a in self.absences
                          if a.contact in people and a.cover is not None}
 

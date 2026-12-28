@@ -827,11 +827,15 @@ def gaps(request):
     found = roster.load(teams, now, end)
     rows = [(t, s) for t in teams for s in found.rules[t.pk].spans(now, end) if s.state == sc.GAP]
     rows.sort(key=lambda r: r[1].start)
+
+    def last(team, span):
+        return found.contacts[found.rules[team.pk].last_resort(team.fallback_id, span.start)]
+
     return Response([{
         "team": {"id": str(t.pk), "name": t.name, "color": t.color},
         "start": s.start, "end": s.end, "reason": s.reason,
-        "contact": found.person(s.contact), "fallback": roster.person(t.fallback),
-        "fallback_reason": roster.unreachable(t.fallback),
+        "contact": found.person(s.contact), "fallback": roster.person(last(t, s)),
+        "fallback_reason": roster.unreachable(last(t, s)),
     } for t, s in rows])
 
 
@@ -866,6 +870,5 @@ def current(request):
         "teams": [{
             "id": str(t.pk), "name": t.name, "color": t.color, **now[t.pk],
             "uses_fallback": roster.uses_fallback(t, now[t.pk]["state"]),
-            "fallback": roster.person(t.fallback),
         } for t in teams],
     })

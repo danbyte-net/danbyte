@@ -40,8 +40,8 @@ def my_teams(user, tenant) -> set:
         now = timezone.now()
         teams = list(OnCallTeam.objects.filter(tenant=tenant).select_related("tenant"))
         book = roster.load(teams, now, now + dt.timedelta(minutes=1))
-        out = {t.pk for t in teams if mine & {t.fallback_id, t.second_id}
-               or mine & book.rules[t.pk].part_of(now)}
+        out = {t.pk for t in teams
+               if mine & book.rules[t.pk].part_of(now, t.fallback_id, t.second_id)}
         out |= set(OnCallShift.objects.filter(
             team__tenant=tenant, contact__in=mine, end__gt=now).values_list("team", flat=True))
     if memo is not None:
@@ -105,7 +105,7 @@ def team_accounts(problem) -> set:
         return set()
     now, team = timezone.now(), problem.team
     book = roster.load([team], now, now + dt.timedelta(minutes=1))
-    people = {team.fallback_id, team.second_id} | set(book.rules[team.pk].part_of(now)) | set(
+    people = book.rules[team.pk].part_of(now, team.fallback_id, team.second_id) | set(
         OnCallShift.objects.filter(team=team, end__gt=now).values_list("contact", flat=True))
     return set(Contact.objects.filter(tenant=problem.tenant, pk__in=people - {None}).exclude(
         user=None).values_list("user", flat=True))

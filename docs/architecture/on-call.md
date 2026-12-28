@@ -78,11 +78,12 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 |---|---|---|
 | 1 | The person on call | At once |
 | 2 | The standby of the turn (`OnCallMember.standby`), or who covers for them | `step_minutes` after the mail of step 1 was sent |
-| 3 | The second: `OnCallTeam.second`, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
-| 4 | The fallback | `step_minutes` after step 3. Then it is done |
+| 3 | The second: `OnCallTeam.second` or who covers for them, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
+| 4 | The fallback, or who covers for them | `step_minutes` after step 3. Then it is done |
 
 - After a handover, the person on call now is asked first at the next step.
 - A gap goes to the standby and then to step 4. A team outside its hours that uses its fallback starts at step 4. A team that waits starts at step 1 when its hours start.
+- A chosen second who is away without a cover is passed over. A fallback who is away without a cover is asked all the same, as nobody comes after them.
 - A step without anybody is passed over: the one after it comes at that moment.
 - Somebody without an address, or with an account that is off, is skipped, and the row says why. The next step follows at once.
 - A step to a person who already got that alert at the same step from another team is skipped.

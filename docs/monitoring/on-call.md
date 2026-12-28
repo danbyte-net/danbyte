@@ -223,7 +223,7 @@ It also ends when your account is turned off, or when you may no longer see on-c
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 
-Time away counts in every team the person is in.
+Time away counts in every team the person is in. Give the fallback of a team somebody who covers: without one, the fallback still gets the mails.
 
 ## When nobody is on call
 
