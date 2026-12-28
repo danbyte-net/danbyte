@@ -57,6 +57,9 @@ On the **Components** tab:
 A VM without a primary address gets its first private IPv4 address as the primary one. To change it, tick **Make this the VM's primary IP** on another
 address.
 
+If a VM has a public address that a cloud or firewall translates, the page shows it as **Public IP**. See
+[NAT rules](../ipam/nat.md#one-to-one).
+
 !!! note "Addresses from a hypervisor"
     An address from a sync is added only when a prefix in Danbyte holds it. Add the prefix and run the sync again. The result of the sync says how
     many addresses had no prefix. The hypervisor knows them only while the VM runs with its guest agent (VMware Tools or QEMU guest agent). See

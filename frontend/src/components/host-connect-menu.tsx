@@ -16,6 +16,7 @@ import type { ConnectProtocol } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { hostFilterParam } from "@/lib/connect-host"
 import type { ConnectHost } from "@/lib/connect-host"
+import { addressLabel, useConnectAddress } from "@/lib/host-addresses"
 import { readKept, writeKept } from "@/lib/kept-here"
 import { useLoginChoices } from "@/lib/logins"
 import { useMe } from "@/lib/use-me"
@@ -144,6 +145,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   const best = choicesQ.data?.logins.find(
     (l) => l.choice === choicesQ.data.best
   )
+  const at = useConnectAddress(target, canConnect && open)
   const openTerminal = (as?: string) => {
     setTermAs(as)
     setTermOpen(true)
@@ -193,8 +195,9 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
 
   if (!canConnect) return null
 
-  // The recorded address, else the name (resolved by the OS handler).
-  const host = target.address || target.name
+  // The address chosen, else the recorded one, else the name (resolved by the
+  // OS handler).
+  const host = at.current?.address || target.address || target.name
   const protocols = protocolsQ.data?.results ?? []
   const portOf = (proto: ConnectProtocol) =>
     isSshTemplate(proto.url_template)
@@ -261,6 +264,31 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
                 className="h-8 font-mono text-xs"
               />
             </div>
+          )}
+          {at.offered.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Address</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={at.current?.id}
+                onValueChange={at.choose}
+              >
+                {at.offered.map((a) => (
+                  <DropdownMenuRadioItem
+                    key={a.id}
+                    value={a.id}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    <span className="truncate font-mono text-xs">
+                      {a.address}
+                    </span>
+                    <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">
+                      {addressLabel(a)}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
           )}
           <DropdownMenuSeparator />
           {terminalEnabled && (

@@ -58,6 +58,7 @@ You can have 50 logins.
 | Call | What it does |
 |---|---|
 | `GET /api/monitoring/terminal-logins/?device=<id>` | The logins you may use there. For a signed-in browser only |
+| `GET /api/devices/<id>/addresses/`, `GET /api/virtual-machines/<id>/addresses/` | Where it can be reached: `addresses`, the usual one first, and the `nat_rules` that lead to it |
 | `GET /api/terminal-sessions/` | Open terminals. `user=<id>` gives those of one user |
 | `POST /api/terminal-sessions/<ref>/end/` | Closes one, with a `reason` |
 

@@ -342,6 +342,7 @@ from .serializers import (
     VRFPickerSerializer,
     VRFSerializer,
 )
+from .address_actions import AddressActionsMixin
 from .dependency_actions import DeviceDependencyActionsMixin
 from .visible_ips import assigned_ips_prefetch, forget_visible, outside_ip_prefetch
 from .vlan_bulk import check_vlan_moves, resolve_fenced, resolve_group
@@ -4769,7 +4770,8 @@ def _device_rows(*, one: bool = False, counts: bool = False):
 )
 class DeviceViewSet(
     TableListMixin, PrtgCleanupDeleteMixin, FieldWriteAllowList, CloneableMixin,
-    ImageAttachmentMixin, DeviceDependencyActionsMixin, TenantScopedViewSet,
+    ImageAttachmentMixin, DeviceDependencyActionsMixin, AddressActionsMixin,
+    TenantScopedViewSet,
 ):
     # Reads of the collection beside the list (auth_api.working_site).
     working_site_actions = ("coverage_summary", "port_utilization_rollup")
@@ -8482,7 +8484,8 @@ class VirtualMachineGroupViewSet(TenantScopedViewSet):
     parameters=[SOFTWARE_TARGET_PARAMETER, *SOFTWARE_VERSION_PARAMETERS]
 ))
 class VirtualMachineViewSet(
-    TableListMixin, PrtgCleanupDeleteMixin, BulkEditMixin, CloneableMixin, TenantScopedViewSet,
+    TableListMixin, PrtgCleanupDeleteMixin, BulkEditMixin, CloneableMixin, AddressActionsMixin,
+    TenantScopedViewSet,
 ):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device"}

@@ -11,6 +11,7 @@ are in `monitoring/`, unless another is named.
 |---|---|
 | `credentials.py` | Which logins a host is tried with |
 | `host_key_trust.py`, `ssh_host_keys.py` | Where an accepted host key counts, and drift |
+| `connect_addresses.py` | At which addresses a host can be reached, and by whom |
 | `terminal_login.py` | Which login a terminal uses, and what must be true before a password is read |
 | `ssh_terminal_consumer.py`, `ssh_sessions.py`, `ssh_line.py`, `terminal_list.py` | The WebSocket, the life of a session, its share of the process, and the list |
 | `personal_logins.py`, `my_logins_api.py` | A user's own logins |
@@ -46,8 +47,9 @@ more.
 
 1. `resolve` finds the login among those this user may use on this host. An id that isn't one gives the same answer,
     whatever it belongs to.
-2. The connection goes to the address on record: the primary IP, else a device's OOB IP. An address from the browser is
-    never used. That rule stands in for the outbound guard, because management addresses are private.
+2. The connection goes to an address on record: the primary IP, else a device's OOB IP, or
+    [another one the user chose](#other-addresses). An address from the browser is never used. That rule stands in for the
+    outbound guard, because management addresses are private.
 3. The host shows its key. If it isn't trusted for this login, it ends here, and **no password has been read yet**.
 4. When the host asks for it, the secret is read, used once and forgotten. Once, so that a wrong one can't lock the
     account.
@@ -55,6 +57,42 @@ more.
 Someone's own login asks its owner for each host, address and key, also when the key is accepted. Whoever edits the host
 or accepts its keys decides nothing about another user's password. A typed login remembers the last answer in the same
 way.
+
+## Another address of the host {#other-addresses}
+
+A cloud VM is reached from outside at a public address that isn't its own. Danbyte has it as the outside of a static 1:1
+NAT rule. The browser sends the **id** of an IP address, and `connect_addresses.choose` works out the set again for this
+user and host: the primary IP, the OOB IP, and the outside of each such rule in force. An id that isn't in the set connects to
+nothing.
+
+A NAT rule is weaker ground than the primary IP:
+
+| To change | You need |
+|---|---|
+| The primary IP | *change* on the device or VM |
+| Where a NAT rule leads | *add* or *change* on NAT rules, at the site of the **firewall**. Nothing on the host inside |
+
+So someone who can't touch a host could give it an address outside that is a computer of their own. What keeps the logins safe:
+
+- **It is never used by itself.** Someone must choose it. Discovery doesn't use it: `address_of` is still the primary IP.
+- **Only who sees all of it can choose it**: the host, the rule and both its addresses. A rule at a site that the user
+  can't see isn't there.
+- **The host key counts for one address.** One accepted for the primary IP says nothing here. A login of the host, or a
+  shared one, goes nowhere until someone with *change* on SSH host keys has accepted the key for this address, with a proof.
+  The writer of the rule doesn't get that right with it.
+- **A user's own login asks its owner** for each address, with a proof, and names the address. `TrustedHost` has one row per
+  address, so changing between two doesn't ask again and again. Another key at an address asks again.
+- **Another key than the accepted one is refused** for everyone, as anywhere.
+- **It is looked up twice**: before connecting, and again just before the password is read. A rule that was changed,
+  disabled or hidden in between ends it.
+- **Loopback, link-local, multicast and unspecified addresses are left out**, also inside an IPv6 address. Otherwise a rule
+  could point the server at itself or at the metadata address of its cloud. The primary IP has no such check, as before.
+
+What remains is that the server opens a connection to the address, and reads its host key. Whoever may change a primary IP
+can have that too. The change log and the list of terminals have the address that was used.
+
+An open session doesn't end when its rule goes, as it doesn't when the primary IP changes. The rights on the host and the
+login are asked again as always.
 
 ## The life of a session {#sessions}
 

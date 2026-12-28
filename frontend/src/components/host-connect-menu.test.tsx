@@ -14,17 +14,20 @@ import type { Device, VirtualMachine } from "@/lib/api"
 import { deviceConnectHost, vmConnectHost } from "@/lib/connect-host"
 import { setProofAsker } from "@/lib/prove"
 import type { ProofQuestion } from "@/lib/prove"
-import { keptFor, writeKept } from "@/lib/kept-here"
+import type { HostAddress } from "@/lib/host-addresses"
+import { keptFor, readKept, writeKept } from "@/lib/kept-here"
 import { HostConnectMenu } from "./host-connect-menu"
 import { HostTerminalDialog } from "./host-terminal-dialog"
 
 // One Connect menu for devices and VMs: the same protocols and terminal
 // entry, filled from the host, gated on that host type's `connect` verb.
 
-const { meState, apiAllMock, offer } = vi.hoisted(() => {
+const { meState, apiAllMock, offer, reach } = vi.hoisted(() => {
   const grants: Record<string, string[]> = {}
   const logins: Record<string, unknown>[] = []
+  const addresses: HostAddress[] = []
   return {
+    reach: { addresses, nat_rules: [] },
     meState: { grants, terminal: true },
     apiAllMock: vi.fn(),
     offer: { logins, best: "", may_save: true, keys_only: false },
@@ -37,6 +40,13 @@ vi.mock("@/lib/use-me", () => ({
     canDo: (type: string, action: string) =>
       (meState.grants[type] ?? []).includes(action),
   }),
+}))
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<object>()),
+  api: (url: string) =>
+    url.endsWith("/addresses/")
+      ? Promise.resolve(reach)
+      : new Promise(() => {}),
 }))
 vi.mock("@/lib/api-all", () => ({ apiAll: apiAllMock }))
 vi.mock("@/lib/logins", async (orig) => ({
@@ -111,6 +121,39 @@ const DEVICE = {
   oob_ip: { id: "ip2", ip_address: "10.0.0.9", dns_name: "" },
 } as unknown as Device
 
+const PRIMARY: HostAddress = {
+  kind: "primary",
+  id: "ip1",
+  address: "10.8.8.8",
+  public: false,
+  rule_id: null,
+}
+const PUBLIC: HostAddress = {
+  kind: "nat",
+  id: "ip9",
+  address: "203.0.113.10",
+  public: true,
+  rule_id: "r1",
+}
+
+class FakeSocket {
+  static OPEN = 1
+  static all: FakeSocket[] = []
+  readyState = 1
+  url: string
+  onmessage: ((ev: { data: string }) => void) | null = null
+  onclose: (() => void) | null = null
+  constructor(url: string) {
+    this.url = url
+    FakeSocket.all.push(this)
+  }
+  send() {}
+  close() {}
+  says(frame: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(frame) })
+  }
+}
+
 const PROTOCOLS = [
   {
     id: "p1",
@@ -149,6 +192,7 @@ beforeEach(() => {
   meState.terminal = true
   offer.logins = []
   offer.best = ""
+  reach.addresses = []
   apiAllMock.mockReset()
   apiAllMock.mockImplementation(async (url: string) => results(url))
   try {
@@ -239,12 +283,15 @@ describe("HostTerminalDialog on a VM", () => {
       />
     )
 
-  it("asks for a typed login when none is kept", () => {
+  it("asks for a typed login when none is kept", async () => {
+    reach.addresses = [PRIMARY]
     open()
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe(
-      "alice"
-    )
+    expect(
+      (await screen.findByLabelText<HTMLInputElement>("Username")).value
+    ).toBe("alice")
+    // One address: nothing to choose.
+    expect(screen.queryByText("Address")).toBeNull()
     // Not a password field: the browser would fill in the Danbyte password.
     expect(screen.getByLabelText<HTMLInputElement>("Password").type).toBe(
       "text"
@@ -255,20 +302,8 @@ describe("HostTerminalDialog on a VM", () => {
   })
 
   it("shows the host key before it trusts a machine, and sends what was agreed", async () => {
-    const sockets: FakeSocket[] = []
-    class FakeSocket {
-      static OPEN = 1
-      readyState = 1
-      url: string
-      onmessage: ((ev: { data: string }) => void) | null = null
-      onclose: (() => void) | null = null
-      constructor(url: string) {
-        this.url = url
-        sockets.push(this)
-      }
-      send() {}
-      close() {}
-    }
+    FakeSocket.all = []
+    const sockets = FakeSocket.all
     offer.logins = [
       {
         choice: "personal:p1",
@@ -360,11 +395,106 @@ describe("HostTerminalDialog on a VM", () => {
     for (const over of [{ rule: "picked" }, { source: "shared", rule: "" }]) {
       offer.logins = [{ ...mine, ...over }]
       open()
-      expect(screen.getByText("Connect as")).toBeTruthy()
+      expect(await screen.findByText("Connect as")).toBeTruthy()
       expect(
         screen.queryByLabelText("Use this login here from now on")
       ).toBeNull()
       cleanup()
     }
+  })
+})
+
+describe("choosing the address", () => {
+  const MINE = {
+    choice: "personal:p1",
+    source: "personal",
+    name: "AD admin",
+    username: "adm",
+    problem: "",
+  }
+  beforeEach(() => {
+    keptFor(1, "t")
+    FakeSocket.all = []
+    vi.stubGlobal("WebSocket", FakeSocket)
+    offer.logins = [MINE]
+    offer.best = MINE.choice
+    reach.addresses = [PRIMARY, PUBLIC]
+  })
+  afterEach(() => vi.stubGlobal("WebSocket", RealSocket))
+
+  const open = () =>
+    wrap(
+      <HostTerminalDialog
+        host={vmConnectHost(VM)}
+        open
+        onOpenChange={() => {}}
+        as={MINE.choice}
+      />
+    )
+  const socket = async (n: number) => {
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(n + 1))
+    return FakeSocket.all[n]
+  }
+
+  it("goes to the primary address and names none, until one is chosen", async () => {
+    open()
+    expect((await socket(0)).url).not.toContain("address=")
+  })
+
+  it("uses the last choice for links and the terminal alike", async () => {
+    wrap(<HostConnectMenu host={vmConnectHost(VM)} />)
+    openMenu()
+    expect(await screen.findByText("Public IP")).toBeTruthy()
+    expect(screen.getByText("Primary IP")).toBeTruthy()
+    fireEvent.click(screen.getByText("203.0.113.10"))
+    expect(readKept("danbyte.connect.address.vm1")).toBe("ip9")
+    fireEvent.keyDown(screen.getByText("SSH"), { key: "ArrowRight" })
+    expect(await screen.findByText(/^ssh:.*203\.0\.113\.10:22$/)).toBeTruthy()
+    cleanup()
+    open()
+    expect((await socket(0)).url).toContain("address=ip9")
+  })
+
+  it("forgets a choice that is no address of the host any more", async () => {
+    writeKept("danbyte.connect.address.vm1", "gone")
+    open()
+    expect((await socket(0)).url).not.toContain("address=")
+  })
+
+  it("says yes to a key only for the address that showed it", async () => {
+    writeKept("danbyte.connect.address.vm1", "ip9")
+    open()
+    ;(await socket(0)).says({
+      t: "error",
+      m: "Send your login to this virtual machine?",
+      code: "hostkey_confirm",
+      fingerprint: "SHA256:x",
+      key_type: "ssh-ed25519",
+      address: "203.0.113.10",
+      seen: true,
+      accepted: false,
+      changed: "address",
+      whole: false,
+    })
+    expect(
+      await screen.findByText(
+        "AD admin was never used at this address of web1."
+      )
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Accept and connect" }))
+    const next = await socket(1)
+    expect(next.url).toContain("address=ip9")
+    expect(next.url).toContain("accept=SHA256%3Ax")
+  })
+
+  it("shows the choice after nothing answered", async () => {
+    open()
+    ;(await socket(0)).says({
+      t: "error",
+      m: "The virtual machine didn't answer at 10.8.8.8 in time. You can choose another address.",
+      code: "no_answer",
+    })
+    expect(await screen.findByText(/You can choose another/)).toBeTruthy()
+    expect(screen.getByText("Address")).toBeTruthy()
   })
 })

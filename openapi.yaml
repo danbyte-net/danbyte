@@ -26197,6 +26197,37 @@ paths:
                 type: string
                 format: binary
           description: ''
+  /api/devices/{id}/addresses/:
+    get:
+      operationId: devices_addresses_retrieve
+      description: |-
+        ``addresses``: what Connect can choose from, its default first. Each
+        has a ``kind`` (``primary``, ``oob``, ``nat``), the ``id`` of the IP
+        address, ``address``, ``public`` and, for ``nat``, the ``rule_id``.
+        ``nat_rules``: the static 1:1 NAT rules in force that lead here. Only
+        what the caller may view.
+      summary: Where a device or VM can be reached
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/devices/{id}/clone/:
     get:
       operationId: devices_clone_retrieve
@@ -102591,6 +102622,37 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/virtual-machines/{id}/addresses/:
+    get:
+      operationId: virtual_machines_addresses_retrieve
+      description: |-
+        ``addresses``: what Connect can choose from, its default first. Each
+        has a ``kind`` (``primary``, ``oob``, ``nat``), the ``id`` of the IP
+        address, ``address``, ``public`` and, for ``nat``, the ``rule_id``.
+        ``nat_rules``: the static 1:1 NAT rules in force that lead here. Only
+        what the caller may view.
+      summary: Where a device or VM can be reached
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this virtual machine.
+        required: true
+      tags:
+      - virtual-machines
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/virtual-machines/{id}/clone/:
     get:
       operationId: virtual_machines_clone_retrieve

@@ -107,6 +107,8 @@ import {
 } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { vmConnectHost } from "@/lib/connect-host"
+import { useHostAddresses } from "@/lib/host-addresses"
+import { natAddressRows } from "@/components/nat-addresses"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 
 const OMIT_DEVICE = ["device" as const]
@@ -597,6 +599,7 @@ function VmOverview({
     id: vm.id,
   })
   const { humanIds } = useMe()
+  const reached = useHostAddresses({ kind: "virtualmachine", id: vm.id })
   const vmRows: KvRow[] = [
     ...(humanIds && vm.numid != null
       ? [
@@ -791,6 +794,7 @@ function VmOverview({
       ),
       copy: vm.primary_ip?.ip_address,
     },
+    ...natAddressRows(reached.data),
     {
       label: "DNS name",
       value: (

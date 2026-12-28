@@ -17,7 +17,9 @@ Security model (every point re-checked here, never trusted from the URL):
   whether this person may use it here, that the machine shows a host key trusted
   for it, and that no secret is read before that. It never reaches the browser.
 * **No SSRF pivot.** The host is the device's *own* recorded management IP (a
-  VM's primary IP), never a client-supplied host.
+  VM's primary IP), never a client-supplied host. ``?address=<id>`` picks another
+  one out of those :mod:`monitoring.connect_addresses` finds for this person on
+  this machine; an id that is none of them connects to nothing.
 * **Audited.** Opening and ending a session each write an audit entry.
 
 This module holds the socket until the SSH connection is there. From there the
@@ -86,13 +88,15 @@ class SshTerminalConsumer(TerminalSocket):
         if not choice:  # before 0.22: one of the host's own, or typed
             choice = "typed" if qs.get("mode", [""])[0] == "interactive" else (
                 f"device:{qs.get('credential', [''])[0].strip()}")
+        # Which of the machine's addresses, by its id; none is the usual one.
+        self._at = qs.get("address", [""])[0]
         # The fingerprint the person agreed to, for this one connection.
         self._accept = qs.get("accept", [""])[0]
         self._cols = _int(qs.get("cols", ["80"])[0], 80)
         self._rows = _int(qs.get("rows", ["24"])[0], 24)
 
         ctx = await self._load_context(
-            user.id, session, self.host_id, choice, kind=self.host_kind)
+            user.id, session, self.host_id, choice, kind=self.host_kind, address=self._at)
         # Accept the socket so we can deliver a readable error before closing.
         await self.accept()
         if ctx.get("error"):
@@ -119,7 +123,10 @@ class SshTerminalConsumer(TerminalSocket):
         try:
             await self._open_ssh(ctx, self._cols, self._rows)
         except terminal_login.Refused as exc:
-            await self._fail(exc.message, exc.code, **exc.data)
+            message = exc.message
+            if exc.code == terminal_login.NO_ANSWER and ctx["more_addresses"]:
+                message = f"{message} {terminal_login.OTHER_ADDRESS}"
+            await self._fail(message, exc.code, **exc.data)
             return
         except (asyncssh.Error, OSError, TimeoutError):
             await self._fail(f"The {ctx['host_noun']} opened no shell.", "unreachable")
@@ -196,7 +203,7 @@ class SshTerminalConsumer(TerminalSocket):
     # ── DB / authz (all sync work runs in the DB thread) ─────────────────────
 
     @database_sync_to_async
-    def _load_context(self, user_id, session, host_id, choice, *, kind="device"):
+    def _load_context(self, user_id, session, host_id, choice, *, kind="device", address=""):
         """Resolve + authorize everything the SSH connection needs, or return
         ``{"error": msg}``. Runs in a DB thread (no async ORM here). No secret
         is read here, and none is ever in the context."""
@@ -227,16 +234,26 @@ class SshTerminalConsumer(TerminalSocket):
 
         from audit.site_capture import entry_site_id
 
+        from . import connect_addresses
+
         host = spec["address"](obj)
+        known = connect_addresses.addresses(user, tenant, kind, obj)
+        if address:
+            chosen = next((a for a in known if a.id == address.lower()), None)
+            if chosen is None:
+                return {"error": terminal_login.NO_ADDRESS.format(noun=noun), "code": "address"}
+            host = chosen.address
         if not host:
             return {"error": spec["no_address"]}
         try:
             pick = terminal_login.resolve(user, tenant, kind, obj, choice)
         except terminal_login.Refused as exc:
             return {"error": exc.message, "code": exc.code}
+        pick.address_id = address
 
         return {
             "pick": pick,
+            "more_addresses": len(known) > 1,
             # Read when the page connects, which it does again after proving it.
             "proof": terminal_login.proof_of(session, user.pk),
             "username": pick.username,
