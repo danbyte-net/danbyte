@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from dataclasses import dataclass, field
 
 #: Every command this module sends. Constants only.
@@ -577,6 +578,7 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
             r.host_key = taken()
         return r
 
+    started = time.monotonic()
     try:
         return done(await asyncio.wait_for(go(), timeout))
     except InventoryError as exc:
@@ -587,7 +589,9 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
     except asyncssh.PermissionDenied:
         return done(InventoryResult(AUTH_FAILED, "The host refused the login."))
     except TimeoutError:
-        return done(InventoryResult(TIMEOUT, f"No answer within {int(timeout)} s."))
+        # Connecting is given up before the whole time is over.
+        waited = max(1, round(time.monotonic() - started))
+        return done(InventoryResult(TIMEOUT, f"No answer within {waited} s."))
     except (OSError, asyncssh.Error) as exc:
         return done(InventoryResult(UNREACHABLE, _safe_reason(exc)))
 
