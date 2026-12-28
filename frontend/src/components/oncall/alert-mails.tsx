@@ -127,6 +127,8 @@ function MailTable({
             ? {
                 id: "about",
                 header: "About",
+                flex: true,
+                className: "min-w-52",
                 cell: (d) => <About mail={d} />,
               }
             : {
@@ -148,19 +150,20 @@ function MailTable({
           {
             id: "status",
             header: "Status",
-            cell: (d) => (
-              <Badge variant={STATUS[d.status].variant}>
-                {STATUS[d.status].label}
-              </Badge>
-            ),
-          },
-          {
-            id: "error",
-            header: "Error",
             flex: true,
-            className: "min-w-40",
-            cell: (d) =>
-              d.error ? <TruncatedText>{d.error}</TruncatedText> : dash,
+            className: "min-w-52",
+            cell: (d) => (
+              <>
+                <Badge variant={STATUS[d.status].variant}>
+                  {STATUS[d.status].label}
+                </Badge>
+                {d.error && (
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    <TruncatedText>{d.error}</TruncatedText>
+                  </div>
+                )}
+              </>
+            ),
           },
         ]}
       />

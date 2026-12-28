@@ -154,7 +154,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 |---|---|
 | **Sending** | On its way, or tried again |
 | **Sent** | The mail server took it |
-| **Failed** | It couldn't be sent. **Error** says why |
+| **Failed** | It couldn't be sent. The line under it says why |
 | **Skipped** | The person has no email address, or the account is turned off |
 
 ## Get the problems users report

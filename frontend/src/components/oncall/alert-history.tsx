@@ -147,10 +147,9 @@ export function OnCallHistory({ teams }: { teams: readonly OnCallTeamMini[] }) {
                     <>
                       {a.acknowledged_by}
                       {a.minutes_to_ack !== null && (
-                        <span className="num text-muted-foreground">
-                          {" "}
+                        <div className="num text-xs text-muted-foreground">
                           after {minutesText(a.minutes_to_ack)}
-                        </span>
+                        </div>
                       )}
                     </>
                   ) : (
