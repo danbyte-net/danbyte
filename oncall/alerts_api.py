@@ -16,6 +16,7 @@ from api.pagination import StandardResultsSetPagination
 from api.views import _get_active_tenant
 from auth_api.avatars import avatar_for
 from auth_api.people_scope import current
+from core.public_url import public_url
 from monitoring.alerts import acknowledged_by
 
 from . import roster, steps
@@ -60,6 +61,8 @@ def mail_problems(teams, now) -> list[dict]:
     if left := [t for t in teams if "email" in kinds.get(t.pk, ())
                 and roster.unreachable(t.fallback)]:
         tell("no_fallback", left)
+    if not public_url():
+        tell("no_address")
     return out
 
 

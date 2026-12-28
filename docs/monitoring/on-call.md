@@ -94,6 +94,7 @@ A line on top of the on-call page, and of the page of the team, says when alerts
 - There is no mail server, or it hasn't answered for 5 minutes.
 - A team is on no channel.
 - The fallback of a team has no email address, or an account that is turned off.
+- The [address of Danbyte](../features/email.md#address-of-danbyte) is not set, so mails have no button **Acknowledge**.
 
 ### Send a test mail {#test}
 

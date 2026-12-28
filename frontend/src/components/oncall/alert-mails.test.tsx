@@ -45,6 +45,7 @@ vi.mock("@/lib/use-me", () => ({
     me: { username: "alice", datetime: null },
     canDo: (type: string, action: string) => !denied.has(`${type}.${action}`),
     canManage: !denied.has("manage"),
+    canManageDeployment: !denied.has("manage"),
   }),
 }))
 globalThis.ResizeObserver = class {
@@ -285,6 +286,13 @@ describe("the line about mail", () => {
     show(<MailProblem />)
     await screen.findByRole("status")
     expect(screen.queryByRole("link", { name: "Channels" })).toBeNull()
+  })
+
+  it("leads to the address of Danbyte", async () => {
+    problem("no_address")
+    show(<MailProblem />)
+    const link = await screen.findByRole("link", { name: "Address of Danbyte" })
+    expect(link.getAttribute("href")).toContain("/settings/network")
   })
 
   it("is on the page of its own team only", async () => {

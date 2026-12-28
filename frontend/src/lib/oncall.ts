@@ -188,7 +188,8 @@ export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
 
 /** Without teams it is about all of them. */
 export interface OnCallMailProblem {
-  code: "no_server" | "server_failing" | "no_channel" | "no_fallback"
+  code:
+    "no_server" | "server_failing" | "no_channel" | "no_fallback" | "no_address"
   teams: OnCallTeamMini[]
 }
 

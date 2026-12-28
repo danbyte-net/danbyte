@@ -50,6 +50,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 | `server_failing` | A mail has waited for more than 5 minutes because it can't be sent |
 | `no_channel` | The teams are on no channel that is turned on |
 | `no_fallback` | The fallback of the teams can't be reached |
+| `no_address` | The address of Danbyte isn't set, so mails have no button **Acknowledge** |
 
 ## Alerts
 

@@ -225,6 +225,15 @@ class TestMailTests(Alerts):
         AlertDelivery.objects.update(status="sent", error="")
         self.assertEqual(self.problems(), [])
 
+    def test_without_the_address_of_danbyte(self):
+        dep = DeploymentSettings.load()
+        dep.public_base_url = ""
+        dep.save()
+        self.assertEqual(self.problems(), [("no_address", [])])
+        self.post(self.url(), 200)
+        self.assertIn("has no button Acknowledge until it is", mail.outbox[0].body)
+        self.assertNotIn("has the button", mail.outbox[0].body)
+
     def test_a_fallback_without_an_address(self):
         Contact.objects.filter(pk=self.boss.pk).update(email="")
         self.assertEqual(self.problems(), [("no_fallback", ["Network"])])

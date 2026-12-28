@@ -43,7 +43,7 @@ function Line({
   problem: OnCallMailProblem
   own: boolean
 }) {
-  const { canDo, canManage } = useMe()
+  const { canDo, canManage, canManageDeployment } = useMe()
   const link = "underline underline-offset-2"
   const server = canManage && (
     <Link {...toSetting("email.server")} className={link}>
@@ -76,6 +76,17 @@ function Line({
         <>
           The fallback of {own ? "this team" : <Teams teams={p.teams} />} can't
           be reached.
+        </>
+      )
+    case "no_address":
+      return (
+        <>
+          Mails have no Acknowledge button: the address of Danbyte is not set.{" "}
+          {canManageDeployment && (
+            <Link {...toSetting("network.address")} className={link}>
+              Address of Danbyte
+            </Link>
+          )}
         </>
       )
   }
