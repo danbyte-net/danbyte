@@ -381,6 +381,7 @@ class ChecklistTests(_Base):
 
     def test_address(self):
         self.assertFalse(self.done("address"))
+        self.assertEqual(self.items()["address"]["to"], "/settings/network")
         ds = DeploymentSettings.load()
         ds.public_base_url = "danbyte.example.com"  # nothing a link can start with
         ds.save()
