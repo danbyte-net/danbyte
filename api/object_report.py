@@ -256,7 +256,10 @@ def _nat_narrow(qs, row):
 
 
 def _dns_narrow(qs, row):
-    return qs.filter(Q(ip_address_id=row["id"]) | Q(ip=row.get("ip_address") or ""))
+    # A record in Azure is only this address when it is linked to it: the same
+    # one can be in several VRFs.
+    return qs.filter(Q(ip_address_id=row["id"]) | Q(
+        ip=row.get("ip_address") or "", zone__source__isnull=True))
 
 
 DEVICE = ReportType(

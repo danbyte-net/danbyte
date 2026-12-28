@@ -558,6 +558,9 @@ def enrich(tenant, macs, user=None) -> dict:
             DnsRecord.objects.filter(
                 _dns_tenant_q(tenant), record_type__in=("A", "AAAA", "PTR"),
                 ip__in=all_ips,
+                # Found by address alone. A private one of Azure can be in
+                # several VRFs, and its name is on the IP address already.
+                zone__source__isnull=True,
             ),
             user, tenant, "dnsrecord",
         ).order_by("name").values_list("ip", "name"):
