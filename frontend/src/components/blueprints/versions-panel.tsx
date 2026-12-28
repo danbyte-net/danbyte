@@ -32,6 +32,14 @@ import { PersonLink } from "@/components/user-avatar"
 
 type View = "list" | "view" | "diff"
 
+export const blueprintVersionsQuery = (
+  blueprint: Pick<Blueprint, "id" | "version">
+) => ({
+  queryKey: ["blueprint-versions", blueprint.id, blueprint.version],
+  queryFn: () =>
+    api<BlueprintVersion[]>(`/api/blueprints/${blueprint.id}/versions/`),
+})
+
 export function BlueprintVersionsPanel({
   blueprint,
 }: {
@@ -47,10 +55,7 @@ export function BlueprintVersionsPanel({
   const [restoring, setRestoring] = useState<BlueprintVersion | null>(null)
   const { canDo } = useMe()
   const qc = useQueryClient()
-  const q = useQuery({
-    queryKey: ["blueprint-versions", blueprint.id, blueprint.version],
-    queryFn: () => api<BlueprintVersion[]>(base),
-  })
+  const q = useQuery(blueprintVersionsQuery(blueprint))
   const restore = useMutation({
     mutationFn: (v: BlueprintVersion) =>
       api<Blueprint>(`${base}${v.version}/restore/`, { method: "POST" }),

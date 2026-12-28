@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import type { TextVersion, TextVersionDetail, TextVersionList } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
+import { useListCount } from "@/lib/use-list-count"
 import { DataTable } from "@/components/data-table"
 import { FileViewer } from "@/components/file-viewer"
 import type { FileLanguage } from "@/components/file-viewer"
@@ -17,6 +18,11 @@ import { EmptyState } from "@/components/empty-state"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import { buildTextVersionColumns } from "@/components/columns/text-version-columns"
+
+/** How many versions the panel lists, for its tab. */
+export function useTextVersionCount(endpoint: string) {
+  return useListCount(["text-versions", endpoint], `${endpoint}/versions/`)
+}
 
 /** Every saved version of a template or script body, from the change log
  * (#465): pick one to see it against the current text, or two to compare

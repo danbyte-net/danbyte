@@ -34,7 +34,10 @@ import { buildBlueprintDeploymentColumns } from "@/components/columns/blueprint-
 import { UpgradeDeploymentWizard } from "@/components/blueprints/upgrade-wizard"
 import { BlueprintDeleteDialog } from "@/components/blueprints/blueprint-delete-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
-import { BlueprintVersionsPanel } from "@/components/blueprints/versions-panel"
+import {
+  BlueprintVersionsPanel,
+  blueprintVersionsQuery,
+} from "@/components/blueprints/versions-panel"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 export const Route = createFileRoute("/blueprints/$id")({
@@ -118,6 +121,7 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
   const goBack = useCallback(() => nav({ to: "/blueprints" }), [nav])
   const canPromote =
     !!b.owning_site && editableSites === "all" && canDo("blueprint", "change")
+  const versions = useQuery(blueprintVersionsQuery(b))
   const usedBy = useQuery({
     queryKey: ["blueprint", b.id, "used-by"],
     queryFn: () =>
@@ -172,7 +176,7 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "yaml", label: "YAML" },
-        { value: "versions", label: "Versions" },
+        { value: "versions", label: "Versions", count: versions.data?.length },
         {
           value: "deployments",
           label: "Deployments",
