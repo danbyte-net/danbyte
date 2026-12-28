@@ -58,6 +58,7 @@ import { Route as FloorTileTypesRouteImport } from './routes/floor-tile-types'
 import { Route as FloorplansRouteImport } from './routes/floorplans'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GroupsRouteImport } from './routes/groups'
+import { Route as HandOverRouteImport } from './routes/hand-over'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as InterfacesRouteImport } from './routes/interfaces'
 import { Route as InventoryRouteImport } from './routes/inventory'
@@ -948,6 +949,11 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
 const GroupsRoute = GroupsRouteImport.update({
   id: '/groups',
   path: '/groups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HandOverRoute = HandOverRouteImport.update({
+  id: '/hand-over',
+  path: '/hand-over',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ImportRoute = ImportRouteImport.update({
@@ -4243,6 +4249,7 @@ export interface FileRoutesByFullPath {
   '/floorplans': typeof FloorplansRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
   '/groups': typeof GroupsRouteWithChildren
+  '/hand-over': typeof HandOverRoute
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
@@ -4907,6 +4914,7 @@ export interface FileRoutesByTo {
   '/fiber': typeof FiberRoute
   '/fiber-cables': typeof FiberCablesRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/hand-over': typeof HandOverRoute
   '/inventory': typeof InventoryRoute
   '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -5551,6 +5559,7 @@ export interface FileRoutesById {
   '/floorplans': typeof FloorplansRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
   '/groups': typeof GroupsRouteWithChildren
+  '/hand-over': typeof HandOverRoute
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
@@ -6250,6 +6259,7 @@ export interface FileRouteTypes {
     | '/floorplans'
     | '/forgot-password'
     | '/groups'
+    | '/hand-over'
     | '/import'
     | '/interfaces'
     | '/inventory'
@@ -6914,6 +6924,7 @@ export interface FileRouteTypes {
     | '/fiber'
     | '/fiber-cables'
     | '/forgot-password'
+    | '/hand-over'
     | '/inventory'
     | '/io-systems'
     | '/ip-statuses'
@@ -7557,6 +7568,7 @@ export interface FileRouteTypes {
     | '/floorplans'
     | '/forgot-password'
     | '/groups'
+    | '/hand-over'
     | '/import'
     | '/interfaces'
     | '/inventory'
@@ -8255,6 +8267,7 @@ export interface RootRouteChildren {
   FloorplansRoute: typeof FloorplansRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   GroupsRoute: typeof GroupsRouteWithChildren
+  HandOverRoute: typeof HandOverRoute
   ImportRoute: typeof ImportRouteWithChildren
   InterfacesRoute: typeof InterfacesRouteWithChildren
   InventoryRoute: typeof InventoryRoute
@@ -8861,6 +8874,13 @@ declare module '@tanstack/react-router' {
       path: '/groups'
       fullPath: '/groups'
       preLoaderRoute: typeof GroupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hand-over': {
+      id: '/hand-over'
+      path: '/hand-over'
+      fullPath: '/hand-over'
+      preLoaderRoute: typeof HandOverRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/import': {
@@ -15050,6 +15070,7 @@ const rootRouteChildren: RootRouteChildren = {
   FloorplansRoute: FloorplansRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
   GroupsRoute: GroupsRouteWithChildren,
+  HandOverRoute: HandOverRoute,
   ImportRoute: ImportRouteWithChildren,
   InterfacesRoute: InterfacesRouteWithChildren,
   InventoryRoute: InventoryRoute,

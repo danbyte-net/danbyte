@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
 import {
+  AwayBadge,
   InsteadOf,
   OnCallAvatar,
   OnCallNowPerson,
@@ -127,6 +128,7 @@ function TeamCard({ team: t }: { team: OnCallNowTeam }) {
               <InsteadOf cover={t.cover} />
             </p>
           )}
+          {t.away && t.state === "on" && <AwayBadge contact={t.away} />}
           {t.end && (
             <p className="num truncate text-muted-foreground">
               Until {when(t.end)}
@@ -266,7 +268,13 @@ function NowTable({ teams }: { teams: OnCallNowTeam[] }) {
               dash
             ),
         },
-        ...(teams.some((t) => t.can_take_over || t.can_give_back)
+        ...(teams.some(
+          (t) =>
+            t.can_take_over ||
+            t.can_give_back ||
+            t.can_hand_over ||
+            t.can_step_away
+        )
           ? [
               {
                 id: "actions",

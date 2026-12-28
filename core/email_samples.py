@@ -616,6 +616,31 @@ def _problem(**kw):
         "created_at": timezone.now() - timedelta(minutes=2), "first_report": lambda: first, **kw})
 
 
+def _oncall_hand_over(reason, state="open"):
+    def make():
+        from oncall.mail import compose
+        from oncall.steps import Mail
+
+        now = timezone.now()
+        asker, asked = (SimpleNamespace(pk=1, user=None, name=name, email=f"{name.split()[0].lower()}@example.com")
+                        for name in ("Anna Berg", "Carla Rossi"))
+        row = SimpleNamespace(
+            pk=EXAMPLE_ID, asker=asker, contact=asked, state=state, ACCEPTED="accepted", note="I am at the dentist.",
+            start=now + timedelta(days=1), end=now + timedelta(days=8))
+        return compose(Mail(
+            contact=asker if reason == "answered" else asked,
+            rows=[SimpleNamespace(
+                reason=reason, step=None, alert=None, alert_id=None, incident=None, incident_id=None,
+                hand_over=row, hand_over_id=EXAMPLE_ID, team_id=EXAMPLE_ID, team=SimpleNamespace(name="Network", tenant=None))],
+            token="example", link_hash="", turns={
+                (EXAMPLE_ID, "away"): {"start": row.start, "end": row.end, "instead": [{
+                    "contact": "1" if state == "taker" else "2", "name": "Carla Rossi",
+                    "problem": "", "start": row.start, "end": row.end}]},
+                (EXAMPLE_ID, "changed"): {
+                    "state": "on", "contact": {"name": "Anna Berg"}, "end": row.end}}))
+    return make
+
+
 def _oncall_problem():
     from oncall.mail import compose
     from oncall.steps import Mail
@@ -756,6 +781,17 @@ SAMPLES = [
            lambda: _oncall(("ended", None, None, None))),
     Sample("oncall_changed", "On call: somebody took over", _MO,
            lambda: _oncall(("changed", None, None, None))),
+    Sample("oncall_asked", "On call: somebody asks you to take a turn", _MO,
+           _oncall_hand_over("asked")),
+    Sample("oncall_accepted", "On call: your turn was taken", _MO,
+           _oncall_hand_over("answered", "accepted")),
+    Sample("oncall_declined", "On call: your turn was not taken", _MO,
+           _oncall_hand_over("answered", "declined")),
+    Sample("oncall_given", "On call: you were given a turn", _MO, _oncall_hand_over("given")),
+    Sample("oncall_instead", "On call: you get the alerts of somebody who is away", _MO,
+           _oncall_hand_over("away", "taker")),
+    Sample("oncall_away", "On call: somebody is away", _MO, _oncall_hand_over("away")),
+    Sample("oncall_back", "On call: somebody is back", _MO, _oncall_hand_over("back")),
     Sample("oncall_test", "On call: test", _MO, _oncall_test),
     Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
     Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),

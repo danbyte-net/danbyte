@@ -12,7 +12,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { OnCallPerson, OnCallStateBadge, ReachButtons } from "./person"
+import {
+  AwayBadge,
+  OnCallPerson,
+  OnCallStateBadge,
+  ReachButtons,
+} from "./person"
 import { useOnCallNow, useWhen } from "./use-oncall"
 
 /** Teams the pop-up lists; the page has them all. */
@@ -102,6 +107,7 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
             <OnCallStateBadge state={team.state} />
           )}
         </div>
+        {team.away && <AwayBadge contact={team.away} />}
         {!on && reach && (
           <p className="truncate text-xs">Fallback: {reach.name}</p>
         )}

@@ -20,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { OwnTurnButton } from "./own-turn"
 import { useOnCallPeople, useRefreshOnCall } from "./use-oncall"
 
 type NowTeam = Pick<
@@ -33,6 +34,8 @@ type NowTeam = Pick<
   | "cover"
   | "can_take_over"
   | "can_give_back"
+  | "can_hand_over"
+  | "can_step_away"
 >
 
 /** Take over from the person on call, hand your own turn to somebody, or give
@@ -55,7 +58,13 @@ export function TakeOverButtons({ team }: { team: NowTeam }) {
     onError: (e) => apiErrorToast(e),
     onSettled: () => void refresh(),
   })
-  if (!team.can_take_over && !team.can_give_back) return null
+  if (
+    !team.can_take_over &&
+    !team.can_give_back &&
+    !team.can_hand_over &&
+    !team.can_step_away
+  )
+    return null
   const mine =
     team.state === "on" && me.id != null && team.contact?.user_id === me.id
   return (
@@ -71,7 +80,18 @@ export function TakeOverButtons({ team }: { team: NowTeam }) {
           {back.isPending ? "Giving back…" : "Give back"}
         </Button>
       )}
-      {team.can_take_over && (
+      {(team.can_step_away || team.can_hand_over) && (
+        <OwnTurnButton
+          team={team}
+          canStepAway={!!team.can_step_away}
+          handOver={
+            team.can_take_over
+              ? (onClose) => <TakeOverForm team={team} mine onClose={onClose} />
+              : undefined
+          }
+        />
+      )}
+      {team.can_take_over && !team.can_step_away && (
         <Button
           size="xs"
           variant="outline"

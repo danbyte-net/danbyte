@@ -71,11 +71,12 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
         shifts[s.team_id].append(sc.Shift(
             s.pk, s.contact_id, s.start, s.end, s.is_cover, s.created_at))
     absences = [
-        sc.Absence(a.contact_id, a.start, a.end, a.cover_id, a.created_at)
+        (a.team_id, sc.Absence(a.contact_id, a.start, a.end, a.cover_id, a.created_at,
+                               a.skip_next, a.pk))
         for a in OnCallAbsence.objects.filter(tenant=tenant, start__lt=end, end__gt=start)]
     named = {c for rows in members.values() for pair in rows for c in pair}
     named |= {s.contact for rows in shifts.values() for s in rows}
-    named |= {a.contact for a in absences} | {a.cover for a in absences}
+    named |= {who for _, a in absences for who in (a.contact, a.cover)}
     named |= {t.fallback_id for t in teams} | {t.second_id for t in teams}
     contacts = Contact.objects.filter(tenant=tenant).select_related("user__profile").in_bulk(
         [pk for pk in named if pk is not None])
@@ -84,14 +85,16 @@ def load(teams, start: dt.datetime, end: dt.datetime) -> Roster:
     zones = {t.pk: zone_name(t, tenant_zone) for t in teams}
     rules = {t.pk: sc.Rules(
         zone=ZoneInfo(zones[t.pk]), rotations=tuple(rotations[t.pk]),
-        shifts=tuple(shifts[t.pk]), absences=tuple(absences), hours=t.hours or {},
+        shifts=tuple(shifts[t.pk]), absences=tuple(
+            a for team, a in absences if team in (None, t.pk)), hours=t.hours or {},
         unreachable=off) for t in teams}
     return Roster(teams, rules, contacts, zones)
 
 
 def now_of(teams, now: dt.datetime, viewer=None) -> dict:
     """``{team id: {state, contact, standby, start, end, reason, cover, next}}``. ``end`` is
-    null when nothing changes in the next 100 days. With a ``viewer``
+    null when nothing changes in the next 100 days. ``away`` is whose turn it is by
+    the plan, while they are away. With a ``viewer``
     (:class:`oncall.takeover.Viewer`) also what they may do."""
     from .takeover import without
 
@@ -111,6 +114,8 @@ def now_of(teams, now: dt.datetime, viewer=None) -> dict:
             "end": span.end if ends else None,
             "reason": span.reason,
             "rotation": span.rotation,
+            "away": roster.person(span.instead_of or (
+                span.contact if span.reason == sc.AWAY else None)),
             "cover": {"shift_id": str(span.shift), "instead_of": None if under == span.contact
                       else roster.person(under)} if covers else None,
             "next": after and {

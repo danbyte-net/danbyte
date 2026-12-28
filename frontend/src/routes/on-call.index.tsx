@@ -17,6 +17,7 @@ import { buildOnCallTeamColumns } from "@/components/columns/oncall-team-columns
 import { OnCallHistory } from "@/components/oncall/alert-history"
 import { CalendarLinkButton } from "@/components/oncall/calendar-link"
 import { MailProblem } from "@/components/oncall/mail-problem"
+import { YourTurns } from "@/components/oncall/own-turn"
 import { OnCallScheduleView } from "@/components/oncall/on-call-schedule"
 import { OnCallTeamDeleteDialog } from "@/components/oncall/team-delete-dialog"
 import { useOnCallTeams } from "@/components/oncall/use-oncall"
@@ -160,7 +161,14 @@ function OnCallPage() {
         ) : undefined
       }
       query={tab === "work" ? undefined : teams}
-      summary={!none && <MailProblem />}
+      summary={
+        !none && (
+          <div className="mb-6 space-y-4 empty:hidden">
+            <MailProblem />
+            <YourTurns />
+          </div>
+        )
+      }
     >
       {none ? (
         <EmptyState title="No on-call teams yet.">

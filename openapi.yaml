@@ -19356,6 +19356,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19383,6 +19385,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19422,6 +19426,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19460,6 +19466,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19478,6 +19486,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -29327,8 +29337,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29383,8 +29393,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29445,8 +29455,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29489,8 +29499,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29578,7 +29588,8 @@ paths:
       description: |-
         The scope as it resolves now, as the caller may see it: each host,
         its address, the credential it would use, and why it would be left
-        alone. Nothing is contacted. ``kind`` picks one of the profile's: its
+        alone. Nothing is contacted. ``inside_address`` is the host's own address when
+        ``address`` is the public one a NAT rule gives it. ``kind`` picks one of the profile's: its
         addresses for ``service_scan``, its devices and VMs for ``inventory``.
       summary: The hosts a profile reads
       parameters:
@@ -29640,8 +29651,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29732,8 +29743,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29865,7 +29876,9 @@ paths:
       operationId: discovery_runs_hosts_retrieve
       description: |-
         The hosts the run considered that the caller may view: status,
-        transport, address, package counts. Filter: ``status``.
+        transport, address, package counts. ``address`` is the one that was used;
+        when that is the public one of the host, ``inside_address`` is its own, both
+        only for who may view them and the NAT rule. Filter: ``status``.
       summary: Per-host results of a run
       parameters:
       - in: path
@@ -63179,6 +63192,195 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/oncall/hand-over-link/:
+    post:
+      operationId: oncall_hand_over_link_create
+      description: As the person the mail went to. ``id`` is one of those the link
+        shows.
+      summary: Accept or decline a hand-over from an on-call mail
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverLinkAskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverLinkAskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverLinkAskRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallHandOverLinkAnswer'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/hand-over-link/look/:
+    post:
+      operationId: oncall_hand_over_link_look_create
+      description: Changes nothing.
+      summary: The hand-over an on-call mail asks about
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallLinkAskRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCallHandOverLinkAnswer'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/hand-overs/:
+    get:
+      operationId: oncall_hand_overs_retrieve
+      description: |-
+        Those you are asked about, those you asked for, and the times you said you
+        can't be on call, with ``state`` ``away``.
+      summary: Hand-overs that wait for an answer, and your time away
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/hand-overs/{id}/:
+    delete:
+      operationId: oncall_hand_overs_destroy
+      summary: Withdraw a hand-over you asked for
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/oncall/hand-overs/{id}/answer/:
+    post:
+      operationId: oncall_hand_overs_answer_create
+      description: Only by the person who is asked.
+      summary: Accept or decline a hand-over
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverAnswerRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverAnswerRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnCallHandOverAnswerRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/hand-overs/{id}/back/:
+    post:
+      operationId: oncall_hand_overs_back_create
+      description: Only by yourself, at once.
+      summary: Be on call again after you said you can't
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/oncall/people/:
     post:
       operationId: oncall_people_create
@@ -64085,6 +64287,86 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/oncall/teams/{id}/hand-over/:
+    post:
+      operationId: oncall_teams_hand_over_create
+      description: |-
+        Asks the person first. With *hand_over_unasked* on the team, or the
+        right to change it, they have the turn at once.
+      summary: Hand over your own turn
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandOverRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HandOverRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HandOverRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/teams/{id}/my-turn/:
+    get:
+      operationId: oncall_teams_my_turn_retrieve
+      description: |-
+        On-call teams. The people in them read with name, phone and email, also
+        for somebody without the right on contacts.
+      summary: Your own turn, and who can take it
+      parameters:
+      - in: query
+        name: at
+        schema:
+          type: string
+          format: date-time
+        description: 'A moment in the turn. Left out: the one you have now.'
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      - in: query
+        name: until
+        schema:
+          type: string
+          format: date-time
+        description: Until when you would be away, for `instead`.
+      tags:
+      - oncall
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/oncall/teams/{id}/promote/:
     post:
       operationId: oncall_teams_promote_create
@@ -64120,6 +64402,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/step-away/:
+    post:
+      operationId: oncall_teams_step_away_create
+      description: |-
+        In your own turn, when the team has *self_away* on. Counts at once:
+        alerts go to the standby, or else to the fallback.
+      summary: Say that you can't be on call
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/oncall/teams/{id}/take-over/:
     post:
@@ -90937,6 +91258,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -90958,6 +91281,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -90991,6 +91316,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91023,6 +91350,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91047,6 +91376,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -91093,6 +91424,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -109930,6 +110263,16 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        team:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+          description: 'Null: away in every team.'
+        skip_next:
+          type: boolean
+          readOnly: true
+          description: Without a cover the standby takes over, and never the next
+            in the rotation. Without a standby, alerts go to the fallback.
         note:
           type: string
           maxLength: 255
@@ -109948,7 +110291,9 @@ components:
       - end
       - id
       - numid
+      - skip_next
       - start
+      - team
       - updated_at
     AbsenceRequest:
       type: object
@@ -127724,14 +128069,6 @@ components:
       description: |-
         * `one-way` - One way
         * `both` - Both ways
-    DisplayEnum:
-      enum:
-      - icon
-      - photo
-      type: string
-      description: |-
-        * `icon` - Icon
-        * `photo` - Photo
     DnsDrift:
       type: object
       properties:
@@ -131982,6 +132319,23 @@ components:
           minLength: 1
       required:
       - name
+    HandOverRequest:
+      type: object
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          description: Somebody of the team.
+        at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'A moment in your turn. Left out: the turn you have now.'
+        note:
+          type: string
+          maxLength: 255
+      required:
+      - contact_id
     HealthResponse:
       type: object
       properties:
@@ -142276,6 +142630,41 @@ components:
           description: 'Null: there is no link.'
       required:
       - made_at
+    OnCallHandOverAnswerRequest:
+      type: object
+      properties:
+        accept:
+          type: boolean
+      required:
+      - accept
+    OnCallHandOverLinkAnswer:
+      type: object
+      properties:
+        contact_name:
+          type: string
+        requests:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - contact_name
+      - requests
+    OnCallHandOverLinkAskRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 1
+        id:
+          type: string
+          format: uuid
+        accept:
+          type: boolean
+      required:
+      - accept
+      - id
+      - token
     OnCallLinkAnswer:
       type: object
       properties:
@@ -162384,6 +162773,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar_id:
           type: string
           format: uuid
@@ -177571,6 +177964,22 @@ components:
           maxLength: 8
       required:
       - name
+    StepAwayRequest:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'A moment in your turn. Left out: the turn you have now.'
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Left out: until this turn ends.'
+        note:
+          type: string
+          maxLength: 255
     StockPlaceRequest:
       type: object
       description: 'Where a part goes: a device (and port), or a site and location.'
@@ -178973,6 +179382,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar:
           type: object
           additionalProperties: {}
@@ -179095,6 +179508,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar_id:
           type: string
           format: uuid

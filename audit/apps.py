@@ -248,7 +248,7 @@ AUDITED_MODELS = [
     "planning.ChangeSet",
     "planning.ApprovalRule",
     "deliveries.Delivery",
-    # Rotations and shifts are logged on their team (oncall.api).
+    # Rotations, shifts and hand-overs are logged on their team (oncall.api).
     "oncall.OnCallTeam",
     "oncall.OnCallAbsence",
     # What people wrote in a report isn't logged (problems.models).

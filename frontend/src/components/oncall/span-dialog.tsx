@@ -7,7 +7,7 @@ import type { DateTimeSettings } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { formatDateTime, useDateFormat } from "@/lib/datetime"
 import { coverDraft, reasonText, sourceText } from "@/lib/oncall"
-import type { OnCallSpan, OnCallTeamMini, ShiftDraft } from "@/lib/oncall"
+import type { OnCallSchedule, OnCallSpan, ShiftDraft } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
 import { offsetAt, placeOf } from "@/lib/zones"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { OwnTurnButton } from "./own-turn"
 import { OnCallPerson } from "./person"
 import { useRefreshOnCall, useWhen } from "./use-oncall"
 
@@ -39,12 +40,12 @@ export function SpanDialog({
   onEditShift,
 }: {
   span: OnCallSpan | null
-  team: (OnCallTeamMini & { timezone: string }) | undefined
+  team: OnCallSchedule["teams"][number] | undefined
   onClose: () => void
   onCover: (draft: ShiftDraft) => void
   onEditShift: (id: string) => void
 }) {
-  const { canDo } = useMe()
+  const { me, canDo } = useMe()
   const when = useWhen()
   const { settings } = useDateFormat()
   const refresh = useRefreshOnCall()
@@ -69,6 +70,12 @@ export function SpanDialog({
   const gap = span.state === "gap"
   const upcoming = Date.parse(span.end) > Date.now()
   const canChange = canDo("oncallteam", "change")
+  // Who may change the team covers a turn already, for anybody.
+  const own =
+    span.state === "on" &&
+    me.id != null &&
+    span.contact?.user_id === me.id &&
+    (!!team.self_away || !canChange)
   const rows: [string, React.ReactNode][] = [
     ["From", when(span.start)],
     ["Until", when(span.end)],
@@ -78,6 +85,11 @@ export function SpanDialog({
     ],
     ["Comes from", sourceText(span)],
     ["Reason", gap && reasonText(span.reason)],
+    ["Away", !gap && span.instead_of && span.instead_of.name],
+    [
+      "Alerts go to",
+      gap && team.fallback && `The fallback, ${team.fallback.name}`,
+    ],
     ["Phone", span.contact?.phone && <PhoneLink phone={span.contact.phone} />],
     [
       "Email",
@@ -111,9 +123,19 @@ export function SpanDialog({
                 </div>
               ))}
           </dl>
-          {upcoming && canChange && (
+          {upcoming && (canChange || own) && (
             <DialogFooter>
-              {span.shift_id && (
+              {own && (
+                <OwnTurnButton
+                  team={team}
+                  at={
+                    Date.parse(span.start) > Date.now() ? span.start : undefined
+                  }
+                  canStepAway={!!team.self_away}
+                  size="sm"
+                />
+              )}
+              {canChange && span.shift_id && (
                 <>
                   <Button
                     size="sm"
@@ -134,13 +156,15 @@ export function SpanDialog({
                   </Button>
                 </>
               )}
-              <Button
-                size="sm"
-                writes="POST /api/oncall/shifts/"
-                onClick={() => onCover(coverDraft(span, Date.now()))}
-              >
-                Cover this turn
-              </Button>
+              {canChange && (
+                <Button
+                  size="sm"
+                  writes="POST /api/oncall/shifts/"
+                  onClick={() => onCover(coverDraft(span, Date.now()))}
+                >
+                  Cover this turn
+                </Button>
+              )}
             </DialogFooter>
           )}
         </DialogContent>

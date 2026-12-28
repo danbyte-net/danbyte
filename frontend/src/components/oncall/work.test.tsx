@@ -140,6 +140,7 @@ beforeEach(() => {
       })
     if (path.startsWith("/api/oncall/teams/"))
       return Promise.resolve(list([NET, SRV]))
+    if (path === "/api/oncall/hand-overs/") return Promise.resolve([])
     return Promise.resolve(list([]))
   })
 })

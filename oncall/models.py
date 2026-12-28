@@ -115,6 +115,11 @@ class OnCallTeam(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         "Mails about alerts are always sent at once.",
     )
 
+    self_away = models.BooleanField(
+        default=False, db_default=False,
+        help_text="People can say themselves that they can't be on call. Alerts then go to "
+        "the standby, or else to the fallback.",
+    )
     holiday_calendar = models.ForeignKey(
         "monitoring.HolidayCalendar", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="oncall_teams",
@@ -229,7 +234,7 @@ class OnCallShift(TimestampedModel):
 
 
 class OnCallAbsence(NumIdMixin, TimestampedModel):
-    """Somebody is away, in every team they are in."""
+    """Somebody is away: in every team they are in, or only in ``team``."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="oncall_absences")
@@ -240,6 +245,13 @@ class OnCallAbsence(NumIdMixin, TimestampedModel):
         "api.Contact", on_delete=protect_cover_until_over, null=True, blank=True,
         related_name="+", help_text="Takes over. Empty = the next in the rotation.",
     )
+    team = models.ForeignKey(
+        OnCallTeam, on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+        help_text="Empty = every team.")
+    skip_next = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Without a cover the standby takes over, and never the next in the rotation. "
+        "Without a standby, alerts go to the fallback.")
     note = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
@@ -258,6 +270,52 @@ class OnCallAbsence(NumIdMixin, TimestampedModel):
     @property
     def protected_label(self) -> str:
         return f"time away from {self.start:%Y-%m-%d} to {self.end:%Y-%m-%d}"
+
+
+class OnCallHandOver(TimestampedModel):
+    """Somebody lets go of their own turn. They ask another person of the team,
+    and nothing changes until that person accepts (:mod:`oncall.handover`). Or
+    they are away at once, with an ``absence`` and no ``contact``
+    (:mod:`oncall.stepaway`)."""
+
+    OPEN, ACCEPTED, DECLINED = "open", "accepted", "declined"
+    WITHDRAWN, ENDED = "withdrawn", "ended"
+    AWAY, BACK = "away", "back"
+    STATES = [
+        (OPEN, "Open"), (ACCEPTED, "Accepted"), (DECLINED, "Declined"),
+        (WITHDRAWN, "Withdrawn"), (ENDED, "Ended"), (AWAY, "Away"), (BACK, "Back"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="hand_overs")
+    asker = models.ForeignKey(
+        "api.Contact", on_delete=models.CASCADE, related_name="+", help_text="Whose turn it is.")
+    contact = models.ForeignKey(
+        "api.Contact", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+        help_text="Who is asked.")
+    absence = models.ForeignKey(
+        OnCallAbsence, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    note = models.CharField(max_length=255, blank=True, default="")
+    state = models.CharField(max_length=10, choices=STATES, default=OPEN)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "on-call hand-over"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["team"], name="oncallhandover_open",
+                         condition=models.Q(state="open")),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end__gt=models.F("start")),
+                                   name="oncallhandover_ends_after_start"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Hand-over from {self.start:%Y-%m-%d %H:%M}, {self.state}"
 
 
 class OnCallTurn(models.Model):
@@ -365,11 +423,17 @@ class AlertDelivery(About, models.Model):
     FALLBACK, GAP = "fallback", "gap"
     RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
     BEFORE, ENDED, CHANGED = "before", "ended", "changed"
+    #: About a hand-over: the question, the answer, and one that needed none.
+    ASKED, ANSWERED, GIVEN = "asked", "answered", "given"
+    #: Somebody can't be on call, and is back.
+    AWAY, BACK = "away", "back"
     REASONS = [
         (ON_CALL, "On call"), (STANDBY, "Standby"), (SECOND, "Second"), (FALLBACK, "Fallback"),
         (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
         (HANDOVER, "Handover"), (TEST, "Test"), (BEFORE, "Day before"), (ENDED, "End of turn"),
-        (CHANGED, "Take-over"),
+        (CHANGED, "Take-over"), (ASKED, "Hand-over: question"),
+        (ANSWERED, "Hand-over: answer"), (GIVEN, "Hand-over"),
+        (AWAY, "Away"), (BACK, "Back"),
     ]
     QUEUED, SENDING, SENT, FAILED, SKIPPED = "queued", "sending", "sent", "failed", "skipped"
     STATUSES = [
@@ -391,6 +455,8 @@ class AlertDelivery(About, models.Model):
     incident = models.ForeignKey(
         "monitoring.RootCauseIncident", on_delete=models.CASCADE, null=True, blank=True,
         related_name="+")
+    hand_over = models.ForeignKey(
+        OnCallHandOver, on_delete=models.SET_NULL, null=True, blank=True, related_name="mails")
     contact = models.ForeignKey(
         "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     #: Name and address at the time.
@@ -401,7 +467,9 @@ class AlertDelivery(About, models.Model):
     step = models.PositiveSmallIntegerField(null=True, blank=True)
     round = models.PositiveSmallIntegerField(default=1)
     #: Of a mail about a turn: when it begins, for ENDED when it
-    #: ended, for CHANGED when somebody took over or gave it back.
+    #: ended, for CHANGED when somebody took over or gave it back, for ANSWERED
+    #: and GIVEN when the other person's turn begins, for AWAY when this person
+    #: begins to get the alerts (empty: somebody else does), for BACK until when.
     turn_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=STATUSES, default=QUEUED)
     error = models.CharField(max_length=300, blank=True, default="")

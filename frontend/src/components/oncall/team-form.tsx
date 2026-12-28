@@ -140,6 +140,7 @@ export function OnCallTeamForm({
   const [beforeMail, setBeforeMail] = useState(team?.before_mail ?? false)
   const [endMail, setEndMail] = useState(team?.end_mail ?? false)
   const [workdayMails, setWorkdayMails] = useState(team?.workday_mails ?? false)
+  const [selfAway, setSelfAway] = useState(team?.self_away ?? false)
   const [holidays, setHolidays] = useState(team?.holiday_calendar?.id ?? null)
   const calendars = useQuery({
     queryKey: ["holiday-calendars"],
@@ -260,6 +261,7 @@ export function OnCallTeamForm({
           before_mail: beforeMail,
           end_mail: endMail,
           workday_mails: workdayMails,
+          self_away: selfAway,
           holiday_calendar_id: holidays,
           second_id:
             then === "person" && second ? await people.contactId(second) : null,
@@ -428,6 +430,12 @@ export function OnCallTeamForm({
               tabs={people.tabs}
               placeholder="Select a person…"
               error={teamErrors.fallback_id}
+            />
+            <FormCheckbox
+              label="People can say that they can't be on call"
+              info="For their own turn, without asking anybody. Alerts then go to the standby, or else to the fallback. The team gets a mail."
+              checked={selfAway}
+              onChange={setSelfAway}
             />
           </FormSection>
 

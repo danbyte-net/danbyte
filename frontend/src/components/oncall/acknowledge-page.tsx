@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 
-import { acknowledgeLink, linkProblem, lookAtLink } from "@/lib/acknowledge"
+import {
+  LINK_PROBLEMS,
+  acknowledgeLink,
+  linkProblem,
+  lookAtLink,
+} from "@/lib/acknowledge"
 import type {
   LinkAlert,
   LinkAnswer,
@@ -16,12 +21,6 @@ import { useWhen } from "@/components/oncall/use-oncall"
 import { AffectedCell } from "@/components/problems/badges"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-
-const PROBLEMS: Record<LinkProblem, string> = {
-  ended: "This link has ended.",
-  busy: "Too many tries. Wait a minute.",
-  failed: "Danbyte doesn't answer.",
-}
 
 /** Where the link in an on-call mail lands (#245), without signing in. It only
  * shows the alerts: mail scanners open links too. The button acknowledges. */
@@ -64,12 +63,12 @@ function LinkAlerts({ token }: { token: string }) {
   useEffect(() => void run(lookAtLink), [run])
 
   if (problem === "ended")
-    return <p className="text-[13px]">{PROBLEMS.ended}</p>
+    return <p className="text-[13px]">{LINK_PROBLEMS.ended}</p>
   if (!answer)
     return problem ? (
       <div className="grid gap-4">
         <p role="alert" className="text-[13px] text-destructive">
-          {PROBLEMS[problem]}
+          {LINK_PROBLEMS[problem]}
         </p>
         <Button
           variant="outline"
@@ -106,7 +105,7 @@ function LinkAlerts({ token }: { token: string }) {
       </ul>
       {problem && (
         <p role="alert" className="text-[13px] text-destructive">
-          {PROBLEMS[problem]}
+          {LINK_PROBLEMS[problem]}
         </p>
       )}
       {open && (

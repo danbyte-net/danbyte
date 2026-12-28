@@ -36,17 +36,38 @@ export interface LinkAnswer {
   problems?: LinkReport[]
 }
 
-async function ask(path: string, token: string): Promise<LinkAnswer> {
+/** The question whether to take somebody's turn. */
+export interface LinkHandOver {
+  id: string
+  state: "open" | "accepted" | "declined"
+  team_name: string
+  asker_name: string
+  start: string
+  end: string
+  note: string
+}
+
+export interface LinkHandOvers {
+  contact_name: string
+  requests: LinkHandOver[]
+}
+
+async function ask<T = LinkAnswer>(
+  path: string,
+  token: string,
+  more?: object
+): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, ...more }),
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",
   })
-  if (!res.ok) throw new ApiError(res.status, null)
-  return (await res.json()) as LinkAnswer
+  if (!res.ok)
+    throw new ApiError(res.status, await res.json().catch(() => null))
+  return (await res.json()) as T
 }
 
 /** What the link is about. Changes nothing. */
@@ -57,7 +78,20 @@ export const lookAtLink = (token: string) =>
 export const acknowledgeLink = (token: string) =>
   ask("/api/oncall/acknowledge/", token)
 
+/** The hand-overs the link asks about. Changes nothing. */
+export const lookAtHandOver = (token: string) =>
+  ask<LinkHandOvers>("/api/oncall/hand-over-link/look/", token)
+
+export const answerHandOver = (token: string, id: string, accept: boolean) =>
+  ask<LinkHandOvers>("/api/oncall/hand-over-link/", token, { id, accept })
+
 export type LinkProblem = "ended" | "busy" | "failed"
+
+export const LINK_PROBLEMS: Record<LinkProblem, string> = {
+  ended: "This link has ended.",
+  busy: "Too many tries. Wait a minute.",
+  failed: "Danbyte doesn't answer.",
+}
 
 export function linkProblem(err: unknown): LinkProblem {
   const status = err instanceof ApiError ? err.status : 0

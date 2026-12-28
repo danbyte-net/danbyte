@@ -59,7 +59,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import feed, reach, roster, takeover, workday
+from . import feed, handover, handover_api, reach, roster, stepaway, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -348,7 +348,7 @@ class TeamSerializer(ObjectPermsSerializerMixin, CustomFieldsSerializerMixin,
             "effective_timezone",
             "fallback", "fallback_id", "hours", "outside_hours", "step_minutes", "second",
             "second_id", "skip_second", "handover_mail", "before_mail", "end_mail",
-            "workday_mails", "holiday_calendar", "holiday_calendar_id", "rotations", "now", "tags", "tag_ids",
+            "workday_mails", "self_away", "holiday_calendar", "holiday_calendar_id", "rotations", "now", "tags", "tag_ids",
             "custom_fields", "permissions",
             "created_at", "updated_at",
         ]
@@ -444,7 +444,8 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     serializer_class = TeamSerializer
     # Taking over is decided in oncall.takeover: people of the team may.
     rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
-                       "give_back": "view", "calendar_link": "view"}
+                       "give_back": "view", "calendar_link": "view", "my_turn": "view",
+                       "hand_over": "view", "step_away": "view"}
 
     @extend_schema(methods=["GET"], summary="Whom alerts of a team reach, and why not",
                    responses=OpenApiTypes.OBJECT)
@@ -481,6 +482,42 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         team = self.get_object()
         takeover.give_back(request, team, shift_line)
         return self._now(request, team)
+
+    @extend_schema(summary="Your own turn, and who can take it", responses=OpenApiTypes.OBJECT,
+                   parameters=[OpenApiParameter(
+                       "at", OpenApiTypes.DATETIME,
+                       description="A moment in the turn. Left out: the one you have now."),
+                       OpenApiParameter(
+                       "until", OpenApiTypes.DATETIME,
+                       description="Until when you would be away, for `instead`.")])
+    @action(detail=True, methods=["get"], url_path="my-turn")
+    def my_turn(self, request, pk=None):
+        return Response(handover.my_turn(
+            request, self.get_object(), _moment(request, "at"), _moment(request, "until")))
+
+    @extend_schema(summary="Say that you can't be on call",
+                   request=handover_api.StepAwaySerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="step-away")
+    def step_away(self, request, pk=None):
+        """In your own turn, when the team has *self_away* on. Counts at once:
+        alerts go to the standby, or else to the fallback."""
+        team = self.get_object()
+        asked = handover_api.StepAwaySerializer(data=request.data)
+        asked.is_valid(raise_exception=True)
+        return Response(handover_api.said(
+            stepaway.step_away(request, team, **asked.validated_data), request.user))
+
+    @extend_schema(summary="Hand over your own turn", request=handover_api.HandOverSerializer,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="hand-over")
+    def hand_over(self, request, pk=None):
+        """Asks the person first. With *hand_over_unasked* on the team, or the
+        right to change it, they have the turn at once."""
+        team = self.get_object()
+        asked = handover_api.HandOverSerializer(data=request.data)
+        asked.is_valid(raise_exception=True)
+        return Response(handover_api.said(
+            handover.hand_over(request, team, **asked.validated_data), request.user))
 
     @extend_schema(methods=["GET"], responses=feed.LINK, summary="Your calendar link to a team")
     @extend_schema(methods=["POST"], request=None, responses={201: feed.NEW_LINK},
@@ -685,12 +722,18 @@ class ShiftViewSet(_TeamPartViewSet):
 class AbsenceSerializer(_PeriodSerializer, NumIdModelSerializer):
     cover = PersonField()
     cover_id = ContactField(source="cover", write_only=True, required=False, allow_null=True)
+    team = serializers.SerializerMethodField(help_text="Null: away in every team.")
 
     class Meta:
         model = OnCallAbsence
         fields = ["id", "numid", "contact", "contact_id", "start", "end", "cover", "cover_id",
-                  "note", "created_at", "updated_at"]
-        read_only_fields = ["id", "numid", "created_at", "updated_at"]
+                  "team", "skip_next", "note", "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "skip_next", "created_at", "updated_at"]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_team(self, obj):
+        t = obj.team
+        return {"id": str(t.pk), "name": t.name, "color": t.color} if t else None
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -707,7 +750,7 @@ class AbsenceViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     unless they are in a team the caller may view."""
 
     queryset = OnCallAbsence.objects.select_related(
-        "contact__user__profile", "cover__user__profile").order_by(
+        "contact__user__profile", "cover__user__profile", "team").order_by(
         "start", "created_at")
     serializer_class = AbsenceSerializer
     rbac_action_map = {"bulk_delete": "delete"}
@@ -824,7 +867,8 @@ def schedule(request):
     found, spans = roster.spans(teams, start, end, timezone.now())
     return Response({
         "teams": [{"id": str(t.pk), "name": t.name, "color": t.color,
-                   "timezone": found.zones[t.pk]} for t in teams],
+                   "timezone": found.zones[t.pk], "self_away": t.self_away,
+                   "fallback": roster.named(found, t.fallback_id)} for t in teams],
         "spans": [{
             "team_id": str(t.pk), "state": s.state, "contact": roster.named(found, s.contact),
             "start": s.start, "end": s.end, "source": s.source, "reason": s.reason,

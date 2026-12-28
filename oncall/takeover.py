@@ -38,11 +38,16 @@ class Viewer:
         """``under`` is who would be on call without the cover, if there is one."""
         change = team.pk in self.changes
         me = self.contact
+        mine = me is not None and span.state == sc.ON and span.contact == me
         return {
             "can_take_over": span.state != sc.OFF_HOURS and (
-                change or me is not None and me != span.contact and me in people(team, rules, now)),
+                change or me is not None and me != span.contact and me in people(team, rules, now)
+                and not rules.is_away(me, now)),
             "can_give_back": span.source == sc.COVER and (
                 change or me is not None and me in (span.contact, under)),
+            # With the right to change the team, taking over does it.
+            "can_hand_over": mine and not change,
+            "can_step_away": mine and team.self_away,
         }
 
 
@@ -76,6 +81,13 @@ def _locked(team, now) -> tuple:
     OnCallTeam.objects.select_for_update(no_key=True).get(pk=team.pk)
     book = roster.load([team], now - sc.LOOK, now + sc.LOOK)
     return book, book.rules[team.pk]
+
+
+def cover(team, contact, start, end, note="") -> OnCallShift:
+    """``contact`` is on call instead of whoever the plan says."""
+    return OnCallShift.objects.create(
+        tenant_id=team.tenant_id, team=team, contact=contact, start=start, end=end,
+        is_cover=True, note=note)
 
 
 def _tell(team, contacts, actor, now) -> None:
@@ -131,9 +143,7 @@ def take_over(request, team, line, *, contact=None, until=None, note="", instead
         if not change and until > (turn_end or now + LONGEST):
             raise ValidationError({"until": "You can take over until this turn ends. For longer, "
                                             "ask somebody who may change the team."})
-        shift = OnCallShift.objects.create(
-            tenant=team.tenant, team=team, contact=contact, start=now, end=until, is_cover=True,
-            note=note)
+        shift = cover(team, contact, now, until, note)
         log_field_change(team, "shift", None, line(shift))
         _tell(team, [contact, book.contacts.get(held)], request.user, real)
     return shift

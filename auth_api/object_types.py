@@ -25,7 +25,8 @@ from django.apps import apps
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
            "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
-           "deploy", "use", "approve", "approve_business", "merge", "merge_unapproved", "override_block"]
+           "deploy", "use", "approve", "approve_business", "merge", "merge_unapproved", "override_block",
+           "hand_over_unasked"]
 
 # Verbs a "*" grant never carries, whatever it lists: they reach a type only
 # through a grant that names it. merge_unapproved gets past the second person a
@@ -117,6 +118,9 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     "virtualmachine": ["connect", "view_config", "provision"],
     # Self-service opt-in/opt-out on the Notifications page.
     "notificationchannel": ["subscribe"],
+    # Hand over one's own on-call turn at once, without the other person saying
+    # yes first (#245). Whoever may change the team can do that already.
+    "oncallteam": ["hand_over_unasked"],
     # An agreement's service credits are money; seeing them is its own grant.
     "slaagreement": ["view_credits"],
     # A support contract's cost is commercial data; seeing it is its own

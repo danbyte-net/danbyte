@@ -14,7 +14,10 @@ How Danbyte decides who is on call, and why. For developers of Danbyte. The endp
 | `steps.py` | Who is asked about an alert, when, and the sending |
 | `mail.py` | What the mails say |
 | `reach.py` | Whether alerts reach a person, and the test mail |
-| `links.py` | The acknowledge link: two public endpoints |
+| `takeover.py` | Taking over from the person on call, and giving it back |
+| `handover.py`, `handover_api.py` | Handing over one's own turn: the request and its answer |
+| `stepaway.py` | Saying that one can't be on call, and being back |
+| `links.py` | The links of the mails, to acknowledge and to answer a hand-over: four public endpoints |
 | `feed.py` | The calendar link: a public file. `core/ical.py` writes the format |
 | `api.py`, `alerts_api.py` | The API |
 
@@ -218,6 +221,44 @@ An acknowledgement goes through `alerts.set_acknowledged` like any other, with t
 
 Whoever forwards the mail forwards the right to acknowledge its alerts, and nothing else.
 
+The link that answers a hand-over follows the same rules, in `links.hand_over_look` and `links.hand_over_answer`. It has the same kind of token, and shares the limit of 60 requests a minute. It opens only the requests of its own mail, and ends when the request ends instead of after 7 days: a turn can be weeks away.
+
+## Handing over one's own turn {#hand-over}
+
+Somebody of the team may hand over their own turn with *view* alone. The other person says yes first, because a turn that somebody doesn't know of is worse than one that stays where it is.
+
+- `OnCallHandOver` is only the request. While it is `open` it changes nothing: the rules never read it. A yes makes the same cover as a take-over.
+- **The turn** is one entry of the calendar: the same answer without a break, but for the hours the team doesn't work. A cover in the middle of a week makes three turns, and with several rotations each day or night is one. So the cover never takes time that is somebody else's. A turn that nobody comes after is handed over for 7 days.
+- **One lock.** Asking, answering, withdrawing and taking over all lock the row of the team first, and read everything after that. Of two answers the first counts, and the second hears that the request has ended.
+- **Before a yes** all of it is asked again: the rest of the turn is still the asker's, and the person asked is still in the team, can be reached and isn't away in that time. Being away or without an email address refuses the yes and keeps the request open, as that can be mended.
+- **It ends by itself** when the turn is over, when somebody else has it, and when the person asked left the team or has no account any more. The job that writes down turns looks every minute and writes `ended`, so a request doesn't come back when the plan is changed back. Reading and answering look too, so that minute doesn't matter. Nobody gets a mail about it: the turn is where it was.
+- One request is open per turn. Asking somebody else withdraws the first, and its mail if that isn't sent yet.
+- The person asked needs a way to answer: a mail, or an account that may view the team while email is turned off. Without one the request is refused at once.
+- With `hand_over_unasked` on the team, or the right to change it, the turn goes over at once. The row is then made as `accepted`, for the mail and the history. The constraints and sites of the permission say for which teams, as for any right. No built-in group has it.
+- Who asked, who declined and who withdrew are in the change log of the team. An answer from the mail names the contact.
+
+| `reason` of the mail | To | |
+|---|---|---|
+| `asked` | The person asked | With the link that answers |
+| `answered` | The one who asked | A yes or a no |
+| `given` | The new person, when nobody was asked | |
+| `away`, `back` | See [below](#step-away) | |
+
+They go out when mail is on, also when the team is on no email channel: they are about these two people, not about alerts. Whoever got one, or decided it, gets no other mail that the same turn is over or begins. The mail of the day before is left out when that was less than a day before the turn.
+
+## Saying that you can't be on call {#step-away}
+
+A team can let people do this themselves (`OnCallTeam.self_away`, off by default). It counts at once and asks nobody: somebody who can't be on call isn't on call, whether another person agrees or not. The server asks for the setting, not only the page.
+
+- It is **time away** (`OnCallAbsence`), so the calendar, the gaps and the history treat it like any other. Two fields make it narrower. `team` limits it to one team; empty is every team, as before. With `skip_next` only the standby stands in, never the next in the rotation, who hasn't agreed to anything. Without a standby there is a gap, and a gap already goes to the fallback. A cover that a planner sets later still wins.
+- `OnCallHandOver` is the row beside it, with the state `away` or `back` and no `contact`. It carries the mails, and lets the person come back without the right to change times away.
+- **Who gets the alerts** is found by running the rules twice, with and without the time away. The form shows it before anything is saved, with why somebody can't be reached. It is a warning and never refuses.
+- **An alert that nobody has acknowledged** goes to the new person in the next minute instead of after the minutes of a step (`steps.ask_now`). Not when they were asked already in this round.
+- **Mails.** Whoever gets the alerts hears it at once (`turn_at` is when that begins). The rest of the team, and the fallback when the standby has it, hear it in their working hours, by the same rules as the [mail of the day before](#handover). One row per person, so never two mails. `tell_others` looks every minute, for 9 days.
+- **Back** ends the time away now, or removes it when it hadn't begun. Those who were told are told, and a mail that still waits is dropped.
+
+Nothing asks why somebody is away. The form, the mails and the change log only say *away*.
+
 ## The calendar link {#calendar}
 
 A calendar program can't sign in and can't send a header, so the address is the key. `GET /api/oncall/calendar.ics?key=…` is public, and these rules protect it:
@@ -255,6 +296,7 @@ A calendar program can't sign in and can't send a header, so the address is the 
 
 - A rotation or shift is part of its team. Adding, changing or deleting one asks for *change* on the team and is logged on the team.
 - Taking over (`oncall/takeover.py`) makes a cover that starts now. People of the team may do it for themselves with *view* alone, until somebody else would be on call by the plan. They are its rotations from now on, its shifts that aren't over, its second and its fallback. Everything more asks for *change*.
+- Handing over one's own turn and saying that one can't be on call ask for *view* and that it is their turn, by the account of the contact. Only the account of the person asked answers a request, or the link of the mail. A superuser can't answer for them.
 - A cover may be ended by who has it, by who would be on call without it, and with *change*. One that ran keeps its time, so the past stays right.
 - Viewing a team shows name, phone and email of its people, also people who are hidden from the reader elsewhere. Who to call must not depend on the right on contacts.
 - So a contact id is only taken when the writer may view that contact, or it already is in a team they may view. Otherwise somebody could put any id in a team to read its phone number.
