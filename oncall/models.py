@@ -336,6 +336,10 @@ class OnCallAlert(About, models.Model):
     next_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    #: The steps started again for the person of the next turn, which happens
+    #: once, or it is too late for that.
+    handed_over = models.BooleanField(default=False, db_default=False)
+
     class Meta:
         verbose_name = "on-call alert"
         constraints = [

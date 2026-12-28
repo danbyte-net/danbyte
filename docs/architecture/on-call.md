@@ -81,7 +81,7 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 | 3 | The second: `OnCallTeam.second` or who covers for them, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
 | 4 | The fallback, or who covers for them | `step_minutes` after step 3. Then it is done |
 
-- After a handover, the person on call now is asked first at the next step.
+- When the turn changes and nobody has acknowledged, the steps start again with the person on call now, in a new round. Once for each alert and team (`OnCallAlert.handed_over`), and only for an alert that opened in the turn that just ended, so an alert that nobody takes doesn't come back every morning. Closed hours and gaps in between don't count as a turn. Problems that a user reported don't do this.
 - A gap goes to the standby and then to step 4. A team outside its hours that uses its fallback starts at step 4. A team that waits starts at step 1 when its hours start.
 - A chosen second who is away without a cover is passed over. A fallback who is away without a cover is asked all the same, as nobody comes after them.
 - A step without anybody is passed over: the one after it comes at that moment.

@@ -452,10 +452,14 @@ def _plan(tenant_id, now) -> None:
             _drop(stop, why)
         for r in stop:
             r.state, r.next_at = r.STOPPED, None
+        again = _new_turn([r for r in firing if r.pk not in why], now)
         due = []
         for r in firing:
             if r.pk in why:
                 continue
+            if r in again:
+                _drop([r], {r.pk: "asked again"})
+                _again(r, now, now)
             if r.state == r.STOPPED:
                 _again(r, now, now)
             if r.state == r.WAITING and r.next_at is not None and r.next_at <= now:
@@ -466,6 +470,47 @@ def _plan(tenant_id, now) -> None:
             changed + stop + due, ["state", "step", "round", "round_at", "next_at"],
             batch_size=500)
         Delivery.objects.bulk_create(messages, batch_size=500)
+
+
+def _new_turn(rows, now) -> list:
+    """The rows whose steps start again because somebody else is on call by now:
+    once for each, and only when the alert opened in the turn before this one.
+    An alert that nobody takes doesn't come back at every handover."""
+    rows = [r for r in rows if r.alert_id and not r.handed_over and r.step
+            and r.state in (r.WAITING, r.DONE)]
+    if not rows:
+        return []
+    since = max(min(r.alert.opened_at for r in rows), now - sc.LOOK)
+    book, spans = roster.spans(
+        list({r.team_id: r.team for r in rows}.values()), since, now + DELAYED, now)
+    found, over = [], []
+    for r in rows:
+        # Who had it since it opened. Closed hours and gaps count only when it
+        # opened in one.
+        opened, turns = r.alert.opened_at, []
+        for s in spans[r.team_id]:
+            if s.end <= opened or s.start > now:
+                continue
+            who = s.contact if s.state == sc.ON else None
+            if who is None and (s.start > opened or (
+                    s.state == sc.OFF_HOURS and r.team.outside_hours == r.team.WAIT)):
+                continue
+            if not turns or turns[-1][0] != who:
+                turns.append((who, s.start))
+        if len(turns) == 2 and book.rules[r.team_id].spans(now, now + DELAYED)[0].state == sc.ON:
+            found.append((r, *turns[1]))
+        elif len(turns) > 2 or opened < since:
+            over.append(r.pk)
+    if found:
+        # Asked since the turn began, as when a silence ended.
+        got = {(d.alert_id, d.team_id, d.contact_id): d.created_at for d in Delivery.objects.filter(
+            alert__in={r.alert_id for r, _, _ in found}, step__isnull=False,
+            status__in=Delivery.LIVE).order_by("created_at")}
+        over += [r.pk for r, _, _ in found]
+        found = [r for r, who, start in found
+                 if (at := got.get((r.alert_id, r.team_id, who))) is None or at < start]
+    OnCallAlert.objects.filter(pk__in=over).update(handed_over=True)
+    return found
 
 
 def _again(row, now, when) -> None:

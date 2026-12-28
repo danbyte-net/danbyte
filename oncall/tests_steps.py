@@ -28,8 +28,16 @@ from monitoring.models import (
     Silence,
 )
 
+from . import schedule as sc
 from . import steps
-from .models import AlertDelivery, OnCallAlert, OnCallMember, OnCallTeam, OnCallTurn
+from .models import (
+    AlertDelivery,
+    OnCallAlert,
+    OnCallMember,
+    OnCallShift,
+    OnCallTeam,
+    OnCallTurn,
+)
 from .tests_api import Base
 
 MIN = dt.timedelta(minutes=1)
@@ -146,6 +154,71 @@ class StepTests(Alerts):
         self.shift(self.net, carla, start=0, end=9, is_cover=True)
         self.later(16)
         self.assertEqual(self.to(), ["anna", "carla"])
+
+    def handover(self, minutes, *people):
+        """Each is on call for so many minutes, Anna first."""
+        self.net.shifts.all().delete()
+        for n, who in enumerate(people):
+            s = self.person_on(self.net, who)
+            OnCallShift.objects.filter(pk=s.pk).update(
+                start=self.now + (n * minutes - 90 * (not n)) * MIN,
+                end=self.now + (n + 1) * minutes * MIN)
+
+    def test_a_new_turn_starts_the_steps_again_once(self):
+        carla, dora = self.contact("Carla"), self.contact("Dora")
+        self.handover(120, self.anna, carla, dora)
+        a = self.alert()
+        self.begin(a)
+        for m in (16, 32, 60, 119):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "bo", "boss"])
+        self.later(121)
+        self.assertIn("You are on call for Network.", mail.outbox[0].body)
+        self.assertIn("/acknowledge#", mail.outbox[0].body)
+        self.assertEqual(self.to(), ["carla"])
+        for m in (137, 153, 200, 239):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "boss"])
+        # Not at every handover.
+        for m in (241, 257, 300):
+            self.later(m)
+        self.assertEqual(self.to(), [])
+
+    def test_a_new_turn_and_an_alert_somebody_has(self):
+        carla = self.contact("Carla")
+        self.handover(120, self.anna, carla)
+        a = self.alert()
+        self.begin(a)
+        set_acknowledged(a, True, actor=self.admin)
+        self.later(121)
+        self.assertEqual(self.to(), ["anna"])
+        # Taken back in the new turn: Carla is asked for that, and only once.
+        set_acknowledged(a, False, actor=self.admin)
+        self.later(130)
+        self.later(131)
+        self.later(132)
+        self.assertEqual(self.to(), ["carla"])
+
+    def test_the_same_person_again_after_the_closed_hours(self):
+        a = self.alert()
+        self.begin(a)
+        self.assertEqual(self.to(), ["anna"])
+        row, day = OnCallAlert.objects.get(), 24 * 60
+        spans = [sc.Span(self.now - MIN, self.now + 60 * MIN, sc.ON, self.anna.pk),
+                 sc.Span(self.now + 60 * MIN, self.now + day * MIN, sc.OFF_HOURS),
+                 sc.Span(self.now + day * MIN, self.now + 2 * day * MIN, sc.ON, self.anna.pk)]
+        moment = self.now + (day + 1) * MIN
+        real = steps.roster.spans
+
+        def fake(teams, start, end, now):
+            return real(teams, start, end, now)[0], {self.net.pk: spans}
+
+        with mock.patch("oncall.steps.roster.spans", side_effect=fake):
+            self.assertEqual(steps._new_turn([row], moment), [])
+            # Somebody else on the next day.
+            spans[2] = sc.Span(spans[2].start, spans[2].end, sc.ON, self.bo.pk)
+            self.assertEqual(steps._new_turn([row], moment), [row])
+        self.assertTrue(OnCallAlert.objects.get().handed_over)
 
     def test_somebody_away_is_not_the_second(self):
         from .models import OnCallAbsence
@@ -401,7 +474,7 @@ class ManyTests(Alerts):
         with CaptureQueriesContext(connection) as q:
             self.later(20)
         self.assertEqual(sorted(self.to()), ["bo", "boss"])
-        self.assertLess(len(q), 90)
+        self.assertLess(len(q), 105)
 
     def test_the_engine_asks_once_for_a_batch(self):
         with mock.patch.object(steps, "_begin", wraps=steps._begin) as begin, \
