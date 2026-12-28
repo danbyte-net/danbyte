@@ -15,8 +15,8 @@ from api.test_utils import status_for
 from core.models import DeploymentSettings, Organization, Tenant
 from monitoring.models import Alert, CheckTemplate, NotificationChannel
 
-from . import links, steps
-from .models import AlertDelivery, OnCallAlert, OnCallShift, OnCallTeam
+from . import handover, links, steps
+from .models import AlertDelivery, OnCallAlert, OnCallHandOver, OnCallShift, OnCallTeam
 
 MIN = dt.timedelta(minutes=1)
 
@@ -132,3 +132,25 @@ class RaceTests(TransactionTestCase):
         self.together(work)
         self.assertEqual(
             ChangeLogEntry.objects.filter(cause="From an on-call mail").count(), 3)
+
+    def test_a_yes_and_a_no_at_once(self):
+        """The first counts, and the others hear that it is over."""
+        from rest_framework.exceptions import ValidationError
+
+        turn = OnCallShift.objects.get()
+        row = OnCallHandOver.objects.create(
+            tenant=self.tenant, team=self.net, asker=self.anna, contact=self.bo,
+            start=turn.start, end=turn.end)
+        answers, told = iter([True, False] * 2), []
+
+        def work():
+            try:
+                told.append(handover.answer(row.pk, next(answers)).state)
+            except ValidationError:
+                told.append("over")
+
+        self.together(work)
+        row.refresh_from_db()
+        self.assertEqual(sorted(told), sorted(["over"] * 3 + [row.state]))
+        self.assertEqual(OnCallShift.objects.filter(is_cover=True).count(),
+                         int(row.state == "accepted"))

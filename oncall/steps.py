@@ -667,6 +667,7 @@ def _recover(tenant_id, now) -> bool:
 def _claim(tenant_id, now) -> Mail | bool | None:
     """All that waits for the person who waits longest, as one mail. None:
     nothing to send now. True: something was given up, look again."""
+    from . import handover
     from .links import make_token
 
     # Durable: the claim is in the database before the mail goes out.
@@ -689,6 +690,7 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             return True
         rows = list(waiting.filter(contact=first.contact_id).select_related(
             "team__tenant", "contact__user", "incident__device__site", "problem__site",
+            "hand_over__asker", "hand_over__contact",
             *_ALERT).order_by("created_at", "pk"))
         contact = rows[0].contact
         why = roster.unreachable(contact)
@@ -712,6 +714,9 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             rows = [d for d in rows if d not in begun]
             if not rows:
                 return True
+        rows = handover.still_worth(rows)
+        if not rows:
+            return True
         token, link_hash = make_token()
         for d in rows:
             d.status, d.claimed_at, d.link_hash = Delivery.SENDING, now, link_hash
@@ -880,6 +885,8 @@ def _turn_mails(tenant_id, now) -> None:
     """Queue the mails about turns: the day before, when one begins and when it
     is over. What was, comes from the turns that were written down
     (:mod:`oncall.turns`), what comes from the plan as it is now."""
+    from . import handover
+
     with _locked(tenant_id):
         teams = list(teams_with_mail(tenant_id).filter(MAILS_TURNS).select_related(
             "tenant", "holiday_calendar"))
@@ -890,6 +897,7 @@ def _turn_mails(tenant_id, now) -> None:
         for d in Delivery.objects.filter(
                 team__in=teams, reason__in=[*ABOUT_TURNS, Delivery.CHANGED], created_at__gte=now - TURN_LOOK):
             done[d.team_id, d.contact_id, d.reason].append(d)
+        heard = handover.heard_of(teams, now - TURN_LOOK)
         messages = []
         for team in teams:
             def hours(contact, zone=book.zones[team.pk]):
@@ -906,6 +914,10 @@ def _turn_mails(tenant_id, now) -> None:
                 # Told when somebody took over, or gave it back.
                 if reason != Delivery.BEFORE and any(
                         d.created_at >= at for d in done[team.pk, turn.contact, Delivery.CHANGED]):
+                    continue
+                # So did a hand-over. The day before, that may be long ago.
+                since = at - sc.DAY if reason == Delivery.BEFORE else at
+                if any(w >= since for w in heard.get((team.pk, turn.contact, at), ())):
                     continue
                 messages.append(_message(tenant_id, team, book.contacts, turn.contact, reason,
                                          turn_at=at, created_at=now))

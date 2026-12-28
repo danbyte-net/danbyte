@@ -14,7 +14,9 @@ How Danbyte decides who is on call, and why. For developers of Danbyte. The endp
 | `steps.py` | Who is asked about an alert, when, and the sending |
 | `mail.py` | What the mails say |
 | `reach.py` | Whether alerts reach a person, and the test mail |
-| `links.py` | The acknowledge link: two public endpoints |
+| `takeover.py` | Taking over from the person on call, and giving it back |
+| `handover.py`, `handover_api.py` | Handing over one's own turn: the request and its answer |
+| `links.py` | The links of the mails, to acknowledge and to answer a hand-over: four public endpoints |
 | `feed.py` | The calendar link: a public file. `core/ical.py` writes the format |
 | `api.py`, `alerts_api.py` | The API |
 
@@ -217,6 +219,30 @@ The link in a mail works without signing in, on a phone at night. So the link it
 An acknowledgement goes through `alerts.set_acknowledged` like any other, with the contact in `acknowledged_by_contact`. The change log of the address names the contact.
 
 Whoever forwards the mail forwards the right to acknowledge its alerts, and nothing else.
+
+The link that answers a hand-over follows the same rules, in `links.hand_over_look` and `links.hand_over_answer`. It has the same kind of token, and shares the limit of 60 requests a minute. It opens only the requests of its own mail, and ends when the request ends instead of after 7 days: a turn can be weeks away.
+
+## Handing over one's own turn {#hand-over}
+
+Somebody of the team may hand over their own turn with *view* alone. The other person says yes first, because a turn that somebody doesn't know of is worse than one that stays where it is.
+
+- `OnCallHandOver` is only the request. While it is `open` it changes nothing: the rules never read it. A yes makes the same cover as a take-over.
+- **The turn** is one entry of the calendar: the same answer without a break, but for the hours the team doesn't work. A cover in the middle of a week makes three turns, and with several rotations each day or night is one. So the cover never takes time that is somebody else's. A turn that nobody comes after is handed over for 7 days.
+- **One lock.** Asking, answering, withdrawing and taking over all lock the row of the team first, and read everything after that. Of two answers the first counts, and the second hears that the request has ended.
+- **Before a yes** all of it is asked again: the rest of the turn is still the asker's, and the person asked is still in the team, can be reached and isn't away in that time. Being away or without an email address refuses the yes and keeps the request open, as that can be mended.
+- **It ends by itself** when the turn is over, when somebody else has it, and when the person asked left the team or has no account any more. The job that writes down turns looks every minute and writes `ended`, so a request doesn't come back when the plan is changed back. Reading and answering look too, so that minute doesn't matter. Nobody gets a mail about it: the turn is where it was.
+- One request is open per turn. Asking somebody else withdraws the first, and its mail if that isn't sent yet.
+- The person asked needs a way to answer: a mail, or an account that may view the team while email is turned off. Without one the request is refused at once.
+- With `hand_over_unasked` on the team, or the right to change it, the turn goes over at once. The row is then made as `accepted`, for the mail and the history. The constraints and sites of the permission say for which teams, as for any right. No built-in group has it.
+- Who asked, who declined and who withdrew are in the change log of the team. An answer from the mail names the contact.
+
+| `reason` of the mail | To | |
+|---|---|---|
+| `asked` | The person asked | With the link that answers |
+| `answered` | The one who asked | A yes or a no |
+| `given` | The new person, when nobody was asked | |
+
+They go out when mail is on, also when the team is on no email channel: they are about these two people, not about alerts. Whoever got one, or decided it, gets no other mail that the same turn is over or begins. The mail of the day before is left out when that was less than a day before the turn.
 
 ## The calendar link {#calendar}
 

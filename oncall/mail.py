@@ -209,6 +209,19 @@ def compose(mail) -> ek.Composed:
             parts.append(ek.says(said))
         path = path or f"/root-causes/{d.incident_id}"
         action = action or "Open the root cause"
+    for d in rows:
+        if d.reason not in _HAND_OVER:
+            continue
+        subject, said, more = _HAND_OVER[d.reason](d, clock)
+        subjects.append(subject)
+        leads.append(said)
+        parts += more
+        to, press = (f"/hand-over#{mail.token}", "Answer") if d.reason == Delivery.ASKED else (
+            "/on-call", "Open on-call")
+        if not path:
+            path, action = to, press
+        elif d.reason == Delivery.ASKED and path != to:
+            parts.append(ek.link(to, press))
     if over:
         subjects.append(_summary(over, "resolved"))
         if len(over) == 1 and not alerts:
@@ -306,6 +319,45 @@ def _changed(team, state, clock) -> tuple:
 
 _TURN = {Delivery.BEFORE: _comes, Delivery.HANDOVER: _begins, Delivery.ENDED: _ended,
          Delivery.CHANGED: _changed}
+
+
+def _asked(d, clock) -> tuple:
+    """Subject, first line and parts of the question whether to take a turn."""
+    row = d.hand_over
+    who = row.asker.name
+    return (
+        f"{who} asks you to take an on-call turn: {d.team.name}",
+        f"{who} asks you to take a turn for {d.team.name}. Nothing changes until you accept.",
+        _turn_parts(row, clock, who))
+
+
+def _turn_parts(row, clock, wrote="") -> list:
+    return [ek.facts([("From", clock.at(row.start)), ("Until", clock.at(row.end))]),
+            *([ek.quoted(row.note, wrote)] if row.note and wrote else [])]
+
+
+def _answered(d, clock) -> tuple:
+    row = d.hand_over
+    who = row.contact.name
+    if row.state == row.ACCEPTED:
+        return (f"{who} takes your on-call turn: {d.team.name}",
+                f"{who} accepted, and gets the alerts of {d.team.name} in this time.",
+                _turn_parts(row, clock))
+    return (f"{who} can't take your on-call turn: {d.team.name}",
+            f"{who} declined. The turn for {d.team.name} is still yours.",
+            _turn_parts(row, clock))
+
+
+def _given(d, clock) -> tuple:
+    row = d.hand_over
+    start = clock.at(row.start)
+    when = "now" if row.start <= timezone.now() else f"from {start}"
+    return (f"You are on call {when}: {d.team.name}",
+            f"{row.asker.name} handed you a turn for {d.team.name}.",
+            _turn_parts(row, clock, row.asker.name))
+
+
+_HAND_OVER = {Delivery.ASKED: _asked, Delivery.ANSWERED: _answered, Delivery.GIVEN: _given}
 
 
 def compose_test(team, contact, sender: str) -> ek.Composed:

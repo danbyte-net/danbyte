@@ -260,6 +260,46 @@ class OnCallAbsence(NumIdMixin, TimestampedModel):
         return f"time away from {self.start:%Y-%m-%d} to {self.end:%Y-%m-%d}"
 
 
+class OnCallHandOver(TimestampedModel):
+    """Somebody asks another person of the team to take their turn. Nothing
+    changes until that person accepts (:mod:`oncall.handover`)."""
+
+    OPEN, ACCEPTED, DECLINED = "open", "accepted", "declined"
+    WITHDRAWN, ENDED = "withdrawn", "ended"
+    STATES = [
+        (OPEN, "Open"), (ACCEPTED, "Accepted"), (DECLINED, "Declined"),
+        (WITHDRAWN, "Withdrawn"), (ENDED, "Ended"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    team = models.ForeignKey(OnCallTeam, on_delete=models.CASCADE, related_name="hand_overs")
+    asker = models.ForeignKey(
+        "api.Contact", on_delete=models.CASCADE, related_name="+", help_text="Whose turn it is.")
+    contact = models.ForeignKey(
+        "api.Contact", on_delete=models.CASCADE, related_name="+", help_text="Who is asked.")
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    note = models.CharField(max_length=255, blank=True, default="")
+    state = models.CharField(max_length=10, choices=STATES, default=OPEN)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "on-call hand-over"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["team"], name="oncallhandover_open",
+                         condition=models.Q(state="open")),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end__gt=models.F("start")),
+                                   name="oncallhandover_ends_after_start"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Hand-over from {self.start:%Y-%m-%d %H:%M}, {self.state}"
+
+
 class OnCallTurn(models.Model):
     """What really happened, written every minute by :mod:`oncall.turns`. One row
     for as long as the same answer held; ``end`` moves on while it does."""
@@ -365,11 +405,14 @@ class AlertDelivery(About, models.Model):
     FALLBACK, GAP = "fallback", "gap"
     RESOLVED, ROOT_CAUSE, HANDOVER, TEST = "resolved", "root_cause", "handover", "test"
     BEFORE, ENDED, CHANGED = "before", "ended", "changed"
+    #: About a hand-over: the question, the answer, and one that needed none.
+    ASKED, ANSWERED, GIVEN = "asked", "answered", "given"
     REASONS = [
         (ON_CALL, "On call"), (STANDBY, "Standby"), (SECOND, "Second"), (FALLBACK, "Fallback"),
         (GAP, "Nobody on call"), (RESOLVED, "Resolved"), (ROOT_CAUSE, "Root cause"),
         (HANDOVER, "Handover"), (TEST, "Test"), (BEFORE, "Day before"), (ENDED, "End of turn"),
-        (CHANGED, "Take-over"),
+        (CHANGED, "Take-over"), (ASKED, "Hand-over: question"),
+        (ANSWERED, "Hand-over: answer"), (GIVEN, "Hand-over"),
     ]
     QUEUED, SENDING, SENT, FAILED, SKIPPED = "queued", "sending", "sent", "failed", "skipped"
     STATUSES = [
@@ -391,6 +434,8 @@ class AlertDelivery(About, models.Model):
     incident = models.ForeignKey(
         "monitoring.RootCauseIncident", on_delete=models.CASCADE, null=True, blank=True,
         related_name="+")
+    hand_over = models.ForeignKey(
+        OnCallHandOver, on_delete=models.SET_NULL, null=True, blank=True, related_name="mails")
     contact = models.ForeignKey(
         "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     #: Name and address at the time.
@@ -401,7 +446,8 @@ class AlertDelivery(About, models.Model):
     step = models.PositiveSmallIntegerField(null=True, blank=True)
     round = models.PositiveSmallIntegerField(default=1)
     #: Of a mail about a turn: when it begins, for ENDED when it
-    #: ended, for CHANGED when somebody took over or gave it back.
+    #: ended, for CHANGED when somebody took over or gave it back, for ANSWERED
+    #: and GIVEN when the other person's turn begins.
     turn_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=STATUSES, default=QUEUED)
     error = models.CharField(max_length=300, blank=True, default="")

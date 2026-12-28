@@ -16,7 +16,7 @@ from django.utils import timezone
 from core.models import Tenant
 from core.tenant_lock import leave_out
 
-from . import roster
+from . import handover, roster
 from . import schedule as sc
 from .models import OnCallTeam, OnCallTurn
 
@@ -40,6 +40,7 @@ def record(now: dt.datetime | None = None) -> dict:
             continue
         done["teams"] += teams
         done["changes"] += changes
+    handover.end_over(now)
     return done
 
 

@@ -1,5 +1,5 @@
-"""The acknowledge link of an on-call mail. It works without signing in, so it
-is all the security there is (docs/architecture/on-call.md#link):
+"""The links of on-call mails: to acknowledge alerts, and to answer a hand-over.
+They work without signing in, so each is all the security there is (docs/architecture/on-call.md#link):
 
 * 32 random bytes. Only their SHA-256 is stored, with the messages of one mail.
 * It stands after the ``#`` of the address, and comes here in the body of a POST:
@@ -23,7 +23,9 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from . import roster
+from audit.context import cause
+
+from . import handover, roster
 from .models import AlertDelivery as Delivery
 from .steps import _over
 
@@ -147,7 +149,6 @@ class _Person:
 def _acknowledge(rows) -> None:
     """Acknowledge the alerts and take the problems that are still open, once
     however often this is asked."""
-    from audit.context import cause
     from audit.events import record
     from audit.models import ChangeAction
     from monitoring.alerts import set_acknowledged
@@ -184,15 +185,25 @@ _ANSWER = inline_serializer("OnCallLinkAnswer", {
 _ASK = inline_serializer("OnCallLinkAsk", {"token": serializers.CharField()})
 
 
-def _answer(request, *, acknowledge: bool) -> Response:
+def _too_many(request) -> Response | None:
     from auth_api.login_api import _client_ip, _count_attempt
 
-    if _count_attempt(f"oncall-link:{_client_ip(request)}", 60) > PER_MINUTE:
-        out = Response({"detail": "Too many tries. Try again in a minute."}, status=429)
-        out["Retry-After"] = "60"
+    if _count_attempt(f"oncall-link:{_client_ip(request)}", 60) <= PER_MINUTE:
+        return None
+    out = Response({"detail": "Too many tries. Try again in a minute."}, status=429)
+    out["Retry-After"] = "60"
+    return out
+
+
+def _sent(request, name: str):
+    return request.data.get(name) if hasattr(request.data, "get") else None
+
+
+def _answer(request, *, acknowledge: bool) -> Response:
+    if out := _too_many(request):
         return out
     now = timezone.now()
-    token = request.data.get("token") if hasattr(request.data, "get") else None
+    token = _sent(request, "token")
     rows = _messages(token, now)
     if rows and acknowledge:
         _acknowledge(rows)
@@ -222,3 +233,68 @@ def acknowledge(request):
     """Acknowledges all alerts of the mail that are still open, and takes its
     problems, as its person."""
     return _answer(request, acknowledge=True)
+
+
+# ─── a hand-over ─────────────────────────────────────────────────────────────
+
+_ASKED = inline_serializer("OnCallHandOverLinkAnswer", {
+    "contact_name": serializers.CharField(),
+    "requests": serializers.ListField(child=serializers.DictField()),
+})
+
+
+def _requests(token, now) -> list:
+    """The hand-overs this link asks about, as far as they still hold."""
+    if not is_token(token):
+        return []
+    mails = Delivery.objects.filter(
+        link_hash=digest(token), reason=Delivery.ASKED, tenant__is_active=True,
+        tenant__deleting_at__isnull=True).values_list("hand_over", "address")
+    to = {pk: address.lower() for pk, address in mails if pk}
+    rows = handover.open_rows(
+        handover.HandOver.objects.filter(pk__in=to), now) if to else []
+    return [r for r in rows if r.contact.email.lower() == to[r.pk]
+            and roster.unreachable(r.contact) is None]
+
+
+def _asked(rows) -> Response:
+    out = Response({"contact_name": rows[0].contact.name, "requests": [{
+        "id": str(r.pk), "state": r.state, "team_name": r.team.name,
+        "asker_name": r.asker.name, "start": r.start, "end": r.end, "note": r.note,
+    } for r in rows]}) if rows else Response(ENDED, status=404)
+    out["Cache-Control"] = "no-store"
+    return out
+
+
+@extend_schema(summary="The hand-over an on-call mail asks about", tags=["oncall"], request=_ASK,
+               auth=[], responses={200: _ASKED, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def hand_over_look(request):
+    """Changes nothing."""
+    return _too_many(request) or _asked(_requests(_sent(request, "token"), timezone.now()))
+
+
+@extend_schema(
+    summary="Accept or decline a hand-over from an on-call mail", tags=["oncall"], auth=[],
+    request=inline_serializer("OnCallHandOverLinkAsk", {
+        "token": serializers.CharField(), "id": serializers.UUIDField(),
+        "accept": serializers.BooleanField()}),
+    responses={200: _ASKED, 400: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT,
+               429: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def hand_over_answer(request):
+    """As the person the mail went to. ``id`` is one of those the link shows."""
+    if out := _too_many(request):
+        return out
+    rows = _requests(_sent(request, "token"), timezone.now())
+    row = next((r for r in rows if str(r.pk) == str(_sent(request, "id"))), None)
+    accept = _sent(request, "accept")
+    if row is None or not isinstance(accept, bool):
+        return _asked([])
+    with cause(f"{row.contact.name}, from an on-call mail"):
+        done = handover.answer(row.pk, accept, by_mail=True)
+    return _asked([done if r.pk == done.pk else r for r in rows])

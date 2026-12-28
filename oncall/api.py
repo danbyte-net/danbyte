@@ -58,7 +58,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import feed, reach, roster, takeover, workday
+from . import feed, handover, handover_api, reach, roster, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -443,7 +443,8 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
     serializer_class = TeamSerializer
     # Taking over is decided in oncall.takeover: people of the team may.
     rbac_action_map = {"bulk_delete": "delete", "test": "change", "take_over": "view",
-                       "give_back": "view", "calendar_link": "view"}
+                       "give_back": "view", "calendar_link": "view", "my_turn": "view",
+                       "hand_over": "view"}
 
     @extend_schema(methods=["GET"], summary="Whom alerts of a team reach, and why not",
                    responses=OpenApiTypes.OBJECT)
@@ -480,6 +481,26 @@ class TeamViewSet(CatalogLocalityMixin, SafeBulkDeleteMixin, TenantScopedViewSet
         team = self.get_object()
         takeover.give_back(request, team, shift_line)
         return self._now(request, team)
+
+    @extend_schema(summary="Your own turn, and who can take it", responses=OpenApiTypes.OBJECT,
+                   parameters=[OpenApiParameter(
+                       "at", OpenApiTypes.DATETIME,
+                       description="A moment in the turn. Left out: the one you have now.")])
+    @action(detail=True, methods=["get"], url_path="my-turn")
+    def my_turn(self, request, pk=None):
+        return Response(handover.my_turn(request, self.get_object(), _moment(request, "at")))
+
+    @extend_schema(summary="Hand over your own turn", request=handover_api.HandOverSerializer,
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="hand-over")
+    def hand_over(self, request, pk=None):
+        """Asks the person first. With *hand_over_unasked* on the team, or the
+        right to change it, they have the turn at once."""
+        team = self.get_object()
+        asked = handover_api.HandOverSerializer(data=request.data)
+        asked.is_valid(raise_exception=True)
+        return Response(handover_api.said(
+            handover.hand_over(request, team, **asked.validated_data), request.user))
 
     @extend_schema(methods=["GET"], responses=feed.LINK, summary="Your calendar link to a team")
     @extend_schema(methods=["POST"], request=None, responses={201: feed.NEW_LINK},
