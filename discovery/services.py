@@ -253,6 +253,9 @@ def host_row(tenant, run, t, r, now, counts: dict, *, engine: str = "server"):
             status, message = "failed", "Not scanned."
         elif r.status != "ok":
             status, message = r.status, r.message
+            if status == "unreachable":
+                # Scanned, and no port is open now.
+                counts["gone"] = counts.get("gone", 0) + store(tenant, t, run, [], now)["gone"]
         else:
             status = "ok"
             stored = store(tenant, t, run, r.open, now)
@@ -270,6 +273,18 @@ def host_row(tenant, run, t, r, now, counts: dict, *, engine: str = "server"):
         message=(message or "")[:300], finished_at=timezone.now(), services=n_open,
         connects=getattr(r, "connects", 0) if r is not None else 0, engine=engine,
         **({t.kind: t.host} if t.host is not None else {}))
+
+
+def outcome(statuses) -> str:
+    """The status of a scan from those of its addresses. Unused addresses in a
+    prefix don't answer: that is no problem while any other one did."""
+    from .runner import run_outcome
+
+    statuses = list(statuses)
+    if "ok" in statuses:
+        statuses = [s for s in statuses if s != "unreachable"]
+    # "failed" was contacted (or meant to be); the rest are rules, or silence.
+    return run_outcome([(s, s == "failed") for s in statuses])
 
 
 def _engine(profile):

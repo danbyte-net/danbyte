@@ -321,7 +321,8 @@ def run_outcome(rows) -> str:
     * ``ok`` - every host was read or left alone on purpose;
     * ``nothing_read`` - no host was logged in to, because each was left
       alone before a login (no credential, no accepted key, no address …):
-      nothing failed, there was nothing to read with;
+      nothing failed, there was nothing to read with. Or a scan of ports that
+      no address answered;
     * ``failed`` - logins were tried and none read;
     * ``partial`` - some read, some not.
     """
@@ -360,13 +361,16 @@ SUMMARY_LABELS = {
 
 def summary(counts: dict) -> str:
     """One line by reason: "61 without a credential, 3 unreachable"."""
-    parts = []
+    parts, labels = [], dict(SUMMARY_LABELS)
     if "step" in counts and counts.get("found"):
         parts.append(f"{counts['found']} neighbours found")
     if "services" in counts:
         # A service scan.
+        labels["unreachable"] = "without an answer"
         if counts.get("ok"):
             parts.append(f"{counts['ok']} scanned")
+        elif counts.get("unreachable"):
+            parts.append("Nothing answered")
         parts.append(f"{counts.get('services', 0)} open ports")
         if counts.get("new"):
             parts.append(f"{counts['new']} new")
@@ -374,7 +378,7 @@ def summary(counts: dict) -> str:
             parts.append(f"{counts['gone']} closed since")
     elif counts.get("ok"):
         parts.append(f"{counts['ok']} read")
-    for status, label in SUMMARY_LABELS.items():
+    for status, label in labels.items():
         n = counts.get(status)
         if n:
             parts.append(f"{n} {label}")
@@ -444,9 +448,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
 
         counts, errors = services.execute(run, profile, user=user, now=now, scanner=scanner)
         rows = list(InventoryHostResult.objects.filter(run=run).values_list("status", flat=True))
-        # "failed" was contacted (or meant to be); the rest are rules.
-        status = run_outcome([(st, st == "failed") for st in rows]) if rows else (
-            "failed" if errors else "ok")
+        status = services.outcome(rows) if rows else ("failed" if errors else "ok")
         InventoryRun.objects.filter(pk=run.pk).update(
             status=status, finished_at=timezone.now(), counts=counts, errors=errors[:50])
         after_run(run.pk)

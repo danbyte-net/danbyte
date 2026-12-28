@@ -366,9 +366,7 @@ def _finish_now(run, counts, errors, status) -> dict:
     return counts
 
 
-def _contacted(kind, status, transport) -> bool:
-    if kind == "service_scan":
-        return status == "failed"
+def _contacted(status, transport) -> bool:
     if status in _NOT_CONTACTED or status == "blocked":
         return False
     return not (status == "host_key_refused" and not transport)
@@ -377,6 +375,7 @@ def _contacted(kind, status, transport) -> bool:
 def finish_if_done(run_id) -> bool:
     """Close a run on Outposts once none of its items is open. Returns
     whether it closed."""
+    from . import services
     from .models import OUTPOST_STATUSES, DiscoveryWorkItem, InventoryHostResult, InventoryRun
     from .runner import DELIBERATE, after_run, run_outcome
 
@@ -391,8 +390,10 @@ def finish_if_done(run_id) -> bool:
         if problems and not any(st == "ok" for st, _t in rows) \
                 and all(st in OUTPOST_STATUSES for st in problems):
             status = "skipped"
+        elif rows and run.kind == "service_scan":
+            status = services.outcome(st for st, _t in rows)
         elif rows:
-            status = run_outcome([(st, _contacted(run.kind, st, tr)) for st, tr in rows])
+            status = run_outcome([(st, _contacted(st, tr)) for st, tr in rows])
         else:
             status = "ok"
         InventoryRun.objects.filter(pk=run.pk).update(status=status,
