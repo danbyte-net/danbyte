@@ -5654,22 +5654,26 @@ class DeviceViewSet(
         from .views import _get_active_tenant
 
         device = self.get_object()
-        if request.method == "GET":
+
+        def shown(state) -> dict:
+            """The config text (a runner's report or a stored config) can hold
+            secrets: it takes view_config, as stored configs and Oxidized
+            backups do. The drift status stays readable with device view."""
             from auth_api import rbac
 
-            state = DeviceConfigState.objects.filter(device=device).first()
-            if state is None:
-                return Response({"detail": "No config state reported yet."},
-                                status=drf_status.HTTP_404_NOT_FOUND)
             data = DeviceConfigStateSerializer(state).data
-            # The config text (a runner's report or a stored config) can hold
-            # secrets: it takes view_config, as stored configs and Oxidized
-            # backups do. The drift status stays readable with device view.
             if not rbac.can_act_on(request.user, _get_active_tenant(request), "device",
                                    "view_config", device):
                 data.update(intended_config="", actual_config="", diff="",
                             config_hidden=True)
-            return Response(data)
+            return data
+
+        if request.method == "GET":
+            state = DeviceConfigState.objects.filter(device=device).first()
+            if state is None:
+                return Response({"detail": "No config state reported yet."},
+                                status=drf_status.HTTP_404_NOT_FOUND)
+            return Response(shown(state))
 
         tenant = _get_active_tenant(request)
         data = request.data or {}
@@ -5711,8 +5715,7 @@ class DeviceViewSet(
                 "reported_at": timezone.now(),
             },
         )
-        return Response(DeviceConfigStateSerializer(state).data,
-                        status=drf_status.HTTP_200_OK)
+        return Response(shown(state), status=drf_status.HTTP_200_OK)
 
     def _palette(self) -> bool:
         """``?picker=palette`` on the list: the diagram builder's palette."""

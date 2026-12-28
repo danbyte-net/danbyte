@@ -16,7 +16,7 @@ Each host has `ansible_host`, `config_context` and `danbyte`, with its `id`, `ki
 
 | Call | What it does |
 |---|---|
-| `POST /api/devices/<id>/config-state/` | Sends the config a device has: `actual_config`, `source`, and `template` (an id), or `intended_config` if you make it yourself. Answers `status` (`in_sync`, `drift`, `unknown`) and `diff` |
+| `POST /api/devices/<id>/config-state/` | Sends the config a device has: `actual_config`, `source`, and `template` (an id), or `intended_config` if you make it yourself. Answers `status` (`in_sync`, `drift`, `unknown`), and `diff` if you may see the config (`view_config`) |
 | `GET /api/config-states/?status=drift` | The devices with drift |
 | `GET /api/config-snapshots/?device=<id>` | The history |
 | `GET /api/devices/<id>/render/` | The config from its own template |
