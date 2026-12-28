@@ -42,6 +42,15 @@ jobs:
     permissions:
       contents: read
 
+  # ── Gate 1c: CodeQL has looked at this version ────────────────────────────
+  # It waits for the analysis; findings are read under Security, not here.
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
   # ── Build the offline bundle (only after tests pass) ───────────────────────
   bundle:
     name: Build offline bundle
@@ -161,7 +170,7 @@ jobs:
   # ── Publish only after tests + smoke are green ─────────────────────────────
   publish:
     name: Publish release + attach bundle
-    needs: [bundle, smoke]
+    needs: [bundle, smoke, codeql]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

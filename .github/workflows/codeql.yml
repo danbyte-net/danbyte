@@ -1,0 +1,44 @@
+name: CodeQL
+
+# Looks for security mistakes in the code. Runs on pull requests, main and the
+# development branches, weekly, and before a release publishes.
+#
+# GitHub refuses results from here while its own "default setup" is on. Until
+# that is switched off, the check runs without sending them. Afterwards set the
+# repository variable CODEQL_UPLOAD to "always".
+on:
+  pull_request:
+  push:
+    branches: [main, 'dev/**']
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ vars.CODEQL_UPLOAD || 'never' }}
