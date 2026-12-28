@@ -37,6 +37,29 @@ def cause(text: str):
         _cause.reset(token)
 
 
+# The entries written in a block of :func:`listening`, by their ids.
+_heard: contextvars.ContextVar = contextvars.ContextVar("audit_heard", default=None)
+
+
+@contextlib.contextmanager
+def listening():
+    """Yields the ids of the change-log entries that the block writes, without
+    the routine ones. One of a transaction that was rolled back isn't there
+    any more when it is looked up."""
+    heard: list = []
+    token = _heard.set(heard)
+    try:
+        yield heard
+    finally:
+        _heard.reset(token)
+
+
+def heard(entry_id) -> None:
+    ids = _heard.get()
+    if ids is not None:
+        ids.append(entry_id)
+
+
 @contextlib.contextmanager
 def by_the_system(why: str):
     """What happens in the block is nobody's doing: a directory moves somebody

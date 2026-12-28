@@ -7,8 +7,8 @@ be in several VRFs. A private zone answers in the virtual networks it is linked
 to, so a record in it means an address there; one in a public zone means a
 public address. When that leaves more than one VRF, nothing is matched.
 
-A zone that couldn't be read stays as it is. Every zone has an SOA record, so an
-answer without it doesn't hold the zone.
+A zone that couldn't be read stays as it is. So does one that has record sets by
+Azure's own count while none came along.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from rq.timeouts import BaseTimeoutException
 
 from auth_api import rbac
 
+from . import sync_changes
 from .azure_client import AzureClient, key_of
 from .azure_sync import Space, _address_rows, _public_prefix
 from .datalix_sync import chosen_ids
@@ -73,7 +74,9 @@ def _read(client: AzureClient, source, chosen: dict[str, str], out: dict) -> dic
     zones = sorted((z for z in zones if z["id"] in synced), key=lambda z: (z["name"], z["id"]))
 
     def keep(zone: dict, records: list[dict]) -> None:
-        if any(r["type"] == "SOA" for r in records):
+        # Every zone has an SOA record, so nothing at all is only right for a
+        # zone with one set, in case the private table leaves that record out.
+        if records or zone["sets"] <= 1 and not zone["public"]:
             out["records"][zone["id"]] = records
         else:
             out["warnings"].append(f"{zone['name']}: Azure gave no records, so nothing was changed")
@@ -168,6 +171,8 @@ class AzurePlaces(Places):
                 False, why="several")
         if not vrfs or network:
             return At(False, why="waiting" if zone.links else "no_vrf")
+        if any(k not in self.networks for k in linked):
+            return At(False, why="waiting")  # it may well be in that one
         # In none of the networks, such as an address at the other end of a VPN.
         here = {v for v in vrfs if self.space.above(v, ipaddress.ip_network(ip))}
         if len(here) > 1:
@@ -260,7 +265,7 @@ def bring_in(space: Space, found: dict | None, now, *, warnings, counts) -> None
     if found["zones"] is None:
         return
     try:
-        with transaction.atomic():
+        with transaction.atomic(), sync_changes.if_kept():
             done = _bring_in(space, found, now)
     except BaseTimeoutException:
         raise

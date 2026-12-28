@@ -25,6 +25,7 @@ from .context import (
     current_request_id,
     current_user,
     current_via,
+    heard,
     is_suspended,
 )
 from .models import ChangeAction, ChangeLogEntry
@@ -195,7 +196,7 @@ def _record(instance, action, changes, pre=None, post=None, *, routine=False):
     from .access import settings_scope
 
     actor, actor_name = _actor(current_user())
-    ChangeLogEntry.objects.create(
+    entry = ChangeLogEntry.objects.create(
         tenant_id=getattr(instance, "tenant_id", None),
         user=actor,
         user_name=actor_name,
@@ -214,6 +215,8 @@ def _record(instance, action, changes, pre=None, post=None, *, routine=False):
         routine=routine,
         **({} if routine else settings_scope(instance, changes)),
     )
+    if not routine:
+        heard(entry.pk)
 
 
 def _only_bookkeeping(sender, update_fields) -> bool:

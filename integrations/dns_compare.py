@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import sync_changes
+
 #: AD helper host labels that alias a DC's IP - real records, but never the
 #: name a human means by that address, so they're chosen last when filling.
 _AD_HELPER_HOSTS = {"forestdnszones", "domaindnszones", "gc"}
@@ -146,6 +148,8 @@ def compare(tenant, zones, records, now, counts, places: Places, *, imported_fro
         if old is not None and all(getattr(old, f) == v for f, v in values.items()):
             unchanged.append(old.pk)
             continue
+        if old is None:
+            sync_changes.say(rec.name, f"{rec.rtype} record {sync_changes.clean(rec.data)} added")
         kept[key], _ = DnsRecord.objects.update_or_create(
             zone=zone, name=rec.name, record_type=rec.rtype, data=rec.data,
             defaults={**values, "last_seen_at": now},
@@ -205,6 +209,8 @@ def compare(tenant, zones, records, now, counts, places: Places, *, imported_fro
     # ones authored in Danbyte (managed).
     for stale in DnsRecord.objects.filter(zone__in=zones, managed=False):
         if (stale.zone_id, stale.name, stale.record_type, stale.data) not in fresh_records:
+            sync_changes.say(stale.name,
+                             f"{stale.record_type} record {sync_changes.clean(stale.data)} removed")
             stale.delete()
 
 

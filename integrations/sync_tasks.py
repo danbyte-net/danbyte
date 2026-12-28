@@ -110,6 +110,7 @@ def run_virt_sync(source_id: str) -> dict:
         "datalix": sync_datalix,
         "azure": sync_azure,
     }.get(source.kind, sync_proxmox)
+    from . import sync_changes
     from .synclog import capture_sync_log, text_of
     from .virt_client import VirtAPIError
 
@@ -117,7 +118,8 @@ def run_virt_sync(source_id: str) -> dict:
     # copy it off the source page instead of needing shell/container access.
     with capture_sync_log() as log:
         try:
-            result = engine(source)
+            with sync_changes.listening() as heard:
+                result = engine(source)
         except Exception as exc:  # noqa: BLE001 - the row carries the error
             record_virt_failure(source, exc)
             logger.warning("virt sync %s failed: %s", source.name, exc)
@@ -132,6 +134,9 @@ def run_virt_sync(source_id: str) -> dict:
                 where = "".join(traceback.format_exception(exc, limit=-4)).rstrip()
                 logger.warning("virt sync %s traceback:\n%s", source.name, where)
                 result["internal"] = True
+        else:
+            if "skipped" not in result and (n := sync_changes.tell(heard)) is not None:
+                result = {**result, "changes": n}
     # Rolling history, not just the last run: keep the newest ~100 lines so
     # the page still shows what led up to a failure several runs back.
     fresh = text_of(log)
