@@ -47,6 +47,8 @@ A VM from a sync shows **Powered on**, **Powered off** or **Suspended**, as the 
 This isn't its **Status**, which is yours and says where it is in its life. When the two don't fit, such as *Active* but powered off, the mark turns
 amber.
 
+A VM that its source no longer lists shows **Not present** instead. It stays in Danbyte until you decide.
+
 ## Interfaces and addresses {#interfaces-and-ip-addresses}
 
 On the **Components** tab:

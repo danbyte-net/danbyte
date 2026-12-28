@@ -293,10 +293,12 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
       accessorFn: (r) => r.power_state ?? "",
       header: ({ column }) => <SortHeader column={column} label="Power" />,
       cell: ({ row }) =>
-        row.original.power_state ? (
+        row.original.power_state || row.original.missing_since ? (
           <PowerBadge
             state={row.original.power_state}
             status={row.original.status}
+            missingSince={row.original.missing_since}
+            source={row.original.synced_from}
           />
         ) : (
           dash

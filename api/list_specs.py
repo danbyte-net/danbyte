@@ -626,7 +626,7 @@ VM_TABLE = TableSpec(
     },
     fields=(
         "id", "numid", "name", "cluster", "group", "status",
-        "power_state", "power_state_at", "synced_from", "synced_from_id", "vcpus",
+        "power_state", "power_state_at", "missing_since", "synced_from", "synced_from_id", "vcpus",
         "memory_mb", "disk_gb", "primary_ip", "site", "role", "platform",
         "lifecycle_next", "software_version", "device_profiles", "tags",
         "description", "custom_fields", "created_at", "updated_at", "vulnerabilities",
@@ -635,7 +635,7 @@ VM_TABLE = TableSpec(
     cheap={
         "device": None, "represents_device": None, "intended": None, "vmid": None,
         "cpu_type": None, "sockets": None, "image": None, "storage": None,
-        "missing_since": None, "software_version_seen_at": None,
+        "software_version_seen_at": None,
         "software_version_source": None, "hypervisor_options": None,
     },
 )

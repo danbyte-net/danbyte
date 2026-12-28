@@ -30,6 +30,21 @@ describe("PowerBadge (#514)", () => {
   })
 })
 
+describe("a VM its source no longer lists", () => {
+  it("says so, and not how its power was", () => {
+    const { container } = render(
+      <PowerBadge
+        state="running"
+        missingSince="2026-12-28T03:10:32Z"
+        source="Azure"
+      />
+    )
+    const el = container.querySelector<HTMLElement>("[data-variant]")
+    expect(el?.dataset.variant).toBe("warning")
+    expect(container.textContent).toBe("Not present")
+  })
+})
+
 describe("power against status", () => {
   const status = (slug: string) => ({ slug, name: slug }) as StatusMini
   it("says when the two go against each other", () => {

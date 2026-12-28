@@ -266,18 +266,17 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           badges={
             <>
               <StatusBadge status={vm.status} />
-              <PowerBadge state={vm.power_state} status={vm.status} />
+              <PowerBadge
+                state={vm.power_state}
+                status={vm.status}
+                missingSince={vm.missing_since}
+                source={vm.synced_from}
+              />
               <ObjectViolationBadge type="virtualmachine" id={vm.id} />
               {vm.intended && (
                 <Badge variant="outline" className="gap-1 text-[10px]">
                   <Target className="h-3 w-3" />
                   Intended
-                </Badge>
-              )}
-              {vm.intended && vm.missing_since && (
-                <Badge variant="warning" className="gap-1 text-[10px]">
-                  <TriangleAlert className="h-3 w-3" />
-                  Not present
                 </Badge>
               )}
               <MonitoringHeaderBadge target={{ virtual_machine: vm.id }} />
@@ -625,17 +624,28 @@ function VmOverview({
       label: "Status",
       value: <StatusBadge status={vm.status} />,
     },
-    ...(vm.power_state
+    ...(vm.power_state || vm.missing_since
       ? [
           {
             label: "Power",
             value: (
               <span className="flex items-center gap-2">
-                <PowerBadge state={vm.power_state} status={vm.status} />
-                {vm.power_state_at && (
+                <PowerBadge
+                  state={vm.power_state}
+                  status={vm.status}
+                  missingSince={vm.missing_since}
+                  source={vm.synced_from}
+                />
+                {vm.missing_since ? (
                   <span className="text-xs text-muted-foreground">
-                    as of <TimeCell iso={vm.power_state_at} />
+                    since <TimeCell iso={vm.missing_since} />
                   </span>
+                ) : (
+                  vm.power_state_at && (
+                    <span className="text-xs text-muted-foreground">
+                      as of <TimeCell iso={vm.power_state_at} />
+                    </span>
+                  )
                 )}
               </span>
             ),
