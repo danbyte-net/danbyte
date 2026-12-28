@@ -47,6 +47,12 @@ describe("the token of an acknowledge link", () => {
     expect(window.location.hash).toBe("")
   })
 
+  it("is taken from the link that answers a hand-over", async () => {
+    const { useLinkToken } = await openAt(`/hand-over#${TOKEN}`)
+    expect(window.location.href).not.toContain(TOKEN)
+    expect(renderHook(() => useLinkToken()).result.current).toBe(TOKEN)
+  })
+
   it("leaves the part after the # of other pages alone", async () => {
     const { useLinkToken } = await openAt("/settings/email#email.server")
     expect(window.location.hash).toBe("#email.server")

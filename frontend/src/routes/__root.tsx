@@ -174,6 +174,7 @@ const PUBLIC_ROUTES = new Set([
   "/confirmed",
   // The button in an on-call mail.
   "/acknowledge",
+  "/hand-over",
 ])
 
 // AppLayout - every page hangs off this. Sidebar + header + outlet.

@@ -1,19 +1,19 @@
 import { useSyncExternalStore } from "react"
 
-// The token of the acknowledge link in an on-call mail (#245): the part of
-// `/acknowledge#…` after the #. It is taken out of the address before the
+// The token of the link in an on-call mail (#245): the part of `/acknowledge#…`
+// or `/hand-over#…` after the #. It is taken out of the address before the
 // router reads it (router.tsx imports this first), and from then on it is only
 // in this variable: not in the browser's back list, storage, a log or a key of
 // the query cache.
 
-const PATH = "/acknowledge"
+const PATHS = ["/acknowledge", "/hand-over"]
 
 let token = ""
 const listeners = new Set<() => void>()
 
 function take() {
   const { pathname, search, hash } = window.location
-  if (pathname.replace(/\/+$/, "") !== PATH || hash.length < 2) return
+  if (!PATHS.includes(pathname.replace(/\/+$/, "")) || hash.length < 2) return
   token = hash.slice(1)
   window.history.replaceState(window.history.state, "", pathname + search)
   for (const told of listeners) told()
