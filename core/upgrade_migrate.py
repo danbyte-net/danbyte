@@ -185,16 +185,6 @@ VERIFY_ENDPOINTS = (
 )
 
 
-def _probe_host() -> str:
-    from django.conf import settings
-
-    for host in settings.ALLOWED_HOSTS:
-        host = (host or "").strip()
-        if host and host != "*":
-            return host.lstrip(".")
-    return "localhost"
-
-
 def _check_models(alias: str) -> list[str]:
     """Read one row of every table through its model: a column the model
     expects and the database lacks fails here, not on a user's request."""
@@ -222,10 +212,12 @@ def _check_endpoints() -> tuple[list[str], list[str]]:
     from django.urls import resolve
     from rest_framework.test import force_authenticate
 
+    from .public_url import own_host
+
     user = get_user_model().objects.filter(is_superuser=True, is_active=True).order_by("pk").first()
     if user is None:
         return [], ["no active superuser - the endpoint checks were skipped"]
-    factory = RequestFactory(HTTP_HOST=_probe_host())
+    factory = RequestFactory(HTTP_HOST=own_host())
     session_store = import_module(settings.SESSION_ENGINE).SessionStore
     problems, notes = [], []
     for path in VERIFY_ENDPOINTS:

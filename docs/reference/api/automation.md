@@ -127,3 +127,5 @@ A provision also has `virtual_machines` and `represents_device_ids`:
 | `create`, `update`, `delete`, `connect`, `terminate` | Only when writing is allowed. `connect` cables two ports, `terminate` puts a circuit's end at a site |
 
 `create`, `update` and `delete` refuse [some types](../../features/agent-access.md#by-hand), whatever the token may do. `explain` says so under `by_hand`.
+
+`create` and `update` refuse a field the type does not take, and then save nothing. `create` takes tag names in `tags`. `update` takes them in `add_tags` and `remove_tags`, and leaves the other tags.
