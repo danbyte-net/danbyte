@@ -2,11 +2,16 @@
 icon: lucide/globe
 ---
 
-# Windows DNS
+# DNS
 
-Danbyte reads zones and records from Windows DNS and compares them with the names of your IP addresses. You choose per zone. Connect the server as for [Windows DHCP](windows-sync.md#the-connection), with **Sync DNS** ticked. With several servers that copy each other, connect one.
+Danbyte reads zones and records from Windows DNS and Azure DNS and compares them with the names of your IP addresses. You choose per zone.
 
-The zones are on the server's **DNS** tab and under **IPAM → DNS**. Click a zone to see its records.
+| Source | How to turn it on | Can Danbyte change records there? |
+|---|---|---|
+| Windows DNS | Connect the server as for [Windows DHCP](windows-sync.md#the-connection), with **Sync DNS** ticked. With several servers that copy each other, connect one | Yes, when you press **Push ours** |
+| Azure DNS | **Read DNS zones** on the [Azure source](virt-azure.md#dns) | No, never |
+
+All zones are under **IPAM → DNS**, where **Source** says where each is from. They are also on the **DNS** tab of the server and the **DNS zones** tab of the Azure source. Click a zone to see its records.
 
 ## Compare a zone {#reconciliation-opt-in-per-zone}
 
@@ -17,9 +22,9 @@ Turn on **Reconcile** for the zone. Each sync then compares its A, AAAA and PTR 
 | Address without a DNS name | Has a name | The name is filled in |
 | The same name | The same name | Nothing |
 | Another name | Has a name | It is listed as **Name differs** |
-| Has a name | No record | It is listed as **No record on server** |
+| Has a name | No record | It is listed as **No record on server** or **No record in Azure** |
 
-For each in the list, press **Accept** to take the name of the server, or **Push ours** to change the record there. Nothing is changed in DNS without that.
+For each in the list, press **Accept** to take the name from DNS. For a Windows server you can press **Push ours** instead, to change the record there. Nothing is changed in DNS without that.
 
 A prefix then has a **DNS** tab with its records, and an address shows its own. Turn **Reconcile** off, and the stored records are removed.
 
@@ -40,7 +45,7 @@ Click a DNS name anywhere. You see every address and record with that name, also
 ## Limits
 
 - Only A, AAAA and PTR are compared and written. Of the others, a zone shows the live content on its tab **Live records**. A zone you made in Danbyte has no server and no such tab.
-- Zones from a server can't be deleted here. They would come back.
+- Zones from a server or from Azure can't be deleted here. They would come back. A zone that Azure no longer has can be.
 - DNSSEC isn't handled.
 
-How it works inside: [Integrations: how it works](../architecture/integrations.md#windows).
+How it works inside: [Windows](../architecture/integrations.md#windows) and [Azure DNS](../architecture/integrations.md#azure-dns).
