@@ -30,11 +30,14 @@ You need an Azure OpenAI or Foundry resource, and a model in it that can call to
 
 | Model | Works |
 |---|---|
+| gpt-4.1-mini | Yes. Microsoft stops it in April 2027 |
 | gpt-5.4, gpt-5.5, gpt-5.6 | Yes |
 | gpt-6-sol, gpt-6-luna, gpt-6.1-terra | Yes, but without reasoning |
 | gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra, gpt-6.2-sol, gpt-6.3-astra | No. Azure offers tools for these models only in another API |
 
 This is what Microsoft wrote in December 2026. **Test connection** shows if your model works.
+
+With a free Azure account you can use gpt-4.1-mini, but not the newer models. It is a small model, so check what it answers.
 
 **Sign in with Entra ID** (recommended):
 
@@ -56,9 +59,9 @@ If you change an address or an ID later, enter the secret again.
 
 | | |
 |---|---|
-| Look things up | Everything you may see, up to a limit of rows. It says when there was more |
+| Look things up | Everything you may see, up to a limit of rows. It says when there was more. If it finds one object, that is shown as a card under the answer |
 | Show the way | "Where do I change …?" gives a link to the setting |
-| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant* |
+| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant*. Tags are added and removed by name, and the other tags stay |
 | Delete something | It shows you the names and asks. Nothing goes until you pick **Delete** there: typing *yes* isn't enough |
 | Make a [compliance rule](compliance.md) or a rule for [automatic tags](automatic-tags.md) | It shows the rule and how many hosts it is about, and asks before it saves. **Open in the form** goes on by hand |
 | Write a [blueprint](blueprints.md) | It saves it, or shows it to copy. You deploy it yourself |
