@@ -562,8 +562,9 @@ class ReviewTests(SyncCase):
         self.assertEqual(vm.primary_ip.ip_address, "10.0.1.4")
         card = vm.interfaces.get()
         self.assertEqual((card.name, card.ip_addresses.count()), ("web-01-nic", 2))
-        self.assertEqual(IPAddress.objects.get(ip_address="20.50.1.10").dns_name,
-                         "web-01.westeurope.example.net")
+        public = IPAddress.objects.get(ip_address="20.50.1.10")
+        self.assertEqual((public.dns_name, public.status.slug),
+                         ("web-01.westeurope.example.net", "active"))
         self.sync()
         self.assertFalse(VirtChange.objects.exists())
         rule = NATRule.objects.get()

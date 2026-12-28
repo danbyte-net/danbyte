@@ -43,6 +43,7 @@ import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 import { IpMonitoringSummary } from "@/components/monitoring/ip-monitoring-summary"
 import { WithFound } from "@/components/discovery/found-value"
+import { ThroughNat, ipNatRows, useIpNat } from "@/components/ip-nat"
 import { DnsNameLink } from "@/components/cells/dns-name-link"
 import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
@@ -149,6 +150,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
 
   const family: 4 | 6 = ip.ip_address.includes(":") ? 6 : 4
   const dnsEnabled = useDnsEnabled()
+  const nat = useIpNat(ip)
+  // An address of its own machine never shows somebody else's.
+  const behind = ip.assigned_device || ip.assigned_vm ? undefined : nat.owner
 
   // The IP range this address falls inside, if any - containment is computed
   // client-side over the prefix's few ranges, same as the prefix IPs pane.
@@ -224,10 +228,15 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
             </Badge>
           )}
         </span>
+      ) : behind?.assigned_device ? (
+        <span className="inline-flex items-center gap-2">
+          <DeviceCell device={behind.assigned_device} />
+          <ThroughNat rule={nat.to[0]} />
+        </span>
       ) : (
         <span className="text-muted-foreground">-</span>
       ),
-      copy: ip.assigned_device?.name ?? "",
+      copy: (ip.assigned_device ?? behind?.assigned_device)?.name ?? "",
     },
     {
       label: "Interface",
@@ -254,10 +263,21 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
         >
           {ip.assigned_vm.name}
         </Link>
+      ) : behind?.assigned_vm ? (
+        <span className="inline-flex items-center gap-2">
+          <Link
+            to="/virtual-machines/$id"
+            params={{ id: behind.assigned_vm.id }}
+            className="link"
+          >
+            {behind.assigned_vm.name}
+          </Link>
+          <ThroughNat rule={nat.to[0]} />
+        </span>
       ) : (
         <span className="text-muted-foreground">-</span>
       ),
-      copy: ip.assigned_vm?.name ?? "",
+      copy: (ip.assigned_vm ?? behind?.assigned_vm)?.name ?? "",
     },
     {
       label: "VM interface",
@@ -268,6 +288,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
       ),
       copy: ip.assigned_vm_interface?.name ?? "",
     },
+    ...ipNatRows(nat.to, nat.from),
     {
       label: "Switch",
       value: ip.switch ? (
@@ -348,9 +369,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           discovered
         </Badge>
       ) : (
-        <span className="text-muted-foreground">manual</span>
+        <span className="text-muted-foreground">no</span>
       ),
-      copy: ip.discovered ? "discovered" : "manual",
+      copy: ip.discovered ? "discovered" : "no",
     },
   ]
 
@@ -557,12 +578,14 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           badges={
             <>
               <ObjectViolationBadge type="ipaddress" id={ip.id} />
-              <CatalogCell value={ip.status} />
-              <RoleChip
-                role={ip.role}
-                showVirtualTag
-                isVirtual={ip.role?.is_virtual}
-              />
+              {ip.status && <CatalogCell value={ip.status} />}
+              {ip.role && (
+                <RoleChip
+                  role={ip.role}
+                  showVirtualTag
+                  isVirtual={ip.role.is_virtual}
+                />
+              )}
               {ip.dhcp && <DhcpBadge state={ip.dhcp} />}
               {/* The containing subnet's zone (via its VLAN) - where this IP
                   lives, firewall-wise. */}

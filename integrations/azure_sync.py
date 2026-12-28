@@ -548,11 +548,13 @@ def _address_rows(tenant, addresses) -> dict:
 
 def _new_address(space, ip: str, prefix, **values):
     from api.models import IPAddress
+    from api.status_registry import resolve_status
 
     try:
         with transaction.atomic():
             return IPAddress.objects.create(
-                tenant=space.tenant, ip_address=ip, prefix=prefix, **values)
+                tenant=space.tenant, ip_address=ip, prefix=prefix,
+                status=resolve_status(space.tenant, "active", "ipaddress"), **values)
     except IntegrityError:
         return None  # somebody added it this moment; the next run finds it
 

@@ -44,6 +44,9 @@ page of the device or VM inside then shows the address outside:
 - On the **IPs** tab, in the table **Reached through NAT**.
 - In [**Connect**](../features/device-access.md#address), where you can choose it.
 
+The page of the address outside shows the same device or VM, with the badge **NAT**, and the address it is **Translated to**.
+The page of the address inside shows the **Address outside**.
+
 The address is not assigned to the device or VM, so it isn't counted with its IPs. A rule with ports, for UDP or ICMP, or with
 the status *Planned* or *Disabled* isn't shown there. You need *view* on NAT rules and IP addresses.
 
