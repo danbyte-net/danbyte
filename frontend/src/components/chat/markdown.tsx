@@ -222,6 +222,11 @@ function inline(text: string): ReactNode[] {
   return out
 }
 
+/** A model can put a server name it made up in front of the page of an object,
+ * so such a link always opens here. */
+const OBJECT_PAGE =
+  /^https?:\/\/[^/]+(\/[a-z-]+\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
+
 function link(label: string, href: string, key: number): ReactNode {
   // A model often writes the full URL of this very deployment; treat that
   // as an in-app link rather than sending the reader out and back.
@@ -231,6 +236,7 @@ function link(label: string, href: string, key: number): ReactNode {
   ) {
     href = href.slice(window.location.origin.length) || "/"
   }
+  href = OBJECT_PAGE.exec(href)?.[1] ?? href
   // Inside Danbyte: a router link, so the app does not reload.
   if (href.startsWith("/")) {
     return (

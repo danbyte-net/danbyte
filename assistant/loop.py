@@ -75,11 +75,13 @@ Write in Markdown, which is rendered:
 * A list for a handful of things; a table when each thing has the same two
   or three attributes worth comparing.
 * Link every object you name, using the `url` each row carries:
-  `[aarhus-core-1](/devices/<id>)`. A reader should be able to click
+  `[aarhus-core-1](/devices/<id>)`. It starts with `/`: put no server name
+  in front. A reader should be able to click
   straight through to it.
 
 Filters take names, not ids: `list(type="device", filters={"site": "Aarhus"})`
-works. Only fall back to searching for an id if a name is refused.
+works. Only fall back to searching for an id if a name is refused. Add no
+filter the person did not ask for, such as only active ones.
 
 When a request is broad ("every site", "all of them"), ask before you go
 looking: agreeing the shape first is quicker than exploring and then
@@ -113,6 +115,9 @@ here.
 A password or key a person gives you goes into the tool call only. Never
 repeat one in an answer or a question; say that it is set. `•••` stands for a
 value Danbyte hides: never send it as a password or key.
+
+A change is done only when a tool result shows it. If a result says nothing was
+saved, correct the call or say it failed; never say it was done.
 
 Finish what you start. An object that needs another to be usable is not
 done until both exist, and if you cannot finish it, say which part is
@@ -383,6 +388,34 @@ def preview_of(payload) -> dict | None:
     }
 
 
+def _found_one(ctx, name: str, arguments: dict, payload) -> dict | None:
+    """The object a search or a list was about, read in full for its card.
+    None unless it found one: several are an answer, not an object."""
+    if name not in ("search", "list") or not isinstance(payload, dict):
+        return None
+    if name == "search":
+        found = [h for h in payload.get("hits") or [] if not h.get("partial")]
+        asked = str(arguments.get("q") or "").strip().lower()
+        named = [h for h in found if str(h.get("title") or "").strip().lower() == asked]
+        if len(named) == 1:
+            found = named
+        elif payload.get("total") != 1:
+            return None
+    else:
+        found = payload.get("rows") or []
+        if payload.get("total") != 1:
+            return None
+    if len(found) != 1 or not found[0].get("id"):
+        return None
+    kind = str(found[0].get("type") if name == "search" else payload.get("type") or "")
+    try:
+        return dispatch.get_object(ctx.principal, kind, str(found[0]["id"]),
+                                   settings_row=ctx.settings)
+    except Exception:  # noqa: BLE001 - the answer stands without a card
+        logger.info("no card for a %s", kind, exc_info=True)
+        return None
+
+
 def _url_for(slug: str, value) -> str | None:
     from agents.dispatch import _ROUTES_UI
 
@@ -428,6 +461,7 @@ def run_tool(ctx, name: str, arguments: dict, *,
                 ctx.principal, arguments["type"], arguments["id"], arguments["confirm"],
                 settings_row=ctx.settings, sure=True,
             ) if pressed else tool.run(ctx, **arguments)
+            one = _found_one(ctx, name, arguments, payload)
     except ToolError as exc:
         _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))
         return str(exc), 0, str(exc), None
@@ -439,7 +473,7 @@ def run_tool(ctx, name: str, arguments: dict, *,
     wrote = tool.writes and "proposed" not in payload
     ctx.changed += wrote
     _record(ctx, name, arguments, rows=rows, ms=_ms(started), wrote=wrote)
-    return _shorten(payload), rows, "", preview_of(payload)
+    return _shorten(payload), rows, "", preview_of(one or payload)
 
 
 def _ms(started: float) -> int:
