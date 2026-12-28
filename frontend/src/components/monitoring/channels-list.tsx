@@ -15,6 +15,7 @@ import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { TimeCell } from "@/components/cells/time-ago"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
@@ -94,6 +95,24 @@ export function ChannelsList() {
             <Badge variant="outline" className="ml-2 h-4 px-1.5 text-[10px]">
               off
             </Badge>
+          )}
+          {row.original.last_error && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge
+                  variant="destructive"
+                  className="ml-2 h-4 px-1.5 text-[10px]"
+                >
+                  not sent
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent variant="panel">
+                <div>{row.original.last_error}</div>
+                {row.original.last_error_at && (
+                  <TimeCell iso={row.original.last_error_at} />
+                )}
+              </TooltipContent>
+            </Tooltip>
           )}
           {row.original.sync_error && (
             <Tooltip>

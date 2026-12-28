@@ -54,6 +54,9 @@ class ChannelMailTests(Base):
             with self.assertRaisesMessage(RuntimeError, "There is no mail server."):
                 notify.send_test(self.channel)
         send.assert_not_called()
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "There is no mail server.")
+        self.assertIsNotNone(self.channel.last_error_at)
 
     def test_the_test_of_a_channel_with_only_teams(self):
         from api.models import Contact

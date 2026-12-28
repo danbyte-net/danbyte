@@ -23,6 +23,7 @@ import ipaddress
 import logging
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -101,7 +102,59 @@ def _redact_url(text: str, url: str) -> str:
     return text
 
 
-def _post(url: str, **kwargs):
+class TelegramRefused(RuntimeError):
+    """Telegram said no, or the channel misses something. The text has no token."""
+
+
+def _fault(exc: Exception) -> str:
+    """What the channel shows of ``exc``. Only what can't hold an address or a
+    token of the receiver: a connection error quotes them."""
+    from core.email import SMTP_EXPECTED_ERRORS, describe_smtp_error
+
+    if isinstance(exc, NoMailServer):
+        return "There is no mail server."
+    if isinstance(exc, ReceiverUnreachable):
+        return "The receiver can't be reached."
+    if isinstance(exc, (DeliveryError, TelegramRefused)):
+        return str(exc)
+    if isinstance(exc, SMTP_EXPECTED_ERRORS):
+        return describe_smtp_error(exc)
+    return "The message couldn't be sent. Send test says why."
+
+
+def _note(channel, text: str) -> None:
+    """Keep why the last message of a channel failed. "" when it went out."""
+    from django.utils import timezone
+
+    from .models import NotificationChannel
+
+    rows = NotificationChannel.objects.filter(pk=channel.pk)
+    if text:
+        rows.update(last_error=text[:300], last_error_at=timezone.now())
+    else:
+        rows.exclude(last_error="").update(last_error="", last_error_at=None)
+
+
+@contextmanager
+def _noted(channel):
+    """Around one send of ``channel``: :func:`_note` what came of it."""
+    try:
+        yield
+    except Exception as exc:
+        if channel is not None:
+            _note(channel, _fault(exc))
+        raise
+    if channel is not None:
+        _note(channel, "")
+
+
+def _post(url: str, channel=None, **kwargs):
+    """:func:`_post_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        return _post_once(url, **kwargs)
+
+
+def _post_once(url: str, **kwargs):
     """``safe_post`` that treats a non-2xx answer as a failure (#358). The
     URL stays out of every message: a Slack, Teams or Discord webhook URL is
     itself the credential, and a connection error quotes the path."""
@@ -218,7 +271,8 @@ def post_card(channel, text: str, mentions=(), *, path: str, action: str) -> Non
     dep = _deployment()
     url = channel.transport_config().get("url")
     if url:
-        _post(url, json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
+        _post(url, channel=channel,
+              json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
               timeout=_timeout(dep), proxies=_proxies(dep))
 
 
@@ -226,6 +280,12 @@ _TELEGRAM_API = "https://api.telegram.org"
 
 
 def _telegram_send(channel, text: str, timeout, proxies) -> None:
+    """:func:`_telegram_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        _telegram_once(channel, text, timeout, proxies)
+
+
+def _telegram_once(channel, text: str, timeout, proxies) -> None:
     """Send one plain-text message through the Telegram Bot API.
 
     Plain text, no ``parse_mode``: the summary carries device names and detail
@@ -244,14 +304,14 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
     token = str((channel.secrets or {}).get("bot_token") or "").strip()
     chat_id = str(cfg.get("chat_id") or "").strip()
     if not token or not chat_id:
-        raise RuntimeError("Telegram needs a bot token and a chat ID.")
+        raise TelegramRefused("Telegram needs a bot token and a chat ID.")
     payload: dict = {"chat_id": chat_id, "text": text}
     thread = cfg.get("message_thread_id")
     if thread not in (None, ""):
         try:
             payload["message_thread_id"] = int(thread)
         except (TypeError, ValueError) as exc:
-            raise RuntimeError("Telegram topic/thread ID must be a number.") from exc
+            raise TelegramRefused("Telegram topic/thread ID must be a number.") from exc
     try:
         resp = safe_post(
             f"{_TELEGRAM_API}/bot{token}/sendMessage",
@@ -268,8 +328,9 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
         detail = ""
         if isinstance(body, dict):
             detail = str(body.get("description") or "")
-        raise RuntimeError(
-            f"Telegram rejected the message: {detail or f'HTTP {resp.status_code}'}"
+        detail = (detail or f"HTTP {resp.status_code}").replace(token, "***")
+        raise TelegramRefused(
+            f"Telegram rejected the message: {detail}"
         )
     log.info("telegram %s → chat %s", channel.name, chat_id)
 
@@ -290,7 +351,7 @@ def _send_webhook(channel, events: list[dict]) -> None:
         "count": len(events),
         "transitions": events,
     }
-    resp = _post(url, json=payload, timeout=timeout)
+    resp = _post(url, channel=channel, json=payload, timeout=timeout)
     log.info("webhook %s → %s (%s changes)", channel.name, resp.status_code, len(events))
 
 
@@ -437,10 +498,11 @@ def _mail(channel, about: About, recipients: list[str], site=None) -> None:
     from core import email as ek
     from core.effective_settings import effective_email, has_mail_server
 
-    if not has_mail_server(effective_email(channel.tenant_id, site)):
-        raise NoMailServer
-    ek.send_mail(channel_mail(channel, about), recipients, tenant=channel.tenant_id, site=site,
-                 fail_silently=False)
+    with _noted(channel):
+        if not has_mail_server(effective_email(channel.tenant_id, site)):
+            raise NoMailServer
+        ek.send_mail(channel_mail(channel, about), recipients, tenant=channel.tenant_id,
+                     site=site, fail_silently=False)
 
 
 def _send_email(channel, rows: list) -> None:
@@ -896,6 +958,7 @@ def notify_event(
 
                     _post(
                         url,
+                        channel=ch,
                         json={"channel": ch.name, "event": payload},
                         timeout=getattr(settings, "MONITORING_WEBHOOK_TIMEOUT", 5),
                     )
@@ -945,13 +1008,13 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
                 _mail(channel, mail, recipients)
         elif kind == "slack":
             if cfg.get("url"):
-                _post(cfg["url"], json={"text": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"text": body}, timeout=timeout, proxies=proxies)
         elif kind == "teams":
             if cfg.get("url"):
-                _post(cfg["url"], json=_teams_card(body), timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json=_teams_card(body), timeout=timeout, proxies=proxies)
         elif kind == "discord":
             if cfg.get("url"):
-                _post(cfg["url"], json={"content": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"content": body}, timeout=timeout, proxies=proxies)
         elif kind == "telegram":
             _telegram_send(channel, body, timeout, proxies)
         elif kind == "pagerduty":
@@ -959,6 +1022,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if key:
                 _post(
                     pagerduty.events_url(cfg),
+                    channel=channel,
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if payload.get("resolved") else "trigger",
@@ -977,6 +1041,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if cfg.get("url"):
                 _post(
                     cfg["url"],
+                    channel=channel,
                     json={"channel": channel.name, "event": {"subject": subject, "text": text, **payload}},
                     timeout=timeout,
                     proxies=proxies,
@@ -1333,12 +1398,15 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     elif kind == "slack":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"text": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json=_teams_alert(channel, text, url, [alert], event),
                 timeout=timeout,
                 proxies=proxies,
@@ -1346,7 +1414,9 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     elif kind == "discord":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"content": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
@@ -1358,6 +1428,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
             with reported(channel, alert, event):
                 _post(
                     pagerduty.events_url(cfg),
+                    channel=channel,
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1380,6 +1451,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
                 payload["url"] = url
             _post(
                 cfg["url"],
+                channel=channel,
                 json={"channel": channel.name, "alert": payload},
                 timeout=timeout,
                 proxies=proxies,
@@ -1560,6 +1632,7 @@ def _send_each_with_retry(channel, alerts: list, event: str) -> None:
         _wait(wait)
         waited += wait
         pending = [a for a, _ in retry]
+    _note(channel, _fault(failed[0][1]))
     reasons = sorted({str(exc) for _, exc in failed})
     raise DeliveryError(
         f"{len(failed)} of {len(alerts)} events were not delivered "
@@ -1591,24 +1664,26 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
             _mail(channel, alert_group_about(alerts, event), recipients)
     elif channel.kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json=_teams_alert(channel, text, url, alerts, event),
                 timeout=timeout,
                 proxies=proxies,
             )
     elif channel.kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
     elif channel.kind == "webhook":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json={
                     "channel": channel.name,
                     "event": event,
@@ -1890,14 +1965,14 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
         _mail(ch, root_cause_about(incident, event, text, explained), recipients)
     elif kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif kind == "teams":
         if cfg.get("url"):
-            _post(cfg["url"], json=_teams_alert(ch, text, url, (), event),
+            _post(cfg["url"], channel=ch, json=_teams_alert(ch, text, url, (), event),
                   timeout=timeout, proxies=proxies)
     elif kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif kind == "telegram":
         _telegram_send(ch, linked, timeout, proxies)
     elif kind == "pagerduty":
@@ -1908,6 +1983,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             return
         _post(
             pagerduty.events_url(cfg),
+            channel=ch,
             json={
                 "routing_key": key,
                 "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1928,7 +2004,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             body = {**payload, "summary": text}
             if url:
                 body["url"] = url
-            _post(cfg["url"], json={"channel": ch.name, **body}, timeout=timeout,
+            _post(cfg["url"], channel=ch, json={"channel": ch.name, **body}, timeout=timeout,
                   proxies=proxies)
 
 

@@ -18,6 +18,8 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 3. Set **Minimum severity**, and **Only these statuses** if you want fewer. **Only for** [limits it](#only-for) to sites, device roles or tags.
 4. Press **Send test**. An error shows what the receiver answered.
 
+When a message can't be sent later, the channel shows **not sent** in the list. Hover it for the reason and the time. It goes away with the next message that is sent.
+
 | Type | You need |
 |---|---|
 | Slack, Discord | The URL of an incoming webhook |

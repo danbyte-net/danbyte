@@ -1643,6 +1643,11 @@ class NotificationChannel(TimestampedModel):
         max_length=255, blank=True, default="", db_default="", editable=False,
         help_text="PagerDuty: why acknowledgements can't be read from there now.",
     )
+    last_error = models.CharField(
+        max_length=300, blank=True, default="", db_default="", editable=False,
+        help_text="Why the last message of this channel wasn't sent; empty when it was.",
+    )
+    last_error_at = models.DateTimeField(null=True, blank=True, editable=False)
     # Auto-created by the per-prefix/IP "Notify me" shortcut - one shared channel
     # per scope, hidden from the manual channel list and cleaned up when its last
     # subscriber leaves. Distinguishes managed watches from admin-built channels.

@@ -76,6 +76,7 @@ is a 409. `GET /api/ips/?monitoring_excluded=true` lists the excluded addresses.
 - The URL is sent as `config.url`, the PagerDuty keys as `config.routing_key` and `config.api_key`, and the Telegram token as `bot_token`.
 - They are never read back. `url_set`, `routing_key_set`, `api_key_set` and `bot_token_set` say whether they are stored.
 - `config.region` of a PagerDuty channel is `us` or `eu`. `sync_error` says why acknowledgements can't be read from PagerDuty, or is empty.
+- `last_error` and `last_error_at` say why and when the last message wasn't sent. They are empty when it was.
 - On `PATCH`, leave the key out to keep it and send an empty text to clear it.
 
 ## What a webhook gets
