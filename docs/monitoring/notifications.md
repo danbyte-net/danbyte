@@ -13,8 +13,8 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 
 ## Add a channel {#add-a-channel}
 
-1. Open **Monitoring → Alerts → Channels** and press **New channel**.
-2. Pick the type and fill in the address or key.
+1. Open **Monitoring → Alerts → Channels** and press **Add channel**.
+2. Choose the **Type** and fill in the address or key.
 3. Set **Minimum severity**, and **Only these statuses** if you want fewer. **Only for** [limits it](#only-for) to sites, device roles or tags.
 4. Press **Send test**. An error shows what the receiver answered.
 
@@ -111,8 +111,8 @@ When reading stops working later, the channel shows **sync failed** in the list,
 
 ## Every status change, without rules
 
-Turn on **Send raw status changes** on a channel to send each change instead of alerts. **Delivery** is instant, at most one message a
-minute, or batched, one every 30 minutes unless you change it. Limit it with a **Subnet** and **Only these statuses**.
+Turn on **Every status change** on a channel to send each change, also those no alert rule is about. **Delivery** is **At once**, at most
+one message a minute, or **Collected in one message**, every 30 minutes unless you change it. Limit it with a **Subnet** and **Only these statuses**.
 
 A change that the receiver didn't accept is sent again.
 

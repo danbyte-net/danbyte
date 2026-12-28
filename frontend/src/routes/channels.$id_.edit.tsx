@@ -35,7 +35,7 @@ function EditChannelPage() {
     <EditPageShell
       wide
       crumbs={[{ label: "Alerts", to: "/alerts" }, { label: "Edit channel" }]}
-      title="Edit notification channel"
+      title="Edit channel"
     >
       {q.isError && <QueryError error={q.error} />}
       {q.data ? (

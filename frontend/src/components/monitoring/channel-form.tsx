@@ -48,7 +48,7 @@ const SEV_VARIANT: Record<
 
 const SEVERITIES: SelectOption[] = (
   [
-    { value: "info", label: "Info and up (everything)" },
+    { value: "info", label: "Everything" },
     { value: "warning", label: "Warning and up" },
     { value: "critical", label: "Critical only" },
   ] as { value: MinSeverity; label: string }[]
@@ -302,12 +302,12 @@ export function ChannelForm({
               autoFocus
               value={name}
               onChange={setName}
-              placeholder="Ops Slack"
+              placeholder="Network on call"
               error={fieldErrors.name}
             />
 
             <FormSelect
-              label="Transport"
+              label="Type"
               required
               value={kind}
               onChange={(v) => setKind((v as ChannelKind) ?? "slack")}
@@ -322,7 +322,7 @@ export function ChannelForm({
             />
           </FormSection>
 
-          <FormSection title="Delivery target" card>
+          <FormSection title="Send to" card>
             {URL_KINDS.includes(kind) && (
               <FormText
                 label="Webhook URL"
@@ -337,12 +337,12 @@ export function ChannelForm({
                 }
                 hint={
                   kind === "slack"
-                    ? "Slack incoming-webhook URL"
+                    ? "From an incoming webhook in Slack"
                     : kind === "teams"
-                      ? "Teams incoming-webhook URL"
+                      ? "From a workflow in Teams"
                       : kind === "discord"
-                        ? "Discord webhook URL"
-                        : "HTTP endpoint to POST the alert JSON to"
+                        ? "From a webhook in Discord"
+                        : "The alert is sent there as JSON"
                 }
                 error={fieldErrors.config}
               />
@@ -475,7 +475,7 @@ export function ChannelForm({
                 <Field
                   label="Recipients"
                   required={teamIds.length === 0}
-                  hint="One address per line (or comma-separated)"
+                  hint="One address per line"
                   error={fieldErrors.config}
                 >
                   <Textarea
@@ -492,7 +492,7 @@ export function ChannelForm({
         </FormColumn>
 
         <FormColumn>
-          <FormSection title="Alert filtering" card>
+          <FormSection title="Which alerts" card>
             <FormSelect
               label="Minimum severity"
               hint="Alerts below this severity are not sent to this channel."
@@ -503,7 +503,7 @@ export function ChannelForm({
 
             <Field
               label="Only these statuses"
-              hint="Leave all unticked to send for any bad status."
+              hint="None ticked is all of them."
             >
               <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                 {TRIGGER_STATUSES.map((s) => (
@@ -565,8 +565,8 @@ export function ChannelForm({
 
           <FormSection title="Status changes" card>
             <FormCheckbox
-              label="Send raw status changes"
-              hint="Email/post every status change for matching IPs, independent of alert rules."
+              label="Every status change"
+              hint="Alert rules are not used."
               checked={sendStatusChanges}
               onChange={setSendStatusChanges}
             />
@@ -580,22 +580,18 @@ export function ChannelForm({
                     setStatusMode((v as "instant" | "batched") ?? "batched")
                   }
                   options={[
-                    { value: "instant", label: "Instant (per check batch)" },
-                    {
-                      value: "batched",
-                      label: "Batched - a periodic mini-digest",
-                    },
+                    { value: "instant", label: "At once" },
+                    { value: "batched", label: "Collected in one message" },
                   ]}
                 />
                 {statusMode === "batched" && (
                   <FormText
-                    label="Digest interval"
+                    label="Minutes between messages"
                     type="number"
                     mono
                     min={1}
                     value={statusInterval}
                     onChange={setStatusInterval}
-                    hint="Minutes between mini-digests."
                     error={fieldErrors.status_change_interval_minutes}
                     inputClassName="w-32"
                   />
@@ -629,8 +625,8 @@ export function ChannelForm({
                   />
                 )}
                 <p className="text-[12px] text-muted-foreground">
-                  The status filter also applies here - leave it unticked to
-                  notify on every change.
+                  Only these statuses counts here too. None ticked is every
+                  change.
                 </p>
               </div>
             )}

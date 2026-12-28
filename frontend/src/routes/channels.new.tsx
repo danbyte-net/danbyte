@@ -30,9 +30,8 @@ function NewChannelPage() {
   return (
     <EditPageShell
       wide
-      crumbs={[{ label: "Alerts", to: "/alerts" }, { label: "New channel" }]}
-      title="New notification channel"
-      subtitle="Where alerts are delivered."
+      crumbs={[{ label: "Alerts", to: "/alerts" }, { label: "Add channel" }]}
+      title="Add channel"
     >
       <ChannelForm teamId={team} onSaved={back} onCancel={back} />
     </EditPageShell>
