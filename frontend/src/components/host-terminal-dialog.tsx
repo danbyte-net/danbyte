@@ -22,7 +22,6 @@ import {
   FormCheckbox,
   FormCombobox,
   FormRow,
-  FormSelect,
   FormText,
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
@@ -282,20 +281,14 @@ function TerminalOpener({
         </div>
       )}
       {at.offered.length > 0 && (
-        <FormSelect
+        <FormCombobox
           label="Address"
           value={at.current?.id ?? null}
           onChange={(id) => id && at.choose(id)}
           options={at.offered.map((a) => ({
             value: a.id,
-            label: (
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-xs">{a.address}</span>
-                <span className="text-xs text-muted-foreground">
-                  {addressLabel(a)}
-                </span>
-              </span>
-            ),
+            label: a.address,
+            hint: addressLabel(a),
           }))}
         />
       )}
