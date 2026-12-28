@@ -134,6 +134,8 @@ def _who_can_accept(accepters, h) -> str:
     """Names, for a host whose login stayed home for want of an accepted key;
     as whoever reads the result may see them, and as things are now."""
     host = h.device or h.virtual_machine
+    if h.inside_address and h.status == "unreachable":
+        return ""  # it showed no key to accept
     if host is None or not (h.status == "host_key_refused" or any(
             "SSH host key" in str(a.get("reason") or "") for a in h.attempts or [])):
         return ""
@@ -475,7 +477,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "interval_hours", "window_start", "window_end", "max_concurrency",
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
-            "runs_on", "outpost_id", "outpost", "follow_neighbours",
+            "runs_on", "outpost_id", "outpost", "follow_neighbours", "use_public_address",
             "auto_accept", "accepts", "auto_map", "maps", "accept_note",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
@@ -652,6 +654,11 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
                 raise ValidationError({"outpost_id": "Pick the Outpost it runs on."})
         else:
             attrs["outpost"] = None
+        if runs_on != "server" and attrs.get("use_public_address", bool(
+                self.instance and self.instance.use_public_address)):
+            raise ValidationError({"use_public_address":
+                                   "Only when it runs on the server. An Outpost reaches the "
+                                   "private address."})
         engine = attrs.get("scan_engine")
         moved = self.instance is not None and runs_on != self.instance.runs_on
         if engine == "nmap" and (self.instance is None or moved
@@ -769,8 +776,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     and who authorised it. Writing ``authorisation`` (a non-empty statement)
     records the caller and the time as the authoriser; a change to what it
     covers without one - the scope, Runs on, for a service scan the ports,
-    the engine, or a higher nmap intensity or timing, following neighbours
-    switched on, accepting more by itself, one more kind - clears the
+    the engine, or a higher nmap intensity or timing, following neighbours or
+    using the public address switched on, accepting more by itself, one more kind - clears the
     authorisation, and a profile without one never runs. Filters:
     ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
     ``bulk-delete`` removes profiles with their runs, as the single delete."""
@@ -830,7 +837,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                 "scan on the profile required to authorise it or to start its schedule.")
 
     def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True,
-               was_on=False, accepted=None):
+               was_on=False, accepted=None, public=True):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
@@ -838,6 +845,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         changed_scope = _wider(profile, before_scope) \
             or _nmap_rose(profile, before_nmap) \
             or (profile.follow_neighbours and not followed) \
+            or (profile.use_public_address and not public) \
             or (accepted is not None and accepted != (profile.auto_accept, profile.auto_map)
                 and (automatic.wider(profile) or automatic.maps_wider(profile)))
         fields = []
@@ -908,6 +916,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         before = _covers(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
         followed = serializer.instance.follow_neighbours
+        public = serializer.instance.use_public_address
         accepted = (serializer.instance.auto_accept, serializer.instance.auto_map)
         was_on = self._on_schedule(serializer.instance)
         # One that starts to sign in asks as a new one does.
@@ -919,7 +928,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                 super().perform_update(serializer)
                 self._ask_where(serializer.instance, where)
                 self._stamp(serializer.instance, self.request.data, before, nmap, followed,
-                            was_on, accepted)
+                            was_on, accepted, public)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
@@ -1009,7 +1018,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     def hosts(self, request, pk=None):
         """The scope as it resolves now, as the caller may see it: each host,
         its address, the credential it would use, and why it would be left
-        alone. Nothing is contacted. ``kind`` picks one of the profile's: its
+        alone. Nothing is contacted. ``inside_address`` is the host's own address when
+        ``address`` is the public one a NAT rule gives it. ``kind`` picks one of the profile's: its
         addresses for ``service_scan``, its devices and VMs for ``inventory``."""
         profile = self.get_object()
         kind = request.query_params.get("kind") or profile.kinds[0]
@@ -1024,7 +1034,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
                 "kind": t.kind or "ipaddress", "id": str(t.host.pk if t.host else t.ip.pk),
                 "name": str(t.host) if t.host is not None else t.address,
                 "ip_address": {"id": str(t.ip.pk), "address": t.address},
-                "address": t.address, "status": t.skip or "ready", "message": t.message,
+                "address": t.address, "inside_address": t.inside,
+                "status": t.skip or "ready", "message": t.message,
                 "credential": None, "credential_source": "",
                 "scan_exempt": bool(t.host.scan_exempt if t.host else t.ip.scan_exempt),
                 "engine": where.get(id(t), "server"),
@@ -1038,7 +1049,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         for t in targets:
             out.append({
                 "kind": t.kind, "id": str(t.host.pk), "name": str(t.host),
-                "address": t.address, "status": t.skip or "ready", "message": t.message,
+                "address": t.address, "inside_address": t.inside,
+                "status": t.skip or "ready", "message": t.message,
                 "credential": _ref(t.credential), "scan_exempt": t.host.scan_exempt,
                 "credential_source": t.logins[0].source if t.logins else "",
                 "engine": where.get(id(t), "server"),
@@ -1195,6 +1207,37 @@ def _found_q(request, tenant) -> Q:
              found_from__in=devices.values("pk"))
 
 
+def _hide_public(request, tenant, page) -> None:
+    """Take the public address off the results (never saved) of whoever may not
+    view it, or the NAT rule that led there."""
+    from api.models import NATRule
+
+    rows, user = [h for h in page if h.inside_address], request.user
+    if not rows or user.is_superuser:
+        return
+    pairs = {(h.address, h.inside_address) for h in rows}
+    ends = ("external_ip__ip_address", "internal_ip__ip_address")
+    rules = NATRule.objects.filter(tenant=tenant, external_ip__ip_address__in={
+        outside for outside, _in in pairs})
+    ips = rbac.restrict_queryset(IPAddress.objects.filter(tenant=tenant, ip_address__in={
+        a for pair in pairs for a in pair}), user, tenant, "ipaddress", "view")
+    seen = set(ips.values_list("ip_address", flat=True))
+    # A rule that is gone since hides nothing from who may view rules.
+    hidden = set(rules.values_list(*ends)) - set(rbac.restrict_queryset(
+        rules, user, tenant, "natrule", "view").values_list(*ends))
+    may = rbac.has_action(user, tenant, "natrule", "view")
+    for h in rows:
+        pair = (h.address, h.inside_address)
+        if may and pair not in hidden and seen.issuperset(pair):
+            continue
+        h.message = h.message.replace(h.address, "the public address")
+        h.attempts = [{**a, "reason": str(a.get("reason") or "").replace(
+            h.address, "the public address")} for a in h.attempts or []]
+        if h.ip_address_id is None or h.address not in seen:
+            h.address = ""
+        h.inside_address = ""
+
+
 class InventoryRunViewSet(viewsets.ViewSet):
     """Runs of the profiles the caller may view, newest first. Filters:
     ``profile``, ``status``."""
@@ -1258,7 +1301,9 @@ class InventoryRunViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["get"], url_path="hosts")
     def hosts(self, request, pk=None):
         """The hosts the run considered that the caller may view: status,
-        transport, address, package counts. Filter: ``status``."""
+        transport, address, package counts. ``address`` is the one that was used;
+        when that is the public one of the host, ``inside_address`` is its own, both
+        only for who may view them and the NAT rule. Filter: ``status``."""
         r = self._get(request, pk)
         visible = _visible_hosts_q(request, r.tenant, addresses=r.kind == "service_scan")
         if r.kind == "follow" and not request.user.is_superuser:
@@ -1271,11 +1316,14 @@ class InventoryRunViewSet(viewsets.ViewSet):
         who = Accepters(r.tenant, request.user)
 
         def rows(page):
+            page = list(page)
+            _hide_public(request, r.tenant, page)
             return [{
                 "id": str(h.pk),
                 "device": _ref(h.device), "virtual_machine": _ref(h.virtual_machine),
                 "name": h.name, "step": h.step,
-                "address": h.address, "status": h.status, "transport": h.transport,
+                "address": h.address, "inside_address": h.inside_address,
+                "status": h.status, "transport": h.transport,
                 "credential_source": h.credential_source, "key_first_use": h.key_first_use,
                 "attempts": h.attempts or [],
                 "message": h.message, "can_accept_key": _who_can_accept(who, h),
@@ -1403,7 +1451,9 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids, profile=None) -> list[di
     """Observed host keys not yet accepted for where their host is reached now,
     on the given hosts, that the caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
     the host already has an accepted key of the same type - this one
-    differs, so it is never bulk-accepted."""
+    differs, so it is never bulk-accepted. ``address`` is where ``profile``
+    reaches the host, as far as the caller may know: its public address with
+    ``use_public_address``."""
     from monitoring.host_key_trust import Reach, address_of, bare
     from monitoring.models import SSHHostKey
 
@@ -1431,19 +1481,26 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids, profile=None) -> list[di
     out = []
     reach = Reach(tenant, also=(profile.shared_credential.port,) if (
         profile and profile.login_beyond_scope and profile.shared_credential_id) else ())
+    public = scope.public_addresses(profile, dict.fromkeys(
+        ("device" if k.device_id else "virtual_machine", k.host) for k in keys),
+        None if user.is_superuser else user) if profile else {}
     for k in keys:
+        host = k.device or k.virtual_machine
+        found = public.get(("device" if k.device_id else "virtual_machine", host.pk), ())
+        if len(found) > 1:
+            continue  # it is left alone, so no address waits for its key
+        address = bare(found[0].ip_address) if found else address_of(host)
         # One accepted for another address or port waits for a person again.
-        moved = k.uploaded and not reach.counts_here(k)
+        moved = k.uploaded and not reach.counts_here(k, address)
         if (k.uploaded and not moved) or not (k.observed or moved):
             continue
-        host = k.device or k.virtual_machine
-        if moved and not address_of(host):
+        if moved and not address:
             continue
         mismatch = not moved and (k.device_id, k.virtual_machine_id, k.key_type) in accepted
         out.append({
             "id": str(k.pk),
             "device": _ref(k.device), "virtual_machine": _ref(k.virtual_machine),
-            "address": address_of(host),
+            "address": address, "inside_address": address_of(host) if found else "",
             "accepted_for": sorted({bare(p.address) for p in k.acceptances.all()
                                     if not p.checks_only}) if moved else [],
             "key_type": k.key_type, "fingerprint": k.fingerprint_sha256,
@@ -1467,8 +1524,14 @@ def discovery_accept_host_keys(request):
     SSH host keys (row and site scope included). A key that differs from an
     accepted key of the same type on its host is refused, never accepted in
     bulk; ids of another tenant or out of the caller's scope count as not
-    found. Each acceptance is change-logged."""
-    from monitoring.host_key_trust import accepted_already, guard
+    found. Each acceptance is change-logged.
+
+    ``addresses`` (``{id: address}``, as the list gave them) says for which
+    address: the host's own, or a public one that a NAT rule gives it and the
+    caller may view. One that is neither any more is refused. Without it, the
+    host's own."""
+    from monitoring.connect_addresses import outside_of
+    from monitoring.host_key_trust import accepted_already, address_of, bare, guard
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import accept_observed
 
@@ -1487,17 +1550,37 @@ def discovery_accept_host_keys(request):
         if not rbac.has_action(user, tenant, "sshhostkey", "change"):
             raise PermissionDenied("sshhostkey.change required.")
         qs = rbac.restrict_queryset(qs, user, tenant, "sshhostkey", "change")
-    seen = qs.count()
-    new = [k.host for k in qs.select_related("device", "virtual_machine", "ip_address")
-           if not accepted_already(k)]
+    asked = data.get("addresses") or {}
+    if not isinstance(asked, dict):
+        raise ValidationError({"addresses": "An object of an address for each id."})
+    asked = {str(k): bare(v) for k, v in asked.items()}
+    keys = list(qs.select_related("device__primary_ip", "device__oob_ip",
+                                  "virtual_machine__primary_ip", "ip_address"))
+    seen = len(keys)
+    outside = outside_of(tenant, dict.fromkeys(
+        ("device" if k.device_id else "virtual_machine", k.host) for k in keys
+        if str(k.pk) in asked and not k.ip_address_id), None if user.is_superuser else user)
+    at, gone = {}, []
+    for k in keys:
+        at[k.pk] = asked.get(str(k.pk)) or address_of(k.host)
+        kind = "device" if k.device_id else "virtual_machine"
+        if at[k.pk] not in {address_of(k.host), *(
+                bare(ip.ip_address) for ip in outside.get((kind, k.host.pk), ()))}:
+            gone.append(k.pk)
+    new = [k.host for k in keys if k.pk not in gone and not accepted_already(k, at[k.pk])]
     if new:
         guard(request, new)
     accepted, refused = [], []
     with transaction.atomic():
         for k in qs.select_for_update(of=("self",)):
+            if k.pk in gone:
+                refused.append({"id": str(k.pk),
+                                "reason": "The address of the host has changed. Load the list "
+                                          "again."})
+                continue
             if k.uploaded:
                 # For the address its host has now.
-                accept_observed(k, by=user)
+                accept_observed(k, address=at.get(k.pk, ""), by=user)
                 accepted.append(str(k.pk))
                 continue
             if SSHHostKey.objects.filter(
@@ -1506,7 +1589,7 @@ def discovery_accept_host_keys(request):
                 refused.append({"id": str(k.pk),
                                 "reason": "Differs from the host's accepted key."})
                 continue
-            accept_observed(k, by=user)
+            accept_observed(k, address=at.get(k.pk, ""), by=user)
             accepted.append(str(k.pk))
     return Response({"accepted": accepted, "refused": refused,
                      "not_found": len(set(ids)) - seen})
