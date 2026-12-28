@@ -44,3 +44,24 @@ it("sends the id back for the answer that deletes, and only for that", () => {
   cleanup()
   expect(answer("Delete")[1]).toBeUndefined()
 })
+
+it("is one button when there is nothing to choose, and counts once", () => {
+  const onAnswer = vi.fn()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatAskForm
+        ask={{
+          asked: 'There is no tag called "a" yet.',
+          steps: [],
+          press: { id: "p2", label: 'Create tag "a"' },
+        }}
+        onAnswer={onAnswer}
+        disabled={false}
+      />
+    </QueryClientProvider>
+  )
+  const button = screen.getByRole("button", { name: 'Create tag "a"' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(onAnswer.mock.calls).toEqual([['Create tag "a"', "p2"]])
+})

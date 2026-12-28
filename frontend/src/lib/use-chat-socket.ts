@@ -33,7 +33,7 @@ export interface ChatAsk {
   asked: string
   steps: ChatAskStep[]
   /** On a question Danbyte asks itself: the answer with this label sends the
-   * id back, and that is what deletes. */
+   * id back, and that is what deletes. Without steps it is one button. */
   press?: { id: string; label: string }
 }
 

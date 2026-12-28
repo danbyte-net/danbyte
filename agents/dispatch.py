@@ -55,6 +55,16 @@ class ToolError(Exception):
     """A refusal the assistant should read and act on."""
 
 
+class MissingTags(ToolError):
+    """A write names tags that aren't there."""
+
+    def __init__(self, names: list[str]):
+        self.names = names
+        super().__init__(
+            f"Nothing was saved. There is no tag called {', '.join(map(repr, names))}. "
+            "Make it with `create(type=\"tag\", payload={\"name\": ...})`, then do this again.")
+
+
 # ─── routing ────────────────────────────────────────────────────────────────
 
 # Every DRF router in the tree, with the path it is mounted under. The main
@@ -688,9 +698,7 @@ def _tag_ids(principal, names, settings_row) -> list[str]:
             known[str(key).strip().lower()] = str(row["id"])
     missing = [n for n in names if n.strip().lower() not in known]
     if missing:
-        raise ToolError(
-            f"Nothing was saved. There is no tag called {', '.join(map(repr, missing))}. "
-            "Make it with `create(type=\"tag\", payload={\"name\": ...})`, then do this again.")
+        raise MissingTags(missing)
     return list(dict.fromkeys(known[n.strip().lower()] for n in names))
 
 
@@ -735,8 +743,12 @@ def update_object(principal, slug: str, ident: str, payload: dict, *, settings_r
                             "`remove_tags`, which take names and leave the other tags.")
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     if add_tags or remove_tags:
+        try:
+            remove = _tag_ids(principal, remove_tags, settings_row)
+        except MissingTags as exc:
+            raise ToolError("Nothing was saved. There is no tag called "
+                            f"{', '.join(map(repr, exc.names))} to remove.") from None
         add = _tag_ids(principal, add_tags, settings_row)
-        remove = _tag_ids(principal, remove_tags, settings_row)
         now = get_object(principal, resolved, pk, settings_row=settings_row)["object"]
         has = [str(t["id"]) for t in now.get("tags") or [] if isinstance(t, dict)]
         payload = {**(payload or {}), "tag_ids": [

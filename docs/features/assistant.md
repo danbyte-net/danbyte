@@ -61,7 +61,7 @@ If you change an address or an ID later, enter the secret again.
 |---|---|
 | Look things up | Everything you may see, up to a limit of rows. It says when there was more. If it finds one object, that is shown as a card under the answer |
 | Show the way | "Where do I change …?" gives a link to the setting |
-| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant*. Tags are added and removed by name, and the other tags stay |
+| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant*. Tags are added and removed by name, and the other tags stay. If a tag doesn't exist, press **Create tag "…"** under the answer: that makes the tag and adds it |
 | Delete something | It shows you the names and asks. Nothing goes until you pick **Delete** there: typing *yes* isn't enough |
 | Make a [compliance rule](compliance.md) or a rule for [automatic tags](automatic-tags.md) | It shows the rule and how many hosts it is about, and asks before it saves. **Open in the form** goes on by hand |
 | Write a [blueprint](blueprints.md) | It saves it, or shows it to copy. You deploy it yourself |

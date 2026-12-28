@@ -462,6 +462,12 @@ def run_tool(ctx, name: str, arguments: dict, *,
                 settings_row=ctx.settings, sure=True,
             ) if pressed else tool.run(ctx, **arguments)
             one = _found_one(ctx, name, arguments, payload)
+    except dispatch.MissingTags as exc:
+        wait = asking.for_tags(ctx, name, arguments, exc.names)
+        if wait:
+            return wait, 0, "", None
+        _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))
+        return str(exc), 0, str(exc), None
     except ToolError as exc:
         _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))
         return str(exc), 0, str(exc), None
@@ -528,11 +534,34 @@ def delete_pressed(ctx, deletes: list[dict]) -> tuple[list[dict], str]:
     return frames, "[Danbyte: the person pressed Delete. " + "; ".join(told) + "]"
 
 
-def _question(asked: dict | None, deletes: list[dict]) -> dict | None:
+def tags_pressed(ctx, waits: list[dict]) -> tuple[list[dict], str]:
+    """Make the tags the person just pressed the button for, and do the writes
+    that waited for them: the tool frames, and a note for the model."""
+    frames, told = [], []
+
+    def run(name: str, args: dict, what: str) -> None:
+        result, rows, error, card = run_tool(ctx, name, args)
+        if asking.waiting(name, result):
+            error = "The tag is still missing."
+        frames.append({"t": "tool", "name": name, "args": redact.digest(args),
+                       "rows": rows, "error": redact.scrub(error, args),
+                       "card": redact.scrub(card, args)})
+        told.append(f"{what}: {error or 'done'}")
+
+    for tag in asking.tags_of(waits):
+        run("create", {"type": "tag", "payload": {"name": tag}}, f"create tag {tag}")
+    for wait in waits:
+        run(wait["name"], wait["arguments"], f"{wait['name']} {wait['shown']}")
+    return frames, "[Danbyte: the person pressed the button. " + "; ".join(told) + "]"
+
+
+def _question(asked: dict | None, deletes: list[dict], waits: list[dict]) -> dict | None:
     """What ends this turn: the model's question, or Danbyte's own about what
-    it wants to delete, which goes first."""
+    it wants to delete, which goes first, or about tags to make."""
     once = list({(d["type"], d["id"]): d for d in deletes}.values())
-    return asking.question(once[:asking.MAX_DELETES]) if once else asked
+    if once:
+        return asking.question(once[:asking.MAX_DELETES])
+    return asking.tag_question(waits[:asking.MAX_DELETES]) if waits else asked
 
 
 def answer(conn, ctx, history: list[dict], question: str, context: dict | None = None):
@@ -585,7 +614,7 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
         if joined and not turn_content:
             transcript.assistant_text(joined)
 
-        asked, deletes = None, []
+        asked, deletes, waits = None, [], []
         for call in calls:
             result, rows, error, card = run_tool(ctx, call["name"], call["arguments"])
             call["result"] = result
@@ -596,13 +625,17 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             if call["name"] == "delete" and not error and ctx.mode == FULL:
                 deletes.append(json.loads(result))
                 continue
+            wait = None if error else asking.waiting(call["name"], result)
+            if wait:
+                waits.append(wait)
+                continue
             # Shown and stored: the tool had the real values, nobody else
             # needs them.
             yield {"t": "tool", "name": call["name"],
                    "args": redact.digest(call["arguments"], max_items=None),
                    "rows": rows, "error": redact.scrub(error, call["arguments"]),
                    "card": redact.scrub(card, call["arguments"])}
-        asked = _question(asked, deletes)
+        asked = _question(asked, deletes, waits)
         if asked is not None:
             # The turn ends here: the answer arrives as their next message.
             for piece in pending_text:

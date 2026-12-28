@@ -27,7 +27,8 @@ Frames, matching the terminal's short-tag style
 ``fill`` is the assistant on a form (:mod:`assistant.forms`). ``n`` is the browser's
 number for a request, so an answer to one it stopped is not taken for the next.
 ``press`` is on a question that Danbyte asks itself (:mod:`assistant.asking`): the
-answer with that label sends the id back as ``pressed``.
+answer with that label sends the id back as ``pressed``. Without ``steps`` it is one
+button.
 """
 from __future__ import annotations
 
@@ -327,15 +328,20 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                           "card": frame.get("card")},
                 )
             elif frame["t"] == "ask":
-                pk = asking.keep(conversation, frame.pop("deletes", []))
-                if frame.pop("press", False):
-                    frame["press"] = {"id": pk, "label": asking.DELETE}
+                pk = asking.keep(conversation, frame.pop("deletes", []),
+                                 frame.pop("for_tags", []))
+                press = frame.pop("press", False)
+                if press:
+                    frame["press"] = {
+                        "id": pk, "label": press if isinstance(press, str) else asking.DELETE}
 
         if pressed:
-            if waited is None or waited["id"] != pressed or not waited["deletes"]:
+            if waited is None or waited["id"] != pressed or not (
+                    waited["deletes"] or waited.get("for_tags")):
                 return [{"t": "error", "m": "That question is too old. Nothing was "
-                                            "deleted. Ask again."}]
-            frames, note = loop.delete_pressed(ctx, waited["deletes"])
+                                            "changed. Ask again."}]
+            frames, note = (loop.delete_pressed(ctx, waited["deletes"]) if waited["deletes"]
+                            else loop.tags_pressed(ctx, waited["for_tags"]))
             for frame in frames:
                 take(frame)
             question = f"{question}\n\n{note}"
