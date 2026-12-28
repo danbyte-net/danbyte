@@ -88,6 +88,7 @@ Mails about alerts and reported problems are always sent at once.
 4. Open the team and [send a test](#test).
 
 With several teams, make a channel for each.
+Only new alerts are sent. What is already open when you add the team stays where it is: acknowledge it under **Work**.
 
 A line on top of the on-call page, and of the page of the team, says when alerts don't get through, with a link to the place that fixes it:
 

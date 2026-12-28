@@ -200,6 +200,7 @@ export function ChannelForm({
   const teamsField = seesTeams && (
     <Field
       label={kind === "pagerduty" ? "Problems reported to" : "On-call teams"}
+      hint={kind === "pagerduty" ? undefined : "Only new alerts are sent."}
       info={TEAMS_INFO[kind]}
       error={fieldErrors.oncall_team_ids}
     >
