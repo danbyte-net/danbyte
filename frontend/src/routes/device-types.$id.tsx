@@ -69,6 +69,7 @@ const DEVICE_TYPE_TABS = [
   "photo-ports",
   "sensors",
   "devices",
+  "documents",
   "journal",
   "history",
 ] as const
