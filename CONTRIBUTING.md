@@ -101,7 +101,8 @@ npm test
   from the request. Hiding a button is not access control.
 - **Schema changes come with a forward migration.** Never edit or delete a
   committed migration.
-- **Fixes come with a test** that fails without the fix.
+- **New features and fixes come with tests.** The test of a fix fails without the
+  fix.
 - **User-visible changes update `docs/`** in the same pull request.
 - **No illustrative data in migrations or bootstrap.** Example devices,
   prefixes and the like belong in the opt-in demo seeders.
