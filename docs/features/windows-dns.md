@@ -15,7 +15,16 @@ All zones are under **IPAM → DNS**, where **Source** says where each is from. 
 
 ## Compare a zone {#reconciliation-opt-in-per-zone}
 
-Turn on **Reconcile** for the zone. Each sync then compares its A, AAAA and PTR records with your addresses:
+**Reconcile** means that Danbyte compares the zone with your IP addresses at every sync. It is off for a new zone.
+
+| Reconcile | What Danbyte does |
+|---|---|
+| Off | Lists the zone and shows its records under **Live records**. It stores no records and changes no address |
+| On | Also stores the A, AAAA and PTR records, links them to your IP addresses, fills in empty DNS names and lists what differs |
+
+It never replaces a name that an address has already, and it changes nothing in DNS.
+
+To turn it on, open the zone and use the switch at the top right. Then press **Sync now** on the server or the Azure source, or wait for the next sync. The result:
 
 | In Danbyte | In DNS | What happens |
 |---|---|---|

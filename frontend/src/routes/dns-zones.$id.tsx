@@ -29,6 +29,7 @@ import {
   ZoneSource,
 } from "@/components/columns/dns-zone-columns"
 import { DnsDrifts } from "@/components/integrations/dns-panel"
+import { ReconcileTip } from "@/components/integrations/reconcile-tip"
 import { DnsRecordsTable } from "@/components/integrations/dns-records-table"
 import { Loading } from "@/components/loading"
 
@@ -229,6 +230,7 @@ function Body({ zone }: { zone: DnsZone }) {
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               Reconcile
+              <ReconcileTip />
               <Switch
                 checked={zone.sync}
                 disabled={patchZone.isPending}
@@ -239,6 +241,10 @@ function Body({ zone }: { zone: DnsZone }) {
             {zone.sync && (
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 Auto-add to IPAM
+                <InfoTip>
+                  Adds an IP address for each record that has none, at every
+                  sync. A prefix that contains it must exist.
+                </InfoTip>
                 <Switch
                   checked={zone.auto_create}
                   disabled={patchZone.isPending}
@@ -277,8 +283,8 @@ function Body({ zone }: { zone: DnsZone }) {
       <DetailTab value="records">
         {!zone.sync ? (
           <EmptyState title="This zone isn't reconciled.">
-            Turn on Reconcile to store its A/AAAA/PTR records here and link them
-            to your IP addresses. The Live records tab always shows{" "}
+            Turn on Reconcile to compare its A, AAAA and PTR records with your
+            IP addresses. The Live records tab always shows{" "}
             {azure ? "what Azure has now" : "the server's current contents"}.
           </EmptyState>
         ) : (

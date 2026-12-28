@@ -17,10 +17,10 @@ import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
-import { InfoTip } from "@/components/ui/info-tip"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { QueryError } from "@/components/query-error"
+import { ReconcileTip } from "./reconcile-tip"
 import { AzureZoneBadge } from "@/components/columns/dns-zone-columns"
 
 /** The DNS side of a Windows server: zones (with per-zone reconcile opt-in),
@@ -205,10 +205,7 @@ function ZonesAndDrift({
       <div>
         <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
           Zones
-          <InfoTip>
-            Reconciliation compares A/AAAA/PTR records against IP DNS names -
-            opt in per zone. Open a zone for its records and IP links.
-          </InfoTip>
+          <ReconcileTip />
         </h3>
         {zonesQ.data && zones.length === 0 ? (
           <EmptyState title="No zones synced yet.">

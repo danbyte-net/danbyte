@@ -97,7 +97,7 @@ A placement rule may have the name, *West Europe*, or Azure's code, `westeurope`
 Danbyte can read the private and public DNS zones of the subscriptions you chose. It is off until you turn it on, and it needs no more than the role Reader. It never changes a zone.
 
 1. Open the **DNS zones** tab of the source and press **Read DNS zones**. The zones are listed after the next sync, also under **IPAM → DNS**.
-2. Turn on **Reconcile** for each zone that Danbyte must compare. The next sync compares its A, AAAA and PTR records with your addresses, as on [DNS](windows-dns.md#reconciliation-opt-in-per-zone).
+2. Turn on **Reconcile** for each zone that Danbyte must compare with your IP addresses. The next sync then links its records to them, fills in empty DNS names and lists names that differ. It never replaces a name. Without **Reconcile**, a zone is only listed. See [Compare a zone](windows-dns.md#reconciliation-opt-in-per-zone).
 
 The page of a zone says whether it is private or public, and to which virtual networks it is linked. Two resource groups can each have a zone of the same name; the **Resource group** column tells them apart. **Live records** shows its records of every type as they are in Azure now.
 
