@@ -70,12 +70,8 @@ export function SpanDialog({
   const gap = span.state === "gap"
   const upcoming = Date.parse(span.end) > Date.now()
   const canChange = canDo("oncallteam", "change")
-  // Who may change the team covers a turn already, for anybody.
   const own =
-    span.state === "on" &&
-    me.id != null &&
-    span.contact?.user_id === me.id &&
-    (!!team.self_away || !canChange)
+    span.state === "on" && me.id != null && span.contact?.user_id === me.id
   const rows: [string, React.ReactNode][] = [
     ["From", when(span.start)],
     ["Until", when(span.end)],

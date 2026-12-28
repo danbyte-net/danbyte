@@ -16,8 +16,14 @@ import {
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { OnCallContact, OnCallHandOver, OnCallMyTurn } from "@/lib/oncall"
+import type {
+  OnCallContact,
+  OnCallHandOver,
+  OnCallMyTurn,
+  OnCallSpan,
+} from "@/lib/oncall"
 import { YourTurns } from "./own-turn"
+import { SpanDialog } from "./span-dialog"
 import { TakeOverButtons } from "./take-over"
 
 class ResizeObserverStub {
@@ -31,7 +37,8 @@ if (!("scrollIntoView" in Element.prototype))
   (Element.prototype as unknown as Record<string, unknown>).scrollIntoView =
     () => {}
 
-const { apiMock } = vi.hoisted(() => ({
+const { apiMock, may } = vi.hoisted(() => ({
+  may: { change: false },
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -41,7 +48,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({
     me: { id: 7, perms: [], permissions: {}, datetime: null },
-    canDo: (_: string, action: string) => action === "view",
+    canDo: (_: string, action: string) => action === "view" || may.change,
     humanIds: false,
   }),
 }))
@@ -96,6 +103,7 @@ const row = (over: Partial<OnCallHandOver>): OnCallHandOver => ({
 let rows: OnCallHandOver[]
 let sent: [string, string, unknown][]
 beforeEach(() => {
+  may.change = false
   rows = []
   sent = []
   apiMock.mockImplementation((path, init) => {
@@ -195,6 +203,45 @@ it("has both for who may change the team in one button", async () => {
   await screen.findByText("Until")
   screen.getByText("Note")
   expect(screen.queryByText("Alerts go to")).toBeNull()
+})
+
+describe("a turn on the calendar", () => {
+  const span = (contact: OnCallContact): OnCallSpan => ({
+    team_id: "t1",
+    state: "on",
+    contact,
+    start: "2099-12-27T07:00:00Z",
+    end: "2099-12-28T07:00:00Z",
+    source: null,
+    reason: null,
+    shift_id: null,
+    instead_of: null,
+  })
+  const open = (contact: OnCallContact) =>
+    show(
+      <SpanDialog
+        span={span(contact)}
+        team={{ id: "t1", name: "Network", color: "", timezone: "UTC" }}
+        onClose={() => {}}
+        onCover={() => {}}
+        onEditShift={() => {}}
+      />
+    )
+
+  it("is yours to hand over, also when you may change the team", async () => {
+    may.change = true
+    open(ANN)
+    await screen.findByRole("button", { name: "Cover this turn" })
+    await press("Hand over")
+    await screen.findByRole("combobox", { name: /Who takes the turn/ })
+  })
+
+  it("is not, when it is somebody else's", async () => {
+    may.change = true
+    open(EVA)
+    await screen.findByRole("button", { name: "Cover this turn" })
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull()
+  })
 })
 
 describe("your turns", () => {
