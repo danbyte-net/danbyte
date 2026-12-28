@@ -32,7 +32,7 @@ from audit.context import cause
 from auth_api import rbac
 from core import sync_lanes
 
-from . import datalix_sync, placement
+from . import datalix_sync, placement, sync_changes
 from .azure_client import AzureClient, key_of
 from .azure_diagnostics import keep_log
 from .azure_regions import region_name
@@ -371,6 +371,18 @@ def _add_ranges(space: Space, network, items, vrf, place, user=None) -> int:
     return made
 
 
+def _say_gone(network, detail: dict, before: dict) -> None:
+    """The line in the sync log, once: these rows aren't in the change log."""
+    if detail["whole"]:
+        if not before.get("whole"):
+            sync_changes.say(network.name, "virtual network is no longer in Azure")
+        return
+    told = {p["cidr"] for p in before.get("prefixes", ())}
+    for prefix in detail["prefixes"]:
+        if prefix["cidr"] not in told:
+            sync_changes.say(prefix["cidr"], "no longer in Azure")
+
+
 def _queue(network, kind: str, detail: dict, now, fresh_changes) -> None:
     """A change about a network. An ignored one comes back when it says
     something else."""
@@ -378,6 +390,8 @@ def _queue(network, kind: str, detail: dict, now, fresh_changes) -> None:
 
     row, created = VirtChange.objects.get_or_create(network=network, kind=kind, defaults={
         "source_id": network.source_id, "detail": detail, "last_seen_at": now})
+    if kind == "gone":
+        _say_gone(network, detail, {} if created else row.detail)
     if not created:
         if row.detail != detail:
             row.detail, row.ignored = detail, False
@@ -401,6 +415,8 @@ def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_cha
     for net in order:
         counts["networks"] += 1
         network = known.pop(net["key"], None) or VirtNetwork(source=source, ext_key=net["key"])
+        if network.missing_since is not None:
+            sync_changes.say(net["name"], "virtual network is in Azure again")
         network.name, network.last_seen_at, network.missing_since = net["name"], now, None
         network.facts = {
             "region": net["region"], "subscription": net["subscription"],

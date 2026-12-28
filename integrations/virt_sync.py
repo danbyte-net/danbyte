@@ -907,6 +907,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             if gone.missing_since is None:
                 gone.missing_since = now
                 gone.save(update_fields=["missing_since"])
+                if gone.vm_id:
+                    sync_changes.say(gone.vm.name, f"VM is no longer in {source.name}")
             if _intended(gone.vm):
                 # Danbyte holds the intent: the VM is never deleted or
                 # proposed for removal, whatever the mode or prune setting.

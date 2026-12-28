@@ -127,6 +127,19 @@ class AzureLogTests(SyncCase):
         self.assertEqual(self.source.last_sync_counts["changes"], 2)
         self.assertEqual(self.fresh()[-1], "Nothing changed")
 
+    def test_what_goes_away(self):
+        self.sync()
+        kept = self.fake.find("spoke-vnet")
+        self.fake.remove("spoke-vnet", "nat-ip", "app-01", "app-01-nic", "app-01-os")
+        got = self.fresh()
+        self.assertIn("spoke-vnet: virtual network is no longer in Azure", got)
+        self.assertIn(f"app-01: VM is no longer in {self.source.name}", got)
+        self.assertEqual(sum("20.50.1.99" in line and line.endswith(": no longer in Azure")
+                             for line in got), 1)
+        self.assertEqual(self.fresh()[-1], "Nothing changed")
+        self.fake.resources.append(kept)
+        self.assertIn("spoke-vnet: virtual network is in Azure again", self.fresh())
+
     def test_the_bound(self):
         with mock.patch.object(sync_changes, "SHOWN", 5):
             got = self.fresh()
