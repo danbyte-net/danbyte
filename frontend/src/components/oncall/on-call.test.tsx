@@ -25,6 +25,7 @@ import type {
   OnCallTeam,
   ShiftDraft,
 } from "@/lib/oncall"
+import { stepsText } from "@/components/columns/oncall-team-columns"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AwayDialog } from "./away"
 import { OnCallBadge } from "./on-call-badge"
@@ -322,6 +323,14 @@ const TEAM: OnCallTeam = {
   ],
   now: null,
 }
+
+it("says in short who is asked in turn", () => {
+  expect(stepsText(TEAM)).toBe("Next, fallback · 15 min")
+  expect(stepsText({ ...TEAM, second: BEN })).toBe(
+    "Ben Keller, fallback · 15 min"
+  )
+  expect(stepsText({ ...TEAM, skip_second: true })).toBe("Fallback · 15 min")
+})
 
 describe("the team form", () => {
   it("leaves the rotation alone when it didn't change", async () => {

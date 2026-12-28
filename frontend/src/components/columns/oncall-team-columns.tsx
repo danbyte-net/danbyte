@@ -33,17 +33,26 @@ export function rotationText(t: OnCallTeam): string {
     .join("; ")
 }
 
-/** Who is asked in turn: "Standby, next in the rotation, fallback". */
-export function secondText(t: OnCallTeam): string {
+function steps(t: OnCallTeam, next: string): string {
   const who = [
     rotationLines(t.rotations, today()).some((r) =>
       r.members.some((m) => m.standby)
     ) && "standby",
-    !t.skip_second && (t.second?.name ?? "next in the rotation"),
+    !t.skip_second && (t.second?.name ?? next),
     "fallback",
   ].filter((v): v is string => !!v)
   who[0] = who[0][0].toUpperCase() + who[0].slice(1)
-  return `${who.join(", ")}. ${t.step_minutes} min each`
+  return who.join(", ")
+}
+
+/** Who is asked in turn: "Standby, next in the rotation, fallback". */
+export function secondText(t: OnCallTeam): string {
+  return `${steps(t, "next in the rotation")}. ${t.step_minutes} min each`
+}
+
+/** The same for a table: "Standby, next, fallback · 15 min". */
+export function stepsText(t: OnCallTeam): string {
+  return `${steps(t, "next")} · ${t.step_minutes} min`
 }
 
 function When({ iso }: { iso: string }) {
@@ -97,7 +106,7 @@ export function buildOnCallTeamColumns(opts: {
       id: "second",
       accessorFn: (t) => t.step_minutes,
       header: "If nobody acknowledges",
-      cell: ({ row: { original: t } }) => secondText(t),
+      cell: ({ row: { original: t } }) => stepsText(t),
     },
     {
       id: "fallback",
