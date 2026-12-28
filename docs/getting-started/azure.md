@@ -130,6 +130,9 @@ sudo danbyte-first-boot status
 | **failed** | It says why. Look at the end of the log: `sudo tail -n 50 /var/lib/danbyte-first-boot/private/install.log`. Then `sudo danbyte-first-boot retry` |
 | Command not found | Wait a minute, the server is starting |
 
+**If Azure says *Changing property 'osProfile.customData' is not allowed*,** there is a Danbyte server in that resource
+group already. It isn't changed. Open the template again and choose **Create new** at **Resource group**.
+
 ## Remove it
 
 Open the resource group in the portal and press **Delete resource group**. This deletes the server, the disk and all data in Danbyte. Nothing is billed after that. If you have a `CNAME`, delete it too.
