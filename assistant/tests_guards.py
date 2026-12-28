@@ -272,6 +272,7 @@ class TagTests(ChatBase):
         self.assertEqual(ask["asked"], 'There is no tag called "azure-test" yet. '
                                        "This makes it and adds it to Old office.")
         self.assertNotIn("for_tags", ask)
+        self.assertEqual(frames[-1]["text"], ask["asked"])
         self.assertFalse(any(f["t"] == "tool" for f in frames))
         self.assertFalse(Tag.objects.exists())
 

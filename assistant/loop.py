@@ -394,12 +394,18 @@ def preview_of(payload) -> dict | None:
     }
 
 
+# Lookups that name the object they are about.
+_ABOUT_ONE = ("where_is", "monitoring_status", "changes")
+
+
 def _found_one(ctx, name: str, arguments: dict, payload) -> dict | None:
-    """The object a search or a list was about, read in full for its card.
-    None unless it found one: several are an answer, not an object."""
-    if name not in ("search", "list") or not isinstance(payload, dict):
+    """The object a lookup was about, read in full for its card. None unless
+    it was one: several are an answer, not an object."""
+    if name not in ("search", "list", *_ABOUT_ONE) or not isinstance(payload, dict):
         return None
-    if name == "search":
+    if name in _ABOUT_ONE:
+        found = [{"id": arguments.get("id")}]
+    elif name == "search":
         found = [h for h in payload.get("hits") or [] if not h.get("partial")]
         asked = str(arguments.get("q") or "").strip().lower()
         named = [h for h in found if str(h.get("title") or "").strip().lower() == asked]
@@ -413,7 +419,8 @@ def _found_one(ctx, name: str, arguments: dict, payload) -> dict | None:
             return None
     if len(found) != 1 or not found[0].get("id"):
         return None
-    kind = str(found[0].get("type") if name == "search" else payload.get("type") or "")
+    kind = str(found[0].get("type") if name == "search"
+               else payload.get("type") or arguments.get("type") or "")
     try:
         return dispatch.get_object(ctx.principal, kind, str(found[0]["id"]),
                                    settings_row=ctx.settings)
@@ -650,6 +657,9 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
                 full_text.append(joined)
             transcript.assistant_text(joined)
             yield {"t": "ask", **asked}
+            # Kept as what was said: the buttons are gone when it is read again.
+            full_text.append(asked.get("asked") or "\n".join(
+                s.get("title") or "" for s in asked.get("steps") or []))
             break
         transcript.tool_round(calls, turn_content)
     else:

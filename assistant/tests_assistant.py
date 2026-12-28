@@ -645,6 +645,11 @@ class FoundOneTests(_Base):
         self.assertEqual(card["title"], "aarhus-core-1")
         self.assertIn("Site", [f["label"] for f in card["facts"]])
 
+    def test_a_lookup_about_one_object_has_its_card(self):
+        for name in ("where_is", "monitoring_status", "changes"):
+            card = self.card(name, {"type": "device", "id": "aarhus-core-1"})
+            self.assertEqual((card["type"], card["title"]), ("device", "aarhus-core-1"), name)
+
     def test_several_have_none(self):
         Device.objects.create(tenant=self.tenant, name="aarhus-core-2", site=self.site,
                               device_type=self.device.device_type, role=self.device.role)
