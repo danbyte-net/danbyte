@@ -217,7 +217,7 @@ It also ends when your account is turned off, or when you may no longer see on-c
 | Let somebody else be on call from now | [**Take over**](#take-over) |
 | Let somebody take a turn | Click the turn on the calendar and press **Cover this turn** |
 | Add a period by hand | **Add shift** |
-| Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |
+| Plan a vacation | **Time away**. If you are in a team, you are filled in as the person. Choose who covers, or leave it to the standby, else the next in the rotation |
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 

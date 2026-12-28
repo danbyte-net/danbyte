@@ -694,6 +694,23 @@ export function newestRotation(
   )
 }
 
+/** The contact of an account in the teams: in a rotation or on standby in one,
+ * the person after it, or the fallback. */
+export function ownContact(
+  teams: readonly OnCallTeam[],
+  userId: number | null
+): OnCallContact | null {
+  if (userId === null) return null
+  const people = teams.flatMap((t) => [
+    ...t.rotations.flatMap((r) =>
+      r.members.flatMap((m) => [m, m.standby ?? null])
+    ),
+    t.second,
+    t.fallback,
+  ])
+  return people.find((p) => p?.user_id === userId) ?? null
+}
+
 /** The rotation that counts on a day. */
 export function rotationOn(
   rotations: readonly OnCallRotation[],

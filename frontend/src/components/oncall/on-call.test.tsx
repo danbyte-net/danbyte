@@ -25,6 +25,7 @@ import type {
   OnCallTeam,
   ShiftDraft,
 } from "@/lib/oncall"
+import { AwayDialog } from "./away"
 import { OnCallBadge } from "./on-call-badge"
 import { GapList, OnCallNowSection } from "./on-call-now"
 import { ShiftDialog } from "./shift-dialog"
@@ -567,6 +568,34 @@ describe("the team form", () => {
       "PATCH /api/oncall/teams/t9/",
       "POST /api/oncall/rotations/",
     ])
+  })
+})
+
+describe("time away", () => {
+  const open = async (members: OnCallContact[]) => {
+    const answer = apiMock.getMockImplementation()!
+    const teams = [{ ...TEAM, rotations: [{ ...TEAM.rotations[0], members }] }]
+    apiMock.mockImplementation((path, init) =>
+      path === "/api/oncall/teams/"
+        ? Promise.resolve(list(teams))
+        : answer(path, init)
+    )
+    show(<AwayDialog open absence={null} onClose={vi.fn()} />)
+    return screen.findByRole("combobox", { name: /Person/ })
+  }
+
+  it("is your own at first, when you are in a team", async () => {
+    const box = await open([ANN, { ...BEN, user_id: 7 }])
+    await waitFor(() => expect(box.textContent).toContain("Ben Keller"))
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body).toMatchObject({ contact_id: "ben", cover_id: null })
+  })
+
+  it("asks who, when you are in none, and says who covers", async () => {
+    const box = await open([ANN, BEN])
+    expect(box.textContent).toContain("Select a person")
+    screen.getByText("Standby, else next in the rotation")
   })
 })
 
