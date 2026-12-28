@@ -37,6 +37,12 @@ If it says *Unreachable*, check the community, and that the device allows SNMP f
 A profile is a login for SNMP that many devices can use. The community and the keys are stored encrypted and never shown
 again. When you edit a profile, leave a field empty to keep the saved value.
 
+A new v3 profile starts with SHA-256 and AES. The device must use the same. Choose `sha` only for a device that can't do
+SHA-256.
+
+!!! warning "Don't use MD5 or DES"
+    Both are old and weak. Choose them only for a device that has nothing better.
+
 ### Which profile a device uses {#credential-hierarchy}
 
 Set a profile where it fits. The first one that exists is used:
