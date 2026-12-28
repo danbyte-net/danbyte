@@ -281,7 +281,7 @@ def build(request, data: dict, tenant) -> dict:
         cells += n
     title = (data.get("title") or "").strip() or "Inventory report"
     return {"title": title, "body": "".join(parts), "cells": cells, "total": total,
-            "generated": reader_now(request, tenant)}
+            "generated": reader_now(request.user, tenant)}
 
 
 def page_html(request, data: dict, tenant, report: dict) -> str:

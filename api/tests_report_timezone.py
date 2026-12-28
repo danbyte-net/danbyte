@@ -3,6 +3,7 @@ date and its footer agree."""
 from __future__ import annotations
 
 import datetime as dt
+from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,20 @@ class StampTests(SimpleTestCase):
         with mock.patch("auth_api.user_prefs.datetime_prefs",
                         return_value={"timezone": "Europe/Kyiv"}):
             self.assertEqual(reader_now(None, None).tzinfo, ZoneInfo("Europe/Kyiv"))
+
+    def test_the_inventory_report_asks_for_the_readers_zone(self):
+        from .reports.kinds import inventory
+
+        reader = SimpleNamespace(username="reader")
+
+        def prefs(user, _tenant):
+            return {"timezone": "Europe/Rome" if user is reader else "UTC"}
+
+        with mock.patch("auth_api.user_prefs.datetime_prefs", side_effect=prefs), \
+                mock.patch.object(inventory, "rows"):
+            report = inventory.build(SimpleNamespace(user=reader),
+                                     {"filters": {}, "sections": []}, None)
+        self.assertEqual(report["generated"].tzinfo, ZoneInfo("Europe/Rome"))
 
     def test_a_broken_preference_is_utc(self):
         with mock.patch("auth_api.user_prefs.datetime_prefs",
