@@ -12,9 +12,13 @@ import type {
 } from "@/lib/api"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useUrlText } from "@/lib/use-url-state"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { VulnerabilityMappingCard } from "@/components/vulnerabilities/mapping-card"
-import { VulnerabilitiesTab } from "@/components/vulnerabilities/vulnerabilities-tab"
+import {
+  VulnerabilitiesTab,
+  useOpenMatchCount,
+} from "@/components/vulnerabilities/vulnerabilities-tab"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -80,6 +84,12 @@ function Body({ app }: { app: Application }) {
   const goBack = useCallback(() => nav({ to: "/applications" }), [nav])
   const { canDo, humanIds } = useMe()
   const vuln = useVulnSettings()
+  const openMatches = useOpenMatchCount("application", app.id, vuln.enabled)
+  const groups = useListCount(
+    ["application-groups", "application", app.id],
+    `/api/application-groups/?application=${app.id}`,
+    canDo("applicationgroup", "view")
+  )
   const [cycle, setCycle] = useUrlText("cycle")
 
   const rows: KvRow[] = [
@@ -233,9 +243,15 @@ function Body({ app }: { app: Application }) {
           label: "Child applications",
           count: app.child_count,
         },
-        { value: "groups", label: "Groups" },
+        { value: "groups", label: "Groups", count: groups },
         ...(vuln.enabled
-          ? [{ value: "vulnerabilities", label: "Vulnerabilities" }]
+          ? [
+              {
+                value: "vulnerabilities",
+                label: "Vulnerabilities",
+                count: openMatches,
+              },
+            ]
           : []),
         { value: "journal", label: "Journal", group: RECORDS },
         { value: "history", label: "Change log", group: RECORDS },
