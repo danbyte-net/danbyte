@@ -468,7 +468,7 @@ export function OnCallTeamForm({
           <FormSection title="If nobody acknowledges" card>
             <FormRow>
               <FormText
-                label="After (minutes)"
+                label="Minutes per person"
                 type="number"
                 required
                 min={1}

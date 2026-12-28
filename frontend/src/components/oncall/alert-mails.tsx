@@ -120,7 +120,7 @@ function MailTable({
           },
           {
             id: "reason",
-            header: "As",
+            header: "Reason",
             cell: (d) => mailReasonText(d.reason),
           },
           by === "team"

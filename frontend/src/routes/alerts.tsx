@@ -176,8 +176,12 @@ function AlertsPage() {
       <FacetGroup
         label="Acknowledged"
         options={[
-          { value: "unacknowledged", label: "Unacked", count: firing - acked },
-          { value: "acknowledged", label: "Acked", count: acked },
+          {
+            value: "unacknowledged",
+            label: "Not acknowledged",
+            count: firing - acked,
+          },
+          { value: "acknowledged", label: "Acknowledged", count: acked },
         ]}
         selected={ack === "all" ? EMPTY_FACET : new Set([ack])}
         onToggle={(v) => go({ ack: v === ack ? "all" : (v as AckFilter) })}

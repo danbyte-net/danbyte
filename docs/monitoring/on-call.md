@@ -28,7 +28,7 @@ You see only the problems and alerts you may view. The page of a team has the sa
 6. Choose a **Fallback**: the last person to get an alert, and the one to call when nobody is on call.
 7. Press **Create team**. The page of the team opens, where you [add a channel](#mail) for its alerts.
 
-Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
+Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The tab **Danbyte accounts** has everybody with an account; an account that isn't a contact yet becomes one.
 A person marked **No email** or **Account turned off** can be added, but counts as not on call until that is fixed.
 
 | Field | |
@@ -106,7 +106,7 @@ The mail looks like one about an alert, and says that it is a test. You can send
 |---|---|
 | **Fix this**: The contact has no email address | Add one to the contact |
 | **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
-| **Fix this**: The team is on no email channel | [Add the team to a channel](#mail). A test goes out anyway |
+| **Fix this**: No email channel sends to this team | [Add the team to a channel](#mail). A test goes out anyway |
 | **Fix this**: Email is turned off in the settings | [Set up email](../features/email.md) |
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
 
@@ -227,7 +227,7 @@ Time away counts in every team the person is in.
 
 ## When nobody is on call
 
-**Nobody on call, next 30 days** lists the times without anyone, and why. Press **Fill** to add a person for that time.
+**Nobody on call, next 30 days** lists the times without anyone, and why. Press **Add person** to add a person for that time.
 
 | Reason | |
 |---|---|

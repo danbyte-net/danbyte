@@ -330,7 +330,7 @@ export function reasonText(reason: OnCallReason | null): string {
 const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   on_call: "On call",
   standby: "Standby",
-  second: "Second",
+  second: "Next in line",
   fallback: "Fallback",
   gap: "Nobody on call",
   before: "Day before",
@@ -364,7 +364,7 @@ export function reachText(
     case "no_server":
       return "Email is turned off in the settings."
     case "no_channel":
-      return "The team is on no email channel."
+      return "No email channel sends to this team."
     case "account_off":
       return "The Danbyte account is turned off."
     case "no_email":

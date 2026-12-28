@@ -76,7 +76,7 @@ export function SpanDialog({
       "Team's time",
       elsewhere && teamTime(span, { ...settings, timezone: zone }),
     ],
-    ["Source", sourceText(span)],
+    ["Comes from", sourceText(span)],
     ["Reason", gap && reasonText(span.reason)],
     ["Phone", span.contact?.phone && <PhoneLink phone={span.contact.phone} />],
     [

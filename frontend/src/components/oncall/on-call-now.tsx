@@ -343,7 +343,7 @@ export function GapList({
                   writes="POST /api/oncall/shifts/"
                   onClick={() => onFill(gapDraft(g, Date.now()))}
                 >
-                  Fill
+                  Add person
                 </Button>
               ),
           },

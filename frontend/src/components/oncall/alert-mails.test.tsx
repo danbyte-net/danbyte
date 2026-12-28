@@ -150,7 +150,7 @@ describe("the alert history", () => {
     expect(asked("/api/oncall/deliveries/")).toEqual([])
     fireEvent.click(row)
     await screen.findByText("Mailbox unknown")
-    screen.getByText("Second")
+    screen.getByText("Next in line")
     screen.getByText("Sending")
     screen.getByText("Failed")
     expect(asked("/api/oncall/deliveries/")[0]).toContain("alert=a1")

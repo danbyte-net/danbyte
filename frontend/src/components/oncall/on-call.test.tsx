@@ -270,7 +270,7 @@ it("fills a gap with a shift for its team and time", async () => {
   const onFill = vi.fn<(d: ShiftDraft) => void>()
   const list_ = show(<GapList gaps={[gap]} onFill={onFill} />)
   await screen.findByText("Ann Holm: no email")
-  fireEvent.click(screen.getByRole("button", { name: "Fill" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add person" }))
   const draft = onFill.mock.calls[0][0]
   list_.unmount()
 
