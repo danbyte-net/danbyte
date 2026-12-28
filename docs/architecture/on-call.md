@@ -89,7 +89,7 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 - A step to a person who already got that alert at the same step from another team is skipped.
 - Nobody gets reminders through on-call. The other recipients of the channel keep theirs.
 
-Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over.
+Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over: not outside the hours of a team that waits, and not who was asked as the person on call or the standby and isn't any more.
 
 A problem that a user reported goes through the same steps, without a channel. What is different is in [Problems](problems.md#on-call).
 
@@ -113,8 +113,10 @@ Two workers can't send a step twice: the lock is held while a step is planned an
 | The process dies between claim and result | After 5 minutes the message is sent again. **If it died after the mail server took the mail, the person gets it twice.** That is on purpose: the other choice is an alert that nobody gets. After 3 times it has failed |
 | The mail server refuses the address or the mail for good (5xx) | `failed`. The next person is asked at once |
 | It refuses it for now (4xx), or something unknown goes wrong | Again the next minute, 3 times. Then `failed` |
-| The server can't be reached, refuses the login, or doesn't support the encryption that is set | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once |
+| The server can't be reached, refuses the login, or doesn't support the encryption that is set | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once. See below for who is off duty by then |
 | Nobody of the team could be reached | The steps start again after an hour, until somebody got the alert or it is over |
+
+**What waited is looked at again.** A message that is more than a minute old is checked before it is claimed (`_outdated`). When its team waits for its hours by now, or its person was asked as on call or standby and isn't any more, it is `skipped`. The steps of that alert then start again with who is on call now, in a new round, and what else waited for them is `skipped` too. Not when that person already has the alert: then only the next step comes at once. Each look takes messages out of the queue and adds none that are old enough to be looked at, so it ends.
 
 The ordinary recipients of the channel get their mail as before. An address that just got the same alert as the person on call is left out of it.
 

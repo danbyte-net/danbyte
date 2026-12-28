@@ -226,6 +226,25 @@ class StepTests(Alerts):
         self.later(40)
         self.assertEqual(self.to(), [])
 
+    def test_resolved_does_not_go_to_who_is_off_duty(self):
+        carla = self.contact("Carla")
+        a, b = self.alert(), self.alert()
+        self.begin(a, b)
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "bo"])
+        self.shift(self.net, carla, start=0, end=9, is_cover=True)
+        self.resolve(a)
+        self.later(18)
+        # Bo was asked as the second; the turn of Anna is over.
+        self.assertEqual([m for m in self.to() if m != "carla"], ["bo"])
+        # The hours of the team win.
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        self.resolve(b)
+        self.later(30)
+        self.later(60)
+        self.assertEqual(self.to(), [])
+
     def test_resolved_before_the_mail_went_out_tells_nobody(self):
         a = self.alert()
         steps.begin(self.tenant.pk, [a])  # the transaction isn't through
@@ -587,6 +606,73 @@ class FailureTests(Alerts):
         self.later(25)
         self.assertEqual(self.to(), ["bo"])
 
+    def test_after_an_outage_the_one_on_call_by_then_is_asked(self):
+        carla, a = self.contact("Carla"), self.alert()
+        with self.failing(ConnectionRefusedError("refused")):
+            self.begin(a)
+            for m in (16, 32, 48):
+                self.later(m)
+        self.assertEqual(self.rows(), [
+            ("Anna", "on_call", "queued"), ("Bo", "second", "queued"),
+            ("Boss", "fallback", "queued")])
+        self.person_on(self.net, carla, cover=True)
+        self.later(60)
+        self.assertEqual(self.to(), ["carla"])
+        self.assertEqual(
+            set(AlertDelivery.objects.filter(status="skipped").values_list("error", flat=True)),
+            {"Not sent: no longer on call.", "Not sent: asked again."})
+        # From there as always, and each once.
+        for m in (61, 62, 76, 92, 108, 200):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "boss"])
+
+    def test_after_an_outage_the_hours_of_the_team_win(self):
+        with self.failing(ConnectionRefusedError("refused")):
+            self.begin(self.alert())
+            self.later(16)
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        for m in (20, 21, 40):
+            self.later(m)
+        self.assertEqual(self.to(), [])
+        self.net.hours = {}
+        self.net.save()
+        OnCallAlert.objects.update(next_at=self.now + 50 * MIN)
+        self.later(50)
+        self.later(51)
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_who_has_it_is_not_asked_again_after_an_outage(self):
+        carla = self.contact("Carla")
+        OnCallMember.objects.update(standby=carla)
+        self.net.shifts.all().delete()
+        self.begin(self.alert())
+        [on_call] = self.to()
+        with self.failing(ConnectionRefusedError("refused")):
+            self.later(16)
+        self.assertEqual(self.rows()[-1], ("Carla", "standby", "queued"))
+        OnCallMember.objects.update(standby=None)
+        self.later(20)
+        self.later(21)
+        self.assertNotIn("carla", got := self.to())
+        self.assertNotIn(on_call, got)
+        self.assertEqual(len(got), 1)
+
+    def test_a_resolved_mail_that_waited_does_not_go_outside_the_hours(self):
+        a = self.alert()
+        self.begin(a)
+        self.assertEqual(self.to(), ["anna"])
+        self.resolve(a)
+        with self.failing(ConnectionRefusedError("refused")):
+            self.later(5)
+            self.later(12)
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        self.later(20)
+        self.assertEqual(self.to(), [])
+        self.assertEqual(AlertDelivery.objects.get(reason="resolved").error,
+                         "Not sent: outside the hours of the team.")
+
     def test_a_stop_between_the_claim_and_the_mail_loses_nothing(self):
         a = self.alert()
         steps.begin(self.tenant.pk, [a])
@@ -654,13 +740,21 @@ class RootCauseTests(Alerts):
         self.assertIn("core-1 is down.", mail.outbox[0].body)
         self.assertNotIn("/acknowledge", mail.outbox[0].body)
         self.assertEqual(self.to(), ["anna"])
-        self.net.shifts.all().delete()
-        self.person_on(self.net, self.bo)
         self.tell(inc, "resolved")
         self.assertEqual(self.to(), [])  # within the same minute
         self.later(2)
         self.assertIn("core-1 is up again.", mail.outbox[0].body)
         self.assertEqual(self.to(), ["anna"])
+
+    def test_its_end_does_not_go_to_who_is_off_duty(self):
+        inc = self.incident()
+        self.tell(inc, "opened")
+        self.assertEqual(self.to(), ["anna"])
+        self.net.shifts.all().delete()
+        self.person_on(self.net, self.bo)
+        self.tell(inc, "resolved")
+        self.later(9)
+        self.assertEqual(self.to(), [])
 
     def test_the_end_of_one_nobody_heard_of(self):
         self.tell(self.incident(), "resolved")
