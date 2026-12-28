@@ -259,6 +259,7 @@ function CalendarSection({
           days={days}
           month={view === "month" ? month : null}
           schedule={shown}
+          mine={mine}
           today={today}
           now={now}
           onOpen={(span) =>

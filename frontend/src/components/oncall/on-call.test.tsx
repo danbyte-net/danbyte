@@ -647,7 +647,9 @@ describe("the calendar", () => {
         []
       )
     )
-    screen.getByRole("button", { name: /^Network: Ben Keller/ })
+    const turn = screen.getByRole("button", { name: /^Network: Ben Keller/ })
+    // All of them are yours, so the bar says which team.
+    expect(turn.textContent).toBe("Network")
     // The server is not asked for a team "me".
     expect(apiMock.mock.calls.some(([p]) => p.includes("team=me"))).toBe(false)
   })
