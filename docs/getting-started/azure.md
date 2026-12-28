@@ -48,6 +48,9 @@ Azure bills you for the server, the disk and the public address, also when nobod
 6. Press **Review + create**, then **Create**.
 7. When Azure is done, open **Outputs**. `site` is the address of Danbyte and `ssh` is the command to sign in to the server.
 
+If Azure made the key, add the file you downloaded to that command: `ssh -i danbyte.pem azureuser@…`. You can only
+download it once.
+
 Danbyte is installed after Azure says it is done. That takes about 5 minutes more, and longer on a small server.
 
 **With your own domain,** add a `CNAME` in your DNS now. It goes from your name to the name in Azure, which is the part after `@` in `ssh`.
