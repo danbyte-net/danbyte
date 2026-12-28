@@ -285,7 +285,7 @@ export function CalendarMonth({
                           keyed off the row's Thursday so year boundaries
                           (W52/W1) resolve correctly. */}
                       {di === 0 && (
-                        <span className="num absolute top-1.5 right-1.5 text-[9px] leading-none text-muted-foreground/60">
+                        <span className="num absolute top-1.5 right-1.5 text-[10px] leading-none text-muted-foreground">
                           W{isoWeek(week[3])}
                         </span>
                       )}

@@ -177,7 +177,7 @@ export function OnCallCalendar({
                         first={di === 0}
                       />
                       {di === 0 && (
-                        <span className="num absolute top-1.5 right-1.5 text-[9px] leading-none text-muted-foreground/60">
+                        <span className="num absolute top-1.5 right-1.5 text-[10px] leading-none text-muted-foreground">
                           W{isoWeek(row[3])}
                         </span>
                       )}
