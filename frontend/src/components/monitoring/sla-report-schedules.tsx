@@ -33,6 +33,14 @@ import {
 
 const URL = "/api/monitoring/sla-report-schedules/"
 
+export const slaSchedulesQuery = (agreementId: string | null) => ({
+  queryKey: ["sla-report-schedules", agreementId ?? "overview"],
+  queryFn: () =>
+    api<Paginated<SlaReportSchedule>>(
+      `${URL}?${agreementId ? `agreement=${agreementId}` : "overview=1"}&page_size=100`
+    ),
+})
+
 /** Weekly or monthly emailed reports: one agreement's (`agreementId`), or
  * the overview of every agreement (`agreementId` null). Sent by the SLA
  * timer; a failed send is tried again on its next run. */
@@ -43,17 +51,11 @@ export function SlaReportSchedules({
 }) {
   const { canDo } = useMe()
   const qc = useQueryClient()
-  const key = ["sla-report-schedules", agreementId ?? "overview"]
-  const q = useQuery({
-    queryKey: key,
-    queryFn: () =>
-      api<Paginated<SlaReportSchedule>>(
-        `${URL}?${agreementId ? `agreement=${agreementId}` : "overview=1"}&page_size=100`
-      ),
-  })
+  const query = slaSchedulesQuery(agreementId)
+  const q = useQuery(query)
   const [editing, setEditing] = useState<SlaReportSchedule | "new" | null>(null)
   const [deleting, setDeleting] = useState<SlaReportSchedule | null>(null)
-  const refresh = () => qc.invalidateQueries({ queryKey: key })
+  const refresh = () => qc.invalidateQueries({ queryKey: query.queryKey })
   const del = useMutation({
     mutationFn: (s: SlaReportSchedule) =>
       api<void>(`${URL}${s.id}/`, { method: "DELETE" }),
