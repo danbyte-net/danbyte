@@ -44,6 +44,7 @@ Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts fo
 Add teams under **On-call teams**:
 
 - On an email channel, the person on call in each team gets a mail, besides the other recipients. See [On-call](on-call.md#mail).
+  Without other recipients, **Send test** goes to who is on call now.
 - On a Microsoft Teams channel, that person is [mentioned](#microsoft-teams).
 - A PagerDuty channel calls who is on call in PagerDuty. Its teams are for [reported problems](#pagerduty).
 

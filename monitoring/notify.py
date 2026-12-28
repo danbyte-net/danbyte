@@ -1947,6 +1947,19 @@ def channel_test_about(alert) -> About:
     return about
 
 
+def _on_call_now(channel) -> list[str]:
+    """Who gets the alerts of a channel that only has on-call teams."""
+    from oncall import steps
+
+    teams = list(channel.oncall_teams.select_related("tenant"))
+    if not teams:
+        return []
+    found = steps.reached_now(teams)
+    if not found:
+        raise RuntimeError("Nobody is on call in the teams of this channel now.")
+    return [c.email for c in found]
+
+
 def send_test(channel) -> None:
     """Send a synthetic test alert through a channel (for the 'Send test'
     button). Raises on failure so the UI can show WHY a channel is silent -
@@ -1974,7 +1987,7 @@ def send_test(channel) -> None:
             raise RuntimeError(
                 "Email delivery is disabled (Settings → Email & Delivery)."
             )
-        recipients = resolve_recipients(channel)
+        recipients = resolve_recipients(channel) or _on_call_now(channel)
         if not recipients:
             raise RuntimeError(
                 "No recipients: add addresses or subscriptions to this channel."

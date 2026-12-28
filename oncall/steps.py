@@ -671,6 +671,18 @@ def told(alerts=(), incident=None) -> set:
     return {address for address, has in got.items() if has >= wanted}
 
 
+def reached_now(teams, now=None) -> list:
+    """The contacts a message to these teams reaches now."""
+    now = now or timezone.now()
+    book, out = Book(teams, now), {}
+    for team in teams:
+        who = who_now(team, book.roster.rules[team.pk], book.span(team, now), now)
+        contact = who and book.roster.contacts.get(who[0])
+        if contact and roster.unreachable(contact) is None:
+            out[contact.pk] = contact
+    return list(out.values())
+
+
 def root_cause(incident, event: str, team_ids) -> None:
     """The message about a root cause: to whoever is on call, and at the end to
     those who got the first one. The steps are those of the root's own alert."""
