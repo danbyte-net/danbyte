@@ -184,6 +184,8 @@ ON_A_SERVER = {
             "Leave the change set to save it live.",
     "dns": "It belongs to a synced DNS server, so it can't wait in a change set. "
            "Leave the change set to save it live.",
+    "azure": "It is read from Azure, so it can't wait in a change set. "
+             "Leave the change set to save it live.",
 }
 
 #: Per type: the key that names what it hangs under, and that type.
@@ -207,7 +209,7 @@ def on_a_server(label, payload=None, obj=None) -> str:
     key, parent = _UNDER[label]
     if obj is not None:
         top = obj if parent is None else getattr(obj, key)
-        if top.connection_id is not None:
+        if top.connection_id is not None or getattr(top, "source_id", None) is not None:
             return key
     named = (payload or {}).get(key)
     if not named:
@@ -215,15 +217,25 @@ def on_a_server(label, payload=None, obj=None) -> str:
     if parent is None:
         return key
     try:
-        found = apps.get_model(parent).objects.filter(
-            pk=named, connection__isnull=False).exists()
+        found = apps.get_model(parent).objects.filter(pk=named).first()
     except (ValidationError, ValueError, TypeError):
         return ""  # not an id: its own form says so
-    return key if found else ""
+    return key if found is not None and (
+        found.connection_id or getattr(found, "source_id", None)) else ""
+
+
+def _in_azure(label, payload, obj) -> bool:
+    from integrations.models import DnsZone
+
+    if label == "integrations.dnsrecord":
+        named = (payload or {}).get("zone")
+        obj = DnsZone.objects.filter(pk=named).first() if named else getattr(obj, "zone", None)
+    return bool(getattr(obj, "source_id", None))
 
 
 def refuse_server(label, payload=None, obj=None) -> None:
     key = on_a_server(label, payload, obj)
     if key:
-        said = ON_A_SERVER["dhcp" if label.startswith("integrations.dhcp") else "dns"]
+        said = ON_A_SERVER["dhcp" if label.startswith("integrations.dhcp") else (
+            "azure" if _in_azure(label, payload, obj) else "dns")]
         raise KeptLocal({key: said} if payload else {"detail": said})

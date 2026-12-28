@@ -1,6 +1,7 @@
 """Azure client. It can only read: :func:`allowed` lets nothing leave but the
-three calls in :data:`CALLS`, and a Resource Graph query only with one of the
-texts in :data:`QUERIES`. The sign-in is :mod:`core.entra`.
+calls in :data:`CALLS`, and a Resource Graph query only with one of the texts
+in :data:`QUERIES`, or that of :func:`zone_query`. The sign-in is
+:mod:`core.entra`.
 
 Written from Microsoft's documentation, not from a real subscription.
 
@@ -19,7 +20,7 @@ import ipaddress
 import re
 import time
 import uuid
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import requests
 from django.core.cache import cache
@@ -40,6 +41,10 @@ SCOPE = f"{BASE}/.default"
 GRAPH = "/providers/Microsoft.ResourceGraph/resources"
 SUBSCRIPTIONS = "/subscriptions"
 SIZES = "/subscriptions/{id}/providers/Microsoft.Compute/skus"
+PUBLIC_ZONES = "/subscriptions/{id}/providers/Microsoft.Network/dnszones"
+#: Resource Graph doesn't have the records of public zones.
+PUBLIC_RECORDS = ("/subscriptions/{id}/resourceGroups/{group}/providers/Microsoft.Network"
+                  "/dnsZones/{zone}/recordsets")
 
 #: Everything this client may send, with the version of each call. The POST is
 #: a query: Resource Graph has no other use for one and can't change anything.
@@ -47,9 +52,17 @@ CALLS = {
     ("POST", GRAPH): "2024-04-01",
     ("GET", SUBSCRIPTIONS): "2022-12-01",
     ("GET", SIZES): "2021-07-01",
+    ("GET", PUBLIC_ZONES): "2018-05-01",
+    ("GET", PUBLIC_RECORDS): "2018-05-01",
 }
 
 _NETWORK_RESOURCES = "resources | where type =~ 'microsoft.network/"
+_PRIVATE_ZONE = "microsoft.network/privatednszones"
+#: How this table spells ``ttl`` isn't documented, so both are asked for.
+_RECORD_COLUMNS = (
+    " | project id=tolower(id), type=tolower(type), records=properties.records,"
+    " ttl=tostring(properties.ttl), ttlToo=tostring(properties.TTL),"
+    " network=tostring(properties.virtualNetworkId) | order by id asc")
 #: One query per kind. Sorted by id, so that paging works; ``tostring`` because
 #: an answer whose columns are all dynamic can't be paged.
 QUERIES = {
@@ -89,7 +102,21 @@ QUERIES = {
     "scale sets": (
         "resources | where type =~ 'microsoft.compute/virtualmachinescalesets'"
         " | project id=tolower(id), name | order by id asc"),
+    "private DNS zones": (
+        f"resources | where type =~ '{_PRIVATE_ZONE}'"
+        " | project id=tolower(id), name, subscriptionId, resourceGroup,"
+        " sets=toint(properties.numberOfRecordSets) | order by id asc"),
+    "DNS zone links": (
+        f"resources | where type =~ '{_PRIVATE_ZONE}/virtualnetworklinks'"
+        " | project id=tolower(id), network=tostring(properties.virtualNetwork.id),"
+        " registration=tostring(properties.registrationEnabled) | order by id asc"),
+    # What is compared, and the SOA record: it says that a zone was read.
+    "private DNS records": (
+        f"dnsresources | where type in~ ('{_PRIVATE_ZONE}/a', '{_PRIVATE_ZONE}/aaaa',"
+        f" '{_PRIVATE_ZONE}/ptr', '{_PRIVATE_ZONE}/soa')" + _RECORD_COLUMNS),
 }
+#: Record sets of one zone that are shown live, and of a page otherwise.
+LIVE = 500
 
 PAGE = 1000
 #: Microsoft recommends fewer than 300 subscriptions a query.
@@ -111,6 +138,14 @@ SIZES_KEPT = 24 * 3600
 
 _GUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _REGION = re.compile(r"[a-z0-9-]{1,64}")
+#: A resource group: letters, digits and ``_ - . ( )``, no dot at the end.
+_GROUP = re.compile(r"[\w.()-]{0,89}[\w()-]")
+#: A label may be ``0/25``: a reverse zone for part of a /24.
+_LABEL = r"[a-z0-9_-]{1,63}(?:/[0-9]{1,3})?"
+_ZONE = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
+_PRIVATE_ID = re.compile(
+    r"/subscriptions/[0-9a-f-]{36}/resourcegroups/[\w.()-]{1,90}/providers/"
+    rf"{re.escape(_PRIVATE_ZONE)}/{_LABEL}(?:\.{_LABEL})*")
 _SECRET = re.compile(r"[\x21-\x7e]+")
 _PAUSE = re.compile(r"(\d{1,2}):(\d\d):(\d\d)(?:\.\d+)?")
 
@@ -134,19 +169,39 @@ def valid_secret(value) -> bool:
     return isinstance(value, str) and bool(_SECRET.fullmatch(value))
 
 
-def allowed(method: str, template: str, subscription: str = "", body: dict | None = None) -> str:
+def zone_query(zone_id: str) -> str:
+    """The query for every record of one private zone."""
+    if not _PRIVATE_ID.fullmatch(zone_id):
+        raise ValueError("Not the id of a private DNS zone.")
+    return f"dnsresources | where id startswith '{zone_id}/'{_RECORD_COLUMNS}"
+
+
+def _known(query) -> bool:
+    if query in QUERIES.values():
+        return True
+    parts = query.split("'") if isinstance(query, str) else []
+    zone_id = parts[1].removesuffix("/") if len(parts) == 3 else ""
+    return bool(_PRIVATE_ID.fullmatch(zone_id)) and query == zone_query(zone_id)
+
+
+def allowed(method: str, template: str, subscription: str = "", body: dict | None = None,
+            *, group: str = "", zone: str = "") -> str:
     """The path of a request this client may send; raises for any other."""
     if (method, template) not in CALLS:
         raise ValueError(f"Danbyte never sends {method} {template} to Azure.")
     if ("{id}" in template) != bool(subscription) or (
             subscription and not _GUID.fullmatch(subscription)):
         raise ValueError("Not the id of a subscription.")
+    for key, value, form in (("{group}", group, _GROUP), ("{zone}", zone, _ZONE)):
+        if (key in template) != bool(value) or (value and not form.fullmatch(value)):
+            raise ValueError("Not the name of a DNS zone in a resource group.")
     if (method == "POST") != (body is not None):
         raise ValueError("Only a query has a body.")
     if body is not None and (set(body) != {"query", "subscriptions", "options"}
-                             or body["query"] not in QUERIES.values()):
+                             or not _known(body["query"])):
         raise ValueError("Not one of Danbyte's queries.")
-    return template.replace("{id}", subscription)
+    return template.replace("{id}", subscription).replace(
+        "{group}", quote(group, safe="()")).replace("{zone}", quote(zone, safe=""))
 
 
 # ─── Reading the answers ─────────────────────────────────────────────────────
@@ -314,6 +369,88 @@ def address_row(row: dict) -> dict | None:
             "fqdn": _text(row.get("fqdn")).rstrip(".")}
 
 
+def private_zone_row(row: dict) -> dict:
+    where = _where(row)
+    return {"id": where["id"], "name": where["name"].rstrip(".").lower(), "public": False,
+            "subscription": where["subscription"], "links": [],
+            "sets": int(_number(row.get("sets")))}
+
+
+def public_zone_row(row: dict) -> dict | None:
+    """A public zone from the list of a subscription. None for a private one
+    of the time before these had a type of their own."""
+    ext_id, name = _id(row.get("id")), _text(row.get("name")).rstrip(".").lower()
+    parts, inner = ext_id.split("/"), _part(row, "properties")
+    if len(parts) < 9 or parts[7] != "dnszones" or not guid(parts[2]) or not name:
+        raise not_azure()
+    if _text(inner.get("zoneType")).lower() == "private":
+        return None
+    return {"id": ext_id, "name": name, "public": True, "subscription": parts[2], "links": [],
+            "sets": int(_number(inner.get("numberOfRecordSets")))}
+
+
+#: Per type the name of its list in a public zone, then the fields of one
+#: value. In a private zone the list is always ``records``.
+_RECORDS = {
+    "A": ("ARecords", "ipv4Address"), "AAAA": ("AAAARecords", "ipv6Address"),
+    "PTR": ("PTRRecords", "ptrdname"), "CNAME": ("CNAMERecord", "cname"),
+    "MX": ("MXRecords", "preference", "exchange"), "NS": ("NSRecords", "nsdname"),
+    "SRV": ("SRVRecords", "priority", "weight", "port", "target"),
+    "CAA": ("caaRecords", "flags", "tag", "value"), "SOA": ("SOARecord", "host"),
+    "TXT": ("TXTRecords", "value"),
+}
+
+
+def _values(rtype: str, found) -> list[str]:
+    """The values of a record set, each as one text."""
+    # CNAME and SOA have one value, without a list around it in a public zone.
+    items = [found] if isinstance(found, dict) else _list({"v": found}, "v")
+    if rtype not in _RECORDS:
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise not_azure()
+        if rtype == "TXT":  # in parts of up to 255 characters
+            out.append(_text("".join(p for p in _list(item, "value") if isinstance(p, str)), 4096))
+            continue
+        value = " ".join(_text(item.get(k)) for k in _RECORDS[rtype][1:]).strip()
+        out.append(value if rtype == "CAA" else value.rstrip("."))
+    if rtype in ("A", "AAAA"):
+        try:
+            return [str(ipaddress.ip_address(v)) for v in out if v]
+        except ValueError:
+            raise not_azure() from None
+    return [v for v in out if v]
+
+
+def private_record_row(row: dict) -> tuple[str, dict]:
+    """``(zone id, record set)``. The name comes from the id: what this table
+    has as ``name`` isn't documented. ``network`` is the virtual network that
+    registered the record by itself."""
+    ext_id, kind = _id(row.get("id")), _text(row.get("type"), 100).lower().rsplit("/", 1)[-1]
+    zone_id, _, host = ext_id.rpartition(f"/{kind}/")
+    if not kind or not host or f"/{_PRIVATE_ZONE}/" not in zone_id:
+        raise not_azure()
+    return zone_id, {
+        "type": kind.upper(), "host": host, "values": _values(kind.upper(), row.get("records")),
+        "ttl": _text(row.get("ttl"), 32) or _text(row.get("ttlToo"), 32), "alias": "",
+        "network": _id(row.get("network"))}
+
+
+def public_record_row(row: dict) -> dict:
+    """``alias`` is the resource that the record points to instead of a value."""
+    rtype = _text(row.get("type"), 100).rsplit("/", 1)[-1].upper()
+    host, inner = _text(row.get("name")).lower(), _part(row, "properties")
+    if not rtype or not host:
+        raise not_azure()
+    alias = _id(_part(inner, "targetResource").get("id"))
+    return {"type": rtype, "host": host,
+            "values": _values(rtype, inner.get(_RECORDS.get(rtype, ("",))[0])),
+            "ttl": _text(inner.get("TTL"), 32), "alias": alias.rsplit("/", 1)[-1][:255],
+            "network": ""}
+
+
 # ─── The client ──────────────────────────────────────────────────────────────
 
 
@@ -360,8 +497,9 @@ class AzureClient:
             raise VirtAPIError(f"Signing in to Microsoft failed. {why}") from None
 
     def _send(self, method: str, template: str, subscription: str = "", *, params=(),
-              body: dict | None = None, renew: bool = False) -> tuple[requests.Response, bytes]:
-        path = allowed(method, template, subscription, body)
+              body: dict | None = None, renew: bool = False,
+              **names) -> tuple[requests.Response, bytes]:
+        path = allowed(method, template, subscription, body, **names)
         token = self.sign_in(renew=renew)
         if time.monotonic() >= self._deadline:
             raise VirtAPIError("Reading Azure took too long. Nothing was changed.")
@@ -414,15 +552,17 @@ class AzureClient:
         return LIMIT_WAIT
 
     def call(self, name: str, method: str, template: str, subscription: str = "", *,
-             params=(), body: dict | None = None) -> dict:
-        """The decoded answer of one call. ``name`` is what the log calls it."""
-        allowed(method, template, subscription, body)
+             params=(), body: dict | None = None, **names) -> dict:
+        """The decoded answer of one call. ``name`` is what the log calls it,
+        ``names`` are the group and zone in the address."""
+        allowed(method, template, subscription, body, **names)
         renew = False
         while True:
             began = time.monotonic()
             try:
                 resp, raw = self._send(
-                    method, template, subscription, params=params, body=body, renew=renew)
+                    method, template, subscription, params=params, body=body, renew=renew,
+                    **names)
             except VirtAPIError:
                 self.log.call(method, name, "no answer", time.monotonic() - began)
                 raise
@@ -457,11 +597,11 @@ class AzureClient:
             self._wait(min(self._pause(resp), MAX_WAIT))
         return data
 
-    def _list_all(self, name: str, template: str, subscription: str = "", params=()):
+    def _list_all(self, name: str, template: str, subscription: str = "", params=(), **names):
         """The rows of a GET that is answered in pages."""
         seen = set()
         while True:
-            data = self.call(name, "GET", template, subscription, params=params)
+            data = self.call(name, "GET", template, subscription, params=params, **names)
             if not isinstance(data.get("value"), list):
                 raise not_azure()
             yield from (r for r in data["value"] if isinstance(r, dict))
@@ -620,3 +760,65 @@ class AzureClient:
             "addresses": [a for r in raw["addresses"] if (a := address_row(r))],
             "scale_sets": len(raw["scale sets"]), "warnings": warnings,
         }
+
+    # ── DNS ──────────────────────────────────────────────────────────
+
+    def hurry(self, seconds: float) -> None:
+        """What is asked from now on has this long."""
+        self._deadline = min(self._deadline, time.monotonic() + seconds)
+
+    def dns_zones(self, chosen: dict[str, str]) -> list[dict]:
+        """Every zone in the ``chosen`` subscriptions, public and private, or
+        an error. One that isn't in it is gone."""
+        zones = {r["id"]: private_zone_row(r) for r in self.query("private DNS zones", chosen)}
+        for row in self.query("DNS zone links", chosen):
+            zone = zones.get(row["id"].partition("/virtualnetworklinks/")[0])
+            network = _id(row.get("network"))
+            if zone is not None and network:
+                zone["links"].append({
+                    "key": key_of(network), "name": network.rsplit("/", 1)[-1][:255],
+                    "registration": _text(row.get("registration")).lower() == "true"})
+        for zone in zones.values():
+            zone["links"].sort(key=lambda link: (link["name"], link["key"]))
+        for subscription in sorted(chosen):
+            for row in self._list_all("public DNS zones", PUBLIC_ZONES, subscription):
+                if zone := public_zone_row(row):
+                    zones[zone["id"]] = zone
+        # What the application may not read is left out without an error.
+        self._check(chosen)
+        return list(zones.values())
+
+    def private_records(self, subscriptions) -> dict[str, list[dict]]:
+        """``{zone id: record sets}`` with the addresses of all private zones."""
+        out: dict[str, list[dict]] = {}
+        for row in self.query("private DNS records", subscriptions):
+            zone_id, record = private_record_row(row)
+            out.setdefault(zone_id, []).append(record)
+        return out
+
+    def public_records(self, zone_id: str, name: str) -> list[dict]:
+        return [public_record_row(r) for r in self._list_all(
+            "public DNS records", PUBLIC_RECORDS, **self._place_of(zone_id, name))]
+
+    @staticmethod
+    def _place_of(zone_id: str, name: str) -> dict:
+        parts = zone_id.split("/")
+        return {"subscription": parts[2], "group": parts[4], "zone": name,
+                "params": [("$top", str(LIVE))]}
+
+    def live_records(self, zone_id: str, name: str, *, public: bool) -> tuple[list[dict], bool]:
+        """The record sets of one zone as they are now, of every type, and
+        whether there are more than :data:`LIVE`."""
+        if public:
+            data = self.call("public DNS records", "GET", PUBLIC_RECORDS,
+                             **self._place_of(zone_id, name))
+            rows, more = data.get("value"), data.get("nextLink")
+        else:
+            data = self.call("private DNS records", "POST", GRAPH, body={
+                "query": zone_query(zone_id), "subscriptions": [zone_id.split("/")[2]],
+                "options": {"resultFormat": "objectArray", "$top": LIVE}})
+            rows, more = data.get("data"), data.get("$skipToken")
+        if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+            raise not_azure()
+        read = public_record_row if public else lambda r: private_record_row(r)[1]
+        return [read(r) for r in rows], bool(more)

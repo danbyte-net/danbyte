@@ -71,5 +71,6 @@ class SyncTenantActiveTests(TestCase):
             self.assertEqual(sync_tasks.run_windows_sync(str(self.conn.id)), {"dhcp": {"ok": 1}})
         dhcp.assert_called_once()
         with mock.patch("integrations.virt_sync.sync_proxmox", return_value={"ok": 1}) as pve:
-            self.assertEqual(sync_tasks.run_virt_sync(str(self.source.id)), {"ok": 1})
+            self.assertEqual(sync_tasks.run_virt_sync(str(self.source.id)),
+                             {"ok": 1, "changes": 0})
         pve.assert_called_once()

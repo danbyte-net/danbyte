@@ -29,7 +29,7 @@ from audit.context import cause
 from auth_api import rbac
 from core import sync_lanes
 
-from . import placement
+from . import placement, sync_changes
 from .datalix_client import DatalixClient
 from .datalix_diagnostics import keep_log
 from .servicenow_apply import Gone, Refused, _require
@@ -429,7 +429,9 @@ def _after_guests(source, rows, listed, now, *, warnings, counts, seen, fresh_ch
         if row["kind"] == "dedicated":
             guest = guest or VirtGuest(source=source, ext_id=row["id"])
             guest.kind, guest.node = "dedi", row["center"]
-            guest.power_state = _power(row["status"])
+            before, guest.power_state = guest.power_state, _power(row["status"])
+            if guest.device_id and guest.power_state != before:
+                sync_changes.say_power(guest.device.name, guest.power_state, before)
             guest.last_seen_at, guest.missing_since = now, None
             guest.facts, guest.place = row["facts"], _path(source, row).stored()
             guest.save()

@@ -18,8 +18,8 @@ from .models import DhcpLease, DhcpReservation, DhcpScope, DnsZone
 
 
 class _ConnectionTenantIO(ExportOnlyIOHandler):
-    """A scope or zone: synced ones through their connection, local ones by
-    their own tenant - as ``DhcpScopeViewSet.get_queryset`` scopes them."""
+    """A scope or zone: synced ones through their connection, local ones and
+    those of Azure by their own tenant - as ``DhcpScopeViewSet.get_queryset`` scopes them."""
 
     def tenant_rows(self, tenant):
         return self.model._default_manager.filter(

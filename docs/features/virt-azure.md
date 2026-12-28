@@ -92,6 +92,39 @@ Azure translates the public address to the private one, so it isn't assigned to 
 
 A placement rule may have the name, *West Europe*, or Azure's code, `westeurope`. A cluster that 0.23.0-dev1 made has the code in its name and keeps it. You may rename it to *Production / West Europe*.
 
+## DNS zones {#dns}
+
+Danbyte can read the private and public DNS zones of the subscriptions you chose. It is off until you turn it on, and it needs no more than the role Reader. It never changes a zone.
+
+1. Open the **DNS zones** tab of the source and press **Read DNS zones**. The zones are listed after the next sync, also under **IPAM → DNS**.
+2. Turn on **Reconcile** for each zone that Danbyte must compare. The next sync compares its A, AAAA and PTR records with your addresses, as on [DNS](windows-dns.md#reconciliation-opt-in-per-zone).
+
+The page of a zone says whether it is private or public, and to which virtual networks it is linked. Two resource groups can each have a zone of the same name; the **Resource group** column tells them apart. **Live records** shows its records of every type as they are in Azure now.
+
+### Which address a record means {#dns-vrf}
+
+The same private address can be in several VRFs. Danbyte only fills in a name when it is sure which address is meant:
+
+| Zone | Where Danbyte looks |
+|---|---|
+| Private | In the VRFs of the virtual networks that the zone is linked to |
+| Public | For public addresses only, in the **Address VRF** of the source |
+
+If it isn't sure, the record says why, and nothing is changed:
+
+| It says | What it means |
+|---|---|
+| in several VRFs | Two linked networks have the address |
+| virtual network not in Danbyte yet | Accept the network under **Review**, or let Danbyte read its subscription |
+| VRF not known | The zone is linked to no network, or a public zone has a private address |
+
+### Good to know {#dns-more}
+
+- A public address can have a name from Azure and another one in a zone. The [name from Azure](#dns-names) stays, and the other one is listed as **Name differs**. After you press **Accept**, the name from the zone stays.
+- A zone that is deleted in Azure says **No longer in Azure**. Its records stay until you delete the zone here.
+- If the zones can't be read, the rest of the sync goes on and the zones stay as they are. The **Skipped** tab says why.
+- An alias record is only compared when Azure gives its address.
+
 ## VRFs and ranges used twice {#vrf}
 
 Two virtual networks can use the same range. Danbyte never puts both in one VRF.
@@ -120,7 +153,7 @@ If a subscription can't be read, the sync fails and changes nothing.
 - VMs that a scale set made. The source shows how many. One that is in Danbyte already stays up to date.
 - Address blocks on a network card. They are counted too.
 - Addresses of load balancers, private endpoints and other services
-- Network security groups, routes, DNS zones and costs. Peerings are only shown on the **Networks** tab.
+- Network security groups, routes and costs. Peerings are only shown on the **Networks** tab.
 - Azure Government and Azure in China
 
 ## Common errors {#errors}

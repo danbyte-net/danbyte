@@ -684,8 +684,8 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
           <div className="mt-6">
             <h3 className="mb-2 text-sm font-medium">DNS records</h3>
             <DnsRecordsTable
-              params={`ip=${ip.ip_address}`}
-              queryKey={["dns-records", "ip", ip.ip_address]}
+              params={`ip_address=${ip.id}`}
+              queryKey={["dns-records", "ip", ip.id]}
               empty="No DNS records for this address."
               tableId="ip-dns-records"
             />

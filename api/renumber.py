@@ -608,7 +608,7 @@ def _dns(plan, sh, tenant_id, moved_ip_ids, locked, global_table):
         moved = sh.ip(rec.ip) if rec.ip else None
         if moved is None:
             continue
-        local = rec.zone.connection_id is None
+        local = rec.zone.is_local
         if local and rec.managed and rec.record_type in ("A", "AAAA"):
             values = {"ip": moved}
             shown = {"ip": (rec.ip, moved)}
@@ -616,8 +616,9 @@ def _dns(plan, sh, tenant_id, moved_ip_ids, locked, global_table):
                 values["data"] = moved
             plan.changes.append(Change("dnsrecord", rec, rec.name, values, shown))
         elif not local:
+            where = "In Azure" if rec.zone.source_id else "On a DNS server"
             _keep(plan, "dnsrecord", rec, rec.ip, rec.record_type,
-                  "On a DNS server: change it there, the next sync follows.")
+                  f"{where}: change it there, the next sync follows.")
         else:
             _keep(plan, "dnsrecord", rec, rec.ip, rec.record_type,
                   "Reverse record: its name is the old address.")

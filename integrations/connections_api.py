@@ -88,7 +88,13 @@ def integrations_enabled(request):
     # hypervisor sync is on - the sidebar - did not have to learn about the
     # split.
     keys = [*KEYS, *ANY_OF]
-    return Response({k: integration_enabled(tenant, k) for k in keys})
+    return Response({
+        **{k: integration_enabled(tenant, k) for k in keys},
+        # Whether an Azure source reads DNS zones: the pages of prefixes and
+        # addresses show their records then, also without a Windows server.
+        "azure_dns": integration_enabled(tenant, "virt_azure")
+        and VirtualizationSource.objects.filter(
+            tenant=tenant, kind="azure", sync_dns=True).exists()})
 
 
 @api_view(["GET", "PUT"])
@@ -517,7 +523,7 @@ class VirtualizationSourceSerializer(
         model = VirtualizationSource
         fields = ["id", "name", "kind", "kind_display", "host", "port",
                   "verify_ssl", "token_id", "secret", "username", "password",
-                  "directory_id", "client_id", "vrf_per_network",
+                  "directory_id", "client_id", "vrf_per_network", "sync_dns",
                   "credentials_set", "sync_mode", "poll_interval_minutes",
                   "sync_disks", "sync_networks", "match_existing_vlans", "sync_hosts",
                   "sync_host_hardware", "sync_platforms",

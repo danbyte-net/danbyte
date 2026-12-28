@@ -64,7 +64,10 @@ DYNAMIC_CALLS = [
              ("page_size",)),
             ("embedded-device-type-table.tsx", "/api/device-types/", ("manufacturer",),
              ("page_size",)),
-            ("dns-records-table.tsx", "/api/dns-records/", ("ip", "prefix", "zone"),
+            ("dns-records-table.tsx", "/api/dns-records/",
+             ("ip", "ip_address", "prefix", "zone"), ("page_size",)),
+            ("dns-panel.tsx", "/api/dns-zones/", ("connection", "source"), ("page_size",)),
+            ("dns-panel.tsx", "/api/dns-drifts/", ("connection", "source", "zone"),
              ("page_size",)),
         ]
         for key in keys

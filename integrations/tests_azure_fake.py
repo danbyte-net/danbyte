@@ -1,4 +1,4 @@
-"""A stand-in for Azure: the sign-in, the subscriptions, Resource SKUs and
+"""A stand-in for Azure: the sign-in, the subscriptions, Resource SKUs, DNS and
 Resource Graph. Resources have the form Microsoft documents for them, and the
 queries are worked out on that, so a wrong path in one gives an empty column
 here too. Written from the documentation, not from a real subscription. Every
@@ -28,6 +28,12 @@ PROD, TEST = (f"{n * 8}-0000-4000-8000-000000000000" for n in ("a", "b"))
 LOGIN = "login.microsoftonline.com"
 ARM = "management.azure.com"
 GRAPH = "/providers/Microsoft.ResourceGraph/resources"
+PRIVATE_ZONE = "microsoft.network/privatednszones"
+RECORDS = "dnsresources"
+#: How a public zone and a private one write a record set.
+FIELDS = {"A": ("ARecords", "ipv4Address"), "AAAA": ("AAAARecords", "ipv6Address"),
+          "PTR": ("PTRRecords", "ptrdname"), "CNAME": ("CNAMERecord", "cname"),
+          "TXT": ("TXTRecords", "value"), "NS": ("NSRecords", "nsdname")}
 
 
 def _path(value, path: str):
@@ -61,6 +67,9 @@ class FakeAzure:
         #: What the application has no role on, though it is asked about.
         self.unreadable: set[str] = set()
         self.resources: list[dict] = []
+        #: ``{id: {"name", "sub", "group", "sets": [record sets]}}``
+        self.public_zones: dict[str, dict] = {}
+        self.private_records: list[dict] = []
         self.sizes = {"Standard_B1ls": (1, 0.5), "Standard_D4s_v5": (4, 16),
                       "Standard_E8-2s_v5": (8, 64, 2)}
         self.sent: list = []
@@ -133,6 +142,104 @@ class FakeAzure:
                 "osName": os[0], "osVersion": os[1]}},
         }, **{**where, "tags": tags})
 
+    # ── DNS ──────────────────────────────────────────────────────────
+
+    def private_zone(self, name, links=(), records=(), *, group="rg-main", **where) -> str:
+        """``links`` are ``(network id, registration)``, ``records`` are
+        ``(host, type, *values)``."""
+        zone = self.add("Microsoft.Network/privateDnsZones", name, {}, group=group, **where)
+        self.records(zone, [("@", "SOA"), *records])
+        for network, registration in links:
+            self.link(zone, network, registration)
+        return zone
+
+    def link(self, zone, network, registration=False) -> None:
+        about = next(r for r in self.resources if r["id"] == zone)
+        self.resources.append({
+            **about, "id": f"{zone}/virtualNetworkLinks/to-{network.rsplit('/', 1)[-1]}",
+            "name": "link", "type": f"{PRIVATE_ZONE}/virtualnetworklinks", "properties": {
+                "registrationEnabled": registration, "virtualNetwork": {"id": network}}})
+
+    def records(self, zone, records, *, network="") -> None:
+        """Put these in place of those with the same name and type. No values
+        takes them away. ``network`` registered them by itself."""
+        for host, rtype, *values in records:
+            ext_id = f"{zone}/{rtype}/{host}"
+            self.private_records = [r for r in self.private_records if r["id"] != ext_id]
+            if not values and rtype != "SOA":
+                continue
+            field = FIELDS.get(rtype, ("", "host"))[1]
+            self.private_records.append({
+                "id": ext_id, "type": f"{PRIVATE_ZONE}/{rtype.lower()}",
+                "subscriptionId": zone.split("/")[2], "properties": {
+                    "ttl": 300, "records": [
+                        {field: [v] if rtype == "TXT" else v} for v in values],
+                    **({"virtualNetworkId": network} if network else {})}})
+        for row in self.resources:
+            if row["id"] == zone:
+                row["properties"]["numberOfRecordSets"] = sum(
+                    r["id"].startswith(f"{zone}/") for r in self.private_records)
+
+    def public_zone(self, name, records=(), *, subscription=PROD, group="rg-dns") -> str:
+        """``records`` are ``(host, type, *values)``; a value that starts with
+        "/" is the resource an alias points to."""
+        zone = (f"/subscriptions/{subscription}/resourceGroups/{group}/providers/"
+                f"Microsoft.Network/dnszones/{name}")
+        self.public_zones[zone] = {
+            "name": name, "sub": subscription, "group": group, "sets": []}
+        self.public_records(zone, [("@", "SOA", "ns1.example.net"),
+                                   ("@", "NS", "ns1.example.net."), *records])
+        return zone
+
+    def public_records(self, zone, records) -> None:
+        sets = self.public_zones[zone]["sets"]
+        for host, rtype, *values in records:
+            ext_id = f"{zone}/{rtype}/{host}"
+            sets[:] = [s for s in sets if s["id"] != ext_id]
+            if not values:
+                continue
+            alias = [v for v in values if v.startswith("/")]
+            values = [v for v in values if v not in alias]
+            field, key = FIELDS.get(rtype, ("SOARecord", "host"))
+            made = [{key: [v] if rtype == "TXT" else v} for v in values]
+            sets.append({
+                "id": ext_id, "name": host, "type": f"Microsoft.Network/dnszones/{rtype}",
+                "etag": "x", "properties": {
+                    "TTL": 3600, "fqdn": f"{host}.{self.public_zones[zone]['name']}.",
+                    "targetResource": {"id": alias[0]} if alias else {},
+                    field: made[0] if rtype in ("CNAME", "SOA") and made else made}})
+
+    def _dns(self, path, query) -> tuple | None:
+        """``path`` as it was sent: the name of a zone can hold a "/"."""
+        zones = re.fullmatch(r"/subscriptions/([^/]+)/providers/Microsoft.Network/dnszones", path)
+        one = re.fullmatch(r"/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/"
+                           r"Microsoft.Network/dnsZones/([^/]+)/recordsets", path)
+        if not zones and not one:
+            return None
+        subscription = (zones or one).group(1)
+        if subscription in self.unreadable:
+            return 403, {}, {"error": {"code": "AuthorizationFailed", "message": "No."}}
+        if zones:
+            rows = [{"id": k, "name": z["name"], "type": "Microsoft.Network/dnszones",
+                     "location": "global", "properties": {
+                         "numberOfRecordSets": len(z["sets"]), "zoneType": "Public"}}
+                    for k, z in self.public_zones.items() if z["sub"] == subscription]
+        else:
+            group, name = unquote(one.group(2)).lower(), unquote(one.group(3)).lower()
+            rows = next((z["sets"] for z in self.public_zones.values() if (
+                z["sub"], z["group"].lower(), z["name"].lower()) == (
+                    subscription, group, name)), None)
+            if rows is None:
+                return 404, {}, {"error": {"code": "ResourceNotFound", "message": "No zone."}}
+        start = int(query.get("$skiptoken", ["0"])[0])
+        size = min(int(query.get("$top", ["100"])[0]), self.page)
+        more = {}
+        if start + size < len(rows):
+            again = urlencode({"api-version": "2018-05-01", "$top": size,
+                               "$skiptoken": start + size})
+            more = {"nextLink": f"https://{ARM}{path}?{again}"}
+        return 200, {}, {"value": rows[start:start + size], **more}
+
     def find(self, name: str) -> dict:
         return next(r for r in self.resources if r["name"] == name)
 
@@ -147,7 +254,7 @@ class FakeAzure:
         path, body = unquote(parts.path), request.body
         body = body.decode() if isinstance(body, bytes) else body or ""
         self.sent.append(SimpleNamespace(
-            method=request.method, host=host, path=path, query=unquote(parts.query), body=body,
+            method=request.method, host=host, path=path, raw=parts.path, query=unquote(parts.query), body=body,
             headers=dict(request.headers)))
         got = self.answers.get((host, path))
         got = got(self) if callable(got) else got
@@ -167,7 +274,8 @@ class FakeAzure:
         found = re.fullmatch(r"/subscriptions/([^/]+)/providers/Microsoft.Compute/skus", path)
         if request.method == "GET" and found:
             return self._skus(path, parse_qs(parts.query))
-        return 404, {}, {"error": {"code": "NotFound", "message": "Not here."}}
+        got = request.method == "GET" and self._dns(parts.path, parse_qs(parts.query))
+        return got or (404, {}, {"error": {"code": "NotFound", "message": "Not here."}})
 
     def _sign_in(self, path, form) -> tuple:
         said = {k: v[0] for k, v in form.items()}
@@ -198,7 +306,8 @@ class FakeAzure:
             return 429, self.limit_headers, {"error": {
                 "code": "RateLimiting", "message": "Please slow down."}}
         steps = [s.strip() for s in body["query"].split(" | ")]
-        kind = re.search(r"type =~ '([^']+)'", steps[1]).group(1)
+        kind = (steps[0] if steps[0] == RECORDS
+                else re.search(r"type =~ '([^']+)'", steps[1]).group(1))
         got = self.answers.get(kind)
         got = got(self) if callable(got) else got
         if got is not None:
@@ -210,6 +319,11 @@ class FakeAzure:
         if steps[0] == "resourcecontainers":
             rows = [{"id": f"/subscriptions/{s}", "name": self.subscriptions[s],
                      "subscriptionId": s} for s in chosen if s in self.subscriptions]
+        elif steps[0] == RECORDS:
+            asked = re.findall(r"'([^']+)'", steps[1])
+            of_type = " type in~ " in steps[1]
+            rows = [r for r in self.private_records if r["subscriptionId"] in chosen and (
+                r["type"] in asked if of_type else r["id"].lower().startswith(asked[0]))]
         else:
             rows = [r for r in self.resources
                     if r["type"] == kind and r["subscriptionId"] in chosen]

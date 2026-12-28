@@ -16,6 +16,9 @@ __all__ = ["CallLog", "keep_log", "report"]
 _GRAPH = """totalRecords count data facets resultTruncated skipToken $skipToken id name location
     subscriptionId resourceGroup"""
 _REF = "id properties primary"
+_VALUES = """ipv4Address ipv6Address ptrdname cname preference exchange nsdname priority weight
+    port target flags tag value host email serialNumber refreshTime retryTime expireTime
+    minimumTTL minimumTtl"""
 
 #: Field names in Microsoft's documentation, for the calls we make.
 DOCUMENTED = {k: frozenset(v.split()) for k, v in {
@@ -36,6 +39,15 @@ DOCUMENTED = {k: frozenset(v.split()) for k, v in {
     "addresses": f"{_GRAPH} address fqdn",
     "disks": f"{_GRAPH} size sku",
     "scale sets": _GRAPH,
+    "private DNS zones": f"{_GRAPH} sets",
+    "DNS zone links": f"{_GRAPH} network registration",
+    "private DNS records": f"""{_GRAPH} type records ttl ttlToo network {_VALUES}""",
+    "public DNS zones": f"""value nextLink {_REF} name type location etag tags numberOfRecordSets
+        maxNumberOfRecordSets maxNumberOfRecordsPerRecordSet nameServers zoneType
+        registrationVirtualNetworks resolutionVirtualNetworks""",
+    "public DNS records": f"""value nextLink {_REF} name type etag metadata TTL fqdn
+        provisioningState targetResource ARecords AAAARecords PTRRecords CNAMERecord MXRecords
+        NSRecords SRVRecords TXTRecords SOARecord caaRecords {_VALUES}""",
 }.items()}
 
 #: What the sync can't do without, wherever a row came back.
@@ -46,6 +58,11 @@ NEEDED = {
     "cards": ("id", "name", "mac", "configs", "privateIPAddress", "subnet"),
     "addresses": ("id", "name", "address"),
     "disks": ("id", "size"),
+    "private DNS zones": ("id", "name", "sets"),
+    "DNS zone links": ("id", "network", "registration"),
+    "private DNS records": ("id", "type", "records", "ttl"),
+    "public DNS zones": ("id", "name", "numberOfRecordSets"),
+    "public DNS records": ("name", "type", "TTL"),
 }
 
 
@@ -80,6 +97,7 @@ def report(source) -> dict:
         "settings": {"mode": source.sync_mode, "minutes": source.poll_interval_minutes,
                      "site_set": bool(source.site_id), "vrf_set": bool(source.vrf_id),
                      "vrf_per_network": source.vrf_per_network, "nat": source.sync_nat,
+                     "dns": source.sync_dns,
                      "placement_rules": source.placement_rules.count()},
         "subscriptions": {
             "listed": sum(1 for s in source.services if not s["gone"]),
@@ -87,6 +105,8 @@ def report(source) -> dict:
         "in_danbyte": {
             "virtual_machines": source.guests.filter(vm__isnull=False).count(),
             "networks": source.networks.filter(prefix_links__isnull=False).distinct().count(),
+            "dns_zones": source.dns_zones.count(),
+            "dns_zones_compared": source.dns_zones.filter(sync=True).count(),
             "in_review": dict(Counter(source.changes.values_list("kind", flat=True)))},
         # The text of an error can hold names, so only that there was one.
         "last_sync": {

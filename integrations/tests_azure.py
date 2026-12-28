@@ -150,7 +150,10 @@ class OnlyReadingTests(ClientCase):
     def test_the_list_is_exactly_this(self):
         self.assertEqual(set(ac.CALLS), {
             ("POST", "/providers/Microsoft.ResourceGraph/resources"), ("GET", "/subscriptions"),
-            ("GET", "/subscriptions/{id}/providers/Microsoft.Compute/skus")})
+            ("GET", "/subscriptions/{id}/providers/Microsoft.Compute/skus"),
+            ("GET", "/subscriptions/{id}/providers/Microsoft.Network/dnszones"),
+            ("GET", "/subscriptions/{id}/resourceGroups/{group}/providers/Microsoft.Network"
+                    "/dnsZones/{zone}/recordsets")})
 
     def test_nothing_else_leaves(self):
         fake = estate()

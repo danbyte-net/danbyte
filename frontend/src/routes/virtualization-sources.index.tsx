@@ -536,6 +536,7 @@ export function SourceDialog({
   const [apiVersion, setApiVersion] = useState(source?.api_version ?? "")
   const [syncNat, setSyncNat] = useState(source?.sync_nat ?? false)
   // Azure has it on from the start: there a public address is always NAT.
+  const [syncDns, setSyncDns] = useState(source?.sync_dns ?? false)
   const [azureNat, setAzureNat] = useState(source?.sync_nat ?? true)
   const [syncGroups, setSyncGroups] = useState(source?.sync_vm_groups ?? true)
   const [syncTemplates, setSyncTemplates] = useState(
@@ -582,6 +583,7 @@ export function SourceDialog({
                   client_id: clientId.trim(),
                   vrf_per_network: vrfEach,
                   sync_nat: azureNat,
+                  sync_dns: syncDns,
                 }
               : { vrf_mode: vrfMode }),
             enabled,
@@ -640,6 +642,7 @@ export function SourceDialog({
     onSuccess: (saved) => {
       toast.success(isEdit ? "Source saved" : "Source added")
       qc.invalidateQueries({ queryKey: ["virtualization-sources"] })
+      qc.invalidateQueries({ queryKey: ["integrations-enabled"] })
       onOpenChange(false)
       // Nothing is read until somebody chose what to read, so go there.
       if (provider && !isEdit)
@@ -1045,6 +1048,14 @@ export function SourceDialog({
                   hint="A rule from each public address to the private address of its VM."
                   checked={azureNat}
                   onChange={setAzureNat}
+                />
+              )}
+              {azure && (
+                <FormCheckbox
+                  label="Read DNS zones"
+                  hint="Lists the private and public DNS zones. Records are compared in the zones you choose."
+                  checked={syncDns}
+                  onChange={setSyncDns}
                 />
               )}
               {isEdit && (

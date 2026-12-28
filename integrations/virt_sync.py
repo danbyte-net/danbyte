@@ -51,7 +51,7 @@ from django.utils.text import slugify
 from api import vrf_placement
 from core.storable import UNSTORABLE, storable
 
-from . import placement
+from . import placement, sync_changes
 from .virt_client import VirtAPIError, proxmox_get
 
 logger = logging.getLogger("danbyte.virt_sync")
@@ -781,7 +781,9 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             seen.add(guest.pk)
             guest.kind = kind
             guest.node = r.get("node") or ""
-            guest.power_state = r.get("status") or ""
+            before, guest.power_state = guest.power_state, r.get("status") or ""
+            if guest.vm_id and guest.power_state != before:
+                sync_changes.say_power(guest.vm.name, guest.power_state, before)
             guest.last_seen_at = now
             # Back from the dead: a guest that reappears starts its grace
             # period over rather than resuming a part-spent one (#160).
@@ -880,7 +882,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
         for r in resources:
             clusters = set(cluster_cache)
             try:
-                with transaction.atomic():
+                with transaction.atomic(), sync_changes.if_kept():
                     one(r)
             except (DataError, ValueError) as exc:
                 # Left out and named: one odd guest doesn't end the pass (#609).
