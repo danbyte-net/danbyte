@@ -68,7 +68,7 @@ The client can only send `GET`, to five addresses. The answer about a server has
 
 ### Azure {#azure}
 
-For users: [Microsoft Azure](../features/virt-azure.md). It was written from Microsoft's documentation, read on 2026-12-26, and not yet tried on a real subscription.
+For users: [Microsoft Azure](../features/virt-azure.md). Written from Microsoft's documentation, read on 2026-12-26, and tried on a real subscription on 2026-12-28 with virtual machines, networks, addresses, tags and private DNS zones. The rest, such as scale sets, more than one subscription and a very large one, is only tried against the stand-in in `tests_azure_fake.py`.
 
 **Only reading.** `CALLS` lists the calls: a query to Resource Graph, the list of subscriptions, Resource SKUs for the CPUs and memory of a size, kept for a day, and two for [public DNS zones](#azure-dns). `allowed()` refuses any other method, path or body, and a query that isn't one of `QUERIES` or `zone_query()`. The sign-in is `core/entra.py` with the scope `https://management.azure.com/.default`. The address is fixed, so only the directory and the application can change, and then the secret must be typed again.
 
@@ -118,7 +118,7 @@ The documentation doesn't say whether pages are one snapshot, whether a role on 
 
 ### Azure DNS {#azure-dns}
 
-`azure_dns.py` reads the zones and says which address a record means. The comparing itself is `dns_compare.py`, the same as for Windows. Written from Microsoft's documentation, read on 2026-12-27.
+`azure_dns.py` reads the zones and says which address a record means. The comparing itself is `dns_compare.py`, the same as for Windows. Written from Microsoft's documentation, read on 2026-12-27, and tried with private zones on a real subscription.
 
 **Two ways of reading.** Private zones, their links and their records are in Resource Graph, the records in the table `dnsresources`. Records of public zones are not there, so each public zone is asked by itself, 500 record sets a page. The names of a group and a zone in the address are checked and encoded: a reverse zone for part of a /24 has a `/` in its name. Records are only read for zones with **Reconcile** on. The page of a zone asks Azure directly for all types.
 

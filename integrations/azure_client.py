@@ -3,7 +3,7 @@ calls in :data:`CALLS`, and a Resource Graph query only with one of the texts
 in :data:`QUERIES`, or that of :func:`zone_query`. The sign-in is
 :mod:`core.entra`.
 
-Written from Microsoft's documentation, not from a real subscription.
+Written from Microsoft's documentation, and tried on one small real subscription.
 
 The host is fixed, so a source can't send its sign-in anywhere else. The
 queries name the fields they want: what a virtual machine's ``osProfile``
