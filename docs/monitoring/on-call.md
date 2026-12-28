@@ -141,7 +141,7 @@ Example: Anna is on call in week 1 with Carla on standby, and Bo in week 2 with 
 The mails stop when somebody acknowledges the alert, when it is resolved, and while it is silenced or in maintenance.
 When a silence ends and the alert is still open, they start again with the person on call.
 When a new turn starts and nobody has acknowledged, they start again with the person on call now. This happens once for each alert.
-When it is resolved, those who got a mail hear of it, but not outside the hours of a team that waits, and not after their turn.
+When it is resolved, those who got a mail hear of it, but not outside the hours of a team that waits, and not after their turn. That mail comes up to 5 minutes later, so several alerts are in one.
 When a mail can't be sent, the next person gets it at once. If it reaches nobody, Danbyte tries again every hour.
 
 ### Acknowledge from the mail

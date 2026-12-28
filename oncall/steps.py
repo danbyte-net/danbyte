@@ -81,6 +81,9 @@ TURN_LOOK = dt.timedelta(days=9)
 FRESH = dt.timedelta(minutes=2)
 #: A message that waited this long is looked at again before it goes out.
 DELAYED = dt.timedelta(minutes=1)
+#: The end of an alert waits this long for others, or for any other mail to the
+#: person. That of a reported problem doesn't.
+RESOLVED_WAIT = dt.timedelta(minutes=5)
 #: The longest wait for the hours of a team to start before looking again.
 AHEAD = dt.timedelta(days=8)
 
@@ -836,6 +839,8 @@ def _claim(tenant_id, now) -> Mail | bool | None:
         # A mail about a problem never holds up one about an alert.
         about_problem = Q(problem__isnull=False)
         first = waiting.exclude(
+            reason=Delivery.RESOLVED, problem__isnull=True,
+            created_at__gt=now - RESOLVED_WAIT).exclude(
             contact__in=busy.exclude(about_problem).values("contact")).exclude(
             about_problem, contact__in=busy.values("contact")).order_by(
             ExpressionWrapper(about_problem, output_field=BooleanField()),

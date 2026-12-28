@@ -104,7 +104,7 @@ Planning and sending are apart, so nothing is locked while a mail server answers
 3. **Send**, outside any transaction: one mail with all of it.
 4. **Write down** the result. The time until the next step starts here.
 
-A person gets one mail a minute. What comes in between waits for the next one. A test mail doesn't count. A mail about only [reported problems](problems.md#on-call) doesn't hold up one about an alert.
+A person gets one mail a minute. What comes in between waits for the next one. That an alert is over waits up to 5 minutes for others, unless another mail goes to that person before that. A test mail doesn't count. A mail about only [reported problems](problems.md#on-call) doesn't hold up one about an alert.
 
 Two workers can't send a step twice: the lock is held while a step is planned and while it is claimed, and a unique constraint on alert (or problem), team, round and step refuses a second one.
 

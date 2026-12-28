@@ -293,10 +293,39 @@ class StepTests(Alerts):
         self.assertEqual(self.to(), ["anna", "bo"])
         self.resolve(a)
         self.later(18)
+        self.assertEqual(self.to(), [])
+        self.later(24)
         self.assertIn("This alert is over.", mail.outbox[0].body)
         self.assertNotIn("/acknowledge", mail.outbox[0].body)
         self.assertEqual(sorted(self.to()), ["anna", "bo"])
         self.later(40)
+        self.assertEqual(self.to(), [])
+
+    def test_the_end_of_several_alerts_is_one_mail(self):
+        alerts = [self.alert() for _ in range(3)]
+        self.begin(*alerts)
+        self.assertEqual(self.to(), ["anna"])
+        for n, a in enumerate(alerts):
+            self.resolve(a)
+            self.later(2 + n)
+        self.assertEqual(self.to(), [])
+        self.later(8)
+        self.assertEqual(self.to(), ["anna"])
+        self.later(20)
+        self.assertEqual(self.to(), [])
+        self.assertEqual(
+            AlertDelivery.objects.filter(reason="resolved", status="sent").count(), 3)
+
+    def test_the_end_of_an_alert_goes_along_with_a_new_one(self):
+        a = self.alert()
+        self.begin(a)
+        self.resolve(a)
+        self.later(2)
+        self.assertEqual(self.to(), ["anna"])
+        steps.begin(self.tenant.pk, [self.alert()])
+        self.later(4)
+        self.assertEqual(self.to(), ["anna"])
+        self.later(12)
         self.assertEqual(self.to(), [])
 
     def test_resolved_does_not_go_to_who_is_off_duty(self):
@@ -308,6 +337,7 @@ class StepTests(Alerts):
         self.shift(self.net, carla, start=0, end=9, is_cover=True)
         self.resolve(a)
         self.later(18)
+        self.later(24)
         # Bo was asked as the second; the turn of Anna is over.
         self.assertEqual([m for m in self.to() if m != "carla"], ["bo"])
         # The hours of the team win.
@@ -815,7 +845,7 @@ class RootCauseTests(Alerts):
         self.assertEqual(self.to(), ["anna"])
         self.tell(inc, "resolved")
         self.assertEqual(self.to(), [])  # within the same minute
-        self.later(2)
+        self.later(6)
         self.assertIn("core-1 is up again.", mail.outbox[0].body)
         self.assertEqual(self.to(), ["anna"])
 
