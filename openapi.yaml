@@ -63283,8 +63283,10 @@ paths:
   /api/oncall/hand-overs/:
     get:
       operationId: oncall_hand_overs_retrieve
-      description: Those you are asked about, and those you asked for.
-      summary: Hand-overs that wait for an answer
+      description: |-
+        Those you are asked about, those you asked for, and the times you said you
+        can't be on call, with ``state`` ``away``.
+      summary: Hand-overs that wait for an answer, and your time away
       tags:
       - oncall
       security:
@@ -63343,6 +63345,31 @@ paths:
             schema:
               $ref: '#/components/schemas/OnCallHandOverAnswerRequest'
         required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/oncall/hand-overs/{id}/back/:
+    post:
+      operationId: oncall_hand_overs_back_create
+      description: Only by yourself, at once.
+      summary: Be on call again after you said you can't
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - oncall
       security:
       - apiToken: []
       - cookieAuth: []
@@ -64321,6 +64348,12 @@ paths:
           format: uuid
         description: A UUID string identifying this on-call team.
         required: true
+      - in: query
+        name: until
+        schema:
+          type: string
+          format: date-time
+        description: Until when you would be away, for `instead`.
       tags:
       - oncall
       security:
@@ -64369,6 +64402,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Team'
+          description: ''
+  /api/oncall/teams/{id}/step-away/:
+    post:
+      operationId: oncall_teams_step_away_create
+      description: |-
+        In your own turn, when the team has *self_away* on. Counts at once:
+        alerts go to the standby, or else to the fallback.
+      summary: Say that you can't be on call
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this on-call team.
+        required: true
+      tags:
+      - oncall
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StepAwayRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/oncall/teams/{id}/take-over/:
     post:
@@ -110191,6 +110263,16 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        team:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+          description: 'Null: away in every team.'
+        skip_next:
+          type: boolean
+          readOnly: true
+          description: Without a cover the standby takes over, and never the next
+            in the rotation. Without a standby, alerts go to the fallback.
         note:
           type: string
           maxLength: 255
@@ -110209,7 +110291,9 @@ components:
       - end
       - id
       - numid
+      - skip_next
       - start
+      - team
       - updated_at
     AbsenceRequest:
       type: object
@@ -162689,6 +162773,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar_id:
           type: string
           format: uuid
@@ -177876,6 +177964,22 @@ components:
           maxLength: 8
       required:
       - name
+    StepAwayRequest:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'A moment in your turn. Left out: the turn you have now.'
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Left out: until this turn ends.'
+        note:
+          type: string
+          maxLength: 255
     StockPlaceRequest:
       type: object
       description: 'Where a part goes: a device (and port), or a site and location.'
@@ -179278,6 +179382,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar:
           type: object
           additionalProperties: {}
@@ -179400,6 +179508,10 @@ components:
           type: boolean
           description: Send the mails about turns in the working hours of the person
             only. Mails about alerts are always sent at once.
+        self_away:
+          type: boolean
+          description: People can say themselves that they can't be on call. Alerts
+            then go to the standby, or else to the fallback.
         holiday_calendar_id:
           type: string
           format: uuid

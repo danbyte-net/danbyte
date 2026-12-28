@@ -115,6 +115,9 @@ class Absence:
     end: dt.datetime
     cover: Hashable | None = None
     made: dt.datetime | None = None
+    #: Without a cover only the standby stands in, never the next in the rotation.
+    skip_next: bool = False
+    id: Hashable | None = None
 
 
 @dataclass(frozen=True)
@@ -289,12 +292,23 @@ class Rules:
             if away.cover is not None and self._absence(away.cover, moment) is None:
                 stand_in, source = away.cover, AWAY_COVER
             else:
-                stand_in = next((m for m in order if self._absence(m, moment) is None), None)
+                stand_in = self._stand_in([who, away.cover, *order], moment)
             if stand_in is None:
                 return (GAP, who, source, AWAY, made, None, name)
             who, instead_of = stand_in, who
         reason = self.unreachable.get(who)
         return (GAP if reason else ON, who, source, reason, made, instead_of, name)
+
+    def _stand_in(self, order, moment) -> Hashable | None:
+        """The first in ``order`` who isn't away. After somebody who must not be
+        followed by the next in the rotation, the standby or nobody."""
+        for who in order:
+            away = None if who is None else self._absence(who, moment)
+            if away is not None and away.skip_next:
+                return self.standby(moment)
+            if who is not None and away is None:
+                return who
+        return None
 
     def order(self, moment: dt.datetime) -> list:
         """The people of the rotation at ``moment`` from the one whose turn it is

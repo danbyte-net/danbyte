@@ -13,6 +13,7 @@ The endpoints behind [on-call](../../monitoring/on-call.md). Every field with it
 | View *On-call teams* | The teams, the schedule, and **name, phone and email of the people on call**, also without the right on contacts |
 | View, for people of the team | [Taking over](../../monitoring/on-call.md#take-over) themselves until the turn ends, and giving it back |
 | View, for the person on call | [Handing over](#hand-over) their own turn, when the other person accepts |
+| View, for the person on call | [Saying that they can't be on call](#step-away), in a team with `self_away` |
 | *hand_over_unasked* on *On-call teams* | Handing over their own turn without asking. Who may change the team can do that too |
 | Change *On-call teams* | The team, its rotations and its shifts |
 | *On-call absences* | Who is away. Its own right, because an absence counts in every team |
@@ -39,7 +40,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.
 - In `current/`, `next` is the next time somebody else is on call. `end` is empty when nothing changes in the next 100 days.
-- `cover` is set while a cover counts: its `shift_id`, and `instead_of`, who would be on call without it. `can_take_over`, `can_give_back` and `can_hand_over` say what you may do.
+- `cover` is set while a cover counts: its `shift_id`, and `instead_of`, who would be on call without it. `away` is the person whose turn it is by the plan, while they are away. `can_take_over`, `can_give_back`, `can_hand_over` and `can_step_away` say what you may do.
 - `uses_fallback` says that an alert would go to the fallback now.
 - A deleted contact still has its name in the past. Its `id` is empty.
 
@@ -65,7 +66,7 @@ Both lists take *view* on the teams. Alerts that you may not view are left out.
 | `failed` | It can't be sent. The next person was asked |
 | `skipped` | Not sent, for example because there is no address. `error` says why |
 
-- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back), `asked`, `answered` and `given` (a [hand-over](#hand-over)) or `test`. `step` is 1, 2 or 3, and empty for all but the first four.
+- `reason` is `on_call`, `second`, `fallback`, `gap` (nobody was on call), `resolved`, `root_cause`, `before` (the day before a turn), `handover` (a turn begins), `ended` (a turn is over), `changed` (somebody took over or gave it back), `asked`, `answered` and `given` (a [hand-over](#hand-over)), `away` and `back` (somebody [can't be on call](#step-away)) or `test`. `step` is 1, 2 or 3, and empty for all but the first four.
 - `alert` is empty for a mail about a turn, a test and a root cause. `root_cause` then has the `id` and `name` of it.
 - `steps` of an alert is the number of mails the steps sent. `minutes_to_ack` counts from `opened_at`.
 
@@ -140,6 +141,19 @@ The button in the mail opens `/hand-over#<token>`. Its page needs no login, only
 | `POST /api/oncall/hand-over-link/` | `token`, the `id` of the request and `accept` |
 
 A token that is wrong or has ended answers 404 `This link has ended.` All rules are in [how it works](../../architecture/on-call.md#hand-over).
+
+## Say that you can't be on call {#step-away}
+
+Only in a team with `self_away` on, else 403.
+
+| Call | |
+|---|---|
+| `GET /api/oncall/teams/<id>/my-turn/` | `can_step_away`, and `instead`: who would get the alerts, with `role` (`standby`, `fallback` or `cover`), times and a `problem` when they can't be reached. `until` asks for another end |
+| `POST /api/oncall/teams/<id>/step-away/` | Counts at once. Optional `at` (a moment in a coming turn), `until` (else the end of the turn, at most 100 days) and `note`, which others can read |
+| `GET /api/oncall/hand-overs/` | Also lists your own times away, with `state` `away` |
+| `POST /api/oncall/hand-overs/<id>/back/` | You are on call again, at once |
+
+It makes a time away with `team` and `skip_next` set. Both are read-only in `/api/oncall/absences/`.
 
 ## The calendar link {#calendar}
 

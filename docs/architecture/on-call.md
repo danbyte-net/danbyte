@@ -16,6 +16,7 @@ How Danbyte decides who is on call, and why. For developers of Danbyte. The endp
 | `reach.py` | Whether alerts reach a person, and the test mail |
 | `takeover.py` | Taking over from the person on call, and giving it back |
 | `handover.py`, `handover_api.py` | Handing over one's own turn: the request and its answer |
+| `stepaway.py` | Saying that one can't be on call, and being back |
 | `links.py` | The links of the mails, to acknowledge and to answer a hand-over: four public endpoints |
 | `feed.py` | The calendar link: a public file. `core/ical.py` writes the format |
 | `api.py`, `alerts_api.py` | The API |
@@ -241,8 +242,22 @@ Somebody of the team may hand over their own turn with *view* alone. The other p
 | `asked` | The person asked | With the link that answers |
 | `answered` | The one who asked | A yes or a no |
 | `given` | The new person, when nobody was asked | |
+| `away`, `back` | See [below](#step-away) | |
 
 They go out when mail is on, also when the team is on no email channel: they are about these two people, not about alerts. Whoever got one, or decided it, gets no other mail that the same turn is over or begins. The mail of the day before is left out when that was less than a day before the turn.
+
+## Saying that you can't be on call {#step-away}
+
+A team can let people do this themselves (`OnCallTeam.self_away`, off by default). It counts at once and asks nobody: somebody who can't be on call isn't on call, whether another person agrees or not. The server asks for the setting, not only the page.
+
+- It is **time away** (`OnCallAbsence`), so the calendar, the gaps and the history treat it like any other. Two fields make it narrower. `team` limits it to one team; empty is every team, as before. With `skip_next` only the standby stands in, never the next in the rotation, who hasn't agreed to anything. Without a standby there is a gap, and a gap already goes to the fallback. A cover that a planner sets later still wins.
+- `OnCallHandOver` is the row beside it, with the state `away` or `back` and no `contact`. It carries the mails, and lets the person come back without the right to change times away.
+- **Who gets the alerts** is found by running the rules twice, with and without the time away. The form shows it before anything is saved, with why somebody can't be reached. It is a warning and never refuses.
+- **An alert that nobody has acknowledged** goes to the new person in the next minute instead of after the minutes of a step (`steps.ask_now`). Not when they were asked already in this round.
+- **Mails.** Whoever gets the alerts hears it at once (`turn_at` is when that begins). The rest of the team, and the fallback when the standby has it, hear it in their working hours, by the same rules as the [mail of the day before](#handover). One row per person, so never two mails. `tell_others` looks every minute, for 9 days.
+- **Back** ends the time away now, or removes it when it hadn't begun. Those who were told are told, and a mail that still waits is dropped.
+
+Nothing asks why somebody is away. The form, the mails and the change log only say *away*.
 
 ## The calendar link {#calendar}
 

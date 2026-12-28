@@ -46,6 +46,7 @@ class Viewer:
                 change or me is not None and me in (span.contact, under)),
             # With the right to change the team, taking over does it.
             "can_hand_over": mine and not change,
+            "can_step_away": mine and team.self_away,
         }
 
 

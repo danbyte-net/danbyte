@@ -9,7 +9,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
-from . import handover, roster
+from . import handover, roster, stepaway
 from .models import OnCallHandOver
 
 
@@ -25,13 +25,14 @@ class HandOverSerializer(serializers.Serializer):
 
 def said(row, user=None) -> dict:
     """A request, as both sides read it."""
-    team = row.team
+    team, times = row.team, row.absence or row
     return {
-        "id": str(row.pk), "state": row.state, "start": row.start, "end": row.end,
+        "id": str(row.pk), "state": row.state, "start": times.start, "end": times.end,
         "team": {"id": str(team.pk), "name": team.name, "color": team.color},
         "asker": roster.person(row.asker), "contact": roster.person(row.contact),
         "note": row.note,
-        "for_me": user is not None and row.contact.user_id == user.pk,
+        "for_me": user is not None and row.contact is not None
+        and row.contact.user_id == user.pk,
     }
 
 
@@ -50,14 +51,35 @@ def _one(request, pk, who: str):
     return row
 
 
-@extend_schema(summary="Hand-overs that wait for an answer", tags=["oncall"],
+class StepAwaySerializer(serializers.Serializer):
+    at = serializers.DateTimeField(
+        required=False, allow_null=True,
+        help_text="A moment in your turn. Left out: the turn you have now.")
+    until = serializers.DateTimeField(
+        required=False, allow_null=True, help_text="Left out: until this turn ends.")
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255)
+
+
+@extend_schema(summary="Hand-overs that wait for an answer, and your time away", tags=["oncall"],
                responses=OpenApiTypes.OBJECT)
 @api_view(["GET"])
 @permission_classes([permissions.IsAuthenticated])
 def hand_overs(request):
-    """Those you are asked about, and those you asked for."""
+    """Those you are asked about, those you asked for, and the times you said you
+    can't be on call, with ``state`` ``away``."""
+    now = timezone.now()
     rows = _mine(request, "contact") | _mine(request, "asker")
-    return Response([said(r, request.user) for r in handover.open_rows(rows, timezone.now())])
+    return Response([said(r, request.user) for r in (
+        *handover.open_rows(rows, now), *stepaway.away_rows(_mine(request, "asker"), now))])
+
+
+@extend_schema(summary="Be on call again after you said you can't", tags=["oncall"], request=None,
+               responses=OpenApiTypes.OBJECT)
+@api_view(["POST"])
+@permission_classes([permissions.IsAuthenticated])
+def back(request, pk):
+    """Only by yourself, at once."""
+    return Response(said(stepaway.come_back(_one(request, pk, "asker").pk), request.user))
 
 
 @extend_schema(summary="Accept or decline a hand-over", tags=["oncall"],

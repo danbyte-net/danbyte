@@ -24,6 +24,7 @@ urlpatterns = [
     path("hand-overs/", handover_api.hand_overs, name="oncall-hand-overs"),
     path("hand-overs/<uuid:pk>/", handover_api.withdraw, name="oncall-hand-over-withdraw"),
     path("hand-overs/<uuid:pk>/answer/", handover_api.answer, name="oncall-hand-over-answer"),
+    path("hand-overs/<uuid:pk>/back/", handover_api.back, name="oncall-back"),
     path("hand-over-link/look/", links.hand_over_look, name="oncall-hand-over-link-look"),
     path("hand-over-link/", links.hand_over_answer, name="oncall-hand-over-link"),
     path("calendar-link/", feed.own_link, name="oncall-calendar-link"),

@@ -37,7 +37,7 @@ AHEAD = dt.timedelta(days=366)
 UNASKED = "hand_over_unasked"
 OVER = "This request has ended."
 #: The mails about a hand-over (:func:`oncall.mail.compose`).
-MAILS = (Delivery.ASKED, Delivery.ANSWERED, Delivery.GIVEN)
+MAILS = (Delivery.ASKED, Delivery.ANSWERED, Delivery.GIVEN, Delivery.AWAY, Delivery.BACK)
 
 
 def minute(moment: dt.datetime) -> dt.datetime:
@@ -97,7 +97,7 @@ def look(team, now, at=None) -> Look:
     return Look(team, now, roster.load([team], now, max(at or now, now) + sc.LOOK))
 
 
-def _locked(team_id, now, at=None) -> Look:
+def locked(team_id, now, at=None) -> Look:
     """As it is once everybody before has finished."""
     team = OnCallTeam.objects.select_for_update(no_key=True, of=("self",)).select_related(
         "tenant").filter(pk=team_id).first()
@@ -106,7 +106,7 @@ def _locked(team_id, now, at=None) -> Look:
     return look(team, now, at)
 
 
-def _own_turn(request, seen: Look, at) -> tuple:
+def own_turn(request, seen: Look, at) -> tuple:
     """``(the caller's contact, their turn at ``at``)``, or an error."""
     if at is not None and at > seen.now + AHEAD:
         raise ValidationError({"at": "Choose a turn of the next year."})
@@ -153,15 +153,19 @@ def unasked(request, team) -> bool:
                for action in ("change", UNASKED))
 
 
-def my_turn(request, team, at=None) -> dict:
-    """What the form needs: the turn, and who can take it."""
+def my_turn(request, team, at=None, until=None) -> dict:
+    """What the form needs: the turn, who can take it, and who gets the alerts
+    when the caller is away ``until`` then."""
+    from . import stepaway
+
     now = minute(timezone.now())
     seen = look(team, now, at and min(at, now + AHEAD))
-    me, turn = _own_turn(request, seen, at)
+    me, turn = own_turn(request, seen, at)
     free = unasked(request, team)
-    waiting = _open_of(me, team, turn.start, turn.until).select_related("contact__user__profile").first()
+    waiting = open_of(me, team, turn.start, turn.until).select_related("contact__user__profile").first()
     found = (seen.book.contacts.get(pk) for pk in seen.people())
     return {
+        **stepaway.offer(seen, me, turn, until),
         "start": turn.start, "end": turn.until, "asks": not free,
         "waiting_for": waiting and roster.person(waiting.contact),
         "people": [{**roster.person(c), "problem": _unfit(seen, c, turn.start, turn.until)
@@ -195,7 +199,7 @@ def _line(row) -> str:
             f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} UTC")
 
 
-def _mail(row, contact, reason, turn_at=None) -> None:
+def mail_to(row, contact, reason, turn_at=None) -> None:
     if steps.mail_on(row.tenant_id):
         Delivery.objects.create(
             tenant_id=row.tenant_id, team_id=row.team_id, hand_over=row, contact=contact,
@@ -204,12 +208,12 @@ def _mail(row, contact, reason, turn_at=None) -> None:
 
 # ─── asking, answering, withdrawing ──────────────────────────────────────────
 
-def _open_of(asker, team, start, end):
+def open_of(asker, team, start, end):
     return HandOver.objects.filter(
         team=team, asker=asker, state=HandOver.OPEN, start__lt=end, end__gt=start)
 
 
-def _withdraw(rows) -> None:
+def withdraw_rows(rows) -> None:
     for row in rows.select_related("team", "asker", "contact"):
         row.state = HandOver.WITHDRAWN
         row.save()
@@ -231,9 +235,9 @@ def hand_over(request, team, *, contact, at=None, note="") -> HandOver:
     them when the caller may do that without asking."""
     now = minute(timezone.now())
     with transaction.atomic():
-        seen = _locked(team.pk, now, at and min(at, now + AHEAD))
+        seen = locked(team.pk, now, at and min(at, now + AHEAD))
         team = seen.team
-        me, turn = _own_turn(request, seen, at)
+        me, turn = own_turn(request, seen, at)
         other = seen.book.contacts.get(contact) if contact in seen.people() else None
         if other is None:
             raise ValidationError({"contact_id": "Choose somebody of this team."})
@@ -242,16 +246,16 @@ def hand_over(request, team, *, contact, at=None, note="") -> HandOver:
         free = unasked(request, team)
         if why := _unfit(seen, other, turn.start, turn.until) or not free and _deaf(team, other):
             raise ValidationError({"contact_id": why})
-        _withdraw(_open_of(me, team, turn.start, turn.until))
+        withdraw_rows(open_of(me, team, turn.start, turn.until))
         row = HandOver(tenant_id=team.tenant_id, team=team, asker=me, contact=other,
                        start=turn.start, end=turn.until, note=note)
         if free:
             _give(row, turn.start)
-            _mail(row, other, Delivery.GIVEN, turn.start)
+            mail_to(row, other, Delivery.GIVEN, turn.start)
         else:
             row.save()
             _log(team, "hand_over", None, _line(row))
-            _mail(row, other, Delivery.ASKED)
+            mail_to(row, other, Delivery.ASKED)
     return row
 
 
@@ -276,7 +280,7 @@ def answer(pk, accept: bool, *, by_mail=False) -> HandOver:
         found = HandOver.objects.filter(pk=pk).values_list("team", "start").first()
         if found is None:
             raise NotFound()
-        seen = _locked(found[0], now, found[1])
+        seen = locked(found[0], now, found[1])
         # Read again: somebody else may have been first.
         row = HandOver.objects.select_related("asker__user", "contact__user").filter(pk=pk).first()
         if row is None or not holds(row, seen):
@@ -288,19 +292,19 @@ def answer(pk, accept: bool, *, by_mail=False) -> HandOver:
             if why := _unfit(seen, row.contact, begins, row.end):
                 raise ValidationError({"detail": why})
             _give(row, begins, by)
-            _mail(row, row.asker, Delivery.ANSWERED, begins)
+            mail_to(row, row.asker, Delivery.ANSWERED, begins)
         else:
             row.state, row.answered_at = HandOver.DECLINED, timezone.now()
             row.save()
             _log(row.team, "hand_over", _line(row), "Declined", by)
-            _mail(row, row.asker, Delivery.ANSWERED)
+            mail_to(row, row.asker, Delivery.ANSWERED)
     return row
 
 
 def withdraw(row) -> None:
     with transaction.atomic():
-        _locked(row.team_id, minute(timezone.now()))
-        _withdraw(HandOver.objects.filter(pk=row.pk, state=HandOver.OPEN))
+        locked(row.team_id, minute(timezone.now()))
+        withdraw_rows(HandOver.objects.filter(pk=row.pk, state=HandOver.OPEN))
 
 
 def open_rows(rows, now) -> list:
@@ -326,7 +330,7 @@ def end_over(now) -> int:
             with transaction.atomic():
                 rows = HandOver.objects.filter(pk__in=ids, state=HandOver.OPEN)
                 far = rows.order_by("-start").values_list("start", flat=True).first()
-                seen = _locked(team, minute(now), far)
+                seen = locked(team, minute(now), far)
                 for row in rows.select_related("contact__user"):
                     if not holds(row, seen):
                         n += HandOver.objects.filter(pk=row.pk).update(
@@ -343,19 +347,29 @@ def heard_of(teams, since) -> dict:
     for d in Delivery.objects.filter(team__in=teams, hand_over__isnull=False,
                                      turn_at__isnull=False, created_at__gte=since):
         out[d.team_id, d.contact_id, d.turn_at].append(d.created_at)
-    for row in HandOver.objects.filter(team__in=teams, state=HandOver.ACCEPTED,
-                                       answered_at__gte=since):
-        begins = max(row.start, minute(row.answered_at))
-        for who in (row.asker_id, row.contact_id):
-            out[row.team_id, who, begins].append(row.answered_at)
+    for row in HandOver.objects.filter(
+            team__in=teams, state__in=[HandOver.ACCEPTED, HandOver.AWAY, HandOver.BACK],
+            updated_at__gte=since):
+        if row.state == HandOver.ACCEPTED:
+            begins = max(row.start, minute(row.answered_at))
+            for who in (row.asker_id, row.contact_id):
+                out[row.team_id, who, begins].append(row.answered_at)
+            continue
+        out[row.team_id, row.asker_id, row.start].append(row.created_at)
+        if row.answered_at:
+            out[row.team_id, row.asker_id, minute(row.answered_at)].append(row.answered_at)
     return out
 
 
 def still_worth(rows) -> list:
-    """``rows`` without the mails about a request that ended meanwhile."""
-    old = [d for d in rows if d.reason in MAILS and (
-        d.hand_over is None or d.reason == Delivery.ASKED and d.hand_over.state != HandOver.OPEN)]
+    """``rows`` without the mails about what is over meanwhile."""
+    def over(d) -> bool:
+        row = d.hand_over
+        return row is None or d.reason == Delivery.ASKED and row.state != HandOver.OPEN or (
+            d.reason == Delivery.AWAY and (row.state != HandOver.AWAY or row.absence is None))
+
+    old = [d for d in rows if d.reason in MAILS and over(d)]
     if old:
         Delivery.objects.filter(pk__in=[d.pk for d in old]).update(
-            status=Delivery.SKIPPED, error="Not sent: the request has ended.")
+            status=Delivery.SKIPPED, error="Not sent: it is over.")
     return [d for d in rows if d not in old]

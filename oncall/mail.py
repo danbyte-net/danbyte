@@ -126,7 +126,14 @@ def prepare(mail) -> None:
                     team=d.team, alert__status="firing").exclude(state=OnCallAlert.OVER).count()}
 
 
-    changed = {d.team_id: d.team for d in mail.rows if d.reason == Delivery.CHANGED}
+    for d in mail.rows:
+        if d.reason == Delivery.AWAY:
+            from .stepaway import facts
+
+            mail.turns[d.hand_over_id, Delivery.AWAY] = facts(d.hand_over, timezone.now())
+
+    changed = {d.team_id: d.team for d in mail.rows
+               if d.reason in (Delivery.CHANGED, Delivery.BACK)}
     if changed:
         for team, state in roster.now_of(changed.values(), timezone.now()).items():
             mail.turns[team, Delivery.CHANGED] = {
@@ -210,9 +217,13 @@ def compose(mail) -> ek.Composed:
         path = path or f"/root-causes/{d.incident_id}"
         action = action or "Open the root cause"
     for d in rows:
-        if d.reason not in _HAND_OVER:
+        if d.reason not in (*_HAND_OVER, Delivery.AWAY, Delivery.BACK):
             continue
-        subject, said, more = _HAND_OVER[d.reason](d, clock)
+        subject, said, more = (
+            _away(d, mail.turns[d.hand_over_id, d.reason], str(mail.contact.pk), clock)
+            if d.reason == Delivery.AWAY
+            else _back(d, mail.turns[d.team_id, Delivery.CHANGED], clock)
+            if d.reason == Delivery.BACK else _HAND_OVER[d.reason](d, clock))
         subjects.append(subject)
         leads.append(said)
         parts += more
@@ -355,6 +366,35 @@ def _given(d, clock) -> tuple:
     return (f"You are on call {when}: {d.team.name}",
             f"{row.asker.name} handed you a turn for {d.team.name}.",
             _turn_parts(row, clock, row.asker.name))
+
+
+def _away(d, turn, reader, clock) -> tuple:
+    """Somebody can't be on call: who gets the alerts, which may be the reader.
+    Never why."""
+    who, team = d.hand_over.asker.name, d.team.name
+    note = [ek.quoted(d.hand_over.note, who)] if d.hand_over.note else []
+    mine = [r for r in turn["instead"] if r["contact"] == reader]
+    if mine:
+        start = mine[0]["start"]
+        when = "now" if start <= timezone.now() else f"from {clock.at(start)}"
+        return (f"You get the alerts {when}: {team}",
+                f"{who} is away. You get the alerts of {team} instead.",
+                [ek.facts([("From", clock.at(start)), ("Until", clock.at(mine[-1]["end"]))]),
+                 *note])
+    names = ", ".join(dict.fromkeys(r["name"] for r in turn["instead"] if not r["problem"]))
+    return (f"{who} is away: {team}",
+            f"{who} is away and gets no alerts of {team} in this time. You don't have to do "
+            "anything.",
+            [ek.facts([("From", clock.at(turn["start"])), ("Until", clock.at(turn["end"])),
+                       ("Alerts go to", names or "Nobody who can be reached")]), *note])
+
+
+def _back(d, state, clock) -> tuple:
+    who, team = d.hand_over.asker.name, d.team.name
+    on_call = state["contact"]["name"] if state["state"] == sc.ON else ""
+    return (f"{who} is back: {team}", f"{who} is back. The plan of {team} counts again.",
+            [ek.facts([("On call now", on_call),
+                       ("Until", clock.at(state["end"]) if on_call and state["end"] else "")])])
 
 
 _HAND_OVER = {Delivery.ASKED: _asked, Delivery.ANSWERED: _answered, Delivery.GIVEN: _given}

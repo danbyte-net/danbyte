@@ -511,6 +511,20 @@ def begin_problem(problem, now=None, at=None) -> None:
             row.save(update_fields=["state", "step", "round", "round_at", "next_at"])
 
 
+def ask_now(team, contact_id, now) -> None:
+    """The person on call said they can't be. What nobody has acknowledged goes to
+    ``contact_id``, who gets the alerts now, without waiting for the next step.
+    Not again when they were asked already."""
+    with _locked(team.tenant_id):
+        rows = list(OnCallAlert.objects.filter(
+            team=team, state=OnCallAlert.WAITING, step__gt=0, next_at__gt=now))
+        past = _Past(rows)
+        rows = [r for r in rows if not any(contact_id in who for who in past.of(r))]
+        for r in rows:
+            r.next_at = now
+        OnCallAlert.objects.bulk_update(rows, ["next_at"], batch_size=500)
+
+
 def last_asked(problem):
     """When somebody of its team was asked last."""
     return Delivery.objects.filter(
@@ -690,7 +704,7 @@ def _claim(tenant_id, now) -> Mail | bool | None:
             return True
         rows = list(waiting.filter(contact=first.contact_id).select_related(
             "team__tenant", "contact__user", "incident__device__site", "problem__site",
-            "hand_over__asker", "hand_over__contact",
+            "hand_over__asker", "hand_over__contact", "hand_over__absence",
             *_ALERT).order_by("created_at", "pk"))
         contact = rows[0].contact
         why = roster.unreachable(contact)
@@ -928,17 +942,22 @@ def _turn_mails(tenant_id, now) -> None:
 
 def run(tenant_id, now=None) -> int:
     """Everything that is due for one tenant. Returns how many mails went out."""
+    from . import stepaway
+
     if not _open_tenant(tenant_id) or not mail_on(tenant_id):
         return 0
     when = now or timezone.now()
     _recover(tenant_id, when)
     _turn_mails(tenant_id, when)
+    stepaway.tell_others(tenant_id, when)
     _plan(tenant_id, when)
     return deliver(tenant_id, now)
 
 
 def run_all(now=None) -> dict:
     from monitoring.models import NotificationChannel
+
+    from . import stepaway
 
     tenants = set(OnCallAlert.objects.exclude(state=OnCallAlert.OVER).values_list(
         "tenant_id", flat=True).distinct())
@@ -947,6 +966,7 @@ def run_all(now=None) -> dict:
     tenants |= set(NotificationChannel.objects.filter(
         enabled=True, kind="email", oncall_teams__in=OnCallTeam.objects.filter(MAILS_TURNS),
     ).values_list("tenant_id", flat=True))
+    tenants |= set(stepaway.recent(now or timezone.now()).values_list("tenant_id", flat=True))
     out = {"mails": 0, "failed": 0}
     for tenant_id in tenants:
         try:
