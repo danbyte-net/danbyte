@@ -27,11 +27,11 @@ reason for each.
 | **Host key not accepted** | [Accept the key](discovery-credentials.md#reviewing-host-keys). If it is another than before, find out why first |
 | **Login refused** | Check the username, the key on the host and the passphrase |
 | **Certificate not trusted** | [See below](#certificate-not-trusted) |
-| **Unreachable** | Check routing, the firewall and the port of the login. Or use an [Outpost](discovery-outposts.md) |
+| **Unreachable** | Check routing, the firewall and the port of the login. Or use an [Outpost](discovery-outposts.md). In a scan: [no port answered](#nothing-answered) |
 | **Timed out** | Raise **Per-host timeout**, or lower **Hosts at once** |
 | **Unsupported** | Danbyte can't read this system. [What it can](discovery-packages.md#what-runs-on-the-host) |
 | **Failed** | Read the message. For Windows, run the [script](../architecture/discovery.md#windows-script) by hand as the same user |
-| **No address** | Give the host a primary address |
+| **No address** | Give the host a primary address. Or it has [several public ones](#public-address) |
 | **Exempt**, **Deny subnet**, **In maintenance** | It was [left alone](discovery-safety.md#what-is-left-alone) on purpose |
 | **Blocked target** | The [address isn't allowed](discovery-safety.md#the-target-policy) |
 | **No Outpost**, **Outpost offline**, **Outpost cannot run it** | See [Outposts](discovery-outposts.md#what-a-host-row-says) |
@@ -42,6 +42,33 @@ Nobody has accepted the keys of the hosts yet. The run has collected them. Open 
 [compare and accept them](discovery-credentials.md#reviewing-host-keys), and run again.
 
 If it says *without a credential*, the hosts have no login.
+
+## Nothing answered in a scan {#nothing-answered}
+
+*Nothing answered on any of the ports* means that no port was open, and none was refused either. The host is off, or a
+firewall drops the connections. A host that refuses a connection is there, and shows as *OK* with 0 open ports.
+
+If no address answered, the run ends as **Nothing read**.
+
+## At a public address {#public-address}
+
+For a profile with [**Use the public address**](discovery-credentials.md#public-address):
+
+| Message | Do this |
+|---|---|
+| *The SSH host key is not accepted for the public address* | Accept it under **Host keys**, for this address, and run again |
+| *The public address shows another SSH host key than the accepted one* | Another machine may answer there. Check the NAT rule, and compare the key with the one on the host |
+| *No SSH answer at the public address* | Allow the Danbyte server in the firewall or security group in front of the VM |
+| *It has more than one public address* | Keep one static 1:1 NAT rule for its primary address |
+| *Its public address changed while the run was going* | The NAT rule, or your right to view it, has changed. Run again |
+| *WinRM is not used at a public address* | Add an SSH login, or use an [Outpost](discovery-outposts.md) |
+| *Its public address is in a deny subnet*, *is exempt* | It was left alone on purpose |
+
+It still uses the private address? The profile needs the switch and **Runs on** *Server*, and the NAT rule must be static,
+for all ports, not planned or disabled, and lead to the *primary* address of the host. With **Run now** you must be
+allowed to view the rule and both addresses.
+
+*Blocked target* with `DANBYTE_CHECK_BLOCK_INTERNAL`: the private address has to be in `DANBYTE_SSRF_ALLOWLIST` too.
 
 ## No credential {#no-credential}
 

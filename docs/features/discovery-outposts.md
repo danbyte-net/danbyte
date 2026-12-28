@@ -23,6 +23,9 @@ A change here needs a new [authorisation](discovery-safety.md#authorisation), be
 
 The server never reads a host in place of its Outpost.
 
+An Outpost always uses the private address of a host. For a cloud VM with a public address you can also let the server
+read it [there](discovery-credentials.md#public-address).
+
 ## When a host isn't read {#what-a-host-row-says}
 
 | You see | Do this |

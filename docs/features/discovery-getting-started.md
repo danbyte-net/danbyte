@@ -33,6 +33,7 @@ Open **Monitoring → Discovery → Profiles** and press **Add profile**.
 | **What it does** | Tick *Installed software*. *Open ports* as well, if you also want [those](#b-a-first-service-scan). Both are ticked when Danbyte has a login for hosts |
 | **Enabled** | Tick it. A new profile is off |
 | **Runs on** | *Server*, or an [Outpost](discovery-outposts.md) for hosts it can't reach |
+| **Use the public address** | For cloud VMs [behind a 1:1 NAT rule](discovery-credentials.md#public-address). Else leave it off |
 | **Scope** | [What it reads](discovery-safety.md#scope). Empty reads nothing |
 | **Every** | Hours between runs. 0 runs only by hand |
 | **Window from**, **Window to** | When a run may start, in the server's time |
