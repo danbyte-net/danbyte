@@ -21,7 +21,7 @@ from __future__ import annotations
 from django.dispatch import Signal
 
 from . import access, bookkeeping
-from .context import current_cause, current_request_id, current_user
+from .context import current_cause, current_request_id, current_user, current_via
 from .models import ChangeAction, ChangeLogEntry
 from .signals import _actor, _diff, _ser
 
@@ -43,6 +43,8 @@ def _entry(instance, action, changes, user, rid):
         object_site_id=entry_site_id(instance),
         changes=changes,
         request_id=rid,
+        # Without a person it is a rule or a job, whoever's request set it off.
+        via=(current_via() if user is not None else "") or "system",
         cause=current_cause(),
     )
 
