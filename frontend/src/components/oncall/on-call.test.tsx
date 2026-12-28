@@ -25,8 +25,12 @@ import type {
   OnCallTeam,
   ShiftDraft,
 } from "@/lib/oncall"
+import { stepsText } from "@/components/columns/oncall-team-columns"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { AwayDialog } from "./away"
 import { OnCallBadge } from "./on-call-badge"
 import { GapList, OnCallNowSection } from "./on-call-now"
+import { OnCallScheduleView } from "./on-call-schedule"
 import { ShiftDialog } from "./shift-dialog"
 import { TakeOverButtons } from "./take-over"
 import { OnCallTeamForm } from "./team-form"
@@ -151,7 +155,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function show(ui: ReactNode) {
+function show(ui: ReactNode, at = "/") {
   const root = createRootRoute()
   const router = createRouter({
     routeTree: root.addChildren([
@@ -161,14 +165,16 @@ function show(ui: ReactNode) {
         component: () => ui,
       }),
     ]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router as never} />
+      <TooltipProvider>
+        <RouterProvider router={router as never} />
+      </TooltipProvider>
     </QueryClientProvider>
   )
 }
@@ -227,6 +233,16 @@ describe("on call now", () => {
     await screen.findByRole("table")
   })
 
+  it("keeps Take over in view in the list", async () => {
+    show(
+      <OnCallNowSection
+        teams={many(6).map((t) => ({ ...t, can_take_over: true }))}
+      />
+    )
+    const [button] = await screen.findAllByRole("button", { name: "Take over" })
+    expect(button.closest("td")?.className).toContain("sticky")
+  })
+
   it("keeps what somebody chose", async () => {
     show(<OnCallNowSection teams={many(2)} />)
     fireEvent.click(await screen.findByText("List"))
@@ -255,7 +271,7 @@ it("fills a gap with a shift for its team and time", async () => {
   const onFill = vi.fn<(d: ShiftDraft) => void>()
   const list_ = show(<GapList gaps={[gap]} onFill={onFill} />)
   await screen.findByText("Ann Holm: no email")
-  fireEvent.click(screen.getByRole("button", { name: "Fill" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add person" }))
   const draft = onFill.mock.calls[0][0]
   list_.unmount()
 
@@ -307,6 +323,14 @@ const TEAM: OnCallTeam = {
   ],
   now: null,
 }
+
+it("says in short who is asked in turn", () => {
+  expect(stepsText(TEAM)).toBe("Next, fallback · 15 min")
+  expect(stepsText({ ...TEAM, second: BEN })).toBe(
+    "Ben Keller, fallback · 15 min"
+  )
+  expect(stepsText({ ...TEAM, skip_second: true })).toBe("Fallback · 15 min")
+})
 
 describe("the team form", () => {
   it("leaves the rotation alone when it didn't change", async () => {
@@ -457,7 +481,8 @@ describe("the team form", () => {
     const save = screen.getByRole<HTMLButtonElement>("button", {
       name: "Save changes",
     })
-    expect(save.disabled).toBe(true)
+    fireEvent.click(save)
+    expect(sent).toEqual([])
     const adds = screen.getAllByRole("combobox", { name: /Add a person/ })
     fireEvent.click(adds[1])
     fireEvent.click(await screen.findByRole("option", { name: /Ben Keller/ }))
@@ -518,6 +543,24 @@ describe("the team form", () => {
     ])
   })
 
+  it("says at the field what is missing, and sends nothing", async () => {
+    show(<OnCallTeamForm onSaved={vi.fn()} onCancel={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: "New" },
+    })
+    expect(screen.queryByText("Select a person.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }))
+    await screen.findByText("Select a person.")
+    const fallback = screen.getByRole("combobox", { name: /Fallback/ })
+    await waitFor(() => expect(document.activeElement).toBe(fallback))
+    expect(sent).toEqual([])
+    fireEvent.click(fallback)
+    fireEvent.click(await screen.findByRole("option", { name: /Eve Madsen$/ }))
+    expect(screen.queryByText("Select a person.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+  })
+
   it("does not add the team twice when its rotation was refused", async () => {
     write = (path) => {
       if (path.includes("rotations")) throw new Error("refused")
@@ -548,6 +591,101 @@ describe("the team form", () => {
       "PATCH /api/oncall/teams/t9/",
       "POST /api/oncall/rotations/",
     ])
+  })
+})
+
+describe("the calendar", () => {
+  const open = async (members: OnCallContact[]) => {
+    const answer = apiMock.getMockImplementation()!
+    const turn = (team_id: string, contact: OnCallContact, from: number) => ({
+      team_id,
+      contact,
+      state: "on",
+      start: `2026-12-${from}T07:00:00Z`,
+      end: `2026-12-${from + 1}T07:00:00Z`,
+      source: "rotation",
+      reason: null,
+      shift_id: null,
+      instead_of: null,
+    })
+    const spans = [
+      turn("t1", members[0], 21),
+      turn("t1", members[1], 22),
+      turn("t2", members[0], 21),
+    ]
+    apiMock.mockImplementation((path, init) => {
+      if (path === "/api/oncall/teams/")
+        return Promise.resolve(
+          list([{ ...TEAM, rotations: [{ ...TEAM.rotations[0], members }] }])
+        )
+      if (path.startsWith("/api/oncall/schedule/"))
+        return Promise.resolve({
+          teams: NOW.teams.map((t) => ({ ...t, timezone: "UTC" })),
+          spans,
+        })
+      if (path.startsWith("/api/oncall/gaps/")) return Promise.resolve([])
+      return answer(path, init)
+    })
+    show(
+      <OnCallScheduleView
+        adding={null}
+        onAdding={vi.fn()}
+        away={null}
+        onAway={vi.fn()}
+      />,
+      "/?day=2026-12-21"
+    )
+    await screen.findAllByRole("button", { name: /^Network: Ann Holm/ })
+    fireEvent.click(screen.getByRole("combobox", { name: "Team" }))
+  }
+
+  it("can show only your own turns", async () => {
+    await open([ANN, { ...BEN, user_id: 7 }])
+    fireEvent.click(await screen.findByRole("option", { name: "Only me" }))
+    await waitFor(() =>
+      expect(screen.queryAllByRole("button", { name: /: Ann Holm/ })).toEqual(
+        []
+      )
+    )
+    const turn = screen.getByRole("button", { name: /^Network: Ben Keller/ })
+    // All of them are yours, so the bar says which team.
+    expect(turn.textContent).toBe("Network")
+    // The server is not asked for a team "me".
+    expect(apiMock.mock.calls.some(([p]) => p.includes("team=me"))).toBe(false)
+  })
+
+  it("has no Only me for who is in no team", async () => {
+    await open([ANN, BEN])
+    await screen.findByRole("option", { name: "Servers" })
+    expect(screen.queryByRole("option", { name: "Only me" })).toBeNull()
+  })
+})
+
+describe("time away", () => {
+  const open = async (members: OnCallContact[]) => {
+    const answer = apiMock.getMockImplementation()!
+    const teams = [{ ...TEAM, rotations: [{ ...TEAM.rotations[0], members }] }]
+    apiMock.mockImplementation((path, init) =>
+      path === "/api/oncall/teams/"
+        ? Promise.resolve(list(teams))
+        : answer(path, init)
+    )
+    show(<AwayDialog open absence={null} onClose={vi.fn()} />)
+    return screen.findByRole("combobox", { name: /Person/ })
+  }
+
+  it("is your own at first, when you are in a team", async () => {
+    const box = await open([ANN, { ...BEN, user_id: 7 }])
+    await waitFor(() => expect(box.textContent).toContain("Ben Keller"))
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].body).toMatchObject({ contact_id: "ben", cover_id: null })
+  })
+
+  it("asks who, when you are in none, and says who covers", async () => {
+    const box = await open([ANN, BEN])
+    expect(box.textContent).toContain("Select a person")
+    screen.getByText("Standby, else next in the rotation")
   })
 })
 

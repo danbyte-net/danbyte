@@ -330,7 +330,7 @@ export function reasonText(reason: OnCallReason | null): string {
 const MAIL_REASONS: Record<OnCallDelivery["reason"], string> = {
   on_call: "On call",
   standby: "Standby",
-  second: "Second",
+  second: "Next in line",
   fallback: "Fallback",
   gap: "Nobody on call",
   before: "Day before",
@@ -364,7 +364,7 @@ export function reachText(
     case "no_server":
       return "Email is turned off in the settings."
     case "no_channel":
-      return "The team is on no email channel."
+      return "No email channel sends to this team."
     case "account_off":
       return "The Danbyte account is turned off."
     case "no_email":
@@ -692,6 +692,35 @@ export function newestRotation(
       .sort((a, b) => a.starts_on.localeCompare(b.starts_on))
       .at(-1) ?? null
   )
+}
+
+/** The contact of an account in the teams: in a rotation or on standby in one,
+ * the person after it, or the fallback. */
+export function ownContact(
+  teams: readonly OnCallTeam[],
+  userId: number | null
+): OnCallContact | null {
+  if (userId === null) return null
+  const people = teams.flatMap((t) => [
+    ...t.rotations.flatMap((r) =>
+      r.members.flatMap((m) => [m, m.standby ?? null])
+    ),
+    t.second,
+    t.fallback,
+  ])
+  return people.find((p) => p?.user_id === userId) ?? null
+}
+
+/** The team filter's value for one's own turns. */
+export const ONLY_ME = "me"
+
+/** The turns of one account, and the teams they are in. */
+export function onlyOf(s: OnCallSchedule, userId: number): OnCallSchedule {
+  const spans = s.spans.filter(
+    (x) => x.state === "on" && x.contact?.user_id === userId
+  )
+  const ids = new Set(spans.map((x) => x.team_id))
+  return { ...s, spans, teams: s.teams.filter((t) => ids.has(t.id)) }
 }
 
 /** The rotation that counts on a day. */

@@ -7,6 +7,7 @@ import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { dayStart } from "@/lib/date-input"
 import { addDays, useDateFormat } from "@/lib/datetime"
+import { ownContact } from "@/lib/oncall"
 import type { OnCallAbsence } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
 import { dash } from "@/components/cells/dash"
@@ -33,6 +34,7 @@ import { OnCallPerson } from "./person"
 import {
   onCallKey,
   useOnCallPeople,
+  useOnCallTeams,
   useRefreshOnCall,
   useWhen,
 } from "./use-oncall"
@@ -161,7 +163,18 @@ function AwayForm({
   onClose: () => void
 }) {
   const { today, settings } = useDateFormat()
-  const [contact, setContact] = useState(absence?.contact.id ?? null)
+  const { me } = useMe()
+  const teams = useOnCallTeams()
+  const own = useMemo(
+    () =>
+      absence ? null : ownContact(teams.data?.results ?? [], me.id ?? null),
+    [absence, teams.data, me.id]
+  )
+  const [picked, setPicked] = useState<string | null | undefined>(
+    absence?.contact.id
+  )
+  // Your own time away at first, when you are in a team.
+  const contact = picked === undefined ? (own?.id ?? null) : picked
   const [cover, setCover] = useState(absence?.cover?.id ?? null)
   const [span, setSpan] = useState({
     start: absence?.start ?? dayStart(addDays(today, 1), settings.timezone),
@@ -169,7 +182,10 @@ function AwayForm({
   })
   const [note, setNote] = useState(absence?.note ?? "")
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
-  const known = useMemo(() => [absence?.contact, absence?.cover], [absence])
+  const known = useMemo(
+    () => [absence?.contact, absence?.cover, own],
+    [absence, own]
+  )
   const people = useOnCallPeople(known)
   const refresh = useRefreshOnCall()
 
@@ -210,7 +226,7 @@ function AwayForm({
         label="Person"
         required
         value={contact}
-        onChange={setContact}
+        onChange={setPicked}
         options={people.options}
         tabs={people.tabs}
         placeholder="Select a person…"
@@ -235,8 +251,8 @@ function AwayForm({
           (o) => !contact || !people.same(o.value, contact)
         )}
         tabs={people.tabs}
-        noneLabel="Next in the rotation"
-        placeholder="Next in the rotation"
+        noneLabel="Standby, else next in the rotation"
+        placeholder="Standby, else next in the rotation"
         error={fieldErrors.cover_id}
       />
       <FormText

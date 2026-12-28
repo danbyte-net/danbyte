@@ -26,8 +26,9 @@ You see only the problems and alerts you may view. The page of a team has the sa
 4. Choose a **Standby** next to a person, if there is one: who gets the alert when that person doesn't acknowledge. A standby doesn't have to be in the rotation.
 5. Choose the **Turn length**, the **Handover time** and the **Start**. **Next turns** shows the result.
 6. Choose a **Fallback**: the last person to get an alert, and the one to call when nobody is on call.
+7. Press **Create team**. The page of the team opens, where you [add a channel](#mail) for its alerts.
 
-Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
+Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The tab **Danbyte accounts** has everybody with an account; an account that isn't a contact yet becomes one.
 A person marked **No email** or **Account turned off** can be added, but counts as not on call until that is fixed.
 
 | Field | |
@@ -82,10 +83,12 @@ Mails about alerts and reported problems are always sent at once.
 
 ## Mail alerts to the person on call {#mail}
 
-1. Open **Monitoring → Alerts → Channels** and press **New channel**, or edit an email channel.
-2. Choose **Email** and add the team under **On-call teams**. Other **Recipients** are optional then.
+1. Open the team. **Channels** lists the channels that send to it. Press **Add channel**.
+2. Give the channel a name. **Email** and the team are filled in. Other **Recipients** are optional.
 3. Under **Only for**, choose the sites, device roles or tags whose alerts this team gets. Empty is all.
-4. Open the team and [send a test](#test).
+4. Press **Create channel**. You are back on the team: [send a test](#test).
+
+You can also add the team to a channel you have, under **Monitoring → Alerts → Channels**.
 
 With several teams, make a channel for each.
 
@@ -95,7 +98,7 @@ A line on top of the on-call page says when no mails can go out, with a link to 
 
 1. Open the team and press **Send test**.
 2. Choose a person of the team. At first it is whoever gets the alerts now.
-3. Read what the form says about that person, and press **Send**.
+3. Read what the form says about that person, and press **Send**. The link beside a reason leads to the place that solves it.
 
 The mail looks like one about an alert, and says that it is a test. You can send one a minute to the same person.
 
@@ -103,7 +106,7 @@ The mail looks like one about an alert, and says that it is a test. You can send
 |---|---|
 | **Fix this**: The contact has no email address | Add one to the contact |
 | **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
-| **Fix this**: The team is on no email channel | [Add the team to a channel](#mail). A test goes out anyway |
+| **Fix this**: No email channel sends to this team | [Add the team to a channel](#mail). A test goes out anyway |
 | **Fix this**: Email is turned off in the settings | [Set up email](../features/email.md) |
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
 
@@ -151,7 +154,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 |---|---|
 | **Sending** | On its way, or tried again |
 | **Sent** | The mail server took it |
-| **Failed** | It couldn't be sent. **Error** says why |
+| **Failed** | It couldn't be sent. The line under it says why |
 | **Skipped** | The person has no email address, or the account is turned off |
 
 ## Get the problems users report
@@ -162,6 +165,8 @@ which objects this team answers for. See [Problems](problems.md#decide-who-is-re
 ## See who is on call
 
 **On call now** shows each team with the person, phone number and email, the standby and who is next. Choose **Grid** or **List**; Danbyte remembers it for you. Until you choose, up to 5 teams are a grid and more are a list.
+
+The **Calendar** below has everybody's turns. Choose a team at the top right, or **Only me** for your own turns in all teams.
 
 ## Take over {#take-over}
 
@@ -214,7 +219,7 @@ It also ends when your account is turned off, or when you may no longer see on-c
 | Let somebody else be on call from now | [**Take over**](#take-over) |
 | Let somebody take a turn | Click the turn on the calendar and press **Cover this turn**. It must be somebody else than who has the turn |
 | Add a period by hand | **Add shift** |
-| Plan a vacation | **Time away**. Choose who covers, or leave it to the standby, else the next in the rotation |
+| Plan a vacation | **Time away**. If you are in a team, you are filled in as the person. Choose who covers, or leave it to the standby, else the next in the rotation |
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 
@@ -222,7 +227,7 @@ Time away counts in every team the person is in.
 
 ## When nobody is on call
 
-**Nobody on call, next 30 days** lists the times without anyone, and why. Press **Fill** to add a person for that time.
+**Nobody on call, next 30 days** lists the times without anyone, and why. Press **Add person** to add a person for that time.
 
 | Reason | |
 |---|---|

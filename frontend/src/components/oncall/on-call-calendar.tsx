@@ -26,6 +26,7 @@ export function OnCallLanes({
   laneHeight = BAR,
   times = false,
   named,
+  mine = false,
   onOpen,
 }: {
   /** The first day. */
@@ -38,6 +39,8 @@ export function OnCallLanes({
   times?: boolean
   /** The team's name in the bars, where nothing beside them says it. */
   named: boolean
+  /** The turns of one person: a bar says the team only. */
+  mine?: boolean
   onOpen: (span: OnCallSpan) => void
 }) {
   const { settings } = useDateFormat()
@@ -62,6 +65,7 @@ export function OnCallLanes({
           laneHeight={laneHeight}
           times={times}
           named={named}
+          mine={mine}
           // A bar shorter than a day has room for the person only.
           wide={bar.width >= 0.99 / days}
           onOpen={() => onOpen(bar.span)}
@@ -83,6 +87,7 @@ export function OnCallCalendar({
   schedule,
   today,
   now,
+  mine = false,
   onOpen,
 }: {
   /** Whole weeks, Monday first. */
@@ -92,6 +97,8 @@ export function OnCallCalendar({
   schedule: OnCallSchedule
   today: string
   now: number
+  /** The turns of one person only. */
+  mine?: boolean
   onOpen: (span: OnCallSpan) => void
 }) {
   const { settings } = useDateFormat()
@@ -177,7 +184,7 @@ export function OnCallCalendar({
                         first={di === 0}
                       />
                       {di === 0 && (
-                        <span className="num absolute top-1.5 right-1.5 text-[9px] leading-none text-muted-foreground/60">
+                        <span className="num absolute top-1.5 right-1.5 text-[10px] leading-none text-muted-foreground">
                           W{isoWeek(row[3])}
                         </span>
                       )}
@@ -192,6 +199,7 @@ export function OnCallCalendar({
                     laneHeight={lane}
                     times={week}
                     named={!week && teams.length > 1}
+                    mine={!week && mine}
                     onOpen={onOpen}
                   />
                 </div>
@@ -258,6 +266,7 @@ function TurnBar({
   laneHeight,
   times,
   named,
+  mine,
   wide,
   onOpen,
 }: {
@@ -266,6 +275,7 @@ function TurnBar({
   laneHeight: number
   times: boolean
   named: boolean
+  mine: boolean
   wide: boolean
   onOpen: () => void
 }) {
@@ -303,11 +313,13 @@ function TurnBar({
               : `color-mix(in srgb, ${color} 20%, var(--background))`,
           }}
         >
-          {named && wide && <span className="font-medium">{team.name}</span>}
-          {wide && span.contact && !gap && (
+          {named && wide && !mine && (
+            <span className="font-medium">{team.name}</span>
+          )}
+          {wide && span.contact && !gap && !mine && (
             <OnCallAvatar contact={span.contact} />
           )}
-          <span className="truncate">{who}</span>
+          <span className="truncate">{mine ? team.name : who}</span>
           {times && wide && (
             <span className="num truncate opacity-70">
               {formatTime(span.start)}-{formatTime(span.end)}

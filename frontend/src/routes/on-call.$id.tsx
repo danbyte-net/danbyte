@@ -49,6 +49,7 @@ import {
   useRefreshOnCall,
   useWhen,
 } from "@/components/oncall/use-oncall"
+import { TeamChannels } from "@/components/oncall/team-channels"
 import { TakeOverButtons } from "@/components/oncall/take-over"
 import { OnCallWorkView, workCount } from "@/components/oncall/work"
 import { TeamRules } from "@/components/problems/problems-page"
@@ -225,6 +226,14 @@ function Body({ team: t }: { team: OnCallTeam }) {
             <KvCard
               title="Alerts"
               rows={[
+                ...(canDo("notificationchannel", "view")
+                  ? [
+                      {
+                        label: "Channels",
+                        value: <TeamChannels teamId={t.id} />,
+                      },
+                    ]
+                  : []),
                 { label: "Hours", value: hoursText(t.hours) },
                 ...(Object.keys(t.hours).length > 0
                   ? [

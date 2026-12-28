@@ -42,7 +42,7 @@ export { FormRow } from "./row"
 export type { FormRowProps } from "./row"
 export { FormFooter } from "./footer"
 export type { FormFooterProps } from "./footer"
-export { useFieldErrors } from "./use-field-errors"
+export { showFirstError, useFieldErrors } from "./use-field-errors"
 
 export { CheckList } from "./check-list"
 export type { CheckOption } from "./check-list"

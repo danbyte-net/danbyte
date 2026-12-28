@@ -27,6 +27,9 @@ export interface SimpleColumn<T> {
   className?: string
   /** For the cells only, not the header. */
   cellClassName?: string
+  /** Stays at the right edge while the table scrolls sideways: the row's
+   * buttons, as in DataTable. */
+  stuck?: boolean
 }
 
 /**
@@ -89,6 +92,8 @@ export function SimpleTable<T>({
                   "text-xs",
                   c.flex ? "w-full" : "whitespace-nowrap",
                   c.align === "right" && "text-right",
+                  c.stuck &&
+                    "sticky right-0 z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] shadow-[inset_1px_0_0_var(--border)]",
                   c.className
                 )}
               >
@@ -142,6 +147,8 @@ export function SimpleTable<T>({
                             ? "w-full max-w-0 truncate"
                             : "whitespace-nowrap",
                           c.align === "right" && "text-right",
+                          c.stuck &&
+                            "stuck-cell sticky right-0 z-[1] shadow-[inset_1px_0_0_var(--border)]",
                           c.className,
                           c.cellClassName
                         )}

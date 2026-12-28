@@ -19,7 +19,7 @@ const NO_PEOPLE: Person[] = []
 
 const TABS = [
   { value: "contacts", label: "Contacts", emptyText: "No contacts." },
-  { value: "people", label: "People", emptyText: "No people." },
+  { value: "people", label: "Danbyte accounts", emptyText: "No accounts." },
 ]
 
 /** `account_off`: the contact's account is turned off. */

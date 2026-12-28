@@ -189,6 +189,22 @@ describe("ChannelForm on call (#245)", () => {
     expect(box).toHaveProperty("required", true)
   })
 
+  it("starts as an email channel for the team it was opened from", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChannelForm teamId="t1" onSaved={() => {}} onCancel={() => {}} />
+      </QueryClientProvider>
+    )
+    fireEvent.change(screen.getByLabelText(/^Name/), {
+      target: { value: "Network" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Create channel" }))
+    await waitFor(() =>
+      expect(apiMock.mock.calls.some(([, init]) => init?.method)).toBe(true)
+    )
+    expect(sentBody()).toMatchObject({ kind: "email", oncall_team_ids: ["t1"] })
+  })
+
   it("sends the teams and what it is only for", async () => {
     renderForm(
       channel({
