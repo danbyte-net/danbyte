@@ -19356,6 +19356,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19383,6 +19385,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19422,6 +19426,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19460,6 +19466,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19478,6 +19486,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -29327,8 +29337,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29383,8 +29393,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29445,8 +29455,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29489,8 +29499,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29578,7 +29588,8 @@ paths:
       description: |-
         The scope as it resolves now, as the caller may see it: each host,
         its address, the credential it would use, and why it would be left
-        alone. Nothing is contacted. ``kind`` picks one of the profile's: its
+        alone. Nothing is contacted. ``inside_address`` is the host's own address when
+        ``address`` is the public one a NAT rule gives it. ``kind`` picks one of the profile's: its
         addresses for ``service_scan``, its devices and VMs for ``inventory``.
       summary: The hosts a profile reads
       parameters:
@@ -29640,8 +29651,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29732,8 +29743,8 @@ paths:
         and who authorised it. Writing ``authorisation`` (a non-empty statement)
         records the caller and the time as the authoriser; a change to what it
         covers without one - the scope, Runs on, for a service scan the ports,
-        the engine, or a higher nmap intensity or timing, following neighbours
-        switched on, accepting more by itself, one more kind - clears the
+        the engine, or a higher nmap intensity or timing, following neighbours or
+        using the public address switched on, accepting more by itself, one more kind - clears the
         authorisation, and a profile without one never runs. Filters:
         ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
         ``bulk-delete`` removes profiles with their runs, as the single delete.
@@ -29865,7 +29876,9 @@ paths:
       operationId: discovery_runs_hosts_retrieve
       description: |-
         The hosts the run considered that the caller may view: status,
-        transport, address, package counts. Filter: ``status``.
+        transport, address, package counts. ``address`` is the one that was used;
+        when that is the public one of the host, ``inside_address`` is its own, both
+        only for who may view them and the NAT rule. Filter: ``status``.
       summary: Per-host results of a run
       parameters:
       - in: path
@@ -90937,6 +90950,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -90958,6 +90973,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -90991,6 +91008,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91023,6 +91042,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91047,6 +91068,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -91093,6 +91116,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -127724,14 +127749,6 @@ components:
       description: |-
         * `one-way` - One way
         * `both` - Both ways
-    DisplayEnum:
-      enum:
-      - icon
-      - photo
-      type: string
-      description: |-
-        * `icon` - Icon
-        * `photo` - Photo
     DnsDrift:
       type: object
       properties:
@@ -141327,6 +141344,16 @@ components:
           readOnly: true
           description: 'PagerDuty: why acknowledgements can''t be read from there
             now.'
+        last_error:
+          type: string
+          readOnly: true
+          description: Why the last message of this channel wasn't sent; empty when
+            it was.
+        last_error_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         auto_created:
           type: boolean
           readOnly: true
@@ -141345,6 +141372,8 @@ components:
       - created_at
       - id
       - kind
+      - last_error
+      - last_error_at
       - name
       - oncall_teams
       - roles
