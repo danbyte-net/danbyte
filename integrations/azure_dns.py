@@ -137,6 +137,12 @@ class AzurePlaces(Places):
             for n in VirtNetwork.objects.filter(
                 source__tenant=self.tenant, source__kind="azure", ext_key__in=keys,
             ).prefetch_related("prefix_links__prefix")}
+        #: A record names the network that registered it by another id than the
+        #: one the links have.
+        self.registered = {
+            f["dns_key"]: key for key, f in VirtNetwork.objects.filter(
+                source__tenant=self.tenant, source__kind="azure", ext_key__in=keys,
+            ).values_list("ext_key", "facts") if (f or {}).get("dns_key")}
         self.rows = _address_rows(self.tenant, ips)
         self._at: dict = {}
 
@@ -157,7 +163,7 @@ class AzurePlaces(Places):
         address, holders, vrfs = ipaddress.ip_address(ip), set(), set()
         linked = [link["key"] for link in zone.links]
         if network:  # registered by itself: Azure says in which network it is
-            linked = [k for k in linked if k == network]
+            linked = [k for k in linked if k == self.registered.get(network, network)]
         for spaces, ranges in (self.networks[k] for k in linked if k in self.networks):
             vrfs |= {vrf for _net, vrf in ranges}
             inside = [(net.prefixlen, vrf) for net, vrf in ranges if address in net]

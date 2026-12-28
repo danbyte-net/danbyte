@@ -72,7 +72,7 @@ QUERIES = {
     "networks": (
         f"{_NETWORK_RESOURCES}virtualnetworks'"
         " | project id=tolower(id), name, location, subscriptionId, resourceGroup,"
-        " spaces=properties.addressSpace.addressPrefixes, subnets=properties.subnets,"
+        " guid=tostring(properties.resourceGuid), spaces=properties.addressSpace.addressPrefixes, subnets=properties.subnets,"
         " peerings=properties.virtualNetworkPeerings | order by id asc"),
     "machines": (
         "resources | where type =~ 'microsoft.compute/virtualmachines'"
@@ -293,7 +293,9 @@ def network_row(row: dict) -> dict:
     peers = [_id(_part(_part(p, "properties"), "remoteVirtualNetwork").get("id"))
              for p in _list(row, "peerings")
              if _part(p, "properties").get("peeringState") == "Connected"]
-    return {**_where(row), "key": key_of(row["id"]), "ranges": ranges, "odd": odd,
+    own = guid(row.get("guid"))
+    return {**_where(row), "key": key_of(row["id"]), "dns_key": key_of(own) if own else "",
+            "ranges": ranges, "odd": odd,
             "peers": sorted(p.rsplit("/", 1)[-1] for p in peers if p)}
 
 
@@ -427,7 +429,8 @@ def _values(rtype: str, found) -> list[str]:
 def private_record_row(row: dict) -> tuple[str, dict]:
     """``(zone id, record set)``. The name comes from the id: what this table
     has as ``name`` isn't documented. ``network`` is the virtual network that
-    registered the record by itself."""
+    registered the record by itself: its ``resourceGuid``, though the
+    documentation shows its id."""
     ext_id, kind = _id(row.get("id")), _text(row.get("type"), 100).lower().rsplit("/", 1)[-1]
     zone_id, _, host = ext_id.rpartition(f"/{kind}/")
     if not kind or not host or f"/{_PRIVATE_ZONE}/" not in zone_id:

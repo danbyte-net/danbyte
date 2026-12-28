@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import uuid
 from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
@@ -87,8 +88,14 @@ class FakeAzure:
             "properties": properties, **more})
         return ext_id
 
+    @staticmethod
+    def guid_of(network: str) -> str:
+        """The ``resourceGuid`` of a network, by its name or its id."""
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, network.rsplit("/", 1)[-1].lower()))
+
     def network(self, name, spaces, subnets, peers=(), **where) -> str:
         return self.add("Microsoft.Network/virtualNetworks", name, {
+            "resourceGuid": self.guid_of(name),
             "addressSpace": {"addressPrefixes": list(spaces)},
             "subnets": [{"name": n, "id": f"/…/{n}", "properties": (
                 {"addressPrefix": cidrs} if isinstance(cidrs, str)
@@ -162,7 +169,8 @@ class FakeAzure:
 
     def records(self, zone, records, *, network="") -> None:
         """Put these in place of those with the same name and type. No values
-        takes them away. ``network`` registered them by itself."""
+        takes them away. ``network`` registered them by itself; the real Azure
+        gives its ``resourceGuid`` there, not its id."""
         for host, rtype, *values in records:
             ext_id = f"{zone}/{rtype}/{host}"
             self.private_records = [r for r in self.private_records if r["id"] != ext_id]
@@ -174,7 +182,7 @@ class FakeAzure:
                 "subscriptionId": zone.split("/")[2], "properties": {
                     "ttl": 300, "records": [
                         {field: [v] if rtype == "TXT" else v} for v in values],
-                    **({"virtualNetworkId": network} if network else {})}})
+                    **({"virtualNetworkId": self.guid_of(network)} if network else {})}})
         for row in self.resources:
             if row["id"] == zone:
                 row["properties"]["numberOfRecordSets"] = sum(

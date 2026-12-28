@@ -27,7 +27,7 @@ DOCUMENTED = {k: frozenset(v.split()) for k, v in {
     "sizes": """value nextLink resourceType name tier size family locations locationInfo
         capabilities value restrictions""",
     "subscriptions": _GRAPH,
-    "networks": f"""{_GRAPH} {_REF} spaces subnets peerings addressPrefix addressPrefixes
+    "networks": f"""{_GRAPH} {_REF} guid spaces subnets peerings addressPrefix addressPrefixes
         peeringState peeringSyncLevel remoteVirtualNetwork remoteAddressSpace ipConfigurations
         provisioningState type etag""",
     "machines": f"""{_GRAPH} {_REF} vmId size power osName osVersion osType image osDisk

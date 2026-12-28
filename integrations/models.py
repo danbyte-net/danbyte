@@ -1729,7 +1729,7 @@ class DnsRecord(TimestampedModel):
     unlinked = models.CharField(
         max_length=8, choices=UNLINKED_CHOICES, blank=True, default="", db_default="")
     #: Azure: the virtual network that registered the record by itself, as
-    #: ``VirtNetwork.ext_key``. It says in which VRF the address is.
+    #: ``dns_key`` in ``VirtNetwork.facts``. It says in which VRF the address is.
     network = models.CharField(max_length=255, blank=True, default="", db_default="")
     ttl = models.CharField(max_length=32, blank=True, default="")
     # Authored in Danbyte (the source of truth) rather than mirrored from a

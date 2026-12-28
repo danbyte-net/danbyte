@@ -406,7 +406,7 @@ def _networks(space: Space, account, now, *, labels, warnings, counts, fresh_cha
             "region": net["region"], "subscription": net["subscription"],
             "subscription_name": labels.get(net["subscription"], ""), "group": net["group"],
             "spaces": [r["cidr"] for r in net["ranges"] if not r["subnet"]],
-            "peers": net["peers"]}
+            "peers": net["peers"], "dns_key": net["dns_key"]}
         network.save()
         out[net["id"]] = network
         warnings.extend(f"{net['name']}: {odd} could not be read" for odd in net["odd"])
