@@ -79,6 +79,11 @@ TURN_LOOK = dt.timedelta(days=9)
 #: A mail to the person on call this fresh keeps the same alert out of the
 #: ordinary mail of the channel to the same address.
 FRESH = dt.timedelta(minutes=2)
+#: A message that waited this long is looked at again before it goes out.
+DELAYED = dt.timedelta(minutes=1)
+#: The end of an alert waits this long for others, or for any other mail to the
+#: person. That of a reported problem doesn't.
+RESOLVED_WAIT = dt.timedelta(minutes=5)
 #: The longest wait for the hours of a team to start before looking again.
 AHEAD = dt.timedelta(days=8)
 
@@ -86,9 +91,11 @@ AHEAD = dt.timedelta(days=8)
 LAST = 4
 
 ASKING = (Delivery.ON_CALL, Delivery.STANDBY, Delivery.SECOND, Delivery.FALLBACK, Delivery.GAP)
-WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address."}
+WHY_NOT = {sc.ACCOUNT_OFF: "The account is turned off.", sc.NO_EMAIL: "No email address.",
+           sc.NO_ACCESS: "The account may not open this tenant."}
 ABOUT_TURNS = (Delivery.BEFORE, Delivery.HANDOVER, Delivery.ENDED)
 MAILS_TURNS = Q(before_mail=True) | Q(handover_mail=True) | Q(end_mail=True)
+WAITS, OFF_DUTY = "outside the hours of the team", "no longer on call"
 ALREADY = "Already has this alert from another team."
 
 _told_already: ContextVar[bool] = ContextVar("oncall_told_already", default=False)
@@ -108,9 +115,16 @@ def _locked(tenant_id):
 
 
 def mail_on(tenant_id) -> bool:
+    from core.effective_settings import mail_works
+
+    return mail_works(tenant_id)
+
+
+def why_no_mail(tenant_id) -> str:
     from core.effective_settings import effective_email
 
-    return bool(effective_email(tenant_id).email_enabled)
+    return ("There is no mail server." if effective_email(tenant_id).email_enabled
+            else "Email is turned off.")
 
 
 def _open_tenant(tenant_id) -> bool:
@@ -126,6 +140,18 @@ def teams_with_mail(tenant_id):
             tenant_id=tenant_id, enabled=True, kind="email", oncall_teams=OuterRef("pk"))))
 
 
+def channel_kinds(tenant_id) -> dict:
+    """``{team id: the kinds of enabled channels that tell it of alerts}``."""
+    from monitoring.models import NotificationChannel
+
+    out = defaultdict(set)
+    for team, kind in NotificationChannel.objects.filter(
+            tenant_id=tenant_id, enabled=True, oncall_teams__isnull=False,
+    ).values_list("oncall_teams", "kind"):
+        out[team].add(kind)
+    return out
+
+
 def _channels(tenant_id) -> list:
     from monitoring.channel_filters import ids_of, with_filters
     from monitoring.models import NotificationChannel
@@ -136,14 +162,19 @@ def _channels(tenant_id) -> list:
     return [c for c in rows if ids_of(c, "team_ids")]
 
 
-def who_now(team, span) -> tuple | None:
-    """``(contact id, reason)`` a message to ``team`` goes to now. None outside
-    the hours of a team that waits."""
+def who_now(team, rules, span, moment) -> tuple | None:
+    """``(contact id, reason)`` a message to ``team`` goes to at ``moment``, as
+    step 1 of an alert does. None outside the hours of a team that waits."""
     if span.state == sc.ON:
         return span.contact, Delivery.ON_CALL
     if span.state == sc.GAP:
-        return team.fallback_id, Delivery.GAP
-    return (team.fallback_id, Delivery.FALLBACK) if team.outside_hours == team.FALLBACK else None
+        standby = rules.standby(moment)
+        if standby is not None and standby not in rules.unreachable:
+            return standby, Delivery.STANDBY
+        return rules.last_resort(team.fallback_id, moment), Delivery.GAP
+    if team.outside_hours == team.FALLBACK:
+        return rules.last_resort(team.fallback_id, moment), Delivery.FALLBACK
+    return None
 
 
 def _over(subject) -> bool:
@@ -219,6 +250,19 @@ class Book:
             return Ask(wait=wait)
         return self.next(row.team, row.step, *past.of(row), moment)
 
+    def off_duty(self, d, reasons, moment) -> str:
+        """Why the person of message ``d``, who was asked for ``reasons``, is
+        left alone at ``moment``. "" when they aren't."""
+        rules, span = self.roster.rules[d.team_id], self.span(d.team, moment)
+        if _quiet_until(d, rules.zone, moment) is not None or (
+                span.state == sc.OFF_HOURS and d.team.outside_hours == d.team.WAIT):
+            return WAITS
+        on, standby = span.contact if span.state == sc.ON else None, rules.standby(moment)
+        stay = {
+            Delivery.ON_CALL: (on,), Delivery.STANDBY: (on, standby),
+            Delivery.ROOT_CAUSE: (on, standby, rules.last_resort(d.team.fallback_id, moment))}
+        return "" if any(r not in stay or d.contact_id in stay[r] for r in reasons) else OFF_DUTY
+
     def next(self, team, step: int, asked: set, failed: set, moment) -> Ask:
         """After ``step``, with ``asked`` who has the alert in this round, and
         ``failed`` who couldn't be reached."""
@@ -244,9 +288,13 @@ class Book:
             return Ask(span.contact, 1, Delivery.ON_CALL)
         else:
             standby = rules.standby(moment)
-            second = None if team.skip_second else team.second_id or next(
-                (c for c in rules.order(moment)
-                 if c not in (span.contact, standby) and c not in asked), None)
+            if team.skip_second:
+                second = None
+            elif team.second_id:
+                second = rules.here(team.second_id, moment)
+            else:
+                second = next((c for c in rules.order(moment)
+                               if c not in (span.contact, standby) and c not in asked), None)
             # A handover since the last step: the person on call now comes first.
             asks = [(step + 1, span.contact, Delivery.ON_CALL),
                     (2, standby, Delivery.STANDBY), (3, second, Delivery.SECOND)]
@@ -255,7 +303,7 @@ class Book:
                     and can(who, n, why)):
                 return Ask(who, n, why, skipped)
         # The fallback is asked also when they were before: nobody acknowledged.
-        who = team.fallback_id
+        who = rules.last_resort(team.fallback_id, moment)
         if who in failed or not can(who, LAST, reason):
             who = None
         return Ask(who, LAST, reason, skipped)
@@ -343,7 +391,8 @@ def _drop(rows, why: dict) -> None:
 
 def _close(rows, now) -> list:
     """The alerts and problems of these rows are over: those who got one hear of
-    it. Nobody hears of a problem that was taken, or from who closed it."""
+    it, unless they are off duty by now. Nobody hears of a problem that was
+    taken, or from who closed it."""
     if not rows:
         return []
     _drop(rows, {r.pk: "resolved" if r.alert_id else "closed" for r in rows})
@@ -357,11 +406,16 @@ def _close(rows, now) -> list:
         heard = {(p, c): at for p, c, at in Delivery.objects.filter(
             problem__in=about, reason=Delivery.RESOLVED).values_list(
             "problem", "contact").annotate(at=Max("created_at"))}
-    for d in Delivery.objects.filter(
-            _about(loud), step__isnull=False, contact__isnull=False,
-            status__in=(Delivery.SENDING, Delivery.SENT)).select_related("contact", "team"):
+    got = list(Delivery.objects.filter(
+        _about(loud), step__isnull=False, contact__isnull=False,
+        status__in=(Delivery.SENDING, Delivery.SENT)).select_related(
+        "contact", "team__tenant", "problem__rule"))
+    book = Book(list({d.team_id: d.team for d in got}.values()), now)
+    for d in got:
         before = heard.get((d.subject_id, d.contact_id))
-        if (d.subject_id, d.contact_id) not in told and (before is None or d.created_at > before):
+        if (d.subject_id, d.contact_id) not in told and (
+                before is None or d.created_at > before) and (
+                not book.off_duty(d, [d.reason], now)):
             told.add((d.subject_id, d.contact_id))
             out.append(_message(d.tenant_id, d.team, {d.contact_id: d.contact}, d.contact_id,
                                 Delivery.RESOLVED, alert_id=d.alert_id, problem_id=d.problem_id,
@@ -401,10 +455,14 @@ def _plan(tenant_id, now) -> None:
             _drop(stop, why)
         for r in stop:
             r.state, r.next_at = r.STOPPED, None
+        again = _new_turn([r for r in firing if r.pk not in why], now)
         due = []
         for r in firing:
             if r.pk in why:
                 continue
+            if r in again:
+                _drop([r], {r.pk: "asked again"})
+                _again(r, now, now)
             if r.state == r.STOPPED:
                 _again(r, now, now)
             if r.state == r.WAITING and r.next_at is not None and r.next_at <= now:
@@ -415,6 +473,47 @@ def _plan(tenant_id, now) -> None:
             changed + stop + due, ["state", "step", "round", "round_at", "next_at"],
             batch_size=500)
         Delivery.objects.bulk_create(messages, batch_size=500)
+
+
+def _new_turn(rows, now) -> list:
+    """The rows whose steps start again because somebody else is on call by now:
+    once for each, and only when the alert opened in the turn before this one.
+    An alert that nobody takes doesn't come back at every handover."""
+    rows = [r for r in rows if r.alert_id and not r.handed_over and r.step
+            and r.state in (r.WAITING, r.DONE)]
+    if not rows:
+        return []
+    since = max(min(r.alert.opened_at for r in rows), now - sc.LOOK)
+    book, spans = roster.spans(
+        list({r.team_id: r.team for r in rows}.values()), since, now + DELAYED, now)
+    found, over = [], []
+    for r in rows:
+        # Who had it since it opened. Closed hours and gaps count only when it
+        # opened in one.
+        opened, turns = r.alert.opened_at, []
+        for s in spans[r.team_id]:
+            if s.end <= opened or s.start > now:
+                continue
+            who = s.contact if s.state == sc.ON else None
+            if who is None and (s.start > opened or (
+                    s.state == sc.OFF_HOURS and r.team.outside_hours == r.team.WAIT)):
+                continue
+            if not turns or turns[-1][0] != who:
+                turns.append((who, s.start))
+        if len(turns) == 2 and book.rules[r.team_id].spans(now, now + DELAYED)[0].state == sc.ON:
+            found.append((r, *turns[1]))
+        elif len(turns) > 2 or opened < since:
+            over.append(r.pk)
+    if found:
+        # Asked since the turn began, as when a silence ended.
+        got = {(d.alert_id, d.team_id, d.contact_id): d.created_at for d in Delivery.objects.filter(
+            alert__in={r.alert_id for r, _, _ in found}, step__isnull=False,
+            status__in=Delivery.LIVE).order_by("created_at")}
+        over += [r.pk for r, _, _ in found]
+        found = [r for r, who, start in found
+                 if (at := got.get((r.alert_id, r.team_id, who))) is None or at < start]
+    OnCallAlert.objects.filter(pk__in=over).update(handed_over=True)
+    return found
 
 
 def _again(row, now, when) -> None:
@@ -586,6 +685,18 @@ def told(alerts=(), incident=None) -> set:
     return {address for address, has in got.items() if has >= wanted}
 
 
+def reached_now(teams, now=None) -> list:
+    """The contacts a message to these teams reaches now."""
+    now = now or timezone.now()
+    book, out = Book(teams, now), {}
+    for team in teams:
+        who = who_now(team, book.roster.rules[team.pk], book.span(team, now), now)
+        contact = who and book.roster.contacts.get(who[0])
+        if contact and roster.unreachable(contact) is None:
+            out[contact.pk] = contact
+    return list(out.values())
+
+
 def root_cause(incident, event: str, team_ids) -> None:
     """The message about a root cause: to whoever is on call, and at the end to
     those who got the first one. The steps are those of the root's own alert."""
@@ -595,10 +706,12 @@ def root_cause(incident, event: str, team_ids) -> None:
     messages = []
     if event == "resolved":
         seen = set()
-        for d in Delivery.objects.filter(
-                incident=incident, reason=Delivery.ROOT_CAUSE, contact__isnull=False,
-                status__in=Delivery.LIVE).select_related("contact", "team"):
-            if d.contact_id not in seen:
+        got = list(Delivery.objects.filter(
+            incident=incident, reason=Delivery.ROOT_CAUSE, contact__isnull=False,
+            status__in=Delivery.LIVE).select_related("contact", "team__tenant"))
+        book = Book(list({d.team_id: d.team for d in got}.values()), now)
+        for d in got:
+            if d.contact_id not in seen and not book.off_duty(d, [d.reason], now):
                 seen.add(d.contact_id)
                 messages.append(_message(tenant_id, d.team, {d.contact_id: d.contact},
                                          d.contact_id, Delivery.RESOLVED, incident=incident))
@@ -607,7 +720,7 @@ def root_cause(incident, event: str, team_ids) -> None:
             tenant_id=tenant_id, pk__in=team_ids).select_related("tenant"))
         book = Book(teams, now)
         for team in teams:
-            who = who_now(team, book.span(team, now))
+            who = who_now(team, book.roster.rules[team.pk], book.span(team, now), now)
             if who is None:
                 continue
             why = book.roster.rules[team.pk].unreachable.get(who[0])
@@ -678,6 +791,64 @@ def _recover(tenant_id, now) -> bool:
         return bool(lost)
 
 
+def _outdated(tenant_id, now) -> bool:
+    """Take out what waited so long, as while the mail server was away, that it
+    would go to somebody off duty by now. The steps of such an alert start again
+    with who is on call now, unless they have it. True when something was taken
+    out: that can't be sent any more, so this comes to an end."""
+    waiting = list(Delivery.objects.filter(
+        Q(step__isnull=False) | Q(reason=Delivery.RESOLVED), tenant_id=tenant_id,
+        status=Delivery.QUEUED, contact__isnull=False, created_at__lte=now - DELAYED,
+    ).select_related("team__tenant", "alert", "problem__rule"))
+    if not waiting:
+        return False
+    book = Book(list({d.team_id: d.team for d in waiting}.values()), now)
+    ends = [d for d in waiting if not d.step]
+    asked = defaultdict(set)
+    if ends:
+        for d in Delivery.objects.filter(
+                _about({d.subject_id for d in ends} - {None})
+                | Q(incident__in={d.incident_id for d in ends} - {None}),
+                Q(step__isnull=False) | Q(reason=Delivery.ROOT_CAUSE),
+                contact__in={d.contact_id for d in ends},
+                status__in=(Delivery.SENDING, Delivery.SENT)):
+            asked[d.subject_id, d.incident_id, d.team_id, d.contact_id].add(d.reason)
+    out = defaultdict(list)
+    for d in ends:
+        reasons = asked[d.subject_id, d.incident_id, d.team_id, d.contact_id]
+        if reasons and (why := book.off_duty(d, reasons, now)):
+            out[why].append(d.pk)
+    stale = defaultdict(list)
+    for d in waiting:
+        if d.step and not _acknowledged(d.subject) and not _over(d.subject) and (
+                why := book.off_duty(d, [d.reason], now)):
+            out[why].append(d.pk)
+            stale[d.subject_id, d.team_id].append(d)
+    for why, ids in out.items():
+        Delivery.objects.filter(pk__in=ids).update(
+            status=Delivery.SKIPPED, error=f"Not sent: {why}.")
+    if stale:
+        rows = [r for r in OnCallAlert.objects.filter(
+                    _about({s for s, _ in stale}), team__in={t for _, t in stale},
+                    state__in=[OnCallAlert.WAITING, OnCallAlert.DONE],
+                ).select_related("team") if (r.subject_id, r.team_id) in stale]
+        has = {(d.subject_id, d.team_id, d.round, d.contact_id) for d in Delivery.objects.filter(
+            _about({r.subject_id for r in rows}), step__isnull=False,
+            status__in=(Delivery.SENDING, Delivery.SENT))}
+        for r in rows:
+            span = book.span(r.team, now)
+            if span.state == sc.ON and (r.subject_id, r.team_id, r.round, span.contact) in has:
+                # They have it. The step after the one taken out comes now.
+                if r.state == r.WAITING and r.step in {d.step for d in stale[r.subject_id, r.team_id]}:
+                    r.next_at = now
+                continue
+            _drop([r], {r.pk: "asked again"})
+            _again(r, now, now)
+        OnCallAlert.objects.bulk_update(
+            rows, ["state", "step", "round", "round_at", "next_at"], batch_size=500)
+    return bool(out)
+
+
 def _claim(tenant_id, now) -> Mail | bool | None:
     """All that waits for the person who waits longest, as one mail. None:
     nothing to send now. True: something was given up, look again."""
@@ -686,6 +857,8 @@ def _claim(tenant_id, now) -> Mail | bool | None:
 
     # Durable: the claim is in the database before the mail goes out.
     with transaction.atomic(durable=True), _locked(tenant_id):
+        if _outdated(tenant_id, now):
+            return True
         waiting = Delivery.objects.filter(tenant_id=tenant_id, status=Delivery.QUEUED)
         busy = Delivery.objects.filter(
             tenant_id=tenant_id, contact__isnull=False, claimed_at__gt=now - SPACING,
@@ -693,6 +866,8 @@ def _claim(tenant_id, now) -> Mail | bool | None:
         # A mail about a problem never holds up one about an alert.
         about_problem = Q(problem__isnull=False)
         first = waiting.exclude(
+            reason=Delivery.RESOLVED, problem__isnull=True,
+            created_at__gt=now - RESOLVED_WAIT).exclude(
             contact__in=busy.exclude(about_problem).values("contact")).exclude(
             about_problem, contact__in=busy.values("contact")).order_by(
             ExpressionWrapper(about_problem, output_field=BooleanField()),

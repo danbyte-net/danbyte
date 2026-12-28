@@ -108,7 +108,7 @@ function TeamRow({ team }: { team: OnCallNowTeam }) {
           )}
         </div>
         {team.away && <AwayBadge contact={team.away} />}
-        {!on && reach && (
+        {!on && reach && !team.uses_standby && (
           <p className="truncate text-xs">Fallback: {reach.name}</p>
         )}
         {reach?.phone && (

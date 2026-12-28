@@ -99,6 +99,16 @@ it("puts gaps first and off hours last, by name", () => {
 it("names the fallback only where it is used", () => {
   expect(reachNow(team({}))?.name).toBe("ann")
   expect(reachNow(team({ state: "gap", contact: null }))?.name).toBe("eve")
+  const bob = { id: "b", name: "bob" }
+  expect(
+    reachNow(
+      team({
+        state: "gap",
+        standby: bob,
+        uses_standby: true,
+      } as Partial<OnCallNowTeam>)
+    )?.name
+  ).toBe("bob")
   const off = { state: "off_hours", contact: null } as const
   expect(reachNow(team(off))).toBeNull()
   expect(reachNow(team({ ...off, uses_fallback: true }))?.name).toBe("eve")

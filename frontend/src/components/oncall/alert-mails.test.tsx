@@ -45,6 +45,7 @@ vi.mock("@/lib/use-me", () => ({
     me: { username: "alice", datetime: null },
     canDo: (type: string, action: string) => !denied.has(`${type}.${action}`),
     canManage: !denied.has("manage"),
+    canManageDeployment: !denied.has("manage"),
   }),
 }))
 globalThis.ResizeObserver = class {
@@ -256,27 +257,52 @@ describe("an alert's on-call mails", () => {
 })
 
 describe("the line about mail", () => {
-  const problem = (mail_problem: string) => {
-    answers["/api/oncall/current/"] = { teams: [], mail_problem }
+  const teams = [{ id: "ot", name: "Plant", color: "" }]
+  const problem = (code: string, about: typeof teams = []) => {
+    answers["/api/oncall/current/"] = {
+      teams: [],
+      mail_problems: code ? [{ code, teams: about }] : [],
+    }
   }
 
-  it("leads to the mail server", async () => {
-    problem("no_server")
-    show(<MailProblem />)
-    const link = await screen.findByRole("link", { name: "Mail server" })
-    expect(link.getAttribute("href")).toContain("/settings/email")
-  })
+  it.each(["no_server", "server_failing"])(
+    "%s: to the server",
+    async (code) => {
+      problem(code)
+      show(<MailProblem />)
+      const link = await screen.findByRole("link", { name: "Mail server" })
+      expect(link.getAttribute("href")).toContain("/settings/email")
+    }
+  )
 
-  it("leads to the channels, for who may see them", async () => {
-    problem("no_channel")
+  it("names the teams, and leads to the channels for who may see them", async () => {
+    problem("no_channel", teams)
     const shown = show(<MailProblem />)
     const link = await screen.findByRole("link", { name: "Channels" })
     expect(link.getAttribute("href")).toBe("/alerts?tab=channels")
+    screen.getByRole("link", { name: "Plant" })
     shown.unmount()
     denied.add("notificationchannel.view")
     show(<MailProblem />)
     await screen.findByRole("status")
-    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.queryByRole("link", { name: "Channels" })).toBeNull()
+  })
+
+  it("leads to the address of Danbyte", async () => {
+    problem("no_address")
+    show(<MailProblem />)
+    const link = await screen.findByRole("link", { name: "Address of Danbyte" })
+    expect(link.getAttribute("href")).toContain("/settings/network")
+  })
+
+  it("is on the page of its own team only", async () => {
+    problem("no_fallback", teams)
+    const shown = show(<MailProblem team="ot" />)
+    await screen.findByText("The fallback of this team can't be reached.")
+    shown.unmount()
+    show(<MailProblem team="net" />)
+    await waitFor(() => expect(apiMock).toHaveBeenCalled())
+    expect(screen.queryByRole("status")).toBeNull()
   })
 
   it("is not there when mail works", async () => {

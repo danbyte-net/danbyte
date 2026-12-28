@@ -87,7 +87,8 @@ def still_in(contact_id, teams, since, now) -> bool:
     if any(contact_id in (t.fallback_id, t.second_id) for t in teams):
         return True
     rules = roster.load(teams, since, max(now, since) + dt.timedelta(minutes=1)).rules
-    return any(contact_id in rules[t.pk].part_of(now) for t in teams)
+    return any(contact_id in rules[t.pk].part_of(now, t.fallback_id, t.second_id)
+               for t in teams)
 
 
 def _who(alert) -> str:

@@ -3,8 +3,11 @@ tenant's time, and why the address gets them."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from django.core import mail
+from django.test import override_settings
+from django.utils import timezone
 
 from api.models import Device, DeviceType, Manufacturer, Site
 from core.models import DeploymentSettings, TenantSettings
@@ -42,6 +45,38 @@ class ChannelMailTests(Base):
             "tenant": self.tenant, "target_ip": self.ip, "template": self.template,
             "kind": "icmp", "severity": "critical", "check_status": "down", "dedup_key": "k",
             "opened_at": AT, **kw})
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_without_a_mail_server_nothing_is_only_printed(self):
+        with mock.patch("core.email.send_mail") as send, self.assertLogs("monitoring", "ERROR"):
+            notify.notify_alert(self.alert(), "firing")
+            notify.notify_plain(self.channel, "Backup failed")
+            with self.assertRaisesMessage(RuntimeError, "There is no mail server."):
+                notify.send_test(self.channel)
+        send.assert_not_called()
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_error, "There is no mail server.")
+        self.assertIsNotNone(self.channel.last_error_at)
+
+    def test_the_test_of_a_channel_with_only_teams(self):
+        from api.models import Contact
+        from oncall.models import OnCallShift, OnCallTeam
+
+        self.channel.config = {}
+        self.channel.save()
+        anna, boss = (Contact.objects.create(tenant=self.tenant, name=n, email=f"{n}@x.test")
+                      for n in ("anna", "boss"))
+        team = OnCallTeam.objects.create(tenant=self.tenant, name="Net", fallback=boss)
+        self.channel.oncall_teams.set([team])
+        now = timezone.now()
+        OnCallShift.objects.create(
+            tenant=self.tenant, team=team, contact=anna, start=now - timedelta(hours=1),
+            end=now + timedelta(hours=1))
+        notify.send_test(self.channel)
+        self.assertEqual(mail.outbox[0].to, ["anna@x.test"])
+        Contact.objects.update(email="")
+        with self.assertRaisesMessage(RuntimeError, "Nobody is on call in the teams"):
+            notify.send_test(self.channel)
 
     def test_an_alert(self):
         notify.notify_alert(self.alert(), "firing")

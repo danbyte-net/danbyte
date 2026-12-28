@@ -6,6 +6,23 @@ icon: lucide/phone-call
 
 See who is on call, plan who is next, and send alerts to that person by mail. You find it under **Organization → On-call**.
 
+## Before you start {#before}
+
+| You need | Where |
+|---|---|
+| A mail server | [Settings → Email](../features/email.md) |
+| The address of Danbyte, for the button **Acknowledge** in the mails | [Settings → Network](../features/email.md#address-of-danbyte) |
+| An email address on each person, also the fallback | The contact |
+| Checks, and an alert rule that opens alerts | [Checks](checks.md) and [Alerts](alerts.md) |
+| A team | [Make a team](#make-a-team) |
+| An email channel with the team on it | [Mail alerts to the person on call](#mail) |
+
+Then [send a test](#test) to each person, also the fallback. For a test of everything, let a check fail on purpose, such as a ping to an address that nobody uses, and wait until the fallback got the mail too.
+
+**No mail for an alert?** Look at the channel: **Minimum severity**, **Only these statuses** and **Only for** can leave an alert out.
+
+**Wake up at night.** A mail makes little noise. Give the sender address of Danbyte a loud sound in the mail app of your phone, and let it through *Do not disturb*. To be called, use [PagerDuty](#in-pagerduty).
+
 ## See what is open {#work}
 
 The tab **Work** has what is open for your teams. It comes first when you may see problems or alerts of a team.
@@ -92,8 +109,14 @@ Mails about alerts and reported problems are always sent at once.
 You can also add the team to a channel you have, under **Monitoring → Alerts → Channels**.
 
 With several teams, make a channel for each.
+Only new alerts are sent. What is already open when you add the team stays where it is: acknowledge it under **Work**.
 
-A line on top of the on-call page says when no mails can go out, with a link to the place that fixes it.
+A line on top of the on-call page, and of the page of the team, says when alerts don't get through, with a link to the place that fixes it:
+
+- There is no mail server, or it hasn't answered for 5 minutes.
+- A team is on no channel.
+- The fallback of a team has no email address, or an account that is turned off.
+- The [address of Danbyte](../features/email.md#address-of-danbyte) is not set, so mails have no button **Acknowledge**.
 
 ### Send a test mail {#test}
 
@@ -107,11 +130,16 @@ The mail looks like one about an alert, and says that it is a test. You can send
 |---|---|
 | **Fix this**: The contact has no email address | Add one to the contact |
 | **Fix this**: The Danbyte account is turned off | Turn it on, or take the person out of the team |
+| **Fix this**: The Danbyte account may not open this tenant | Give the account the tenant again, or take the person out of the team |
 | **Fix this**: No email channel sends to this team | [Add the team to a channel](#mail). A test goes out anyway |
-| **Fix this**: Email is turned off in the settings | [Set up email](../features/email.md) |
+| **Fix this**: Email is not set up in the settings | [Set up email](../features/email.md) |
 | **Info**: Not on call now, Away, Outside the hours of the team | Nothing. It only says why an alert would not go there at this moment |
 
 No setting under **Preferences** turns off the mails about alerts.
+
+### What doesn't go to a team
+
+Warnings that are not alerts go only to the other **Recipients** of a channel: a prefix that fills up, a port that is too busy, new vulnerabilities, a failed backup. Add an address for them.
 
 ### In Microsoft Teams
 
@@ -138,6 +166,8 @@ Example: Anna is on call in week 1 with Carla on standby, and Bo in week 2 with 
 
 The mails stop when somebody acknowledges the alert, when it is resolved, and while it is silenced or in maintenance.
 When a silence ends and the alert is still open, they start again with the person on call.
+When a new turn starts and nobody has acknowledged, they start again with the person on call now. This happens once for each alert.
+When it is resolved, those who got a mail hear of it, but not outside the hours of a team that waits, and not after their turn. That mail comes up to 5 minutes later, so several alerts are in one.
 When a mail can't be sent, the next person gets it at once. If it reaches nobody, Danbyte tries again every hour.
 
 ### Acknowledge from the mail
@@ -156,7 +186,7 @@ The link ends when the alerts are resolved, and after 7 days at the latest.
 | **Sending** | On its way, or tried again |
 | **Sent** | The mail server took it |
 | **Failed** | It couldn't be sent. The line under it says why |
-| **Skipped** | The person has no email address, or the account is turned off |
+| **Skipped** | It wasn't sent. The line under it says why, for example no email address, or no longer on call |
 
 ## Get the problems users report
 
@@ -257,7 +287,7 @@ It also ends when your account is turned off, or when you may no longer see on-c
 
 When there are several at the same time, a cover goes before a shift, and a shift before the rotation.
 
-Time away counts in every team the person is in. Only when people [say it themselves](#cant) it is for one team.
+Time away counts in every team the person is in. Only when people [say it themselves](#cant) it is for one team. Give the fallback of a team somebody who covers: without one, the fallback still gets the mails.
 
 ## When nobody is on call
 
@@ -269,6 +299,7 @@ Time away counts in every team the person is in. Only when people [say it themse
 | **Away** | The person is away and nobody covers |
 | **No email** | The contact has no email address |
 | **Account turned off** | The person's Danbyte account is turned off |
+| **No access to this tenant** | The person's Danbyte account may not open this tenant any more |
 
 ## The badge in the top bar
 

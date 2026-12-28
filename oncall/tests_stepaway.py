@@ -114,6 +114,22 @@ class StepAwayTests(AwayBase):
         self.assertEqual(self.who(self.form()), [("Boss", "fallback", "away")])
         self.go()
 
+    def test_the_one_who_covers_for_the_fallback_gets_the_alerts(self):
+        self.no_standby()
+        dora = self.contact("Dora")
+        OnCallAbsence.objects.create(tenant=self.tenant, contact=self.boss, cover=dora,
+                                     start=timezone.now() - HOUR, end=self.end + HOUR)
+        self.assertEqual(self.who(self.form()), [("Dora", "fallback", "")])
+        self.go()
+        self.assertEqual(self.now()["fallback"]["name"], "Dora")
+
+    def test_the_standby_is_who_to_call_when_the_person_on_call_has_no_email(self):
+        self.assertFalse(self.now()["uses_standby"])
+        Contact.objects.filter(pk=self.first.pk).update(email="")
+        now = self.now()
+        self.assertEqual((now["state"], now["uses_standby"], now["standby"]["name"]),
+                         ("gap", True, "Carla"))
+
     def test_the_standby_can_step_away_as_well(self):
         self.go()
         user = self.person("carla", VIEW)

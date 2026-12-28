@@ -177,10 +177,9 @@ def _floorplan(ctx):
 
 
 def _email(ctx):
-    from .effective_settings import effective_email
+    from .effective_settings import mail_works
 
-    row = effective_email(ctx.tenant)
-    return bool(row.email_enabled and (row.smtp_host or "").strip())
+    return mail_works(ctx.tenant)
 
 
 def _address(ctx):

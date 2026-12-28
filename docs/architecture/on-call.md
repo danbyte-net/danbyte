@@ -54,7 +54,7 @@ The hours of a team follow the same rule. `instant()` is the only place that tur
 
 ## Gaps {#gaps}
 
-A gap is time in the hours of the team when nobody can be reached: `nobody`, `away`, `account_off` or `no_email`.
+A gap is time in the hours of the team when nobody can be reached: `nobody`, `away`, `account_off`, `no_access` (the account lost the tenant, so it doesn't get its alerts either) or `no_email`.
 
 Somebody who is away is passed over, because that is planned. Somebody without an email address or with a login that is turned off is **not**. The turn becomes a gap, and it shows. Otherwise the next person would be on call without knowing it.
 
@@ -81,17 +81,18 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 |---|---|---|
 | 1 | The person on call | At once |
 | 2 | The standby of the turn (`OnCallMember.standby`), or who covers for them | `step_minutes` after the mail of step 1 was sent |
-| 3 | The second: `OnCallTeam.second`, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
-| 4 | The fallback | `step_minutes` after step 3. Then it is done |
+| 3 | The second: `OnCallTeam.second` or who covers for them, or the next in the rotation who isn't away. Nobody with `skip_second` | `step_minutes` after step 2 |
+| 4 | The fallback, or who covers for them | `step_minutes` after step 3. Then it is done |
 
-- After a handover, the person on call now is asked first at the next step.
+- When the turn changes and nobody has acknowledged, the steps start again with the person on call now, in a new round. Once for each alert and team (`OnCallAlert.handed_over`), and only for an alert that opened in the turn that just ended, so an alert that nobody takes doesn't come back every morning. Closed hours and gaps in between don't count as a turn. Problems that a user reported don't do this.
 - A gap goes to the standby and then to step 4. A team outside its hours that uses its fallback starts at step 4. A team that waits starts at step 1 when its hours start.
+- A chosen second who is away without a cover is passed over. A fallback who is away without a cover is asked all the same, as nobody comes after them.
 - A step without anybody is passed over: the one after it comes at that moment.
 - Somebody without an address, or with an account that is off, is skipped, and the row says why. The next step follows at once.
 - A step to a person who already got that alert at the same step from another team is skipped.
 - Nobody gets reminders through on-call. The other recipients of the channel keep theirs.
 
-Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over.
+Every minute, `alert_maintenance` looks at all open rows. They stop when the alert is acknowledged, silenced, in maintenance, flapping or explained by a root cause, when monitoring of the address is paused, or when the team is on no mail channel any more. When that is over and the alert is still open, they start again at step 1, in a new `round`. A resolved alert is closed, and those who got a mail about it hear that it is over: not outside the hours of a team that waits, and not who was asked as the person on call or the standby and isn't any more.
 
 A problem that a user reported goes through the same steps, without a channel. What is different is in [Problems](problems.md#on-call).
 
@@ -106,7 +107,7 @@ Planning and sending are apart, so nothing is locked while a mail server answers
 3. **Send**, outside any transaction: one mail with all of it.
 4. **Write down** the result. The time until the next step starts here.
 
-A person gets one mail a minute. What comes in between waits for the next one. A test mail doesn't count. A mail about only [reported problems](problems.md#on-call) doesn't hold up one about an alert.
+A person gets one mail a minute. What comes in between waits for the next one. That an alert is over waits up to 5 minutes for others, unless another mail goes to that person before that. A test mail doesn't count. A mail about only [reported problems](problems.md#on-call) doesn't hold up one about an alert.
 
 Two workers can't send a step twice: the lock is held while a step is planned and while it is claimed, and a unique constraint on alert (or problem), team, round and step refuses a second one.
 
@@ -115,8 +116,10 @@ Two workers can't send a step twice: the lock is held while a step is planned an
 | The process dies between claim and result | After 5 minutes the message is sent again. **If it died after the mail server took the mail, the person gets it twice.** That is on purpose: the other choice is an alert that nobody gets. After 3 times it has failed |
 | The mail server refuses the address or the mail for good (5xx) | `failed`. The next person is asked at once |
 | It refuses it for now (4xx), or something unknown goes wrong | Again the next minute, 3 times. Then `failed` |
-| The server can't be reached, refuses the login, or doesn't support the encryption that is set | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once |
+| The server can't be reached, refuses the login, or doesn't support the encryption that is set | Again every minute, as long as the alert is open. The steps go on in time, so once it answers, several people can get the alert at once. See below for who is off duty by then |
 | Nobody of the team could be reached | The steps start again after an hour, until somebody got the alert or it is over |
+
+**What waited is looked at again.** A message that is more than a minute old is checked before it is claimed (`_outdated`). When its team waits for its hours by now, or its person was asked as on call or standby and isn't any more, it is `skipped`. The steps of that alert then start again with who is on call now, in a new round, and what else waited for them is `skipped` too. Not when that person already has the alert: then only the next step comes at once. Each look takes messages out of the queue and adds none that are old enough to be looked at, so it ends.
 
 The ordinary recipients of the channel get their mail as before. An address that just got the same alert as the person on call is left out of it.
 
@@ -128,12 +131,14 @@ The ordinary recipients of the channel get their mail as before. An address that
 
 | `code` | `blocks` | |
 |---|---|---|
-| `no_server`, `no_channel`, `account_off`, `no_email` | Yes | No alert gets there until it is fixed |
+| `no_server`, `no_channel`, `account_off`, `no_access`, `no_email` | Yes | No alert gets there until it is fixed |
 | `away`, `off_hours`, `not_now` | No | Not at this moment. `until` is when that changes |
 
 - Only somebody of the team can be picked, by the same rule as for a take-over. Everybody else gets the same answer as an id that doesn't exist.
 - `away` is only told to who may view absences. Who may not reads `not_now`.
 - The name of the sender is in the mail, or "Another user" when the reader may not see that person.
+- The line on top of the on-call page comes from `mail_problems` in `alerts_api.py`. `effective_settings.mail_works` says whether mail can be sent: it is on, and there is a server or an `EMAIL_BACKEND` that doesn't only print or save. The same function stops alert mails and tests, so nothing that was only printed counts as sent.
+- `NotificationChannel.last_error` is why the last message of a channel failed, of any kind. It has our own sentence or the reply of the mail server, never the address or token of a receiver.
 - One test a minute to a person and five to a team, counted in `AlertDelivery` under a lock on the team.
 
 ## Microsoft Teams {#teams}

@@ -146,7 +146,15 @@ export function OnCallNowPerson({
 }: {
   team: Pick<OnCallNowTeam, "state" | "contact" | "reason"> &
     Partial<
-      Pick<OnCallNowTeam, "fallback" | "uses_fallback" | "cover" | "away">
+      Pick<
+        OnCallNowTeam,
+        | "fallback"
+        | "uses_fallback"
+        | "standby"
+        | "uses_standby"
+        | "cover"
+        | "away"
+      >
     >
 }) {
   if (team.state === "on" && team.contact)
@@ -165,6 +173,8 @@ export function OnCallNowPerson({
       contact: team.contact,
       fallback: team.fallback,
       uses_fallback: !!team.uses_fallback,
+      standby: team.standby,
+      uses_standby: team.uses_standby,
     })
   return (
     <span className="inline-flex items-center gap-2">
@@ -177,7 +187,9 @@ export function OnCallNowPerson({
       )}
       {reach && (
         <span>
-          <span className="text-muted-foreground">Fallback:</span>{" "}
+          <span className="text-muted-foreground">
+            {team.uses_standby ? "Standby:" : "Fallback:"}
+          </span>{" "}
           <OnCallPerson contact={reach} />
         </span>
       )}

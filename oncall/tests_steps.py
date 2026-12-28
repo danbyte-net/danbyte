@@ -28,8 +28,16 @@ from monitoring.models import (
     Silence,
 )
 
+from . import schedule as sc
 from . import steps
-from .models import AlertDelivery, OnCallAlert, OnCallMember, OnCallTeam, OnCallTurn
+from .models import (
+    AlertDelivery,
+    OnCallAlert,
+    OnCallMember,
+    OnCallShift,
+    OnCallTeam,
+    OnCallTurn,
+)
 from .tests_api import Base
 
 MIN = dt.timedelta(minutes=1)
@@ -147,6 +155,71 @@ class StepTests(Alerts):
         self.later(16)
         self.assertEqual(self.to(), ["anna", "carla"])
 
+    def handover(self, minutes, *people):
+        """Each is on call for so many minutes, Anna first."""
+        self.net.shifts.all().delete()
+        for n, who in enumerate(people):
+            s = self.person_on(self.net, who)
+            OnCallShift.objects.filter(pk=s.pk).update(
+                start=self.now + (n * minutes - 90 * (not n)) * MIN,
+                end=self.now + (n + 1) * minutes * MIN)
+
+    def test_a_new_turn_starts_the_steps_again_once(self):
+        carla, dora = self.contact("Carla"), self.contact("Dora")
+        self.handover(120, self.anna, carla, dora)
+        a = self.alert()
+        self.begin(a)
+        for m in (16, 32, 60, 119):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "bo", "boss"])
+        self.later(121)
+        self.assertIn("You are on call for Network.", mail.outbox[0].body)
+        self.assertIn("/acknowledge#", mail.outbox[0].body)
+        self.assertEqual(self.to(), ["carla"])
+        for m in (137, 153, 200, 239):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "boss"])
+        # Not at every handover.
+        for m in (241, 257, 300):
+            self.later(m)
+        self.assertEqual(self.to(), [])
+
+    def test_a_new_turn_and_an_alert_somebody_has(self):
+        carla = self.contact("Carla")
+        self.handover(120, self.anna, carla)
+        a = self.alert()
+        self.begin(a)
+        set_acknowledged(a, True, actor=self.admin)
+        self.later(121)
+        self.assertEqual(self.to(), ["anna"])
+        # Taken back in the new turn: Carla is asked for that, and only once.
+        set_acknowledged(a, False, actor=self.admin)
+        self.later(130)
+        self.later(131)
+        self.later(132)
+        self.assertEqual(self.to(), ["carla"])
+
+    def test_the_same_person_again_after_the_closed_hours(self):
+        a = self.alert()
+        self.begin(a)
+        self.assertEqual(self.to(), ["anna"])
+        row, day = OnCallAlert.objects.get(), 24 * 60
+        spans = [sc.Span(self.now - MIN, self.now + 60 * MIN, sc.ON, self.anna.pk),
+                 sc.Span(self.now + 60 * MIN, self.now + day * MIN, sc.OFF_HOURS),
+                 sc.Span(self.now + day * MIN, self.now + 2 * day * MIN, sc.ON, self.anna.pk)]
+        moment = self.now + (day + 1) * MIN
+        real = steps.roster.spans
+
+        def fake(teams, start, end, now):
+            return real(teams, start, end, now)[0], {self.net.pk: spans}
+
+        with mock.patch("oncall.steps.roster.spans", side_effect=fake):
+            self.assertEqual(steps._new_turn([row], moment), [])
+            # Somebody else on the next day.
+            spans[2] = sc.Span(spans[2].start, spans[2].end, sc.ON, self.bo.pk)
+            self.assertEqual(steps._new_turn([row], moment), [row])
+        self.assertTrue(OnCallAlert.objects.get().handed_over)
+
     def test_somebody_away_is_not_the_second(self):
         from .models import OnCallAbsence
 
@@ -158,6 +231,48 @@ class StepTests(Alerts):
         self.begin(self.alert())
         self.later(16)
         self.assertEqual(self.to(), ["anna", "carla"])
+
+    def away(self, contact, cover=None):
+        from .models import OnCallAbsence
+
+        return OnCallAbsence.objects.create(
+            tenant=self.tenant, contact=contact, cover=cover,
+            start=self.now - 9 * MIN, end=self.now + 900 * MIN)
+
+    def test_a_chosen_second_who_is_away(self):
+        carla, dora = self.contact("Carla"), self.contact("Dora")
+        self.net.second = carla
+        self.net.save()
+        away = self.away(carla, dora)
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "dora"])
+        # Without a cover the fallback comes right after.
+        away.cover = None
+        away.save()
+        Alert.objects.all().delete()
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "boss"])
+
+    def test_a_fallback_who_is_away(self):
+        self.net.skip_second = True
+        self.net.save()
+        away = self.away(self.boss, self.bo)
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "bo"])
+        self.assertEqual(
+            self.get("/api/oncall/current/")["teams"][0]["fallback"]["name"], "Bo")
+        # Nobody comes after them, so without a cover they are asked.
+        away.cover = None
+        away.save()
+        Alert.objects.all().delete()
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "boss"])
 
     def test_acknowledged_stops_and_taken_back_starts_again(self):
         a = self.alert()
@@ -178,10 +293,59 @@ class StepTests(Alerts):
         self.assertEqual(self.to(), ["anna", "bo"])
         self.resolve(a)
         self.later(18)
+        self.assertEqual(self.to(), [])
+        self.later(24)
         self.assertIn("This alert is over.", mail.outbox[0].body)
         self.assertNotIn("/acknowledge", mail.outbox[0].body)
         self.assertEqual(sorted(self.to()), ["anna", "bo"])
         self.later(40)
+        self.assertEqual(self.to(), [])
+
+    def test_the_end_of_several_alerts_is_one_mail(self):
+        alerts = [self.alert() for _ in range(3)]
+        self.begin(*alerts)
+        self.assertEqual(self.to(), ["anna"])
+        for n, a in enumerate(alerts):
+            self.resolve(a)
+            self.later(2 + n)
+        self.assertEqual(self.to(), [])
+        self.later(8)
+        self.assertEqual(self.to(), ["anna"])
+        self.later(20)
+        self.assertEqual(self.to(), [])
+        self.assertEqual(
+            AlertDelivery.objects.filter(reason="resolved", status="sent").count(), 3)
+
+    def test_the_end_of_an_alert_goes_along_with_a_new_one(self):
+        a = self.alert()
+        self.begin(a)
+        self.resolve(a)
+        self.later(2)
+        self.assertEqual(self.to(), ["anna"])
+        steps.begin(self.tenant.pk, [self.alert()])
+        self.later(4)
+        self.assertEqual(self.to(), ["anna"])
+        self.later(12)
+        self.assertEqual(self.to(), [])
+
+    def test_resolved_does_not_go_to_who_is_off_duty(self):
+        carla = self.contact("Carla")
+        a, b = self.alert(), self.alert()
+        self.begin(a, b)
+        self.later(16)
+        self.assertEqual(self.to(), ["anna", "bo"])
+        self.shift(self.net, carla, start=0, end=9, is_cover=True)
+        self.resolve(a)
+        self.later(18)
+        self.later(24)
+        # Bo was asked as the second; the turn of Anna is over.
+        self.assertEqual([m for m in self.to() if m != "carla"], ["bo"])
+        # The hours of the team win.
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        self.resolve(b)
+        self.later(30)
+        self.later(60)
         self.assertEqual(self.to(), [])
 
     def test_resolved_before_the_mail_went_out_tells_nobody(self):
@@ -254,6 +418,18 @@ class StepTests(Alerts):
         self.begin(self.alert())
         self.later(16)
         self.assertEqual(self.to(), ["anna", "boss"])
+
+    def test_an_account_that_lost_the_tenant(self):
+        user = self.person("anna")
+        Contact.objects.filter(pk=self.anna.pk).update(user=user)
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["anna"])
+        user.profile.tenants.clear()
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["boss"])
+        self.assertEqual(AlertDelivery.objects.get(status="skipped").error,
+                         "The account may not open this tenant.")
+        self.assertEqual(self.get("/api/oncall/gaps/")[0]["reason"], "no_access")
 
     def test_outside_the_hours(self):
         self.net.hours, self.net.outside_hours = NIGHT, "fallback"
@@ -328,7 +504,7 @@ class ManyTests(Alerts):
         with CaptureQueriesContext(connection) as q:
             self.later(20)
         self.assertEqual(sorted(self.to()), ["bo", "boss"])
-        self.assertLess(len(q), 90)
+        self.assertLess(len(q), 105)
 
     def test_the_engine_asks_once_for_a_batch(self):
         with mock.patch.object(steps, "_begin", wraps=steps._begin) as begin, \
@@ -533,6 +709,73 @@ class FailureTests(Alerts):
         self.later(25)
         self.assertEqual(self.to(), ["bo"])
 
+    def test_after_an_outage_the_one_on_call_by_then_is_asked(self):
+        carla, a = self.contact("Carla"), self.alert()
+        with self.failing(ConnectionRefusedError("refused")):
+            self.begin(a)
+            for m in (16, 32, 48):
+                self.later(m)
+        self.assertEqual(self.rows(), [
+            ("Anna", "on_call", "queued"), ("Bo", "second", "queued"),
+            ("Boss", "fallback", "queued")])
+        self.person_on(self.net, carla, cover=True)
+        self.later(60)
+        self.assertEqual(self.to(), ["carla"])
+        self.assertEqual(
+            set(AlertDelivery.objects.filter(status="skipped").values_list("error", flat=True)),
+            {"Not sent: no longer on call.", "Not sent: asked again."})
+        # From there as always, and each once.
+        for m in (61, 62, 76, 92, 108, 200):
+            self.later(m)
+        self.assertEqual(self.to(), ["anna", "boss"])
+
+    def test_after_an_outage_the_hours_of_the_team_win(self):
+        with self.failing(ConnectionRefusedError("refused")):
+            self.begin(self.alert())
+            self.later(16)
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        for m in (20, 21, 40):
+            self.later(m)
+        self.assertEqual(self.to(), [])
+        self.net.hours = {}
+        self.net.save()
+        OnCallAlert.objects.update(next_at=self.now + 50 * MIN)
+        self.later(50)
+        self.later(51)
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_who_has_it_is_not_asked_again_after_an_outage(self):
+        carla = self.contact("Carla")
+        OnCallMember.objects.update(standby=carla)
+        self.net.shifts.all().delete()
+        self.begin(self.alert())
+        [on_call] = self.to()
+        with self.failing(ConnectionRefusedError("refused")):
+            self.later(16)
+        self.assertEqual(self.rows()[-1], ("Carla", "standby", "queued"))
+        OnCallMember.objects.update(standby=None)
+        self.later(20)
+        self.later(21)
+        self.assertNotIn("carla", got := self.to())
+        self.assertNotIn(on_call, got)
+        self.assertEqual(len(got), 1)
+
+    def test_a_resolved_mail_that_waited_does_not_go_outside_the_hours(self):
+        a = self.alert()
+        self.begin(a)
+        self.assertEqual(self.to(), ["anna"])
+        self.resolve(a)
+        with self.failing(ConnectionRefusedError("refused")):
+            self.later(5)
+            self.later(12)
+        self.net.hours, self.net.outside_hours = NIGHT, "wait"
+        self.net.save()
+        self.later(20)
+        self.assertEqual(self.to(), [])
+        self.assertEqual(AlertDelivery.objects.get(reason="resolved").error,
+                         "Not sent: outside the hours of the team.")
+
     def test_a_stop_between_the_claim_and_the_mail_loses_nothing(self):
         a = self.alert()
         steps.begin(self.tenant.pk, [a])
@@ -600,13 +843,21 @@ class RootCauseTests(Alerts):
         self.assertIn("core-1 is down.", mail.outbox[0].body)
         self.assertNotIn("/acknowledge", mail.outbox[0].body)
         self.assertEqual(self.to(), ["anna"])
+        self.tell(inc, "resolved")
+        self.assertEqual(self.to(), [])  # within the same minute
+        self.later(6)
+        self.assertIn("core-1 is up again.", mail.outbox[0].body)
+        self.assertEqual(self.to(), ["anna"])
+
+    def test_its_end_does_not_go_to_who_is_off_duty(self):
+        inc = self.incident()
+        self.tell(inc, "opened")
+        self.assertEqual(self.to(), ["anna"])
         self.net.shifts.all().delete()
         self.person_on(self.net, self.bo)
         self.tell(inc, "resolved")
-        self.assertEqual(self.to(), [])  # within the same minute
-        self.later(2)
-        self.assertIn("core-1 is up again.", mail.outbox[0].body)
-        self.assertEqual(self.to(), ["anna"])
+        self.later(9)
+        self.assertEqual(self.to(), [])
 
     def test_the_end_of_one_nobody_heard_of(self):
         self.tell(self.incident(), "resolved")

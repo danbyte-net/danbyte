@@ -45,7 +45,8 @@ def instead(team, before, after, who, start, end) -> list[dict]:
                 contact, problem = s.contact, ""
                 role = "standby" if after.standby(s.start) == contact else "cover"
             else:
-                contact, role = team.fallback_id, "fallback"
+                contact, reason = steps.who_now(team, after, s, s.start)
+                role = "standby" if reason == Delivery.STANDBY else "fallback"
                 problem = after.unreachable.get(contact) or (sc.AWAY if any(
                     a.contact == contact and a.start < s.end and a.end > s.start
                     for a in after.absences) else "")

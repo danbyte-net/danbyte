@@ -28,7 +28,8 @@ export interface OnCallContact {
 }
 
 export type OnCallState = "on" | "gap" | "off_hours"
-export type OnCallReason = "account_off" | "no_email" | "away" | "nobody"
+export type OnCallReason =
+  "account_off" | "no_access" | "no_email" | "away" | "nobody"
 export type OnCallSource = "rotation" | "shift" | "cover" | "away_cover"
 
 export interface OnCallNext {
@@ -240,6 +241,8 @@ export interface OnCallGap {
   reason: OnCallReason
   contact: OnCallContact | null
   fallback: OnCallContact
+  /** Why the fallback can't be reached either. */
+  fallback_reason?: OnCallReason | null
 }
 
 export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
@@ -251,10 +254,19 @@ export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {
   reason: OnCallReason | null
   /** Outside the hours, and alerts go to the fallback. */
   uses_fallback: boolean
+  /** Nobody can be reached who is on call, and alerts go to the standby. */
+  uses_standby?: boolean
   fallback: OnCallContact
   /** The rotation that counts now, of a team with several. */
   rotation?: string
   next: OnCallNext | null
+}
+
+/** Without teams it is about all of them. */
+export interface OnCallMailProblem {
+  code:
+    "no_server" | "server_failing" | "no_channel" | "no_fallback" | "no_address"
+  teams: OnCallTeamMini[]
 }
 
 export interface OnCallNow {
@@ -263,8 +275,8 @@ export interface OnCallNow {
   active: boolean
   teams: OnCallNowTeam[]
   mail_ready?: boolean
-  /** Why alerts reach nobody by mail; empty when they do. */
-  mail_problem?: "" | "no_server" | "no_channel"
+  /** What keeps alerts from people. */
+  mail_problems?: OnCallMailProblem[]
   /** What is open for the teams the reader is in, up to 100 of each. Null when
    * they are in none. */
   open_work?: { problems: number; alerts: number } | null
@@ -376,6 +388,7 @@ export interface OnCallReachReason {
     | "no_server"
     | "no_channel"
     | "account_off"
+    | "no_access"
     | "no_email"
     | "away"
     | "off_hours"
@@ -396,6 +409,7 @@ export interface OnCallReach extends OnCallContact {
 
 const REASONS: Record<OnCallReason, string> = {
   account_off: "Account turned off",
+  no_access: "No access to this tenant",
   no_email: "No email",
   away: "Away",
   nobody: "Nobody planned",
@@ -445,11 +459,13 @@ export function reachText(
 ): string {
   switch (code) {
     case "no_server":
-      return "Email is turned off in the settings."
+      return "Email is not set up in the settings."
     case "no_channel":
       return "No email channel sends to this team."
     case "account_off":
       return "The Danbyte account is turned off."
+    case "no_access":
+      return "The Danbyte account may not open this tenant."
     case "no_email":
       return "The contact has no email address."
     case "away":
@@ -595,12 +611,21 @@ export function sortNow(teams: readonly OnCallNowTeam[]): OnCallNowTeam[] {
   )
 }
 
-/** Who to call for a team now: the person on call, or the fallback when
- * there is nobody. Null while alerts wait for the hours to start. */
+/** Who to call for a team now: the person on call, or the standby or fallback
+ * when there is nobody. Null while alerts wait for the hours to start. */
 export function reachNow(
-  t: Pick<OnCallNowTeam, "state" | "contact" | "fallback" | "uses_fallback">
+  t: Pick<
+    OnCallNowTeam,
+    | "state"
+    | "contact"
+    | "fallback"
+    | "uses_fallback"
+    | "standby"
+    | "uses_standby"
+  >
 ): OnCallContact | null {
   if (t.state === "on") return t.contact
+  if (t.uses_standby && t.standby) return t.standby
   return t.state === "gap" || t.uses_fallback ? t.fallback : null
 }
 

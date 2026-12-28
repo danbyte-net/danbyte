@@ -19356,8 +19356,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19385,8 +19383,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19426,8 +19422,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19466,8 +19460,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19486,8 +19478,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -91258,8 +91248,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91281,8 +91269,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91316,8 +91302,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91350,8 +91334,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -91376,8 +91358,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -91424,8 +91404,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -141681,6 +141659,16 @@ components:
           readOnly: true
           description: 'PagerDuty: why acknowledgements can''t be read from there
             now.'
+        last_error:
+          type: string
+          readOnly: true
+          description: Why the last message of this channel wasn't sent; empty when
+            it was.
+        last_error_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         auto_created:
           type: boolean
           readOnly: true
@@ -141699,6 +141687,8 @@ components:
       - created_at
       - id
       - kind
+      - last_error
+      - last_error_at
       - name
       - oncall_teams
       - roles

@@ -23,6 +23,7 @@ import ipaddress
 import logging
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -81,6 +82,13 @@ class ReceiverUnreachable(ConnectionError):
     """No answer from the receiver; the message has the URL masked."""
 
 
+class NoMailServer(RuntimeError):
+    """The mail would only be printed (:func:`core.effective_settings.has_mail_server`)."""
+
+    def __init__(self):
+        super().__init__("There is no mail server. Set one up in the email settings.")
+
+
 def _redact_url(text: str, url: str) -> str:
     """``text`` with the URL, its path and query, and any userinfo masked."""
     from urllib.parse import urlsplit
@@ -94,7 +102,59 @@ def _redact_url(text: str, url: str) -> str:
     return text
 
 
-def _post(url: str, **kwargs):
+class TelegramRefused(RuntimeError):
+    """Telegram said no, or the channel misses something. The text has no token."""
+
+
+def _fault(exc: Exception) -> str:
+    """What the channel shows of ``exc``. Only what can't hold an address or a
+    token of the receiver: a connection error quotes them."""
+    from core.email import SMTP_EXPECTED_ERRORS, describe_smtp_error
+
+    if isinstance(exc, NoMailServer):
+        return "There is no mail server."
+    if isinstance(exc, ReceiverUnreachable):
+        return "The receiver can't be reached."
+    if isinstance(exc, (DeliveryError, TelegramRefused)):
+        return str(exc)
+    if isinstance(exc, SMTP_EXPECTED_ERRORS):
+        return describe_smtp_error(exc)
+    return "The message couldn't be sent. Send test says why."
+
+
+def _note(channel, text: str) -> None:
+    """Keep why the last message of a channel failed. "" when it went out."""
+    from django.utils import timezone
+
+    from .models import NotificationChannel
+
+    rows = NotificationChannel.objects.filter(pk=channel.pk)
+    if text:
+        rows.update(last_error=text[:300], last_error_at=timezone.now())
+    else:
+        rows.exclude(last_error="").update(last_error="", last_error_at=None)
+
+
+@contextmanager
+def _noted(channel):
+    """Around one send of ``channel``: :func:`_note` what came of it."""
+    try:
+        yield
+    except Exception as exc:
+        if channel is not None:
+            _note(channel, _fault(exc))
+        raise
+    if channel is not None:
+        _note(channel, "")
+
+
+def _post(url: str, channel=None, **kwargs):
+    """:func:`_post_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        return _post_once(url, **kwargs)
+
+
+def _post_once(url: str, **kwargs):
     """``safe_post`` that treats a non-2xx answer as a failure (#358). The
     URL stays out of every message: a Slack, Teams or Discord webhook URL is
     itself the credential, and a connection error quotes the path."""
@@ -211,7 +271,8 @@ def post_card(channel, text: str, mentions=(), *, path: str, action: str) -> Non
     dep = _deployment()
     url = channel.transport_config().get("url")
     if url:
-        _post(url, json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
+        _post(url, channel=channel,
+              json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
               timeout=_timeout(dep), proxies=_proxies(dep))
 
 
@@ -219,6 +280,12 @@ _TELEGRAM_API = "https://api.telegram.org"
 
 
 def _telegram_send(channel, text: str, timeout, proxies) -> None:
+    """:func:`_telegram_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        _telegram_once(channel, text, timeout, proxies)
+
+
+def _telegram_once(channel, text: str, timeout, proxies) -> None:
     """Send one plain-text message through the Telegram Bot API.
 
     Plain text, no ``parse_mode``: the summary carries device names and detail
@@ -237,14 +304,14 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
     token = str((channel.secrets or {}).get("bot_token") or "").strip()
     chat_id = str(cfg.get("chat_id") or "").strip()
     if not token or not chat_id:
-        raise RuntimeError("Telegram needs a bot token and a chat ID.")
+        raise TelegramRefused("Telegram needs a bot token and a chat ID.")
     payload: dict = {"chat_id": chat_id, "text": text}
     thread = cfg.get("message_thread_id")
     if thread not in (None, ""):
         try:
             payload["message_thread_id"] = int(thread)
         except (TypeError, ValueError) as exc:
-            raise RuntimeError("Telegram topic/thread ID must be a number.") from exc
+            raise TelegramRefused("Telegram topic/thread ID must be a number.") from exc
     try:
         resp = safe_post(
             f"{_TELEGRAM_API}/bot{token}/sendMessage",
@@ -261,8 +328,9 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
         detail = ""
         if isinstance(body, dict):
             detail = str(body.get("description") or "")
-        raise RuntimeError(
-            f"Telegram rejected the message: {detail or f'HTTP {resp.status_code}'}"
+        detail = (detail or f"HTTP {resp.status_code}").replace(token, "***")
+        raise TelegramRefused(
+            f"Telegram rejected the message: {detail}"
         )
     log.info("telegram %s → chat %s", channel.name, chat_id)
 
@@ -283,15 +351,15 @@ def _send_webhook(channel, events: list[dict]) -> None:
         "count": len(events),
         "transitions": events,
     }
-    resp = _post(url, json=payload, timeout=timeout)
+    resp = _post(url, channel=channel, json=payload, timeout=timeout)
     log.info("webhook %s → %s (%s changes)", channel.name, resp.status_code, len(events))
 
 
 def resolve_recipients(channel) -> list[str]:
     """Every email address a channel delivers to: its free-text
     ``config.recipients`` plus each subscription - a subscribed user's email, and
-    every member email of a subscribed group. Deduped, blanks dropped, order
-    stable (config first). Subscriptions only add *people*, so this is meaningful
+    every member email of a subscribed group, but for accounts that are turned
+    off. Deduped, blanks dropped, order stable (config first). Subscriptions only add *people*, so this is meaningful
     for email channels; other transports ignore it.
     """
     seen: set[str] = set()
@@ -308,9 +376,9 @@ def resolve_recipients(channel) -> list[str]:
     subs = channel.subscriptions.select_related("user", "group")
     for sub in subs:
         if sub.user_id:
-            _add(getattr(sub.user, "email", ""))
+            _add(sub.user.email if sub.user.is_active else "")
         elif sub.group_id:
-            for email in sub.group.user_set.exclude(email="").values_list(
+            for email in sub.group.user_set.filter(is_active=True).exclude(email="").values_list(
                 "email", flat=True
             ):
                 _add(email)
@@ -425,15 +493,24 @@ def status_changes_about(rows: list) -> About:
         action="Open its monitoring" if one else "Open monitoring")
 
 
-def _send_email(channel, rows: list) -> None:
+def _mail(channel, about: About, recipients: list[str], site=None) -> None:
+    """One mail to the addresses of a channel. Raises what went wrong."""
     from core import email as ek
+    from core.effective_settings import effective_email, has_mail_server
 
+    with _noted(channel):
+        if not has_mail_server(effective_email(channel.tenant_id, site)):
+            raise NoMailServer
+        ek.send_mail(channel_mail(channel, about), recipients, tenant=channel.tenant_id,
+                     site=site, fail_silently=False)
+
+
+def _send_email(channel, rows: list) -> None:
     recipients = resolve_recipients(channel)
     if not recipients:
         return
     # Raises on an SMTP failure so the change is sent again next run (#358).
-    ek.send_mail(channel_mail(channel, status_changes_about(_with_places(rows))), recipients,
-                 tenant=channel.tenant_id, fail_silently=False)
+    _mail(channel, status_changes_about(_with_places(rows)), recipients)
     log.info("email digest %s → %s recipients (%s changes)", channel.name, len(recipients), len(rows))
 
 
@@ -578,11 +655,15 @@ def _release(ch, now, since) -> None:
 
 def _send_claimed(ch, since, now, send) -> bool:
     """Claim the channel's window, run ``send()``, and release the claim if it
-    raises. False when another worker holds the window; re-raises a failure."""
+    raises. False when another worker holds the window; re-raises a failure.
+    Without a mail server the window is gone: the changes of weeks would go out
+    in one mail when there is one."""
     if not _claim(ch, now):
         return False
     try:
         send()
+    except NoMailServer:
+        raise
     except Exception:
         _release(ch, now, since)
         raise
@@ -697,11 +778,7 @@ def _send_status_digest(channel, rows: list, since, now) -> None:
     recipients = resolve_recipients(channel)
     if not recipients:
         return
-    from core import email as ek
-
-    rows = _with_places(rows)
-    ek.send_mail(channel_mail(channel, status_digest_about(rows, since, now)), recipients,
-                 tenant=channel.tenant_id, fail_silently=False)
+    _mail(channel, status_digest_about(_with_places(rows), since, now), recipients)
 
 
 def status_digest_about(rows: list, since, now) -> About:
@@ -839,9 +916,7 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
                 if about is None:
                     about = flapping_about(state, event, count=count,
                                            window_minutes=window_minutes, user=user)
-                from core.email import send_mail
-
-                send_mail(channel_mail(ch, about), recipients, tenant=ch.tenant_id)
+                _mail(ch, about, recipients)
             else:
                 continue
             told += 1
@@ -883,16 +958,14 @@ def notify_event(
 
                     _post(
                         url,
+                        channel=ch,
                         json={"channel": ch.name, "event": payload},
                         timeout=getattr(settings, "MONITORING_WEBHOOK_TIMEOUT", 5),
                     )
             elif ch.kind == "email":
                 recipients = resolve_recipients(ch)
                 if recipients:
-                    from core import email as ek
-
-                    ek.send_mail(channel_mail(ch, _filled(about, subject, body)), recipients,
-                                 tenant=tenant_id, site=site_id)
+                    _mail(ch, _filled(about, subject, body), recipients, site_id)
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("notify_event channel %s (%s) failed", ch.name, ch.kind)
 
@@ -929,21 +1002,19 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
         if kind == "email":
             recipients = resolve_recipients(channel)
             if recipients:
-                from core import email as ek
-
                 mail = _filled(about, subject, text)
                 if about is None:
                     mail.kicker = str(payload.get("kicker") or "Danbyte")
-                ek.send_mail(channel_mail(channel, mail), recipients, tenant=channel.tenant_id)
+                _mail(channel, mail, recipients)
         elif kind == "slack":
             if cfg.get("url"):
-                _post(cfg["url"], json={"text": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"text": body}, timeout=timeout, proxies=proxies)
         elif kind == "teams":
             if cfg.get("url"):
-                _post(cfg["url"], json=_teams_card(body), timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json=_teams_card(body), timeout=timeout, proxies=proxies)
         elif kind == "discord":
             if cfg.get("url"):
-                _post(cfg["url"], json={"content": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"content": body}, timeout=timeout, proxies=proxies)
         elif kind == "telegram":
             _telegram_send(channel, body, timeout, proxies)
         elif kind == "pagerduty":
@@ -951,6 +1022,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if key:
                 _post(
                     pagerduty.events_url(cfg),
+                    channel=channel,
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if payload.get("resolved") else "trigger",
@@ -969,6 +1041,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if cfg.get("url"):
                 _post(
                     cfg["url"],
+                    channel=channel,
                     json={"channel": channel.name, "event": {"subject": subject, "text": text, **payload}},
                     timeout=timeout,
                     proxies=proxies,
@@ -1317,22 +1390,23 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
 
     if kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
         recipients = _alert_recipients(channel, [alert], event) if eff.email_enabled else []
         if recipients:
-            send_mail(channel_mail(channel, alert_about(alert, event, ip)), recipients,
-                      tenant=channel.tenant_id)
+            _mail(channel, alert_about(alert, event, ip), recipients)
     elif kind == "slack":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"text": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json=_teams_alert(channel, text, url, [alert], event),
                 timeout=timeout,
                 proxies=proxies,
@@ -1340,7 +1414,9 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     elif kind == "discord":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"content": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
@@ -1352,6 +1428,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
             with reported(channel, alert, event):
                 _post(
                     pagerduty.events_url(cfg),
+                    channel=channel,
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1374,6 +1451,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
                 payload["url"] = url
             _post(
                 cfg["url"],
+                channel=channel,
                 json={"channel": channel.name, "alert": payload},
                 timeout=timeout,
                 proxies=proxies,
@@ -1554,6 +1632,7 @@ def _send_each_with_retry(channel, alerts: list, event: str) -> None:
         _wait(wait)
         waited += wait
         pending = [a for a, _ in retry]
+    _note(channel, _fault(failed[0][1]))
     reasons = sorted({str(exc) for _, exc in failed})
     raise DeliveryError(
         f"{len(failed)} of {len(alerts)} events were not delivered "
@@ -1578,33 +1657,33 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
         recipients = _alert_recipients(channel, alerts, event) if eff.email_enabled else []
         if recipients:
-            send_mail(channel_mail(channel, alert_group_about(alerts, event)), recipients,
-                      tenant=channel.tenant_id)
+            _mail(channel, alert_group_about(alerts, event), recipients)
     elif channel.kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json=_teams_alert(channel, text, url, alerts, event),
                 timeout=timeout,
                 proxies=proxies,
             )
     elif channel.kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
     elif channel.kind == "webhook":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json={
                     "channel": channel.name,
                     "event": event,
@@ -1872,7 +1951,6 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
     linked = f"{text}\n{url}" if url else text
     kind = ch.kind
     if kind == "email":
-        from core import email as ek
         from core.effective_settings import effective_email
 
         eff = effective_email(ch.tenant_id)
@@ -1884,18 +1962,17 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             recipients = [r for r in recipients if r.lower() not in already]
         if not (recipients and eff.email_enabled):
             return
-        ek.send_mail(channel_mail(ch, root_cause_about(incident, event, text, explained)),
-                     recipients, tenant=ch.tenant_id)
+        _mail(ch, root_cause_about(incident, event, text, explained), recipients)
     elif kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif kind == "teams":
         if cfg.get("url"):
-            _post(cfg["url"], json=_teams_alert(ch, text, url, (), event),
+            _post(cfg["url"], channel=ch, json=_teams_alert(ch, text, url, (), event),
                   timeout=timeout, proxies=proxies)
     elif kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif kind == "telegram":
         _telegram_send(ch, linked, timeout, proxies)
     elif kind == "pagerduty":
@@ -1906,6 +1983,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             return
         _post(
             pagerduty.events_url(cfg),
+            channel=ch,
             json={
                 "routing_key": key,
                 "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1926,7 +2004,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             body = {**payload, "summary": text}
             if url:
                 body["url"] = url
-            _post(cfg["url"], json={"channel": ch.name, **body}, timeout=timeout,
+            _post(cfg["url"], channel=ch, json={"channel": ch.name, **body}, timeout=timeout,
                   proxies=proxies)
 
 
@@ -1943,6 +2021,19 @@ def channel_test_about(alert) -> About:
     if not public_url():
         about.facts = [*about.facts, ("Links", f"{MISSING} Set it under {WHERE}.")]
     return about
+
+
+def _on_call_now(channel) -> list[str]:
+    """Who gets the alerts of a channel that only has on-call teams."""
+    from oncall import steps
+
+    teams = list(channel.oncall_teams.select_related("tenant"))
+    if not teams:
+        return []
+    found = steps.reached_now(teams)
+    if not found:
+        raise RuntimeError("Nobody is on call in the teams of this channel now.")
+    return [c.email for c in found]
 
 
 def send_test(channel) -> None:
@@ -1966,21 +2057,19 @@ def send_test(channel) -> None:
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)
         if not eff.email_enabled:
             raise RuntimeError(
                 "Email delivery is disabled (Settings → Email & Delivery)."
             )
-        recipients = resolve_recipients(channel)
+        recipients = resolve_recipients(channel) or _on_call_now(channel)
         if not recipients:
             raise RuntimeError(
                 "No recipients: add addresses or subscriptions to this channel."
             )
         # Not silent - a bad SMTP host/credential must surface.
-        send_mail(channel_mail(channel, channel_test_about(_Fake())), recipients,
-                  tenant=channel.tenant_id, fail_silently=False)
+        _mail(channel, channel_test_about(_Fake()), recipients)
         log.info("test email for channel %s → %s", channel.name, recipients)
         return
 

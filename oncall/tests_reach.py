@@ -7,6 +7,7 @@ import uuid
 from django.contrib.auth.models import User
 from django.core import mail
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 
 from api.models import Contact, Site
@@ -124,6 +125,20 @@ class ReachTests(Alerts):
         self.assertEqual((got["status"], got["error"]), ("failed", "Email is turned off."))
         self.assertEqual(mail.outbox, [])
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_a_mail_that_is_only_printed_is_not_sent(self):
+        self.assertEqual(self.get("/api/oncall/current/")["mail_problem"], "no_server")
+        got = self.send(self.anna)
+        self.assertEqual([r["code"] for r in got["reasons"]], ["no_server"])
+        self.assertEqual((got["status"], got["error"]), ("failed", "There is no mail server."))
+        AlertDelivery.objects.all().delete()
+        self.begin(self.alert())
+        self.assertFalse(AlertDelivery.objects.exists())
+        dep = DeploymentSettings.load()
+        dep.smtp_host = "mail.example"
+        dep.save()
+        self.assertEqual(self.reasons(self.anna), [])
+
     def test_outside_the_hours(self):
         self.net.hours = NIGHT
         self.net.save()
@@ -143,7 +158,7 @@ class ReachTests(Alerts):
         self.assertEqual(self.reasons(self.bo), [("not_now", False)])
 
     def test_the_personal_mail_settings_change_nothing(self):
-        user = User.objects.create_user("anna", password="x")
+        user = self.person("anna")
         self.change(self.anna, user=user)
         self.login(user)
         r = self.client.put("/api/me/prefs/", {"notify_problems": False}, format="json")
@@ -204,3 +219,21 @@ class ReachTests(Alerts):
                 self.get(self.url())
             counts.append(len(q))
         self.assertEqual(counts[0], counts[1])
+
+    def test_in_a_gap_the_standby_is_first_as_for_an_alert(self):
+        carla = self.contact("Carla")
+        self.net.shifts.all().delete()
+        OnCallMember.objects.update(standby=carla)
+        Contact.objects.filter(pk__in=[self.anna.pk, self.bo.pk]).update(email="")
+        roles = {p["name"]: p["role"] for p in self.get(self.url())["people"]}
+        self.assertEqual(roles, {"Anna": "", "Bo": "", "Boss": "fallback", "Carla": "first"})
+        self.begin(self.alert())
+        self.assertEqual(self.to(), ["carla"])
+
+    def test_who_covers_for_the_fallback(self):
+        dora = self.contact("Dora")
+        OnCallAbsence.objects.create(tenant=self.tenant, contact=self.boss, cover=dora,
+                                     start=self.now - HOUR, end=self.now + HOUR)
+        roles = {p["name"]: p["role"] for p in self.get(self.url())["people"]}
+        self.assertEqual((roles["Dora"], roles["Boss"]), ("fallback", ""))
+        self.assertEqual(self.send(dora)["status"], "sent")

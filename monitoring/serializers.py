@@ -1651,11 +1651,13 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
             "sites", "site_ids", "roles", "role_ids", "tags", "tag_ids",
             "oncall_teams", "oncall_team_ids", "oncall_turns", "oncall_problems",
             "bot_token", "bot_token_set", "url_set", "routing_key_set", "api_key_set",
-            "sync_error", "auto_created", "created_at", "updated_at",
+            "sync_error", "last_error", "last_error_at", "auto_created", "created_at",
+            "updated_at",
         ]
         read_only_fields = [
             "created_at", "updated_at", "status_change_last_run", "auto_created",
             "bot_token_set", "url_set", "routing_key_set", "api_key_set", "sync_error",
+            "last_error", "last_error_at",
         ]
 
     # config validation per transport: which key the channel needs to deliver.

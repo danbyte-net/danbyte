@@ -84,7 +84,7 @@ def _empty(book, now) -> set:
     out = set()
     for t in book.teams:
         rules = book.rules[t.pk]
-        people = rules.part_of(now) | {t.fallback_id, t.second_id} - {None}
+        people = rules.part_of(now, t.fallback_id, t.second_id)
         if not any(p in book.contacts and p not in rules.unreachable for p in people):
             out.add(t.pk)
     return out

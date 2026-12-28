@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from django.contrib.auth.models import Group, User
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from api.models import Site
@@ -184,3 +185,44 @@ class GatingTests(_Base):
         me = self.client.get("/api/me/").json()
         self.assertTrue(me["site_settings_enabled"])
         self.assertEqual(me["settings_sites"], [str(self.s1.id)])
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+class EmailWithoutServerTests(_Base):
+    """Email can't be turned on without a mail server, in any of the three places."""
+
+    def put(self, url, **data):
+        r = self.client.put(url, data, format="json")
+        return r.status_code, r.json()
+
+    def test_refused_in_all_three(self):
+        self.client.force_login(User.objects.create_superuser("root", password="x"))
+        self.client.post(f"/api/tenants/{self.tenant.id}/switch/")
+        for url in ("/api/deployment/email/", "/api/tenant-settings/",
+                    f"/api/sites/{self.s1.pk}/settings/"):
+            with self.subTest(url):
+                own = {} if "deployment" in url else {"override_email": True}
+                status, said = self.put(url, email_enabled=True, smtp_host="", **own)
+                self.assertEqual((status, list(said)), (400, ["smtp_host"]))
+                self.assertEqual(self.put(url, email_enabled=False, smtp_host="", **own)[0], 200)
+                if own:  # What it inherits counts, not what stands here.
+                    self.assertEqual(self.put(url, override_email=False, email_enabled=True)[0], 200)
+                self.assertEqual(
+                    self.put(url, email_enabled=True, smtp_host="mail.example", **own)[0], 200)
+
+    def test_the_test_mail_says_so(self):
+        self.client.force_login(User.objects.create_superuser("root", password="x"))
+        self.dep.smtp_host = ""
+        self.dep.save()
+        r = self.client.post("/api/deployment/email/test/", {"to": "a@x.example"}, format="json")
+        self.assertEqual((r.status_code, r.json()["error"]), (502, "There is no mail server."))
+
+    def test_what_is_there_from_before_can_be_saved(self):
+        self.client.force_login(User.objects.create_superuser("root", password="x"))
+        self.dep.email_enabled, self.dep.smtp_host = True, ""
+        self.dep.save()
+        url = "/api/deployment/email/"
+        self.assertEqual(self.put(url, email_enabled=True, smtp_host="", webhook_timeout=9)[0], 200)
+        self.assertEqual(self.put(url, email_from="a@x.example", smtp_host="")[0], 400)
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend"):
+            self.assertEqual(self.put(url, email_from="a@x.example")[0], 200)

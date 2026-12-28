@@ -164,7 +164,7 @@ class LinkTests(Alerts):
         self.ended()
 
     def test_the_account_is_off(self):
-        user = User.objects.create_user("anna", email="anna@example.com")
+        user = self.person("anna")
         Contact.objects.filter(pk=self.anna.pk).update(user=user)
         self.assertEqual(self.ask(LOOK).status_code, 200)
         user.is_active = False

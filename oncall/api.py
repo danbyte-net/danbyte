@@ -895,10 +895,15 @@ def gaps(request):
     found = roster.load(teams, now, end)
     rows = [(t, s) for t in teams for s in found.rules[t.pk].spans(now, end) if s.state == sc.GAP]
     rows.sort(key=lambda r: r[1].start)
+
+    def last(team, span):
+        return found.contacts[found.rules[team.pk].last_resort(team.fallback_id, span.start)]
+
     return Response([{
         "team": {"id": str(t.pk), "name": t.name, "color": t.color},
         "start": s.start, "end": s.end, "reason": s.reason,
-        "contact": found.person(s.contact), "fallback": roster.person(t.fallback),
+        "contact": found.person(s.contact), "fallback": roster.person(last(t, s)),
+        "fallback_reason": roster.unreachable(last(t, s)),
     } for t, s in rows])
 
 
@@ -914,24 +919,24 @@ def current(request):
     from core.effective_settings import oncall_badge
 
     from . import open_work
-    from .alerts_api import mail_problem
+    from .alerts_api import mail_problems
 
-    teams = _teams(request)
-    problem = mail_problem(teams)
+    teams, moment = _teams(request), timezone.now()
+    problems = mail_problems(teams, moment)
     tenant = _get_active_tenant(request)
     show, hide_empty = oncall_badge(tenant)
-    now = roster.now_of(teams, timezone.now(), takeover.viewer(request, teams))
+    now = roster.now_of(teams, moment, takeover.viewer(request, teams))
     teams.sort(key=lambda t: _ORDER[now[t.pk]["state"]])  # by name within a state
     return Response({
         "enabled": show and bool(teams),
         "hide_when_empty": hide_empty,
-        "mail_ready": bool(teams) and not problem,
-        "mail_problem": problem,
+        "mail_ready": bool(teams) and not problems,
+        "mail_problem": problems[0]["code"] if problems else "",
+        "mail_problems": problems,
         "active": any(n["state"] == sc.ON for n in now.values()),
         "open_work": open_work.mine(request, tenant),
         "teams": [{
             "id": str(t.pk), "name": t.name, "color": t.color, **now[t.pk],
             "uses_fallback": roster.uses_fallback(t, now[t.pk]["state"]),
-            "fallback": roster.person(t.fallback),
         } for t in teams],
     })

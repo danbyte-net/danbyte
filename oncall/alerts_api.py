@@ -2,6 +2,8 @@
 what an alert says about its steps (:mod:`oncall.steps`)."""
 from __future__ import annotations
 
+import datetime as dt
+
 from django.db.models import Count, Exists, OuterRef, Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -14,9 +16,10 @@ from api.pagination import StandardResultsSetPagination
 from api.views import _get_active_tenant
 from auth_api.avatars import avatar_for
 from auth_api.people_scope import current
+from core.public_url import public_url
 from monitoring.alerts import acknowledged_by
 
-from . import steps
+from . import roster, steps
 from .models import AlertDelivery as Delivery
 from .models import OnCallAlert
 
@@ -31,15 +34,37 @@ def outlook_for(request, alerts) -> dict:
     return steps.outlook(alerts, teams_of(request))
 
 
-def mail_problem(teams) -> str:
-    """Why no alert reaches the person on call in any of ``teams`` by mail."""
+#: A mail that waits this long with an error: the mail server doesn't answer.
+FAILING = dt.timedelta(minutes=5)
+
+
+def mail_problems(teams, now) -> list[dict]:
+    """Why alerts don't reach people by mail, the ones that stop all of them
+    first: ``{"code", "teams"}``. Without teams it is about all of them."""
     if not teams:
-        return ""
+        return []
     tenant_id = teams[0].tenant_id
+    out = []
+
+    def tell(code, about=()):
+        out.append({"code": code, "teams": [_team(t) for t in about]})
+
     if not steps.mail_on(tenant_id):
-        return "no_server"
-    ready = steps.teams_with_mail(tenant_id).filter(pk__in=[t.pk for t in teams]).exists()
-    return "" if ready else "no_channel"
+        tell("no_server")
+    elif Delivery.objects.filter(
+            tenant_id=tenant_id, status=Delivery.QUEUED, created_at__lt=now - FAILING,
+    ).exclude(error="").exists():
+        tell("server_failing")
+    kinds = steps.channel_kinds(tenant_id)
+    if left := [t for t in teams if not kinds.get(t.pk)]:
+        tell("no_channel", left)
+    roster.look_up_access([t.fallback for t in teams], tenant_id)
+    if left := [t for t in teams if "email" in kinds.get(t.pk, ())
+                and roster.unreachable(t.fallback)]:
+        tell("no_fallback", left)
+    if not public_url():
+        tell("no_address")
+    return out
 
 
 def _alerts_seen(request):

@@ -13537,6 +13537,9 @@ export interface NotificationChannel {
   api_key_set?: boolean
   /** PagerDuty: why acknowledgements can't be read from there now. */
   sync_error?: string
+  /** Why the last message wasn't sent. Empty when it was. */
+  last_error?: string
+  last_error_at?: string | null
   auto_created: boolean
   created_at: string
   updated_at: string

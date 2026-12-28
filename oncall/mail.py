@@ -405,6 +405,7 @@ def compose_test(team, contact, sender: str) -> ek.Composed:
     from types import SimpleNamespace
 
     from auth_api.user_prefs import Clock
+    from core.public_url import MISSING, WHERE, public_url
     from monitoring.notify import _alert_facts
 
     example = SimpleNamespace(
@@ -417,7 +418,9 @@ def compose_test(team, contact, sender: str) -> ek.Composed:
         [ek.small("An alert looks like this:"),
          ek.facts([(f[0], f[1](clock) if callable(f[1]) else f[1], *f[2:])
                    for f in _alert_facts(example, "192.0.2.10, only an example")]),
-         ek.small("A real one has the button Acknowledge here.")],
+         ek.small("A real one has the button Acknowledge here." if public_url() else
+                  f"{MISSING} A real one has no button Acknowledge until it is. "
+                  f"Set it under {WHERE}.")],
         "/on-call", "Open on-call", [team])
 
 

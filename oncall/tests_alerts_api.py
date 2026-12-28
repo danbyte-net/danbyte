@@ -201,6 +201,47 @@ class TestMailTests(Alerts):
         got = self.get(now)
         self.assertEqual((got["mail_ready"], got["mail_problem"]), (False, ""))
 
+    def problems(self):
+        return [(p["code"], [t["name"] for t in p["teams"]])
+                for p in self.get("/api/oncall/current/")["mail_problems"]]
+
+    def test_a_team_without_a_channel_is_named(self):
+        self.assertEqual(self.problems(), [])
+        plant = self.team("Plant", members=[self.bo])
+        self.assertEqual(self.problems(), [("no_channel", ["Plant"])])
+        # Another kind of channel tells it too.
+        chat = NotificationChannel.objects.create(tenant=self.tenant, name="Chat", kind="teams")
+        chat.oncall_teams.set([plant])
+        self.assertEqual(self.problems(), [])
+        NotificationChannel.objects.filter(pk=chat.pk).update(enabled=False)
+        self.assertEqual(self.problems(), [("no_channel", ["Plant"])])
+
+    def test_a_mail_server_that_does_not_answer(self):
+        with mock.patch("core.email.send_mail", side_effect=ConnectionRefusedError("no")):
+            self.begin(self.alert())
+            self.assertEqual(self.problems(), [])
+            AlertDelivery.objects.update(created_at=self.now - 6 * MIN)
+            self.assertEqual(self.problems(), [("server_failing", [])])
+        AlertDelivery.objects.update(status="sent", error="")
+        self.assertEqual(self.problems(), [])
+
+    def test_without_the_address_of_danbyte(self):
+        dep = DeploymentSettings.load()
+        dep.public_base_url = ""
+        dep.save()
+        self.assertEqual(self.problems(), [("no_address", [])])
+        self.post(self.url(), 200)
+        self.assertIn("has no button Acknowledge until it is", mail.outbox[0].body)
+        self.assertNotIn("has the button", mail.outbox[0].body)
+
+    def test_a_fallback_without_an_address(self):
+        Contact.objects.filter(pk=self.boss.pk).update(email="")
+        self.assertEqual(self.problems(), [("no_fallback", ["Network"])])
+        self.net.rotations.all().delete()
+        self.net.shifts.all().delete()
+        [gap] = self.get("/api/oncall/gaps/")
+        self.assertEqual((gap["reason"], gap["fallback_reason"]), ("nobody", "no_email"))
+
     def test_handover_mail(self):
         self.assertIs(self.get(f"{T}{self.net.pk}/")["handover_mail"], False)
         self.assertIs(self.patch(f"{T}{self.net.pk}/", handover_mail=True)["handover_mail"], True)

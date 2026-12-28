@@ -690,6 +690,10 @@ def relay_test(what: str) -> Composed:
 
 def send_test_mail(connection, from_email: str, to: str, what: str) -> None:
     """Send :func:`relay_test` over ``connection``. Raises what went wrong."""
+    from core.effective_settings import PRINTING_BACKENDS
+
+    if f"{type(connection).__module__}.EmailBackend" in PRINTING_BACKENDS:
+        raise RuntimeError("There is no mail server.")
     mail = relay_test(what)
     build_message(mail.subject, [to], html_body=mail.html, text_body=mail.text,
                   from_email=from_email or None, connection=connection).send(fail_silently=False)

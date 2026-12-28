@@ -42,7 +42,7 @@ class Look:
         self.rules = self.book.rules[team.pk]
         self.span = self.rules.at(now)[0]
         #: ``(contact id, reason)`` of whoever gets an alert now, or None.
-        self.first = steps.who_now(team, self.span)
+        self.first = steps.who_now(team, self.rules, self.span, now)
         mail_on = steps.mail_on(team.tenant_id)
         self.no_mail = NO_SERVER if not mail_on else NO_CHANNEL if not steps.teams_with_mail(
             team.tenant_id).filter(pk=team.pk).exists() else ""
@@ -59,9 +59,11 @@ class Look:
             return "first"
         if self.span.state != sc.OFF_HOURS and self.rules.standby(self.now) == contact.pk:
             return "standby"
-        if contact.pk == self.team.second_id and not self.team.skip_second:
+        if not self.team.skip_second and (
+                contact.pk == self.rules.here(self.team.second_id, self.now)):
             return "second"
-        return "fallback" if contact.pk == self.team.fallback_id else ""
+        last = self.rules.last_resort(self.team.fallback_id, self.now)
+        return "fallback" if contact.pk == last else ""
 
     @cached_property
     def _turns(self) -> dict:
@@ -142,7 +144,7 @@ def send_test(request, team) -> Response:
     elif contact is None:
         row.status, row.error = Delivery.SKIPPED, "The team has no fallback."
     elif look.no_mail == NO_SERVER:
-        row.status, row.error = Delivery.FAILED, "Email is turned off."
+        row.status, row.error = Delivery.FAILED, steps.why_no_mail(team.tenant_id)
     elif why:
         row.status, row.error = Delivery.SKIPPED, steps.WHY_NOT[why]
     with transaction.atomic():

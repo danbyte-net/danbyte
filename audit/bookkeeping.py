@@ -88,7 +88,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "monitoring.monitoringengine": ("last_seen_at", "sweep_polled_at", "sweep_requested_at",
                                     "snmp_requested_at"),
     "monitoring.monitoringgap": ("answered", "rolled", "rolled_to"),
-    "monitoring.notificationchannel": ("status_change_last_run", "sync_error"),
+    "monitoring.notificationchannel": (
+        "status_change_last_run", "sync_error", "last_error", "last_error_at"),
     "monitoring.redfishendpoint": ("data", "reachable", "error", "polled_at"),
     "monitoring.sshhostkey": ("last_seen",),
     "monitoring.slaagreement": ("burn_state",),

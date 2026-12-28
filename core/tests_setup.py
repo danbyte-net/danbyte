@@ -374,7 +374,8 @@ class ChecklistTests(_Base):
         # A tenant override without a host is not set up.
         TenantSettings.objects.update_or_create(
             tenant=self.tenant, defaults={"override_email": True, "email_enabled": True})
-        self.assertFalse(self.done("email"))
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
+            self.assertFalse(self.done("email"))
         # Deployment admins are sent to the deployment page, tenant admins to theirs.
         self.assertEqual(self.items()["email"]["to"], "/settings/email")
         self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/email")

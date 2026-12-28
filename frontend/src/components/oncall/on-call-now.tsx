@@ -14,6 +14,7 @@ import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { PhoneLink } from "@/components/cells/phone-link"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -337,7 +338,16 @@ export function GapList({
           {
             id: "fallback",
             header: "Fallback",
-            cell: (g) => <OnCallPerson contact={g.fallback} />,
+            cell: (g) => (
+              <span className="inline-flex items-center gap-1.5">
+                <OnCallPerson contact={g.fallback} />
+                {g.fallback_reason && (
+                  <Badge variant="destructive">
+                    {reasonText(g.fallback_reason)}
+                  </Badge>
+                )}
+              </span>
+            ),
           },
           {
             id: "actions",

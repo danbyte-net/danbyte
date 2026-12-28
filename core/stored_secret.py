@@ -84,6 +84,28 @@ def require_smtp_password(old, attrs) -> None:
         raise ValidationError({"smtp_password": PLAIN})
 
 
+_MAIL = ("override_email", "email_enabled", "smtp_host", "smtp_port", "smtp_security",
+         "smtp_username", "email_from")
+
+
+def require_mail_server(old, attrs) -> None:
+    """Email can't be on without a server, in the same three settings. Asked
+    only when one of them changes: whoever has it like that from before can
+    still save everything else."""
+    from types import SimpleNamespace
+
+    from .effective_settings import has_mail_server
+
+    def now(name, default=None):
+        return attrs.get(name, getattr(old, name, default))
+
+    if not any(f in attrs and attrs[f] != getattr(old, f, None) for f in _MAIL):
+        return
+    if now("override_email", True) and now("email_enabled") and not has_mail_server(
+            SimpleNamespace(smtp_host=now("smtp_host"))):
+        raise ValidationError({"smtp_host": "Fill in the mail server, or turn email off."})
+
+
 def require_ldap_password(old, attrs) -> None:
     """The rule for the two directories (deployment, tenant)."""
     given = attrs.get("ldap_bind_password")

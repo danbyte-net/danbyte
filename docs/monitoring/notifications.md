@@ -18,6 +18,8 @@ Press **Notify me** on its page. You get a mail at your own address each time it
 3. Set **Minimum severity**, and **Only these statuses** if you want fewer. **Only for** [limits it](#only-for) to sites, device roles or tags.
 4. Press **Send test**. An error shows what the receiver answered.
 
+When a message can't be sent later, the channel shows **not sent** in the list. Hover it for the reason and the time. It goes away with the next message that is sent.
+
 | Type | You need |
 |---|---|
 | Slack, Discord | The URL of an incoming webhook |
@@ -44,6 +46,7 @@ Under **Only for**, choose **Sites**, **Device roles** or **Tags**. It counts fo
 Add teams under **On-call teams**:
 
 - On an email channel, the person on call in each team gets a mail, besides the other recipients. See [On-call](on-call.md#mail).
+  Without other recipients, **Send test** goes to who is on call now.
 - On a Microsoft Teams channel, that person is [mentioned](#microsoft-teams).
 - A PagerDuty channel calls who is on call in PagerDuty. Its teams are for [reported problems](#pagerduty).
 
@@ -122,6 +125,7 @@ You can add users and groups to a mail channel, besides the addresses on it.
 
 - **Notifications → Subscriptions** shows what you get and why. You can leave what you joined yourself.
 - What an administrator gave you, or your group, you can't leave.
+- An account that is turned off gets no mail.
 - A channel marked **self-subscribable** can be joined by users with *subscribe* on notification channels. Administrators don't have that
   permission by default. Superusers do.
 
