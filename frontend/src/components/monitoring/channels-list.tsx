@@ -46,7 +46,7 @@ export const CHANNEL_KINDS: { value: ChannelKind; label: string }[] = [
   { value: "email", label: "Email" },
 ]
 
-const KIND_LABEL: Record<ChannelKind, string> = Object.fromEntries(
+export const KIND_LABEL: Record<ChannelKind, string> = Object.fromEntries(
   CHANNEL_KINDS.map((k) => [k.value, k.label])
 ) as Record<ChannelKind, string>
 

@@ -26,6 +26,7 @@ You see only the problems and alerts you may view. The page of a team has the sa
 4. Choose a **Standby** next to a person, if there is one: who gets the alert when that person doesn't acknowledge. A standby doesn't have to be in the rotation.
 5. Choose the **Turn length**, the **Handover time** and the **Start**. **Next turns** shows the result.
 6. Choose a **Fallback**: the last person to get an alert, and the one to call when nobody is on call.
+7. Press **Create team**. The page of the team opens, where you [add a channel](#mail) for its alerts.
 
 Pick people from your contacts. An account shows its own picture or color, everybody else their initials. The **People** tab has the Danbyte accounts; an account that isn't a contact yet becomes one.
 A person marked **No email** or **Account turned off** can be added, but counts as not on call until that is fixed.
@@ -82,10 +83,12 @@ Mails about alerts and reported problems are always sent at once.
 
 ## Mail alerts to the person on call {#mail}
 
-1. Open **Monitoring → Alerts → Channels** and press **New channel**, or edit an email channel.
-2. Choose **Email** and add the team under **On-call teams**. Other **Recipients** are optional then.
+1. Open the team. **Channels** lists the channels that send to it. Press **Add channel**.
+2. Give the channel a name. **Email** and the team are filled in. Other **Recipients** are optional.
 3. Under **Only for**, choose the sites, device roles or tags whose alerts this team gets. Empty is all.
-4. Open the team and [send a test](#test).
+4. Press **Create channel**. You are back on the team: [send a test](#test).
+
+You can also add the team to a channel you have, under **Monitoring → Alerts → Channels**.
 
 With several teams, make a channel for each.
 
