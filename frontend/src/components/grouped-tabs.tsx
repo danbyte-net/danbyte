@@ -75,10 +75,14 @@ function Count(of: Pick<GroupedTab, "count" | "found">) {
   )
 }
 
-/** What is in a group's tabs together; nothing when none has a count. */
+/** What is in a group's tabs together. A 0 only when every tab is counted: a
+ * journal without a count may still have entries. */
 export function groupCount(tabs: GroupedTab[]): number | undefined {
   const sum = tabs.reduce((n, t) => n + (Number(t.count) || 0), 0)
-  return sum || undefined
+  const allCounted = tabs.every(
+    (t) => t.count != null && t.count !== "" && !isNaN(Number(t.count))
+  )
+  return sum || (allCounted ? 0 : undefined)
 }
 
 const groupFound = (tabs: GroupedTab[]) =>
@@ -298,8 +302,7 @@ export function GroupedTabs({
           )
         }
         const shown = entry.tabs.find((t) => t.value === value)
-        // The main tab's count stands on the button, and its name isn't
-        // said twice.
+        // The name of the main tab isn't said twice.
         const main = mainTab(entry.name, entry.tabs)
         const other = shown !== main ? shown : undefined
         const marker = shown?.marker || entry.tabs.find((t) => t.marker)?.marker
@@ -325,14 +328,9 @@ export function GroupedTabs({
                   </>
                 )}
                 {marker}
-                {/* The open tab's own beside its name, else the group's. A tab
-                    the group is named after counts what is in the others. */}
+                {/* The open tab's own beside its name, else the group's. */}
                 <Count
-                  count={
-                    other
-                      ? other.count
-                      : (main?.count ?? groupCount(entry.tabs))
-                  }
+                  count={shown ? shown.count : groupCount(entry.tabs)}
                   found={other ? other.found : groupFound(entry.tabs)}
                 />
               </>
