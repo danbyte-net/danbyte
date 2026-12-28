@@ -103,7 +103,7 @@ Let's Encrypt limits how many certificates it gives for one domain. All names in
 
 ## Who may use SSH
 
-Open `danbyte-nsg` in the portal, then **Settings → Inbound security rules**. Change the source of the rule `ssh`, or add a rule for port 22 with your address as source. You change nothing on the server.
+Open `danbyte-nsg` in the portal and choose **Inbound security rules** in its menu. Change the source of the rule `ssh`, or add a rule for port 22 with your address as source. You change nothing on the server.
 
 `danbyte-harden status` says that SSH is open for every address. That is the firewall on the server. Azure's is in front of it.
 
