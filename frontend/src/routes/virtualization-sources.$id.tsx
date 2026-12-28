@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import {
   api,
   type Device,
+  type DnsZone,
   type Paginated,
   type VirtPlacementRule,
   type VirtualMachine,
@@ -34,7 +35,10 @@ import { EditButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VirtChangesPanel } from "@/components/integrations/virt-changes-dialog"
-import { AzureNetworks } from "@/components/integrations/azure-networks"
+import {
+  AzureNetworks,
+  azureNetworksQuery,
+} from "@/components/integrations/azure-networks"
 import { AzureDnsPanel } from "@/components/integrations/dns-panel"
 import { AzureSubscriptions } from "@/components/integrations/azure-subscriptions"
 import { DatalixServices } from "@/components/integrations/datalix-services"
@@ -149,6 +153,14 @@ function SourceDetailPage() {
       api<Paginated<Device>>(`/api/devices/?virt_source=${id}&page_size=1`),
   })
   const hostCount = hosts.data?.count ?? 0
+  const isAzure = query.data?.kind === "azure"
+  const networks = useQuery({ ...azureNetworksQuery(id), enabled: isAzure })
+  const zones = useQuery({
+    queryKey: ["dns-zones", "count", id],
+    queryFn: () =>
+      api<Paginated<DnsZone>>(`/api/dns-zones/?source=${id}&page_size=1`),
+    enabled: isAzure,
+  })
   const qc = useQueryClient()
   const { canDo } = useMe()
   const [editing, setEditing] = useState(false)
@@ -551,7 +563,8 @@ function SourceDetailPage() {
               {
                 value: "services",
                 label: "Services",
-                count: source.services_new || undefined,
+                count: source.services_chosen || undefined,
+                found: source.services_new,
               },
             ]
           : []),
@@ -560,10 +573,15 @@ function SourceDetailPage() {
               {
                 value: "services",
                 label: "Subscriptions",
-                count: source.services_new || undefined,
+                count: source.services_chosen || undefined,
+                found: source.services_new,
               },
-              { value: "networks", label: "Networks" },
-              { value: "dns", label: "DNS zones" },
+              {
+                value: "networks",
+                label: "Networks",
+                count: networks.data?.length,
+              },
+              { value: "dns", label: "DNS zones", count: zones.data?.count },
             ]
           : []),
         {

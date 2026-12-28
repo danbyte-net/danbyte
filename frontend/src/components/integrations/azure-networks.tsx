@@ -12,6 +12,17 @@ import { QueryError } from "@/components/query-error"
 /** Prefixes shown in a row before "and … more". */
 const SHOWN = 6
 
+/** Public addresses are kept in a row of their own that is no network. */
+export const azureNetworksQuery = (sourceId: string) => ({
+  queryKey: ["azure-networks", sourceId],
+  queryFn: async () => {
+    const all = await apiAll<VirtNetwork>(
+      `/api/virt-networks/?source=${sourceId}`
+    )
+    return all.results.filter((n) => n.ext_key !== "public")
+  },
+})
+
 /** The virtual networks of an Azure source, each with its prefixes and VRF. */
 export function AzureNetworks({
   sourceId,
@@ -20,13 +31,8 @@ export function AzureNetworks({
   sourceId: string
   onReview: () => void
 }) {
-  const query = useQuery({
-    queryKey: ["azure-networks", sourceId],
-    queryFn: () =>
-      apiAll<VirtNetwork>(`/api/virt-networks/?source=${sourceId}`),
-  })
-  // Public addresses are kept in a row of their own that is no network.
-  const rows = (query.data?.results ?? []).filter((n) => n.ext_key !== "public")
+  const query = useQuery(azureNetworksQuery(sourceId))
+  const rows = query.data ?? []
 
   const columns: ColumnDef<VirtNetwork>[] = [
     {

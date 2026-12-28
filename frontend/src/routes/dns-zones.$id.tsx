@@ -2,7 +2,13 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { api, type DnsLiveRecord, type DnsZone } from "@/lib/api"
+import {
+  api,
+  type DnsLiveRecord,
+  type DnsRecord,
+  type DnsZone,
+  type Paginated,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -58,6 +64,20 @@ function Body({ zone }: { zone: DnsZone }) {
 
   const canImport = canDo("ipaddress", "add")
   const azure = !!zone.source
+  const stored = useQuery({
+    queryKey: ["dns-records", "zone-count", zone.id],
+    queryFn: () =>
+      api<Paginated<DnsRecord>>(
+        `/api/dns-records/?zone=${zone.id}&page_size=1`
+      ),
+    enabled: zone.sync,
+  })
+  // Opening the page doesn't ask the server: only the tab does.
+  const live = useQuery({ ...liveQuery(zone.id), enabled: tab === "live" })
+  const liveCount =
+    live.data?.ok && !live.data.more
+      ? live.data.records.length
+      : zone.record_count || undefined
 
   const patchZone = useMutation({
     mutationFn: (body: Partial<Pick<DnsZone, "sync" | "auto_create">>) =>
@@ -237,11 +257,10 @@ function Body({ zone }: { zone: DnsZone }) {
         {
           value: "records",
           label: "Records",
-          // Azure counts record sets of every type, which are not these.
-          count: zone.sync && !azure ? zone.record_count : undefined,
+          count: zone.sync ? stored.data?.count : undefined,
         },
         ...(zone.connection || zone.state === "read"
-          ? [{ value: "live", label: "Live records" }]
+          ? [{ value: "live", label: "Live records", count: liveCount }]
           : []),
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -335,18 +354,20 @@ const liveColumns: SimpleColumn<DnsLiveRecord>[] = [
   },
 ]
 
+const liveQuery = (zoneId: string) => ({
+  queryKey: ["dns-zone-records", zoneId],
+  queryFn: () =>
+    api<{
+      ok: boolean
+      records: DnsLiveRecord[]
+      more?: boolean
+      error?: string
+    }>(`/api/dns-zones/${zoneId}/records/`),
+  staleTime: 30_000,
+})
+
 function LiveRecords({ zone }: { zone: DnsZone }) {
-  const q = useQuery({
-    queryKey: ["dns-zone-records", zone.id],
-    queryFn: () =>
-      api<{
-        ok: boolean
-        records: DnsLiveRecord[]
-        more?: boolean
-        error?: string
-      }>(`/api/dns-zones/${zone.id}/records/`),
-    staleTime: 30_000,
-  })
+  const q = useQuery(liveQuery(zone.id))
   const rows = q.data?.records ?? []
   return (
     <div>
