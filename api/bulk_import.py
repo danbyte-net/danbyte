@@ -24,6 +24,7 @@ from django.db import DatabaseError, transaction
 from django.db.models import UniqueConstraint
 
 from core import batch_memo
+from core.errors import public_error
 
 # Field names never set from import input (managed by the system).
 _SKIP = {"id", "created_at", "updated_at", "tenant"}
@@ -449,7 +450,9 @@ def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
         except DatabaseError as exc:
             errors.append({"row": i + 1, "error": plain_db_error(exc)})
         except Exception as exc:  # noqa: BLE001
-            errors.append({"row": i + 1, "error": str(exc)})
+            errors.append({"row": i + 1, "error": public_error(
+                exc, "This row could not be read. The details are in the server log.",
+                expected=ValueError)})
     return {"total": len(rows), "created": created, "errors": errors,
             "dry_run": dry_run}
 
