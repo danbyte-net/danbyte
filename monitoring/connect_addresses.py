@@ -15,8 +15,8 @@ default, is only there for who may view the rule and both its addresses, and wha
 keeps a password safe is the host key, which is accepted for one address
 (:mod:`monitoring.terminal_login`, docs/architecture/logins.md).
 
-:func:`monitoring.host_key_trust.address_of` stays the one place that Discovery
-and the lists of host keys know.
+Discovery reads a host at the outside address of its primary one when its profile
+says so (:func:`outside_of`, ``discovery.scope``), under the same conditions.
 """
 from __future__ import annotations
 
@@ -76,29 +76,63 @@ def could_be_outside(address) -> bool:
                    for a in (ip, *embedded_v4(ip)))
 
 
-def nat_rules(user, tenant, kind: str, host) -> list:
-    """The static 1:1 rules in force that lead to an address ``host`` uses, as
-    far as ``user`` may view the rule and both its ends."""
+def rules_in_force(tenant, user):
+    """The static 1:1 rules of ``tenant`` that are in force, as far as ``user``
+    may view the rule and both its ends. None is Danbyte itself: a scheduled run
+    has nobody whose rights to ask. The far end has yet to pass
+    :func:`could_be_outside`."""
     from django.db.models import Q
 
-    from api.ip_usage import addresses_of
     from api.models import IPAddress, NATRule
     from auth_api import rbac
 
-    own = addresses_of("device" if kind == "device" else "vm", host)
-    seen = rbac.restrict_queryset(
-        IPAddress.objects.filter(tenant=tenant), user, tenant, "ipaddress", "view")
-    rules = rbac.restrict_queryset(
-        NATRule.objects.filter(tenant=tenant), user, tenant, "natrule", "view")
-    found = NATRule.objects.filter(
+    seen, rules = IPAddress.objects.filter(tenant=tenant), NATRule.objects.filter(tenant=tenant)
+    if user is not None:
+        seen = rbac.restrict_queryset(seen, user, tenant, "ipaddress", "view")
+        rules = rbac.restrict_queryset(rules, user, tenant, "natrule", "view")
+    return NATRule.objects.filter(
         pk__in=rules.values("pk"), kind="static", protocol__in=PROTOCOLS,
-        external_ports="", internal_ports="",
-        internal_ip__in=own.values("pk"), external_ip__isnull=False,
+        external_ports="", internal_ports="", external_ip__isnull=False,
     ).filter(
         internal_ip__in=seen.values("pk"), external_ip__in=seen.values("pk"),
-    ).exclude(external_ip__in=own.values("pk")).filter(
-        Q(status__isnull=True) | ~Q(status__slug__in=OFF) & Q(status__is_planned=False)
-    ).select_related(
+    ).filter(Q(status__isnull=True) | ~Q(status__slug__in=OFF) & Q(status__is_planned=False))
+
+
+def outside_of(tenant, hosts, user) -> dict:
+    """``{(kind, id): [IPAddress]}``: where the primary address of each of
+    ``hosts`` (``[(kind, host)]``) is reached from outside. One query for all; a
+    host without such an address is not in it."""
+    from api.ip_usage import uses
+
+    behind: dict = {}
+    for kind, host in hosts:
+        if host.primary_ip_id:
+            behind.setdefault(host.primary_ip_id, []).append((kind, host))
+    out: dict = {}
+    if not behind:
+        return out
+    for rule in rules_in_force(tenant, user).filter(internal_ip__in=list(behind)).select_related(
+            "external_ip__prefix", "external_ip__assigned_device",
+            "external_ip__assigned_interface__device", "external_ip__assigned_vm",
+            "external_ip__assigned_vm_interface__vm").order_by("external_ip__ip_address", "pk"):
+        ip = rule.external_ip
+        if not could_be_outside(ip.ip_address):
+            continue
+        for kind, host in behind[rule.internal_ip_id]:
+            if not uses("device" if kind == "device" else "vm", host, ip):
+                out.setdefault((kind, host.pk), {}).setdefault(ip.pk, ip)
+    return {host: list(found.values()) for host, found in out.items()}
+
+
+def nat_rules(user, tenant, kind: str, host) -> list:
+    """The static 1:1 rules in force that lead to an address ``host`` uses, as
+    far as ``user`` may view the rule and both its ends."""
+    from api.ip_usage import addresses_of
+
+    own = addresses_of("device" if kind == "device" else "vm", host)
+    found = rules_in_force(tenant, user).filter(
+        internal_ip__in=own.values("pk"),
+    ).exclude(external_ip__in=own.values("pk")).select_related(
         "device", "status", "external_ip", "internal_ip", "out_interface", "source_ip",
         "source_prefix", "source_prefix__vrf", "source_prefix__site", "source_prefix__vlan",
     ).prefetch_related("tags").order_by("external_ip__ip_address", "name", "pk")
