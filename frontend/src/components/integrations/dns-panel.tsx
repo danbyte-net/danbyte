@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import type { ColumnDef } from "@tanstack/react-table"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -142,6 +142,20 @@ function ZonesAndDrift({
           </span>
         ),
       },
+      ...(azure
+        ? [
+            {
+              id: "group",
+              accessorKey: "resource_group",
+              header: "Resource group",
+              cell: ({ row }) => (
+                <span className="text-xs text-muted-foreground">
+                  {row.original.resource_group}
+                </span>
+              ),
+            } satisfies ColumnDef<DnsZone>,
+          ]
+        : []),
       {
         id: "records",
         accessorKey: "record_count",
@@ -179,7 +193,7 @@ function ZonesAndDrift({
         ),
       },
     ],
-    [canZone, setSync]
+    [azure, canZone, setSync]
   )
 
   if (zonesQ.isError) return <QueryError error={zonesQ.error} />

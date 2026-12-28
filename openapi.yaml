@@ -128048,6 +128048,10 @@ components:
           readOnly: true
           description: 'Of an Azure zone: "read", "gone" from Azure, or "off", no
             longer read.'
+        resource_group:
+          type: string
+          readOnly: true
+          description: Of an Azure zone, in lowercase. "" for any other.
         networks:
           type: array
           items:
@@ -128073,6 +128077,7 @@ components:
       - name
       - networks
       - record_count
+      - resource_group
       - source
       - source_name
       - state

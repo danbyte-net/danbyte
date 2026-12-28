@@ -62,12 +62,13 @@ export function ZoneSource({ zone }: { zone: DnsZone }) {
 }
 
 export type DnsZoneColumnId =
-  "name" | "type" | "server" | "records" | "reconcile" | "drift"
+  "name" | "type" | "server" | "group" | "records" | "reconcile" | "drift"
 
 const CANONICAL_ORDER: DnsZoneColumnId[] = [
   "name",
   "type",
   "server",
+  "group",
   "records",
   "reconcile",
   "drift",
@@ -140,6 +141,18 @@ export function buildDnsZoneColumns<T extends DnsZone = DnsZone>(
       cell: ({ row }) => (
         <span className="text-xs">
           <ZoneSource zone={row.original} />
+        </span>
+      ),
+    }),
+    group: () => ({
+      id: "group",
+      accessorKey: "resource_group",
+      header: "Resource group",
+      // Empty for every zone that is not from Azure.
+      meta: { label: "Resource group", defaultHidden: true },
+      cell: ({ row }) => (
+        <span className="text-xs text-muted-foreground">
+          {row.original.resource_group || "-"}
         </span>
       ),
     }),

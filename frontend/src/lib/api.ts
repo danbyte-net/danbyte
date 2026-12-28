@@ -18872,6 +18872,8 @@ export interface DnsZone {
   source_name: string
   /** Of an Azure zone: still read, gone from Azure, or no longer read. */
   state: "" | "read" | "gone" | "off"
+  /** Of an Azure zone: two groups can each have a zone of the same name. */
+  resource_group: string
   /** The virtual networks a private zone is linked to. Only for one zone. */
   networks: {
     name: string

@@ -107,6 +107,9 @@ function Body({ zone }: { zone: DnsZone }) {
       label: "Direction",
       value: zone.is_reverse ? "Reverse (PTR)" : "Forward",
     },
+    ...(zone.resource_group
+      ? [{ label: "Resource group", value: zone.resource_group }]
+      : []),
     ...(zone.networks.length > 0
       ? [
           {

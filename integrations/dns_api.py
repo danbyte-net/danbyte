@@ -46,6 +46,8 @@ class DnsZoneSerializer(serializers.ModelSerializer):
     source_name = serializers.SerializerMethodField()
     state = serializers.SerializerMethodField(
         help_text='Of an Azure zone: "read", "gone" from Azure, or "off", no longer read.')
+    resource_group = serializers.SerializerMethodField(
+        help_text='Of an Azure zone, in lowercase. "" for any other.')
     networks = serializers.SerializerMethodField(
         help_text="The virtual networks an Azure private zone is linked to. Only for one zone.")
 
@@ -54,6 +56,11 @@ class DnsZoneSerializer(serializers.ModelSerializer):
 
     def get_state(self, obj) -> str:
         return obj.azure_state
+
+    def get_resource_group(self, obj) -> str:
+        # Two groups can each have a zone of the same name.
+        parts = obj.ext_id.split("/")
+        return parts[4] if obj.source_id and len(parts) > 4 else ""
 
     def get_networks(self, obj) -> list[dict]:
         request = self.context.get("request")
@@ -68,7 +75,8 @@ class DnsZoneSerializer(serializers.ModelSerializer):
         fields = ["id", "connection", "connection_name", "name", "zone_type",
                   "is_reverse", "sync", "auto_create", "managed", "record_count",
                   "drift_count", "last_seen_at", "updated_at",
-                  "source", "source_name", "state", "networks", "missing_since"]
+                  "source", "source_name", "state", "resource_group", "networks",
+                  "missing_since"]
         read_only_fields = [f for f in fields
                             if f not in ("sync", "auto_create")]
 

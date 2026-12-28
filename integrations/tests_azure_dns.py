@@ -668,6 +668,8 @@ class PagesTests(DnsCase):
 
     def test_a_zone_says_where_it_is_from(self):
         row = self.client.get("/api/dns-zones/").json()["results"][0]
+        self.assertTrue(row["resource_group"])
+        self.assertNotIn("/", row["resource_group"])
         self.assertEqual((row["source_name"], row["state"], row["zone_type"], row["connection"],
                           row["networks"]), ("Azure", "read", "Private", None, []))
         self.assertNotIn("credentials", str(row))

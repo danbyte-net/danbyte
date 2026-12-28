@@ -54,7 +54,7 @@ function DnsRecordsPage() {
       label: "Source",
       get: (r) => {
         const from = r.source_name || r.connection_name
-        return { value: from, label: from }
+        return { value: from, label: from || "Local" }
       },
     },
     {
