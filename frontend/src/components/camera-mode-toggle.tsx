@@ -34,6 +34,9 @@ const MODES: readonly {
   },
 ]
 
+/** Read out only, in a narrow view (view-buttons). */
+const LABEL = "@max-[34rem]/view:sr-only"
+
 /**
  * Select | Look around | Walk for a 3D view's toolbar: what the mouse does. Shared
  * by every 3D view and kept in this browser. Who had chosen Pan before it
@@ -95,7 +98,7 @@ export function CameraModeToggle({
               }}
             >
               {m.icon}
-              {m.label}
+              <span className={LABEL}>{m.label}</span>
             </BarButton>
           </BarTip>
         ))}
@@ -122,7 +125,7 @@ export function CameraModeToggle({
             }}
           >
             <Footprints />
-            Walk
+            <span className={LABEL}>Walk</span>
           </BarButton>
         </BarTip>
       </div>
