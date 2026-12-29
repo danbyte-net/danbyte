@@ -119086,13 +119086,12 @@ components:
     Cluster:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         numid:
           type: integer
@@ -119348,13 +119347,12 @@ components:
     ClusterRequest:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -153345,13 +153343,12 @@ components:
     PatchedClusterRequest:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -161056,8 +161053,12 @@ components:
     PatchedRackRequest:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -163916,19 +163917,12 @@ components:
     PatchedVMInterfaceRequest:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         vm_id:
           type: string
@@ -170521,8 +170515,12 @@ components:
     Rack:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         id:
           type: string
@@ -171247,8 +171245,12 @@ components:
     RackRequest:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -182551,19 +182553,12 @@ components:
     VMInterface:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         id:
           type: string
@@ -182728,19 +182723,12 @@ components:
     VMInterfaceRequest:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         vm_id:
           type: string
