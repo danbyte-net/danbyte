@@ -67,7 +67,8 @@ With **Lines are patterns**, each line is a Python pattern. It must fit a whole 
 | **Not known** | There is no configuration to look at. It never counts as passed |
 
 Open the rule and go to **Results**. Each device has the source and the day of its configuration. The device's
-compliance page shows the lines. **Copy missing lines** copies them with the line they belong under.
+compliance page shows the lines. **Copy missing lines** copies them with the line they belong under. The number of a
+line and **Show in configuration** open the device's configuration at that line.
 
 Passwords and keys are shown as `•••`.
 
@@ -79,7 +80,12 @@ severity. Point at one to see which rules, and what is wrong:
 | | |
 |---|---|
 | **Not allowed** | The line must not be there |
+| **Must be** | The line is there with another value, such as `transport input telnet ssh` where the rule wants `transport input ssh` |
 | **Missing** | This line is there, but one that belongs under it isn't. An interface without `spanning-tree portfast` is marked at `interface …` |
+
+**Must be** is only said of commands that stand once at their place, such as `mtu` or `switchport mode`. It is never
+said of those that can stand several times, such as `ntp server`, and not for patterns or lines with `*`. The line it
+belongs under is marked with **Missing** as well.
 
 Above the text it says how many lines break how many rules. The arrows go from one to the next, and *Enter* goes to the
 name of the rule. What is missing without a line it belongs under is listed there too. **Mark lines** switches the marks
@@ -87,6 +93,8 @@ off in this browser. **Copy** and **Download** give the text without them.
 
 The marks are for the text that was checked and no other. An older version from **History** has none. A new one says
 **Not checked yet** until Danbyte has checked it.
+
+The configuration that is checked stands first on the **Config** tab. The other source, if there is one, is below it.
 
 You need *view* on compliance rules and *view config* on the device. Virtual machines have the marks too. A rule marks
 at most 1,000 lines.

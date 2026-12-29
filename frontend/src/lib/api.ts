@@ -12452,6 +12452,8 @@ export interface ConfigLine {
   line: string
   /** Its number in the configuration. */
   n?: number
+  /** A missing line: the one that is there with another value, at line `n`. */
+  now?: string
 }
 /** What a configuration rule found on one object: config-lines, and
  * try-config of a rule that isn't saved. */
@@ -12481,6 +12483,8 @@ export interface ConfigMarkRule {
   extra: number[]
   /** Lines with something missing under them: which of `texts`. */
   under: [number, number[]][]
+  /** Lines with another value: which of `texts` they must be. */
+  other: [number, number[]][]
   /** Missing with no line they belong under: which of `texts`. */
   top: number[]
   texts: ConfigLine[]

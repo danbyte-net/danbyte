@@ -843,6 +843,21 @@ class MarkTests(Base):
                          [("NTP", "critical", [3], [0]), ("SNMP", "warning", [3], [])])
         self.assertEqual(m["rules"][0]["texts"], [{"in": [], "line": "ntp server 192.0.2.1"}])
 
+    def test_a_line_with_another_value(self):
+        self.login()
+        self.oxidized("sw1", "hostname sw1\nline vty 0 4\n transport input telnet ssh\n")
+        rule = self.rule(name="VTY", config_has="line vty 0 4\n transport input ssh",
+                         config_has_not="")
+        ConfigRead.objects.update(due_at=timezone.now())
+        self.run_due()
+        marks = next(r for r in self.marks()["rules"] if r["name"] == "VTY")
+        self.assertEqual((marks["under"], marks["other"]), ([[2, [0]]], [[3, [0]]]))
+        r = self.client.get(f"/api/compliance-rules/{rule.pk}/config-lines/",
+                            {"object_type": "device", "object_id": str(self.device.pk)})
+        self.assertEqual(r.json()["missing"], [{
+            "in": ["line vty 0 4"], "line": "transport input ssh",
+            "now": "transport input telnet ssh", "n": 3}])
+
     def test_a_newer_backup(self):
         self.login()
         was = self.marks()

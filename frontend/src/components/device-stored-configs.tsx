@@ -1,5 +1,10 @@
 import { useMemo, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 
@@ -62,15 +67,32 @@ function versionLabel(v: DeviceConfigVersion): string {
   return v.created_by_name ? `${when} · ${v.created_by_name}` : when
 }
 
+const baseOf = (deviceId: string) => `/api/devices/${deviceId}/stored-configs/`
+
+/** The stored versions of a device, newest first, without their text. */
+export const storedConfigs = (deviceId: string) =>
+  queryOptions({
+    queryKey: ["stored-configs", deviceId],
+    queryFn: () =>
+      api<{ results: DeviceConfigVersion[]; count: number }>(baseOf(deviceId)),
+  })
+
 /** Configs people store on the device themselves: pasted or uploaded,
  * every save a version. Needs view config on devices to see; adding also
  * needs change. The server enforces both. */
 export function DeviceStoredConfigs({
   deviceId,
   deviceName,
+  none = false,
+  hint = "",
 }: {
   deviceId: string
   deviceName: string
+  /** The device has no configuration from anywhere: this is the one line that
+   * says so. */
+  none?: boolean
+  /** Said after it. */
+  hint?: string
 }) {
   const { canDo } = useMe()
   if (!canDo("device", "view_config")) return null
@@ -79,6 +101,8 @@ export function DeviceStoredConfigs({
       deviceId={deviceId}
       deviceName={deviceName}
       canAdd={canDo("device", "change")}
+      none={none}
+      hint={hint}
     />
   )
 }
@@ -87,16 +111,17 @@ function StoredConfigs({
   deviceId,
   deviceName,
   canAdd,
+  none,
+  hint,
 }: {
   deviceId: string
   deviceName: string
   canAdd: boolean
+  none: boolean
+  hint: string
 }) {
-  const base = `/api/devices/${deviceId}/stored-configs/`
-  const versions = useQuery({
-    queryKey: ["stored-configs", deviceId],
-    queryFn: () => api<{ results: DeviceConfigVersion[]; count: number }>(base),
-  })
+  const base = baseOf(deviceId)
+  const versions = useQuery(storedConfigs(deviceId))
   const [view, setView] = useState<View>("current")
   // "new" opens an empty editor; a version opens it on that text, and
   // saving stores the edit as the next version.
@@ -113,8 +138,15 @@ function StoredConfigs({
 
   return (
     <Section
-      title="Stored config"
+      title={none && !latest ? "Configuration" : "Stored config"}
       count={rows.length || undefined}
+      description={
+        !versions.data || latest
+          ? undefined
+          : none
+            ? `No configuration yet. ${hint}`
+            : "No stored config yet."
+      }
       actions={
         canAdd && (
           <Button
@@ -132,11 +164,7 @@ function StoredConfigs({
         <Loading />
       ) : versions.isError ? (
         <QueryError error={versions.error} />
-      ) : !latest ? (
-        <EmptyState title="No stored config yet.">
-          {canAdd ? "Upload the device's config or paste it in." : null}
-        </EmptyState>
-      ) : (
+      ) : !latest ? null : (
         <div className="space-y-3">
           <SegmentedTabs<View>
             value={view}

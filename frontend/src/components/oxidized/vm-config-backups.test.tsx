@@ -9,6 +9,10 @@ const { apiMock, canDoMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
   canDoMock: vi.fn<(type: string, action: string) => boolean>(),
 }))
+vi.mock("@tanstack/react-router", async (orig) => ({
+  ...(await orig<object>()),
+  useSearch: () => ({}),
+}))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   api: apiMock,
