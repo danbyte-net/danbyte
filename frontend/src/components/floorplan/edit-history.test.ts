@@ -31,6 +31,17 @@ describe("draftReducer", () => {
   const start = (): DraftHistory<T> =>
     initDraftHistory(emptyDraft<T>([{ id: "a", x: 0 }]))
 
+  it("gives up a drag as if it never was", () => {
+    let h = draftReducer(start(), { kind: "do", apply: move("a", 1) })
+    h = draftReducer(h, { kind: "do", apply: move("a", 2), step: "drag" })
+    h = draftReducer(h, { kind: "do", apply: move("a", 3), step: "drag" })
+    h = draftReducer(h, { kind: "cancel", step: "drag" })
+    expect(h.present.tiles[0].x).toBe(1)
+    expect(h.past).toHaveLength(1)
+    // Nothing dragged: nothing is taken back.
+    expect(draftReducer(h, { kind: "cancel", step: "drag" })).toBe(h)
+  })
+
   it("steps back and forward", () => {
     let h = start()
     h = draftReducer(h, { kind: "do", apply: move("a", 1) })
