@@ -492,6 +492,7 @@ _PARENT_TENANT_PATH = {
     "AuxPort": "device__tenant",
     "DinRail": "cabinet__tenant",
     "FloorPlanArea": "floor_plan__tenant",
+    "FloorPlanTray": "floor_plan__tenant",
     "ModuleBay": "device__tenant",
     "Module": "device__tenant",
     "InventoryItem": "device__tenant",
@@ -9891,7 +9892,8 @@ class CabinetSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin,
 class DeviceRoleMiniSerializer(NumIdModelSerializer):
     class Meta:
         model = DeviceRole
-        fields = ["id", "name", "slug", "color", "icon", "is_patch_panel", "has_fov"]
+        fields = ["id", "name", "slug", "color", "icon", "is_patch_panel", "has_fov",
+                  "default_mount"]
 
 
 class DeviceRolePickerSerializer(OwningSiteSerializerMixin, DeviceRoleMiniSerializer):
@@ -9937,7 +9939,7 @@ class DeviceRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
     class Meta:
         model = DeviceRole
         fields = ["id", "name", "slug", "color", "icon", "is_patch_panel",
-                  "has_fov", "topology_photo_size",
+                  "has_fov", "default_mount", "topology_photo_size",
                   "description", "custom_fields", "tags", "tag_ids",
                   "config_template", "config_template_id",
                   "device_count", "vm_count", "owning_site", "owning_site_id",
@@ -13462,7 +13464,8 @@ class FloorTileTypeMiniSerializer(NumIdModelSerializer):
     class Meta:
         model = FloorTileType
         fields = ["id", "name", "slug", "color", "icon",
-                  "default_width", "default_height", "is_zone", "has_fov"]
+                  "default_width", "default_height", "is_zone", "has_fov",
+                  "default_mount"]
 
 
 class SiteMarkerSerializer(serializers.ModelSerializer):
@@ -13562,7 +13565,7 @@ class FloorTileTypeSerializer(NumIdModelSerializer):
         model = FloorTileType
         fields = ["id", "numid", "name", "slug", "color", "icon",
                   "default_width", "default_height", "is_zone", "has_fov",
-                  "perforated", "description", "tile_count",
+                  "default_mount", "perforated", "description", "tile_count",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "tile_count",
                             "created_at", "updated_at"]
@@ -14369,6 +14372,21 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
         help_text="The riser tile on another floor of the site this riser pairs with.",
     )
     riser_pair = serializers.SerializerMethodField()
+    # The tray it is mounted on, a tray of the same plan.
+    mount_tray = serializers.PrimaryKeyRelatedField(read_only=True)
+    mount_tray_id = TenantScopedPrimaryKeyRelatedField(
+        source="mount_tray", queryset=FloorPlanTray.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    height_above_floor_mm = serializers.SerializerMethodField(
+        help_text="Worked out from the mounting: the device's height above the "
+        "finished floor, at the end of its pole. Null on the floor.",
+    )
+
+    def get_height_above_floor_mm(self, obj) -> int | None:
+        from .mounting import device_height_mm
+
+        return device_height_mm(obj, obj.floor_plan)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_riser_pair(self, obj):
@@ -14551,7 +14569,99 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                 raise serializers.ValidationError(
                     {"tile_type_id": "Pick a tile type or role, or link the tile to an object."}
                 )
+        self._check_mounting(attrs)
         return attrs
+
+    #: What may stand only on the floor, by link.
+    _FLOOR_ONLY = {"rack": "A rack", "cabinet": "A cabinet", "linked_floor_plan": "A floor plan"}
+
+    def _check_mounting(self, attrs):
+        """The mounting and the fields that go with it: a height on a wall, a
+        drop under the ceiling or a tray, a tray of the same plan. A changed
+        mounting clears the fields that no longer fit; one sent with a value
+        that does not fit is refused, as is one through the floor."""
+        from .mounting import anchor_height_mm
+
+        inst = self.instance
+        touched = {"mount", "mount_height_mm", "mount_drop_mm", "mount_tray",
+                   "mount_side", "mount_tilt"} & set(attrs)
+        moved = "floor_plan" in attrs or "tile_type" in attrs \
+            or bool(set(self._FLOOR_ONLY) & set(attrs))
+        mount = attrs.get("mount", inst.mount if inst is not None else "floor")
+        if not touched and (not moved or mount == "floor"):
+            return
+        side = attrs.get("mount_side", inst.mount_side if inst is not None else "under")
+        fits = {
+            "mount_height_mm": mount == "wall",
+            "mount_drop_mm": mount == "ceiling" or (mount == "tray" and side == "under"),
+            "mount_tray": mount == "tray",
+        }
+        why = {
+            "mount_height_mm": "A height is only for a wall.",
+            "mount_drop_mm": "A drop is only for the ceiling or under a tray.",
+            "mount_tray": "A tray is only for a device mounted on a tray.",
+        }
+        for key, ok in fits.items():
+            if ok:
+                continue
+            if attrs.get(key):
+                raise serializers.ValidationError(
+                    {"mount_tray_id" if key == "mount_tray" else key: why[key]}
+                )
+            attrs[key] = None
+        if mount != "tray":
+            if attrs.get("mount_side", "under") != "under":
+                raise serializers.ValidationError({"mount_side": "A side is only for a tray."})
+            attrs["mount_side"] = "under"
+        if mount == "floor":
+            if attrs.get("mount_tilt"):
+                raise serializers.ValidationError(
+                    {"mount_tilt": "A device on the floor has no tilt."}
+                )
+            attrs["mount_tilt"] = 0
+            return
+        for field, what in self._FLOOR_ONLY.items():
+            if attrs.get(field, getattr(inst, field, None)) is not None:
+                raise serializers.ValidationError({"mount": f"{what} stands on the floor."})
+        tile_type = attrs.get("tile_type", getattr(inst, "tile_type", None))
+        if tile_type is not None and tile_type.is_zone:
+            raise serializers.ValidationError({"mount": "A zone lies on the floor."})
+        plan = _plan_of(self, attrs)
+        tray = attrs.get("mount_tray", getattr(inst, "mount_tray", None))
+        if mount == "tray":
+            if tray is None:
+                raise serializers.ValidationError({"mount_tray_id": "Pick a tray."})
+            if plan is None or tray.floor_plan_id != plan.pk:
+                raise serializers.ValidationError(
+                    {"mount_tray_id": "Pick a tray on the same floor plan."}
+                )
+        if plan is None:
+            return
+        shown = FloorPlanTile(
+            mount=mount, mount_side=side, mount_tray=tray if mount == "tray" else None,
+            mount_height_mm=attrs.get("mount_height_mm", getattr(inst, "mount_height_mm", None)),
+            mount_drop_mm=attrs.get("mount_drop_mm", getattr(inst, "mount_drop_mm", None)),
+        )
+        # A mounting as it was may always be sent back: a ceiling or tray
+        # lowered since does not keep the tile from being saved.
+        if inst is not None and "floor_plan" not in attrs and all(
+            getattr(shown, f) == getattr(inst, f)
+            for f in ("mount", "mount_side", "mount_tray_id", "mount_height_mm", "mount_drop_mm")
+        ):
+            return
+        at = anchor_height_mm(shown, plan)
+        if at < 0:
+            raise serializers.ValidationError(
+                {"mount_tray_id": "That tray runs under the floor."}
+            )
+        if shown.mount_drop_mm and shown.mount_drop_mm > at:
+            raise serializers.ValidationError(
+                {"mount_drop_mm": f"Goes through the floor. At most {round(at)} mm."}
+            )
+        if mount == "wall" and at > plan.ceiling_mm:
+            raise serializers.ValidationError(
+                {"mount_height_mm": f"Above the ceiling. At most {plan.ceiling_mm} mm."}
+            )
 
     def _check_riser(self, attrs):
         """A riser pairs with one riser tile on another floor of the same
@@ -14670,6 +14780,8 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                   "fov_deg", "fov_distance", "fov_direction", "fov_anchor",
                   "fov_ptz", "display", "z", "photo",
                   "riser", "riser_to_id", "riser_pair", "riser_height_mm",
+                  "mount", "mount_height_mm", "mount_drop_mm", "mount_tray",
+                  "mount_tray_id", "mount_side", "mount_tilt", "height_above_floor_mm",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "linked", "photo", "riser_pair", "created_at", "updated_at"]
         list_serializer_class = _FloorPlanTileListSerializer
@@ -14865,6 +14977,17 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
     def validate_points(self, v):
         # Shared with walls: same half-cell lattice, same snap.
         return validate_lattice_points(v)
+
+    def update(self, instance, validated_data):
+        """The devices mounted on the tray move with it, but the ones the
+        same save places (``placed_tiles`` in the context)."""
+        from .mounting import follow_tray
+
+        old = list(instance.points or [])
+        with transaction.atomic():
+            tray = super().update(instance, validated_data)
+            follow_tray(tray, old, skip=self.context.get("placed_tiles") or ())
+        return tray
 
     class Meta:
         model = FloorPlanTray
