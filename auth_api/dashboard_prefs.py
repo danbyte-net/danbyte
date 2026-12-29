@@ -25,6 +25,7 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from api.views import _get_active_tenant
+from core import json_body
 
 from .column_prefs import _effective_pref
 from .models import UserPreference
@@ -38,7 +39,7 @@ _MAX_SPAN = 12
 
 def _validate_layout(raw_body: bytes) -> dict:
     try:
-        data = json.loads(raw_body or b"{}")
+        data = json_body.loads(raw_body or b"{}")
     except json.JSONDecodeError as e:
         raise ValueError(f"invalid JSON: {e}")
     return clean_layout(data)

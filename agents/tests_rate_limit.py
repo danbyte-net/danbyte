@@ -130,6 +130,12 @@ class CapTests(_Limited):
         self.assertEqual(body["error"]["code"], -32700)
         self.assertIsNone(body["id"])
 
+    def test_json_nested_too_deep_is_a_json_rpc_parse_error(self):
+        for depth in (200, 20_000):
+            response = self.post(raw="[" * depth + "]" * depth)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["error"]["code"], -32700)
+
     def test_an_empty_batch_is_an_invalid_request(self):
         response = self.post([])
         self.assertEqual(response.status_code, 400)

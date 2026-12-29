@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import logging
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -29,6 +28,8 @@ from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from core import json_body
 
 logger = logging.getLogger("danbyte.deploy")
 
@@ -267,7 +268,7 @@ def verify(target, run, body: bytes, header: str) -> str | None:
 def _names_another_run(body: bytes, run) -> bool:
     """Whether ``body`` has a ``run_id`` that isn't this run's."""
     try:
-        data = json.loads(body)
+        data = json_body.loads(body)
     except ValueError:
         return False  # answered as "not JSON" further on
     named = data.get("run_id") if isinstance(data, dict) else None
@@ -320,8 +321,8 @@ class DeployResultView(APIView):
             # Past save(): no change log entry and no new version of the target.
             type(target).objects.filter(pk=target.pk).update(old_signature_at=timezone.now())
         try:
-            data = json.loads(body.decode() or "{}")
-        except (UnicodeDecodeError, ValueError):
+            data = json_body.loads(body or b"{}")
+        except ValueError:
             return Response({"detail": "Body is not JSON."}, status=400)
         if not isinstance(data, dict):
             return Response({"detail": "Body must be a JSON object."}, status=400)

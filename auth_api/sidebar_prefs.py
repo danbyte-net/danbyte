@@ -30,6 +30,8 @@ import json
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_http_methods
 
+from core import json_body
+
 from .permissions import can_manage_admin
 
 KEY = "sidebar"
@@ -112,7 +114,7 @@ def sidebar_default(request):
         return JsonResponse({"ok": True, "deleted": True})
 
     try:
-        layout = clean_layout(json.loads(request.body or b"{}"))
+        layout = clean_layout(json_body.loads(request.body or b"{}"))
     except (ValueError, json.JSONDecodeError) as e:
         return HttpResponseBadRequest(str(e))
     set_tenant(tenant, KEY, layout)
