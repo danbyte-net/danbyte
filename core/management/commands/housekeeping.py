@@ -1,6 +1,7 @@
 """Remove the files Danbyte leaves behind: old rollback archives, surplus
 before-upgrade backups, wheels from earlier releases, the downloaded bundle,
-abandoned work folders and old rotated logs. See core.housekeeping.
+abandoned work folders and old rotated logs. See core.housekeeping. Also the
+lanes of cable trays that no tray uses any more.
 
     manage.py housekeeping             # remove what is stale
     manage.py housekeeping --dry-run   # only say what would go
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 from django.core.management.base import BaseCommand
 
+from api.tray_lanes import drop_unused
 from core import housekeeping
 from core.scheduled_runs import record_run
 
@@ -35,8 +37,11 @@ class Command(BaseCommand):
             return
         with record_run("housekeeping", "Delete old files") as run:
             out = housekeeping.run()
+            lanes = drop_unused()
             run.note(f"freed {_mb(out['freed_bytes'])}")
         for row in out["removed"]:
             if row["count"]:
                 self.stdout.write(f"{row['label']}: removed {row['count']} ({_mb(row['bytes'])})")
+        if lanes:
+            self.stdout.write(f"Lanes no cable tray uses: removed {lanes}")
         self.stdout.write(f"housekeeping freed {_mb(out['freed_bytes'])}")

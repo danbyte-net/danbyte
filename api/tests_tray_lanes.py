@@ -1,14 +1,20 @@
 """The lanes of cable trays (#645): runs written whole, cables moved by hand,
 rights and tenants, trays that join, copies of a plan (api/tray_lanes.py)."""
 import uuid
+from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.utils import timezone
 
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Tag, Tenant
 
 from . import floor_plan_snapshots as snaps
+from . import tray_lanes as lanes
 from .models import FloorPlan, FloorPlanTray, Site, TrayLaneSet
 from .tests_floorplan_cable_paths import _Plan
 
@@ -318,6 +324,20 @@ class ComingAndGoingTests(_Lanes):
         self.assertTrue(trays["OH-3"].lanes_reversed)
         self.assertIsNone(trays["OH-9"].lane_set)
 
+    def test_lanes_no_tray_uses_go_after_a_day(self):
+        lane_set = TrayLaneSet.objects.get()
+        long_ago = timezone.now() - timedelta(days=9)
+        TrayLaneSet.objects.update(updated_at=long_ago)
+        self.assertEqual(lanes.drop_unused(), 0)
+        for t in list(lane_set.trays.all()):
+            t.delete()
+        # An undo brings the tray back to them.
+        self.assertEqual(lanes.drop_unused(), 0)
+        TrayLaneSet.objects.update(updated_at=long_ago)
+        with patch("core.housekeeping.run", return_value={"freed_bytes": 0, "removed": []}):
+            call_command("housekeeping", stdout=StringIO())
+        self.assertFalse(TrayLaneSet.objects.exists())
+
     def test_the_room_has_the_places(self):
         out = self.client.get(f"/api/floor-plans/{self.plan.pk}/scene/").json()
         rows = {t["name"]: t for t in out["trays"]}
@@ -454,6 +474,25 @@ class RightsTests(_Lanes):
         room = self.client.get(f"/api/floor-plans/{self.plan.pk}/scene/")
         if room.status_code == 200:
             self.assertNotIn(str(self.cable.pk), room.content.decode())
+
+    def test_a_tag_the_writer_may_not_view(self):
+        tag = Tag.objects.create(tenant=self.tenant, name="Secret", slug="secret")
+        u = self.member("lanes", [(["floorplan"], ["view", "change"]),
+                                  (["floorplantray"], ["view", "change"]),
+                                  (["traylaneset"], ["view", "add", "change"])])
+        self.login(u)
+        body = {"lanes": [{**DATA, "tag": str(tag.pk)}, POWER]}
+        out = self.put(body, status=400)
+        self.assertEqual(out["lanes"][0]["tag"], "Unknown tag.")
+        self.login(self.admin)
+        self.put(body)
+        # Somebody else's stays, and is answered without a name.
+        self.login(u)
+        r = self.client.get(self.url())
+        self.assertNotContains(r, "Secret")
+        kept = r.json()["lane_sets"][0]["lanes"]
+        self.put({"lanes": [{**kept[0], "name": "IT"}, kept[1]]})
+        self.assertEqual(TrayLaneSet.objects.get().lanes[0]["tag"], str(tag.pk))
 
     def test_another_tenants_tray(self):
         other = Tenant.objects.create(org=self.org, name="U", slug="u")

@@ -15125,7 +15125,10 @@ class TrayLaneSetSerializer(NumIdModelSerializer):
         from api.views import _get_active_tenant
 
         try:
-            return clean_lanes(v, _get_active_tenant(request) if request else None)
+            return clean_lanes(
+                v, _get_active_tenant(request) if request else None,
+                request.user if request else None,
+                self.instance.lanes if self.instance is not None else ())
         except serializers.ValidationError as e:
             raise serializers.ValidationError(e.detail["lanes"]) from None
 
