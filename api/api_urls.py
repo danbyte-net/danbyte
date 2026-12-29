@@ -255,6 +255,7 @@ from .mac_views import MacListViewSet, mac_detail_view
 from .model_pack_views import ModelPackViewSet
 from .oui_views import OuiRangeViewSet, oui_import, oui_import_run, oui_status
 from .panel_layouts_api import PanelLayoutViewSet
+from .platform_software_api import PlatformTargetViewSet, PlatformVersionViewSet
 from .platforms_api import PlatformViewSet
 from .port_part_views import PortPartViewSet
 from .port_utilization_list import PortUtilizationViewSet
@@ -508,6 +509,8 @@ router.register(r"cabinet-types", CabinetTypeViewSet, basename="cabinet-type")
 router.register(r"device-roles",  DeviceRoleViewSet,  basename="device-role")
 router.register(r"platform-groups", PlatformGroupViewSet, basename="platform-group")
 router.register(r"platforms",     PlatformViewSet,    basename="platform")
+router.register(r"platform-versions", PlatformVersionViewSet, basename="platform-version")
+router.register(r"platform-targets", PlatformTargetViewSet, basename="platform-target")
 router.register(r"applications", ApplicationViewSet, basename="application")
 router.register(r"installed-software", InstalledSoftwareViewSet, basename="installed-software")
 router.register(r"application-groups", ApplicationGroupViewSet, basename="application-group")
