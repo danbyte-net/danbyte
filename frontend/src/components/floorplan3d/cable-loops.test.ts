@@ -4,9 +4,9 @@ import * as THREE from "three"
 import { CordEndStore } from "@/lib/cord-run"
 import type { CordEnd } from "@/lib/cord-run"
 
-import { rackLoops } from "./cable-ways-3d"
-import { cordKind, placeLoops } from "./cable-loops"
-import type { LoopInput } from "./cable-loops"
+import { rackCords } from "./cable-ways-3d"
+import { LoopStore, cordKind, placeLoops } from "./cable-loops"
+import type { DrawnLoop, LoopInput } from "./cable-loops"
 import {
   buildLoopMesh,
   LOOP_SEGMENTS,
@@ -280,14 +280,16 @@ describe("which cables hang in loops", () => {
         ],
       ])
     )
-    const bend = (over = {}) =>
-      rackLoops(rackOf([sceneCord("a", "u10", "u12", over)]), store, same)[0]
-        .bend
+    const bend = (over = {}) => {
+      const cords = [sceneCord("a", "u10", "u12", over)]
+      return rackCords(rackOf(cords), cords, store, same)[0].tube.bend
+    }
     expect(bend()).toBe(0.032)
     expect(bend({ min_bend_mm: 18 })).toBe(0.018)
   })
 
-  const ids = (r: SceneRack) => rackLoops(r, ends(), same).map((l) => l.cableId)
+  const ids = (r: SceneRack) =>
+    rackCords(r, r.cords!, ends(), same).map((l) => l.input.id)
 
   it("only between near ports on the front", () => {
     expect(
@@ -399,5 +401,22 @@ describe("the loops' mesh", () => {
       { start: 6, count: 12, material: 1 },
       { start: 18, count: 6, material: 0 },
     ])
+  })
+})
+
+describe("the loops a view draws", () => {
+  const drawn = (id: string) => new Map([[id, {} as DrawnLoop]])
+
+  it("are kept per rack, and told apart by cable over all of them", () => {
+    const store = new LoopStore()
+    store.set("a", drawn("1"))
+    store.set("b", drawn("2"))
+    expect([...store.all.keys()]).toEqual(["1", "2"])
+    expect([...store.of("a")!.keys()]).toEqual(["1"])
+    store.set("a", new Map())
+    expect([...store.all.keys()]).toEqual(["2"])
+    const was = store.getVersion()
+    store.set("a", new Map())
+    expect(store.getVersion()).toBe(was)
   })
 })

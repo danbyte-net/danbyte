@@ -59,6 +59,7 @@ import {
 import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
 import { rackWayExits } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
+import { useDrawnLoops } from "./natural-cables"
 import type { TracePart } from "./trace-path"
 import { useTracedCables } from "./trace-store"
 import type { TraceStore } from "./trace-store"
@@ -995,7 +996,13 @@ export function CablesLayer({
   const cull = runs.length > MOTION_CULL_LIMIT
   const tubes =
     look === "tubes" || (look === "auto" && runs.length <= TUBE_LIMIT)
-  usePutTraced(store, traced, runs, scale)
+  // A near rack draws its short patches itself, hanging (cable-loops-3d).
+  const loops = useDrawnLoops()
+  const rest = useMemo(
+    () => (loops.size ? runs.filter(({ cp }) => !loops.has(cp.id)) : runs),
+    [runs, loops]
+  )
+  usePutTraced(store, traced, rest, scale)
   // While a cable is traced, everything else steps back.
   const dim = dimOthers || traced.size > 0
   const skipDraw = (id: string) => id === selectedId || traced.has(id)
@@ -1012,7 +1019,7 @@ export function CablesLayer({
   return (
     <>
       <group ref={group}>
-        {runs.map(({ cp, run }) =>
+        {rest.map(({ cp, run }) =>
           skipDraw(cp.id) ? null : tubes ? (
             <CableTube
               key={cp.id}

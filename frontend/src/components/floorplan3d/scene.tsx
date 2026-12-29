@@ -3,8 +3,8 @@ import type { ReactNode } from "react"
 import { Scan } from "lucide-react"
 import * as THREE from "three"
 
-import { detectRenderQuality } from "@/lib/render-quality"
-import type { RenderQuality, RenderQualitySetting } from "@/lib/render-quality"
+import { roomQuality } from "@/lib/render-quality"
+import type { RenderQualitySetting } from "@/lib/render-quality"
 import { Link } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -110,14 +110,15 @@ import { useScene } from "./use-scene"
 import { BuildingLevels, RiserRuns, Roofline, Slab } from "./building"
 import { levelsBounds, placeLevels } from "./building-math"
 import { ExplodeDriver } from "./level-explode-3d"
-import { CordEndsContext } from "./cord-ends"
+import { CableStores, useNaturalWays, usePortCable } from "./natural-cables"
 import { StackCables, StackSceneContext, newStackScene } from "./stack-scene"
-import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
+import { WayTraceParts } from "./cable-ways-3d"
 import { TraceCard, TraceHighlight } from "./trace-highlight"
 import { TraceStore } from "./trace-store"
 import { CableWayStore } from "@/lib/cable-way-store"
 import type { CableWaysScene } from "./cable-ways-3d"
-import { useCableWaysMode } from "@/lib/cable-ways-pref"
+import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
+import { usePluggablesMode } from "@/lib/pluggables-pref"
 import type { StackScene } from "./stack-scene"
 import { CordEndStore } from "@/lib/cord-run"
 import { poseBounds, tilePose } from "../floorplan/tile-pose"
@@ -501,7 +502,7 @@ export default function FloorScene3D({
   const invalidateRef = useRef<(() => void) | null>(null)
   // Where the room's drawn cords start their cables (cord-ends).
   const [cordEnds] = useState(() => new CordEndStore())
-  const waysScene = useMemo<CableWaysScene>(
+  const waysBase = useMemo<CableWaysScene>(
     () => ({
       store: waysStore,
       cords: cordEnds,
@@ -510,6 +511,20 @@ export default function FloorScene3D({
     }),
     [waysStore, cordEnds, traceStore]
   )
+  const rq = roomQuality(
+    quality,
+    scene.data?.tiles.filter((t) => t.rack && !hiddenTileIds?.has(t.id)).length
+  )
+  const natural = useCableShapeChoice(rq).value === "natural"
+  const waysScene = useNaturalWays(waysBase, natural && showCables)
+  usePortCable({
+    ways: waysScene,
+    rack: scene.data?.tiles.find((t) => t.id === portSel?.tileId)?.rack ?? null,
+    port: portSel,
+    hidden: waysMode === "hide",
+    all: showCables,
+    portsFirst: usePluggablesMode() === "ghost",
+  })
   // Where the racks' ways leave them: the room's runs carry on from there.
   const wayExits = useMemo(
     () =>
@@ -907,17 +922,6 @@ export default function FloorScene3D({
     (t) => t.cabinet && !hiddenTileIds?.has(t.id)
   )
   const diag = Math.max(w, d)
-  // Effects budget: Low = no shadows/AO and a capped dpr, Medium = shadows,
-  // High = shadows + ambient occlusion. "auto" asks the GPU once.
-  const detected: RenderQuality =
-    quality === "auto" ? detectRenderQuality() : quality
-  // Big-hall guard: the shadow pass re-renders the whole scene from the light
-  // every frame, so a hundred cabinets of gear shadow-cast is the dominant
-  // per-frame cost. Above this many racks, Auto/High fall back to "low" (no
-  // shadows, no AO) - the room stays readable and the frame rate holds. An
-  // explicit Flat pick is already the cheapest and is left alone; an explicit
-  // Low/Medium is the operator's call and is respected.
-  const BIG_HALL_RACKS = 40
   // The building: the levels on show, for the camera's opening view - at
   // explode 0, so the explode never moves the orbit target. Fit all (0)
   // reads the spread as it stands.
@@ -930,9 +934,6 @@ export default function FloorScene3D({
     building?.mode === "upto" && activeLevel
       ? (levels[levels.length - 1] ?? null)
       : null
-  const rq: RenderQuality =
-    quality === "auto" && rackTiles.length > BIG_HALL_RACKS ? "low" : detected
-
   const selTile = selection
     ? (rackTiles.find((t) => t.id === selection.tileId) ?? null)
     : null
@@ -1177,7 +1178,7 @@ export default function FloorScene3D({
           setFocusOn(false)
         }}
       >
-        <RoomContexts cordEnds={cordEnds} stacks={stackScene} ways={waysScene}>
+        <RoomContexts stacks={stackScene} ways={waysScene}>
           <ExplodeDriver store={explodeStore} />
           <Room
             scene={data}
@@ -2119,23 +2120,19 @@ function cameraViewsStamp(views: readonly CameraView[]): string {
 /** The room's shared stores inside the canvas: its cords' ends
  * (cord-ends) and its switch stacks (stack-scene). */
 function RoomContexts({
-  cordEnds,
   stacks,
   ways,
   children,
 }: {
-  cordEnds: CordEndStore
   stacks: StackScene
   ways: CableWaysScene
   children: ReactNode
 }) {
   return (
-    <CordEndsContext.Provider value={cordEnds}>
-      <StackSceneContext.Provider value={stacks}>
-        <CableWaysContext.Provider value={ways}>
-          {children}
-        </CableWaysContext.Provider>
-      </StackSceneContext.Provider>
-    </CordEndsContext.Provider>
+    <StackSceneContext.Provider value={stacks}>
+      <CableStores ways={ways} fade={ways.loops != null}>
+        {children}
+      </CableStores>
+    </StackSceneContext.Provider>
   )
 }
