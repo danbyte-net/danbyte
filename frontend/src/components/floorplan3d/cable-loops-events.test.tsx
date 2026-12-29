@@ -112,6 +112,7 @@ const tube = (id: string, y: number): LoopTube => ({
   color: "#2563eb",
   radius: 0.01,
   jacket: { radius: 0.01, pitch: 0, count: 1 },
+  bend: 0.025,
   startUp: null,
   endUp: null,
   apart: [0, 0],

@@ -83,6 +83,7 @@ describe("the cord under the pointer", () => {
           radius: R,
           color: "#fff",
           jacket: { radius: R, pitch: 0, count: 1 },
+          bend: 0.025,
           startUp: null,
           endUp: null,
           apart: [0, 0],

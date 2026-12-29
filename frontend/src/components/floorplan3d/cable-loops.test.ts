@@ -169,13 +169,25 @@ describe("many loops", () => {
         expect(least(got[i], got[j])).toBeGreaterThan(0.0058)
   })
 
-  it("stay where they are when a cable is added", () => {
+  it("lie beside each other in the order of their ports", () => {
+    const got = placeLoops(row, 48)
+    const out = row.map((c) => Math.min(...got.get(c.id)!.map((p) => p[2])))
+    // The furthest out has passed two others, not the whole row.
+    expect(Math.max(...out) - Math.min(...out)).toBeLessThan(3 * 0.0064)
+    const middle = row.map((c) => got.get(c.id)![24][0])
+    expect(middle).toEqual([...middle].sort((p, q) => q - p))
+  })
+
+  it("move only near a cable that is added", () => {
     const before = placeLoops(row, 16)
-    const more = cord(5, { id: "new", numid: 99 })
+    const more = cord(20, { id: "new", numid: 99 })
     // Its cables come in any order.
     const after = placeLoops([more, ...[...row].reverse()], 16)
-    for (const [id, pts] of before) expect(after.get(id)).toEqual(pts)
-    expect(after.get("new")).not.toEqual(before.get("cable-5"))
+    const moved = [...before].filter(
+      ([id, pts]) => String(after.get(id)) !== String(pts)
+    )
+    expect(moved.length).toBeLessThanOrEqual(3)
+    expect(after.get("new")).not.toEqual(before.get("cable-20"))
   })
 })
 
@@ -287,6 +299,7 @@ const tube = (n: number, over: Partial<LoopTube> = {}): LoopTube => {
     color: "#2563eb",
     radius: 0.00305,
     jacket: { radius: 0.00305, pitch: 0, count: 1 },
+    bend: 0.025,
     startUp: null,
     endUp: null,
     apart: [0, 0],
@@ -338,6 +351,9 @@ describe("the loops' mesh", () => {
   })
 
   it("takes its level from the size on the screen, without flicker", () => {
+    expect(loopLevel(2000, "fine")).toBe("near")
+    expect(loopLevel(1300, "near")).toBe("near")
+    expect(loopLevel(1300, "fine")).toBe("fine")
     expect(loopLevel(1000, "coarse")).toBe("fine")
     expect(loopLevel(380, "coarse")).toBe("coarse")
     expect(loopLevel(380, "fine")).toBe("fine")

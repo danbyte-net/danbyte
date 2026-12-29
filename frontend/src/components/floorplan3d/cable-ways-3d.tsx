@@ -11,13 +11,7 @@ import {
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
-import {
-  cordLead,
-  jacketCount,
-  jacketRails,
-  roundCorners,
-  transportFrames,
-} from "@/lib/cord-run"
+import { cordLead, jacketCount, roundCorners } from "@/lib/cord-run"
 import type { CordEnd, CordEndStore } from "@/lib/cord-run"
 import { copperColor, fibreColor, fibreGrade } from "@/lib/fibre-colours"
 import type { CableWaysMode } from "@/lib/cable-ways-pref"
@@ -25,7 +19,7 @@ import { isEnclosed } from "@/lib/rack-look"
 import type { CableWayStore } from "@/lib/cable-way-store"
 
 import { CableHoverCard } from "./cable-hover-card"
-import { cordKind, LOOP_SPAN_M, placeLoops } from "./cable-loops"
+import { bendLimit, cordKind, LOOP_SPAN_M, placeLoops } from "./cable-loops"
 import type { LoopInput, LoopStore } from "./cable-loops"
 import { FOLLOW_OPACITY, RackLoops } from "./cable-loops-3d"
 import { CordFadeContext } from "./cord-fade"
@@ -65,9 +59,14 @@ import type {
 import {
   deviceBoxM,
   rackFootprintM,
+  rackOpeningM,
   syntheticPortMarkers,
   tileWorldPose,
 } from "./world"
+import { CORD_SURFACE, cordMesh } from "./cord-mesh"
+import type { CordMesh } from "./cord-mesh"
+import { useSettledLoops } from "./settled-loops"
+import type { SettleBounds } from "./settled-loops"
 import type {
   ScenePayload,
   SceneDevice,
@@ -372,11 +371,13 @@ export function RackCableWays({
   const lod = wayLod(tier)
   const loopStore = ctx?.loops ?? null
   const looped = loopStore != null && lod === "cables" && mode !== "hide"
-  const loops = useMemo(
+  const placed = useMemo(
     () => (looped && toLocal ? rackLoops(rack, cords, toLocal) : NO_LOOPS),
     // `cordVersion` stands for what `cords` holds.
     [looped, rack, cords, cordVersion, toLocal]
   )
+  const bounds = useMemo(() => loopBounds(rack), [rack])
+  const loops = useSettledLoops(placed, bounds)
   useEffect(() => {
     if (!loopStore) return
     loopStore.set(new Map(loops.map((l) => [l.cableId, l])))
@@ -500,6 +501,17 @@ const FIBRE_APART_M = 0.00625
 /** Room left between a cord and a closed door (m). */
 const DOOR_GAP_M = 0.003
 
+/** What a rack's loops stay within: its opening, and a closed front door. */
+function loopBounds(rack: SceneRack): SettleBounds {
+  const look = rack.look
+  const closed =
+    look != null && isEnclosed(look.frame) && look.front_door !== "none"
+  return {
+    side: rackOpeningM(rack) / 2,
+    door: closed ? -rackFrameM(rack).depthM / 2 + DOOR_GAP_M : null,
+  }
+}
+
 /**
  * A rack's cords to draw as loops (rack frame): between two ports on the
  * front, near enough (`LOOP_SPAN_M`), without a recorded way. Not power
@@ -518,10 +530,7 @@ export function rackLoops(
       .map((w) => w.cable_id)
   )
   const devices = new Map(rack.devices.map((d) => [d.id, d]))
-  const { depthM } = rackFrameM(rack)
-  const look = rack.look
-  const closed =
-    look != null && isEnclosed(look.frame) && look.front_door !== "none"
+  const { door } = loopBounds(rack)
   const inputs: LoopInput[] = []
   const meta = new Map<string, Omit<LoopTube, "points">>()
   for (const cord of list) {
@@ -546,6 +555,7 @@ export function rackLoops(
     if (!a || !b || a.dir[2] > -0.5 || b.dir[2] > -0.5) continue
     if (Math.abs(a.at.p[1] - b.at.p[1]) > LOOP_SPAN_M) continue
     const kind = cordKind(cord.type)
+    const minBendMm = (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
     const profile = wayProfile(a.at.cord, b.at.cord, toLocal)
     const jacket =
       profile ??
@@ -564,6 +574,7 @@ export function rackLoops(
       cord,
       color: wayColor(cord, a.at.cord ?? b.at.cord),
       radius,
+      bend: bendLimit({ kind, minBendMm }),
       jacket,
       startUp: profile?.startUp ?? null,
       endUp: profile?.endUp ?? null,
@@ -576,10 +587,9 @@ export function rackLoops(
       radius,
       a: { p: a.at.p, dir: a.dir },
       b: { p: b.at.p, dir: b.dir },
-      minBendMm: (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm,
-      roomM: closed
-        ? Math.min(a.at.p[2], b.at.p[2]) + depthM / 2 - radius - DOOR_GAP_M
-        : null,
+      minBendMm,
+      roomM:
+        door == null ? null : Math.min(a.at.p[2], b.at.p[2]) - door - radius,
     })
   }
   const placed = placeLoops(inputs, LOOP_SEGMENTS)
@@ -866,123 +876,38 @@ export function wayTracePart(
 
 // ── cables up close: one merged mesh ────────────────────────────────────────
 
-/** Triangles of the merged mesh per cable, for picking. */
-interface Range {
-  start: number
-  end: number
-  cableId: string
-}
-
-/** A tube along a polyline (its corners already rounded): one ring per
- * point, its frame carried along (no twist), into `out` with `color`. */
-export function tubeInto(
-  points: readonly Vec3[],
-  radius: number,
-  radial: number,
-  color: THREE.Color,
-  out: { pos: number[]; nrm: number[]; col: number[]; idx: number[] },
-  /** Per point, instead of `radius` (a taper). */
-  radii?: readonly number[]
-): void {
-  if (points.length < 2) return
-  const base = out.pos.length / 3
-  const v = points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
-  const tangents = v.map((_, i) => {
-    const a = v[Math.max(0, i - 1)]
-    const b = v[Math.min(v.length - 1, i + 1)]
-    return b.clone().sub(a).normalize()
-  })
-  // The first normal: any axis not along the first tangent.
-  const t0 = tangents[0]
-  const seed =
-    Math.abs(t0.y) < 0.9
-      ? new THREE.Vector3(0, 1, 0)
-      : new THREE.Vector3(1, 0, 0)
-  let n = new THREE.Vector3().crossVectors(t0, seed).normalize()
-  const ring = new THREE.Vector3()
-  for (let i = 0; i < v.length; i++) {
-    const t = tangents[i]
-    if (i > 0) {
-      // Parallel transport: turn the normal as the tangent turns.
-      const prev = tangents[i - 1]
-      const axis = new THREE.Vector3().crossVectors(prev, t)
-      const s = axis.length()
-      if (s > 1e-6) {
-        const ang = Math.atan2(s, prev.dot(t))
-        n.applyAxisAngle(axis.normalize(), ang)
-      }
-      n = n.sub(t.clone().multiplyScalar(n.dot(t))).normalize()
-    }
-    const b = new THREE.Vector3().crossVectors(t, n)
-    for (let k = 0; k < radial; k++) {
-      const a = (k / radial) * Math.PI * 2
-      ring.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a))
-      out.nrm.push(ring.x, ring.y, ring.z)
-      const r = radii?.[i] ?? radius
-      out.pos.push(
-        v[i].x + ring.x * r,
-        v[i].y + ring.y * r,
-        v[i].z + ring.z * r
-      )
-      out.col.push(color.r, color.g, color.b)
-    }
-  }
-  for (let i = 0; i < v.length - 1; i++) {
-    for (let k = 0; k < radial; k++) {
-      const a = base + i * radial + k
-      const b2 = base + i * radial + ((k + 1) % radial)
-      const c = a + radial
-      const d = b2 + radial
-      out.idx.push(a, c, b2, b2, c, d)
-    }
-  }
-}
-
 function buildMerged(
   drawn: readonly Drawn[],
   want: (d: Drawn) => boolean
-): { geometry: THREE.BufferGeometry; ranges: Range[] } | null {
-  const out = {
-    pos: [] as number[],
-    nrm: [] as number[],
-    col: [] as number[],
-    idx: [] as number[],
-  }
-  const ranges: Range[] = []
-  const c = new THREE.Color()
-  for (const d of drawn) {
-    if (!want(d)) continue
-    const start = out.idx.length / 3
-    const pts = roundCorners(d.run.points, WAY_BEND_M)
-    c.set(d.color)
-    const pr = d.profile
-    if (pr && pts.length >= 2) {
+): CordMesh | null {
+  return cordMesh(
+    drawn.filter(want).map((d) => ({
+      cableId: d.way.cable_id,
+      points: d.run.points,
+      bend: WAY_BEND_M,
+      color: d.color,
       // The cord's jackets side by side, carried on from its tail.
-      const frames = transportFrames(pts, pr.startUp ?? [0, 1, 0], pr.endUp)
-      for (const rail of jacketRails(pts, frames, pr.pitch, pr.count))
-        tubeInto(rail, pr.radius, RADIAL, c, out)
-    } else tubeInto(pts, d.dia / 2000, RADIAL, c, out)
-    ranges.push({ start, end: out.idx.length / 3, cableId: d.way.cable_id })
-  }
-  if (!out.idx.length) return null
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(out.pos, 3))
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(out.nrm, 3))
-  g.setAttribute("color", new THREE.Float32BufferAttribute(out.col, 3))
-  g.setIndex(out.idx)
-  g.computeBoundingSphere()
-  return { geometry: g, ranges }
+      jacket: d.profile ?? { radius: d.dia / 2000, pitch: 0, count: 1 },
+      startUp: d.profile?.startUp,
+      endUp: d.profile?.endUp,
+    })),
+    { sides: RADIAL }
+  )
 }
 
 /** The cable a picked triangle belongs to. */
-export function rangeAt(ranges: readonly Range[], face: number): string | null {
+export function rangeAt(
+  ranges: CordMesh["ranges"],
+  face: number
+): string | null {
+  const index = face * 3
   let lo = 0
   let hi = ranges.length - 1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
     const r = ranges[mid]
-    if (face < r.start) hi = mid - 1
-    else if (face >= r.end) lo = mid + 1
+    if (index < r.start) hi = mid - 1
+    else if (index >= r.start + r.count) lo = mid + 1
     else return r.cableId
   }
   return null
@@ -1036,7 +961,7 @@ function WayCables({
     () => new Map(drawn.map((d) => [d.way.cable_id, d])),
     [drawn]
   )
-  const handlers = (ranges: Range[]) => ({
+  const handlers = (ranges: CordMesh["ranges"]) => ({
     onClick: (e: ThreeEvent<MouseEvent>) => {
       const id = e.faceIndex != null ? rangeAt(ranges, e.faceIndex) : null
       if (!id) return
@@ -1070,8 +995,7 @@ function WayCables({
           <meshStandardMaterial
             key={dim ? "dim" : "solid"}
             vertexColors
-            roughness={0.6}
-            metalness={0.05}
+            {...CORD_SURFACE}
             transparent={dim}
             opacity={dim ? PICK_GHOST : 1}
             depthWrite={!dim}
@@ -1086,7 +1010,7 @@ function WayCables({
         >
           <meshStandardMaterial
             vertexColors
-            roughness={0.6}
+            {...CORD_SURFACE}
             transparent
             opacity={dim ? PICK_GHOST : GHOST_OPACITY}
             depthWrite={false}
@@ -1101,7 +1025,7 @@ function WayCables({
         >
           <meshStandardMaterial
             vertexColors
-            roughness={0.6}
+            {...CORD_SURFACE}
             transparent
             opacity={FOLLOW_OPACITY}
             depthWrite={false}
@@ -1126,28 +1050,23 @@ function Tapers({
 }: {
   tapers: readonly { points: Vec3[]; radii: number[]; color: string }[]
 }) {
-  const geometry = useMemo(() => {
-    const out = {
-      pos: [] as number[],
-      nrm: [] as number[],
-      col: [] as number[],
-      idx: [] as number[],
-    }
-    const c = new THREE.Color()
-    for (const t of tapers)
-      tubeInto(t.points, 0, RADIAL, c.set(t.color), out, t.radii)
-    const g = new THREE.BufferGeometry()
-    g.setAttribute("position", new THREE.Float32BufferAttribute(out.pos, 3))
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(out.nrm, 3))
-    g.setAttribute("color", new THREE.Float32BufferAttribute(out.col, 3))
-    g.setIndex(out.idx)
-    g.computeBoundingSphere()
-    return g
-  }, [tapers])
-  useEffect(() => () => geometry.dispose(), [geometry])
+  const geometry = useMemo(
+    () =>
+      cordMesh(
+        tapers.map((t) => ({
+          cableId: "",
+          ...t,
+          jacket: { radius: 0, pitch: 0, count: 1 },
+        })),
+        { sides: RADIAL }
+      )?.geometry ?? null,
+    [tapers]
+  )
+  useEffect(() => () => geometry?.dispose(), [geometry])
+  if (!geometry) return null
   return (
     <mesh geometry={geometry} raycast={() => null}>
-      <meshStandardMaterial vertexColors roughness={0.6} metalness={0.05} />
+      <meshStandardMaterial vertexColors {...CORD_SURFACE} />
     </mesh>
   )
 }

@@ -22,6 +22,7 @@ import {
 } from "./loop-mesh"
 import type { LoopLevel, LoopTube } from "./loop-mesh"
 import { CordFadeContext } from "./cord-fade"
+import { CORD_SURFACE } from "./cord-mesh"
 import { pickCord } from "./cord-pick"
 import type { FadedHit } from "./port-pick"
 import { deviceBoxM, rackFootprintM } from "./world"
@@ -100,18 +101,17 @@ export function RackLoops({
     () => [
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.5,
-        metalness: 0,
+        ...CORD_SURFACE,
       }),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.6,
+        ...CORD_SURFACE,
         transparent: true,
         depthWrite: false,
       }),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.6,
+        ...CORD_SURFACE,
         transparent: true,
         opacity: FOLLOW_OPACITY,
         depthWrite: false,
