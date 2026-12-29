@@ -76,6 +76,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // editing floor-plan tiles both write positions as you move things.
   "components/floorplan3d/scene.tsx",
   "routes/floorplans.$id.tsx",
+  // A device's mounting is on the floor plan's tile, which no plan holds:
+  // while planning, the tab is to read only.
+  "components/device-room-fields.tsx",
   // A dashboard's board saves its layout as widgets are dragged and resized;
   // its settings form goes through useSaveObject.
   "components/dashboard/named-board.tsx",
