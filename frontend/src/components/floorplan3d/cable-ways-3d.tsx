@@ -27,9 +27,10 @@ import type { CableWayStore } from "@/lib/cable-way-store"
 import { CableHoverCard } from "./cable-hover-card"
 import { cordKind, LOOP_SPAN_M, placeLoops } from "./cable-loops"
 import type { LoopInput, LoopStore } from "./cable-loops"
-import { RackLoops } from "./cable-loops-3d"
+import { FOLLOW_OPACITY, RackLoops } from "./cable-loops-3d"
+import { CordFadeContext } from "./cord-fade"
 import { portLocal } from "./cable-trace-3d"
-import { loopDetail } from "./loop-mesh"
+import { LOOP_SEGMENTS } from "./loop-mesh"
 import type { LoopTube } from "./loop-mesh"
 import { PLUG_REACH_M } from "./device-model-port-markers"
 import { GHOST_OPACITY } from "./port-plugs"
@@ -75,6 +76,7 @@ import type {
   Tier,
 } from "./world"
 import { useCableWaysMode } from "@/lib/cable-ways-pref"
+import { usePluggablesMode } from "@/lib/pluggables-pref"
 
 export interface CableWaysScene {
   store: CableWayStore
@@ -98,7 +100,8 @@ export const CableWaysContext = createContext<CableWaysScene | null>(null)
 const noSubscribe = () => () => {}
 const noVersion = () => 0
 
-/** The picked cable, re-rendering on a change (null without a view). */
+/** The cable drawn lit - picked, or at the selected port - re-rendering on
+ * a change (null without a view). */
 export function useWaySelected(): string | null {
   const s = useContext(CableWaysContext)?.store ?? null
   useSyncExternalStore(
@@ -106,7 +109,17 @@ export function useWaySelected(): string | null {
     s?.getVersion ?? noVersion,
     noVersion
   )
-  return s?.selected ?? null
+  return s?.lit ?? null
+}
+
+/** The selected port's cable while the ports come first. */
+function useWayFollowed(): string | null {
+  const s = useContext(CableWaysContext)?.store ?? null
+  return useSyncExternalStore(
+    s?.subscribe ?? noSubscribe,
+    () => s?.followed ?? null,
+    () => null
+  )
 }
 
 /** A cable way's colour when its cable records none: the room's grey. */
@@ -346,6 +359,9 @@ export function RackCableWays({
     noVersion
   )
   const selected = useWaySelected()
+  const followed = useWayFollowed()
+  const fade = useContext(CordFadeContext)
+  const portsFirst = usePluggablesMode() === "ghost"
   const { depthM: depth } = rackFrameM(rack)
   const pathways = useMemo(
     () => new Map((rack.pathways ?? []).map((p) => [p.key, p])),
@@ -400,6 +416,20 @@ export function RackCableWays({
     // `cordVersion` stands for what `cords` holds.
   }, [tails, cords, cordVersion, toLocal, mode, drawn, loops, rack])
 
+  // A lit cable fades the others, and the plugs at their ends with them.
+  useEffect(() => {
+    if (!fade || lod !== "cables") return
+    const ends = new Set<string>()
+    if (selected != null && mode !== "hide") {
+      fade.level = PICK_GHOST
+      for (const d of drawn)
+        if (d.way.cable_id !== selected)
+          for (const e of d.way.ends) ends.add(`${e.device}|${e.port}`)
+    }
+    fade.set("ways", ends)
+  }, [fade, lod, selected, mode, drawn])
+  useEffect(() => () => fade?.set("ways", new Set()), [fade])
+
   const fills = useMemo(
     () => (fill ? pathwayFills(pathways, ways) : null),
     [fill, pathways, ways]
@@ -425,7 +455,8 @@ export function RackCableWays({
           <WayCables
             drawn={drawn}
             ghostAll={mode === "ghost"}
-            dim={selected != null}
+            dim={selected != null || followed != null}
+            followed={followed}
             onPick={pick}
           />
         ) : (
@@ -447,6 +478,9 @@ export function RackCableWays({
                 ? GHOST_OPACITY
                 : null
           }
+          lit={selected}
+          portsFirst={portsFirst}
+          followed={followed}
           selectedDevice={selectedDevice}
           onPick={pick}
         />
@@ -548,7 +582,7 @@ export function rackLoops(
         : null,
     })
   }
-  const placed = placeLoops(inputs, loopDetail(inputs.length).segments)
+  const placed = placeLoops(inputs, LOOP_SEGMENTS)
   // Top to bottom, so the cords in front of one device are drawn together.
   return [...meta.values()]
     .map((m) => ({ ...m, points: placed.get(m.cableId)! }))
@@ -958,23 +992,43 @@ function WayCables({
   drawn,
   ghostAll,
   dim,
+  followed,
   onPick,
 }: {
   drawn: readonly Drawn[]
   ghostAll: boolean
   dim: boolean
+  /** Dimmed less than the others. */
+  followed: string | null
   onPick: (cableId: string) => void
 }) {
   // Recorded ways solid (Show), proposed ones see-through always.
   const solid = useMemo(
     () =>
-      ghostAll ? null : buildMerged(drawn, (d) => d.way.state === "recorded"),
-    [drawn, ghostAll]
+      ghostAll
+        ? null
+        : buildMerged(
+            drawn,
+            (d) => d.way.state === "recorded" && d.way.cable_id !== followed
+          ),
+    [drawn, ghostAll, followed]
   )
   const ghost = useMemo(
-    () => buildMerged(drawn, (d) => ghostAll || d.way.state !== "recorded"),
-    [drawn, ghostAll]
+    () =>
+      buildMerged(
+        drawn,
+        (d) =>
+          (ghostAll || d.way.state !== "recorded") &&
+          d.way.cable_id !== followed
+      ),
+    [drawn, ghostAll, followed]
   )
+  const follow = useMemo(
+    () =>
+      followed ? buildMerged(drawn, (d) => d.way.cable_id === followed) : null,
+    [drawn, followed]
+  )
+  useEffect(() => () => follow?.geometry.dispose(), [follow])
   useEffect(() => () => solid?.geometry.dispose(), [solid])
   useEffect(() => () => ghost?.geometry.dispose(), [ghost])
   const [hover, setHover] = useState<{ at: Vec3; cableId: string } | null>(null)
@@ -1035,6 +1089,21 @@ function WayCables({
             roughness={0.6}
             transparent
             opacity={dim ? PICK_GHOST : GHOST_OPACITY}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+      {follow && (
+        <mesh
+          geometry={follow.geometry}
+          renderOrder={PLUG_RENDER_ORDER}
+          {...handlers(follow.ranges)}
+        >
+          <meshStandardMaterial
+            vertexColors
+            roughness={0.6}
+            transparent
+            opacity={FOLLOW_OPACITY}
             depthWrite={false}
           />
         </mesh>
