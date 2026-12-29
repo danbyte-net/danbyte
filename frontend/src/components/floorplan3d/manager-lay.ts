@@ -1,0 +1,1112 @@
+/**
+ * Patch cables laid in order through a rack's horizontal managers
+ * (docs/architecture/racks.md → Cables in managers). Pure: way-lay turns a
+ * rack into this and its answer into lines.
+ *
+ * All in one face's frame, mm: `x` right seen from that face, `y` behind the
+ * front of the managers' ears, `z` up. A cable keeps one depth (column) from
+ * its slot to its other slot, and one height (layer) along a channel, so two
+ * cables only ever meet inside one column. A place is taken when the whole
+ * line keeps its bend radius, touches no metal and no cable laid before it.
+ */
+
+export type P3 = [number, number, number]
+
+/** An opening in a manager's top (`side` 1) or bottom (-1). */
+export interface LaySlot {
+  side: 1 | -1
+  x0: number
+  x1: number
+  /** Its open front and its closed rear. */
+  y0: number
+  y1: number
+  z: number
+  /** The metal round it is this thick; 0: there is none. */
+  wall: number
+}
+
+/** A ring round the channel: cables go through it or past it. */
+export interface LayRing {
+  x: number
+  half: number
+  y0: number
+  y1: number
+  z0: number
+  z1: number
+  corner: number
+}
+
+export interface LayManager {
+  key: string
+  /** Its channel. */
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+  z0: number
+  z1: number
+  slots: LaySlot[]
+  rings: LayRing[]
+  /** A brush panel's opening, front to rear, in metal this deep. */
+  brush?: { x0: number; x1: number; z0: number; z1: number; deep: number }
+}
+
+export interface LayVertical {
+  key: string
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+  z0: number
+  z1: number
+  wall: number
+  open: "front" | "inner"
+}
+
+export interface LayPort {
+  p: P3
+  /** The way out of it (unit). */
+  dir: P3
+}
+
+export interface LayCable {
+  id: string
+  numid?: number | null
+  /** Half its width. */
+  r: number
+  /** How tight it may bend. */
+  bend: number
+  a: LayPort
+  /** Its other port, or the points it ends by from the vertical way on, and
+   * how high it stays in its lane (else as high as the first of them). */
+  b: LayPort | null
+  tail?: P3[]
+  level?: number
+  /** The manager at each port, and the vertical way between them. None: it
+   * passes in front of them all. `through`: a brush panel, its other port
+   * being on the other face. */
+  via: {
+    a: string | null
+    up: string | null
+    b: string | null
+    through?: string
+  }
+}
+
+export interface LaidCable {
+  points: P3[]
+  /** It found no place in a manager and passes in front of it. */
+  outside: boolean
+  /** Nor beside the others there: it may touch them. */
+  crowded: boolean
+}
+
+/** Between two cables, and between a cable and metal. */
+const GAP = 0.25
+export const METAL_GAP = 0.35
+/** Half a panel's width. */
+const PANEL_HALF = 241
+/** How far a finger's folded tip reaches into the channel's height. */
+const TIP = 20
+/** Between two places a line is checked at. */
+const CHECK = 3
+const STEP = Math.PI / 20
+
+const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const plus = (a: P3, b: P3, k: number): P3 => [
+  a[0] + b[0] * k,
+  a[1] + b[1] * k,
+  a[2] + b[2] * k,
+]
+/** The tangent of half the angle whose cosine this is. */
+const halfTan = (cos: number) =>
+  cos > 0.999999 ? 0 : Math.sqrt((1 - cos) / Math.max(1e-6, 1 + cos))
+const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+interface Corner {
+  at: P3
+  u: P3
+  v: P3
+  turn: number
+  t: number
+}
+
+/** The corners of a line, or null where one has no room for the radius. */
+function corners(line: readonly P3[], bend: number): Corner[] | null {
+  const pts: P3[] = []
+  for (const p of line) {
+    const last = pts.at(-1)
+    if (!last || Math.hypot(...sub(p, last)) > 1e-3) pts.push(p)
+  }
+  const out: Corner[] = []
+  let used = 0
+  for (let i = 1; i < pts.length; i++) {
+    const d = sub(pts[i], pts[i - 1])
+    const l = Math.hypot(...d)
+    const u: P3 = [d[0] / l, d[1] / l, d[2] / l]
+    let t = 0
+    if (i < pts.length - 1) {
+      const e = sub(pts[i + 1], pts[i])
+      const m = Math.hypot(...e)
+      const v: P3 = [e[0] / m, e[1] / m, e[2] / m]
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(u, v))))
+      if (turn > 2.8) return null
+      t = bend * Math.tan(turn / 2)
+      out.push({ at: pts[i], u, v, turn, t })
+    }
+    if (used + t > l + 1e-6) return null
+    used = t
+  }
+  return out
+}
+
+/** A line with every corner an arc of `bend`, or null without room. */
+export function bent(line: readonly P3[], bend: number): P3[] | null {
+  const cs = corners(line, bend)
+  if (!cs) return null
+  const out: P3[] = [line[0]]
+  for (const c of cs) {
+    if (c.turn < 1e-3) continue
+    const s = plus(c.at, c.u, -c.t)
+    // Toward the arc's middle, square to the way in.
+    const cos = Math.cos(c.turn)
+    const sin = Math.sin(c.turn)
+    const n: P3 = [
+      (c.v[0] - c.u[0] * cos) / sin,
+      (c.v[1] - c.u[1] * cos) / sin,
+      (c.v[2] - c.u[2] * cos) / sin,
+    ]
+    const steps = Math.max(2, Math.ceil(c.turn / STEP))
+    for (let k = 0; k <= steps; k++) {
+      const w = (c.turn * k) / steps
+      out.push(
+        plus(plus(s, c.u, bend * Math.sin(w)), n, bend * (1 - Math.cos(w)))
+      )
+    }
+  }
+  out.push(line[line.length - 1])
+  return out
+}
+
+/** Places along a line, at most `step` apart. */
+export function along(pts: readonly P3[], step: number): P3[] {
+  const out: P3[] = pts.length ? [pts[0]] : []
+  for (let i = 1; i < pts.length; i++) {
+    const d = sub(pts[i], pts[i - 1])
+    const n = Math.max(1, Math.ceil(Math.hypot(...d) / step))
+    for (let k = 1; k <= n; k++) out.push(plus(pts[i - 1], d, k / n))
+  }
+  return out
+}
+
+/** What a manager reaches in height, and its walled slots by side. */
+interface Walls {
+  z0: number
+  z1: number
+  rows: { side: 1 | -1; row: LaySlot[] }[]
+}
+const walls = new WeakMap<LayManager, Walls>()
+function wallsOf(m: LayManager): Walls {
+  let w = walls.get(m)
+  if (!w) {
+    const zs = [m.z0, m.z1, ...m.slots.map((s) => s.z)]
+    const walled = m.slots.filter((s) => s.wall > 0)
+    w = {
+      z0: Math.min(...zs) - 10,
+      z1: Math.max(...zs) + 10,
+      rows: ([1, -1] as const).flatMap((side) => {
+        const row = walled.filter((s) => s.side === side)
+        return row.length ? [{ side, row }] : []
+      }),
+    }
+    walls.set(m, w)
+  }
+  return w
+}
+
+/** Whether a cable's middle at `p` is nearer to a manager's metal than its
+ * radius and a hair. */
+export function inManager(m: LayManager, p: P3, r: number): boolean {
+  const [x, y, z] = p
+  const need = r + METAL_GAP
+  const { z0: low, z1: high, rows } = wallsOf(m)
+  if (z < low - need || z > high + need) return false
+  const b = m.brush
+  if (b && y > -need && y < b.deep + need && Math.abs(x) < PANEL_HALF)
+    return (
+      x < b.x0 + need || x > b.x1 - need || z < b.z0 + need || z > b.z1 - need
+    )
+  for (const g of m.rings) {
+    if (Math.abs(x - g.x) >= g.half + need) continue
+    const [y0, y1, z0, z1] = [
+      g.y0 + need,
+      g.y1 - need,
+      g.z0 + need,
+      g.z1 - need,
+    ]
+    if (y >= y0 && y <= y1 && z >= z0 && z <= z1) {
+      // Its corners are round.
+      const c = Math.max(0, g.corner - need)
+      const dy = Math.max(y0 + c - y, y - y1 + c, 0)
+      const dz = Math.max(z0 + c - z, z - z1 + c, 0)
+      if (Math.hypot(dy, dz) <= c + 1e-6 || !dy || !dz) continue
+      return true
+    }
+    // Past it: clear of its steel all round.
+    const o = need + 6
+    if (y > g.y0 - o && y < g.y1 + o && z > g.z0 - o && z < g.z1 + o)
+      return true
+  }
+  if (!rows.length || x < m.x0 - need || x > m.x1 + need) return false
+  if (y > m.y1 - need && y < m.y1 + need && z > m.z0 && z < m.z1) return true
+  for (const { side, row } of rows) {
+    if (y > m.y1 + need) continue
+    const s0 = row[0]
+    const tip = s0.y0 - need
+    if (y < tip) continue
+    const h = (z - s0.z) * side
+    // The folded tips stand ahead of the channel.
+    const deep = y < m.y0 + need ? TIP : 0
+    if (h > s0.wall / 2 + need || h < -s0.wall / 2 - need - deep) continue
+    const open = row.some((s) => {
+      const c = (s.x1 - s.x0) / 2
+      const dx = Math.abs(x - (s.x0 + s.x1) / 2)
+      if (dx > c - need) return false
+      const back = y - (s.y1 - c)
+      return back <= 0 || Math.hypot(dx, back) <= c - need
+    })
+    if (!open) return true
+  }
+  return false
+}
+
+/** Whether a cable's middle at `p` is in a vertical way's sides. */
+export function inVertical(v: LayVertical, p: P3, r: number): boolean {
+  const [x, y, z] = p
+  const n = r + METAL_GAP
+  if (z < v.z0 || z > v.z1) return false
+  if (x < v.x0 - n || x > v.x1 + n || y < v.y0 - n || y > v.y1 + n) return false
+  const w = v.wall + n
+  const free = {
+    x0: v.x0 + w,
+    x1: v.x1 - w,
+    y0: v.y0 + w,
+    y1: v.y1 - w,
+  }
+  // Open to the front, or to the rack's middle.
+  if (v.open === "front") free.y0 = -Infinity
+  else if (v.x0 + v.x1 > 0) free.x0 = -Infinity
+  else free.x1 = Infinity
+  return x < free.x0 || x > free.x1 || y < free.y0 || y > free.y1
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+const CELL = 12
+
+/** The cables laid so far, to keep the next one off them. */
+class Laid {
+  private cells = new Map<number, number[]>()
+  private widest = 0
+
+  private key(x: number, y: number, z: number) {
+    return (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512)
+  }
+
+  add(pts: readonly P3[], r: number, owner: number) {
+    this.widest = Math.max(this.widest, r)
+    const list = along(pts, CHECK)
+    for (let i = 1; i < list.length; i++) {
+      const [a, b] = [list[i - 1], list[i]]
+      const k = this.key(
+        Math.floor(a[0] / CELL),
+        Math.floor(a[1] / CELL),
+        Math.floor(a[2] / CELL)
+      )
+      let c = this.cells.get(k)
+      if (!c) this.cells.set(k, (c = []))
+      c.push(...a, b[0] - a[0], b[1] - a[1], b[2] - a[2], r, owner)
+    }
+  }
+
+  hits(pts: readonly P3[], r: number, owner: number): boolean {
+    const reach = Math.ceil((r + this.widest + GAP + CHECK) / CELL)
+    for (const p of pts) {
+      const cx = Math.floor(p[0] / CELL)
+      const cy = Math.floor(p[1] / CELL)
+      const cz = Math.floor(p[2] / CELL)
+      for (let i = -reach; i <= reach; i++)
+        for (let j = -reach; j <= reach; j++)
+          for (let k = -reach; k <= reach; k++) {
+            const c = this.cells.get(this.key(cx + i, cy + j, cz + k))
+            if (!c) continue
+            for (let q = 0; q < c.length; q += 8) {
+              if (c[q + 7] === owner) continue
+              const [dx, dy, dz] = [
+                p[0] - c[q],
+                p[1] - c[q + 1],
+                p[2] - c[q + 2],
+              ]
+              const [ex, ey, ez] = [c[q + 3], c[q + 4], c[q + 5]]
+              const l = ex * ex + ey * ey + ez * ez
+              const t = l
+                ? Math.max(0, Math.min(1, (dx * ex + dy * ey + dz * ez) / l))
+                : 0
+              const n = r + c[q + 6] + GAP - 0.01
+              if (
+                (dx - ex * t) ** 2 + (dy - ey * t) ** 2 + (dz - ez * t) ** 2 <
+                n * n
+              )
+                return true
+            }
+          }
+    }
+    return false
+  }
+}
+
+/** A cable's way from its port into a channel, to where it turns. */
+interface Lead {
+  /** Port, corners, and the turn into the channel. */
+  line: P3[]
+}
+
+/** The same without the turn: straight down its column from `clear` on. */
+interface Down {
+  line: P3[]
+  clear: number
+}
+
+/** Straight out of a port before a cable may drift to its slot. */
+const DRIFT = 8
+
+/** How many ways from a port to one place are tried, and slots beside it. */
+const LEADS = 3
+const SLOTS_NEAR = 7
+/** How many places in a manager one end looks at. */
+const INSIDE = 14
+/** How many depths of a vertical way are tried. */
+const DEPTHS = 13
+/** Whole lines tried for one cable before it goes in front. */
+const TRIES = 60
+/** Rows in front of the managers, for what finds no place in them. */
+const ROWS_OUT = 24
+
+export function layManagers(input: {
+  managers: readonly LayManager[]
+  verticals: readonly LayVertical[]
+  cables: readonly LayCable[]
+  /** Nothing goes further out than this (a closed door). */
+  front?: number | null
+}): Map<string, LaidCable> {
+  const managers = new Map(input.managers.map((m) => [m.key, m]))
+  const verticals = new Map(input.verticals.map((v) => [v.key, v]))
+  const front = input.front ?? -Infinity
+  const out = new Map<string, LaidCable>()
+  const laid = new Laid()
+  const { cables } = input
+  // The plugs stand in the way too, and the room each cable needs to turn
+  // in front of its own.
+  cables.forEach((c, i) => {
+    for (const e of [c.a, c.b])
+      if (e) laid.add([plus(e.p, e.dir, c.bend), plus(e.p, e.dir, -25)], c.r, i)
+  })
+
+  const metal = (p: P3, r: number) =>
+    p[1] - r < front ||
+    input.managers.some((m) => inManager(m, p, r)) ||
+    input.verticals.some((v) => inVertical(v, p, r))
+
+  const levels = [
+    ...new Set(
+      input.managers.flatMap((m) =>
+        m.slots.filter((s) => s.wall > 0).map((s) => s.z)
+      )
+    ),
+  ]
+  const posts = [
+    ...new Set(input.managers.flatMap((m) => m.rings.map((g) => g.x))),
+  ]
+  /** Whether a line runs through metal, looked at closely by a wall. */
+  const touches = (pts: readonly P3[], r: number): boolean => {
+    for (let i = 0; i < pts.length; i++) {
+      if (metal(pts[i], r)) return true
+      if (
+        !i ||
+        !(
+          levels.some((z) => Math.abs(pts[i][2] - z) < r + 5) ||
+          posts.some((x) => Math.abs(pts[i][0] - x) < r + 9)
+        )
+      )
+        continue
+      const d = sub(pts[i], pts[i - 1])
+      const n = Math.ceil(Math.hypot(...d) / 0.5)
+      for (let k = 1; k < n; k++)
+        if (metal(plus(pts[i - 1], d, k / n), r)) return true
+    }
+    return false
+  }
+
+  let crowded = false
+  const hits = (pts: readonly P3[], r: number, owner: number) =>
+    !crowded && laid.hits(pts, r, owner)
+
+  const sideOf = (e: LayPort, m: LayManager): 1 | -1 =>
+    e.p[2] > (m.z0 + m.z1) / 2 ? 1 : -1
+
+  const widest = Math.max(0, ...cables.map((c) => c.r))
+  const stiffest = Math.max(0, ...cables.map((c) => c.bend))
+  /** Where the columns start: behind the fingers' tips. */
+  const channels = input.managers.filter((m) => !m.brush)
+  const first = Math.max(-Infinity, ...channels.map((m) => m.y0))
+  const tips = Math.min(
+    0,
+    ...channels.flatMap((m) => [
+      m.y0,
+      ...m.slots.map((s) => s.y0),
+      ...m.rings.map((g) => g.y0 - 6),
+    ])
+  )
+
+  /** The columns a manager has for a cable, the front one first. */
+  const columns = (m: LayManager, c: LayCable, ahead = false): number[] => {
+    const n = c.r + METAL_GAP + 0.15
+    const pitch = 2 * c.r + GAP
+    const rear = Math.min(m.y1, ...m.slots.map((s) => s.y1)) - n
+    const at: number[] = []
+    // The managers share their columns, so a cable keeps its own.
+    let y = first + n
+    while (y - pitch >= m.y0 + n - 1e-6) y -= pitch
+    for (; y <= rear + 1e-6; y += pitch) at.push(y)
+    // From slot to slot a cable may also stand between the tips.
+    const tip = Math.min(...m.slots.map((s) => s.y0)) + n
+    if (ahead) for (let f = at[0] - pitch; f >= tip; f -= pitch) at.unshift(f)
+    return at
+  }
+
+  /** Where a cable from `e` may go through a manager's side: the slot
+   * nearest its port first. */
+  const slotsAt = (m: LayManager, side: 1 | -1, c: LayCable, e: LayPort) => {
+    const n = c.r + METAL_GAP
+    const xs: number[] = []
+    for (const s of m.slots) {
+      if (s.side !== side || s.x1 - s.x0 < 2 * n) continue
+      if (s.wall > 0) {
+        xs.push((s.x0 + s.x1) / 2)
+        continue
+      }
+      // A wide gap between two rings: a row of places, one at the port.
+      const pitch = 2 * c.r + GAP
+      const at = Math.max(s.x0 + n, Math.min(s.x1 - n, e.p[0]))
+      for (let k = -4; k <= 4; k++) {
+        const x = at + k * pitch
+        if (x >= s.x0 + n && x <= s.x1 - n) xs.push(x)
+      }
+    }
+    return xs
+      .sort((p, q) => Math.abs(p - e.p[0]) - Math.abs(q - e.p[0]))
+      .slice(0, SLOTS_NEAR)
+  }
+
+  /** How many cables still to lay have each slot as their nearest. In one
+   * slot the first lies behind the ones after it: none can pass another. */
+  const wanted = new Map<string, number>()
+  const nearest = (c: LayCable): string[] =>
+    (
+      [
+        [c.via.a, c.a],
+        [c.via.b ?? (c.via.up ? null : c.via.a), c.b],
+      ] as const
+    ).flatMap(([k, e]) => {
+      const m = k ? managers.get(k) : null
+      if (!m || !e) return []
+      const x = slotsAt(m, sideOf(e, m), c, e).at(0)
+      return x == null ? [] : [`${k}|${sideOf(e, m)}|${x.toFixed(1)}`]
+    })
+  const want = (c: LayCable, by: number) => {
+    for (const key of nearest(c)) wanted.set(key, (wanted.get(key) ?? 0) + by)
+  }
+  /** How many still want the slots nearest a cable's ports: the most of
+   * its two ends, so it can lie as far back at both. */
+  const behind = (c: LayCable) =>
+    Math.max(0, ...nearest(c).map((key) => wanted.get(key) ?? 0))
+  /** The columns in the order to try. */
+  const byWish = (cols: number[], c: LayCable) => {
+    const k = Math.min(cols.length - 1, behind(c))
+    return cols
+      .map((y, i) => ({ y, k: i }))
+      .sort((p, q) => Math.abs(p.k - k) - Math.abs(q.k - k) || p.k - q.k)
+  }
+
+  /** The ways from a port into a column at (x, y), the shortest first. Each
+   * is good for every layer past where it has turned down. */
+  const downs = (
+    c: LayCable,
+    e: LayPort,
+    x: number,
+    y: number,
+    side: 1 | -1
+  ) => {
+    const key = `${c.r}|${c.bend}|${e.p.join()}|${x}|${y}|${side}`
+    let known = tried.get(key)
+    if (!known) tried.set(key, (known = findDowns(c, e, x, y, side)))
+    return known
+  }
+  const tried = new Map<string, Down[]>()
+  const findDowns = (
+    c: LayCable,
+    e: LayPort,
+    x: number,
+    y: number,
+    side: 1 | -1
+  ): Down[] => {
+    const found: Down[] = []
+    // Looked at a hair wider, so the whole line passes too.
+    const keep = (line: P3[], ts: number) => {
+      const [, , z] = line[line.length - 1]
+      const pts = bent([...line, [x, y, z - side * (ts + 1)]], c.bend)
+      if (!pts) return false
+      const at = along(pts, CHECK)
+      if (touches(at, c.r + 0.1)) return false
+      found.push({ line, clear: z - side * ts })
+      return true
+    }
+    let last = -Infinity
+    for (let a = c.bend * 0.6; a <= c.bend * 2 + 40; a += 1.5) {
+      if (found.length >= LEADS) break
+      if (a - last < 2 * c.r) continue
+      const o = plus(e.p, e.dir, a)
+      const aside = Math.abs(x - o[0])
+      // Over to the slot on the way out, else on the way down.
+      const starts: P3[][] = [[e.p, o]]
+      if (aside > 0.3 && aside < a * 0.7)
+        starts.unshift([e.p, plus(e.p, e.dir, DRIFT), [x, o[1], o[2]]])
+      let got = false
+      for (const start of starts) {
+        const q = start[start.length - 1]
+        const from = start[start.length - 2]
+        const f = sub(q, from)
+        const fl = Math.hypot(...f)
+        const t0 = start.length > 2 ? c.bend * halfTan(dot(f, e.dir) / fl) : 0
+        if (t0 > DRIFT) continue
+        let misses = 0
+        const straight = Math.hypot(q[0] - x, q[1] - y) < 0.3
+        for (let g = straight ? 60 : 8; g < 130 && misses < 4; g += 2) {
+          const d: P3 = [x - q[0], y - q[1], -side * g]
+          const l = Math.hypot(...d)
+          const tq = c.bend * halfTan(dot(d, f) / l / fl)
+          if (straight) {
+            got = t0 + tq <= fl && keep(start, tq)
+            break
+          }
+          if (t0 + tq > fl) continue
+          const ts = c.bend * halfTan(g / l)
+          if (tq + ts > l) continue
+          got = keep([...start, [x, y, q[2] - side * g]], ts)
+          if (got) break
+          misses++
+        }
+        if (got) break
+      }
+      if (got) last = a
+    }
+    return found
+  }
+
+  /** Where no slot holds a cable to one place, the way from a port down (up)
+   * and along at once, toward `s`, onto the line at (y, z): it needs less
+   * height than two turns. The shortest first. */
+  const slants = (c: LayCable, e: LayPort, y: number, z: number, s: number) => {
+    const key = `${c.r}|${c.bend}|${e.p.join()}|${y}|${z}|${s}`
+    const known = slanted.get(key)
+    if (known) return known
+    const found: Lead[] = []
+    slanted.set(key, found)
+    for (const dx of [1.2, 1.6, 2.1, 2.8, 3.6, 4.6]) {
+      if (found.length >= 2 * LEADS) break
+      const at: P3 = [e.p[0] + s * dx * c.bend, y, z]
+      let last = -Infinity
+      for (let a = c.bend * 0.8; a < c.bend * 2.4; a += 2) {
+        if (a - last < 4 * c.r) continue
+        const q = plus(e.p, e.dir, a)
+        const d = sub(at, q)
+        const l = Math.hypot(...d)
+        const tq = c.bend * halfTan(dot(d, e.dir) / l)
+        if (tq > a || tq + c.bend * halfTan((s * d[0]) / l) > l) continue
+        const pts = bent([e.p, q, at, [at[0] + s * c.bend, y, z]], c.bend)
+        if (!pts || touches(along(pts, CHECK), c.r + 0.1)) continue
+        found.push({ line: [e.p, q, at] })
+        // Once more, further out: past the port below it.
+        if (last > 0) break
+        last = a
+      }
+    }
+    return found
+  }
+  const slanted = new Map<string, Lead[]>()
+
+  /** The ways from a port to the turn at `at`, the shortest first; `to`: on
+   * to there. Down its column and round, or - with less height - still on
+   * its way back into the column as it turns. */
+  const leads = (c: LayCable, e: LayPort, at: P3, to: P3): Lead[] => {
+    const side = e.p[2] > at[2] ? 1 : -1
+    const d = sub(to, at)
+    const l = Math.hypot(...d)
+    const on: P3 = [d[0] / l, d[1] / l, d[2] / l]
+    const tail = c.bend * halfTan(-side * on[2])
+    const found = downs(c, e, at[0], at[1], side)
+      .filter((o) => (o.clear - at[2]) * side >= tail)
+      .map((o) => ({ line: [...o.line, at] }))
+    if (found.length || Math.abs(on[0]) < 0.9) return found
+    const key = `${c.r}|${c.bend}|${e.p.join()}|${at.join()}|${on[0]}`
+    let known = merged.get(key)
+    if (!known) merged.set(key, (known = findMerged(c, e, at, on)))
+    return known
+  }
+  const merged = new Map<string, Lead[]>()
+  const findMerged = (c: LayCable, e: LayPort, at: P3, on: P3): Lead[] => {
+    for (let a = c.bend * 0.6; a <= c.bend * 2 + 40; a += 2) {
+      const o = plus(e.p, e.dir, a)
+      const aside = Math.abs(at[0] - o[0])
+      if (aside > a * 0.7) continue
+      const start: P3[] =
+        aside > 0.3
+          ? [e.p, plus(e.p, e.dir, DRIFT), [at[0], o[1], o[2]]]
+          : [e.p, o]
+      const q = start[start.length - 1]
+      const d = sub(at, q)
+      const l = Math.hypot(...d)
+      const f = sub(q, start[start.length - 2])
+      const tq = c.bend * halfTan(dot(d, f) / l / Math.hypot(...f))
+      if (tq > a || tq + c.bend * halfTan(dot(d, on) / l) > l) continue
+      const pts = bent([...start, at, plus(at, on, c.bend + 1)], c.bend)
+      if (pts && !touches(along(pts, CHECK), c.r + 0.1))
+        return [{ line: [...start, at] }]
+    }
+    return []
+  }
+
+  /** A cable's layers in a manager, in the order it tries them. */
+  const layers = (m: LayManager, c: LayCable, from: number, up: boolean) => {
+    const n = c.r + METAL_GAP
+    const pitch = 2 * c.r + GAP
+    const count = Math.max(
+      0,
+      Math.floor((m.z1 - m.z0 - 2 * n + 1e-6) / pitch) + 1
+    )
+    const at = Array.from({ length: count }, (_, i) =>
+      up ? m.z0 + n + i * pitch : m.z1 - n - i * pitch
+    )
+    const start = Math.min(Math.max(0, from), Math.max(0, count - 1))
+    return [...at.slice(start), ...at.slice(0, start).reverse()]
+  }
+
+  const place = (c: LayCable, i: number, line: P3[], outside: boolean) => {
+    const pts = bent(line, c.bend)
+    if (!pts) return false
+    const at = along(pts, CHECK)
+    if (hits(at, c.r, i) || touches(at, c.r)) return false
+    laid.add(pts, c.r, i)
+    out.set(c.id, { points: pts, outside, crowded })
+    return true
+  }
+
+  /** From port to port through one manager. */
+  const patch = (c: LayCable, i: number, m: LayManager): boolean => {
+    const b = c.b!
+    const [sa, sb] = [sideOf(c.a, m), sideOf(b, m)]
+    const [xa, xb] = [slotsAt(m, sa, c, c.a), slotsAt(m, sb, c, b)]
+    const pairs = xa
+      .flatMap((x, k) => xb.map((y, n) => ({ x, y, cost: k + n })))
+      .sort((p, q) => p.cost - q.cost)
+      .slice(0, 16)
+    const mid = (m.z0 + m.z1) / 2
+    const to = Math.sign(b.p[0] - c.a.p[0]) || 1
+    if (!m.slots.some((o) => o.wall > 0)) {
+      for (const col of columns(m, c).reverse())
+        for (const z of layers(m, c, 0, sa > 0))
+          for (const p of slants(c, c.a, col, z, to))
+            for (const q of slants(c, b, col, z, -to))
+              if (place(c, i, [...p.line, ...[...q.line].reverse()], false))
+                return true
+    }
+    for (const { x, y } of pairs) {
+      const go = Math.abs(x - y)
+      // One that bends tighter than the rest goes behind them all.
+      const cols =
+        c.bend < 0.8 * stiffest
+          ? columns(m, c).reverse()
+          : byWish(columns(m, c, go < 1), c).map((o) => o.y)
+      for (const col of cols) {
+        const tries: [number, number][] =
+          go >= 2 * c.bend
+            ? layers(m, c, 0, sa > 0).map((z) => [z, z])
+            : sa === sb
+              ? []
+              : [30, 24, 18, 12, 6, 0].map((h) => [mid + sa * h, mid + sb * h])
+        for (const [za, zb] of tries) {
+          const ta: P3 = [x, col, za]
+          const tb: P3 = [y, col, zb]
+          const la = leads(c, c.a, ta, tb)
+          if (!la.length) continue
+          const lb = leads(c, b, tb, ta)
+          for (const p of la)
+            for (const q of lb)
+              if (place(c, i, [...p.line, ...[...q.line].reverse()], false))
+                return true
+        }
+      }
+    }
+    return false
+  }
+
+  /** The corners from a channel's end (or in front of it) into a vertical
+   * way's lane at `lx`, `ly`, on to `toward`. */
+  const intoLane = (
+    c: LayCable,
+    v: LayVertical,
+    from: { y: number; z: number; k: number; rear: number },
+    lx: number,
+    ly: number,
+    toward: number
+  ): P3[] => {
+    const s = lx > 0 ? 1 : -1
+    const pitch = 2 * c.r + GAP
+    const inner = s > 0 ? v.x0 : -v.x1
+    const need = c.r + METAL_GAP
+    // Past the front edge of its side, or straight in where that is open.
+    const over = v.open === "front" ? v.y0 - need : Infinity
+    // Every column moves out by the same, each a little later than the one
+    // in front of it, so they stay as far apart as they were.
+    const shift =
+      v.open === "front" ? Math.max(0, from.rear - over + 0.3) : from.y - ly
+    const line: P3[] = []
+    let y = from.y
+    if (Math.abs(shift) > 0.01) {
+      y = from.y - shift
+      const t = Math.PI / 4
+      const go = Math.abs(shift)
+      const lag = from.k * pitch * Math.tan(t / 2)
+      const x0 = inner - 4 - c.bend * Math.tan(t / 2) - go - 4 * pitch * 0.42
+      line.push([s * (x0 + lag), from.y, from.z])
+      line.push([s * (x0 + lag + go), y, from.z])
+    }
+    line.push([lx, y, from.z])
+    if (Math.abs(ly - y) > 0.01) {
+      const off = Math.abs(ly - y)
+      // Gently, or as steep as it must with little height.
+      const room = Math.abs(toward - from.z) / 2 - c.bend * 0.7
+      const h = Math.max(8, Math.min(Math.max(c.bend * 1.6, off * 1.3), room))
+      line.push([lx, ly, from.z + Math.sign(toward - from.z) * h])
+    }
+    return line
+  }
+
+  interface Turn {
+    line: P3[]
+    y: number
+    z: number
+    /** Its column, and the depth of the last one. */
+    k: number
+    rear: number
+    inside: boolean
+  }
+
+  /** Where a cable's end may turn toward the vertical way: in its manager,
+   * or in front of everything (no manager there, or no place in it). */
+  const turns = (
+    c: LayCable,
+    i: number,
+    e: LayPort,
+    m: LayManager | null,
+    s: number,
+    rank: number
+  ): { inside: Turn[]; free: Turn[] } => {
+    const inside: Turn[] = []
+    const free: Turn[] = []
+    /** The first of these leads with a free run on to the end. */
+    const clear = (list: readonly Lead[], y: number, z: number, end: number) =>
+      list.find((l) => {
+        const pts = bent([...l.line, [end, y, z]], c.bend)
+        return pts && !hits(along(pts, CHECK), c.r, i)
+      })
+    if (m) {
+      const side = sideOf(e, m)
+      const cols = columns(m, c)
+      const end = s > 0 ? m.x1 : m.x0
+      const rear = cols[cols.length - 1]
+      // The longest runs lie furthest from the side they come in by.
+      const heights = layers(m, c, rank, side > 0)
+      if (m.slots.some((o) => o.wall > 0))
+        for (const x of slotsAt(m, side, c, e)) {
+          for (const { y, k } of byWish(cols, c)) {
+            let n = 0
+            for (const z of heights) {
+              const got = clear(leads(c, e, [x, y, z], [end, y, z]), y, z, end)
+              if (!got) continue
+              inside.push({ line: got.line, y, z, k, rear, inside: true })
+              if (++n >= 3) break
+            }
+          }
+          if (inside.length >= INSIDE) break
+        }
+      else
+        for (let k = cols.length - 1; k >= 0 && inside.length < INSIDE; k--) {
+          const y = cols[k]
+          let n = 0
+          for (const z of heights) {
+            const got = clear(slants(c, e, y, z, s), y, z, end)
+            if (!got) continue
+            inside.push({ line: got.line, y, z, k, rear, inside: true })
+            if (++n >= 2) break
+          }
+        }
+    }
+    // In front of the fingers, in the same layers.
+    const pitch = 2 * c.r + GAP
+    const side = m ? sideOf(e, m) : 1
+    const heights = m
+      ? layers(m, c, 0, side > 0)
+      : Array.from({ length: 10 }, (_, k) => e.p[2] - c.bend - k * pitch)
+    const end = s * 235
+    for (let k = 0; k < ROWS_OUT && free.length < INSIDE; k++) {
+      const y = (m ? tips - c.r - 2 : e.p[1] - c.bend) - k * (2 * widest + GAP)
+      if (y - c.r < front) break
+      for (const z of heights) {
+        const got = clear(slants(c, e, y, z, s), y, z, end)
+        if (!got) continue
+        free.push({ line: got.line, y, z, k: 0, rear: y, inside: false })
+        break
+      }
+    }
+    return { inside, free }
+  }
+
+  /** From a port through its manager to the vertical way, and on. */
+  const climb = (c: LayCable, i: number, rank: number, rankB: number) => {
+    const v = verticals.get(c.via.up!)
+    if (!v) return false
+    const s = v.x0 + v.x1 > 0 ? 1 : -1
+    const ma = (c.via.a && managers.get(c.via.a)) || null
+    const mb = (c.via.b && managers.get(c.via.b)) || null
+    const pitch = 2 * c.r + GAP
+    const need = v.wall + c.r + METAL_GAP
+    const [near, wide] = [s > 0 ? v.x0 : -v.x1, v.x1 - v.x0]
+    const ta = turns(c, i, c.a, ma, s, rank)
+    const tb = c.b ? turns(c, i, c.b, mb, s, rankB) : null
+    const lanes: number[] = []
+    for (let x = near + need; x <= near + wide - need + 1e-6; x += pitch)
+      lanes.push(s * x)
+    const depths: number[] = []
+    for (let y = v.y0 + need; y <= v.y1 - need + 1e-6; y += pitch)
+      depths.push(y)
+    /** Whether a turn's own part, into a lane, is free: asked once. */
+    const free = new Map<Turn, Map<string, boolean>>()
+    const enters = (t: Turn, lx: number, ly: number, toward: number) => {
+      let known = free.get(t)
+      if (!known) free.set(t, (known = new Map()))
+      const key = `${lx}|${ly}`
+      let ok = known.get(key)
+      if (ok == null) {
+        const on = intoLane(c, v, t, lx, ly, toward)
+        const z = on[on.length - 1][2] + Math.sign(toward - t.z) * c.bend
+        const pts = bent([...t.line, ...on, [lx, ly, z]], c.bend)
+        const at = pts && along(pts, CHECK)
+        ok = at != null && !hits(at, c.r, i) && !touches(at, c.r + 0.05)
+        known.set(key, ok)
+      }
+      return ok
+    }
+    let left = TRIES
+    const go = (a: Turn, b: Turn | null): boolean => {
+      const endZ = b ? b.z : (c.level ?? c.tail![0][2])
+      const down = endZ < a.z
+      // Of two going down the lower one lies nearer the rack's middle, and
+      // the rear columns nearer than the front ones: those pass before them.
+      const over = ma ? (down ? a.z - ma.z0 : ma.z1 - a.z) : 0
+      const layer = Math.max(0, Math.floor(over / pitch))
+      const cols = ma ? columns(ma, c).length : 1
+      const block = Math.floor(lanes.length / cols)
+      const wish = Math.min(
+        lanes.length - 1,
+        block > 2 ? (cols - 1 - a.k) * block + Math.min(layer, block) : layer
+      )
+      const xs = [...lanes.slice(wish), ...lanes.slice(0, wish).reverse()]
+      const dk = Math.min(a.k, depths.length - 1)
+      const ys =
+        v.open === "inner" && a.y >= v.y0 + need && a.y <= v.y1 - need
+          ? [a.y]
+          : [...depths.slice(dk), ...depths.slice(0, dk)].slice(0, DEPTHS)
+      for (const ly of ys)
+        for (const lx of xs) {
+          if (left <= 0) return false
+          if (!enters(a, lx, ly, endZ) || (b && !enters(b, lx, ly, a.z)))
+            continue
+          const line = [...a.line, ...intoLane(c, v, a, lx, ly, endZ)]
+          if (b)
+            line.push(
+              ...intoLane(c, v, b, lx, ly, a.z).reverse(),
+              ...[...b.line].reverse()
+            )
+          else line.push([lx, ly, endZ], ...c.tail!)
+          left--
+          if (
+            place(
+              c,
+              i,
+              line,
+              (ma != null && !a.inside) || (mb != null && !b?.inside)
+            )
+          )
+            return true
+        }
+      return false
+    }
+    /** Each turn with each at the other end, the first ones first and the
+     * same column at both before another. */
+    const pairs = (as: Turn[], bs: Turn[] | null): [Turn, Turn | null][] =>
+      bs
+        ? as
+            .flatMap((a, n) =>
+              bs.map((b, k) => ({ a, b, cost: n + k + (a.k === b.k ? 0 : 6) }))
+            )
+            .sort((p, q) => p.cost - q.cost)
+            .map(({ a, b }): [Turn, Turn] => [a, b])
+        : as.map((a) => [a, null])
+    const inB = tb ? (mb ? tb.inside : tb.free) : null
+    const best = pairs(ma ? ta.inside : ta.free, inB)
+    for (const [a, b] of best) if (go(a, b)) return true
+    left = TRIES
+    const all = pairs(
+      [...ta.inside.slice(0, 3), ...ta.free],
+      tb ? [...tb.inside.slice(0, 3), ...tb.free] : null
+    )
+    for (const [a, b] of all) if (go(a, b)) return true
+    return false
+  }
+
+  /** From a port on this face through a brush, straight back in the panel's
+   * own unit, and to a port on the other face. */
+  const pierce = (c: LayCable, i: number, m: LayManager): boolean => {
+    const { a, b } = c
+    if (!b || !m.brush) return false
+    const pitch = 2 * c.r + GAP
+    const n = c.r + METAL_GAP + 0.1
+    const { x0, x1, z0, z1 } = m.brush
+    const start = Math.max(x0 + n, Math.min(x1 - n, a.p[0]))
+    const count = Math.floor((x1 - x0) / pitch)
+    const rows = Math.max(1, Math.floor((z1 - z0 - 2 * n) / pitch) + 1)
+    const high = (z0 + z1) / 2 + ((rows - 1) / 2) * pitch
+    for (let k = 0; k < ROWS_OUT; k++)
+      for (let j = 0; j < 2 * count; j++) {
+        const x = start + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * pitch
+        if (x < x0 + n || x > x1 - n) continue
+        for (let l = 0; l < rows; l++) {
+          const z = high - l * pitch
+          const ahead = a.p[1] - c.bend - 1 - k * pitch
+          const back = b.p[1] + c.bend + 1 + k * pitch
+          const line: P3[] = [
+            a.p,
+            [a.p[0], ahead, a.p[2]],
+            [x, ahead, z],
+            [x, back, z],
+            [b.p[0], back, b.p[2]],
+            b.p,
+          ]
+          if (place(c, i, line, false)) return true
+        }
+      }
+    return false
+  }
+
+  /** Port to port in front of everything. */
+  const pass = (c: LayCable, i: number): boolean => {
+    if (!c.b) return false
+    for (let k = 0; k < ROWS_OUT * 2; k++) {
+      const y = tips - c.r - 2 - k * (2 * widest + GAP)
+      if (y - c.r < front) return false
+      const q = [c.a, c.b].map((e) =>
+        plus(e.p, e.dir, (y - e.p[1]) / Math.min(-0.2, e.dir[1]))
+      )
+      if (place(c, i, [c.a.p, q[0], q[1], c.b.p], true)) return true
+    }
+    return false
+  }
+
+  // The runs in the order they come in, so the first in lies deepest and is
+  // first out. The straight ones last: only they may stand between the tips.
+  const order = cables
+    .map((c, i) => {
+      const up = c.via.up != null
+      const m = managers.get(c.via.a ?? c.via.b ?? "")
+      const v = up ? verticals.get(c.via.up!) : undefined
+      const s = up
+        ? v && v.x0 + v.x1 > 0
+          ? 1
+          : -1
+        : Math.sign((c.b?.p[0] ?? 0) - c.a.p[0]) || 1
+      const go = up ? Infinity : Math.abs((c.b?.p[0] ?? 0) - c.a.p[0])
+      const lead = c.via.a ? c.a : (c.b ?? c.a)
+      const group =
+        c.bend < 0.8 * stiffest ? 0 : up ? 1 : go < 2 * c.bend ? 3 : 2
+      return {
+        c,
+        i,
+        m,
+        s,
+        group,
+        x: lead.p[0] * s,
+        side: m ? sideOf(lead, m) : 0,
+      }
+    })
+    .sort(
+      (p, q) =>
+        p.group - q.group ||
+        byText(p.m?.key ?? "", q.m?.key ?? "") ||
+        p.side - q.side ||
+        p.s - q.s ||
+        p.x - q.x ||
+        (p.c.numid ?? Infinity) - (q.c.numid ?? Infinity) ||
+        byText(p.c.id, q.c.id)
+    )
+  /** The layer the first of a manager's runs from one side starts at: the
+   * deepest, or the middle while cables come in from the other side too. */
+  const startOf = (key: string | null, e: LayPort | null, c: LayCable) => {
+    const m = key ? managers.get(key) : null
+    if (!m || !e) return 0
+    const side = sideOf(e, m)
+    let other = false
+    for (const o of cables) {
+      if (!o.via.up) continue
+      for (const [k, p] of [
+        [o.via.a, o.a],
+        [o.via.b, o.b],
+      ] as const)
+        if (k === key && p && sideOf(p, m) !== side) other = true
+    }
+    return other ? Math.floor((m.z1 - m.z0) / (2 * c.r + GAP) / 2) : 0
+  }
+
+  cables.forEach((c) => want(c, 1))
+  const last: typeof order = []
+  for (const o of order) {
+    const { c, i } = o
+    want(c, -1)
+    let done = false
+    if (c.via.through) {
+      // In front is no way to the other face.
+      if (!pierce(c, i, managers.get(c.via.through)!)) last.push(o)
+      continue
+    }
+    if (c.via.up)
+      done = climb(c, i, startOf(c.via.a, c.a, c), startOf(c.via.b, c.b, c))
+    else if (c.b && c.via.a) done = patch(c, i, managers.get(c.via.a)!)
+    if (!done && !pass(c, i)) last.push(o)
+  }
+  // No place left at all: in front, beside the others as well as it goes.
+  crowded = true
+  for (const { c, i } of last)
+    if (c.via.through) pierce(c, i, managers.get(c.via.through)!)
+    else if (!(c.via.up && climb(c, i, 0, 0))) pass(c, i)
+  return out
+}
