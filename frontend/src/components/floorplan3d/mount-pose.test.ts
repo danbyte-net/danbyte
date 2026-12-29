@@ -179,12 +179,13 @@ describe("the cable to a hanging device", () => {
       tile({ mount: "ceiling", mount_drop_mm: 500 }),
       null
     )!
-    const top = lead.entry[lead.entry.length - 1]
-    const foot = lead.entry[lead.entry.length - 2]
-    expect(top[1]).toBeCloseTo(3)
+    // Beside the pole's end; from there the run climbs at `rail`, to the
+    // height of its route: never up to the ceiling and back down.
+    const foot = lead.entry[lead.entry.length - 1]
     expect(foot[1]).toBeCloseTo(2.5)
-    expect(Math.hypot(top[0] - 3.5, top[2] - 3.5)).toBeLessThan(0.03)
-    expect([foot[0], foot[2]]).toEqual([top[0], top[2]])
+    expect(Math.max(...lead.entry.map((p) => p[1]))).toBeLessThan(2.6)
+    expect(Math.hypot(foot[0] - 3.5, foot[2] - 3.5)).toBeLessThan(0.03)
+    expect(lead.rail).toEqual({ x: foot[0], z: foot[2] })
   })
   it("leaves past the device's edge without one", () => {
     const lead = mountedLead(scene, tile({ mount: "ceiling" }), null)!

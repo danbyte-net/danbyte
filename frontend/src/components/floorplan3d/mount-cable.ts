@@ -21,9 +21,9 @@ const CLEAR_M = 0.018
 
 /**
  * A hanging device's end of a cable: out of its port (or off the middle of
- * its mounting face), over to the pole, along the pole to what it hangs
- * from, and straight up or down from there. Without a pole it leaves past
- * the device's edge. `anchored` is false when the port's place is unknown.
+ * its mounting face) and over to the pole. The run goes up at `rail` from
+ * there, which is along the pole, as high as the route is and no higher.
+ * Without a pole it leaves past the device's edge. `anchored` is false when the port's place is unknown.
  */
 export function mountedLead(
   scene: ScenePayload,
@@ -84,7 +84,7 @@ export function mountedLead(
   by.addScaledVector(spot.out, -by.dot(spot.out)).normalize()
   if (spot.pole > 0) {
     const off = by.multiplyScalar(CLEAR_M)
-    entry.push(spot.at.clone().add(off), spot.fixed.clone().add(off))
+    entry.push(spot.at.clone().add(off))
   } else {
     const flat = spot.kind === "ceiling" || spot.kind === "tray-under"
     // Off a wall or a tray's side it leaves by the top.
