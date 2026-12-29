@@ -35027,9 +35027,9 @@ paths:
         "raised_floors", "tray_rows"}`` in the contents shape. Deletes run
         first. At most ``BULK_MAX`` operations. A wall, raised floor or tray
         needs its own row permission, as on its endpoint. New trays go in
-        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`) and
-        are made after the tiles; a tray writes its cables only when it
-        carries ``cable_ids``.
+        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`),
+        which a tile may name as its ``mount_tray_id``; a tray writes its
+        cables only when it carries ``cable_ids``.
         ``cable_paths`` (:meth:`_cable_paths_spec`) stores routes last.
 
         An update - or a delete sent as ``{"id", "version"}`` - may carry the
@@ -123847,6 +123847,14 @@ components:
       description: |-
         * `standard` - Standard
         * `side` - Side panel
+    DefaultMountEnum:
+      enum:
+      - wall
+      - ceiling
+      type: string
+      description: |-
+        * `wall` - Wall
+        * `ceiling` - Ceiling
     DefaultOriginateIpv4Enum:
       enum:
       - 'on'
@@ -127865,6 +127873,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -127967,6 +127984,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - id
       - name
@@ -128009,6 +128035,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - name
       - slug
@@ -128048,6 +128083,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -132787,6 +132831,39 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray:
+          type: string
+          format: uuid
+          readOnly: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
+        height_above_floor_mm:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'Worked out from the mounting: the device''s height above the
+            finished floor, at the end of its pole. Null on the floor.'
         created_at:
           type: string
           format: date-time
@@ -132798,8 +132875,10 @@ components:
       required:
       - created_at
       - floor_plan
+      - height_above_floor_mm
       - id
       - linked
+      - mount_tray
       - photo
       - riser_pair
       - role_type
@@ -132815,6 +132894,18 @@ components:
       description: |-
         * `icon` - Icon
         * `photo` - Photo
+    FloorPlanTileMountEnum:
+      enum:
+      - floor
+      - wall
+      - ceiling
+      - tray
+      type: string
+      description: |-
+        * `floor` - Floor
+        * `wall` - Wall
+        * `ceiling` - Ceiling
+        * `tray` - Tray
     FloorPlanTileRequest:
       type: object
       description: |-
@@ -132928,6 +133019,34 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
       required:
       - x
       - y
@@ -133211,6 +133330,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
@@ -133287,6 +133415,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - id
       - name
@@ -133337,6 +133474,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - name
       - slug
@@ -133386,6 +133532,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
@@ -142859,6 +143014,16 @@ components:
       description: |-
         * `side_left` - Left rail
         * `side_right` - Right rail
+    MountSideEnum:
+      enum:
+      - under
+      - left
+      - right
+      type: string
+      description: |-
+        * `under` - Under
+        * `left` - Left side
+        * `right` - Right side
     NATRule:
       type: object
       description: |-
@@ -156252,6 +156417,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -157482,6 +157656,34 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
     PatchedFloorPlanTrayRequest:
       type: object
       description: |-
@@ -157616,6 +157818,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
