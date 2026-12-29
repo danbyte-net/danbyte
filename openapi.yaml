@@ -13578,6 +13578,51 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/compliance-rules/{id}/config-lines/:
+    get:
+      operationId: compliance_rules_config_lines_retrieve
+      description: |-
+        The lines that are missing and the ones that must go, as they were found when
+        the configuration was last read.
+      summary: The lines a configuration rule found on one object
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this compliance rule.
+        required: true
+      - in: query
+        name: object_id
+        schema:
+          type: string
+          format: uuid
+        description: The device or virtual machine.
+        required: true
+      - in: query
+        name: object_type
+        schema:
+          type: string
+        description: device or virtualmachine.
+        required: true
+      tags:
+      - compliance
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'state (failed, unknown or passed), detail, source (oxidized,
+            report or stored), config_at, missing and extra: [{in, line, n}] with
+            missing_count and extra_count, absent: [{in, line}] for lines of the rule
+            with others under them that aren''t there, and blocks: {of, failed} or
+            null. Passwords and keys read •••. Needs view config on the object.'
   /api/compliance-rules/{id}/results/:
     get:
       operationId: compliance_rules_results_retrieve
@@ -13612,7 +13657,9 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'count, counts per state, checked_at and results: [{object_type,
-            object_id, object_repr, site_id, site_name, state, detail, link}].'
+            object_id, object_repr, site_id, site_name, state, detail, link}]. Of
+            a configuration rule also waiting, the number to be read, and source and
+            config_at of each result.'
   /api/compliance-rules/{id}/violations/:
     get:
       operationId: compliance_rules_violations_retrieve
@@ -19783,6 +19830,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19810,6 +19859,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19849,6 +19900,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19887,6 +19940,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19905,6 +19960,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -92170,6 +92227,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92191,6 +92250,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92224,6 +92285,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92256,6 +92319,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92280,6 +92345,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -92326,6 +92393,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
