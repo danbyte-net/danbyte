@@ -733,6 +733,7 @@ def copy_contents(src, dst, crop: Crop) -> list[dict]:
     answer (``{"kind", "id", "name"}``, ids of the copies)."""
     from .models import FloorPlanTile
     from .mounting import ceiling_from_tray, nearest_on
+    from .tray_lanes import copy_sets
 
     dx, dy = -crop.x, -crop.y
     whole: list[dict] = []
@@ -756,6 +757,7 @@ def copy_contents(src, dst, crop: Crop) -> list[dict]:
             pts = [[_r(x + dx), _r(y + dy)] for x, y in run["points"]]
             copy = _new(tray, dst, points=pts, name=name)
             tray_copies.setdefault(old_pk, []).append((copy.pk, copy.points))
+    copy_sets(dst)
 
     def mounting(t) -> dict:
         """The copy's mounting: its tray's copy, else - the tray is not in
