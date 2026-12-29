@@ -8,6 +8,8 @@ import { tileIcon } from "@/components/object-icon"
 import { tileMarkerCells } from "./cable-draw"
 import { CELL, GUTTER, tileIsZone, tileName } from "./canvas-geometry"
 import type { ClusterFace } from "./icon-layout"
+import { MountedTile } from "./mounted-tile"
+import { MOUNT_LABEL, isMounted } from "./mounting"
 import { HALL_FONT_PX } from "./plan-lod"
 import {
   CHECK_COLOR,
@@ -34,6 +36,7 @@ function tileTooltip(
   const type = tile.tile_type?.name ?? tile.role_type?.name
   if (type && type !== parts[0]) parts.push(type)
   if (tile.status) parts.push(tile.status)
+  if (isMounted(tile)) parts.push(MOUNT_LABEL[tile.mount!])
   if (tile.linked) parts.push(`→ ${tile.linked.kind} ${tile.linked.name}`)
   if (live?.kind === "rack" && live.u_height > 0) {
     parts.push(
@@ -333,6 +336,54 @@ export function TileShape({
       </g>
     )
   }
+  // Hanging on a wall, the ceiling or a tray: a smaller block over what
+  // stands there.
+  if (isMounted(tile))
+    return (
+      <g
+        transform={`translate(${tile.x * CELL},${tile.y * CELL})`}
+        opacity={paint.opacity}
+        data-tile={tile.id}
+        data-set-mark={setMark(tile.linked?.id)}
+        data-highlighted={highlighted || undefined}
+        data-dimmed={dimmed || undefined}
+        data-mount={tile.mount}
+        onPointerDown={onPointerDown}
+        onDoubleClick={onDoubleClick}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        style={{ cursor: editable ? "move" : "pointer" }}
+        role="img"
+        aria-label={tileTooltip(tile, live)}
+      >
+        <MountedTile
+          tile={tile}
+          w={w}
+          h={h}
+          paint={paint}
+          name={
+            showLabel
+              ? name.length > w / 4.4
+                ? `${name.slice(0, Math.max(3, Math.floor(w / 4.4) - 1))}…`
+                : name
+              : null
+          }
+          direction={direction || selected}
+          highlighted={highlighted}
+          quiet={quiet}
+          glyphs={glyphs}
+        />
+        {selected && editable && grip && (
+          <ResizeGrip
+            x={w}
+            y={h}
+            size={handlePx}
+            onPointerDown={onResizeDown}
+          />
+        )}
+      </g>
+    )
+
   // A tile with no type of its own wears its object's role icon - in the
   // corner on a plain tile; Tile icons centres the glyph instead.
   const RoleIcon = (() => {

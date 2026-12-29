@@ -43,6 +43,7 @@ export function TilePalette({
       defaultHeight: tt.default_height,
       isZone: tt.is_zone,
       hasFov: tt.has_fov,
+      defaultMount: tt.default_mount ?? "",
     }))
     const fromRoles = (roles ?? []).map((r): PaletteEntry => ({
       key: `role:${r.id}`,
@@ -55,6 +56,7 @@ export function TilePalette({
       defaultHeight: 1,
       isZone: false,
       hasFov: r.has_fov,
+      defaultMount: r.default_mount ?? "",
     }))
     return [...fromTypes, ...fromRoles]
   }, [tileTypes, roles])

@@ -12,6 +12,7 @@ export interface GridTile {
   height: number
   orientation: number
   tile_type?: { is_zone?: boolean } | null
+  mount?: string
 }
 
 export interface Grid {
@@ -23,7 +24,9 @@ export type TilePatch = Pick<GridTile, "x" | "y" | "width" | "height"> & {
   orientation?: GridTile["orientation"]
 }
 
-const isZone = (t: GridTile) => !!t.tile_type?.is_zone
+/** Zones, and devices that hang, never stand in the way. */
+const clear = (t: GridTile) =>
+  !!t.tile_type?.is_zone || (!!t.mount && t.mount !== "floor")
 
 const overlaps = (
   a: { x: number; y: number; width: number; height: number },
@@ -50,10 +53,10 @@ function settle<T extends GridTile>(
       p.y + p.height > grid.grid_height
     )
       return null
-  const rest = tiles.filter((t) => !ids.has(t.id) && !isZone(t))
+  const rest = tiles.filter((t) => !ids.has(t.id) && !clear(t))
   for (const t of tiles) {
     const p = patches.get(t.id)
-    if (!p || isZone(t)) continue
+    if (!p || clear(t)) continue
     if (rest.some((o) => overlaps(p, o))) return null
   }
   return patches

@@ -1,4 +1,5 @@
 import type {
+  DefaultMount,
   FloorPlanCablePath,
   FloorPlanTile,
   FloorPlanTray,
@@ -6,6 +7,7 @@ import type {
 
 import { routeCable, trayElevationMm } from "./cable-route"
 import type { PlenumRect, Pt } from "./cable-route"
+import { isMounted } from "./mounting"
 
 /** Pixel size of one grid cell in world coordinates. */
 export const CELL = 40
@@ -33,6 +35,8 @@ export interface PaletteEntry {
   defaultHeight: number
   isZone: boolean
   hasFov: boolean
+  /** How a new tile of it is mounted; "" on the floor. */
+  defaultMount?: DefaultMount
 }
 
 export function tileName(t: FloorPlanTile): string {
@@ -43,6 +47,18 @@ export function tileName(t: FloorPlanTile): string {
  * exempt from the no-overlap rule. */
 export function tileIsZone(t: FloorPlanTile): boolean {
   return t.tile_type?.is_zone ?? false
+}
+
+/** A tile that takes floor space: not a zone, and it does not hang. */
+export const tileTakesFloor = (t: FloorPlanTile): boolean =>
+  !tileIsZone(t) && !isMounted(t)
+
+/** Tiles in drawing order: the hanging ones over what stands. The same
+ * array when nothing hangs. */
+export function mountedLast(tiles: FloorPlanTile[]): FloorPlanTile[] {
+  return tiles.some(isMounted)
+    ? [...tiles.filter((t) => !isMounted(t)), ...tiles.filter(isMounted)]
+    : tiles
 }
 
 export function tileHasFov(t: FloorPlanTile): boolean {
@@ -62,14 +78,15 @@ export function tilesCollide(
   )
 }
 
-/** First non-zone tile the candidate rect would stack on, or null. */
+/** The first tile on the floor the candidate rect would stack on, or null:
+ * zones and hanging devices are never in the way. */
 export function findCollision(
   tiles: FloorPlanTile[],
   rect: { x: number; y: number; width: number; height: number },
   ignoreId?: string
 ): FloorPlanTile | null {
   for (const t of tiles) {
-    if (t.id === ignoreId || tileIsZone(t)) continue
+    if (t.id === ignoreId || !tileTakesFloor(t)) continue
     if (tilesCollide(rect, t)) return t
   }
   return null
