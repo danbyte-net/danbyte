@@ -371,6 +371,12 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - Mounted tiles are left out of every check for free floor: placing, moving, turning, **Back to the grid…** and the obstacles a cable goes round.
 - A tray and the devices on it change in one step. `followTrays` runs inside the draft step that changes the tray, so undo takes both back. A tray that is
   split or joined hands its devices to the piece they are on.
+- The mounting is stored on the tile only. The **Room** tab of the device form reads the tile and saves it through the plan's `bulk/`, with the tile's
+  `version`, before it saves the device. So the rules, the rights (`change` on the floor plan) and the change log are the plan's. The two share
+  `MountingFields` and `mountChange()`.
+- A device on no plan is sent to one with `?place=<device>&mounting=<way>` (`use-place-in-hand.ts`). Nothing is written before the plan is saved.
+- When a device goes into a rack or a cabinet, its tiles go (`api/mounting.py`). A tile with a tile type stays, linked to nothing. A device that was
+  in a rack already keeps a tile drawn for it.
 - In 3D a device turns about the middle of its mounting face. A model lying flat has that face at z = 0, +Z as its visible face and +Y as its top. Rack
   equipment hangs by its lid. `mount-pose.ts` gives the place and the turn, `mount-hardware.tsx` the pole, flange and plate.
 - `mount_tilt` turns the whole device at its mounting. It is not a lens turning in its housing.
