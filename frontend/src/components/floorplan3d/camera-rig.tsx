@@ -1280,6 +1280,8 @@ export function CameraRig({
       }
       // Held: a drag on a handle, or a view through a camera.
       if (!keyboard || !controls.enabled) return
+      // A slider or a menu in the panel took the key.
+      if (e.defaultPrevented) return
       if (e.key === "0" || e.key === "Home") {
         e.preventDefault()
         api.current?.fitAll()
