@@ -348,7 +348,7 @@ def detect_kind(name: str, head: bytes) -> str | None:
         text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
         # An ASCII DXF opens with a group code: "0" then SECTION, or a
         # "999" comment.
-        if text[:1].isdecimal():
+        if b"0" <= text[:1] <= b"9":
             return "dxf"
     return None
 
