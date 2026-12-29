@@ -50,8 +50,8 @@ const CELL_M = 2.5
 const PIECE_M = 1.5
 /** The most triangles drawn as fine and as any tubes, the nearest cells
  * first: a hall's thousand cables must not cost more than its racks. */
-const FINE_TRIS = 120_000
-const TUBE_TRIS = 260_000
+const FINE_TRIS = 100_000
+const TUBE_TRIS = 450_000
 
 /** Below this many pixels a cable is a line. */
 const LINE_PX = 0.9
