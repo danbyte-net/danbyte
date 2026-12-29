@@ -316,4 +316,102 @@ describe("compliance rule form", () => {
     expect(link.getAttribute("href")).toBe("/tag-rules/t1")
     expect(screen.getByText("While this passes, add")).toBeTruthy()
   })
+
+  describe("on a configuration", () => {
+    const CONFIG: ComplianceRule = {
+      ...RULE,
+      check_type: "config",
+      condition: null,
+      blocks: false,
+      config_has: "ntp server 192.0.2.1",
+      config_has_not: "",
+      config_block: "",
+      config_block_if: "",
+      config_regex: false,
+    }
+    let sent: Record<string, unknown> | null = null
+    const answer = (needs = "", problem?: object) =>
+      apiMock.mockImplementation(async (path: string, init?: RequestInit) => {
+        const { ApiError } = await vi.importActual<typeof Api>("@/lib/api")
+        if (path.startsWith("/api/compliance/fields/"))
+          return { fields: fieldsFor(["device"]), config_needs: needs }
+        if (path === "/api/compliance-rules/preview/") {
+          if (problem) throw new ApiError(400, problem)
+          return {
+            by_type: {
+              device: {
+                in_scope: 214,
+                with_config: 198,
+                failing: 0,
+                unknown: 214,
+                sample: [],
+                first: { id: "d1", repr: "sw1" },
+              },
+            },
+            error: null,
+          }
+        }
+        if (path === "/api/compliance-rules/r1/" && init?.method === "PATCH") {
+          sent = JSON.parse(String(init.body))
+          return {}
+        }
+        throw new Error(`unexpected ${path}`)
+      })
+
+    it("counts who has one and says that no platform is chosen", async () => {
+      answer()
+      renderForm(CONFIG)
+      expect(
+        await screen.findByText(
+          "198 have a configuration",
+          {},
+          { timeout: 3000 }
+        )
+      ).toBeTruthy()
+      expect(
+        screen.getByText("No platform chosen. The rule looks at every device.")
+      ).toBeTruthy()
+      expect(screen.queryByText(/failing/)).toBeNull()
+      expect(screen.queryByText("Block merging")).toBeNull()
+      fireEvent.change(screen.getByLabelText("Must not have these lines"), {
+        target: { value: "ip http server" },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Save rule" }))
+      await waitFor(() => expect(sent).toBeTruthy())
+      expect(sent).toMatchObject({
+        check_type: "config",
+        blocks: false,
+        config_has: "ntp server 192.0.2.1",
+        config_has_not: "ip http server",
+        config_regex: false,
+      })
+    })
+
+    it("says what is wrong with a line before saving", async () => {
+      answer("", { config_has: ["Line 1 has a password or key."] })
+      renderForm(CONFIG)
+      expect(
+        await screen.findByText(
+          "Line 1 has a password or key.",
+          {},
+          { timeout: 3000 }
+        )
+      ).toBeTruthy()
+    })
+
+    it("is only to look at without the right", async () => {
+      answer("You need view config on all devices to write this check.")
+      renderForm(CONFIG)
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByLabelText(
+              "Must have these lines"
+            ) as HTMLTextAreaElement
+          ).disabled
+        ).toBe(true)
+      )
+      expect(screen.queryByRole("button", { name: "Try" })).toBeNull()
+    })
+  })
 })

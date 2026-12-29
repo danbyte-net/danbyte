@@ -646,3 +646,68 @@ class SocketTests(TransactionTestCase):
             f["m"] for f in frames if f["t"] == "failed"))
         self.assertEqual(frames[-1], {"t": "pong"})
         self.assertFalse(ComplianceRule.objects.exists())
+
+
+class ConfigurationTests(Base):
+    """A rule on configurations (#464): a password in a draft reaches neither the model
+    nor what is kept of the call."""
+
+    SECRET = "Zq8-example"
+
+    def setUp(self):
+        super().setUp()
+        perm = ObjectPermission.objects.create(
+            name="config", object_types=["device"], actions=["view_config"])
+        perm.tenants.add(self.tenant)
+        perm.users.add(self.user)
+
+    def lines(self):
+        from core.tests_config_secrets import ANYWHERE, HIDDEN
+
+        return [ln.replace("SECRET", self.SECRET) for ln in ANYWHERE.splitlines()] + [
+            line for line, _shown in HIDDEN if self.SECRET in line and "\n" not in line]
+
+    def body(self, **kw):
+        return {"name": "NTP", "object_types": ["device"], "check_type": "config",
+                "config_has": "ntp server 192.0.2.1", **kw}
+
+    def test_a_draft(self):
+        got = self.fill(calls("fill_form", rule=self.body()), says("It asks for NTP."))
+        self.assertEqual(got["body"]["config_has"], "ntp server 192.0.2.1")
+        self.assertEqual(self.told()["have_a_configuration"], 0)
+        self.assertNotIn("fail", self.told())
+        self.assertIn("config_has_not", str(self.sent[0]["messages"]))
+
+    def test_no_secret_from_the_form(self):
+        for key in ("config_has", "config_has_not", "config_block", "config_block_if"):
+            self.fill(says("ok"), values=self.body(**{key: "\n".join(self.lines())}))
+            self.assertNotIn(self.SECRET, json.dumps(self.sent))
+
+    def test_no_secret_in_the_answer_or_the_log(self):
+        for line in self.lines():
+            for key in ("config_has", "config_has_not", "config_block"):
+                rule = self.body(**{key: line})
+                try:
+                    self.fill(calls("fill_form", rule=rule), says("ok"))
+                except forms.Unfit as exc:
+                    self.assertNotIn(self.SECRET, str(exc))
+                if len(self.sent) > 1:
+                    self.assertNotIn(self.SECRET, json.dumps(self.told()))
+        self.assertGreater(AgentCall.objects.count(), 100)
+        for row in AgentCall.objects.values_list():
+            self.assertNotIn(self.SECRET, str(row))
+
+    def test_the_log_of_any_shape(self):
+        from agents import redact
+
+        secret = "snmp-server community Zq8-example RO"
+        for args in (
+            {"rule": self.body(config_has=secret)},
+            {"rule": json.dumps(self.body(config_has=secret))},
+            {"rule": self.body(config_has=[secret])},
+            {"rule": {"config_has": secret}},
+            {"type": "compliancerule", "values": self.body(description=secret)},
+            {"rule": '{"config_has": "' + secret},
+        ):
+            self.assertNotIn(self.SECRET, json.dumps(redact.digest(args)))
+        self.assertEqual(redact.digest({"rule": self.body()})["rule"], self.body())

@@ -12022,6 +12022,7 @@ export type ComplianceCheck =
   | "uplinks"
   | "power_feeds"
   | "single_point"
+  | "config"
   | "expression"
 export type ComplianceSeverity = "critical" | "warning" | "info"
 
@@ -12103,6 +12104,9 @@ export interface CompliancePreview {
       failing: number
       /** Connection checks: objects too little is documented about. */
       unknown?: number
+      /** A configuration check: how many have one, and the first of them. */
+      with_config?: number
+      first?: { id: string; repr: string } | null
       sample: {
         id: string
         repr: string
@@ -12247,6 +12251,12 @@ export interface ComplianceRule {
   /** vulnerabilities checks: also on a match by a banner's version alone. */
   vuln_version_only?: boolean
   /** uplinks checks: how many devices, of which roles. */
+  /** A configuration check: the lines, as they were pasted. */
+  config_has?: string
+  config_has_not?: string
+  config_block?: string
+  config_block_if?: string
+  config_regex?: boolean
   min_count?: number | null
   uplink_roles?: string[]
   /** uplinks checks: members of one stack count as devices of their own. */
@@ -12319,6 +12329,7 @@ export interface ComplianceRuleResult {
    * failed nor passed. */
   /** A rule on what hosts have: `unknown` counts the hosts nobody read. */
   asks_hosts?: boolean
+  check_type?: string
   unknown?: number
   /** When a connection check last ran. */
   checked_at?: string | null
@@ -12400,6 +12411,11 @@ export interface ComplianceSummary {
         | "min_count"
         | "uplink_roles"
         | "count_members"
+        | "config_has"
+        | "config_has_not"
+        | "config_block"
+        | "config_block_if"
+        | "config_regex"
       >
     >)[]
   /** The background run of the connection checks; null without such a rule. */
@@ -12418,8 +12434,36 @@ export type ConnectionState = "failed" | "unknown" | "passed"
 export interface ComplianceConnectionResults {
   count: number
   counts: Record<ConnectionState, number>
+  /** A configuration rule: how many wait to be checked. */
+  waiting?: number
   checked_at: string | null
   results: ComplianceConnectionResult[]
+}
+/** A line of a configuration, and the ones it stands under. */
+export interface ConfigLine {
+  in: string[]
+  line: string
+  /** Its number in the configuration. */
+  n?: number
+}
+/** What a configuration rule found on one object: config-lines, and
+ * try-config of a rule that isn't saved. */
+export interface ConfigFound {
+  state: ConnectionState
+  detail: string
+  /** oxidized, report or stored; empty when there was none. */
+  source: string
+  config_at: string | null
+  missing: ConfigLine[]
+  missing_count: number
+  extra: ConfigLine[]
+  extra_count: number
+  absent: ConfigLine[]
+  blocks: { of: number; failed: number } | null
+  /** Only of try-config. */
+  present?: ConfigLine[]
+  present_count?: number
+  in_scope?: boolean
 }
 export interface ComplianceConnectionResult {
   object_type: string
@@ -12430,6 +12474,9 @@ export interface ComplianceConnectionResult {
   state: ConnectionState
   detail: string
   link: string
+  /** A configuration rule: where it was read, and from when it is. */
+  source?: string
+  config_at?: string | null
 }
 export interface ComplianceOffender {
   object_type: string
@@ -12490,6 +12537,10 @@ export interface DeviceComplianceViolation {
   vuln_fail_on?: string
   cvss_min?: DecimalValue | null
   vuln_version_only?: boolean
+  config_has?: string
+  config_has_not?: string
+  config_block?: string
+  config_regex?: boolean
   /** Where the fix is looked up, an SPA path (vulnerabilities checks). */
   link?: string
 }
@@ -12504,7 +12555,12 @@ export interface ObjectComplianceStatus {
   /** Enabled rules for its type with nothing to judge on yet. */
   not_checked?: { rule_id: string; rule_name: string; reason: string }[]
   /** Connection rules too little is documented to answer. */
-  unknown?: { rule_id: string; rule_name: string; detail: string }[]
+  unknown?: {
+    rule_id: string
+    rule_name: string
+    check_type?: string
+    detail: string
+  }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */

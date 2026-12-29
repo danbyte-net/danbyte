@@ -13,6 +13,17 @@ A configuration has communities, password hashes and keys. *View config* is a pe
 another, and no built-in group has it. The same goes for every place that shows its text: the Config tab, config drift
 and its history. The change log has `•••`.
 
+## Hiding secrets in a line {#masker}
+
+`core/config_secrets.py` replaces passwords, keys and communities with `•••`. The [rules on
+configurations](compliance.md#configurations) show lines only through it.
+
+It knows how each platform writes them, and it looks at the lines above, since `key 7 …` means something else in each
+place. When it isn't sure about a line, it hides. So it may hide a word that is no secret. That is the right mistake to
+make. A new form goes in `core/tests_config_secrets.py` first.
+
+The Config tab shows the text as it is, to those with *view config*.
+
 ## Oxidized keeps the text {#oxidized}
 
 Danbyte's database never holds it. A configuration is kept in Redis for one minute, and one that is named by its commit
