@@ -1,43 +1,55 @@
 import { describe, expect, it } from "vitest"
-import * as THREE from "three"
 
 import { CableWayStore } from "@/lib/cable-way-store"
 
-import { ownBoxes, rangeAt, tubeInto } from "./cable-ways-3d"
+import { ownBoxes, rangeAt } from "./cable-ways-3d"
+import { cordMesh } from "./cord-mesh"
 import type { ScenePathway } from "./way-geometry"
 
 describe("the merged cables mesh", () => {
   it("builds one ring per point and finds a picked triangle's cable", () => {
-    const out = { pos: [], nrm: [], col: [], idx: [] } as {
-      pos: number[]
-      nrm: number[]
-      col: number[]
-      idx: number[]
-    }
-    const c = new THREE.Color("#2563eb")
-    tubeInto(
-      [
+    const { geometry, ranges } = cordMesh(
+      ["a", "b"].map((cableId) => ({
+        cableId,
+        points: [
+          [0, 0, 0],
+          [0, 1, 0],
+          [1, 1, 0],
+        ],
+        color: "#2563eb",
+        jacket: { radius: 0.003, pitch: 0, count: 1 },
+      })),
+      { sides: 6 }
+    )!
+    const pos = geometry.getAttribute("position")
+    expect(pos.count).toBe(2 * 3 * 6)
+    expect(geometry.getIndex()!.count / 3).toBe(2 * 2 * 6 * 2)
+    // Every ring point is the radius from its centre.
+    const r = Math.hypot(pos.getX(0), pos.getY(0), pos.getZ(0))
+    expect(r).toBeCloseTo(0.003, 9)
+    expect(rangeAt(ranges, 0)).toBe("a")
+    expect(rangeAt(ranges, 30)).toBe("b")
+    expect(rangeAt(ranges, 48)).toBeNull()
+  })
+
+  it("rounds the corners it is given a bend for", () => {
+    const corner = {
+      cableId: "a",
+      points: [
         [0, 0, 0],
         [0, 1, 0],
         [1, 1, 0],
-      ],
-      0.003,
-      6,
-      c,
-      out
-    )
-    expect(out.pos.length / 3).toBe(3 * 6)
-    expect(out.idx.length / 3).toBe(2 * 6 * 2)
-    // Every ring point is the radius from its centre.
-    const r = Math.hypot(out.pos[0], out.pos[1], out.pos[2])
-    expect(r).toBeCloseTo(0.003, 9)
-    const ranges = [
-      { start: 0, end: 24, cableId: "a" },
-      { start: 24, end: 60, cableId: "b" },
-    ]
-    expect(rangeAt(ranges, 0)).toBe("a")
-    expect(rangeAt(ranges, 30)).toBe("b")
-    expect(rangeAt(ranges, 60)).toBeNull()
+      ] as [number, number, number][],
+      color: "#2563eb",
+      jacket: { radius: 0.003, pitch: 0, count: 1 },
+    }
+    const rings = (bend?: number) =>
+      cordMesh([{ ...corner, bend }], { sides: 6 })!.geometry.getAttribute(
+        "position"
+      ).count / 6
+    expect(rings()).toBe(3)
+    // A quarter turn in steps of 9 degrees, and the two ends.
+    expect(rings(0.025)).toBe(13)
   })
 })
 
