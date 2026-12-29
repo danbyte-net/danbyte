@@ -203,7 +203,7 @@ import {
 } from "./structure"
 import type { RunRow, StructShape } from "./structure"
 import { useStructureGestures } from "./use-structure-gestures"
-import { LiveCameraLayer } from "./camera-layer"
+import { LiveCameraLayer, usePlanRoom } from "./camera-layer"
 import { coverageRegions } from "./camera-view"
 
 // The plan's geometry and its rules live in canvas-geometry.ts and each layer
@@ -1453,6 +1453,7 @@ export function FloorCanvas({
     () => raisedRegions(raisedFloors ?? []),
     [raisedFloors]
   )
+  const cameraRoom = usePlanRoom(plan.ceiling_mm, trays, raisedFloors)
   const raisedShown = useMemo(() => {
     const saved = raisedFloors ?? []
     if (!saved.some((r) => previewRows.has(r.id)))
@@ -3119,6 +3120,7 @@ export function FloorCanvas({
               walls={shownWalls}
               cellMm={plan.cell_mm}
               racksBlock={fovRacksBlock}
+              room={cameraRoom}
               regions={coverageFloor}
               width={plan.grid_width}
               height={plan.grid_height}
@@ -3149,6 +3151,7 @@ export function FloorCanvas({
               walls={shownWalls}
               cellMm={plan.cell_mm}
               racksBlock={fovRacksBlock}
+              room={cameraRoom}
             />
           )}
 

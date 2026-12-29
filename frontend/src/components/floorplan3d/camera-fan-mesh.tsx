@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from "react"
 import * as THREE from "three"
 
-import type { CameraView } from "@/components/floorplan/camera-view"
+import { viewKey } from "@/components/floorplan/camera-view"
+import type { CameraView, LensCone } from "@/components/floorplan/camera-view"
 
 import { cellM } from "./world"
 import type { ScenePayload } from "./world"
@@ -37,13 +38,49 @@ function coneGeometry(
   return { sides, lines }
 }
 
+/** A lens's cone in the room: its sides out to where they meet the floor,
+ * the ceiling, a wall or its reach, the outline there, and its corners. */
+function lensGeometry({ lens, rim, corners }: LensCone) {
+  const pos: number[] = []
+  const line: number[] = []
+  const n = rim.length
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [rim[i], rim[(i + 1) % n]]
+    pos.push(...lens.eye, ...a, ...b)
+    line.push(...a, ...b)
+  }
+  for (const i of corners) line.push(...lens.eye, ...rim[i])
+  const sides = new THREE.BufferGeometry()
+  sides.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+  const lines = new THREE.BufferGeometry()
+  lines.setAttribute("position", new THREE.Float32BufferAttribute(line, 3))
+  return { sides, lines }
+}
+
+/** A lens's piece of floor, near edge and all: not a fan from one point. */
+function floorShape(pts: readonly (readonly [number, number])[], c: number) {
+  const flat = pts.map(([x, y]) => new THREE.Vector2(x * c, y * c))
+  const tri = THREE.ShapeUtils.triangulateShape(flat, [])
+  const g = new THREE.BufferGeometry()
+  g.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      flat.flatMap((p) => [p.x, 0, p.y]),
+      3
+    )
+  )
+  g.setIndex(tri.flat())
+  return g
+}
+
 /**
  * The cameras' views on the 3D floor, as the 2D plan draws them: each
  * camera's visible area - its cone (or ring) cut short by the walls - as a
  * flat translucent fan in its colour with a dashed edge. A view is
  * star-shaped round its apex, so a fan of triangles from it fills it
  * exactly. A camera that hangs (`eyes`, by tile) also shows the cone from
- * where it is down to that area. Never picked: clicks go through to the
+ * where it is down to that area. A lens's cone is its true one
+ * (lens-view.ts), from the lens. Never picked: clicks go through to the
  * floor and the racks.
  */
 export function CameraFanMeshes({
@@ -60,8 +97,19 @@ export function CameraFanMeshes({
   const built = useMemo(
     () =>
       views
-        .filter((v) => v.polygon.length >= 3)
+        .filter((v) => v.polygon.length >= 3 || v.cone)
         .map((v) => {
+          if (v.part != null)
+            return {
+              id: viewKey(v),
+              color: v.color,
+              ring: v.ring,
+              fan: floorShape(v.polygon, c),
+              edge: new THREE.BufferGeometry().setFromPoints(
+                v.polygon.map(([x, y]) => new THREE.Vector3(x * c, 0, y * c))
+              ),
+              cone: v.cone ? lensGeometry(v.cone) : null,
+            }
           const pts = v.polygon
           const pos: number[] = []
           const [ox, oy] = v.origin
@@ -80,7 +128,14 @@ export function CameraFanMeshes({
           )
           const eye = eyes?.get(v.id)
           const cone = eye ? coneGeometry(eye, rim, v, c) : null
-          return { id: v.id, color: v.color, ring: v.ring, fan, edge, cone }
+          return {
+            id: viewKey(v),
+            color: v.color,
+            ring: v.ring,
+            fan,
+            edge,
+            cone,
+          }
         }),
     [views, c, eyes]
   )
