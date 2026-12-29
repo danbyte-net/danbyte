@@ -8242,7 +8242,10 @@ class ClusterMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "status"]
 
 
-class ClusterSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class ClusterSerializer(CustomFieldsSerializerMixin, DocumentCountSerializerMixin,
+                        StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+    cf_model = "cluster"
+
     type = ClusterTypeMiniSerializer(read_only=True)
     type_id = TenantScopedPrimaryKeyRelatedField(
         source="type", queryset=ClusterType.objects.all(), write_only=True
@@ -8378,8 +8381,11 @@ class VirtualMachineGroupMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "kind"]
 
 
-class VirtualMachineGroupSerializer(TaggableSerializerMixin, NumIdModelSerializer):
+class VirtualMachineGroupSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
+                                    NumIdModelSerializer):
     """A vApp / resource pool / folder, as the hypervisor groups its VMs."""
+
+    cf_model = "virtualmachinegroup"
 
     cluster = ClusterMiniSerializer(read_only=True)
     cluster_id = TenantScopedPrimaryKeyRelatedField(
@@ -8742,7 +8748,10 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
                             "created_at", "updated_at"]
 
 
-class VMInterfaceSerializer(TaggableSerializerMixin, NumIdModelSerializer):
+class VMInterfaceSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
+                            NumIdModelSerializer):
+    cf_model = "vminterface"
+
     vm = VirtualMachineMiniSerializer(read_only=True)
     vm_id = TenantScopedPrimaryKeyRelatedField(
         source="vm", queryset=VirtualMachine.objects.all(), write_only=True
@@ -9053,8 +9062,10 @@ class RackMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "u_height", "starting_unit", "desc_units"]
 
 
-class RackSerializer(RackLookSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin,
-                     NumIdModelSerializer):
+class RackSerializer(CustomFieldsSerializerMixin, RackLookSerializerMixin, StatusSerializerMixin,
+                     TaggableSerializerMixin, NumIdModelSerializer):
+    cf_model = "rack"
+
     # The power and cooling roll-ups and the two port rows are sets of
     # figures the rack page draws, not one value a column can show;
     # max_weight_kg repeats Max weight in kg for the load bar (see
