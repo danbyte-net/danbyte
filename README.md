@@ -13,7 +13,7 @@
 [![Django](https://img.shields.io/badge/Django-5.2_LTS-092e20)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.13-3776ab)](https://www.python.org/)
 
-<img src="https://danbyte.net/readme/hero.webp" alt="Danbyte dashboard" width="900">
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/dashboard_dark.webp"><img src=".github/readme/dashboard.webp" alt="The Danbyte dashboard" width="900"></picture>
 
 </div>
 
@@ -43,64 +43,92 @@ real sample network (sites, racks, cabling, IP space, monitoring), yours for
 
 ## Highlights
 
-- **IPAM** - subnets with automatic utilization, IP addresses, VLANs, VRFs,
-  route targets, and aggregates. Overlap-aware, with per-VRF uniqueness.
-- **DCIM** - devices, racks with elevations, interfaces, cabling (front/rear
-  ports, patch panels, modules), power panels & feeds.
-- **Racks in 3D & faceplates** - walk racks in 3D and trace a cable from any
-  port; map a device type's ports onto its real front/rear photo so faceplates
-  show live status, speed and drift right on the panel.
-- **Floor plans & maps** - draw a room or site as a grid, drop devices, racks,
-  and cameras (with field-of-view cones) onto it, nest plans inside each other,
-  and zoom out to a geographic map with the circuits and fibre between sites.
-- **Topology map** - an interactive graph of how everything connects.
-- **Certificates & keys as truth** - track TLS certificates and SSH host keys by
-  fingerprint, get drift the moment reality diverges from what you recorded, and
-  issue certs via **ACME** or a secret store (**Vault/OpenBao**).
-- **Monitoring & SNMP drift** - multi-protocol health checks with a live status
-  pipeline, plus a read-only observed layer that surfaces SNMP drift you accept
-  on your own terms.
-- **Lifecycle management** - record vendor EoS / EoL dates on hardware types and
-  OS platforms; Danbyte draws a lifetime bar and flags what's aging out, right
-  in the device table.
-- **Label maker** - design QR labels per object type with a live preview, then
-  print at true physical size (roll, A4 / Letter) or export a selection to Excel.
-- **Compliance & governance** - configuration rules, a full change log,
-  per-object journals, attachments on any object, and an audit trail.
-- **Identity & access** - **SAML 2.0** SSO alongside local accounts and API
-  tokens, granular role-based permissions, and optional per-site scoping for
-  multi-team setups.
-- **NetBox import** - migrate an existing NetBox instance over its API, with a
-  live-progress UI and a safe dry-run preview (including floor plans from the
-  netbox-map plugin).
-- **Made yours** - tags and custom fields on everything, a customizable
-  dashboard, and models you define instead of a template to delete.
+- **IPAM** - prefixes, IP addresses, VLANs, VRFs and aggregates, with use and
+  free space worked out for you. Overlapping networks are fine, one per VRF.
+- **DCIM** - devices, modules, racks, cabinets, cables, patch panels, power and
+  cooling.
+- **3D** - devices, racks and rooms in 3D, with models from the device library.
+  Click a port to follow its cable.
+- **Maps** - floor plans, a map of your sites, and a topology map of how it all
+  connects.
+- **Monitoring** - checks, alerts, SLAs, SNMP and certificates. Danbyte shows
+  where the network differs from what you wrote down, and you decide what to do.
+- **On-call and problems** - who is on call now and next, and a simple way for
+  people to report that something is broken.
+- **Planning** - tasks, a calendar, maintenance and deliveries. Change sets
+  collect changes that you review before they go live.
+- **Lifecycle and security** - end of life, support contracts, known
+  vulnerabilities and your own compliance rules.
+- **Virtual machines** - synced from Azure, vCenter, Cloud Director and Proxmox.
+- **Works with the rest** - Zabbix, PRTG, Oxidized, ServiceNow, Windows DNS and
+  DHCP, webhooks, an API, and import from NetBox.
+- **Sign-in and access** - OIDC, SAML and LDAP beside local accounts, API tokens,
+  and rights down to one site.
+- **Made yours** - custom fields, tags, statuses, roles, dashboards and labels
+  with QR codes.
 
 ## See it in action
 
 <table>
 <tr>
-<td width="50%"><img src="https://danbyte.net/readme/ipam-prefixes.webp" alt="IPAM - prefixes and tree"><br><sub><b>IPAM</b> - prefixes, the derived tree and live utilization</sub></td>
-<td width="50%"><img src="https://danbyte.net/readme/device-detail.webp" alt="Device detail"><br><sub><b>DCIM</b> - a device with interfaces, components and cabling</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/prefixes_dark.webp"><img src=".github/readme/prefixes.webp" alt="List of prefixes"></picture><br><sub><b>Prefixes</b> - status, use and availability in one list</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/prefix-map_dark.webp"><img src=".github/readme/prefix-map.webp" alt="Map of a prefix"></picture><br><sub><b>Free space</b> - what is used and free, for every subnet size</sub></td>
 </tr>
 <tr>
-<td><img src="https://danbyte.net/readme/racks-3d.webp" alt="Racks in 3D"><br><sub><b>Racks in 3D</b> - walk the hall, trace a cable from any port</sub></td>
-<td><img width="1069" height="344" alt="image" src="https://github.com/user-attachments/assets/cb491695-ae31-4c49-b201-be110e8b7212" />
-<br><sub><b>Faceplates</b> from the real device photo, lit with live status, and labels</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/device_dark.webp"><img src=".github/readme/device.webp" alt="A switch with its front panel"></picture><br><sub><b>Devices</b> - live port status on the front of the switch</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/device-3d_dark.webp"><img src=".github/readme/device-3d.webp" alt="A switch in 3D on its page"></picture><br><sub><b>Devices in 3D</b> - turn it and look at every side</sub></td>
 </tr>
 <tr>
-<td><img src="https://danbyte.net/readme/floorplan.webp" alt="Floor plan"><br><sub><b>Floor plans</b> - racks, tiles and cameras on a real footprint</sub></td>
-<td><img src="https://danbyte.net/readme/topology.webp" alt="Topology canvas"><br><sub><b>Topology</b> - an interactive graph of how it all connects</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/rack_dark.webp"><img src=".github/readme/rack.webp" alt="A rack seen from front and rear"></picture><br><sub><b>Racks</b> - front and rear, with power, cooling and weight</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/rack-3d_dark.webp"><img src=".github/readme/rack-3d.webp" alt="A rack in 3D with its cables"></picture><br><sub><b>Racks in 3D</b> - the same rack with devices and cables</sub></td>
 </tr>
 <tr>
-<td><img src="https://danbyte.net/readme/snmp-drift.webp" alt="SNMP drift"><br><sub><b>SNMP drift</b> - observed vs intended, reconciled on your terms</sub></td>
-<td><img src="https://danbyte.net/readme/site-map.webp" alt="Site map"><br><sub><b>Maps</b> - every site with the circuits and fibre between them</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/floor-plan_dark.webp"><img src=".github/readme/floor-plan.webp" alt="Floor plan of a server hall"></picture><br><sub><b>Floor plans</b> - rooms, racks, cooling and access points</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/site-map_dark.webp"><img src=".github/readme/site-map.webp" alt="Map with sites and their links"></picture><br><sub><b>Site map</b> - your sites and the circuits between them</sub></td>
 </tr>
 <tr>
-<td><img src="https://danbyte.net/readme/label-editor.webp" alt="Label maker"><br><sub><b>Label maker</b> - QR labels for any object, printed at true size</sub></td>
-<td valign="center"><sub>…and certificates as a source of truth, SAML SSO, attachments, compliance rules, and a NetBox importer. <a href="https://danbyte.net/demo">Try the live demo →</a></sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/sla_dark.webp"><img src=".github/readme/sla.webp" alt="An SLA with its availability"></picture><br><sub><b>SLAs</b> - what you promised, and what was measured</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/certificates_dark.webp"><img src=".github/readme/certificates.webp" alt="List of certificates"></picture><br><sub><b>Certificates</b> - who issued them and when they expire</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/on-call_dark.webp"><img src=".github/readme/on-call.webp" alt="On-call schedule"></picture><br><sub><b>On-call</b> - who has the phone now, and who is next</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/problems_dark.webp"><img src=".github/readme/problems.webp" alt="List of reported problems"></picture><br><sub><b>Problems</b> - people report what is broken, the right team gets it</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/planning_dark.webp"><img src=".github/readme/planning.webp" alt="Board with planned work"></picture><br><sub><b>Planning</b> - tasks linked to the devices they are about</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/change-set_dark.webp"><img src=".github/readme/change-set.webp" alt="Review of a change set"></picture><br><sub><b>Change sets</b> - collect changes, review them, then merge</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/compliance_dark.webp"><img src=".github/readme/compliance.webp" alt="Compliance rules and results"></picture><br><sub><b>Compliance</b> - your own rules, checked against your data</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/lifecycle_dark.webp"><img src=".github/readme/lifecycle.webp" alt="End of life of hardware and software"></picture><br><sub><b>Lifecycle</b> - what runs out of support, and when</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/azure_dark.webp"><img src=".github/readme/azure.webp" alt="Virtual machines from Azure"></picture><br><sub><b>Virtual machines</b> - synced from Azure, VMware or Proxmox</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/bgp_dark.webp"><img src=".github/readme/bgp.webp" alt="List of BGP sessions"></picture><br><sub><b>Routing</b> - BGP sessions, OSPF and IS-IS</sub></td>
 </tr>
 </table>
+
+The company in the pictures is made up. **[Try the live demo](https://danbyte.net/demo)**
+to click around yourself.
+
+## A device library in 3D
+
+Danbyte has its own [device library](https://github.com/danbyte-net/device-library)
+with ports, modules, photos and 3D models that you add with a few clicks.
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/render-module_dark.webp"><img src=".github/readme/render-module.webp" alt="A network module halfway out of a router"></picture><br><sub>Modules go in and out of their bays</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/render-rack_dark.webp"><img src=".github/readme/render-rack.webp" alt="Patch panels and switches with cables"></picture><br><sub>Patch panels, switches and cables</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/render-uplinks_dark.webp"><img src=".github/readme/render-uplinks.webp" alt="Optics and fibre between two switches"></picture><br><sub>Optics and fibre</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/render-fibre_dark.webp"><img src=".github/readme/render-fibre.webp" alt="Fibre plugs in a row of SFP ports"></picture><br><sub>Every SFP port is its own part</sub></td>
+</tr>
+</table>
+
+<sub>Rendered from the models in the device library. In Danbyte, the same models are
+drawn live in your browser.</sub>
 
 ## Quick start
 
