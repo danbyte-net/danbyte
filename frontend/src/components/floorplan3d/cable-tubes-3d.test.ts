@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 import * as THREE from "three"
 
-import { cableLevel, pickBoxes, pickCable, thinPoints } from "./cable-tubes-3d"
+import {
+  cableLevel,
+  cablePieces,
+  pickBoxes,
+  pickCable,
+  thinPoints,
+} from "./cable-tubes-3d"
 import type { CableTube } from "./cable-tubes-3d"
 
 const tube = (id: string, z: number, y = 0): CableTube => ({
@@ -63,5 +69,33 @@ describe("thinPoints", () => {
       [24, 0, 0],
       [24, 0, 25],
     ])
+  })
+})
+
+describe("cablePieces", () => {
+  it("cuts a cable on its straights, with nothing lost in between", () => {
+    const t: CableTube = {
+      ...tube("a", 0),
+      points: [
+        [0, 0, 0],
+        [4, 0, 0],
+        [4.02, 0, 0.01],
+        [4.03, 0, 0.03],
+        [4.03, 0, 6],
+      ],
+    }
+    const pieces = cablePieces(t)
+    expect(pieces.length).toBeGreaterThan(4)
+    pieces.slice(1).forEach((p, i) => {
+      expect(p.points[0]).toEqual(pieces[i].points.at(-1))
+    })
+    const cuts = pieces.slice(1).map((p) => p.points[0])
+    // None in the bend.
+    expect(cuts.every((c) => c[0] < 3.9 || (c[0] === 4.03 && c[2] > 0.1))).toBe(
+      true
+    )
+    expect(pieces.flatMap((p) => p.points)).toEqual(
+      expect.arrayContaining(t.points)
+    )
   })
 })

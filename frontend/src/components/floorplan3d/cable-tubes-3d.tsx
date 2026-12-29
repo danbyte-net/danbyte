@@ -43,10 +43,16 @@ export function thinPoints(points: readonly V3[]): V3[] {
   return out
 }
 
-/** Cables in one mesh. */
-const CHUNK = 64
-/** So many cables are drawn fine at the most, the nearest first. */
-const FINE_MAX = 128
+/** The room is cut into cells this wide (m), each one mesh, so that only
+ * what is near is drawn in detail. */
+const CELL_M = 2.5
+/** A cable is cut about this often (m), on a straight, never in a bend. */
+const PIECE_M = 1.5
+/** The most triangles drawn as fine and as any tubes, the nearest cells
+ * first: a hall's thousand cables must not cost more than its racks. */
+const FINE_TRIS = 120_000
+const TUBE_TRIS = 260_000
+
 /** Below this many pixels a cable is a line. */
 const LINE_PX = 0.9
 const CORD_M = 0.006
@@ -61,6 +67,8 @@ export function cableLevel(pxPerM: number, now: Level): Level {
 
 interface Chunk {
   tubes: CableTube[]
+  /** Its stretches between two points: what its triangles count by. */
+  spans: number
   /** Points on its cables no more than a metre apart, one per metre cell. */
   near: V3[]
   boxes: THREE.Box3[]
@@ -78,20 +86,57 @@ function lieY(t: CableTube): number {
   return y
 }
 
+/** A cable as pieces to put in cells. A cord of several jackets stays
+ * whole: its jackets must not turn from piece to piece. */
+export function cablePieces(t: CableTube): CableTube[] {
+  if (t.jacket.count > 1) return [t]
+  const out: CableTube[] = []
+  let now: V3[] = [t.points[0]]
+  let run = 0
+  const cut = (p: V3) => {
+    now.push(p)
+    out.push({ ...t, points: now })
+    now = [p]
+    run = 0
+  }
+  for (let i = 1; i < t.points.length; i++) {
+    const [a, b] = [t.points[i - 1], t.points[i]]
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    // Only where there is straight on both sides of the cut.
+    if (l > 0.2 && run + l > PIECE_M) {
+      const n = Math.max(2, Math.ceil(l / PIECE_M))
+      for (let k = 1; k < n; k++)
+        cut([
+          a[0] + ((b[0] - a[0]) * k) / n,
+          a[1] + ((b[1] - a[1]) * k) / n,
+          a[2] + ((b[2] - a[2]) * k) / n,
+        ])
+      run = l / n
+    } else run += l
+    now.push(b)
+  }
+  out.push({ ...t, points: now })
+  return out
+}
+
 function chunksOf(tubes: readonly CableTube[]): Chunk[] {
-  // Neighbours at their first end together.
-  const cell = (t: CableTube) =>
-    t.points[0].map((v) => String(Math.floor(v / 3) + 5000)).join(":")
-  const list = tubes
-    .map((t) => ({ t, k: cell(t) }))
-    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
-    .map((x) => x.t)
+  const rooms = new Map<string, CableTube[]>()
+  for (const t of tubes)
+    for (const piece of cablePieces(t)) {
+      const mid = piece.points[Math.floor(piece.points.length / 2)]
+      const at = piece.points[0]
+      const key = [0, 2]
+        .map((x) => Math.floor((mid[x] + at[x]) / 2 / CELL_M))
+        .join(":")
+      const list = rooms.get(key)
+      if (list) list.push(piece)
+      else rooms.set(key, [piece])
+    }
   const out: Chunk[] = []
-  for (let i = 0; i < list.length; i += CHUNK) {
+  for (const list of rooms.values()) {
     // The upper layers first: they hide the ones below, which then cost
     // next to nothing.
     const part = list
-      .slice(i, i + CHUNK)
       .map((t) => ({ t, y: lieY(t) }))
       .sort((a, b) => b.y - a.y)
       .map((x) => x.t)
@@ -120,6 +165,10 @@ function chunksOf(tubes: readonly CableTube[]): Chunk[] {
     const boxes = [...cells.values()]
     out.push({
       tubes: part,
+      spans: part.reduce(
+        (n, t) => n + (t.points.length - 1) * t.jacket.count,
+        0
+      ),
       boxes,
       near: boxes.map((b) => b.getCenter(p).toArray()),
     })
@@ -292,15 +341,16 @@ export function MergedCables({
         Infinity
       )
     )
-    let fine = FINE_MAX
+    let tris = 0
     for (const i of dist.map((_, k) => k).sort((a, b) => dist[a] - dist[b])) {
       const part = drawn.parts[i]
-      const { tubes: own } = chunks[i]
+      const { tubes: own, spans } = chunks[i]
       let level = cableLevel(pxPerM(dist[i]), part.level ?? "coarse")
-      if (level === "fine") {
-        if (fine <= 0) level = "coarse"
-        else fine -= own.length
-      }
+      if (level === "fine" && tris + spans * 16 > FINE_TRIS) level = "coarse"
+      // Coarse takes every second point, five sides round.
+      const cost = level === "fine" ? spans * 16 : spans * 5
+      if (level !== "line" && tris + cost > TUBE_TRIS) level = "line"
+      if (level !== "line") tris += cost
       if (level === part.level) continue
       part.level = level
       part.mesh.visible = level !== "line"
