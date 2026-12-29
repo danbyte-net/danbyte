@@ -18,6 +18,7 @@ import uuid
 from rest_framework import serializers
 
 from auth_api import rbac
+from core.config_secrets import mask_text
 from core.expressions import LIST_CMPS, MAX_DEPTH, leaves
 
 #: What the serializers say of a rule that asks nothing.
@@ -29,6 +30,9 @@ OFFERED = 6
 LISTED = {"tag": 150, "status": 40, "devicerole": 60, "platform": 60, "site": 60}
 #: Refs whose rows are told apart by where they are.
 _SITED = ("vlan", "location", "rack", "cluster", "vlangroup", "device")
+
+#: What somebody pastes from a device.
+CONFIG_TEXTS = ("config_has", "config_has_not", "config_block", "config_block_if")
 
 COMPLIANCE, TAG = "compliancerule", "tagrule"
 KINDS = (COMPLIANCE, TAG)
@@ -353,7 +357,14 @@ def with_names(kind: str, body: dict, tenant, user, may_name=lambda _ref: True) 
         {(ref, str(h[k])) for ref, h, k, _p in slots if may_name(ref)})
     for ref, holder, key, _path in slots:
         holder[key] = names.get((ref, str(holder[key])), holder[key])
-    return body
+    # Also of a form somebody is still writing in: this is read by a model.
+    return masked(body)
+
+
+def masked(body: dict) -> dict:
+    """``body`` without the passwords and keys in its lines of a configuration."""
+    return body | {k: mask_text(v) for k, v in body.items()
+                   if k in CONFIG_TEXTS and isinstance(v, str)}
 
 
 # ─── one draft ───────────────────────────────────────────────────────────────
@@ -555,13 +566,26 @@ def guide(kind: str, tenant, user, types=(), may_name=lambda _ref: False) -> dic
             "object_types": "list", "name": "short", "description": "", "severity": [
                 "critical", "warning", "info"],
             "check_type": "expression for a rule on conditions. Others: eol_status, coverage, "
-                          "software_target, vulnerabilities, uplinks, power_feeds, single_point",
+                          "software_target, vulnerabilities, uplinks, power_feeds, single_point"
+                          + ("" if "config_has" not in keys_of(kind) else ", config"),
             "scope": "conditions: only objects where. Leave out for all",
             "condition": "conditions: what an object must match to pass",
             "uplinks": "min_count, uplink_roles (names of device roles), count_members",
             "eol_status": "eol_fail_on: eol, ending or unknown; include_software",
             "coverage": "coverage_fail_on: expired, expiring or lapsed",
             "vulnerabilities": "vuln_fail_on: kev, fix_first, high or cvss; cvss_min",
+            **({} if "config_has" not in keys_of(kind) else {"config": {
+                "for": "device and virtualmachine: lines in their configuration",
+                "config_has": "lines it must have, one per line, as the device shows them. "
+                              "An indented line is looked for under the one above it",
+                "config_has_not": "lines it must not have",
+                "wildcard": "* is any text. Always write * for a password, key or "
+                            "community: a secret is refused, and never ask for one",
+                "config_block": "only for a check of each block, such as interface *: what "
+                                "its first line is. Else leave out",
+                "config_block_if": "only blocks that have this line",
+                "config_regex": "true: each line is a Python pattern for a whole line",
+                "scope": "nearly always a platform, as commands differ"}}),
             "fail_tag_ids": "names of tags while an object fails. One may be new",
             "pass_tag_ids": "names of tags while it passes",
         }
