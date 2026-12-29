@@ -136,6 +136,31 @@ describe("saving with versions", () => {
 })
 
 describe("placing from the picker", () => {
+  it("mounts a device as its form asked, over what its role suggests", () => {
+    const { result } = setup()
+    const role = { id: "r", name: "AP", color: "", default_mount: "ceiling" }
+    const row = { ...ROW, role } as typeof ROW
+    act(() => {
+      result.current.edits.placeRows([{ ...row, mount: "floor" }], [6.5, 4.5])
+    })
+    expect(result.current.ed.tiles.at(-1)?.mount ?? "floor").toBe("floor")
+    act(() => {
+      result.current.edits.placeRows(
+        [{ ...row, id: "w", mount: "wall" }],
+        [8.5, 4.5]
+      )
+    })
+    expect(result.current.ed.tiles.at(-1)?.mount).toBe("wall")
+    // No tray on this plan: it stands on the floor.
+    act(() => {
+      result.current.edits.placeRows(
+        [{ ...row, id: "t", mount: "tray" }],
+        [7.5, 6.5]
+      )
+    })
+    expect(result.current.ed.tiles.at(-1)?.mount).toBe("floor")
+  })
+
   it("makes linked tiles with no type, in a row, one undo step", () => {
     const { result } = setup()
     act(() => {

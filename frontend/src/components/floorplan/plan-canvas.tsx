@@ -590,6 +590,7 @@ export function PlanCanvas({
         doorArmed={doorArmed}
         trayEditMode={trayEditMode}
         setTrayEditMode={setTrayEditMode}
+        placing={armed?.kind === "object" ? armed.name : undefined}
       />
       {/* Replaces the SVG <title> the browser used to draw: anchored to the
           tile, styled, links out, and pinnable so it can actually be read. */}

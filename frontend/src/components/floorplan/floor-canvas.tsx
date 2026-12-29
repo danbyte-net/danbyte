@@ -1991,8 +1991,9 @@ export function FloorCanvas({
       return
     }
     // Armed placement wins over background zones: clicking a zone with a
-    // type armed paints on top of it instead of selecting the zone.
-    if (armed && tileIsZone(tile)) {
+    // type armed paints on top of it instead of selecting the zone. What
+    // hangs goes over any tile.
+    if (armed && (tileIsZone(tile) || armed.defaultMount)) {
       e.currentTarget.setPointerCapture(e.pointerId)
       const start = toCell(e)
       drag.current = { mode: "paint", start, end: start }
