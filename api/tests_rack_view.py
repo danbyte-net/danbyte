@@ -348,6 +348,7 @@ class FloorPlanSceneParityTests(_PinnedScene):
                  "label": "future", "kind": "other"},
             ],
             "trays": [],
+            "managers": {},
             "raised_floors": [],
             "walls": [],
         })
