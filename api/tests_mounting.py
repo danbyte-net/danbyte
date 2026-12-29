@@ -12,11 +12,13 @@ from .models import (
     Device,
     DeviceRole,
     FloorPlan,
+    FloorPlanArea,
     FloorPlanCablePath,
     FloorPlanTile,
     FloorPlanTray,
     FloorTileType,
     Location,
+    Room,
     Site,
 )
 from .mounting import moved_with_tray, nearest_on
@@ -396,6 +398,56 @@ class DeviceFormMountingTests(_Mounted):
         User.objects.filter(username="eve").update(is_superuser=True)
         self.assertEqual(self.save(mount="ceiling").status_code, 404)
         self.assertEqual(self.placed(), [])
+
+    def test_a_tray_of_another_plan_or_tenant_is_refused(self):
+        t2 = Tenant.objects.create(org=self.org, name="T2", slug="t2")
+        away = Site.objects.create(tenant=t2, name="S")
+        for tenant, loc in (
+            (self.tenant, self.loc),
+            (t2, Location.objects.create(tenant=t2, site=away, name="L", slug="l")),
+        ):
+            plan = FloorPlan.objects.create(tenant=tenant, location=loc, name="Other")
+            tray = FloorPlanTray.objects.create(
+                floor_plan=plan, name="T", points=[[0, 0], [1, 0]])
+            r = self.save(mount="tray", mount_tray_id=str(tray.id))
+            self.assertEqual(r.status_code, 400, r.content)
+            self.assertIn("mount_tray_id", r.json())
+        self.tile.refresh_from_db()
+        self.assertEqual((self.tile.mount, self.tile.mount_tray_id), ("floor", None))
+
+    def test_the_location_and_room_are_the_sites_own(self):
+        t2 = Tenant.objects.create(org=self.org, name="T2", slug="t2")
+        url = f"/api/devices/{self.ap.id}/"
+        for tenant in (self.tenant, t2):
+            site = Site.objects.create(tenant=tenant, name="RTM")
+            loc = Location.objects.create(tenant=tenant, site=site, name="L", slug="l")
+            room = Room.objects.create(tenant=tenant, location=loc, name="R", slug="r")
+            for body in ({"location_id": str(loc.id)}, {"room_id": str(room.id)}):
+                r = self.client.patch(url, body, format="json")
+                self.assertEqual(r.status_code, 400, (tenant.name, body, r.content))
+                self.assertEqual(list(r.json()), list(body))
+                new = self.client.post("/api/devices/", {
+                    "name": "ap-2", "site_id": str(self.site.id), **body}, format="json")
+                self.assertEqual(new.status_code, 400, (tenant.name, body, new.content))
+        self.ap.refresh_from_db()
+        self.assertEqual((self.ap.location_id, self.ap.room_id), (None, None))
+
+    def test_a_tray_outside_the_room_is_allowed(self):
+        """The room narrows the list on the form. It is no rule."""
+        room = Room.objects.create(
+            tenant=self.tenant, location=self.loc, name="R", slug="r")
+        FloorPlanArea.objects.create(
+            floor_plan=self.plan, room=room, x=20, y=10, width=4, height=4)
+        self.ap.location, self.ap.room = self.loc, room
+        self.ap.save()
+        r = self.save(mount="tray", mount_tray_id=str(self.tray.id))
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_the_plan_picker_says_the_location(self):
+        FloorPlan.objects.create(tenant=self.tenant, site=self.site, name="Whole site")
+        r = self.client.get(f"/api/floor-plans/?picker=1&site={self.site.id}")
+        self.assertEqual({p["name"]: p["location_id"] for p in r.json()["results"]},
+                         {"Hall A": str(self.loc.id), "Whole site": None})
 
     def test_a_plan_the_reader_may_not_view_is_not_named(self):
         self.as_user(("device", ("view",), []), ("floorplantile", ("view",), []))
