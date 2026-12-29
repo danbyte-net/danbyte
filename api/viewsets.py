@@ -15374,7 +15374,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
           placing" - including those leaving the floor (``off_floor``, no
           route) but not those between two of them on one tile. Without
           either: every cable with both ends placed here (at most
-          ``ROUTE_MAX``; ``truncated`` says when there were more).
+          ``ROUTE_MAX``, those without a stored route first; ``truncated``
+          says when there were more).
         - the unsaved draft: ``positions`` (``{tile_id: {x, y, width?,
           height?}}``), ``new_tiles`` (``[{"id", x, y, width, height,
           "link_kind", "link_id"}]``, the draft's own ids), ``removed_tiles``
@@ -15521,9 +15522,16 @@ class FloorPlanViewSet(TenantScopedViewSet):
             Cable.objects.filter(pk__in=visible).select_related("status")
             .order_by("created_at", "pk")
         )
-        if len(cables) > ROUTE_MAX:
-            cables, truncated = cables[:ROUTE_MAX], True
         router.prime(cables)
+        if len(cables) > ROUTE_MAX:
+            # Those that want a route first: a plan's many cables inside one
+            # rack must not push them out.
+            routed = set(
+                FloorPlanCablePath.objects.filter(floor_plan=plan)
+                .values_list("cable_id", flat=True)
+            )
+            cables.sort(key=lambda c: (not router.pairs(c), c.pk in routed))
+            cables, truncated = cables[:ROUTE_MAX], True
         if dropped:
             # Not the cables between two of the objects on one tile.
             cables = [

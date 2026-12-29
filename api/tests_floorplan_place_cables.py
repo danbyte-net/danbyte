@@ -10,6 +10,8 @@ follow, an underfloor run stays on the raised floor - kept as a new tray
 unless ``keep_runs`` is false. ``bulk/`` saves the kept runs
 (``trays.create``) with the routes that use them.
 """
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase
 
@@ -145,6 +147,29 @@ class _NoTray(_Plan):
         r = self.client.post(url, body, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         return r.json()
+
+
+class TooManyCablesTests(_NoTray):
+    def test_the_list_takes_cables_that_want_a_route_first(self):
+        """Many cables inside one rack, all older, do not push them out."""
+        status = self.dev_a.status
+        near = Device.objects.create(
+            tenant=self.tenant, site=self.site, name="near", rack=self.dev_a.rack,
+            device_type=self.dev_a.device_type, role=self.dev_a.role, status=status,
+        )
+        inside = [self._cable(f"IN-{n}", self.dev_a, near) for n in range(3)]
+        late = self._cable("LATE", self.dev_a, self.dev_b)
+        FloorPlanCablePath.objects.create(
+            tenant=self.tenant, floor_plan=self.plan, cable=self.cable,
+            kind="manual", legs=[],
+        )
+        with patch("api.cable_routing.ROUTE_MAX", 2):
+            body = self.preview({})
+        self.assertTrue(body["truncated"])
+        self.assertEqual(
+            [r["id"] for r in body["cables"]], [str(late.id), str(self.cable.id)]
+        )
+        self.assertEqual(len(self.preview({})["cables"]), 2 + len(inside))
 
 
 class SuggestServiceTests(_NoTray):
