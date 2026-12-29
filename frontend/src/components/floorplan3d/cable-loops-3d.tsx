@@ -1,0 +1,285 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useFrame, useThree } from "@react-three/fiber"
+import type { ThreeEvent } from "@react-three/fiber"
+import * as THREE from "three"
+
+import { CableHoverCard } from "./cable-hover-card"
+import { prefersReducedMotion } from "./camera-motion"
+import {
+  buildLoopMesh,
+  loopBoxes,
+  loopDetail,
+  loopGroups,
+  pickLoop,
+} from "./loop-mesh"
+import type { LoopTube } from "./loop-mesh"
+import type { FadedHit } from "./port-pick"
+import { deviceBoxM, rackFootprintM } from "./world"
+import type { SceneRack } from "./world"
+import type { Vec3 } from "./way-geometry"
+
+/**
+ * A rack's patch cords as hanging loops (docs/architecture/racks.md →
+ * Natural cables), in the rack group's frame: one mesh, one or two draws.
+ * The cords in front of a device fade while the pointer rests on it or it
+ * is selected, so its ports and lamps can be read; the cord under the
+ * pointer stays. Hover names a cord, a click picks it.
+ */
+
+/** Faded in front of a device. */
+const FADE_OPACITY = 0.14
+/** How long the pointer rests on another device before the fade (ms). */
+const REST_MS = 140
+/** How fast it fades (per second). */
+const FADE_RATE = 6
+
+export function RackLoops({
+  rack,
+  tubes,
+  all,
+  selectedDevice,
+  onPick,
+}: {
+  rack: SceneRack
+  tubes: readonly LoopTube[]
+  /** Every cord see-through at this opacity (Ghost, a picked cable). */
+  all: number | null
+  selectedDevice: string | null
+  onPick: (cableId: string) => void
+}) {
+  const invalidate = useThree((s) => s.invalidate)
+  const ref = useRef<THREE.Mesh>(null)
+  const built = useMemo(
+    () => buildLoopMesh(tubes, loopDetail(tubes.length).radial),
+    [tubes]
+  )
+  useEffect(() => () => built?.geometry.dispose(), [built])
+  const boxes = useMemo(() => loopBoxes(tubes), [tubes])
+  const [hover, setHover] = useState<{ index: number; at: Vec3 } | null>(null)
+  useEffect(() => setHover(null), [tubes])
+
+  const materials = useMemo(
+    () => [
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.5,
+        metalness: 0,
+      }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.6,
+        transparent: true,
+        depthWrite: false,
+      }),
+    ],
+    []
+  )
+  useEffect(() => () => materials.forEach((m) => m.dispose()), [materials])
+
+  // ── the device they fade in front of ─────────────────────────────────
+  const devices = useMemo(() => frontBoxes(rack), [rack])
+  const pointed = usePointedDevice(ref, devices)
+  const wanted = pointed ?? selectedDevice
+  // Kept until its cords are solid again.
+  const [front, setFront] = useState<string | null>(null)
+  useEffect(() => {
+    if (wanted) setFront(wanted)
+    invalidate()
+  }, [wanted, invalidate])
+  const covering = useMemo(() => {
+    const box = devices.find((d) => d.id === front)?.box
+    const out = new Set<string>()
+    if (box)
+      tubes.forEach((t, i) => {
+        const b = boxes[i]
+        if (
+          b.max.x > box.min.x &&
+          b.min.x < box.max.x &&
+          b.max.y > box.min.y &&
+          b.min.y < box.max.y
+        )
+          out.add(t.cableId)
+      })
+    return out
+  }, [devices, front, tubes, boxes])
+
+  const hovered = hover ? (tubes[hover.index] as LoopTube | undefined) : null
+  const isFaded = (id: string) =>
+    all != null || (covering.has(id) && id !== hovered?.cableId)
+  const fadedRef = useRef(isFaded)
+  useLayoutEffect(() => {
+    fadedRef.current = isFaded
+    const g = built?.geometry
+    if (!g) return
+    g.clearGroups()
+    for (const r of loopGroups(built.ranges, isFaded))
+      g.addGroup(r.start, r.count, r.material)
+    invalidate()
+    // `isFaded` stands on these.
+  }, [built, covering, all, hovered?.cableId, invalidate])
+
+  const level = useRef(1)
+  useFrame((_, dt) => {
+    const to = all ?? (wanted ? FADE_OPACITY : 1)
+    if (all != null || prefersReducedMotion()) level.current = to
+    else {
+      const step = Math.min(dt, 1 / 30) * FADE_RATE
+      level.current +=
+        Math.sign(to - level.current) *
+        Math.min(step, Math.abs(to - level.current))
+    }
+    materials[1].opacity = level.current
+    if (level.current !== to) invalidate()
+    else if (front && !wanted && all == null) setFront(null)
+  })
+
+  const raycast = useMemo(() => {
+    const inverse = new THREE.Matrix4()
+    const ray = new THREE.Ray()
+    return function (
+      this: THREE.Mesh,
+      caster: THREE.Raycaster,
+      hits: THREE.Intersection[]
+    ) {
+      ray.copy(caster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert())
+      const got = pickLoop(tubes, boxes, ray)
+      if (!got) return
+      const point = got.point.applyMatrix4(this.matrixWorld)
+      const hit: FadedHit = {
+        distance: point.distanceTo(caster.ray.origin),
+        point,
+        object: this,
+        instanceId: got.index,
+        fadedCord: covering.has(tubes[got.index].cableId),
+      }
+      hits.push(hit)
+    }
+  }, [tubes, boxes, covering])
+
+  // The cursor is the page's: never leave it a pointer after unmount.
+  useEffect(
+    () => () => {
+      document.body.style.cursor = ""
+    },
+    []
+  )
+  if (!built) return null
+  return (
+    <>
+      <mesh
+        ref={ref}
+        geometry={built.geometry}
+        material={materials}
+        raycast={raycast}
+        castShadow={all == null}
+        receiveShadow
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (e.instanceId == null) return
+          e.stopPropagation()
+          onPick(tubes[e.instanceId].cableId)
+        }}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+          const index = e.instanceId
+          if (index == null) return
+          e.stopPropagation()
+          document.body.style.cursor = "pointer"
+          if (hover?.index === index) return
+          const p = e.object.worldToLocal(e.point.clone())
+          setHover({ index, at: [p.x, p.y, p.z] })
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = ""
+          setHover(null)
+        }}
+      />
+      {hovered && hover && (
+        <CableHoverCard
+          at={hover.at}
+          label={hovered.cord.label}
+          ports={hovered.cord.ends.map((e) => e.port)}
+        />
+      )}
+    </>
+  )
+}
+
+/** The racked devices' boxes (rack frame), to find the one behind a cord. */
+function frontBoxes(rack: SceneRack): { id: string; box: THREE.Box3 }[] {
+  const { width, depth } = rackFootprintM(rack)
+  return rack.devices
+    .filter((d) => d.position != null && !d.mount && d.face !== "rear")
+    .map((d) => {
+      const b = deviceBoxM(rack, d, width, depth)
+      return {
+        id: d.id,
+        box: new THREE.Box3(
+          new THREE.Vector3(b.dx - b.dw / 2, b.y, b.dz - b.dd / 2),
+          new THREE.Vector3(b.dx + b.dw / 2, b.y + b.h, b.dz + b.dd / 2)
+        ),
+      }
+    })
+}
+
+/**
+ * The device whose front the pointer rests on, seen through whatever hangs
+ * in front of it - found from the pointer itself, so the cords and ports
+ * between them do not matter. Null with a button down (the camera turns).
+ */
+function usePointedDevice(
+  ref: React.RefObject<THREE.Object3D | null>,
+  devices: readonly { id: string; box: THREE.Box3 }[]
+): string | null {
+  const gl = useThree((s) => s.gl)
+  const get = useThree((s) => s.get)
+  const [pointed, setPointed] = useState<string | null>(null)
+  useEffect(() => {
+    const el = gl.domElement
+    const caster = new THREE.Raycaster()
+    const at = new THREE.Vector2()
+    const inverse = new THREE.Matrix4()
+    const hit = new THREE.Vector3()
+    let next: string | null = null
+    let timer = 0
+    const want = (id: string | null) => {
+      if (id === next) return
+      next = id
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setPointed(id), REST_MS)
+    }
+    const move = (e: PointerEvent) => {
+      const group = ref.current
+      if (!group || e.buttons) return
+      const r = el.getBoundingClientRect()
+      at.set(
+        ((e.clientX - r.left) / r.width) * 2 - 1,
+        1 - ((e.clientY - r.top) / r.height) * 2
+      )
+      caster.setFromCamera(at, get().camera)
+      const ray = caster.ray.applyMatrix4(
+        inverse.copy(group.matrixWorld).invert()
+      )
+      let id: string | null = null
+      let best = Infinity
+      // Only looking at the front.
+      if (ray.direction.z > 0)
+        for (const d of devices) {
+          if (!ray.intersectBox(d.box, hit)) continue
+          const far = hit.distanceTo(ray.origin)
+          if (far < best) {
+            best = far
+            id = d.id
+          }
+        }
+      want(id)
+    }
+    const leave = () => want(null)
+    el.addEventListener("pointermove", move)
+    el.addEventListener("pointerleave", leave)
+    return () => {
+      window.clearTimeout(timer)
+      el.removeEventListener("pointermove", move)
+      el.removeEventListener("pointerleave", leave)
+    }
+  }, [gl, get, ref, devices])
+  return pointed
+}

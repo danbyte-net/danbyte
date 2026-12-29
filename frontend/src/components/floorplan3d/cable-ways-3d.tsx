@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
 } from "react"
 import type { ThreeEvent } from "@react-three/fiber"
-import { Html } from "@react-three/drei"
 import * as THREE from "three"
 
 import {
@@ -22,11 +21,17 @@ import {
 import type { CordEnd, CordEndStore } from "@/lib/cord-run"
 import { copperColor, fibreColor, fibreGrade } from "@/lib/fibre-colours"
 import type { CableWaysMode } from "@/lib/cable-ways-pref"
+import { isEnclosed } from "@/lib/rack-look"
 import type { CableWayStore } from "@/lib/cable-way-store"
 
+import { CableHoverCard } from "./cable-hover-card"
+import { cordKind, LOOP_SPAN_M, placeLoops } from "./cable-loops"
+import type { LoopInput, LoopStore } from "./cable-loops"
+import { RackLoops } from "./cable-loops-3d"
 import { portLocal } from "./cable-trace-3d"
+import { loopDetail } from "./loop-mesh"
+import type { LoopTube } from "./loop-mesh"
 import { PLUG_REACH_M } from "./device-model-port-markers"
-import { KeepInView } from "./keep-in-view"
 import { GHOST_OPACITY } from "./port-plugs"
 import { PLUG_RENDER_ORDER } from "./plug-overlay"
 import type { TracePart } from "./trace-path"
@@ -82,6 +87,10 @@ export interface CableWaysScene {
   /** The view's traced cable (trace-highlight): the ways of its cables
    * are put there, and drawn by it. */
   trace?: TraceStore
+  /** Draw near patch cords as hanging loops (Cable shape: Natural), and
+   * keep them here for the picked cable's card and trace. Only the rack
+   * view gives one. */
+  loops?: LoopStore | null
 }
 
 export const CableWaysContext = createContext<CableWaysScene | null>(null)
@@ -316,6 +325,7 @@ export function RackCableWays({
   fill,
   kitDrawn,
   toLocal,
+  selectedDevice = null,
 }: {
   rack: SceneRack
   tier: Tier
@@ -325,6 +335,8 @@ export function RackCableWays({
   kitDrawn: boolean
   /** World → this rack's frame, for the cords' leads (the room's). */
   toLocal?: (p: Vec3) => Vec3
+  /** The device picked in this rack: the cords in front of it fade. */
+  selectedDevice?: string | null
 }) {
   const ctx = useContext(CableWaysContext)
   const cords = ctx?.cords ?? null
@@ -342,7 +354,19 @@ export function RackCableWays({
   const ways = rack.ways ?? NO_WAYS
   const lanes = useMemo(() => rackLanes(pathways, ways), [pathways, ways])
   const lod = wayLod(tier)
-  const drawn = useMemo(
+  const loopStore = ctx?.loops ?? null
+  const looped = loopStore != null && lod === "cables" && mode !== "hide"
+  const loops = useMemo(
+    () => (looped && toLocal ? rackLoops(rack, cords, toLocal) : NO_LOOPS),
+    // `cordVersion` stands for what `cords` holds.
+    [looped, rack, cords, cordVersion, toLocal]
+  )
+  useEffect(() => {
+    if (!loopStore) return
+    loopStore.set(new Map(loops.map((l) => [l.cableId, l])))
+    return () => loopStore.set(new Map())
+  }, [loopStore, loops])
+  const everyWay = useMemo(
     () =>
       drawnWays({
         rack,
@@ -355,6 +379,12 @@ export function RackCableWays({
     // `cordVersion` stands for what `cords` holds.
     [rack, pathways, lanes, cords, cordVersion, toLocal, lod]
   )
+  // A loop stands in for a route nobody accepted.
+  const drawn = useMemo(() => {
+    if (!loops.length) return everyWay
+    const ids = new Set(loops.map((l) => l.cableId))
+    return everyWay.filter((d) => !ids.has(d.way.cable_id))
+  }, [everyWay, loops])
 
   // The tails no drawn way continues end in a taper (the rack view).
   const tails = ctx?.tails ?? false
@@ -364,9 +394,11 @@ export function RackCableWays({
     if (mode !== "hide")
       for (const d of drawn)
         for (const e of d.way.ends) used.add(`${e.device}|${e.port}`)
+    for (const l of loops)
+      for (const e of l.cord.ends) used.add(`${e.device}|${e.port}`)
     return tailTapers(rack, cords, used, toLocal)
     // `cordVersion` stands for what `cords` holds.
-  }, [tails, cords, cordVersion, toLocal, mode, drawn, rack])
+  }, [tails, cords, cordVersion, toLocal, mode, drawn, loops, rack])
 
   const fills = useMemo(
     () => (fill ? pathwayFills(pathways, ways) : null),
@@ -404,12 +436,127 @@ export function RackCableWays({
             dim={selected != null}
           />
         ))}
+      {loops.length > 0 && (
+        <RackLoops
+          rack={rack}
+          tubes={loops}
+          all={
+            selected != null
+              ? PICK_GHOST
+              : mode === "ghost"
+                ? GHOST_OPACITY
+                : null
+          }
+          selectedDevice={selectedDevice}
+          onPick={pick}
+        />
+      )}
       {tier === "detail" && tapers.length > 0 && <Tapers tapers={tapers} />}
     </group>
   )
 }
 
 const NO_WAYS: SceneWay[] = []
+const NO_LOOPS: LoopTube[] = []
+
+/** A fibre cord drawn without its plug: its jackets, and how far apart they
+ * leave the port (an LC duplex), m. */
+const FIBRE_JACKET = { radius: 0.0009, pitch: 0.00184, count: 2 }
+const FIBRE_APART_M = 0.00625
+/** Room left between a cord and a closed door (m). */
+const DOOR_GAP_M = 0.003
+
+/**
+ * A rack's cords to draw as loops (rack frame): between two ports on the
+ * front, near enough (`LOOP_SPAN_M`), without a recorded way. Not power
+ * cords. A cord whose port is not placed yet waits for its model.
+ */
+export function rackLoops(
+  rack: SceneRack,
+  cords: CordEndStore | null,
+  toLocal: (p: Vec3) => Vec3
+): LoopTube[] {
+  const list = rack.cords ?? []
+  if (!list.length) return []
+  const recorded = new Set(
+    (rack.ways ?? [])
+      .filter((w) => w.state === "recorded")
+      .map((w) => w.cable_id)
+  )
+  const devices = new Map(rack.devices.map((d) => [d.id, d]))
+  const { depthM } = rackFrameM(rack)
+  const look = rack.look
+  const closed =
+    look != null && isEnclosed(look.frame) && look.front_door !== "none"
+  const inputs: LoopInput[] = []
+  const meta = new Map<string, Omit<LoopTube, "points">>()
+  for (const cord of list) {
+    if (recorded.has(cord.cable_id) || cord.type.includes("power")) continue
+    const ends = cord.ends.map((e) => {
+      const dev = devices.get(e.device)
+      if (!dev || e.kind.startsWith("power")) return null
+      const at = wayEndRaw(
+        rack,
+        dev,
+        e.port,
+        cords?.get(e.device, e.port) ?? null,
+        toLocal
+      )
+      if (!at || at.plugM < 0) return null
+      const d = [0, 1, 2].map((i) => at.stub[i] - at.p[i])
+      const l = Math.hypot(d[0], d[1], d[2])
+      if (l < 1e-9) return null
+      return { at, dir: [d[0] / l, d[1] / l, d[2] / l] as Vec3 }
+    })
+    const [a, b] = ends
+    if (!a || !b || a.dir[2] > -0.5 || b.dir[2] > -0.5) continue
+    if (Math.abs(a.at.p[1] - b.at.p[1]) > LOOP_SPAN_M) continue
+    const kind = cordKind(cord.type)
+    const profile = wayProfile(a.at.cord, b.at.cord, toLocal)
+    const jacket =
+      profile ??
+      (kind === "fibre"
+        ? FIBRE_JACKET
+        : {
+            radius: wayDiameterMm(cord.type, cord.outer_diameter_mm) / 2000,
+            pitch: 0,
+            count: 1,
+          })
+    const radius = jacket.radius + (jacket.pitch * (jacket.count - 1)) / 2
+    const apart = (e: WayEndRaw) =>
+      e.cord || jacket.count !== 2 ? 0 : FIBRE_APART_M
+    meta.set(cord.cable_id, {
+      cableId: cord.cable_id,
+      cord,
+      color: wayColor(cord, a.at.cord ?? b.at.cord),
+      radius,
+      jacket,
+      startUp: profile?.startUp ?? null,
+      endUp: profile?.endUp ?? null,
+      apart: [apart(a.at), apart(b.at)],
+    })
+    inputs.push({
+      id: cord.cable_id,
+      numid: cord.numid,
+      kind,
+      radius,
+      a: { p: a.at.p, dir: a.dir },
+      b: { p: b.at.p, dir: b.dir },
+      minBendMm: (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm,
+      roomM: closed
+        ? Math.min(a.at.p[2], b.at.p[2]) + depthM / 2 - radius - DOOR_GAP_M
+        : null,
+    })
+  }
+  const placed = placeLoops(inputs, loopDetail(inputs.length).segments)
+  // Top to bottom, so the cords in front of one device are drawn together.
+  return [...meta.values()]
+    .map((m) => ({ ...m, points: placed.get(m.cableId)! }))
+    .sort((p, q) => middleY(q.points) - middleY(p.points))
+}
+
+const middleY = (points: readonly Vec3[]) =>
+  (points[0][1] + points[points.length - 1][1]) / 2
 
 /**
  * The traced cables' ways in a view's racks, put in its trace
@@ -434,12 +581,26 @@ export function WayTraceParts({
     noVersion
   )
   const mode = useCableWaysMode()
+  const loopStore = ctx?.loops ?? null
+  const loopVersion = useSyncExternalStore(
+    loopStore?.subscribe ?? noSubscribe,
+    loopStore?.getVersion ?? noVersion,
+    noVersion
+  )
   const parts = useMemo(() => {
     const out: TracePart[] = []
     if (!traced.size || mode === "hide") return out
+    const loops = loopStore?.all
     for (const tile of tiles) {
       const rack = tile.rack
-      if (!rack?.ways?.some((w) => traced.has(w.cable_id))) continue
+      if (
+        !rack ||
+        ![
+          ...(rack.ways ?? []),
+          ...(loops?.size ? (rack.cords ?? []) : []),
+        ].some((w) => traced.has(w.cable_id))
+      )
+        continue
       const {
         centre: [cx, cz],
         rotY,
@@ -460,21 +621,42 @@ export function WayTraceParts({
       const drawn = drawnWays({
         rack,
         pathways,
-        lanes: rackLanes(pathways, rack.ways),
+        lanes: rackLanes(pathways, rack.ways ?? []),
         cords,
         toLocal,
         approx: true,
       })
       const names = new Map(rack.devices.map((d) => [d.id, d.name]))
       for (const d of drawn) {
-        if (!traced.has(d.way.cable_id)) continue
+        if (!traced.has(d.way.cable_id) || loops?.has(d.way.cable_id)) continue
         const part = wayTracePart(d, rack.id, names, toWorld)
         if (part) out.push(part)
+      }
+      const o = toWorld([0, 0, 0])
+      const f = toWorld([0, 0, -1])
+      const face: [number, number] = [f[0] - o[0], f[2] - o[2]]
+      for (const id of traced) {
+        const l = loops?.get(id)
+        if (!l) continue
+        const [a, b] = l.cord.ends.map(
+          (e) => `${names.get(e.device) ?? ""} · ${e.port}`
+        )
+        out.push({
+          key: `loop:${rack.id}:${id}`,
+          cableId: id,
+          points: l.points.map(toWorld),
+          radius: l.radius,
+          rank: 1,
+          aLabel: a,
+          bLabel: b,
+          aFace: face,
+          bFace: face,
+        })
       }
     }
     return out
     // `cordVersion` stands for what `cords` holds.
-  }, [traced, mode, tiles, plan, cords, cordVersion])
+  }, [traced, mode, tiles, plan, cords, cordVersion, loopStore, loopVersion])
   useEffect(() => {
     if (!trace) return
     parts.forEach((p) => trace.put(p))
@@ -858,25 +1040,12 @@ function WayCables({
         </mesh>
       )}
       {hovered && hover && (
-        <Html
-          position={hover.at}
-          zIndexRange={[20, 0]}
-          style={{ pointerEvents: "none" }}
-        >
-          <KeepInView>
-            <div className="ml-3 -translate-y-1/2 rounded-md border border-border bg-popover/95 px-2 py-1.5 text-[11px] whitespace-nowrap text-popover-foreground shadow-md">
-              <div className="font-semibold">
-                {hovered.way.label || "Cable"}
-              </div>
-              <div className="font-mono text-muted-foreground">
-                {hovered.way.ends.map((e) => e.port).join(" · ")}
-              </div>
-              {hovered.way.state !== "recorded" && (
-                <div className="text-muted-foreground">Proposed route</div>
-              )}
-            </div>
-          </KeepInView>
-        </Html>
+        <CableHoverCard
+          at={hover.at}
+          label={hovered.way.label}
+          ports={hovered.way.ends.map((e) => e.port)}
+          proposed={hovered.way.state !== "recorded"}
+        />
       )}
     </>
   )

@@ -22,7 +22,7 @@ import type { RackMountInfo } from "@/lib/rack-mount"
 
 import { raisedContains } from "../floorplan/raised-floor-shape"
 import type { SceneLook } from "./rack-kit-math"
-import type { ScenePathway, SceneWay } from "./way-geometry"
+import type { ScenePathway, SceneCord, SceneWay } from "./way-geometry"
 import {
   planAngleToRotY,
   poseContains,
@@ -116,6 +116,8 @@ export interface SceneRack {
    * through it (api.scene_geo; absent in older cached payloads). */
   pathways?: ScenePathway[]
   ways?: SceneWay[]
+  /** The cables between two of its ports (only a rack's own 3D view). */
+  cords?: SceneCord[]
 }
 
 /** A DIN-rail cabinet on a tile: the room draws its enclosure, closed, at
