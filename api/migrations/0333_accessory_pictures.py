@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0331_device_mounting'),
+        ('api', '0332_tray_lanes'),
     ]
 
     operations = [
