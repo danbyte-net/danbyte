@@ -126260,6 +126260,14 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        floor_pose:
+          type: object
+          additionalProperties: {}
+          description: |-
+            How it hangs and is aimed on its floor plan, for its 3D model
+            (api.mounting.pose_on_plan); null when it is on none the reader may
+            see.
+          readOnly: true
         latitude:
           type: string
           format: decimal
@@ -126417,6 +126425,7 @@ components:
       - effective_height_mm
       - effective_platform
       - effective_width_mm
+      - floor_pose
       - front_port_count
       - hardware_count
       - id
@@ -128581,6 +128590,10 @@ components:
           nullable: true
         rack_mount:
           nullable: true
+        camera:
+          nullable: true
+          description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
+            fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
         io:
           nullable: true
         io_effective:
@@ -129129,6 +129142,10 @@ components:
           nullable: true
         rack_mount:
           nullable: true
+        camera:
+          nullable: true
+          description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
+            fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
         io:
           nullable: true
         model_3d_fit:
@@ -133008,6 +133025,24 @@ components:
           readOnly: true
           description: 'Worked out from the mounting: the device''s height above the
             finished floor, at the end of its pole. Null on the floor.'
+        aim_pan:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is turned in its housing. Blank: as the model
+            rests.'
+        aim_tilt:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is tilted in its housing. Blank: as the model
+            rests.'
+        aim_roll:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera''s picture is rotated. Blank: as the model
+            rests.'
         created_at:
           type: string
           format: date-time
@@ -133191,6 +133226,24 @@ components:
           minimum: 0
           description: 'Degrees the whole device is turned down at its mounting. 0:
             as mounted.'
+        aim_pan:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is turned in its housing. Blank: as the model
+            rests.'
+        aim_tilt:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is tilted in its housing. Blank: as the model
+            rests.'
+        aim_roll:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera''s picture is rotated. Blank: as the model
+            rests.'
       required:
       - x
       - y
@@ -156779,6 +156832,10 @@ components:
           nullable: true
         rack_mount:
           nullable: true
+        camera:
+          nullable: true
+          description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
+            fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
         io:
           nullable: true
         model_3d_fit:
@@ -157845,6 +157902,24 @@ components:
           minimum: 0
           description: 'Degrees the whole device is turned down at its mounting. 0:
             as mounted.'
+        aim_pan:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is turned in its housing. Blank: as the model
+            rests.'
+        aim_tilt:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera is tilted in its housing. Blank: as the model
+            rests.'
+        aim_roll:
+          type: number
+          format: double
+          nullable: true
+          description: 'Degrees a camera''s picture is rotated. Blank: as the model
+            rests.'
     PatchedFloorPlanTrayRequest:
       type: object
       description: |-
