@@ -1,16 +1,16 @@
 import { useState } from "react"
-import { ChevronDown, SlidersHorizontal } from "lucide-react"
+import { ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 
 import {
   DISPLAY_CONTROL,
   DisplayDivider,
+  DisplayPopover,
   DisplayRow,
   DisplaySelect,
   DisplaySlider,
   DisplaySwitch,
 } from "@/components/display-row"
-import { BarMenuTrigger } from "@/components/map-toolbar"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import { InfoTip } from "@/components/ui/info-tip"
@@ -40,6 +40,7 @@ import {
   setPluggablesMode,
   usePluggablesMode,
 } from "@/lib/pluggables-pref"
+import { setPortsOutlined, usePortsOutlined } from "@/lib/ports-outlined"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import {
   CABLE_SCALE_MAX,
@@ -137,26 +138,14 @@ export function DisplayMenu({
 }) {
   const [tab, setTab] = useState<DisplayTab>(readDisplayTab)
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <BarMenuTrigger>
-          <SlidersHorizontal /> Display
-        </BarMenuTrigger>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        collisionPadding={12}
-        aria-label="Display"
-        className="max-h-(--radix-popover-content-available-height) w-[21rem] gap-0 overflow-y-auto p-2"
-      >
-        <DisplaySettings
-          view3d={view3d}
-          prefs={prefs}
-          tab={tab}
-          onTabChange={setTab}
-        />
-      </PopoverContent>
-    </Popover>
+    <DisplayPopover>
+      <DisplaySettings
+        view3d={view3d}
+        prefs={prefs}
+        tab={tab}
+        onTabChange={setTab}
+      />
+    </DisplayPopover>
   )
 }
 
@@ -258,6 +247,7 @@ function useBrowserPrefs(prefs: PlanViewPrefs) {
     // Not in the menu, so not reset, while the installation has them off.
     one(portLabels || !faceplatePortLabels, true, setPortLabelsShown),
     one(usePluggablesMode(), "show", setPluggablesMode),
+    one(usePortsOutlined(), false, setPortsOutlined),
     one(useBlanksShown(), true, setBlanksShown),
     one(useStacksMode(), "show", setStacksMode),
     one(useCableShape(), CABLE_SHAPE_DEFAULT, setCableShape),
@@ -492,6 +482,7 @@ function Racks3D({ prefs }: TabProps) {
   const { faceplatePortLabels } = useMe()
   const portLabels = usePortLabelsShown()
   const pluggables = usePluggablesMode()
+  const ports = usePortsOutlined()
   const blanks = useBlanksShown()
   const names = prefs.show3dNames ? prefs.names3dScope : "off"
   return (
@@ -578,6 +569,12 @@ function Racks3D({ prefs }: TabProps) {
           label: PLUGGABLES_LABEL[m],
         }))}
         onChange={setPluggablesMode}
+      />
+      <DisplaySwitch
+        label="Ports"
+        info="Outlines every port and makes the plugs and cables see-through."
+        checked={ports}
+        onChange={setPortsOutlined}
       />
       <DisplaySwitch
         label="Blank panels"

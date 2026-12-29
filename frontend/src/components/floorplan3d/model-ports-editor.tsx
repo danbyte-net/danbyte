@@ -39,7 +39,7 @@ import type { History, ModelPort, ModelPortKind, V3 } from "@/lib/model-ports"
 import { naturalCompare } from "@/lib/natural-sort"
 import { cn } from "@/lib/utils"
 import { TEMPLATE_ENDPOINT } from "@/components/component-template-dialog"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { ViewButtons } from "@/components/view-buttons"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -326,7 +326,6 @@ export default function ModelPortsEditor({
             onValueChange={(v) => setRows(v === "1" ? 1 : 2)}
           />
         )}
-        <CameraModeToggle />
         <div className="ml-auto flex items-center gap-1">
           <Button size="sm" variant="outline" onClick={copyPhotos}>
             Copy from photo ports
@@ -389,6 +388,7 @@ export default function ModelPortsEditor({
               }
             />
           </Canvas>
+          <ViewButtons />
           <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-popover/90 px-2 py-1 text-[11px] text-muted-foreground">
             {picked ? (
               <span>

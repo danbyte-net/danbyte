@@ -6,7 +6,7 @@ import * as THREE from "three"
 import type { FloorTileCheck } from "@/lib/api"
 import type { DeviceLeds } from "@/lib/led-state"
 import { pluggedNames, portTransceivers } from "@/lib/port-plugs"
-import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { useDrawnPluggables, usePortsOutlined } from "@/lib/ports-outlined"
 import { budgetLevel, plannedParts, wantsFarModel } from "@/lib/model-assembly"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { markersVisible } from "@/lib/model-ports"
@@ -334,7 +334,8 @@ function PlacedDevice({
 }) {
   const [hovered, setHovered] = useState(false)
   // The parts in the ports, as this viewer chose (View menu).
-  const pluggables = usePluggablesMode()
+  const pluggables = useDrawnPluggables()
+  const portsOutlined = usePortsOutlined()
   const { dev, tile } = p
   const model = dev.model
   const fit = useMemo(
@@ -437,6 +438,7 @@ function PlacedDevice({
           </mesh>
           {showPorts && !ghosted && dev.model_ports && (
             <ModelPortMarkers
+              outlineAll={portsOutlined}
               deviceId={dev.id}
               size={fit.size}
               plugged={

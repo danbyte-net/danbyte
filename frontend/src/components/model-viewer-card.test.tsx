@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 
+import { setPortsOutlined } from "@/lib/ports-outlined"
 import { STACK_VIEW_KEY } from "@/lib/stack-view"
 
 import { ModelViewerCard } from "./model-viewer-card"
@@ -45,7 +46,10 @@ vi.mock("@/components/floorplan3d/model-viewer", () => ({
   ),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setPortsOutlined(false)
+})
 
 function mount(node: React.ReactNode) {
   const root = createRootRoute({ component: () => <Outlet /> })
@@ -102,8 +106,8 @@ describe("ModelViewerCard", () => {
     expect(viewer.dataset.view).toBe("rear")
     fireEvent.click(screen.getByRole("button", { name: "Top" }))
     expect(viewer.dataset.view).toBe("top")
-    // Fit re-frames the view it is on.
-    fireEvent.click(screen.getByRole("button", { name: "Fit" }))
+    // Reset view re-frames the view it is on.
+    fireEvent.click(screen.getByRole("button", { name: "Reset view" }))
     expect(viewer.dataset.view).toBe("top")
     fireEvent.click(screen.getByRole("button", { name: "3D" }))
     expect(viewer.dataset.view).toBe("iso")
@@ -128,12 +132,15 @@ describe("ModelViewerCard", () => {
     )
     const viewer = await screen.findByTestId("model-viewer")
     expect(viewer.dataset.stack).toBe("false")
-    expect(screen.queryByRole("button", { name: /Stacks/ })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Stack" }))
     expect(viewer.dataset.stack).toBe("true")
     expect(window.localStorage.getItem(STACK_VIEW_KEY)).toBe("1")
-    // The stack cables' Show / Ghost / Hide, while the stack shows.
-    expect(screen.getByRole("button", { name: /Stacks/ })).toBeTruthy()
+    // The stack cables' Show / Ghost / Hide.
+    fireEvent.click(screen.getByRole("button", { name: "Display" }))
+    expect(await screen.findByLabelText("Stack cables")).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
     fireEvent.click(screen.getByRole("button", { name: "Stack" }))
     expect(viewer.dataset.stack).toBe("false")
   })
@@ -183,7 +190,7 @@ describe("views with parts that move", () => {
     mount(<ModelViewerCard source={{ model: { ...MODEL, views: TWO } }} />)
     const v = await viewer()
     fireEvent.click(screen.getByRole("button", { name: "Lid" }))
-    fireEvent.click(screen.getByRole("button", { name: "Fit" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reset view" }))
     expect(v.dataset.open).toBe("lid")
     fireEvent.click(screen.getByRole("button", { name: "Lid" }))
     expect(v.dataset.open).toBe("")

@@ -29,7 +29,7 @@ import { useReportLegend, type LegendReporter } from "@/components/speed-scale"
 import { effectivePortLabelSource, portLabelText } from "@/lib/port-label"
 import type { DeviceLeds } from "@/lib/led-state"
 import { pluggedNames, portTransceivers } from "@/lib/port-plugs"
-import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { useDrawnPluggables, usePortsOutlined } from "@/lib/ports-outlined"
 import type { PortLabelSource } from "@/lib/api"
 import { fetchFacePortsBatched } from "@/lib/face-ports-batch"
 import { facePortsOnSide } from "@/lib/faceplate-layout"
@@ -726,7 +726,8 @@ export function DeviceMesh({
   const edges = ghosted ? null : sharedEdges(dw, boxH, dd)
 
   // The parts in the ports, as this viewer chose (View menu).
-  const pluggables = usePluggablesMode()
+  const pluggables = useDrawnPluggables()
+  const portsOutlined = usePortsOutlined()
 
   const handlers = {
     onClick: (e: ThreeEvent<MouseEvent>) => {
@@ -807,6 +808,7 @@ export function DeviceMesh({
           )}
           {model.level === "full" && showModelPorts && onSelectModelPort && (
             <ModelPortMarkers
+              outlineAll={portsOutlined}
               deviceId={dev.id}
               size={model.fit.size}
               plugged={pluggables === "hide" ? undefined : pluggedNames(leds)}

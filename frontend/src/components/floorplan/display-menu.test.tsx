@@ -178,6 +178,7 @@ describe("what each view lists", () => {
       "Port labels",
       "U numbers",
       "Pluggables",
+      "Ports",
       "Blank panels",
       "Airflow",
     ])
