@@ -93,7 +93,12 @@ import {
 import { PlanInspector } from "./plan-inspector"
 import { PlanRail } from "./plan-rail"
 import { PlanScene3D } from "./plan-scene-3d"
-import { CoverageLegend, useCameraViews } from "./camera-layer"
+import { sceneDrafter } from "./scene-draft"
+import { Edit2dPanel } from "./edit-2d-panel"
+import type { PickedStructure } from "./edit-2d-panel"
+import type { SceneEdit } from "@/components/floorplan3d/scene"
+import type { ScenePayload } from "@/components/floorplan3d/world"
+import { CoverageLegend, useCameraViews, usePlanRoom } from "./camera-layer"
 import { coverage, coverageRegions } from "./camera-view"
 import { planPaperScale, planSvg } from "./plan-svg"
 import type { PlanBox } from "./plan-svg"
@@ -582,8 +587,10 @@ export function FloorPlanEditor({
   // The cameras' views against the walls (camera-view.ts): the 3D room's
   // fans, the PDF's, and the coverage figures - the floor's in the legend
   // under Display > Camera coverage, an area's in its panel.
+  const cameraRoom = usePlanRoom(plan?.ceiling_mm, planTrays, areas)
   const camViews = useCameraViews(shownTiles, walls, {
     cellMm: plan?.cell_mm ?? 0,
+    room: cameraRoom,
     racksBlock: prefs.fovRacksBlock,
     enabled: !!plan,
   })
@@ -604,6 +611,38 @@ export function FloorPlanEditor({
       [areaOutline(a)]
     ).regions[0]
   }, [coverageAreaId, shownShapes, camViews])
+
+  // Edit in the 3D room: the same draft, drawn over the saved room, and the
+  // same selection. Nothing of it exists while viewing.
+  const [structure3d, setStructure3d] = useState<PickedStructure | null>(null)
+  const [drafter] = useState(sceneDrafter)
+  const draft3d = useCallback(
+    (saved: ScenePayload) => drafter(saved, tiles, ed.structure),
+    [drafter, tiles, ed.structure]
+  )
+  const selected3d =
+    editing && view3d && selectedId
+      ? tiles.find((t) => t.id === selectedId)
+      : undefined
+  const edit3d: SceneEdit | null =
+    editing && view3d && plan
+      ? {
+          draft: draft3d,
+          selectedId,
+          onSelect: setSelectedId,
+          onStructure: setStructure3d,
+          handles: selected3d
+            ? {
+                tile: selected3d,
+                layoutMode: plan.layout_mode ?? "grid",
+                onPatch: (patch) => edits.changeTile(selected3d.id, patch),
+                onStart: ed.draft.beginGesture,
+                onEnd: ed.draft.endGesture,
+                onCancel: ed.draft.cancelGesture,
+              }
+            : null,
+        }
+      : null
 
   /** Pick a tool: its canvas mode, nothing selected or half drawn. */
   const selectTool = useCallback(
@@ -630,6 +669,30 @@ export function FloorPlanEditor({
     [ed]
   )
   /** View or Edit. Leaving Edit with unsaved edits asks first. */
+  // Only tiles are edited in the room: another tool is put down there.
+  useEffect(() => {
+    if (view3d && editing && (ed.mode !== "layout" || ed.tool !== "select"))
+      selectTool("select")
+  }, [view3d, editing])
+  /** A wall, tray or area picked in the room, opened on the 2D plan. */
+  const editIn2d = (row: PickedStructure) => {
+    setStructure3d(null)
+    void nav({
+      to: "/floorplans/$id",
+      params: { id },
+      search: (prev: FloorPlanSearch) => ({ ...prev, viz: undefined }),
+    } as never)
+    selectTool(
+      row.kind === "wall"
+        ? "structure"
+        : row.kind === "tray"
+          ? "trays"
+          : "select"
+    )
+    if (row.kind === "wall") ed.setSelectedWallId(row.id)
+    else if (row.kind === "tray") ed.setSelectedTrayId(row.id)
+    else ed.setSelectedShapeId(row.id)
+  }
   const changeEditing = useCallback(
     (on: boolean) => {
       if (!on && isDirty) {
@@ -1068,7 +1131,7 @@ export function FloorPlanEditor({
           directionLines: prefs.directionLines,
           callouts: ownCallouts && prefs.callouts === "auto",
           cameras: prefs.showFov
-            ? { racksBlock: prefs.fovRacksBlock }
+            ? { racksBlock: prefs.fovRacksBlock, room: cameraRoom }
             : undefined,
           mmPerPx: planPaperScale(plan, paper),
           cables: withCables
@@ -1569,6 +1632,7 @@ export function FloorPlanEditor({
               popover={popover}
               popoverFields={popoverFields}
               onSelectTile={setSelectedId}
+              edit={edit3d}
               focusTarget={focus3d}
               prefs={prefs}
               capacity={capacity}
@@ -2047,7 +2111,15 @@ export function FloorPlanEditor({
             })()}
         </div>
 
-        {editing && !view3d && (
+        {editing && view3d && structure3d && (
+          <Edit2dPanel
+            row={structure3d}
+            structure={ed.structure}
+            shapes={ed.shapes}
+            onEdit={() => editIn2d(structure3d)}
+          />
+        )}
+        {editing && !(view3d && structure3d) && (
           <PlanInspector
             plan={plan}
             ed={ed}

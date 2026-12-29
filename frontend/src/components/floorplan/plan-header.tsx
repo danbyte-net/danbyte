@@ -239,7 +239,7 @@ export function PlanHeader({
         </div>
       )}
       <div className={MAP_HEADER_CONTROLS}>
-        {canEdit && !view3d && onEditingChange && (
+        {canEdit && onEditingChange && (
           <WriteGate writes="PATCH /api/floor-plans/{}/">
             <SegmentedTabs<"view" | "edit">
               value={editing ? "edit" : "view"}
