@@ -53,6 +53,8 @@ export function useDevicePlacements(deviceId: string | undefined) {
     queryFn: () =>
       apiAll<FloorPlanTile>(`/api/floor-plan-tiles/?device=${deviceId}`),
     enabled: !!deviceId && canDo("floorplan", "view"),
+    // The page's "Show on floor plan" button asks the same as it opens.
+    staleTime: 2_000,
   })
 }
 
