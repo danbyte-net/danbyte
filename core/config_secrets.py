@@ -505,7 +505,7 @@ _SYNTAX = re.compile(
 
 def _fine(word: str) -> bool:
     low = word.strip("\"';").lower()
-    return low in WELL_KNOWN or low != "" and not low.strip("*")
+    return low != "" and (not low.strip("*") or low.rstrip("*") in WELL_KNOWN)
 
 
 def _fine_pattern(word: str) -> bool:
