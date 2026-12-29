@@ -114,19 +114,20 @@ An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 m
 
 ### Natural cables {#natural-cables}
 
-With **Cable shape → Natural**, the rack's own 3D view draws near patch cables as hanging loops (`floorplan3d/cable-loops.ts`, `loop-mesh.ts` and `cable-loops-3d.tsx`).
+With **Cable shape → Natural**, the rack's own 3D view and the 3D room of a floor plan draw near patch cables as hanging loops (`floorplan3d/cable-loops.ts`, `loop-mesh.ts` and `cable-loops-3d.tsx`).
 
-- The rack's `scene/` answer has them in `cords`: the cables with one port at each end, both in this rack. The floor plan's answer doesn't have them.
+- The rack's `scene/` answer has them in `cords`: the cables with one port at each end, both in this rack. The floor plan's answer doesn't have them: the room asks `GET /api/racks/{id}/cords/` for each rack near the camera.
 - Drawn are cables between two ports on the front, at most 3 units apart, without a stored way. Breakout, power and rear cables are left out. A proposed way is hidden while its cable is a loop.
 - A loop is made of arcs and straight pieces from boot to boot, and then hangs. It never bends tighter than the smallest bend of the cable, else of its cable type, else of its connector's model. Without one that is 25 mm for copper, 30 for fibre and 35 for a DAC.
 - Between ports closer than a half circle, the loop gets wider than the ports. Between ports side by side it also curls down.
 - The cables of a bundle are placed in the order of their ports, all in one shape. A cable that would run through another one goes one cable width further out, up to nine. The same rack always looks the same. An added cable only moves the ones it would touch.
-- What still touches is settled once (`cable-settle.ts`): 40 steps that part the cables and keep their length, their smallest bend and their ends. The start stays the same, so the result does too. It runs in a web worker (`settle-worker.ts`), and the placed loops show until it answers.
-- The placed loops stay when there are more than 1,500 cables, when it takes longer than 500 ms, or without a worker (`settled-loops.ts`). The last results are kept while the rack is open.
+- What still touches is settled once (`cable-settle.ts`): 40 steps that part the cables and keep their length, their smallest bend and their ends. The start stays the same, so the result does too. It runs in a web worker (`settle-worker.ts`), one for the whole page, which takes one rack after another (`loop-queue.ts`). The rack's own view shows the placed loops until it answers.
+- The placed loops stay when there are more than 1,500 cables, when it takes longer than 500 ms, or without a worker (`loop-solve.ts`). The last results of a rack are kept while its view is open.
+- In a room only racks at full detail have loops, those within about 10 m. A rack keeps its other cables until its loops are settled, and then the loops fade in. `LoopStore` keeps the settled loops until the rack is far away, so coming back costs nothing. A cable that a rack draws as a loop is left out of the room's own cables.
 - Behind a closed front door the loop stands out less, but only as far as its smallest bend allows.
 - Plug models have a straight piece of cable after the boot. It is cut off in this view, so that the loop starts at the boot (`cord-tail.ts`).
 - A plug fades with its cable (`cord-fade.ts`). The cable of the selected port is lit like a picked one. With **Pluggables → Ghost** the ports come first: every loop is faded, and the selected port's only a little less.
-- `cord-mesh.ts` makes the mesh for loops and for cables with a route: points and a bend radius in, round tubes out. All loops are one mesh. A faded cable is only another draw group, so nothing is built again.
+- `cord-mesh.ts` makes the mesh for loops and for cables with a route: points and a bend radius in, round tubes out. All loops of a rack are one mesh. A faded cable is only another draw group, so nothing is built again.
 - A cable has 40 pieces, about 9 degrees each in its bends, and 14 sides close by, 8 further away. Thinner than about 2 pixels on the screen it has 20 pieces with 5 sides.
 - The pointer picks the cable whose surface it meets first (`cord-pick.ts`), and with none under it the nearest within 4 pixels. A cable keeps the pointer until that is clearly on another one. Nothing is picked while the camera moves. A port behind a faded cable goes first.
 

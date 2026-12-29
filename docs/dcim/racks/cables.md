@@ -95,4 +95,5 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 - Cables of one bundle hang side by side in the order of their ports and make way for each other. In a rack with many cables you may see them move apart once, just after they appear.
 - Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
 - Select a port to see its cable from end to end. With **Pluggables → Ghost** all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.
+- The [3D room of a floor plan](../../features/floor-plans/3d.md#cables-in-3d) uses the same choice for the racks near you. Racks further away keep the straight cables.
 - **Natural** needs the 3D quality **Medium** or **High**. Power cables and cables on the rear are not drawn this way yet.
