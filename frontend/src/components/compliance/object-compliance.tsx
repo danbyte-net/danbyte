@@ -235,16 +235,18 @@ function ViolationCard({
           {v.description}
         </p>
       )}
-      {v.check_type === "config" && canDo(type, "view_config") && (
-        <div className="border-t border-border px-4 py-3">
-          <ConfigRuleLines
-            ruleId={v.rule_id}
-            type={type}
-            id={id}
-            patterns={v.config_regex}
-          />
-        </div>
-      )}
+      {v.check_type === "config" &&
+        (type === "device" || type === "virtualmachine") &&
+        canDo(type, "view_config") && (
+          <div className="border-t border-border px-4 py-3">
+            <ConfigRuleLines
+              ruleId={v.rule_id}
+              type={type}
+              id={id}
+              patterns={v.config_regex}
+            />
+          </div>
+        )}
       {open && v.remediation && (
         <div className="border-t border-border px-4 py-3">
           <Markdown source={v.remediation} />

@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { FloorPlanEditor } from "@/components/floorplan/floor-plan-editor"
+import { MOUNT_LABEL } from "@/components/floorplan/mounting"
+import type { FloorTileMount } from "@/lib/api"
 import type { FloorPlanSearch } from "@/components/floorplan/floor-plan-editor"
 
 export const Route = createFileRoute("/floorplans/$id")({
@@ -16,6 +18,11 @@ export const Route = createFileRoute("/floorplans/$id")({
     ...(typeof s.tile === "string" ? { tile: s.tile } : {}),
     // ?area=<id> - arrive with a room / area opened ("Open in floor plan").
     ...(typeof s.area === "string" ? { area: s.area } : {}),
+    // ?place=<deviceId>&mounting=<way> - a device sent from its form, to place.
+    ...(typeof s.place === "string" ? { place: s.place } : {}),
+    ...(typeof s.mounting === "string" && Object.hasOwn(MOUNT_LABEL, s.mounting)
+      ? { mounting: s.mounting as FloorTileMount }
+      : {}),
     // ?pf=<filter> - the plan's filter (plan-filter.ts), shareable.
     ...(s.pf && typeof s.pf === "object" && !Array.isArray(s.pf)
       ? { pf: s.pf as Record<string, unknown> }

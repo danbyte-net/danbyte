@@ -2,16 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useSearch } from "@tanstack/react-router"
 import { ChevronDown, ChevronUp } from "lucide-react"
 
-import { api } from "@/lib/api"
-import type {
-  ComplianceSeverity,
-  ConfigLine,
-  ConfigMarkRule,
-  ConfigMarks,
-} from "@/lib/api"
+import type { ComplianceSeverity, ConfigLine, ConfigMarkRule } from "@/lib/api"
 import {
   setConfigMarksShown,
   useConfigMarksShown,
@@ -20,9 +14,16 @@ import { useMe } from "@/lib/use-me"
 import { asConfig } from "@/components/compliance/config-lines"
 import {
   SEVERITY_LABEL,
-  SEVERITY_RANK,
   SeverityBadge,
 } from "@/components/compliance/compliance-shared"
+import {
+  configMarks,
+  marksByLine,
+} from "@/components/compliance/use-config-marks"
+import type {
+  ConfigOwner,
+  LineMark,
+} from "@/components/compliance/use-config-marks"
 import { IconTip } from "@/components/icon-tip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -44,34 +45,11 @@ const TINT: Record<ComplianceSeverity, string> = {
 const FOCUS =
   "outline-none focus:outline-1 focus:-outline-offset-1 focus:outline-ring/50 focus:outline-solid"
 
-/** What one rule says of one line. */
-export interface LineMark {
-  rule: ConfigMarkRule
-  /** Missing under this line; without it the line itself isn't allowed. */
-  missing?: ConfigLine[]
-}
-
 /** What a viewer needs: line numbers with their classes, and where to go.
  * The viewer puts `data-mark` with the number on each of these lines. */
 export interface MarkedLines {
   tints?: ReadonlyMap<number, string>
   reveal?: { line: number }
-}
-
-/** `{line: what the rules say of it}`, in the order of the lines. */
-export function marksByLine(rules: ConfigMarkRule[]): Map<number, LineMark[]> {
-  const out = new Map<number, LineMark[]>()
-  const add = (n: number, mark: LineMark) =>
-    out.set(n, [...(out.get(n) ?? []), mark])
-  const worst = [...rules].sort(
-    (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
-  )
-  for (const rule of worst) {
-    for (const n of rule.extra) add(n, { rule })
-    for (const [n, which] of rule.under)
-      add(n, { rule, missing: which.map((i) => rule.texts[i]) })
-  }
-  return new Map([...out].sort(([a], [b]) => a - b))
 }
 
 function count(n: number, one: string) {
@@ -100,7 +78,7 @@ export function MarkedConfig({
   source,
   children,
 }: {
-  type: "device" | "virtualmachine"
+  type: ConfigOwner
   id: string
   /** The id the server gave with the text. */
   textId: string | undefined
@@ -111,9 +89,7 @@ export function MarkedConfig({
 }) {
   const { canDo } = useMe()
   const q = useQuery({
-    queryKey: ["object-compliance", "config-marks", type, id],
-    queryFn: () =>
-      api<ConfigMarks>(`/api/compliance/objects/${type}/${id}/config-marks/`),
+    ...configMarks(type, id),
     enabled: canDo("compliancerule", "view"),
     // The check comes a little after a new configuration.
     refetchInterval: (query) => {
@@ -128,19 +104,41 @@ export function MarkedConfig({
   const rules = checked ? q.data!.rules : null
   const byLine = useMemo(() => marksByLine(rules ?? []), [rules])
   const lines = useMemo(() => [...byLine.keys()], [byLine])
+  const [reveal, setReveal] = useState<{ line: number }>()
+
+  // A link to a line: once, and only in the text its number is of.
+  const search = useSearch({ strict: false })
+  const line = typeof search.line === "number" ? search.line : undefined
+  const [arrived, setArrived] = useState<number>()
+  if (
+    line &&
+    line !== arrived &&
+    newest &&
+    source === q.data?.source &&
+    byLine.has(line)
+  ) {
+    setArrived(line)
+    setReveal({ line })
+  }
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (arrived) root.current?.scrollIntoView({ block: "start" })
+  }, [arrived])
   const tints = useMemo(
     () =>
-      shown && byLine.size
+      byLine.size && (shown || arrived)
         ? new Map(
-            [...byLine].map(([n, marks]) => [
-              n,
-              `${TINT[marks[0].rule.severity]} ${FOCUS}`,
-            ])
+            [...byLine]
+              // The line somebody came for is marked in any case.
+              .filter(([n]) => shown || n === arrived)
+              .map(([n, marks]) => [
+                n,
+                `${TINT[marks[0].rule.severity]} ${FOCUS}`,
+              ])
           )
         : undefined,
-    [byLine, shown]
+    [byLine, shown, arrived]
   )
-  const [reveal, setReveal] = useState<{ line: number }>()
   const box = useRef<HTMLDivElement>(null)
 
   const at = reveal ? lines.indexOf(reveal.line) : -1
@@ -212,10 +210,10 @@ export function MarkedConfig({
   }
 
   return (
-    <div className="space-y-2">
+    <div ref={root} className="scroll-mt-4 space-y-2">
       {bar}
       <div ref={box}>
-        {children({ tints, reveal: shown ? reveal : undefined })}
+        {children({ tints, reveal: tints ? reveal : undefined })}
       </div>
       {tints && <MarkTip box={box} byLine={byLine} />}
     </div>
@@ -412,18 +410,22 @@ function MarkTip({
         }}
       >
         {marks.map((m) => (
-          <div
-            key={`${m.rule.id}${m.missing ? "-" : "+"}`}
-            className="max-w-full space-y-1"
-          >
+          <div key={m.rule.id} className="max-w-full space-y-1">
             <RuleName rule={m.rule} />
-            {m.missing ? (
+            {m.extra && <p className="text-muted-foreground">Not allowed</p>}
+            {m.must && (
+              <p className="flex items-baseline gap-2">
+                <span className="whitespace-nowrap text-muted-foreground">
+                  Must be
+                </span>
+                <Missing lines={onlyLines(m.must)} />
+              </p>
+            )}
+            {m.missing && (
               <p className="flex items-baseline gap-2">
                 <span className="text-muted-foreground">Missing</span>
                 <Missing lines={m.missing} />
               </p>
-            ) : (
-              <p className="text-muted-foreground">Not allowed</p>
             )}
           </div>
         ))}
@@ -433,9 +435,15 @@ function MarkTip({
   )
 }
 
-function spoken({ rule, missing }: LineMark): string {
-  const what = missing
-    ? `Missing ${missing.map((l) => l.line).join(", ")}`
-    : "Not allowed"
-  return `${rule.name}, ${SEVERITY_LABEL[rule.severity]}: ${what}`
+/** Without the lines they are under: the marked line is there already. */
+const onlyLines = (lines: ConfigLine[]) => lines.map((l) => ({ ...l, in: [] }))
+
+function spoken({ rule, missing, must, extra }: LineMark): string {
+  const say = (lines: ConfigLine[]) => lines.map((l) => l.line).join(", ")
+  const what = [
+    extra && "Not allowed",
+    must && `Must be ${say(must)}`,
+    missing && `Missing ${say(missing)}`,
+  ].filter(Boolean)
+  return `${rule.name}, ${SEVERITY_LABEL[rule.severity]}: ${what.join(", ")}`
 }

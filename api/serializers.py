@@ -13788,7 +13788,8 @@ class FloorPlanStackSerializer(TaggableSerializerMixin, serializers.ModelSeriali
 
 
 class FloorPlanSerializer(
-    CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
+    CustomFieldsSerializerMixin, ObjectPermsSerializerMixin, TaggableSerializerMixin,
+    NumIdModelSerializer,
 ):
     cf_model = "floorplan"
 
@@ -14167,7 +14168,7 @@ class FloorPlanSerializer(
                   "background_opacity", "background_shown", "base_map", "map_opacity",
                   "map_shown", "map_visible", "map_levels", "frame_extent", "state", "description",
                   "tile_count", "drawing", "kind", "snapshot", "geo",
-                  "tags", "tag_ids", "custom_fields",
+                  "tags", "tag_ids", "custom_fields", "permissions",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "site", "elevation", "background_image",
                             "base_map", "map_visible", "map_levels", "frame_extent",

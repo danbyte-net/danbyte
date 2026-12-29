@@ -10,15 +10,24 @@ export function CanvasHints({
   doorArmed,
   trayEditMode,
   setTrayEditMode,
+  placing,
 }: {
   mode: EditorMode
   drawPoints: [number, number][] | null
   doorArmed: boolean
   trayEditMode: boolean
   setTrayEditMode: (v: boolean) => void
+  /** The device in hand, by name. */
+  placing?: string
 }) {
   return (
     <>
+      {placing && (
+        <div className="absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-background px-4 py-1.5 text-xs shadow-sm">
+          Click where <span className="font-medium">{placing}</span> goes · Esc
+          to cancel
+        </div>
+      )}
       {mode === "cable" && drawPoints !== null && (
         <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-background px-4 py-1.5 text-xs shadow-sm">
           Click corners to route the tray · double-click to finish · Esc to

@@ -37,6 +37,19 @@ function common<T>(
   return tiles.every((t) => get(t) === first) ? first : undefined
 }
 
+/** Refusals of the mounting's fields, by the name the server gives them. */
+export type MountErrors = Partial<
+  Record<
+    | "mount"
+    | "mount_height_mm"
+    | "mount_drop_mm"
+    | "mount_tray_id"
+    | "mount_side"
+    | "mount_tilt",
+    string
+  >
+>
+
 /** What to mount on, as the panel and the selection bar offer it. */
 export interface MountTarget extends MountPlan {
   trays: readonly (MountTray & { name: string })[]
@@ -51,10 +64,15 @@ export function MountingFields({
   tiles: all,
   target,
   onChange,
+  errors = {},
+  disabled,
 }: {
   tiles: readonly FloorPlanTile[]
   target: MountTarget
   onChange: (ids: string[], change: Mounting) => void
+  errors?: MountErrors
+  /** To read only. */
+  disabled?: boolean
 }) {
   const tiles = all.filter(canMount)
   if (!tiles.length) return null
@@ -76,28 +94,17 @@ export function MountingFields({
     : null
 
   return (
-    <div className="grid gap-2.5" data-part="mounting">
-      <Field label="Mounting">
-        <div className="grid grid-cols-4 gap-1">
-          {MOUNTS.map((m) => (
-            <Button
-              key={m}
-              type="button"
-              variant={mount === m ? "secondary" : "outline"}
-              size="sm"
-              className={cn(
-                "h-8 px-0 text-xs",
-                mount === m && "border-primary/50"
-              )}
-              aria-pressed={mount === m}
-              disabled={m === "tray" && !trays.length}
-              onClick={() => mount !== m && set({ mount: m })}
-            >
-              {MOUNT_LABEL[m]}
-            </Button>
-          ))}
-        </div>
-      </Field>
+    <fieldset
+      className="grid min-w-0 gap-2.5"
+      data-part="mounting"
+      disabled={disabled}
+    >
+      <MountButtons
+        value={mount}
+        onChange={(m) => set({ mount: m })}
+        noTray={!trays.length}
+        error={errors.mount}
+      />
       {mount === "tray" && (
         <>
           <FormCombobox
@@ -108,8 +115,9 @@ export function MountingFields({
             placeholder={tray === undefined ? "Several" : "Pick a tray"}
             searchPlaceholder="Search trays…"
             emptyText="No trays."
+            error={errors.mount_tray_id}
           />
-          <Field label="Side">
+          <Field label="Side" error={errors.mount_side}>
             <div className="grid grid-cols-3 gap-1">
               <SideButton
                 active={side === "under"}
@@ -143,6 +151,7 @@ export function MountingFields({
           {mount === "wall" && (
             <MmField
               label="Height (mm)"
+              error={errors.mount_height_mm}
               value={common(tiles, (t) => t.mount_height_mm ?? null)}
               max={target.ceilingMm}
               placeholder={String(Math.min(WALL_HEIGHT_MM, target.ceilingMm))}
@@ -153,6 +162,7 @@ export function MountingFields({
             <>
               <MmField
                 label="Drop (mm)"
+                error={errors.mount_drop_mm}
                 value={common(tiles, (t) => t.mount_drop_mm ?? null)}
                 max={longest}
                 placeholder="0"
@@ -175,6 +185,7 @@ export function MountingFields({
           {tiles.every(isMounted) && (
             <MmField
               label="Tilt (°)"
+              error={errors.mount_tilt}
               value={common(tiles, (t) => t.mount_tilt ?? 0)}
               max={90}
               placeholder="0"
@@ -183,7 +194,45 @@ export function MountingFields({
           )}
         </div>
       )}
-    </div>
+    </fieldset>
+  )
+}
+
+/** The four ways to mount. `value` undefined: the tiles differ. */
+export function MountButtons({
+  value,
+  onChange,
+  noTray,
+  error,
+}: {
+  value: FloorTileMount | undefined
+  onChange: (mount: FloorTileMount) => void
+  /** The plan has no tray to mount on. */
+  noTray: boolean
+  error?: string
+}) {
+  return (
+    <Field label="Mounting" error={error}>
+      <div className="grid grid-cols-4 gap-1">
+        {MOUNTS.map((m) => (
+          <Button
+            key={m}
+            type="button"
+            variant={value === m ? "secondary" : "outline"}
+            size="sm"
+            className={cn(
+              "h-8 px-0 text-xs",
+              value === m && "border-primary/50"
+            )}
+            aria-pressed={value === m}
+            disabled={m === "tray" && noTray}
+            onClick={() => value !== m && onChange(m)}
+          >
+            {MOUNT_LABEL[m]}
+          </Button>
+        ))}
+      </div>
+    </Field>
   )
 }
 
@@ -222,16 +271,18 @@ function MmField({
   value,
   max,
   placeholder,
+  error,
   onChange,
 }: {
   label: string
   value: number | null | undefined
   max: number
   placeholder: string
+  error?: string
   onChange: (v: number | null) => void
 }) {
   return (
-    <Field label={label}>
+    <Field label={label} error={error}>
       <Input
         type="number"
         inputMode="numeric"

@@ -3162,6 +3162,8 @@ export interface DeviceRoleOption {
   name: string
   slug: string
   color: string
+  /** How a device of the role is mounted on a floor plan; "" on the floor. */
+  default_mount?: DefaultMount
   /** Local to this site under enhanced site separation; null = global. */
   owning_site?: { id: string; name: string } | null
 }
@@ -12452,6 +12454,8 @@ export interface ConfigLine {
   line: string
   /** Its number in the configuration. */
   n?: number
+  /** A missing line: the one that is there with another value, at line `n`. */
+  now?: string
 }
 /** What a configuration rule found on one object: config-lines, and
  * try-config of a rule that isn't saved. */
@@ -12481,6 +12485,8 @@ export interface ConfigMarkRule {
   extra: number[]
   /** Lines with something missing under them: which of `texts`. */
   under: [number, number[]][]
+  /** Lines with another value: which of `texts` they must be. */
+  other: [number, number[]][]
   /** Missing with no line they belong under: which of `texts`. */
   top: number[]
   texts: ConfigLine[]
@@ -17070,6 +17076,8 @@ export interface FloorPlanTile {
     id: string
     name: string
     grid_width: number
+    /** The floor plan (stack) this is a floor of. */
+    stack_name?: string | null
     grid_height: number
   }
   x: number
@@ -17488,6 +17496,8 @@ export interface FloorPlan {
   /** The box of the Site map the grid spans, for a plan made from it. */
   geo?: FloorPlanGeo | null
   tags: Tag[]
+  /** What the reader may do to this plan. */
+  permissions?: ObjectPerms
   custom_fields: Record<string, unknown>
   created_at: string
   updated_at: string
