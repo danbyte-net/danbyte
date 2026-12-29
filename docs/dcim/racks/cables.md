@@ -93,4 +93,5 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 
 - A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
 - Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
+- Select a port to see its cable from end to end. With **Pluggables → Ghost** all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.
 - **Natural** needs the 3D quality **Medium** or **High**. Power cables and cables on the rear are not drawn this way yet.

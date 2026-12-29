@@ -1,5 +1,5 @@
 import { createContext } from "react"
-import * as THREE from "three"
+import type * as THREE from "three"
 
 /**
  * Which cords a rack's 3D view draws see-through (cable-ways-3d,
