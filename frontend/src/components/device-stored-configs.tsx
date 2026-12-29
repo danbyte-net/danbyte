@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { CodeEditor } from "@/components/code-editor"
+import { MarkedConfig } from "@/components/compliance/config-marks"
 import { DiffLine } from "@/components/device-drift-panel"
 import {
   FileViewer,
@@ -151,6 +152,8 @@ function StoredConfigs({
           />
           {view === "current" && (
             <VersionText
+              deviceId={deviceId}
+              newest
               base={base}
               version={latest}
               deviceName={deviceName}
@@ -160,6 +163,8 @@ function StoredConfigs({
           {view === "history" &&
             (viewing ? (
               <VersionText
+                deviceId={deviceId}
+                newest={viewing.id === latest.id}
                 base={base}
                 version={viewing}
                 deviceName={deviceName}
@@ -204,12 +209,16 @@ function StoredConfigs({
 }
 
 function VersionText({
+  deviceId,
+  newest,
   base,
   version,
   deviceName,
   onBack,
   onEdit,
 }: {
+  deviceId: string
+  newest: boolean
   base: string
   version: DeviceConfigVersion
   deviceName: string
@@ -244,21 +253,37 @@ function VersionText({
         <Badge variant="secondary">{SOURCE[version.source]}</Badge>
         {version.note && <span className="truncate">{version.note}</span>}
       </div>
-      <FileViewer
-        text={q.data?.config ?? ""}
-        filename={name}
-        label="Stored config"
-        storageKey="stored-config"
-        pickLanguage
-        actions={
-          onEdit && (
-            <Button type="button" size="sm" variant="outline" onClick={onEdit}>
-              <Pencil className="size-3.5" />
-              Edit
-            </Button>
-          )
-        }
-      />
+      <MarkedConfig
+        type="device"
+        id={deviceId}
+        textId={q.data?.text_id}
+        newest={newest}
+        source="stored"
+      >
+        {(marked) => (
+          <FileViewer
+            {...marked}
+            text={q.data?.config ?? ""}
+            filename={name}
+            label="Stored config"
+            storageKey="stored-config"
+            pickLanguage
+            actions={
+              onEdit && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onEdit}
+                >
+                  <Pencil className="size-3.5" />
+                  Edit
+                </Button>
+              )
+            }
+          />
+        )}
+      </MarkedConfig>
     </div>
   )
 }

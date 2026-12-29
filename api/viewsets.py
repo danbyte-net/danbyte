@@ -5658,6 +5658,7 @@ class DeviceViewSet(
         """
         from django.utils import timezone
 
+        from core.text_id import text_id
         from integrations.api import DeviceConfigStateSerializer
         from integrations.drift import compute_drift
         from integrations.models import DeviceConfigState
@@ -5676,6 +5677,8 @@ class DeviceViewSet(
                                    "view_config", device):
                 data.update(intended_config="", actual_config="", diff="",
                             config_hidden=True)
+            else:
+                data["text_id"] = text_id(state.tenant_id, state.actual_config)
             return data
 
         if request.method == "GET":

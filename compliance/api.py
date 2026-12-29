@@ -1369,6 +1369,48 @@ def compliance_object_status(request, object_type, pk):
     return _status_of(request, object_type, pk)
 
 
+@extend_schema(
+    summary="Where the configuration rules fail in one object's configuration",
+    tags=["compliance"],
+    request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description=(
+            "text_id of the configuration that was checked: the line numbers are for "
+            "a text with the same text_id only. source (oxidized, report or stored) "
+            "whose newest text is checked, why there is nothing to say of it, unknown "
+            "(how many rules nobody knows), and the failed rules: [{id, name, severity, "
+            "extra: [line], under: [[line, [index in texts]]], top: [index in texts], "
+            "texts: [{in, line}], more}]. Passwords and keys read •••. Needs view config "
+            "on the object."
+        ),
+    ),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def compliance_config_marks(request, object_type, pk):
+    """For the text on the object's Configuration tab: all rules in one answer."""
+    from .fields import model_for
+
+    if object_type not in CONFIG_OBJECT_TYPES:
+        return Response({"detail": "Not found."}, status=404)
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return Response({"detail": "No active tenant selected."}, status=403)
+    if not rbac.has_action(request.user, tenant, "compliancerule", "view"):
+        return Response({"detail": "compliancerule.view required."}, status=403)
+    obj = rbac.restrict_queryset(
+        model_for(object_type).objects.filter(tenant=tenant), request.user, tenant,
+        object_type, "view").filter(pk=pk).first()
+    if obj is None:
+        return Response({"detail": "Not found."}, status=404)
+    if not rbac.can_act_on(request.user, tenant, object_type, "view_config", obj):
+        return Response({"detail": "Needs view config on the object."}, status=403)
+    rules = rbac.restrict_queryset(
+        config_rules.rules_of(tenant.pk), request.user, tenant, "compliancerule", "view")
+    return Response(config_rules.marks_on(tenant, object_type, obj, rules.order_by("name")))
+
+
 def _status_of(request, object_type: str, pk) -> Response:
     """Requires ``compliancerule.view`` plus row-scoped visibility of the object
     itself - one outside the caller's constraints 404s (non-leaking)."""

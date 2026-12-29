@@ -35,6 +35,7 @@ from api.models import Device, VirtualMachine
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.text_id import text_id
 from integrations.toggles import IntegrationToggleMixin, integration_enabled
 
 from . import configs
@@ -341,6 +342,7 @@ class DeviceConfigView(_DeviceConfigView):
         return Response({
             "link": _link_payload(link),
             "config": text,
+            "text_id": text_id(link.tenant_id, text),
             "bytes": len(text.encode()),
             "lines": text.count("\n") + (0 if text.endswith("\n") or not text else 1),
             "cached": cached,
@@ -372,7 +374,8 @@ class DeviceVersionView(_DeviceConfigView):
             text, cached = configs.version(link, oid)
         except OxidizedError as exc:
             return self._fail(exc)
-        return Response({"oid": oid, "config": text, "cached": cached})
+        return Response({"oid": oid, "config": text,
+                         "text_id": text_id(link.tenant_id, text), "cached": cached})
 
 
 class DeviceDiffView(_DeviceConfigView):

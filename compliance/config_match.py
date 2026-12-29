@@ -58,6 +58,8 @@ MAX_LINES = 200
 MAX_LINE = 255
 #: Lines an answer has; its counts are whole.
 SHOWN = 20
+#: Lines of a configuration one rule marks at most.
+MARKED = 1000
 #: Seconds for one text and one rule, and what patterns may take of it.
 LIMIT = 5.0
 PATTERN_LIMIT = 1.0
@@ -86,6 +88,23 @@ class Shown:
 
 
 @dataclass
+class Marks:
+    """Where in the configuration a rule fails, by line number."""
+
+    #: Lines that must not be there.
+    extra: list[int] = field(default_factory=list)
+    #: ``{line: which of texts are missing under it}``.
+    under: dict[int, list[int]] = field(default_factory=dict)
+    #: Which of texts are missing and have no line they belong under.
+    top: list[int] = field(default_factory=list)
+    #: Missing lines as the rule has them, without secrets. ``within`` starts below the
+    #: line that is marked.
+    texts: list[Shown] = field(default_factory=list)
+    #: More than :data:`MARKED` were found.
+    more: bool = False
+
+
+@dataclass
 class Answer:
     state: str
     why: str = ""
@@ -102,6 +121,7 @@ class Answer:
     #: Blocks that were looked at, and how many of them fail. Both 0 without blocks.
     blocks: int = 0
     failed_blocks: int = 0
+    marks: Marks = field(default_factory=Marks)
 
 
 class Unread(Exception):
@@ -183,6 +203,7 @@ def read(text: str) -> Config:
         raise Unread(TOO_LARGE)
     # Not splitlines(): that also ends a line at a form feed, and the numbers shift.
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    text = "\n".join(lines)   # every part counts lines the same way
     config = Config(text)
     if form := config_junos.form_of(lines):
         _junos(config, text if form == "braces" else lines, form)
@@ -491,6 +512,8 @@ def _judge(config: Config, asked: Asked, clock: _Clock) -> Answer:
             asked.regex or _may_be_wild(line.text, config.wild) for line in has_not):
         extra = None
     answer = _answer(config, asked, has, places, extra, blocks, near, clock)
+    if answer.state == FAILED:
+        answer.marks = _marks(config, asked, has, places, at, extra or [], blocks, clock)
     answer.absent = _absent([*has, *has_not], {**places, **places_not})
     if near is None:
         there = [line for line in has if line.leaf and places[id(line)]]
@@ -623,6 +646,50 @@ def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
     elif not known:
         answer.state, answer.why = UNKNOWN, GROUPS
     return answer
+
+
+def _marks(config: Config, asked: Asked, has, places, at, extra, blocks,
+           clock: _Clock) -> Marks:
+    """A missing line is marked at the lowest line above it that is there."""
+    out = Marks()
+    numbers = list(dict.fromkeys(config.numbers[i] for i in extra[:MARKED * 2]))
+    out.extra, out.more = numbers[:MARKED], len(numbers) > MARKED or len(extra) > MARKED * 2
+    inside: dict[int, dict[int, list[int]]] = {}   # line of the rule → {block: its lines}
+    known: dict[tuple, int] = {}
+    for block in clock.over(blocks, 64):
+        for line in has:
+            if block in places[id(line)]:
+                continue
+            above = line.parent
+            while above is not None and block not in places[id(above)]:
+                above = above.parent
+            key = (id(line), id(above))
+            if key not in known:
+                known[key] = len(out.texts)
+                shown = _missing(config, asked, line, block)
+                # Its last ones are the rule's own; those from the marked line up go.
+                n = len(line.within) - (len(above.within) + 1 if above is not None else 0)
+                out.texts.append(Shown(shown.line, shown.within[len(shown.within) - n:]))
+            if above is None:
+                lines = [block]
+            else:
+                if id(above) not in inside:
+                    inside[id(above)] = found = defaultdict(list)
+                    for i, its in at[id(above)].items():
+                        found[its].append(i)
+                lines = inside[id(above)][block]
+            for i in lines:
+                if i == TOP:
+                    out.top.append(known[key])
+                    continue
+                number = config.numbers[i]
+                if number not in out.under and len(out.under) >= MARKED:
+                    out.more = True
+                    continue
+                here = out.under.setdefault(number, [])
+                if known[key] not in here:
+                    here.append(known[key])
+    return out
 
 
 def _path(config: Config, i: int) -> list[str]:

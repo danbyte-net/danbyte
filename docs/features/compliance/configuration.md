@@ -71,6 +71,26 @@ compliance page shows the lines. **Copy missing lines** copies them with the lin
 
 Passwords and keys are shown as `•••`.
 
+### In the configuration {#marks}
+
+Open the device, then **Software** and **Config**. The lines that break a rule have a tint in the colour of the rule's
+severity. Point at one to see which rules, and what is wrong:
+
+| | |
+|---|---|
+| **Not allowed** | The line must not be there |
+| **Missing** | This line is there, but one that belongs under it isn't. An interface without `spanning-tree portfast` is marked at `interface …` |
+
+Above the text it says how many lines break how many rules. The arrows go from one to the next, and *Enter* goes to the
+name of the rule. What is missing without a line it belongs under is listed there too. **Mark lines** switches the marks
+off in this browser. **Copy** and **Download** give the text without them.
+
+The marks are for the text that was checked and no other. An older version from **History** has none. A new one says
+**Not checked yet** until Danbyte has checked it.
+
+You need *view* on compliance rules and *view config* on the device. Virtual machines have the marks too. A rule marks
+at most 1,000 lines.
+
 ### Not known {#not-known}
 
 | You see | |
@@ -95,7 +115,7 @@ that aren't known again.
 | To | You need |
 |---|---|
 | Write such a rule, or try it | *add* or *change* on compliance rules, and *view config* on **all** devices. For VMs also on all VMs |
-| See the lines that were found | *view config* on the device |
+| See the lines that were found, and the marks | *view config* on the device |
 | See who passes and fails | *view* on compliance rules, and on the device |
 
 !!! note

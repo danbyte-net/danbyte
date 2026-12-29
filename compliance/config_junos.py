@@ -104,6 +104,7 @@ def from_braces(text: str) -> tuple[list[tuple[int, str]], set[int]]:
     out, marked = _Out(), set()
     path: list[list[str]] = [["set"]]
     kids: list[bool] = [False]
+    opened: list[int] = [1]
     words: list[str] = []
     off = 0          # how many levels of an inactive statement we are in
     at, number = 0, 1
@@ -136,14 +137,17 @@ def from_braces(text: str) -> tuple[list[tuple[int, str]], set[int]]:
             kids[-1] = True
             path.append(_flags(words))
             kids.append(False)
+            opened.append(number)
             words = []
         elif first == "}":
             if len(path) == 1 or words:
                 raise Broken
             if not kids[-1] and not off:
-                out.add(number, flat())   # nothing in it, but it is there
+                # Nothing in it, but it is there. Its line is where it starts.
+                out.add(opened[-1], flat())
             path.pop()
             kids.pop()
+            opened.pop()
             off = max(off - 1, 0)
         elif first == ";":
             if words and words[0] != "inactive:" and not off:
