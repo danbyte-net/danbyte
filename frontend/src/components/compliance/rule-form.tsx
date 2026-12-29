@@ -32,6 +32,17 @@ import { useDebounced } from "@/lib/use-debounced"
 import { useDraft } from "@/lib/use-rule-draft"
 import type { FormDraft, NewTag } from "@/lib/use-form-fill"
 import { useMe } from "@/lib/use-me"
+import {
+  CONFIG_KEYS,
+  ConfigCheckFields,
+  TryOnDevice,
+  configFields,
+} from "@/components/compliance/config-check"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { FormAssistant, Marked } from "@/components/assist/form-assistant"
 import type { Expr, TreeGroup, TreeRule } from "@/lib/filter-expr"
 import { Badge } from "@/components/ui/badge"
@@ -84,6 +95,7 @@ const CHECKS: { value: ComplianceCheck; label: string }[] = [
   { value: "uplinks", label: "Uplinks" },
   { value: "power_feeds", label: "Power on two feeds" },
   { value: "single_point", label: "Single point of failure" },
+  { value: "config", label: "Configuration" },
 ]
 /** The checks on connections judge one type each; picking one sets it. */
 const CHECK_TYPE: Partial<Record<ComplianceCheck, string>> = {
@@ -102,6 +114,7 @@ const KNOWS_PASSED = new Set<ComplianceCheck>([
   "coverage",
   "uplinks",
   "power_feeds",
+  "config",
 ])
 const DEVICE_ROLES = {
   model: "devicerole",
@@ -129,7 +142,8 @@ export const suits = (check: ComplianceCheck, types: string[]) =>
     ? types.length === 1 && types[0] === CHECK_TYPE[check]
     : check === "eol_status" ||
         check === "software_target" ||
-        check === "vulnerabilities"
+        check === "vulnerabilities" ||
+        check === "config"
       ? types.every((t) => PLATFORM_TYPES.has(t))
       : check === "coverage"
         ? types.every((t) => t === "device")
@@ -192,6 +206,7 @@ const CHECK_KEYS = [
   "vuln_fail_on",
   "cvss_min",
   "vuln_version_only",
+  ...CONFIG_KEYS,
 ].join(" ")
 const FILL_LABELS: Record<string, string> = {
   name: "Name",
@@ -214,6 +229,11 @@ const FILL_LABELS: Record<string, string> = {
   vuln_fail_on: "Fails on",
   cvss_min: "CVSS",
   vuln_version_only: "Also possible ones",
+  config_has: "Must have these lines",
+  config_has_not: "Must not have these lines",
+  config_block: "Blocks that start with",
+  config_block_if: "Only blocks that have",
+  config_regex: "Lines are patterns",
   fail_tag_ids: "Tags while this fails",
   pass_tag_ids: "Tags while this passes",
 }
@@ -228,9 +248,11 @@ export function useComplianceFields(types: string[]) {
   return useQuery({
     queryKey: ["compliance-fields", types.join(",")],
     queryFn: () =>
-      api<{ fields: ComplianceField[] }>(
-        `/api/compliance/fields/?object_types=${types.join(",")}`
-      ),
+      api<{
+        fields: ComplianceField[]
+        /** What is missing to write a configuration check for these. */
+        config_needs?: string
+      }>(`/api/compliance/fields/?object_types=${types.join(",")}`),
     enabled: types.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
@@ -339,6 +361,7 @@ export function ComplianceRuleForm({
     rule?.uplink_roles ?? []
   )
   const [countMembers, setCountMembers] = useState(rule?.count_members ?? false)
+  const [config, setConfig] = useState(() => configFields(rule))
   const {
     fieldErrors,
     handleApiError,
@@ -418,7 +441,7 @@ export function ComplianceRuleForm({
     check_type: check,
     severity,
     enabled,
-    blocks,
+    blocks: check !== "config" && blocks,
     fail_tag_ids: types.some((t) => PLATFORM_TYPES.has(t)) ? failTags : [],
     pass_tag_ids:
       types.some((t) => PLATFORM_TYPES.has(t)) && KNOWS_PASSED.has(check)
@@ -438,6 +461,7 @@ export function ComplianceRuleForm({
     min_count: check === "uplinks" ? Number(minCount) || null : null,
     uplink_roles: check === "uplinks" ? uplinkRoles : [],
     count_members: check === "uplinks" && countMembers,
+    ...(check === "config" ? config : configFields()),
   }
 
   /** Puts what a draft changes in the form. What a rule has no value for keeps the
@@ -475,6 +499,16 @@ export function ComplianceRuleForm({
     some("min_count", setMinCount)
     if ("uplink_roles" in d) setUplinkRoles(list("uplink_roles").map(String))
     flag("count_members", setCountMembers)
+    if (CONFIG_KEYS.some((k) => k in d))
+      setConfig((was) => ({
+        ...was,
+        ...Object.fromEntries(
+          CONFIG_KEYS.filter((k) => k in d).map((k) => [
+            k,
+            k === "config_regex" ? !!d[k] : String(d[k] ?? ""),
+          ])
+        ),
+      }))
     if ("fail_tag_ids" in d) setFailTags(list("fail_tag_ids").map(Number))
     if ("pass_tag_ids" in d) setPassTags(list("pass_tag_ids").map(Number))
   }
@@ -500,6 +534,9 @@ export function ComplianceRuleForm({
     }
   }
   useDraft(draft, (d) => fill(d.body, d.refs))
+
+  // Per type, the first in scope with a configuration: the preview knows it.
+  const [first, setFirst] = useState<Record<string, string | undefined>>({})
 
   const save = useMutation({
     mutationFn: () =>
@@ -543,6 +580,8 @@ export function ComplianceRuleForm({
           "uplink_roles",
           "fail_tag_ids",
           "pass_tag_ids",
+          "check_type",
+          ...CONFIG_KEYS,
         ].some((k) => k in b)
       ) {
         const msg = handleApiError(err)
@@ -554,8 +593,26 @@ export function ComplianceRuleForm({
   })
 
   const legacyRule = LEGACY.has(check)
+  // Shown, but not to be chosen without the right to read them all.
+  const configNeeds = fieldsQ.data?.config_needs ?? ""
   const checkOptions = [
-    ...CHECKS.filter((c) => CHECK_TYPE[c.value] || suits(c.value, types)),
+    ...CHECKS.filter((c) => CHECK_TYPE[c.value] || suits(c.value, types)).map(
+      (c) =>
+        c.value === "config" && configNeeds
+          ? {
+              value: c.value,
+              disabled: true,
+              label: (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="pointer-events-auto">{c.label}</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">{configNeeds}</TooltipContent>
+                </Tooltip>
+              ),
+            }
+          : c
+    ),
     ...(legacyRule ? LEGACY_CHECKS.filter((c) => c.value === check) : []),
   ]
 
@@ -701,12 +758,14 @@ export function ComplianceRuleForm({
             </Marked>
 
             <Marked fields="blocks" marked={marked}>
-              <FormCheckbox
-                label="Block merging"
-                info="A change set or planned change that would make an object newly fail this rule is not put live. What fails already never blocks, and neither does an ordinary save."
-                checked={blocks}
-                onChange={setBlocks}
-              />
+              {check !== "config" && (
+                <FormCheckbox
+                  label="Block merging"
+                  info="A change set or planned change that would make an object newly fail this rule is not put live. What fails already never blocks, and neither does an ordinary save."
+                  checked={blocks}
+                  onChange={setBlocks}
+                />
+              )}
             </Marked>
           </FormSection>
         </FormColumn>
@@ -764,6 +823,13 @@ export function ComplianceRuleForm({
             />
           </Field>
         </Marked>
+        {check === "config" && !namesPlatform(scopeExpr) && (
+          <p className="text-[12px] text-muted-foreground">
+            No platform chosen. The rule looks at every{" "}
+            {types.map((t) => OBJECT_TYPE_LABEL[t].toLowerCase()).join(" and ")}
+            .
+          </p>
+        )}
       </FormSection>
 
       <FormSection title="Check" card>
@@ -790,7 +856,20 @@ export function ComplianceRuleForm({
                       values: [],
                     })
                   )
+                // And the lines of a configuration go with a platform.
+                if (next === "config" && scope.items.length === 0)
+                  setScope(
+                    andWith(scope, {
+                      kind: "rule",
+                      id: treeId(),
+                      field: "platform",
+                      cmp: "in",
+                      value: "",
+                      values: [],
+                    })
+                  )
               }}
+              error={fieldErrors.check_type}
               options={checkOptions}
             />
           </Marked>
@@ -898,6 +977,14 @@ export function ComplianceRuleForm({
               hint="The device's support and warranty coverage"
             />
           )}
+          {check === "config" && (
+            <ConfigCheckFields
+              value={config}
+              onChange={setConfig}
+              errors={fieldErrors}
+              disabled={!!configNeeds}
+            />
+          )}
           {check === "uplinks" && (
             <>
               <div className="grid gap-3 @md:grid-cols-[10rem_1fr]">
@@ -975,6 +1062,17 @@ export function ComplianceRuleForm({
             </div>
           )}
         </Marked>
+        {check === "config" && !configNeeds && (
+          <TryOnDevice
+            body={ruleOnly(body)}
+            types={types}
+            first={first}
+            onProblem={(e) => {
+              const msg = handleApiError(e)
+              if (msg) toast.error(msg)
+            }}
+          />
+        )}
       </FormSection>
 
       {types.some((t) => PLATFORM_TYPES.has(t)) && (
@@ -1024,7 +1122,7 @@ export function ComplianceRuleForm({
         </FormSection>
       )}
 
-      <PreviewStrip body={body} />
+      <PreviewStrip body={body} onFirst={setFirst} />
 
       <FormFooter
         onCancel={onCancel}
@@ -1053,23 +1151,56 @@ export function vulnFields(
   }
 }
 
+/** The rule without its name and tags, which change nothing it finds. */
+const ruleOnly = (body: Record<string, unknown>) => ({
+  ...body,
+  name: undefined,
+  fail_tag_ids: undefined,
+  pass_tag_ids: undefined,
+})
+
+const hasLines = (body: Record<string, unknown>) =>
+  !!String(body.config_has).trim() || !!String(body.config_has_not).trim()
+
+/** Whether a scope says anything about the platform. */
+export function namesPlatform(e: ComplianceExpr | null): boolean {
+  if (!e) return false
+  if (e.kind === "group") return e.terms.some(namesPlatform)
+  return e.field.startsWith("platform")
+}
+
+/** What is wrong with the lines, from the server's answer. */
+function configProblem(error: unknown): string | null {
+  const b =
+    error instanceof ApiError && error.status === 400
+      ? (error.body as Record<string, unknown> | null)
+      : null
+  for (const k of ["check_type", ...CONFIG_KEYS]) {
+    const v = b?.[k]
+    if (Array.isArray(v) && typeof v[0] === "string") return v[0]
+  }
+  return null
+}
+
 /** "In scope 214 devices · 38 virtual machines - failing 12 · 3", refreshed
  * half a second after the rule stops changing, with a sample of the failing
  * objects per type. Counts only what you may view. Never blocks saving. */
-function PreviewStrip({ body }: { body: Record<string, unknown> }) {
-  const key = JSON.stringify({
-    ...body,
-    name: undefined,
-    fail_tag_ids: undefined,
-    pass_tag_ids: undefined,
-  })
+function PreviewStrip({
+  body,
+  onFirst,
+}: {
+  body: Record<string, unknown>
+  onFirst: (first: Record<string, string | undefined>) => void
+}) {
+  const key = JSON.stringify(ruleOnly(body))
   const debounced = useDebounced(key, 500)
   const [showSample, setShowSample] = useState(false)
   const ready =
     (body.object_types as string[]).length > 0 &&
     (body.check_type !== "expression" || body.condition !== null) &&
     (body.check_type !== "uplinks" ||
-      (body.uplink_roles as string[]).length > 0)
+      (body.uplink_roles as string[]).length > 0) &&
+    (body.check_type !== "config" || hasLines(body))
   const q = useQuery({
     queryKey: ["compliance-preview", debounced],
     queryFn: () =>
@@ -1083,6 +1214,15 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
     refetchOnWindowFocus: false,
   })
   const byType = Object.entries(q.data?.by_type ?? {})
+  const config = body.check_type === "config"
+  useEffect(() => {
+    if (config && q.data)
+      onFirst(
+        Object.fromEntries(
+          Object.entries(q.data.by_type).map(([t, r]) => [t, r.first?.id])
+        )
+      )
+  }, [q.data, config, onFirst])
 
   return (
     <div
@@ -1097,11 +1237,14 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
           <span className="text-muted-foreground">
             {body.check_type === "uplinks"
               ? "Pick a role."
-              : "Add a condition."}
+              : config
+                ? "Paste a line."
+                : "Add a condition."}
           </span>
         ) : q.isError ? (
           <span className="text-muted-foreground">
-            Fix the rule to preview it.
+            {(config && configProblem(q.error)) ||
+              "Fix the rule to preview it."}
           </span>
         ) : q.data?.error ? (
           <Badge variant="destructive">{q.data.error}</Badge>
@@ -1113,13 +1256,17 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
             </span>
             <span className="text-muted-foreground">-</span>
             <span className="whitespace-nowrap">
-              {q.data.not_checked
-                ? `not checked: ${q.data.not_checked}`
-                : `failing ${byType
-                    .map(([, r]) => r.failing.toLocaleString())
-                    .join(" · ")}`}
+              {config
+                ? `${byType
+                    .map(([, r]) => (r.with_config ?? 0).toLocaleString())
+                    .join(" · ")} have a configuration`
+                : q.data.not_checked
+                  ? `not checked: ${q.data.not_checked}`
+                  : `failing ${byType
+                      .map(([, r]) => r.failing.toLocaleString())
+                      .join(" · ")}`}
             </span>
-            {byType.some(([, r]) => r.unknown) && (
+            {!config && byType.some(([, r]) => r.unknown) && (
               <span className="whitespace-nowrap text-muted-foreground">
                 {asksHosts(body.condition as Expr | null) ||
                 asksHosts(body.scope as Expr | null)

@@ -10,6 +10,8 @@ export interface FormTextareaProps extends Base {
   rows?: number
   disabled?: boolean
   autoFocus?: boolean
+  /** Text as a device shows it: fixed width, no wrapping, no spelling. */
+  mono?: boolean
 }
 
 export function FormTextarea({
@@ -19,6 +21,7 @@ export function FormTextarea({
   rows = 2,
   disabled,
   autoFocus,
+  mono,
   ...field
 }: FormTextareaProps) {
   return (
@@ -30,6 +33,13 @@ export function FormTextarea({
         rows={rows}
         disabled={disabled}
         autoFocus={autoFocus}
+        {...(mono && {
+          wrap: "off",
+          spellCheck: false,
+          autoComplete: "off",
+          className:
+            "max-h-96 overflow-auto font-mono text-xs leading-5 md:text-xs",
+        })}
       />
     </Field>
   )
