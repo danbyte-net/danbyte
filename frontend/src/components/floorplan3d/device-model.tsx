@@ -29,7 +29,6 @@ import { useMotionState, usePartMotion } from "./part-motion"
 import { keepClips } from "./part-rig"
 import { insidePorts } from "./inside-ports"
 import { usePlugOverlay } from "./plug-overlay"
-import type { Lie } from "@/components/floorplan/mount-frame"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
 import { modelRotation, modelScale } from "./world"
@@ -488,18 +487,9 @@ export function fitMatrix(fit: ReturnType<typeof fittedModel>): THREE.Matrix4 {
     .multiply(new THREE.Matrix4().makeRotationFromEuler(fit.rotation))
 }
 
-const BACK: Record<Lie, [number, number, number]> = {
-  back: [0, 0, 1],
-  base: [0, -1, 0],
-  top: [0, 1, 0],
-}
-
-/** The way to the side a model is mounted by, in the model's own frame. */
-export function backInModel(
-  rotation: THREE.Euler,
-  lie: Lie = "back"
-): THREE.Vector3 {
-  return new THREE.Vector3(...BACK[lie]).applyQuaternion(
+/** The way to a model's rear, in its own frame: the side it hangs by. */
+export function backInModel(rotation: THREE.Euler): THREE.Vector3 {
+  return new THREE.Vector3(0, 0, 1).applyQuaternion(
     new THREE.Quaternion().setFromEuler(rotation).invert()
   )
 }
@@ -520,11 +510,8 @@ export function PlacedModel({
   deviceId,
   serials,
   aim = null,
-  lie = "back",
   overlay,
 }: {
-  /** The side it is mounted by, where the cable of a port inside leaves. */
-  lie?: Lie
   /** Where the device's joints are turned to; null is their rest. */
   aim?: CameraAim | null
   entry: ModelEntry
@@ -671,7 +658,7 @@ export function PlacedModel({
           pluggables={pluggables}
           deviceId={deviceId}
           scale={fit.scale}
-          back={backInModel(fit.rotation, lie)}
+          back={backInModel(fit.rotation)}
           overlay={overlay}
         />
       </group>

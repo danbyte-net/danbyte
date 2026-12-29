@@ -136,6 +136,9 @@ joint. Leave out the joints the camera doesn't have. A joint has these custom pr
 `fov` is an empty at the lens, under the last joint. Its arrow points where the lens looks, and its −Z is up in the picture. With more lenses, name them `fov:<lens>`. `danbyte_fov_h` and
 `danbyte_fov_v` on it are used when the YAML has no lenses.
 
+Mark where the network cable goes in with an empty whose +Y (+Z in Blender) points out: `pass:cable:1` at the back, `pass:cable:2` at the side. They stay on the part that is fixed
+to the wall. While the port is covered, the cable is drawn to there. Without them it goes to the back, behind the port.
+
 The far copy needs the same joints with the same numbers, and no parts.
 
 ## Views with parts that move {#views}

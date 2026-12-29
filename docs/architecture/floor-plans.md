@@ -421,6 +421,8 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - The result is kept for each camera, by its pose and the walls it can reach. A drag works out one camera again, and one frame that moves nothing works out none.
 - `joints.ts` turns the `joint:` nodes for every drawing: the room, the far copy and the device's page. Parts are measured again after a turn, so an opened view keeps the aim. A model that is only loaded stands at its rest.
 - The joints and lenses are read when a model is uploaded (`api/cameras.py`). A model from before has none until it is uploaded or imported again.
+- A port inside the body has no plug and no marker while the camera is closed (`inside-ports.ts`, see [Model packs](model-packs.md#inside-ports)). Its cable starts at the mounting and
+  runs behind the camera, or beside it on a wall, so it never crosses the lens and stays put when the camera turns (`mount-cable.ts`).
 - **Look through** (`look-through.tsx`) draws the room with a camera of its own. The room's camera stands still, so going back needs no state.
 
 ### Editing in 3D {#edit-3d}
