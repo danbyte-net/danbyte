@@ -157,10 +157,19 @@ def compare(tenant, zones, records, now, counts, places: Places, *, imported_fro
     for start in range(0, len(unchanged), CHUNK):
         DnsRecord.objects.filter(pk__in=unchanged[start:start + CHUNK]).update(last_seen_at=now)
 
-    for (_zone, ip, rtype, _network), (rec, server_names) in names_by.items():
-        zone, row = rec.zone, places.row(rec)
+    # A name an Azure network registered by itself and one added by hand are
+    # both names of the address, when they mean the same one in Danbyte.
+    rows: dict = {}
+    names_of: dict[tuple, tuple[Record, set]] = {}
+    for (zone_id, ip, rtype, _network), (rec, server_names) in names_by.items():
+        row = places.row(rec)
         if row is None:
             continue  # record with no IPAM presence - live view only
+        rows.setdefault(row.pk, row)
+        names_of.setdefault((zone_id, ip, rtype, row.pk), (rec, set()))[1].update(server_names)
+
+    for (_zone, ip, rtype, row_id), (rec, server_names) in names_of.items():
+        zone, row = rec.zone, rows[row_id]
         ours = (row.dns_name or "").rstrip(".")
         lowered = {n.lower() for n in server_names}
         if not ours:

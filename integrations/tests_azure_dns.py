@@ -379,6 +379,16 @@ class PlacesTests(DnsCase):
         self.assertEqual(self.names(),
                          {("10.0.1.4", self.lab_row.vrf.name): f"lab-01.{self.ZONE}"})
 
+    def test_the_same_address_in_two_networks_keeps_its_own_names(self):
+        self.linked(self.fake.hub, self.fake.lab)
+        zone = next(r["id"] for r in self.fake.resources if r["name"] == self.ZONE)
+        self.fake.records(zone, [("hub-01", "A", "10.0.1.4")], network=self.fake.hub)
+        self.fake.records(zone, [("lab-01", "A", "10.0.1.4")], network=self.fake.lab)
+        self.sync()
+        self.assertEqual(self.names(), {
+            ("10.0.1.4", None): f"hub-01.{self.ZONE}",
+            ("10.0.1.4", self.lab_row.vrf.name): f"lab-01.{self.ZONE}"})
+
     def test_a_network_danbyte_doesnt_know(self):
         stranger = f"/subscriptions/{'c' * 8}-0000-4000-8000-000000000000/resourceGroups/g" \
                    "/providers/Microsoft.Network/virtualNetworks/theirs"
@@ -505,6 +515,22 @@ class ComparingTests(DnsCase):
         self.assertEqual(self.names(), {("10.0.1.4", None): f"api.{self.ZONE}"})
         self.sync()
         self.assertEqual(self.drifts(), [])
+
+    def test_a_name_registered_by_itself_and_one_added_by_hand(self):
+        self.compare()
+        self.fake.records(self.fake.zone, [("web-01", "A", "10.0.1.4")], network=self.fake.hub)
+        self.fake.records(self.fake.zone, [("www", "A", "10.0.1.4")])
+        for name in ("web-01", "www"):
+            self.write("10.0.1.4", f"{name}.{self.ZONE}")
+            for _ in range(2):
+                self.sync()
+                self.assertEqual(self.names(), {("10.0.1.4", None): f"{name}.{self.ZONE}"})
+                self.assertEqual(self.drifts(), [])
+        self.write("10.0.1.4", "mine.example")
+        self.sync()
+        self.assertEqual(self.drifts(), [
+            (self.ZONE, "mismatch", "10.0.1.4", "mine.example",
+             f"web-01.{self.ZONE}, www.{self.ZONE}")])
 
     def test_there_is_no_push(self):
         self.compare()
