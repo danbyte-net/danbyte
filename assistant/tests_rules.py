@@ -648,7 +648,6 @@ class SocketTests(TransactionTestCase):
         self.assertFalse(ComplianceRule.objects.exists())
 
 
-@mock.patch("compliance.models.NOT_OFFERED", frozenset())
 class ConfigurationTests(Base):
     """A rule on configurations (#464): a password in a draft reaches neither the model
     nor what is kept of the call."""

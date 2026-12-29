@@ -810,7 +810,6 @@ class ShowTests(Base):
         self.assertFalse(CompliancePack.objects.exists())
 
 
-@mock.patch("compliance.models.NOT_OFFERED", frozenset())
 class TryTests(Base):
     URL = "/api/compliance-rules/try-config/"
 

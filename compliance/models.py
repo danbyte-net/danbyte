@@ -39,11 +39,6 @@ class CheckType(models.TextChoices):
     CONFIG = "config", "Configuration"
 
 
-#: Checks nobody can choose yet: the code is there, reading the devices isn't (#464).
-#: The API leaves them and their fields out, and a rule that has one is not checked.
-NOT_OFFERED = frozenset({"config"})
-
-
 #: The single-field checks from before conditions. They keep working; the
 #: rule form offers to convert them to conditions.
 LEGACY_CHECKS = ("required", "forbidden", "regex", "required_tag", "required_cf")

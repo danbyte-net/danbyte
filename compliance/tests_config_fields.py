@@ -1,5 +1,4 @@
-"""A configuration rule's own fields: who may write them, what is refused, and that nobody
-is offered the check before it works (#464)."""
+"""A configuration rule's own fields: who may write them and what is refused (#464)."""
 from __future__ import annotations
 
 from unittest import mock
@@ -13,7 +12,6 @@ from .models import CONFIG_FIELDS, ComplianceRule
 from .tests_overview import SUMMARY, _Base
 
 RULES = "/api/compliance-rules/"
-OFFERED = mock.patch("compliance.models.NOT_OFFERED", frozenset())
 SECRET = "Zq8-example"
 
 
@@ -47,23 +45,17 @@ class _ConfigBase(_Base):
         return self.client.patch(f"{RULES}{self.rule.id}/", kw, format="json")
 
 
-class NotOfferedTests(_ConfigBase):
-    def test_nobody_can_choose_it(self):
+class ChooseTests(_ConfigBase):
+    def test_it_is_one_of_the_checks(self):
         self.writer()
-        r = self.post()
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("check_type", r.json())
         options = self.client.options(RULES).json()["actions"]["POST"]
-        self.assertNotIn("config", [c["value"] for c in options["check_type"]["choices"]])
-        self.assertIn({"value": "single_point", "display_name": "Single point of failure"},
+        self.assertIn({"value": "config", "display_name": "Configuration"},
                       options["check_type"]["choices"])
-        for shown in (options, self.client.get(f"{RULES}{self.serial.id}/").json()):
-            self.assertFalse(set(CONFIG_FIELDS) & set(shown))
-        self.assertFalse(set(CONFIG_FIELDS) & set(drafts.keys_of(drafts.COMPLIANCE)))
-        with OFFERED:
-            self.assertTrue(set(CONFIG_FIELDS) <= set(drafts.keys_of(drafts.COMPLIANCE)))
+        for shown in (options, self.client.get(f"{RULES}{self.rule.id}/").json()):
+            self.assertTrue(set(CONFIG_FIELDS) <= set(shown))
+        self.assertTrue(set(CONFIG_FIELDS) <= set(drafts.KEYS[drafts.COMPLIANCE]))
 
-    def test_one_that_is_there_all_the_same_never_passes(self):
+    def test_one_that_nobody_looked_at_never_passes(self):
         """Nothing was read: both devices are unknown."""
         row = evaluate(self.tenant, rules=[self.rule])["rules"][0]
         self.assertEqual((row["violations"], row["unknown"]), (0, 2))
@@ -79,7 +71,6 @@ class NotOfferedTests(_ConfigBase):
         self.assertEqual(before["passing"], after["passing"])
 
 
-@OFFERED
 class SaveTests(_ConfigBase):
     def refused(self, field, **kw):
         r = self.post(**kw)
@@ -144,7 +135,6 @@ class SaveTests(_ConfigBase):
         self.assertEqual((bad["ok"], bad["problems"][0]["path"]), (False, "config_has"))
 
 
-@OFFERED
 class RightsTests(_ConfigBase):
     def test_view_config_on_everything_is_needed(self):
         for n, (kw, status) in enumerate((

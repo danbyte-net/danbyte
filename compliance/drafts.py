@@ -49,15 +49,6 @@ KEYS = {
 }
 
 
-def keys_of(kind: str) -> tuple[str, ...]:
-    """:data:`KEYS`, without those of a check nobody can choose yet."""
-    from . import models
-
-    if "config" in models.NOT_OFFERED:
-        return tuple(k for k in KEYS[kind] if k not in models.CONFIG_FIELDS)
-    return KEYS[kind]
-
-
 # ─── names ───────────────────────────────────────────────────────────────────
 
 
@@ -351,7 +342,7 @@ def _field_for(tenant, body: dict):
 def with_names(kind: str, body: dict, tenant, user, may_name=lambda _ref: True) -> dict:
     """``body`` with the name of each row it holds the id of. One its reader may not
     view stays an id, and so does one of a kind that ``may_name`` leaves out."""
-    body = copy.deepcopy({k: v for k, v in body.items() if k in keys_of(kind)})
+    body = copy.deepcopy({k: v for k, v in body.items() if k in KEYS[kind]})
     slots = list(_slots(kind, body, _field_for(tenant, body)))
     names = Names(tenant, user).of_ids(
         {(ref, str(h[k])) for ref, h, k, _p in slots if may_name(ref)})
@@ -400,8 +391,8 @@ def read(viewset, kind: str, data: dict, preview) -> dict:
             {"detail": f"You can't {'change' if old else 'add'} these rules."})
     if not isinstance(raw, dict):
         raise serializers.ValidationError({"rule": ["The rule as an object."]})
-    unknown = sorted(set(raw) - set(keys_of(kind)))
-    body = copy.deepcopy({k: v for k, v in raw.items() if k in keys_of(kind)})
+    unknown = sorted(set(raw) - set(KEYS[kind]))
+    body = copy.deepcopy({k: v for k, v in raw.items() if k in KEYS[kind]})
     if wrong := _misshapen(body):
         return {"ok": False, "body": body, "refs": {}, "problems": wrong, "preview": None}
     body = _as_typed(body)
@@ -566,15 +557,15 @@ def guide(kind: str, tenant, user, types=(), may_name=lambda _ref: False) -> dic
             "object_types": "list", "name": "short", "description": "", "severity": [
                 "critical", "warning", "info"],
             "check_type": "expression for a rule on conditions. Others: eol_status, coverage, "
-                          "software_target, vulnerabilities, uplinks, power_feeds, single_point"
-                          + ("" if "config_has" not in keys_of(kind) else ", config"),
+                          "software_target, vulnerabilities, uplinks, power_feeds, single_point, "
+                          "config",
             "scope": "conditions: only objects where. Leave out for all",
             "condition": "conditions: what an object must match to pass",
             "uplinks": "min_count, uplink_roles (names of device roles), count_members",
             "eol_status": "eol_fail_on: eol, ending or unknown; include_software",
             "coverage": "coverage_fail_on: expired, expiring or lapsed",
             "vulnerabilities": "vuln_fail_on: kev, fix_first, high or cvss; cvss_min",
-            **({} if "config_has" not in keys_of(kind) else {"config": {
+            "config": {
                 "for": "device and virtualmachine: lines in their configuration",
                 "config_has": "lines it must have, one per line, as the device shows them. "
                               "An indented line is looked for under the one above it",
@@ -585,7 +576,7 @@ def guide(kind: str, tenant, user, types=(), may_name=lambda _ref: False) -> dic
                                 "its first line is. Else leave out",
                 "config_block_if": "only blocks that have this line",
                 "config_regex": "true: each line is a Python pattern for a whole line",
-                "scope": "nearly always a platform, as commands differ"}}),
+                "scope": "nearly always a platform, as commands differ"},
             "fail_tag_ids": "names of tags while an object fails. One may be new",
             "pass_tag_ids": "names of tags while it passes",
         }

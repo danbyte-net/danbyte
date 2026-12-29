@@ -25,7 +25,6 @@ from core.models import Tag
 from danbyte_checks import patterns
 
 from . import config_match, config_rules
-from . import models as rule_models
 from .connections import sentences
 from .engine import (
     _link,
@@ -327,17 +326,6 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         read_only_fields = ["created_at", "updated_at", "checked_at"]
         # The spaces before the first line say what it is under.
         extra_kwargs = {k: {"trim_whitespace": False} for k in ("config_has", "config_has_not")}
-
-    def get_fields(self):
-        fields = super().get_fields()
-        hidden = rule_models.NOT_OFFERED
-        if hidden:
-            check = fields["check_type"]
-            check.choices = [(k, v) for k, v in check.choices.items() if k not in hidden]
-            if "config" in hidden:
-                for key in CONFIG_FIELDS:
-                    fields.pop(key)
-        return fields
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
@@ -1490,12 +1478,8 @@ def _check_fields(rule, refs: dict) -> dict:
         "scope": rule.scope,
         "condition": rule.condition,
         "refs": refs.get(str(rule.id), {}),
-        **{name: getattr(rule, name) for name in _shown_config_fields()},
+        **{name: getattr(rule, name) for name in CONFIG_FIELDS},
     }
-
-
-def _shown_config_fields() -> tuple:
-    return () if "config" in rule_models.NOT_OFFERED else CONFIG_FIELDS
 
 
 def _device_has_config_drift(tenant, device) -> bool:
@@ -1818,7 +1802,7 @@ def compliance_summary(request):
                 "vuln_version_only": False, "min_count": None, "uplink_roles": [], "count_members": False,
                 "scope": None, "condition": None, "refs": {},
                 **{name: False if name == "config_regex" else ""
-                   for name in _shown_config_fields()},
+                   for name in CONFIG_FIELDS},
             })
     # Worst first: open failures by severity, then by how many, then name.
     rows.sort(key=lambda r: (
