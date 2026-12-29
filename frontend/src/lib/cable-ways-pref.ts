@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react"
 
+import type { RenderQuality } from "@/lib/render-quality"
+
 /**
  * How THIS viewer wants cable ways drawn in 3D (the "Cable ways" choice,
  * docs/dcim/racks.md → Cable ways → In 3D): Show (default) draws each
@@ -102,6 +104,18 @@ export function useCableShape(): CableShape {
     shapeSnapshot,
     () => CABLE_SHAPE_DEFAULT
   )
+}
+
+/** The Cable shape choice in a 3D view drawn at `quality`: what it draws
+ * now, and why it cannot be chosen (undefined: it can). */
+export function useCableShapeChoice(quality: RenderQuality): {
+  value: CableShape
+  disabled?: string
+} {
+  const value = useCableShape()
+  return quality === "low" || quality === "flat"
+    ? { value: "straight", disabled: "Not with 3D quality Low or Flat" }
+    : { value }
 }
 
 export function setCableWaysMode(next: CableWaysMode): void {
