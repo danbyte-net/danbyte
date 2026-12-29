@@ -343,7 +343,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
   below, else rods to the ceiling. A support may move 400 mm along the tray to find a wall or a roof.
 - The joints and slots of floor tiles are made in the shader (`floor-tiles.ts`). A hall with 10,000 tiles is the same few triangles as a small room.
 - A lifted floor also opens the slab of the room under it. The pedestals and the bars between them are only made while a floor is see-through,
-  and the pedestals are only drawn within 20 m (10 m at low quality).
+  and the pedestals are only drawn within 12 m.
 - Text and area colors on the floor lie a few millimetres over the tiles.
 
 ### Color says one thing

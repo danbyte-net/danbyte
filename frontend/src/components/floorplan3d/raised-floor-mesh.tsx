@@ -43,8 +43,7 @@ const STEEL = "#aeb2b8"
  * the camera: further off a post is thinner than a pixel, and a large hall
  * has ten thousand. */
 const PEDESTAL_BLOCK_M = 4
-const PEDESTAL_FAR_M = 20
-const PEDESTAL_FAR_LOW_M = 10
+const PEDESTAL_FAR_M = 12
 
 /** A flat surface over the pieces (world x/z), one geometry, facing up. */
 function surface(pieces: readonly Pt[][]): THREE.BufferGeometry {
@@ -263,14 +262,11 @@ function Understructure({
   pieces,
   outline,
   depth,
-  low,
 }: {
   pieces: readonly Pt[][]
   outline: readonly Pt[][]
   depth: number
-  low: boolean
 }) {
-  const far = low ? PEDESTAL_FAR_LOW_M : PEDESTAL_FAR_M
   const drawn = useMemo(() => {
     const top = SURFACE_Y - TILE_THICK_M
     const bottom = -depth - PIT_GAP_M
@@ -342,7 +338,7 @@ function Understructure({
     if (shown.current.of === drawn && isCameraMoving()) return
     const c = camera.position
     const near = blocks.filter(
-      (b) => Math.hypot(b.x - c.x, c.y, b.z - c.z) < far
+      (b) => Math.hypot(b.x - c.x, c.y, b.z - c.z) < PEDESTAL_FAR_M
     )
     const key = near.map((b) => `${b.x}:${b.z}`).join()
     if (shown.current.of === drawn && shown.current.key === key) return
@@ -386,14 +382,11 @@ export function RaisedFloorMesh({
   plan,
   region,
   peek,
-  low = false,
   onToggleLift,
 }: {
   plan: ScenePayload["plan"]
   region: RaisedRegion<{ id: string }>
   peek: boolean
-  /** Low quality: pedestals only close by. */
-  low?: boolean
   /** Click on the pad's edge - the per-pad lift. */
   onToggleLift?: (areaIds: string[]) => void
 }) {
@@ -534,7 +527,6 @@ export function RaisedFloorMesh({
             pieces={geo.pieces}
             outline={geo.outline}
             depth={depth}
-            low={low}
           />
         </>
       )}
