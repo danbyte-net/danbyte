@@ -181,9 +181,10 @@ export function ModelPortMarkers({
   )
   // Keyed on the names: the set is rebuilt on every render.
   const pluggedKey = plugged ? [...plugged].sort().join("\u0000") : ""
+  const inside = plugOverlay?.inside
   const closed = useMemo(
     () =>
-      ports.map((fp) => ({
+      ports.filter((fp) => !inside?.has(fp.marker)).map((fp) => ({
         port: fp,
         part: fp.part,
         at: portLocal(fp.p!, size),
@@ -212,7 +213,7 @@ export function ModelPortMarkers({
         ),
       })),
     // `frontsKey` stands for the overlay's fronts.
-    [ports, size, pluggedKey, frontsKey, plugOverlay]
+    [ports, inside, size, pluggedKey, frontsKey, plugOverlay]
   )
   const placed = useOnParts(closed, frame, turnShape)
   const hexes = useMemo(
@@ -310,9 +311,10 @@ export function TemplatePortMarkers({
   outlineAll?: boolean
   frame?: THREE.Matrix4 | null
 }) {
+  const inside = usePlugOverlay()?.inside
   const closed = useMemo(
     () =>
-      ports.map((mp) => ({
+      ports.filter((mp) => !inside?.has(mp.name)).map((mp) => ({
         port: mp,
         part: mp.part,
         at: portLocal(mp.p, size),
@@ -322,7 +324,7 @@ export function TemplatePortMarkers({
           size
         ),
       })),
-    [ports, size]
+    [ports, inside, size]
   )
   const placed = useOnParts(closed, frame, turnShape)
   const lookOf = useCallback(

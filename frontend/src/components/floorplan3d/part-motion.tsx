@@ -86,6 +86,11 @@ export class PartMotion {
     return this.phases.length > 0
   }
 
+  /** The view that stands open and still; null while closed or moving. */
+  get openView(): ModelView | null {
+    return this.moving ? null : this.view
+  }
+
   /** One frame of the movement, `dt` seconds after the last. The first one
    * starts the clock: the canvas may have stood still for minutes. */
   step(dt: number) {

@@ -27,6 +27,9 @@ import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { usePartMotion } from "./part-motion"
 import { keepClips } from "./part-rig"
+import { insidePorts } from "./inside-ports"
+import { usePlugOverlay } from "./plug-overlay"
+import type { Lie } from "@/components/floorplan/mount-frame"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
 import { modelRotation, modelScale } from "./world"
@@ -485,6 +488,22 @@ export function fitMatrix(fit: ReturnType<typeof fittedModel>): THREE.Matrix4 {
     .multiply(new THREE.Matrix4().makeRotationFromEuler(fit.rotation))
 }
 
+const BACK: Record<Lie, [number, number, number]> = {
+  back: [0, 0, 1],
+  base: [0, -1, 0],
+  top: [0, 1, 0],
+}
+
+/** The way to the side a model is mounted by, in the model's own frame. */
+export function backInModel(
+  rotation: THREE.Euler,
+  lie: Lie = "back"
+): THREE.Vector3 {
+  return new THREE.Vector3(...BACK[lie]).applyQuaternion(
+    new THREE.Quaternion().setFromEuler(rotation).invert()
+  )
+}
+
 /** One placed copy of a loaded model, fitted as configured. Its meshes
  * never take the pointer - the caller's hit box does, one cheap box
  * instead of a raycast through every triangle. */
@@ -501,8 +520,11 @@ export function PlacedModel({
   deviceId,
   serials,
   aim = null,
+  lie = "back",
   overlay,
 }: {
+  /** The side it is mounted by, where the cable of a port inside leaves. */
+  lie?: Lie
   /** Where the device's joints are turned to; null is their rest. */
   aim?: CameraAim | null
   entry: ModelEntry
@@ -649,6 +671,7 @@ export function PlacedModel({
           pluggables={pluggables}
           deviceId={deviceId}
           scale={fit.scale}
+          back={backInModel(fit.rotation, lie)}
           overlay={overlay}
         />
       </group>
@@ -672,6 +695,7 @@ export function ModelOverlays({
   pluggables = "show",
   deviceId,
   scale,
+  back,
   overlay,
 }: {
   root: THREE.Object3D
@@ -684,8 +708,15 @@ export function ModelOverlays({
   deviceId?: string
   /** The root's size in the markers' frame (the fit's scale). */
   scale: number
+  /** The way to its mounting, in the model's own frame (backInModel). */
+  back: THREE.Vector3
   overlay?: (root: THREE.Object3D, drawn: ReadonlySet<string>) => ReactNode
 }) {
+  // The ports inside its body, until a view that stands open uncovers them.
+  const [motion] = useMotionState()
+  const inside = insidePorts(root, motion?.openView)
+  const markers = usePlugOverlay()
+  useLayoutEffect(() => markers?.setInside(inside), [markers, inside])
   // A stack member's cable heads (stack-scene): their ends go to the
   // view's stack cables. Shown or ghosted by the Stacks choice - the
   // payload has none left when it is Hide (lib/stacks withStackMode).
@@ -716,6 +747,8 @@ export function ModelOverlays({
           ghost={pluggables === "ghost"}
           hidden={pluggables === "hide"}
           scale={scale}
+          inside={inside}
+          back={back}
         />
       ) : null}
       {showPlugs && leds?.stack_plugs?.length ? (

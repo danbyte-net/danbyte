@@ -27,6 +27,7 @@ import { CordFadeContext, fadedMaterialOf } from "./cord-fade"
 import { tailCut, trimTail } from "./cord-tail"
 import { useDeviceModels } from "./device-model"
 import type { ModelEntry } from "./device-model"
+import { cableEntry } from "./inside-ports"
 import { PartFrame } from "./part-motion"
 import { atRest, partOf } from "./part-rig"
 import { PLUG_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
@@ -438,6 +439,7 @@ const IDENTITY = new THREE.Matrix4()
  * see-through as their cord. */
 type PlugLook = "solid" | "ghost" | "faded"
 
+const NO_PORTS: ReadonlySet<string> = new Set()
 const noSubscribe = () => () => {}
 const noPorts = () => ""
 
@@ -587,6 +589,8 @@ export function PortPlugs({
   frame,
   onPort,
   hidden = false,
+  inside = NO_PORTS,
+  back,
 }: {
   root: THREE.Object3D
   plugs: readonly PortPlug[]
@@ -610,6 +614,11 @@ export function PortPlugs({
   /** The pluggables are hidden: draw nothing, and publish each port's
    * own anchor (`bare`) so a cable way still starts at its port. */
   hidden?: boolean
+  /** The ports inside the model's body (inside-ports), by their anchor:
+   * nothing is drawn in them, and their cables leave where the body lets
+   * them out, `back` first. */
+  inside?: ReadonlySet<string>
+  back?: THREE.Vector3
 }) {
   const plugOverlay = usePlugOverlay()
   // Stack cables (`ends` given) keep their tails: their run starts there.
@@ -626,8 +635,28 @@ export function PortPlugs({
     () => new Map(list.map((p, i) => [p, placed[i]?.part ?? null])),
     [list, placed]
   )
+  // What is drawn: a port inside the body has its plug in there with it.
+  const shown = useMemo(
+    () => list.filter((p) => p.bay || !inside.has(p.port)),
+    [list, inside]
+  )
+  const shownAt = useMemo(
+    () => shown.map((p) => anchors[list.indexOf(p)]),
+    [shown, list, anchors]
+  )
+  const backKey = back?.toArray().join() ?? ""
+  const entriesIn = useMemo(
+    () =>
+      list.flatMap((p) => {
+        if (shown.includes(p) || !back) return []
+        const seat = cableEntry(root, p.port, back)
+        return seat ? [{ plug: p, seat }] : []
+      }),
+    // `backKey` stands for `back`.
+    [list, shown, root, backKey]
+  )
   // Hidden, no part loads: only the anchors are published.
-  const urls = useMemo(() => (hidden ? [] : plugUrls(list)), [list, hidden])
+  const urls = useMemo(() => (hidden ? [] : plugUrls(shown)), [shown, hidden])
   const entries = useDeviceModels(urls)
   const readyKey = urls
     .map((u) => {
@@ -641,9 +670,9 @@ export function PortPlugs({
     return e.status === "ready" ? e.scene : null
   }
   const seats = useMemo(
-    () => seatParts(list, anchors, sceneOf),
+    () => seatParts(shown, shownAt, sceneOf),
     // `readyKey` stands for `entries`.
-    [list, anchors, readyKey]
+    [shown, shownAt, readyKey]
   )
   // In a rack's own view: the ports whose cord is faded.
   const fade = useContext(CordFadeContext)
@@ -705,21 +734,27 @@ export function PortPlugs({
   const roomEnds = useCordEnds()
   const store = ends !== undefined ? ends : roomEnds
   const cords = useMemo((): PublishedCord[] => {
+    // A port inside: its cable from where it comes out of the body.
+    const within = entriesIn.map(
+      ({ plug, seat }): PublishedCord => ({
+        name: plug.name,
+        seat,
+        local: IDENTITY,
+        cable: null,
+        color: fibreColor(plug.color, plug.cable_type),
+        bare: true,
+      })
+    )
     if (hidden)
-      return list.flatMap((p, i) =>
-        anchors[i]
-          ? [
-              {
-                name: p.name,
-                seat: anchors[i],
-                local: IDENTITY,
-                cable: null,
-                bare: true,
-              },
-            ]
-          : []
+      return within.concat(
+        shown.flatMap((p, i) => {
+          const seat = shownAt[i]
+          return seat
+            ? [{ name: p.name, seat, local: IDENTITY, cable: null, bare: true }]
+            : []
+        })
       )
-    const out = seats.flatMap((s): PublishedCord[] => {
+    const out = within.concat( seats.flatMap((s): PublishedCord[] => {
       if (s.role !== "cord") return []
       const sc = sceneOf(s.url)
       const local = sc ? cableEmptyMatrix(sc) : null
@@ -740,11 +775,11 @@ export function PortPlugs({
             },
           ]
         : []
-    })
+    }))
     if (anchorEnds) {
       const have = new Set(out.map((c) => c.name))
-      list.forEach((p, i) => {
-        const a = anchors[i]
+      shown.forEach((p, i) => {
+        const a = shownAt[i]
         if (!a || have.has(p.name)) return
         // A head still loading: its end comes when it lands.
         if (p.cord_part && sceneOf(p.cord_part.url) === undefined) return
@@ -759,7 +794,7 @@ export function PortPlugs({
     }
     return out
     // `readyKey` stands for `entries`.
-  }, [seats, readyKey, anchorEnds, list, anchors, hidden, short])
+  }, [seats, readyKey, anchorEnds, shown, shownAt, entriesIn, hidden, short])
   const last = useRef<{ cords: typeof cords; world: number[] } | null>(null)
   useFrame(() => {
     if (!store || !deviceId) return
