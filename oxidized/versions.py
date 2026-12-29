@@ -134,7 +134,9 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
                     backups[full] = backup_time(node)
                     good[full] = good_backup(node)
         except OxidizedError as exc:
-            log.warning("oxidized %s: no node list for the version read: %s", conn.name, exc)
+            # Only its type: the text can have some of what Oxidized answered.
+            log.warning("oxidized %s: no node list for the version read: %s", conn.name,
+                        type(exc).__name__)
             return 0
     now = now or timezone.now()
     changed = 0
@@ -165,7 +167,8 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
         try:
             text = client.fetch(link.node_name, link.node_group)
         except OxidizedError as exc:
-            log.info("oxidized %s: %s not read: %s", conn.name, link.full_name, exc)
+            log.info("oxidized %s: %s not read: %s", conn.name, link.full_name,
+                     type(exc).__name__)
             if judged:
                 rules.later(link)
             continue
