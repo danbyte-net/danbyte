@@ -33,7 +33,7 @@ The endpoints behind [cables](../../dcim/cabling.md), [interfaces](../../dcim/in
 | Call | What it does |
 |---|---|
 | `/api/cable-types/` | [Cable types](../../dcim/cable-types.md). Deleting one that is in use answers 409 |
-| `GET /api/cable-types/search/?q=cat6a blue 2` | A row for each part, color and length that fits, best first. `limit` is 50, at most 100. `usable_at=<site>` leaves out those of other sites |
+| `GET /api/cable-types/search/?q=cat6a blue 2` | A row for each part, color and length that fits, best first. `limit` is 50, at most 100. `port=interface:<id>`, once for each port of the cable, leaves out types that are local to a site no end is at |
 
 ```json
 {"name": "Cat6A patch", "medium": "cat6a", "outer_diameter_mm": 5.8, "min_bend_mm": 24,

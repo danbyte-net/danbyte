@@ -337,6 +337,34 @@ class SiteTests(_Base):
         self.patch(f"/api/cable-types/{t['id']}/", 400, owning_site_id=str(self.site_b.pk))
         self.patch(f"/api/cable-types/{t['id']}/", owning_site_id=str(self.site.pk))
 
+    def test_the_search_for_two_ends(self):
+        """Either end's site may own the type, as saving the cable allows."""
+        def found(*ports):
+            q = "&".join(f"port=interface:{p.pk}" for p in ports)
+            return {r["label"] for r in self.ok(
+                self.client.get(f"/api/cable-types/search/?{q}"))["results"]}
+        p, b = self.ports, self.b
+        self.make_type("Global")
+        self.assertEqual(found(), {"Global", "Local"})
+        self.assertEqual(found(p[0]), {"Global"})
+        self.assertEqual(found(p[0], p[1]), {"Global"})
+        self.assertEqual(found(p[0], b[0]), {"Global", "Local"})
+        for bad in ("interface", "interface:x", f"cabinet:{p[0].pk}"):
+            self.ok(self.client.get("/api/cable-types/search/", {"port": bad}), 400)
+        # With separation off a local type goes anywhere.
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = False
+        dep.save()
+        self.assertEqual(found(p[0]), {"Global", "Local"})
+
+    def test_a_port_of_another_tenant_says_nothing(self):
+        site = Site.objects.create(tenant=self.other, name="X")
+        d = Device.objects.create(tenant=self.other, name="x", site=site)
+        port = Interface.objects.create(device=d, name="p")
+        rows = self.ok(self.client.get(
+            f"/api/cable-types/search/?port=interface:{port.pk}"))["results"]
+        self.assertEqual(rows, [])
+
     def test_the_search_for_one_site(self):
         self.make_type("Global")
         rows = self.ok(self.client.get(

@@ -8839,6 +8839,14 @@ paths:
           type: integer
         description: At most 100, 50 without.
       - in: query
+        name: port
+        schema:
+          type: array
+          items:
+            type: string
+        description: A port of the cable, as interface:<id>. With one or more, only
+          the types a cable between them may have.
+      - in: query
         name: q
         schema:
           type: string

@@ -473,6 +473,10 @@ export function CableForm({
         <CableTypePicker
           value={cableType}
           onPick={pickType}
+          // Many at once is one device to one device: a pair says it all.
+          ports={
+            bulk ? pairs.slice(0, 1).flatMap((p) => [p.a, p.b]) : [...a, ...b]
+          }
           error={fieldErrors.cable_type_id}
         />
         {/* A label names one cable, so it has no place on many. */}

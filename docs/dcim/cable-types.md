@@ -52,6 +52,6 @@ The cable's page says where each size is from. Without one, Danbyte draws the ca
 
 A type that cables use can't be deleted. The message says how many there are. Open its **Cables** tab, tick them, and give them another type first.
 
-With [site separation](../access/site-separation.md) on, a site can have [its own cable types](../access/local-catalogs.md).
+With [site separation](../access/site-separation.md) on, a site can have [its own cable types](../access/local-catalogs.md). The form offers only those that one of the two ends may use.
 
 Use the API: [Cables and interfaces API](../reference/api/cabling.md#cable-types).

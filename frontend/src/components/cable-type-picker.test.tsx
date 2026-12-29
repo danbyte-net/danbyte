@@ -116,6 +116,28 @@ describe("CableTypePicker", () => {
     )
   })
 
+  it("asks for types the cable's ends may have", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CableTypePicker
+          value={null}
+          onPick={picked}
+          ports={[
+            { kind: "interface", id: "i1" },
+            { kind: "front_port", id: "f1" },
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    fireEvent.click(screen.getByRole("combobox", { name: "Cable type" }))
+    await screen.findByText("Last used")
+    const url = new URL(apiMock.mock.calls[0][0], "http://x")
+    expect(url.searchParams.getAll("port")).toEqual([
+      "interface:i1",
+      "front_port:f1",
+    ])
+  })
+
   it("offers no empty choice while something is typed", async () => {
     show()
     fireEvent.click(screen.getByRole("combobox", { name: "Cable type" }))
