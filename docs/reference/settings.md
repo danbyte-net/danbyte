@@ -243,7 +243,8 @@ Only for a copy of the library on your own network:
 | Variable | What it is |
 |---|---|
 | `MODEL_PACK_CATALOG_URL` | The address of `packs.json`. Copy `catalog.json`, `community.json`, `packs/` and `community/` beside it. Empty turns the library off |
-| `MODEL_PACK_ALLOWED_HOSTS` | Hosts that packs may come from, with commas. Replaces `danbyte-net.github.io`, so name that too if you still want it |
+| `MODEL_PACK_BACKUP_URL` | A second address with the same files, used when the first doesn't answer. Danbyte's own library has one. Yours has none until you name it here |
+| `MODEL_PACK_ALLOWED_HOSTS` | Hosts that packs may come from, with commas. Replaces `library.danbyte.net` and `danbyte-net.github.io`, so name those too if you still want them |
 | `MODEL_PACK_SOURCE_URL` | One more address that is allowed. At first the releases on GitHub |
 | `MODEL_PACK_REDIRECT_HOSTS` | Hosts that a download may be sent on to. At first those of GitHub |
 

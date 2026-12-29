@@ -78,8 +78,28 @@ def source_url() -> str:
     return str(getattr(settings, "MODEL_PACK_SOURCE_URL", "") or "")
 
 
+def backup_url() -> str:
+    """The library's second address, if it has one that may be used."""
+    url = str(getattr(settings, "MODEL_PACK_BACKUP_URL", "") or "")
+    return "" if not url or source_refusal(url) else url
+
+
 def catalog_url() -> str:
-    return str(getattr(settings, "MODEL_PACK_CATALOG_URL", "") or "")
+    """The library's address. The second one when only that is allowed: an
+    installation with its own MODEL_PACK_ALLOWED_HOSTS may not name the first."""
+    url = str(getattr(settings, "MODEL_PACK_CATALOG_URL", "") or "")
+    if url and source_refusal(url):
+        return backup_url() or url
+    return url
+
+
+def backup_of(url: str) -> str | None:
+    """The same file of the library at its second address."""
+    first, second = catalog_url(), backup_url()
+    if not first or not second or first == second:
+        return None
+    base = urljoin(first, ".")
+    return urljoin(second, ".") + url[len(base):] if url.startswith(base) else None
 
 
 def allowed_hosts() -> list[str]:
@@ -513,9 +533,33 @@ class _Failed(Exception):
         self.status = status
 
 
+#: How long the library's first address is left alone after it didn't answer.
+FIRST_DOWN_SECONDS = 5 * 60
+_FIRST_DOWN = "model-pack-library:first-down"
+
+
 def _get(url: str, accept: str):
-    """GET ``url`` under the pack URL guards, following allowed redirects;
-    the open 200 response (the caller closes it)."""
+    """GET ``url`` under the pack URL guards; the open 200 response (the
+    caller closes it). A file of the library comes from its second address
+    when the first doesn't have it or doesn't answer."""
+    from django.core.cache import cache
+
+    other = backup_of(url)
+    if other is None:
+        return _get_one(url, accept)
+    urls = [other, url] if cache.get(_FIRST_DOWN) else [url, other]
+    try:
+        return _get_one(urls[0], accept)
+    except (_Failed, *NETWORK_ERRORS) as exc:
+        if urls[0] == url and not isinstance(exc, _Failed):
+            cache.set(_FIRST_DOWN, True, FIRST_DOWN_SECONDS)
+        try:
+            return _get_one(urls[1], accept)
+        except (_Failed, *NETWORK_ERRORS):
+            raise exc from None
+
+
+def _get_one(url: str, accept: str):
     from core.ssrf import safe_get
 
     for hop in range(MAX_REDIRECTS + 1):

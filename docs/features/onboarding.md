@@ -35,7 +35,7 @@ These are the only connections that Danbyte makes without you giving it an addre
 | What for | Where | **Offline** stops it |
 |---|---|---|
 | New releases | `api.github.com` | Yes |
-| Device library | `danbyte-net.github.io`, `github.com` | Yes |
+| Device library | `library.danbyte.net`, or `danbyte-net.github.io` when that doesn't answer. `github.com` | Yes |
 | Maps, from each person's browser | `openstreetmap.org`, Esri for satellite | No. Use a server of your own under [**Settings → Devices & maps → Site map**](../reference/app-settings.md#devices-raster-tiles) |
 | A daily check of links in documents | The linked pages | No |
 | Finding an address on the map, when somebody asks | `nominatim.openstreetmap.org` | No |

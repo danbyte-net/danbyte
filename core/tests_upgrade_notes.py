@@ -306,7 +306,8 @@ class RealNotesTests(APITestCase):
         self.assertEqual(note.platforms, ("systemd",))
         template = (Path(settings.BASE_DIR) / "deploy/nginx/danbyte.prod.conf.template").read_text()
         new = re.search(r'add_header Content-Security-Policy "[^"]*" always;', template).group(0)
-        new = new.replace(f" {un._LIBRARY_HOST}", "")  # added later, after these
+        for later in ("https://library.danbyte.net", un._LIBRARY_HOST):
+            new = new.replace(f" {later}", "")
         old = new.replace(" https://services.nvd.nist.gov https://api.first.org"
                           " https://api.osv.dev", "")
         self.assertNotEqual(old, new)

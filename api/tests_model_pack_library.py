@@ -7,6 +7,7 @@ import json
 import os
 from unittest import mock
 
+import requests
 from django.conf import settings
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
@@ -275,13 +276,93 @@ class DefaultsTests(_AppBase):
         if os.getenv("MODEL_PACK_CATALOG_URL") is not None or os.getenv(
                 "MODEL_PACK_ALLOWED_HOSTS") is not None:
             self.skipTest("set in the environment")
-        url = "https://danbyte-net.github.io/device-library/packs.json"
-        with override_settings(MODEL_PACK_CATALOG_URL=url):
-            self.assertIsNone(mpi.url_refusal(url))
-            self.assertIsNone(mpi.url_refusal(
-                "https://danbyte-net.github.io/device-library/packs/a-1.0.0.zip"))
+        with override_settings(MODEL_PACK_CATALOG_URL=PUBLIC):
+            for url in (PUBLIC, BACKUP):
+                self.assertIsNone(mpi.url_refusal(url))
+                self.assertIsNone(mpi.url_refusal(url.replace("packs.json", "packs/a.zip")))
             self.assertIsNotNone(mpi.url_refusal("https://evil.example.com/a.zip"))
-        self.assertEqual(settings.MODEL_PACK_ALLOWED_HOSTS, ["danbyte-net.github.io"])
+        self.assertEqual(settings.MODEL_PACK_ALLOWED_HOSTS,
+                         ["library.danbyte.net", "danbyte-net.github.io"])
+        if os.getenv("MODEL_PACK_BACKUP_URL") is None:
+            self.assertEqual(settings.MODEL_PACK_BACKUP_URL, BACKUP)
+
+
+PUBLIC = "https://library.danbyte.net/packs.json"
+BACKUP = "https://danbyte-net.github.io/device-library/packs.json"
+
+
+@override_settings(MODEL_PACK_SOURCE_URL="", MODEL_PACK_REDIRECT_HOSTS=[],
+                   MODEL_PACK_ALLOWED_HOSTS=["library.danbyte.net", "danbyte-net.github.io"],
+                   MODEL_PACK_CATALOG_URL=PUBLIC, MODEL_PACK_BACKUP_URL=BACKUP)
+class SecondAddressTests(SimpleTestCase):
+    """The library's second address stands in when the first doesn't answer."""
+
+    zip = "https://library.danbyte.net/packs/a%20b-1.0.0.zip"
+    other = "https://danbyte-net.github.io/device-library/packs/a%20b-1.0.0.zip"
+
+    def setUp(self):
+        cache.delete(mpi._FIRST_DOWN)
+        self.addCleanup(cache.delete, mpi._FIRST_DOWN)
+        off = mock.patch("api.devicetype_import.airgap_refusal", return_value=None)
+        off.start()
+        self.addCleanup(off.stop)
+
+    def get(self, url, *answers):
+        with mock.patch("core.ssrf.safe_get", side_effect=list(answers)) as g:
+            try:
+                got = mpi._get(url, "*/*")
+            except Exception as exc:  # noqa: BLE001 - the test looks at it
+                got = exc
+        return got, [c.args[0] for c in g.call_args_list]
+
+    def test_the_first_answers(self):
+        got, asked = self.get(self.zip, _Resp(200, b"x"))
+        self.assertEqual((got.status_code, asked), (200, [self.zip]))
+
+    def test_the_second_answers_and_is_asked_first_for_a_while(self):
+        got, asked = self.get(self.zip, requests.ConnectionError("down"), _Resp(200, b"x"))
+        self.assertEqual((got.status_code, asked), (200, [self.zip, self.other]))
+        got, asked = self.get(self.zip, _Resp(200, b"x"))
+        self.assertEqual((got.status_code, asked), (200, [self.other]))
+        got, asked = self.get(self.zip, _Resp(503), _Resp(200, b"x"))
+        self.assertEqual((got.status_code, asked), (200, [self.other, self.zip]))
+
+    def test_an_error_page_is_no_answer(self):
+        got, asked = self.get(self.zip, _Resp(503), _Resp(200, b"x"))
+        self.assertEqual((got.status_code, asked), (200, [self.zip, self.other]))
+        self.assertIsNone(cache.get(mpi._FIRST_DOWN))
+
+    def test_the_first_error_is_the_one_told(self):
+        got, asked = self.get(self.zip, _Resp(503), _Resp(404))
+        self.assertIn("503", str(got))
+        self.assertEqual(len(asked), 2)
+
+    def test_only_files_of_the_library_have_one(self):
+        self.assertEqual(mpi.backup_of(self.zip), self.other)
+        self.assertIsNone(mpi.backup_of(self.other))
+        self.assertIsNone(mpi.backup_of("https://library.danbyte.net.example.com/packs/a.zip"))
+        got, asked = self.get(self.other, _Resp(404))
+        self.assertEqual(len(asked), 1)
+
+    def test_a_library_of_your_own_has_none(self):
+        with override_settings(MODEL_PACK_CATALOG_URL="https://lib.example.com/packs.json",
+                               MODEL_PACK_ALLOWED_HOSTS=["lib.example.com"],
+                               MODEL_PACK_BACKUP_URL=""):
+            got, asked = self.get("https://lib.example.com/packs/a.zip", _Resp(503))
+        self.assertIn("503", str(got))
+        self.assertEqual(len(asked), 1)
+
+    def test_a_second_address_must_be_allowed(self):
+        with override_settings(MODEL_PACK_ALLOWED_HOSTS=["library.danbyte.net"]):
+            self.assertEqual(mpi.backup_url(), "")
+            self.assertIsNone(mpi.backup_of(self.zip))
+
+    def test_an_installation_that_only_allows_the_second(self):
+        # Its MODEL_PACK_ALLOWED_HOSTS is from before the first existed.
+        with override_settings(MODEL_PACK_ALLOWED_HOSTS=["danbyte-net.github.io"]):
+            self.assertEqual(mpi.catalog_url(), BACKUP)
+            got, asked = self.get(mpi.catalog_url(), _Resp(200, b"x"))
+        self.assertEqual(asked, [BACKUP])
 
 
 @override_settings(MODEL_PACK_SOURCE_URL="", MODEL_PACK_ALLOWED_HOSTS=["lib.example.com"],

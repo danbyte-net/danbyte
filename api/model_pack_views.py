@@ -464,7 +464,7 @@ class ModelPackViewSet(viewsets.GenericViewSet):
                      "fetched_at": data["fetched_at"], "types": len(cl.library(data).rows),
                      "packs": lib.annotate(tenant, data["packs"], urls=True)}
         kinds = allowed_kinds(self.request.user, tenant)
-        return {"catalog_url": mpi.catalog_url(), "offer": offer,
+        return {"catalog_url": mpi.catalog_url(), "backup_url": mpi.backup_url(), "offer": offer,
                 "can_install": mpi.may_install(self.request.user, tenant),
                 "can_add": [k for k, v in cl.KIND_FOR_IMPORT.items() if v in kinds]}
 

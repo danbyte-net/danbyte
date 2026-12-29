@@ -22,7 +22,7 @@ export const OUTBOUND: OutboundCall[] = [
   },
   {
     label: "Device library",
-    host: "danbyte-net.github.io, github.com",
+    host: "library.danbyte.net, danbyte-net.github.io, github.com",
     offline: true,
     info: "When someone browses or installs packs. Offline, packs are uploaded as a .zip.",
   },

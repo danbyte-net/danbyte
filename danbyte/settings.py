@@ -830,7 +830,7 @@ DEVICE_MODEL_MAX_BYTES = int(os.getenv("DEVICE_MODEL_MAX_BYTES", str(25 * 1024 *
 # (keep it at or under nginx client_max_body_size: 512m, 100m on Docker), and
 # where a download may come from: a URL under MODEL_PACK_SOURCE_URL, or any
 # https URL on a host in MODEL_PACK_ALLOWED_HOSTS (comma-separated; the public
-# device library's host by default). A download may redirect only to those, or
+# device library's two hosts by default). A download may redirect only to those, or
 # to a host in MODEL_PACK_REDIRECT_HOSTS (GitHub's release-asset hosts by
 # default).
 MODEL_PACK_MAX_BYTES = int(os.getenv("MODEL_PACK_MAX_BYTES", str(512 * 1024 * 1024)))
@@ -838,7 +838,8 @@ MODEL_PACK_SOURCE_URL = os.getenv(
     "MODEL_PACK_SOURCE_URL", "https://github.com/danbyte-net/device-models/releases/download/")
 MODEL_PACK_ALLOWED_HOSTS = [
     h.strip().lower() for h in os.getenv(
-        "MODEL_PACK_ALLOWED_HOSTS", "danbyte-net.github.io").split(",") if h.strip()]
+        "MODEL_PACK_ALLOWED_HOSTS", "library.danbyte.net,danbyte-net.github.io",
+    ).split(",") if h.strip()]
 MODEL_PACK_REDIRECT_HOSTS = [
     h.strip().lower() for h in os.getenv(
         "MODEL_PACK_REDIRECT_HOSTS",
@@ -849,8 +850,14 @@ MODEL_PACK_REDIRECT_HOSTS = [
 # it lists can be installed with the pack that needs it. Under
 # MODEL_PACK_SOURCE_URL or on an allowed host, like a pack URL. Empty: no
 # catalog and nothing to browse.
-MODEL_PACK_CATALOG_URL = os.getenv(
-    "MODEL_PACK_CATALOG_URL", "https://danbyte-net.github.io/device-library/packs.json")
+_PUBLIC_LIBRARY = "https://library.danbyte.net/packs.json"
+MODEL_PACK_CATALOG_URL = os.getenv("MODEL_PACK_CATALOG_URL", _PUBLIC_LIBRARY)
+# A second address with the same files, for when the first doesn't answer. The
+# public library has one. A library of your own has none unless you name it.
+MODEL_PACK_BACKUP_URL = os.getenv(
+    "MODEL_PACK_BACKUP_URL",
+    "https://danbyte-net.github.io/device-library/packs.json"
+    if MODEL_PACK_CATALOG_URL == _PUBLIC_LIBRARY else "")
 # Largest vulnerability data file an admin may upload (#451): NVD feeds, OSV
 # zips, KEV, EPSS. Keep it at or under nginx client_max_body_size (512m).
 VULN_IMPORT_MAX_BYTES = int(
