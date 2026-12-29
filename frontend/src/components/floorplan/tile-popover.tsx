@@ -789,6 +789,7 @@ export function TilePopover({
         />
       </PopoverAnchor>
       <PopoverContent
+        data-selection-card=""
         side={target?.below ? "bottom" : "top"}
         align="start"
         sideOffset={12}

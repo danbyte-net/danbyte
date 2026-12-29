@@ -46,6 +46,8 @@ import {
 import type { MappedPortPick } from "./device-model-port-markers"
 import { BayHits } from "./bay-hits"
 import { CameraRig } from "./camera-rig"
+import { useEscapeLadder } from "./escape"
+import { ViewControl } from "./view-control"
 import { MotionScope, useMotionState } from "./part-motion"
 import { viewShot } from "./part-rig"
 import { PortPickPrecedence } from "./port-pick"
@@ -543,6 +545,14 @@ export default function ModelViewer(props: ModelViewerProps) {
     [deviceId, props.model.url, props.stackView, props.openView, pickBay]
   )
 
+  const [view] = useState(() => new ViewControl())
+  useEscapeLadder({
+    clear: () => {
+      setSelection(null)
+      return !!selection
+    },
+  })
+
   const pickers: Pickers = {
     selection,
     onSelectPort: (pk) => {
@@ -592,6 +602,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           target={[0, 0, 0]}
           keyboard={false}
           floor={false}
+          view={view}
           minDistance={0.005}
           minNear={0.0005}
         />

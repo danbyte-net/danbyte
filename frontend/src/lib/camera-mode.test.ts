@@ -1,26 +1,57 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { CAMERA_MODE_KEY, readCameraMode, setCameraMode } from "./camera-mode"
+import {
+  CAMERA_MODE_KEY,
+  DRAG_MOVES_KEY,
+  readCameraMode,
+  readDragMoves,
+  resetCameraMode,
+  setCameraMode,
+  setDragMoves,
+} from "./camera-mode"
 
+beforeEach(() => {
+  window.localStorage.clear()
+  resetCameraMode()
+})
 afterEach(() => {
-  setCameraMode("orbit")
   vi.restoreAllMocks()
 })
 
 describe("camera mode", () => {
-  it("orbits by default and keeps a pick in this browser", () => {
-    expect(readCameraMode()).toBe("orbit")
-    setCameraMode("pan")
-    expect(readCameraMode()).toBe("pan")
-    expect(window.localStorage.getItem(CAMERA_MODE_KEY)).toBe("pan")
+  it("selects by default and keeps a choice in this browser", () => {
+    expect(readCameraMode()).toBe("select")
+    setCameraMode("look")
+    resetCameraMode()
+    expect(readCameraMode()).toBe("look")
+  })
+
+  it("keeps a saved Pan as what a drag does", () => {
+    window.localStorage.setItem(CAMERA_MODE_KEY, "pan")
+    expect(readDragMoves()).toBe(true)
+    expect(readCameraMode()).toBe("select")
+    // Kept over the next mode change and the next visit.
+    setCameraMode("look")
+    resetCameraMode()
+    expect(readDragMoves()).toBe(true)
+    setDragMoves(false)
+    resetCameraMode()
+    expect(readDragMoves()).toBe(false)
+  })
+
+  it("offers it to nobody who never had it", () => {
+    window.localStorage.setItem(CAMERA_MODE_KEY, "orbit")
+    expect(readCameraMode()).toBe("select")
+    expect(readDragMoves()).toBeNull()
+    expect(window.localStorage.getItem(DRAG_MOVES_KEY)).toBeNull()
   })
 
   it("still switches when storage is blocked", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked")
     })
-    setCameraMode("pan")
-    expect(readCameraMode()).toBe("pan")
+    setCameraMode("look")
+    expect(readCameraMode()).toBe("look")
   })
 })

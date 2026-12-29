@@ -12,14 +12,12 @@ import {
 import type { ScenePayload, SceneWall } from "./world"
 
 import { roomLook } from "./room-look"
+import { SELECTION_COLOR } from "./selection-outline"
 
 /** X-ray default: lighter than the floor slab. A 0.15-alpha ghost of the
  * floor's own hex composites to the floor's own color - literally invisible
  * on the dark theme - so the ghost gets a tint the ground doesn't have. */
 const GHOST_COLOR = "#52525b"
-
-/** The selection blue racks wear (rack-mesh FRAME_SELECTED). */
-const SELECTED_COLOR = "#0ea5e9"
 
 /**
  * One wall polyline as solid boxes with door gaps and lintels - the 3D read
@@ -125,13 +123,7 @@ export function WallMesh({
                 OPAQUE define always matches the mode. */}
             <meshStandardMaterial
               key={ghost ? "ghost" : "solid"}
-              color={
-                selected
-                  ? SELECTED_COLOR
-                  : ghost && !wall.color
-                    ? GHOST_COLOR
-                    : tint
-              }
+              color={ghost && !wall.color ? GHOST_COLOR : tint}
               roughness={0.92}
               transparent={ghost}
               opacity={ghost ? 0.3 : 1}
@@ -140,9 +132,9 @@ export function WallMesh({
             {!ghost && edges[i] && (
               <lineSegments geometry={edges[i]!} raycast={() => null}>
                 <lineBasicMaterial
-                  color={selected ? SELECTED_COLOR : look.wallEdge}
+                  color={selected ? SELECTION_COLOR : look.wallEdge}
                   transparent
-                  opacity={0.7}
+                  opacity={selected ? 1 : 0.7}
                 />
               </lineSegments>
             )}

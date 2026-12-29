@@ -12,6 +12,7 @@ import { DeviceInstances } from "./device-instances"
 import { DeviceMesh } from "./device-mesh"
 import { SideStripMesh } from "./side-strip-mesh"
 import { RackRuler } from "./rack-ruler"
+import { SelectionOutline } from "./selection-outline"
 import type { PortLabelSource } from "@/lib/api"
 import { FaceLabel } from "./text-sprite"
 import { RackKitFar, RackKitShell } from "./rack-kit"
@@ -69,7 +70,6 @@ export const CHECK_COLOR: Record<string, string> = {
 
 const FRAME_COLOR = "#18181b"
 const FRAME_HOVER = "#3f3f46"
-const FRAME_SELECTED = "#0ea5e9"
 
 const WHITE = new THREE.Color("#ffffff")
 
@@ -80,23 +80,20 @@ function lighter(hex: string): string {
 }
 
 /**
- * A cabinet body's colour: the selection blue while it is selected - or
- * pointed at from the plan's rack table - else its Color by tint (#247), a
- * shade lighter under the pointer, else painted steel.
+ * A cabinet body's colour: its Color by tint (#247), a shade lighter under
+ * the pointer, else painted steel. Selected - or pointed at from the plan's
+ * rack table - it keeps it: an outline says so (selection-outline).
  */
 export function rackFrameColor({
   tint,
-  selected,
   hovered,
   base,
 }: {
   tint: string | null | undefined
-  selected: boolean
   hovered: boolean
   /** The rack's own colour (its Look); left out, painted steel. */
   base?: string | null
 }): string {
-  if (selected) return FRAME_SELECTED
   if (tint) return hovered ? lighter(tint) : tint
   if (base) return hovered ? lighter(base) : base
   return hovered ? FRAME_HOVER : FRAME_COLOR
@@ -336,7 +333,6 @@ export function RackMesh({
   const look = rack.look ?? LEGACY_LOOK
   const frameColor = rackFrameColor({
     tint,
-    selected: rackSelected || highlighted,
     hovered: hovered && !ghosted,
     base: rack.look ? look.colour : null,
   })
@@ -764,6 +760,9 @@ export function RackMesh({
             />
           )
         })}
+      {(rackSelected || highlighted) && !dimmed && (
+        <SelectionOutline w={width} h={height} d={depth} />
+      )}
       {beacon && !dimmed && (
         // raycast disabled - decoration must never steal the rack's clicks.
         <mesh position={[0, height + 0.03, 0]} raycast={() => null}>

@@ -714,11 +714,8 @@ export function DeviceMesh({
   useStackSelect(stack?.id, selected)
   const lit = hovered || stackLook !== null
 
-  const bodyColor = selected
-    ? DEVICE_SELECTED
-    : lit && !ghosted
-      ? "#71717a"
-      : dev.role_color || DEVICE_FALLBACK
+  const bodyColor =
+    lit && !ghosted ? "#71717a" : dev.role_color || DEVICE_FALLBACK
 
   // Both SHARED across every device of the same size - see the caches above.
   // The edge line is drawn for every solid device, not just the selected one:

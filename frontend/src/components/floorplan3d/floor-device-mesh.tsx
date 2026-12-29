@@ -370,11 +370,8 @@ function PlacedDevice({
     : check
       ? (CHECK_COLOR[check] ?? DEVICE_EDGE)
       : DEVICE_EDGE
-  const body = selected
-    ? DEVICE_SELECTED
-    : hovered && !ghosted
-      ? "#71717a"
-      : dev.role_color || DEVICE_FALLBACK
+  const body =
+    hovered && !ghosted ? "#71717a" : dev.role_color || DEVICE_FALLBACK
   const name = tile.label || dev.name
   const at = new THREE.Vector3()
   const turn = new THREE.Quaternion()
