@@ -56,7 +56,7 @@ TYPE_FIELDS = (
     "name", "model", "part_number", "u_height", "rack_width", "is_full_depth",
     "airflow", "cooling_method", "heat_output_w", "weight", "weight_unit",
     "subdevice_role", "exclude_from_utilization", "width_mm", "height_mm",
-    "depth_mm", "din_profiles", "din_rail_mm", "description",
+    "depth_mm", "din_profiles", "din_rail_mm", "camera", "description",
 )
 
 # Component templates: bundle key → (device-type relation, exported fields).
