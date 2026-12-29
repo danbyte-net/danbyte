@@ -335,7 +335,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 
 - All trays of a room are drawn together as instanced meshes, a handful of draw calls however long they are (`tray-mesh.tsx`). `tray-basket.ts` works out where each wire goes and has no
   drawing code, so it can be tested alone.
-- A tray is drawn in pieces of 3 m: wires within 12 m, four rails with rungs within 34 m, and a flat band beyond (5 m and 16 m at low quality, and there a band has no supports). Further off a wire is thinner than a pixel.
+- A tray is drawn in pieces of 3 m: wires within 12 m, four rails with rungs within 34 m, and a flat band beyond (8 m and 24 m at medium quality, 5 m and 16 m at low, and there a band has no supports). Further off a wire is thinner than a pixel.
 - A side wire is left out where it would cross the inside of another tray at the same height. That one rule opens corners, tees and crossings at any angle. Trays at different heights
   don't touch each other.
 - The wires cast no shadow, because they are thinner than a point of the shadow map and would leave a row of specks. A strip as wide as the tray casts it.

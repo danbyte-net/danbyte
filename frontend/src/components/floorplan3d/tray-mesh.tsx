@@ -5,6 +5,7 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 
 import { useTheme } from "@/components/theme-provider"
+import type { RenderQuality } from "@/lib/render-quality"
 
 import { isCameraMoving } from "./camera-motion"
 import { roomLook } from "./room-look"
@@ -21,14 +22,21 @@ const TRAY_HOVER = "#7dd3fc"
 /** Wires within the first distance (m), rails within the second, a flat
  * band beyond. A piece goes back only `LEAVE` times as far out, so an orbit
  * on the border doesn't switch back and forth. */
-const TIERS_M = [12, 34]
-/** The same at low quality, where the wires would cost the most time. */
-const TIERS_LOW_M = [5, 16]
+const TIERS_M: Record<RenderQuality, [number, number]> = {
+  high: [12, 34],
+  medium: [8, 24],
+  low: [5, 16],
+  flat: [5, 16],
+}
 const LEAVE = 1.2
 type Tier = 0 | 1 | 2
 
-export function trayTier(distance: number, now: Tier, low = false): Tier {
-  const tiers = low ? TIERS_LOW_M : TIERS_M
+export function trayTier(
+  distance: number,
+  now: Tier,
+  quality: RenderQuality
+): Tier {
+  const tiers = TIERS_M[quality]
   const within = (i: 0 | 1) => distance < tiers[i] * (now <= i ? LEAVE : 1)
   return within(0) ? 0 : within(1) ? 1 : 2
 }
@@ -56,15 +64,15 @@ const rodGeometry = () => new THREE.CylinderGeometry(1, 1, 1, 4, 1, true)
 const LAYERS = ["rods", "hoops", "bands", "posts", "bars"] as const
 type Layer = (typeof LAYERS)[number]
 
-/** What a piece puts in a layer at its distance. Low quality leaves out the
- * supports of a tray drawn as a band. */
+/** What a piece puts in a layer at its distance. Below high quality a tray
+ * drawn as a band has no supports. */
 function layerOf(
   p: TrayPiece,
   layer: Layer,
   tier: Tier,
-  low: boolean
+  quality: RenderQuality
 ): number[] {
-  if (low && tier === 2 && layer !== "bands") return []
+  if (quality !== "high" && tier === 2 && layer !== "bands") return []
   if (layer === "posts") return p.posts.data
   if (layer === "bars") return p.bars.data
   if (layer === "hoops") return tier === 0 ? p.near.hoops.data : []
@@ -103,12 +111,12 @@ export function TrayBaskets({
   walls,
   racks,
   selectedId = null,
-  low = false,
+  quality,
   onSelect,
 }: Omit<TrayRoom, "openId"> & {
   selectedId?: string | null
-  /** Low quality: fewer wires, simpler light. */
-  low?: boolean
+  /** Below high: fewer wires, simpler light. */
+  quality: RenderQuality
   onSelect?: (trayId: string) => void
 }) {
   const afar = roomLook(useTheme().theme === "dark").trayAfar
@@ -122,9 +130,10 @@ export function TrayBaskets({
       rod: rodGeometry(),
       hoop: hoopGeometry(),
       box: new THREE.BoxGeometry(1, 1, 1),
-      steel: low
-        ? new THREE.MeshLambertMaterial()
-        : new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }),
+      steel:
+        quality === "high"
+          ? new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 })
+          : new THREE.MeshLambertMaterial(),
       // Drawn into the shadow map only.
       shade: new THREE.MeshBasicMaterial({
         colorWrite: false,
@@ -133,7 +142,7 @@ export function TrayBaskets({
       // Not drawn, still under the pointer.
       hit: new THREE.MeshBasicMaterial({ visible: false }),
     }),
-    [low]
+    [quality]
   )
   useEffect(
     () => () => {
@@ -159,7 +168,7 @@ export function TrayBaskets({
         (n, p) =>
           n +
           Math.max(
-            ...([0, 1, 2] as const).map((t) => layerOf(p, l, t, low).length)
+            ...([0, 1, 2] as const).map((t) => layerOf(p, l, t, quality).length)
           ) /
             16,
         0
@@ -201,7 +210,7 @@ export function TrayBaskets({
     shade.instanceMatrix.array.set(shades.data)
     shade.count = shades.count
     return { layers, hit, shade }
-  }, [low, pieces, runs, shared])
+  }, [quality, pieces, runs, shared])
   useEffect(
     () => () => {
       for (const l of LAYERS) drawn.layers[l].dispose()
@@ -230,7 +239,7 @@ export function TrayBaskets({
           c.y - p.centre[1],
           c.z - p.centre[2]
         )
-        const next = trayTier(d, tiers.current[i], low)
+        const next = trayTier(d, tiers.current[i], quality)
         if (next !== tiers.current[i]) {
           tiers.current[i] = next
           changed = true
@@ -249,7 +258,7 @@ export function TrayBaskets({
       ))
       let n = 0
       pieces.forEach((p, i) => {
-        const data = layerOf(p, l, tiers.current[i], low)
+        const data = layerOf(p, l, tiers.current[i], quality)
         const id = trays[p.tray].id
         tint.set(
           l === "posts" || l === "bars"
