@@ -63,6 +63,13 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
+from .software_files import (
+    checksum_type,
+    clean_checksum,
+    validate_checksum,
+    validate_file_address,
+    validate_notes_url,
+)
 from .software_versions import validate_version_pattern
 from .spdx import validate_license_expression
 from .speed import normalize_speed
@@ -8186,6 +8193,97 @@ class Platform(NumIdMixin, TimestampedModel, LifecycleMixin, TaggableMixin):
 
     def __str__(self) -> str:
         return self.name
+
+
+class PlatformVersion(TimestampedModel):
+    """A software version of a platform (#395): whether it is approved, and
+    where its file is. Danbyte keeps the address as text and never opens it."""
+
+    APPROVED = "approved"
+    NOT_APPROVED = "not_approved"
+    STATUS_CHOICES = [(APPROVED, "Approved"), (NOT_APPROVED, "Not approved")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="platform_versions"
+    )
+    platform = models.ForeignKey(
+        Platform, on_delete=models.CASCADE, related_name="versions"
+    )
+    version = models.CharField(max_length=64)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=NOT_APPROVED)
+    checksum = models.CharField(max_length=128, blank=True, default="",
+                                validators=[validate_checksum])
+    file_address = models.CharField(max_length=1000, blank=True, default="",
+                                    validators=[validate_file_address])
+    release_notes_url = models.URLField(max_length=500, blank=True, default="",
+                                        validators=[validate_notes_url])
+    note = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["version"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["platform", "version"], name="uniq_platformversion_platform_version"
+            )
+        ]
+
+    @property
+    def checksum_type(self) -> str:
+        return checksum_type(self.checksum)
+
+    def save(self, *args, **kwargs):
+        self.checksum = clean_checksum(self.checksum)
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.platform} {self.version}"
+
+
+class PlatformTarget(TimestampedModel):
+    """The version some of a platform's devices should run (#395), instead of
+    the platform's own ``target_version``: those of a device type, a role, a
+    site, or where all the given ones fit. ``api.software_target`` says which
+    one counts.
+
+    A target goes with its site, role or type. Emptying the field instead
+    would make it count for more devices than somebody chose."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="platform_targets"
+    )
+    platform = models.ForeignKey(
+        Platform, on_delete=models.CASCADE, related_name="targets"
+    )
+    device_type = models.ForeignKey(
+        "DeviceType", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+    )
+    role = models.ForeignKey(
+        "DeviceRole", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+    )
+    site = models.ForeignKey(
+        "Site", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+    )
+    version = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["version"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["platform", "device_type", "role", "site"],
+                name="uniq_platformtarget_match", nulls_distinct=False,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(device_type__isnull=False)
+                | models.Q(role__isnull=False) | models.Q(site__isnull=False),
+                name="platformtarget_not_empty",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        fits = [str(o) for o in (self.device_type, self.role, self.site) if o]
+        return f"{self.platform} {self.version} ({', '.join(fits)})"
 
 
 # ─── Applications and installed software (#436) ─────────────────────────────
