@@ -125,6 +125,42 @@ export function DisplayMenu({
   prefs: PlanViewPrefs
 }) {
   const [tab, setTab] = useState<DisplayTab>(readDisplayTab)
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <BarMenuTrigger>
+          <SlidersHorizontal /> Display
+        </BarMenuTrigger>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        collisionPadding={12}
+        aria-label="Display"
+        className="max-h-(--radix-popover-content-available-height) w-[21rem] gap-0 overflow-y-auto p-2"
+      >
+        <DisplaySettings
+          view3d={view3d}
+          prefs={prefs}
+          tab={tab}
+          onTabChange={setTab}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** What the open menu holds. */
+function DisplaySettings({
+  view3d,
+  prefs,
+  tab,
+  onTabChange,
+}: {
+  view3d: boolean
+  prefs: PlanViewPrefs
+  tab: DisplayTab
+  onTabChange: (tab: DisplayTab) => void
+}) {
   const browser = useBrowserPrefs(prefs)
   const keys = view3d ? KEYS_3D : KEYS_2D
   const changed = prefs.changedPrefs(keys)
@@ -147,57 +183,45 @@ export function DisplayMenu({
 
   const Tab = (view3d ? TABS_3D : TABS_2D)[tab]
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <BarMenuTrigger>
-          <SlidersHorizontal /> Display
-        </BarMenuTrigger>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        collisionPadding={12}
-        aria-label="Display"
-        className="max-h-(--radix-popover-content-available-height) w-[21rem] gap-0 overflow-y-auto p-2"
+    <>
+      <DisplaySelect
+        label="Color by"
+        value={prefs.colorBy}
+        options={COLOR_GROUPS}
+        onChange={(v) => prefs.setViewPref("color_by", v)}
+      />
+      <SegmentedTabs<DisplayTab>
+        className="mt-1.5 mb-1"
+        label="Display settings"
+        value={tab}
+        onValueChange={(v) => {
+          onTabChange(v)
+          storeDisplayTab(v)
+        }}
+        items={DISPLAY_TABS.map((t) => ({
+          value: t,
+          label: tabLabel(t, view3d),
+        }))}
+      />
+      {/* As tall as the view's longest tab, so the menu keeps its size
+          from tab to tab. */}
+      <section
+        aria-label={tabLabel(tab, view3d)}
+        className={view3d ? "min-h-[23.75rem]" : "min-h-[19.125rem]"}
       >
-        <DisplaySelect
-          label="Color by"
-          value={prefs.colorBy}
-          options={COLOR_GROUPS}
-          onChange={(v) => prefs.setViewPref("color_by", v)}
-        />
-        <SegmentedTabs<DisplayTab>
-          className="mt-1.5 mb-1"
-          label="Display settings"
-          value={tab}
-          onValueChange={(v) => {
-            setTab(v)
-            storeDisplayTab(v)
-          }}
-          items={DISPLAY_TABS.map((t) => ({
-            value: t,
-            label: tabLabel(t, view3d),
-          }))}
-        />
-        {/* As tall as the view's longest tab, so the menu keeps its size
-            from tab to tab. */}
-        <section
-          aria-label={tabLabel(tab, view3d)}
-          className={view3d ? "min-h-[23.75rem]" : "min-h-[19.125rem]"}
-        >
-          <Tab prefs={prefs} />
-        </section>
-        <DisplayDivider />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 self-start px-2 text-xs text-muted-foreground"
-          disabled={isDefault}
-          onClick={reset}
-        >
-          Reset to default
-        </Button>
-      </PopoverContent>
-    </Popover>
+        <Tab prefs={prefs} />
+      </section>
+      <DisplayDivider />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 self-start px-2 text-xs text-muted-foreground"
+        disabled={isDefault}
+        onClick={reset}
+      >
+        Reset to default
+      </Button>
+    </>
   )
 }
 
