@@ -22,11 +22,14 @@ const TRAY_HOVER = "#7dd3fc"
  * band beyond. A piece goes back only `LEAVE` times as far out, so an orbit
  * on the border doesn't switch back and forth. */
 const TIERS_M = [12, 34]
+/** The same at low quality, where the wires would cost the most time. */
+const TIERS_LOW_M = [5, 16]
 const LEAVE = 1.2
 type Tier = 0 | 1 | 2
 
-export function trayTier(distance: number, now: Tier): Tier {
-  const within = (i: 0 | 1) => distance < TIERS_M[i] * (now <= i ? LEAVE : 1)
+export function trayTier(distance: number, now: Tier, low = false): Tier {
+  const tiers = low ? TIERS_LOW_M : TIERS_M
+  const within = (i: 0 | 1) => distance < tiers[i] * (now <= i ? LEAVE : 1)
   return within(0) ? 0 : within(1) ? 1 : 2
 }
 
@@ -93,9 +96,12 @@ export function TrayBaskets({
   walls,
   racks,
   selectedId = null,
+  low = false,
   onSelect,
 }: Omit<TrayRoom, "openId"> & {
   selectedId?: string | null
+  /** Low quality: fewer wires, simpler light. */
+  low?: boolean
   onSelect?: (trayId: string) => void
 }) {
   const afar = roomLook(useTheme().theme === "dark").trayAfar
@@ -109,10 +115,9 @@ export function TrayBaskets({
       rod: rodGeometry(),
       hoop: hoopGeometry(),
       box: new THREE.BoxGeometry(1, 1, 1),
-      steel: new THREE.MeshStandardMaterial({
-        roughness: 0.45,
-        metalness: 0.15,
-      }),
+      steel: low
+        ? new THREE.MeshLambertMaterial()
+        : new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 }),
       // Drawn into the shadow map only.
       shade: new THREE.MeshBasicMaterial({
         colorWrite: false,
@@ -121,7 +126,7 @@ export function TrayBaskets({
       // Not drawn, still under the pointer.
       hit: new THREE.MeshBasicMaterial({ visible: false }),
     }),
-    []
+    [low]
   )
   useEffect(
     () => () => {
@@ -218,7 +223,7 @@ export function TrayBaskets({
           c.y - p.centre[1],
           c.z - p.centre[2]
         )
-        const next = trayTier(d, tiers.current[i])
+        const next = trayTier(d, tiers.current[i], low)
         if (next !== tiers.current[i]) {
           tiers.current[i] = next
           changed = true

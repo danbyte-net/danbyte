@@ -1382,6 +1382,7 @@ export default function FloorScene3D({
             walls={data.walls}
             racks={trayRacks}
             selectedId={traySel}
+            low={rq === "low"}
             onSelect={(id) => {
               setSelection(null)
               setStructSel(null)

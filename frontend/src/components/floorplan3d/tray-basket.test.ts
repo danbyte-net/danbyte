@@ -229,5 +229,6 @@ describe("trayTier", () => {
     expect(trayTier(13, 1)).toBe(1)
     expect(trayTier(38, 1)).toBe(1)
     expect(trayTier(38, 2)).toBe(2)
+    expect([4, 10, 20].map((d) => trayTier(d, 2, true))).toEqual([0, 1, 2])
   })
 })
