@@ -101,7 +101,7 @@ def _list(raw, what: str, one) -> tuple[list | None, str | None]:
 
 
 def _vlan(v):
-    if isinstance(v, str) and v.strip().isdigit():
+    if isinstance(v, str) and v.strip().isdecimal():
         v = int(v)
     return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 4094 else None
 
@@ -697,7 +697,7 @@ class _Subject:
                 return None, "Say what every one of them must have."
             return {**out, "must": clean}, None
         if n is not None:
-            if isinstance(n, str) and n.strip().isdigit():
+            if isinstance(n, str) and n.strip().isdecimal():
                 n = int(n)
             if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_COUNT:
                 return None, f"A number from 1 to {MAX_COUNT}."

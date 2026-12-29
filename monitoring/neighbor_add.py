@@ -80,7 +80,7 @@ def _type_for(index, row) -> str | None:
     # "Cisco IOS Software, C9300 Software …": every word that names a model.
     words = [w.strip(",;()[]") for w in row.description.replace("\n", " ").split()]
     hits = {
-        hit for w in words if len(w) > 3 and any(c.isdigit() for c in w)
+        hit for w in words if len(w) > 3 and any(c.isdecimal() for c in w)
         and (hit := index.match("", [w]))
     }
     return hits.pop() if len(hits) == 1 else None

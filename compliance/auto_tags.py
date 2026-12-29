@@ -38,7 +38,7 @@ SETS_TAGS = Q(fail_tags__isnull=False) | Q(pass_tags__isnull=False)
 #: Checks that tell a host that passes from one nobody knows of. The others also pass a
 #: host without a platform, or one whose programs were never read.
 KNOWS_PASSED = frozenset({"expression", "required", "forbidden", "regex", "required_tag",
-                          "required_cf", "coverage", "uplinks", "power_feeds"})
+                          "required_cf", "coverage", "uplinks", "power_feeds", "config"})
 #: Hosts one job looks at before it hands over to the next.
 AT_ONCE = 2000
 NOBODY = "The person who saved this rule can't change these hosts any more. Save it again."
@@ -131,7 +131,7 @@ def chained(rule, tag_ids, asked=None) -> set[str]:
     out = sets & asked
     for other in others:
         out |= sets & tags_asked(other)
-    return out | {str(t) for t in automatic_ids([int(a) for a in asked if a.isdigit()])}
+    return out | {str(t) for t in automatic_ids([int(a) for a in asked if a.isdecimal()])}
 
 
 def reach(tenant, user, object_type: str):

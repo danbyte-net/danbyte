@@ -32,7 +32,9 @@ def _too_deep(data) -> bool:
     return True
 
 
-class ObjectJSONParser(JSONParser):
+class AnyJSONParser(JSONParser):
+    """Any JSON value, nested no deeper than :data:`MAX_DEPTH`."""
+
     def parse(self, stream, media_type=None, parser_context=None):
         try:
             data = super().parse(stream, media_type, parser_context)
@@ -40,6 +42,12 @@ class ObjectJSONParser(JSONParser):
             raise ValidationError({"non_field_errors": [TOO_DEEP]}) from None
         if _too_deep(data):
             raise ValidationError({"non_field_errors": [TOO_DEEP]})
+        return data
+
+
+class ObjectJSONParser(AnyJSONParser):
+    def parse(self, stream, media_type=None, parser_context=None):
+        data = super().parse(stream, media_type, parser_context)
         if isinstance(data, dict):
             return data
         view = (parser_context or {}).get("view")

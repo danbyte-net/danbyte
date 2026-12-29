@@ -7,8 +7,10 @@ tray graph and Dijkstra) and adds what a stored route needs:
 
 - **ends**: each cable end resolves to a tile on the plan - the device's own
   tile, else its rack's or cabinet's - and a port height (a racked device
-  sits at its U position; a device on its own tile, or in a cabinet, at the
-  tenant's standalone termination height);
+  sits at its U position; a device mounted on a wall, the ceiling or a tray
+  where it is fixed, and its pole counts in the drop (api/mounting.py); any
+  other device on its own tile, or in a cabinet, at the tenant's standalone
+  termination height);
 - **legs**: one per far tile, so a breakout cable keeps one path row;
 - **lengths**, by the tenant's rules (``core.effective_settings.
   cable_length_rules``): horizontal run + both drops + level changes +
@@ -30,6 +32,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db.models import Q
 from django.utils import timezone
 
+from .mounting import MOUNT_FIELDS, anchor_height_mm, pole_mm
 from .pathfinding import (
     RACK_PLINTH_MM,
     U_PITCH_MM,
@@ -132,8 +135,8 @@ class PlanRouter:
     the length rules are read once, so routing many cables costs one read.
 
     ``positions`` overrides tile geometry for a preview of unsaved moves:
-    ``{tile_id: {"x", "y", "width"?, "height"?}}`` (tiles of this plan
-    only; anything else is ignored). A preview of an unsaved draft also
+    ``{tile_id: {"x", "y", "width"?, "height"?}}``, and a tile's mounting
+    fields (tiles of this plan only; anything else is ignored). A preview of an unsaved draft also
     passes ``new_tiles`` (unsaved tiles, :func:`virtual_tile`), ``removed``
     (ids of tiles the draft deletes), ``extra_trays`` (unsaved trays,
     :func:`virtual_tray`; one with a saved tray's id is that tray as the
@@ -159,6 +162,8 @@ class PlanRouter:
                     v = over.get(key)
                     if isinstance(v, (int, float)) and not isinstance(v, bool):
                         setattr(t, key, v)
+                for key, v in draft_mounting(over).items():
+                    setattr(t, key, v)
         self.tile_by_id = {str(t.pk): t for t in self.tiles}
         self.trays = []
         self.tray_by_id = {}
@@ -299,9 +304,15 @@ class PlanRouter:
     def port_height_mm(self, dev_id, tile) -> float:
         """Where a device's ports are above the floor: a racked device at the
         middle of its units; a rack's device without a position at the
-        rack's top; a device on its own tile or in a cabinet at the tenant's
+        rack's top; a mounted device where it is fixed (its pole is a part of
+        the drop); any other on its own tile or in a cabinet at the tenant's
         standalone termination height."""
         standalone = float(self.rules.get("standalone_height_mm") or 0)
+        if tile is not None and tile.device_id == dev_id and tile.mount != "floor":
+            key = str(tile.mount_tray_id) if tile.mount_tray_id else None
+            # On a tray the draft deletes: under the ceiling.
+            up = self.elevation.get(key, float(self.plan.ceiling_mm)) if key else None
+            return anchor_height_mm(tile, self.plan, up)
         if tile is None or tile.device_id == dev_id or not tile.rack_id:
             return standalone
         d = self._devices.get(dev_id)
@@ -328,6 +339,8 @@ class PlanRouter:
                 "end": end, "tile": tile, "device": dev_id, "port": port,
                 "height_mm": self.port_height_mm(dev_id, tile),
             }
+            if tile.device_id == dev_id and pole_mm(tile):
+                item["pole_mm"] = pole_mm(tile)
             way = self.way_for(cable.pk, tile) if tile.device_id != dev_id else None
             if way is not None:
                 item["way"] = way
@@ -448,6 +461,9 @@ class PlanRouter:
         else:
             drop_a = drop_b = 0.0
             level = abs(ha - hb)
+        # The cable runs along the pole of a hanging device.
+        drop_a += a_end.get("pole_mm") or 0.0
+        drop_b += b_end.get("pole_mm") or 0.0
         drop_a += wa["length_mm"] if wa else 0.0
         drop_b += wb["length_mm"] if wb else 0.0
         return run, drop_a, drop_b, level
@@ -636,6 +652,7 @@ class PlanRouter:
             (t.x, t.y, t.width, t.height)
             for t in self.tiles
             if t.pk not in (ta.pk, tb.pk) and not getattr(t.tile_type, "is_zone", False)
+            and t.mount == "floor"
         ]
         plan = self.plan
         for lv in levels:
@@ -882,15 +899,37 @@ def _lattice_nodes(points) -> list:
     return out
 
 
+def draft_mounting(row: dict) -> dict:
+    """The mounting a draft's tile carries, as model attributes: only the
+    fields sent, of the kind they should be. A new tray's draft key stands
+    as its id."""
+    from .models import FloorPlanTile
+
+    out = {}
+    for key, choices in (("mount", FloorPlanTile.MOUNT_CHOICES),
+                         ("mount_side", FloorPlanTile.MOUNT_SIDE_CHOICES)):
+        if row.get(key) in dict(choices):
+            out[key] = row[key]
+    for key in ("mount_height_mm", "mount_drop_mm"):
+        if key in row:
+            v = row[key]
+            out[key] = v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    if "mount_tray_id" in row:
+        v = row["mount_tray_id"]
+        out["mount_tray_id"] = v if isinstance(v, str) and v else None
+    return out
+
+
 def virtual_tile(key: str, *, x, y, width, height, device_id=None, rack_id=None,
-                 cabinet_id=None):
+                 cabinet_id=None, **mounting):
     """An unsaved tile of a draft for :class:`PlanRouter` (``key`` is the
-    draft's id for it), linked to one device, rack or cabinet."""
+    draft's id for it), linked to one device, rack or cabinet;
+    ``mounting`` as :func:`draft_mounting` reads it."""
     from .models import FloorPlanTile
 
     t = FloorPlanTile(
         x=x, y=y, width=width, height=height,
-        device_id=device_id, rack_id=rack_id, cabinet_id=cabinet_id,
+        device_id=device_id, rack_id=rack_id, cabinet_id=cabinet_id, **mounting,
     )
     t.pk = key
     return t
@@ -1334,8 +1373,22 @@ def _mark_stale(q: Q) -> None:
     FloorPlanCablePath.objects.filter(q, stale=False).update(stale=True)
 
 
+def _tile_before(sender, instance, **kwargs):
+    if kwargs.get("raw") or instance._state.adding:
+        instance._mount_was = None
+        return
+    instance._mount_was = sender.objects.filter(pk=instance.pk).values_list(
+        *MOUNT_FIELDS
+    ).first()
+
+
 def _tile_saved(sender, instance, created, **kwargs):
     if created or kwargs.get("raw"):
+        return
+    was = getattr(instance, "_mount_was", None)
+    # Its height changed: the drop at that end is another one.
+    if was is not None and tuple(getattr(instance, f) for f in MOUNT_FIELDS[:-1]) != was[:-1]:
+        _tile_deleted(sender, instance)
         return
     from .models import FloorPlanCablePath
 
@@ -1377,6 +1430,9 @@ def _tray_saved(sender, instance, created, **kwargs):
     if tuple(getattr(instance, f) for f in _TRAY_SHAPE) != tuple(old):
         _mark_stale(Q(floor_plan_id=instance.floor_plan_id,
                       tray_order__contains=[str(instance.pk)]))
+        # ... and the routes that end at a device hanging on it.
+        for tid in instance.mounted_tiles.values_list("pk", flat=True):
+            _mark_stale(Q(floor_plan_id=instance.floor_plan_id, tile_ids__contains=[str(tid)]))
 
 
 def _tray_deleted(sender, instance, **kwargs):
@@ -1423,6 +1479,7 @@ def connect_signals() -> None:
 
     from .models import FloorPlanTile, FloorPlanTray
 
+    pre_save.connect(_tile_before, sender=FloorPlanTile, dispatch_uid="cable_routing.tile_before")
     post_save.connect(_tile_saved, sender=FloorPlanTile, dispatch_uid="cable_routing.tile_saved")
     post_delete.connect(
         _tile_deleted, sender=FloorPlanTile, dispatch_uid="cable_routing.tile_deleted"

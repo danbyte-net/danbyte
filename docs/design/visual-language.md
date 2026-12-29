@@ -232,6 +232,7 @@ parts, so a control reads the same on each:
 | Need | Use |
 |---|---|
 | Toolbar controls (h-7, `text-xs`, size-3 icons) | `components/map-toolbar.tsx`: `BarButton`, `BarIconButton` (its required `label` is the aria-label and the tooltip; `destructive` is ghost with destructive text; `tipSide` moves the tip off the bottom for a control that is not in a top bar), `BarToggle` (`aria-pressed`, muted when off), `BarMenuTrigger` (label plus chevron, no tooltip) and `BarTip` (the plain `default` tooltip, below the control) |
+| A Display menu with many settings | `components/display-row.tsx`, as the floor plan's (`components/floorplan/display-menu.tsx`): one column of h-8 rows, the label left and its control right. `DisplaySwitch` for on/off, `DisplaySelect` for one of a few, `DisplaySlider` for a size, `DisplayDivider` between groups in place of headings. An explanation goes in the row's `info`. A row that waits for another setting stays, greyed, with the reason in `disabled`. More than about a dozen rows go in `SegmentedTabs`, all as tall as the longest |
 | Undo and Redo on a bar | `HistoryButtons` (`components/topology/history-buttons.tsx`), each with its key in the tip; `HistoryMenuItems` for the same two in a More menu |
 | A map's Arrange ▾ | `ArrangeMenu` (`components/topology/arrange-menu.tsx`): Reset layout, the bands and the Layout group (direction, *Levels…*) |
 | Zoom buttons in a map's corner | `ZoomControls` (`components/topology/zoom-controls.tsx`): Zoom in, Zoom out and Fit view, the bar's icon buttons stacked, tips to the right |

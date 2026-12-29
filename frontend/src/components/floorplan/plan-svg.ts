@@ -144,6 +144,9 @@ import {
 import type { ClusterFace, IconCluster, IconLayout } from "./icon-layout"
 import { outlinePath, raisedRegions } from "./raised-floor-shape"
 import { CHECK_COLOR, rackFigures, tileFill, tilePaint } from "./tile-paint"
+import { mountedLast } from "./canvas-geometry"
+import { MOUNT_RIM, mountedFace } from "./mounted-face"
+import { isMounted } from "./mounting"
 import { cameraViews, polygonPath } from "./camera-view"
 import type { ColorBy, RackFigures, TilePaint } from "./tile-paint"
 
@@ -221,7 +224,7 @@ export interface PlanSvgInput {
   /** Paper mm per plan px of the sheet (planPaperScale) when the drawing
    * is not framed to its content; A3 landscape otherwise. */
   mmPerPx?: number
-  /** Display > Camera FOV cones: each camera's view, cut short by the
+  /** Display > Camera cones: each camera's view, cut short by the
    * walls (camera-view.ts) - `racksBlock` as Display > Racks block view. */
   cameras?: { racksBlock: boolean }
   /** Display > Callouts (Auto): names that do not fit in their tile go
@@ -878,6 +881,73 @@ function zoneMarkup(t: FloorPlanTile, showLabel: boolean, grow = 1): string {
   )
 }
 
+/** A hanging device's tile, as the canvas draws it (mounted-tile.tsx). */
+function mountedMarkup(
+  t: FloorPlanTile,
+  w: number,
+  h: number,
+  paint: TilePaint,
+  hideName: boolean,
+  direction: boolean
+): string {
+  const face = mountedFace(w, h, t.orientation)
+  const { box, glyph, front } = face
+  const parts = [
+    el("rect", {
+      "data-part": "mount-rim",
+      x: box.x - MOUNT_RIM,
+      y: box.y - MOUNT_RIM,
+      width: box.w + 2 * MOUNT_RIM,
+      height: box.h + 2 * MOUNT_RIM,
+      rx: box.r + MOUNT_RIM,
+      fill: "#ffffff",
+    }),
+    el("rect", {
+      x: box.x,
+      y: box.y,
+      width: box.w,
+      height: box.h,
+      rx: box.r,
+      fill: paint.fill,
+      "fill-opacity": paint.fillOpacity,
+      stroke: paint.stroke,
+      "stroke-opacity": paint.strokeOpacity,
+      "stroke-width": paint.strokeWidth,
+      "stroke-dasharray":
+        t.status === "planned" || t.status === "reserved" ? "4 2" : undefined,
+    }),
+  ]
+  if (direction)
+    parts.push(
+      el("rect", {
+        "data-part": "facing",
+        ...front,
+        rx: front.height / 2,
+        fill: paint.ink ?? paint.fill,
+        opacity: paint.ink ? SOLID_MARK_OPACITY : 0.9,
+      })
+    )
+  const icon = tileIcon(t)
+  if (icon)
+    parts.push(
+      iconMarkup(icon, glyph.x, glyph.y, glyph.size, paint.ink ?? paint.fill)
+    )
+  const name = hideName ? "" : tileName(t)
+  if (name)
+    parts.push(
+      text(clip(name, w, face.name.size), {
+        x: face.name.x,
+        y: face.name.y,
+        "text-anchor": "middle",
+        "font-size": face.name.size,
+        fill: PAPER_INK,
+      })
+    )
+  return `<g transform="translate(${t.x * CELL},${t.y * CELL})"${
+    paint.opacity < 1 ? ` opacity="${paint.opacity}"` : ""
+  }>${parts.join("")}</g>`
+}
+
 function tileMarkup(
   t: FloorPlanTile,
   colorBy: ColorBy,
@@ -905,6 +975,7 @@ function tileMarkup(
   const iw = w - GUTTER * 2
   const ih = h - GUTTER * 2
   const parts: string[] = []
+  if (isMounted(t)) return mountedMarkup(t, w, h, paint, hideName, direction)
   parts.push(
     el("rect", {
       x: GUTTER,
@@ -1663,7 +1734,7 @@ export function planSvg(input: PlanSvgInput): string {
 
 function planSvgBody({
   plan,
-  tiles,
+  tiles: given,
   walls = [],
   trays = [],
   areas = [],
@@ -1684,6 +1755,8 @@ function planSvgBody({
   callouts = false,
   dimTileIds,
 }: PlanSvgInput): string {
+  // What hangs prints over what stands under it.
+  let tiles = mountedLast(given)
   const w = plan.grid_width * CELL
   const h = plan.grid_height * CELL
   // Before a close-up drops the walls out of its box: one there still
@@ -2007,6 +2080,7 @@ function planSvgBody({
       )
     )
   }
+  const hung: string[] = []
   for (const t of ordered) {
     // Folded into a cluster: the cluster prints it.
     if (icons.clusterOf.has(t.id)) continue
@@ -2062,7 +2136,8 @@ function planSvgBody({
     ]
       .filter(Boolean)
       .join(" ")
-    body.push(recede(turns ? `<g transform="${turns}">${markup}</g>` : markup))
+    const layer = isMounted(t) ? hung : body
+    layer.push(recede(turns ? `<g transform="${turns}">${markup}</g>` : markup))
   }
   for (const c of icons.clusters) {
     const face = faces.get(c.id)!
@@ -2098,6 +2173,8 @@ function planSvgBody({
   if (showTrays)
     for (const tray of trays)
       body.push(trayMarkup(tray, readable ? paperMmPerPx : null, true))
+  // What hangs: over the trays, as on the canvas.
+  body.push(...hung)
   if (cables) body.push(cablesMarkup(cables))
   body.push(labelsMarkup(labels, paperMmPerPx, showTrays ? trays : []))
   // Row names and callouts, at the canvas's sizes for the paper's scale.

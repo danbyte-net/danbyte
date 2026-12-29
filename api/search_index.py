@@ -348,7 +348,8 @@ def _title(obj, spec: IndexSpec) -> str:
 
 
 def _custom_values(obj) -> str:
-    values = getattr(obj, "custom_fields", None) or {}
+    values = getattr(obj, "custom_fields", None)
+    values = values if isinstance(values, dict) else {}
     bits = []
     for v in values.values():
         if isinstance(v, dict):

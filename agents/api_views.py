@@ -18,6 +18,8 @@ from .views import agent_mode
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
+    json_texts = ("allowed_types",)
+
     class Meta:
         model = AgentSettings
         fields = ["allowed_types", "max_rows", "log_retention_days"]

@@ -14,14 +14,14 @@ from typing import Any
 
 from django.core.cache import cache
 from django.http import Http404
-from rest_framework.exceptions import ParseError
+from rest_framework.exceptions import ParseError, ValidationError
 from rest_framework.negotiation import BaseContentNegotiation
-from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.parsers import TOO_DEEP, AnyJSONParser
 from auth_api import write_modes
 from auth_api.people_scope import answering
 from auth_api.token_auth import ApiTokenAuthentication
@@ -225,7 +225,7 @@ class MCPView(APIView):
     # JSON-RPC takes a batch (a top-level array) and answers any other
     # non-object body with a protocol error, so it keeps the plain parser
     # rather than the API's object-only default (#373).
-    parser_classes = [JSONParser]
+    parser_classes = [AnyJSONParser]
     content_negotiation_class = AlwaysJSON
 
     def _tenant_or_404(self, request):
@@ -257,6 +257,8 @@ class MCPView(APIView):
             body = request.data
         except ParseError as exc:
             return _reject(protocol.PARSE_ERROR, str(exc.detail), status=400)
+        except ValidationError:
+            return _reject(protocol.PARSE_ERROR, TOO_DEEP, status=400)
         if isinstance(body, list) and not body:
             return _reject(protocol.INVALID_REQUEST, "An empty batch.", status=400)
         if isinstance(body, list) and len(body) > MAX_BATCH:

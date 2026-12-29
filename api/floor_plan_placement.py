@@ -224,7 +224,7 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
             "room": _ref(obj.room, "name", "code", "color"),
             "location": _ref(obj.location, "name"),
             "status": _ref(obj.status, "name", "color"),
-            "role": _ref(obj.role, "name", "color", "icon"),
+            "role": _ref(obj.role, "name", "color", "icon", "default_mount"),
             "photo": photos.get((kind, obj.pk)),
             # A device's measured size (its own, else its type's): a free
             # plan places it at its true footprint.

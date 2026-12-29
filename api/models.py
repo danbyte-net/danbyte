@@ -961,7 +961,7 @@ def validate_antenna_bands(value):
     valid = {slug for slug, _ in ANTENNA_BAND_CHOICES}
     if not isinstance(value, list):
         raise ValidationError("Bands are a list of band slugs.")
-    bad = [b for b in value if b not in valid]
+    bad = [b for b in value if not isinstance(b, str) or b not in valid]
     if bad:
         raise ValidationError(
             f"Unknown band(s): {', '.join(map(str, bad))}. "
@@ -8150,6 +8150,12 @@ class DinRailTemplate(TimestampedModel, _DinRailFields):
 
 
 # ─── Device roles + platforms (shared by Device + VirtualMachine) ────────────
+
+#: The mountings a role or tile type may suggest for a new floor-plan tile
+#: (a tray is always picked by hand).
+DEFAULT_MOUNT_CHOICES = [("wall", "Wall"), ("ceiling", "Ceiling")]
+
+
 class DeviceRole(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """Functional role of a device or VM (core switch, hypervisor, …). Coloured."""
 
@@ -8171,6 +8177,11 @@ class DeviceRole(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         default=False,
         help_text="Floor-plan tiles typed by this role get camera "
                   "field-of-view controls (e.g. a CCTV role).",
+    )
+    default_mount = models.CharField(
+        max_length=8, choices=DEFAULT_MOUNT_CHOICES, blank=True, default="", db_default="",
+        help_text="How a device with this role is mounted when it is put on a floor "
+                  "plan. Blank: on the floor.",
     )
     is_patch_panel = models.BooleanField(
         default=False,
@@ -11808,6 +11819,10 @@ class FloorTileType(NumIdMixin, TimestampedModel):
         help_text="Zone tiles of this type render as perforated/grate floor "
                   "in the 3D room - the cold-aisle supply-tile read.",
     )
+    default_mount = models.CharField(
+        max_length=8, choices=DEFAULT_MOUNT_CHOICES, blank=True, default="", db_default="",
+        help_text="How a new tile of this type is mounted. Blank: on the floor.",
+    )
     description = models.TextField(blank=True, default="")
 
     class Meta:
@@ -12411,6 +12426,43 @@ class FloorPlanTile(TimestampedModel):
     # elevations, else their ceiling heights (cable_routing.riser_vertical_mm).
     riser_height_mm = models.PositiveIntegerField(
         null=True, blank=True, validators=[MaxValueValidator(200000)],
+    )
+    # Where a device hangs (api/mounting.py): on the floor, on a wall at
+    # ``mount_height_mm``, or under the ceiling or a tray, on a pole of
+    # ``mount_drop_mm`` (blank or 0: directly against it). The drop is
+    # stored, not a height, so the device follows its ceiling or tray. The
+    # place along the tray is the point of it nearest the tile's centre.
+    MOUNT_CHOICES = [
+        ("floor", "Floor"), ("wall", "Wall"), ("ceiling", "Ceiling"), ("tray", "Tray"),
+    ]
+    # Left and right are as seen along the tray's points, first to last.
+    MOUNT_SIDE_CHOICES = [("under", "Under"), ("left", "Left side"), ("right", "Right side")]
+    mount = models.CharField(
+        max_length=8, choices=MOUNT_CHOICES, default="floor", db_default="floor"
+    )
+    mount_height_mm = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(20000)],
+        help_text="On a wall: millimetres above the finished floor. Blank: 2400.",
+    )
+    mount_drop_mm = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(20000)],
+        help_text="Under a ceiling or a tray: the length of the pole in millimetres. "
+                  "Blank or 0: directly against it.",
+    )
+    # A deleted tray turns its devices into ceiling-mounted ones at the
+    # height they had (mounting.release_tray).
+    mount_tray = models.ForeignKey(
+        "FloorPlanTray", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="mounted_tiles",
+    )
+    mount_side = models.CharField(
+        max_length=8, choices=MOUNT_SIDE_CHOICES, default="under", db_default="under"
+    )
+    # The whole device turned at its mounting - not a lens in its housing.
+    mount_tilt = models.PositiveSmallIntegerField(
+        default=0, db_default=0, validators=[MaxValueValidator(90)],
+        help_text="Degrees the whole device is turned down at its mounting. "
+                  "0: as mounted.",
     )
 
     class Meta:

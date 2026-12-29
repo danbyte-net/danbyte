@@ -62,6 +62,10 @@ class ApiConfig(AppConfig):
         from . import port_parts
 
         port_parts.connect_signals()
+        # The devices on a deleted tray stay up, under the ceiling.
+        from . import mounting
+
+        mounting.connect_signals()
         # Stored cable routes go out of date when their tiles or trays move.
         from . import cable_routing
 

@@ -19,6 +19,7 @@ import { ROOM_FONT, textTexture } from "./text-sprite"
 import type { SummaryStore } from "./summary-picker"
 import { applyPlanText, collectPlanText } from "./plan-text-bus"
 import type { PlanTextBus } from "./plan-text-bus"
+import { isMounted } from "../floorplan/mounting"
 import { cellToWorld, floorDeviceBoxM, sceneTileName } from "./world"
 import type { ScenePayload, SceneTile } from "./world"
 
@@ -62,6 +63,13 @@ export { sceneTileName }
 /** Where a tile's name floats: over its middle, above its top (m). */
 function nameAnchor(plan: ScenePayload["plan"], t: SceneTile): THREE.Vector3 {
   const [x, z] = cellToWorld(plan, t.x + t.w / 2, t.y + t.h / 2)
+  // A hanging one: just under it.
+  if (isMounted(t) && t.height_above_floor_mm != null)
+    return new THREE.Vector3(
+      x,
+      Math.max(0.2, t.height_above_floor_mm / 1000 - 0.25),
+      z
+    )
   const top = t.rack
     ? t.rack.u_height * 0.04445 + 0.2
     : t.cabinet

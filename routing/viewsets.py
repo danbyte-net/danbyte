@@ -26,6 +26,7 @@ from api.viewsets import (
     StandardPagination,
     TenantScopedViewSet,
 )
+from api.visible_counts import related_count_expr
 from auth_api.drf import restrict_for_view
 from auth_api.site_paths import SITE_PATHS, site_in_q
 from core.tags import TAGS
@@ -248,7 +249,8 @@ class RPKICacheViewSet(SecretPSKViewSetMixin, _CatalogViewSet):
 
     def get_queryset(self):
         return super().get_queryset().annotate(
-            bgp_instance_count_annotated=Count("bgp_instances", distinct=True)
+            bgp_instance_count_annotated=related_count_expr(
+                self.request, RPKICache, "bgp_instances")
         )
 
 
@@ -298,7 +300,7 @@ class ROAViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
             q = (Q(prefix__icontains=s) | Q(description__icontains=s)
                  | cf_text_q(qs.model, s))
             digits = s.upper().removeprefix("AS")
-            if digits.isdigit():
+            if digits.isdecimal():
                 q |= Q(origin_asn__asn=int(digits))
             qs = qs.filter(q)
         for key, field in (("aggregate", "aggregate_id"), ("origin_asn", "origin_asn_id")):
@@ -509,7 +511,7 @@ class PolicyRuleViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
             q = (Q(from_prefix__icontains=s) | Q(to_prefix__icontains=s)
                  | Q(description__icontains=s) | Q(device__name__icontains=s)
                  | Q(virtual_machine__name__icontains=s) | cf_text_q(qs.model, s))
-            if s.isdigit():
+            if s.isdecimal():
                 q |= Q(priority=int(s)) | Q(table=int(s))
             qs = qs.filter(q)
         for key, field in (
@@ -715,7 +717,8 @@ class BGPPeerGroupViewSet(_CatalogViewSet):
             super().get_queryset()
             .select_related("local_asn", "import_policy", "export_policy", "keychain")
             .prefetch_related(*_AF_PREFETCH)
-            .annotate(session_count_annotated=Count("sessions", distinct=True))
+            .annotate(session_count_annotated=related_count_expr(
+                self.request, BGPPeerGroup, "sessions"))
         )
         if self.request:
             asn = self.request.query_params.get("remote_asn")
@@ -779,7 +782,7 @@ class BGPSessionViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
                 | Q(peer_device__name__icontains=s) | Q(peer_group__name__icontains=s)
                 | cf_text_q(qs.model, s)
             )
-            if s.isdigit():
+            if s.isdecimal():
                 qs = qs | super().get_queryset().filter(
                     Q(remote_asn=int(s)) | Q(instance__asn__asn=int(s))
                 )
@@ -888,7 +891,8 @@ class OSPFAreaViewSet(_CatalogViewSet):
 
     def get_queryset(self):
         return super().get_queryset().annotate(
-            interface_count_annotated=Count("interfaces", distinct=True)
+            interface_count_annotated=related_count_expr(
+                self.request, OSPFArea, "interfaces")
         )
 
 

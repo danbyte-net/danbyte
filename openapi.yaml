@@ -13586,6 +13586,51 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/compliance-rules/{id}/config-lines/:
+    get:
+      operationId: compliance_rules_config_lines_retrieve
+      description: |-
+        The lines that are missing and the ones that must go, as they were found when
+        the configuration was last read.
+      summary: The lines a configuration rule found on one object
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this compliance rule.
+        required: true
+      - in: query
+        name: object_id
+        schema:
+          type: string
+          format: uuid
+        description: The device or virtual machine.
+        required: true
+      - in: query
+        name: object_type
+        schema:
+          type: string
+        description: device or virtualmachine.
+        required: true
+      tags:
+      - compliance
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'state (failed, unknown or passed), detail, source (oxidized,
+            report or stored), config_at, missing and extra: [{in, line, n}] with
+            missing_count and extra_count, absent: [{in, line}] for lines of the rule
+            with others under them that aren''t there, and blocks: {of, failed} or
+            null. Passwords and keys read •••. Needs view config on the object.'
   /api/compliance-rules/{id}/results/:
     get:
       operationId: compliance_rules_results_retrieve
@@ -13620,7 +13665,9 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'count, counts per state, checked_at and results: [{object_type,
-            object_id, object_repr, site_id, site_name, state, detail, link}].'
+            object_id, object_repr, site_id, site_name, state, detail, link}]. Of
+            a configuration rule also waiting, the number to be read, and source and
+            config_at of each result.'
   /api/compliance-rules/{id}/violations/:
     get:
       operationId: compliance_rules_violations_retrieve
@@ -13721,6 +13768,43 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'by_type: {type: {in_scope, failing, sample}}, error and not_checked.'
+  /api/compliance-rules/try-config/:
+    post:
+      operationId: compliance_rules_try_config_create
+      description: |-
+        ``{rule, object_type, object_id}``: reads the object's configuration now and
+        says what the rule finds. The rule is checked as when it is saved.
+      summary: Try a configuration rule on one device, without saving
+      tags:
+      - compliance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'As config-lines, plus present: the lines that must be there
+            and are, as the device has them, present_count, and in_scope. Passwords
+            and keys read •••. Needs add or change on compliance rules, and view config
+            on all devices.'
   /api/compliance/devices/{device_id}/:
     get:
       operationId: compliance_devices_retrieve
@@ -13847,7 +13931,9 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
-          description: 'fields: [{key, label, kind, types, ops, ref, choices}].'
+          description: 'fields: [{key, label, kind, types, ops, ref, choices}], and
+            config_needs: what the caller lacks to write a configuration check for
+            these types, or empty.'
   /api/compliance/installed/:
     post:
       operationId: compliance_installed_create
@@ -19791,6 +19877,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19818,6 +19906,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19857,6 +19947,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19895,6 +19987,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19913,6 +20007,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -35027,9 +35123,9 @@ paths:
         "raised_floors", "tray_rows"}`` in the contents shape. Deletes run
         first. At most ``BULK_MAX`` operations. A wall, raised floor or tray
         needs its own row permission, as on its endpoint. New trays go in
-        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`) and
-        are made after the tiles; a tray writes its cables only when it
-        carries ``cable_ids``.
+        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`),
+        which a tile may name as its ``mount_tray_id``; a tray writes its
+        cables only when it carries ``cable_ids``.
         ``cable_paths`` (:meth:`_cable_paths_spec`) stores routes last.
 
         An update - or a delete sent as ``{"id", "version"}`` - may carry the
@@ -92207,6 +92303,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92228,6 +92326,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92261,6 +92361,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92293,6 +92395,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92317,6 +92421,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -92363,6 +92469,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -119493,6 +119601,7 @@ components:
       - uplinks
       - power_feeds
       - single_point
+      - config
       type: string
       description: |-
         * `required` - Field must be set
@@ -119508,6 +119617,7 @@ components:
         * `uplinks` - Uplinks
         * `power_feeds` - Power on two feeds
         * `single_point` - Single point of failure
+        * `config` - Configuration
     ChecksumTypeEnum:
       enum:
       - md5
@@ -120009,13 +120119,12 @@ components:
     Cluster:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         numid:
           type: integer
@@ -120271,13 +120380,12 @@ components:
     ClusterRequest:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -120912,6 +121020,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         pack:
@@ -121055,6 +121181,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         fail_tag_ids:
@@ -123876,6 +124020,14 @@ components:
       description: |-
         * `standard` - Standard
         * `side` - Side panel
+    DefaultMountEnum:
+      enum:
+      - wall
+      - ceiling
+      type: string
+      description: |-
+        * `wall` - Wall
+        * `ceiling` - Ceiling
     DefaultOriginateIpv4Enum:
       enum:
       - 'on'
@@ -127894,6 +128046,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -127996,6 +128157,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - id
       - name
@@ -128038,6 +128208,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - name
       - slug
@@ -128077,6 +128256,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -132816,6 +133004,39 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray:
+          type: string
+          format: uuid
+          readOnly: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
+        height_above_floor_mm:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'Worked out from the mounting: the device''s height above the
+            finished floor, at the end of its pole. Null on the floor.'
         created_at:
           type: string
           format: date-time
@@ -132827,8 +133048,10 @@ components:
       required:
       - created_at
       - floor_plan
+      - height_above_floor_mm
       - id
       - linked
+      - mount_tray
       - photo
       - riser_pair
       - role_type
@@ -132844,6 +133067,18 @@ components:
       description: |-
         * `icon` - Icon
         * `photo` - Photo
+    FloorPlanTileMountEnum:
+      enum:
+      - floor
+      - wall
+      - ceiling
+      - tray
+      type: string
+      description: |-
+        * `floor` - Floor
+        * `wall` - Wall
+        * `ceiling` - Ceiling
+        * `tray` - Tray
     FloorPlanTileRequest:
       type: object
       description: |-
@@ -132957,6 +133192,34 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
       required:
       - x
       - y
@@ -133240,6 +133503,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
@@ -133316,6 +133588,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - id
       - name
@@ -133366,6 +133647,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
       required:
       - name
       - slug
@@ -133415,6 +133705,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
@@ -142888,6 +143187,16 @@ components:
       description: |-
         * `side_left` - Left rail
         * `side_right` - Right rail
+    MountSideEnum:
+      enum:
+      - under
+      - left
+      - right
+      type: string
+      description: |-
+        * `under` - Under
+        * `left` - Left side
+        * `right` - Right side
     NATRule:
       type: object
       description: |-
@@ -154511,13 +154820,12 @@ components:
     PatchedClusterRequest:
       type: object
       description: |-
-        A detail-only ``document_count``: the documents attached to the object
-        (#545), superseded versions included, as the Documents tab lists them.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Counted only on a single-object read or write - these serializers also
-        render many rows from nested actions (a device's IPs, a cluster's VMs),
-        where a query per row would cost more than the tab count is worth. Any
-        other read uses a ``document_count_annotated`` value or reads 0.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -154736,6 +155044,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         fail_tag_ids:
@@ -156281,6 +156607,15 @@ components:
           type: boolean
           description: Floor-plan tiles typed by this role get camera field-of-view
             controls (e.g. a CCTV role).
+        default_mount:
+          description: |-
+            How a device with this role is mounted when it is put on a floor plan. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         topology_photo_size:
           description: |-
             How wide the topology Diagram draws the photos of this role's devices. Blank inherits.
@@ -157511,6 +157846,34 @@ components:
           maximum: 200000
           minimum: 0
           nullable: true
+        mount:
+          $ref: '#/components/schemas/FloorPlanTileMountEnum'
+        mount_height_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'On a wall: millimetres above the finished floor. Blank: 2400.'
+        mount_drop_mm:
+          type: integer
+          maximum: 20000
+          minimum: 0
+          nullable: true
+          description: 'Under a ceiling or a tray: the length of the pole in millimetres.
+            Blank or 0: directly against it.'
+        mount_tray_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        mount_side:
+          $ref: '#/components/schemas/MountSideEnum'
+        mount_tilt:
+          type: integer
+          maximum: 90
+          minimum: 0
+          description: 'Degrees the whole device is turned down at its mounting. 0:
+            as mounted.'
     PatchedFloorPlanTrayRequest:
       type: object
       description: |-
@@ -157645,6 +158008,15 @@ components:
           type: boolean
           description: Tiles of this type get camera field-of-view controls (direction
             / angle / distance cone).
+        default_mount:
+          description: |-
+            How a new tile of this type is mounted. Blank: on the floor.
+
+            * `wall` - Wall
+            * `ceiling` - Ceiling
+          oneOf:
+          - $ref: '#/components/schemas/DefaultMountEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         perforated:
           type: boolean
           description: Zone tiles of this type render as perforated/grate floor in
@@ -162222,8 +162594,12 @@ components:
     PatchedRackRequest:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -165082,19 +165458,12 @@ components:
     PatchedVMInterfaceRequest:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         vm_id:
           type: string
@@ -171687,8 +172056,12 @@ components:
     Rack:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         id:
           type: string
@@ -172413,8 +172786,12 @@ components:
     RackRequest:
       type: object
       description: |-
-        The Look fields (api.rack_look): a colour named or hex, a kit of the
-        active tenant's.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         name:
           type: string
@@ -183791,19 +184168,12 @@ components:
     VMInterface:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         id:
           type: string
@@ -183968,19 +184338,12 @@ components:
     VMInterfaceRequest:
       type: object
       description: |-
-        Persist ``tags`` for serializers backed by django-taggit's
-        ``TaggableManager``. Without this, DRF's default ``create()`` /
-        ``update()`` silently drops the value because ``tags`` isn't a real
-        M2M field on the model - it's a custom manager descriptor.
+        Field-level validation of ``custom_fields`` against the active tenant's
+        custom-field definitions. Subclasses set ``cf_model`` to the model slug
+        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
 
-        Used together with::
-
-            tag_ids = PrimaryKeyRelatedField(source="tags", many=True,
-                                             queryset=Tag.objects.all(), ...)
-
-        Semantics:
-        - POST / PUT with ``tag_ids`` → tags replaced with that list (empty list clears).
-        - PATCH without ``tag_ids`` → tags untouched.
+        The validator only runs when ``custom_fields`` is in the payload, so a
+        PATCH that doesn't touch it leaves stored values alone.
       properties:
         vm_id:
           type: string

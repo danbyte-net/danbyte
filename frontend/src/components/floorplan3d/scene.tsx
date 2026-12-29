@@ -104,6 +104,9 @@ import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
+import { isMounted } from "../floorplan/mounting"
+import { MountsLayer } from "./mount-hardware"
+import { cameraEyes, hungView } from "./mount-pose"
 import { TrayBaskets } from "./tray-mesh"
 import { WallMesh } from "./wall-mesh"
 import { useScene } from "./use-scene"
@@ -128,6 +131,7 @@ import {
   cellM,
   cellToWorld,
   floorDeviceBoxM,
+  mm,
   rackFootprintM,
   rackViewpoint,
   rowAxes,
@@ -769,7 +773,9 @@ export default function FloorScene3D({
               : t?.device
                 ? (floorDeviceBoxM(t.device)?.h ?? 0.5)
                 : null
-          if (!focusOn && d && t && height != null) {
+          const hung = d && t ? hungView(d, t) : null
+          if (!focusOn && hung) flyTo(hung)
+          else if (!focusOn && d && t && height != null) {
             setViewSide("front")
             flyTo(rackViewpoint(d.plan, t, height, "front"))
           }
@@ -867,6 +873,15 @@ export default function FloorScene3D({
       invalidateRef.current?.()
       return
     }
+    const hung = hungView(d, t)
+    if (hung) {
+      flyToRef.current = {
+        target: new THREE.Vector3(...hung.target),
+        position: new THREE.Vector3(...hung.position),
+      }
+      invalidateRef.current?.()
+      return
+    }
     const c = cellM(d.plan)
     const h = t.cabinet
       ? cabinetBoxM(t.cabinet).height
@@ -901,6 +916,21 @@ export default function FloorScene3D({
     const [ax, az] = cellToWorld(d.plan, t.x + t.w / 2, t.y + t.h / 2)
     return [ax, height / 2, az]
   }, [selection, scene.data])
+
+  const eyes = useMemo(
+    () => (scene.data ? cameraEyes(scene.data) : undefined),
+    [scene.data]
+  )
+  const hungTiles = useMemo(
+    () =>
+      (scene.data?.tiles ?? []).filter(
+        (t) =>
+          isMounted(t) &&
+          !hiddenTileIds?.has(t.id) &&
+          (!isolation || isolation.ids.has(t.id))
+      ),
+    [scene.data, hiddenTileIds, isolation]
+  )
 
   if (!supported) return <NoWebGL />
   if (scene.isError)
@@ -1053,7 +1083,7 @@ export default function FloorScene3D({
           : { kind: "device", tileId, deviceId: t.device!.id }
     )
     setViewSide("front")
-    const vp = rackViewpoint(plan, t, height, "front")
+    const vp = hungView(data, t) ?? rackViewpoint(plan, t, height, "front")
     flyToRef.current = {
       target: new THREE.Vector3(...vp.target),
       position: new THREE.Vector3(...vp.position),
@@ -1067,13 +1097,15 @@ export default function FloorScene3D({
     if (!ts.length) return
     const c = cellM(plan)
     const top = (t: SceneTile) =>
-      t.rack
-        ? rackFootprintM(t.rack).height
-        : t.cabinet
-          ? cabinetBoxM(t.cabinet).height
-          : t.device
-            ? (floorDeviceBoxM(t.device)?.h ?? 0.5)
-            : 1
+      isMounted(t)
+        ? mm(t.height_above_floor_mm ?? 0)
+        : t.rack
+          ? rackFootprintM(t.rack).height
+          : t.cabinet
+            ? cabinetBoxM(t.cabinet).height
+            : t.device
+              ? (floorDeviceBoxM(t.device)?.h ?? 0.5)
+              : 1
     // The tiles as drawn: a turned tile's corners reach past its rect.
     const bs = ts.map((t) => poseBounds(tilePose(t)))
     navRef.current?.frame(
@@ -1219,7 +1251,7 @@ export default function FloorScene3D({
             </>
           )}
           {cameraViews.length > 0 && (
-            <CameraFanMeshes plan={plan} views={cameraViews} />
+            <CameraFanMeshes plan={plan} views={cameraViews} eyes={eyes} />
           )}
           {areas.map((a) => (
             <AreaFloorMesh
@@ -1382,6 +1414,8 @@ export default function FloorScene3D({
             areas={data.raised_floors}
             walls={data.walls}
             racks={trayRacks}
+            showWalls={showWalls}
+            showCeiling={showCeiling}
             selectedId={traySel}
             quality={rq}
             onSelect={(id) => {
@@ -1437,6 +1471,7 @@ export default function FloorScene3D({
                 !t.rack &&
                 !t.cabinet &&
                 !isPlacedDevice(t) &&
+                !isMounted(t) &&
                 !hiddenTileIds?.has(t.id) &&
                 (!isolation || isolation.ids.has(t.id))
             )
@@ -1459,6 +1494,21 @@ export default function FloorScene3D({
                 }}
               />
             ))}
+          {/* What the hanging devices hang by. */}
+          <MountsLayer
+            scene={data}
+            tiles={hungTiles}
+            showNames={!readableNames}
+            selectedId={selection?.tileId ?? null}
+            ghosted={(id) =>
+              (focusOn && !!selection && selection.tileId !== id) ||
+              !!recedeTileIds?.has(id)
+            }
+            onSelect={(id, at) => {
+              handleSelect({ kind: "tile", tileId: id })
+              onOpenTile?.(id, at)
+            }}
+          />
           {/* Devices placed on the floor: their rack-unit box or 3D model. */}
           <FloorDevicesLayer
             scene={data}

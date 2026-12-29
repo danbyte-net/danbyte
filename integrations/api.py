@@ -26,6 +26,8 @@ from .webhooks import deliver_webhook
 
 
 class WebhookSerializer(serializers.ModelSerializer):
+    json_texts = ("object_types",)
+
     # Write-only signing secret; reads expose a boolean instead.
     secret = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
@@ -142,6 +144,8 @@ from .models import AutomationTarget, DeployRun  # noqa: E402
 
 
 class AutomationTargetSerializer(serializers.ModelSerializer):
+    json_texts = ("object_types",)
+
     token = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )

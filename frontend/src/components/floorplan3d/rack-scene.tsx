@@ -319,7 +319,7 @@ function RackView({
             onChange={(v) => setPluggablesMode(readPluggablesMode(v))}
           />
           <ModeMenu
-            label="Stacks"
+            label="Stack cables"
             value={stacksMode}
             modes={STACKS_MODES}
             labels={STACKS_LABEL}
@@ -327,7 +327,7 @@ function RackView({
           />
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
           <ModeMenu
-            label="Cable routes"
+            label="Cables in racks"
             value={waysMode}
             modes={CABLE_WAYS_MODES}
             labels={CABLE_WAYS_LABEL}
@@ -346,10 +346,10 @@ function RackView({
             pressed={waysFill}
             onClick={() => setCableWaysFill(!waysFill)}
           >
-            Fill
+            Cable manager fill
           </BarToggle>
           <BarToggle pressed={blanks} onClick={() => setBlanksShown(!blanks)}>
-            Blanks
+            Blank panels
           </BarToggle>
           <BarButton
             className="ml-auto"

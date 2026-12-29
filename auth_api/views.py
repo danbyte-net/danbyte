@@ -19,6 +19,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
+from core import json_body
+
 from .forms import LoginForm, UserForm
 from .permissions import PERMISSIONS, can_manage_admin, require_perm, user_perms, can_grant_superuser
 
@@ -367,7 +369,7 @@ def me_prefs(request):
 
     if request.method == "PUT":
         try:
-            body = json.loads(request.body or b"{}")
+            body = json_body.loads(request.body or b"{}")
         except json.JSONDecodeError:
             return HttpResponseBadRequest("invalid JSON")
         if not isinstance(body, dict):

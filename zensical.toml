@@ -245,6 +245,7 @@ nav = [
       { "What rules can check" = "features/compliance/checks.md" },
       { "Rules on software" = "features/compliance/software.md" },
       { "Rules on interfaces" = "features/compliance/interfaces.md" },
+      { "Rules on configurations" = "features/compliance/configuration.md" },
     ] },
     { "Change log" = "features/change-log.md" },
     { "Jobs" = "features/jobs.md" },

@@ -14,7 +14,9 @@ Reading needs *view* on compliance rules.
 | `/api/compliance-rules/` | Rules. `scope` and `condition` are [trees](#expression-trees), `null` for none. `refs` names what they point at |
 | `POST /api/compliance-rules/draft/` | [A rule with names](#draft), checked and tested. Saves nothing |
 | `POST /api/compliance-rules/preview/` | Tests a rule without saving it. At most 25 objects of each type as a sample |
-| `GET /api/compliance/fields/?object_types=…` | The fields and operators for these types |
+| `POST /api/compliance-rules/try-config/` | Tries a rule on [configurations](#configurations) on one device. Saves nothing |
+| `GET /api/compliance-rules/<id>/config-lines/?object_type=…&object_id=…` | The lines such a rule found on one device |
+| `GET /api/compliance/fields/?object_types=…` | The fields and operators for these types. `config_needs` says what you lack for a rule on configurations |
 | `POST /api/compliance/installed/` | What is on your hosts now, at most 50, with `hosts` for each. With `search` it gives names, without it versions |
 | `GET /api/compliance/summary/` | The overview: totals, one row for each rule, and `top_offenders` |
 | `GET /api/compliance/evaluate/` | The violations, 5,000 at most. Filters below |
@@ -36,6 +38,27 @@ Reading needs *view* on compliance rules.
   those hosts.
 - `fail_tagged` and `pass_tagged` are how many hosts have those tags, of those you may view. They are `null` without such a tag.
 - `action` is `acknowledge`, `snooze` (needs `until`) or `clear`, for 1,000 items at most. All are done or none.
+
+## Configurations {#configurations}
+
+A rule with `check_type` `config` has `config_has`, `config_has_not`, `config_block`, `config_block_if` and
+`config_regex`. See [Rules on configurations](../../features/compliance/configuration.md). A line with a password or key
+is refused, and the answer names its number and not the line.
+
+`try-config` takes `{"rule": {…}, "object_type": "device", "object_id": "…"}`. `config-lines` answers in the same way,
+without `present` and `in_scope`.
+
+| Field | |
+|---|---|
+| `state` | `failed`, `unknown` or `passed`. `detail` has it in words |
+| `source`, `config_at` | `oxidized`, `report` (a runner) or `stored`, and from when the configuration is |
+| `missing`, `extra`, `present` | Lines that are missing, not allowed and found: `{"in": ["interface Gi1/0/7"], "line": "…", "n": 412}`. At most 20 each. `missing_count`, `extra_count` and `present_count` have the number |
+| `absent` | Lines of the rule with others under them that are nowhere |
+| `blocks` | `{"of": 48, "failed": 2}`, or `null` |
+| `in_scope` | Whether the rule is for this device |
+
+Passwords and keys are `•••`. For such a rule, `preview` has `with_config`, how many have a configuration, and `first`,
+the first of them. `results` has `waiting`.
 
 ## Trees {#expression-trees}
 

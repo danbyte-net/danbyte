@@ -37,6 +37,7 @@ from api.models import (
 )
 from api.views import _get_active_tenant
 from auth_api import rbac, working_site
+from core.json_body import text_of, uuids_of
 from core.secret_routes import decides_outpost
 from core.stored_secret import require_again
 
@@ -553,7 +554,7 @@ def ip_history_view(request, ip_id):
     # ``before`` pages backwards through a busy check's samples by id - stable
     # while new rows keep arriving, which an offset would not be.
     before = request.query_params.get("before")
-    if before and before.isdigit():
+    if before and before.isdecimal():
         qs = qs.filter(id__lt=int(before))
     try:
         limit = min(int(request.query_params.get("limit", 100)), 1000)
@@ -1008,7 +1009,7 @@ def bulk_discover_view(request):
             {"detail": "You do not have permission to add IP addresses."},
             status=403,
         )
-    prefix_ids = request.data.get("prefix_ids") or []
+    prefix_ids = uuids_of(request.data, "prefix_ids")
     # Site-aware: only prefixes in the caller's row/site scope are discovered,
     # so a Site-A grant can't seed IPs into Site-B prefixes by id.
     prefixes = [
@@ -1111,7 +1112,7 @@ def settings_view(request):
         return Response({"detail": "No active tenant."}, status=403)
     obj = MonitoringSettings.for_tenant(tenant)
     if request.method == "GET":
-        return Response(MonitoringSettingsSerializer(obj).data)
+        return Response(MonitoringSettingsSerializer(obj, context={"request": request}).data)
     # Monitoring settings are a tenant-wide admin setting - only admins may
     # change them (matches the Settings → General UI placement).
     from auth_api.permissions import can_manage_admin
@@ -1616,8 +1617,8 @@ def bulk_check_now_view(request):
     if (denied := _require(request, "ipaddress", "view")):
         return denied
 
-    ip_ids = request.data.get("ip_ids") or []
-    prefix_ids = request.data.get("prefix_ids") or []
+    ip_ids = uuids_of(request.data, "ip_ids")
+    prefix_ids = uuids_of(request.data, "prefix_ids")
 
     ip_qs = rbac.restrict_queryset(
         IPAddress.objects.filter(tenant=tenant, id__in=ip_ids),
@@ -2028,9 +2029,9 @@ def flapping_clear_view(request):
     if tenant is None:
         return Response({"detail": "No active tenant."}, status=403)
     body = request.data or {}
-    state_ids = [str(x) for x in (body.get("state_ids") or [])]
-    ip_ids = [str(x) for x in (body.get("ip_ids") or [])]
-    device_ids = [str(x) for x in (body.get("device_ids") or [])]
+    state_ids = uuids_of(body, "state_ids")
+    ip_ids = uuids_of(body, "ip_ids")
+    device_ids = uuids_of(body, "device_ids")
     if not (state_ids or ip_ids or device_ids):
         return Response({"detail": "Nothing to clear."}, status=400)
     qs = CheckState.objects.filter(tenant=tenant, flapping_since__isnull=False).filter(
@@ -2397,7 +2398,7 @@ def checks_list_view(request):
     strip_days = params.get("strip")
     segments: dict = {}
     since = until = None
-    if strip_days and strip_days.isdigit():
+    if strip_days and strip_days.isdecimal():
         from datetime import timedelta
 
         from django.utils import timezone
@@ -2765,9 +2766,8 @@ def bulk_status_view(request):
     def _ids(name: str):
         if request.method == "POST":
             v = (request.data or {}).get(name)
-            if isinstance(v, list):
-                return ",".join(str(x) for x in v)
-            return v or None
+            # A list, or the text the address takes.
+            return v if v and isinstance(v, str) else ",".join(uuids_of(request.data or {}, name))
         return request.query_params.get(name)
 
     def _detail() -> bool:
@@ -3832,7 +3832,7 @@ def snmp_binding_view(request, scope, object_id):
             # Left out of the body, the stored one stays: a profile change from
             # the picker sends only ``profile_id`` and must not clear it (#324).
             if "target" in request.data:
-                defaults["target"] = (request.data.get("target") or "").strip()[:255]
+                defaults["target"] = text_of(request.data, "target")[:255]
             SnmpProfileBinding.objects.update_or_create(
                 tenant=tenant, scope=scope, object_id=object_id,
                 defaults=defaults,
@@ -3924,7 +3924,7 @@ def device_redfish_view(request, device_id):
             ep.delete()
         return Response(status=204)
 
-    host = (request.data.get("host") or "").strip()
+    host = text_of(request.data, "host")
     if not host:
         return Response({"host": "Provide the BMC address."}, status=400)
     if ep is None:
@@ -4101,7 +4101,7 @@ def snmp_interface_link_view(request, device_id):
         return Response(
             {"detail": "Interface not found on this device."}, status=400
         )
-    name = (request.data.get("snmp_name") or "").strip()[:128]
+    name = text_of(request.data, "snmp_name")[:128]
     if name:
         # Linking onto a name that another port already *is* can never be
         # right: both would answer to it, the match map can only hold one, and

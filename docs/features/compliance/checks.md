@@ -19,6 +19,7 @@ met.
 | **Uplinks** | Devices | It has [too few uplinks](#uplinks) |
 | **Power on two feeds** | Devices | Its power supplies are [on one feed](#power-feeds) |
 | **Single point of failure** | Sites | One device [takes the site down](#single-point) |
+| **Configuration** | Devices, VMs | Lines are missing in its [configuration](configuration.md), or some are there that must not be |
 
 **Known vulnerabilities** fails on what you choose: those in CISA KEV, a priority, or a CVSS score and higher. Those
 with an exception don't count. Those found only
@@ -122,6 +123,8 @@ It is **Unknown** when fewer than half of the devices at the site have dependenc
 These run in the background: every night, after an import, and when you save such a rule. Or press **Evaluate now** on
 the Compliance page, or **Check now** on the rule. The page says when they ran last.
 
+Rules on [configurations](configuration.md#when) also run in the background, when a device has a new one.
+
 ## Not checked {#not-checked}
 
 | Check | Isn't made while |
@@ -131,6 +134,7 @@ the Compliance page, or **Check now** on the rule. The page says when they ran l
 | **Support coverage** on *Expired* | No device has a contract or a warranty |
 | **Conditions** on software, services or ports | [The host was not read](software.md#not-checked) lately |
 | **Conditions** on the support of the operating system | End-of-life data is off, or the platform has no date |
+| **Configuration** | Danbyte has [no configuration](configuration.md#not-known) of the last 30 days. It is then **Not known** |
 | **Conditions** on a link or the state of an address | [Nobody looked](interfaces.md#not-checked) lately |
 
 ## Rules from old versions {#rules-from-before-conditions}

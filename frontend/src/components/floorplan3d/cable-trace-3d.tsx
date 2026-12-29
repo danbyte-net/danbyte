@@ -30,7 +30,6 @@ import type { CordEnd } from "@/lib/cord-run"
 import { fibreColor, fibreGrade } from "@/lib/fibre-colours"
 
 import { useCordEnds } from "./cord-ends"
-import { jacketsGeometry } from "./jacket-geometry"
 import type { JacketsProfile } from "./jacket-geometry"
 import { findModelPort, floorModelPortLocal } from "./device-model-ports"
 
@@ -55,9 +54,18 @@ import {
   syntheticPortMarkers,
   rackFootprintM,
   trayElevationM,
+  TRAY_H_M,
+  TRAY_RAIL_T_M,
+  TRAY_W_M,
   trayRideY,
 } from "./world"
 import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
+import { BEND_BY_DIA, layDiameterM, layTrays, mediumOf } from "./tray-lay"
+import type { CableLay, RoomLay, TrayCable } from "./tray-lay"
+import { MergedCables, thinPoints } from "./cable-tubes-3d"
+import type { CableTube } from "./cable-tubes-3d"
+import { isMounted, nearestOn } from "../floorplan/mounting"
+import { mountedLead } from "./mount-cable"
 import { rackWayExits } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
 import { useDrawnLoops } from "./natural-cables"
@@ -86,7 +94,8 @@ function deviceSites(scene: ScenePayload): Map<string, DeviceSite> {
     // mapped onto its model.
     if (
       tile.device &&
-      (floorDeviceBoxM(tile.device) ||
+      (isMounted(tile) ||
+        floorDeviceBoxM(tile.device) ||
         (tile.device.model && tile.device.model_ports))
     )
       map.set(tile.device.id, { tile, devIndex: -1, floor: true })
@@ -110,6 +119,7 @@ function floorEndRun(
 ): EndRun | null {
   const dev = tile.device
   if (!dev) return null
+  if (isMounted(tile)) return mountedEndRun(scene, tile, point.port)
   const mapped = modelPortEndRun(scene, tile, point)
   if (mapped) return mapped
   const size = floorDeviceBoxM(dev)
@@ -139,6 +149,27 @@ function floorEndRun(
     rear,
     anchored: Boolean(m ?? synth),
     local: { tile, x: lx, y: ly, z: lz, stubZ: lz + outZ, chanX: lx },
+  }
+}
+
+/** A device on a wall, the ceiling or a tray (mount-cable.ts): its lead
+ * runs along the pole, when it hangs on one. */
+function mountedEndRun(
+  scene: ScenePayload,
+  tile: SceneTile,
+  port: string | null
+): EndRun | null {
+  const lead = mountedLead(scene, tile, port)
+  if (!lead) return null
+  const [x, y, z] = localOf(scene, tile, lead.entry[0])
+  const next = localOf(scene, tile, lead.entry[1] ?? lead.entry[0])
+  return {
+    entry: lead.entry,
+    railAt: (ry) => [lead.rail.x, ry, lead.rail.z],
+    rear: true,
+    anchored: lead.anchored,
+    away: lead.away,
+    local: { tile, x, y, z, stubZ: next[2], chanX: x },
   }
 }
 
@@ -198,6 +229,8 @@ interface EndRun {
   /** False when no marker matched the port and the lead is anchored on the
    * panel's centre - the card says so, rather than the run looking wrong. */
   anchored: boolean
+  /** A hanging device's: level, away from its pole or edge (mount-cable). */
+  away?: Pt
   /** Rack-LOCAL anchor + tile, so a same-rack run can be routed in local
    * coords (rotation-safe) and transformed once. `chanX` is this end's side
    * channel; `stubZ` is the depth the lead exits to. */
@@ -515,6 +548,9 @@ export interface CableRun {
   /** Which way each end's port faces, level in the room (null: the run
    * starts at a way's exit, or a drop with no port). */
   faces?: [[number, number] | null, [number, number] | null]
+  /** It lies in a tray, at this diameter (m): its points already turn in
+   * arcs, and are drawn as they are. */
+  laid?: number
 }
 
 /** The way an end's lead leaves its port, level in the room: out of the
@@ -545,34 +581,16 @@ function runCords(
   return [one(cp.a_points), one(cp.b_points)]
 }
 
-/** `cableRunPoints` with the cords: an end with a cord drawn starts at its
- * `cable` empty, and the corners bend no tighter than its `min_bend_mm`
- * where there is room (lib/cord-run). */
-export function cableRun(
+/** A cable's two ends, each at its port, its way out of the rack, or its
+ * tile, and the cords drawn there. */
+function endsOf(
   scene: ScenePayload,
   sites: Map<string, DeviceSite>,
   cp: FloorPlanCablePath,
   cords?: CordLookup | null,
   exits?: WayExits | null
-): CableRun | null {
+): { A: EndRun; B: EndRun; ends: [CordEnd | null, CordEnd | null] } {
   const { plan } = scene
-  const tileCentre = (tileId: string): Pt | null => {
-    const t = scene.tiles.find((x) => x.id === tileId)
-    return t ? [t.x + t.w / 2, t.y + t.h / 2] : null
-  }
-  const a = cp.a_tiles[0] ? tileCentre(cp.a_tiles[0]) : null
-  const b = cp.b_tiles[0] ? tileCentre(cp.b_tiles[0]) : null
-  if (!a || !b) return null
-  // A lead between two devices in one cabinet stays inside its closed box.
-  if (cp.a_tiles[0] === cp.b_tiles[0] && cabinetTileOf(scene, cp.a_tiles[0]))
-    return null
-  // Both ends in one rack along a way: the rack draws it.
-  if (
-    exits &&
-    cp.a_tiles[0] === cp.b_tiles[0] &&
-    rackDrawsAll(scene, cp.a_tiles[0], cp.id)
-  )
-    return null
   const endLane = cableLane(cp.id)
 
   const ends: [CordEnd | null, CordEnd | null] = [null, null]
@@ -618,6 +636,8 @@ export function cableRun(
     if (onCabinet) return onCabinet
     // Fallback: a plain drop at the endpoint tile's centre.
     const t = scene.tiles.find((x) => x.id === tileId)
+    const hung = t && isMounted(t) ? mountedEndRun(scene, t, null) : null
+    if (hung) return { ...hung, anchored: false }
     const y = t?.rack ? rackFootprintM(t.rack).height * 0.7 : 0.8
     const [x, z] = cellToWorld(
       plan,
@@ -633,8 +653,43 @@ export function cableRun(
     }
   }
 
-  const A = endRun(cp.a_points, cp.a_tiles[0], 0)
-  const B = endRun(cp.b_points, cp.b_tiles[0], 1)
+  return {
+    A: endRun(cp.a_points, cp.a_tiles[0], 0),
+    B: endRun(cp.b_points, cp.b_tiles[0], 1),
+    ends,
+  }
+}
+
+/** `cableRunPoints` with the cords: an end with a cord drawn starts at its
+ * `cable` empty, and the corners bend no tighter than its `min_bend_mm`
+ * where there is room (lib/cord-run). */
+export function cableRun(
+  scene: ScenePayload,
+  sites: Map<string, DeviceSite>,
+  cp: FloorPlanCablePath,
+  cords?: CordLookup | null,
+  exits?: WayExits | null,
+  lay?: RoomLay | null
+): CableRun | null {
+  const { plan } = scene
+  const tileCentre = (tileId: string): Pt | null => {
+    const t = scene.tiles.find((x) => x.id === tileId)
+    return t ? [t.x + t.w / 2, t.y + t.h / 2] : null
+  }
+  const a = cp.a_tiles[0] ? tileCentre(cp.a_tiles[0]) : null
+  const b = cp.b_tiles[0] ? tileCentre(cp.b_tiles[0]) : null
+  if (!a || !b) return null
+  // A lead between two devices in one cabinet stays inside its closed box.
+  if (cp.a_tiles[0] === cp.b_tiles[0] && cabinetTileOf(scene, cp.a_tiles[0]))
+    return null
+  // Both ends in one rack along a way: the rack draws it.
+  if (
+    exits &&
+    cp.a_tiles[0] === cp.b_tiles[0] &&
+    rackDrawsAll(scene, cp.a_tiles[0], cp.id)
+  )
+    return null
+  const { A, B, ends } = endsOf(scene, sites, cp, cords, exits)
   // A drawn cord's minimum bend - the length the cable's label names,
   // else the cord's - at the model's scale.
   const drawn = runCable(ends[0], ends[1])
@@ -720,6 +775,16 @@ export function cableRun(
     )
   }
 
+  const inTray = lay?.cables.get(cp.id)
+  if (inTray)
+    return {
+      points: laidPoints(scene, inTray, A, B, minBend),
+      a: ends[0],
+      b: ends[1],
+      faces,
+      laid: inTray.dia,
+    }
+
   const trays = scene.trays.filter((t) => cp.tray_ids.includes(t.id))
   const areas = scene.raised_floors
   // Trays crossing at different heights do not join, as the server routes.
@@ -755,6 +820,221 @@ export function cableRun(
   pts.push(B.railAt(rideY), ...[...B.entry].reverse()) // …drop to the B port.
   // Hard corners become bends - nobody installs cable at 90°.
   return fillet(pts, 0.12)
+}
+
+/** How a cable's middle rests on the tray's wires. */
+const TRAY_SIZE = {
+  // Inside the wires of its sides.
+  width: TRAY_W_M - 0.008,
+  height: TRAY_H_M - TRAY_RAIL_T_M,
+  rim: TRAY_H_M - TRAY_RAIL_T_M,
+  half: TRAY_W_M / 2 + 0.006,
+}
+
+/** The bend every cable takes where a tray turns (m): one for all, so that
+ * neighbours stay beside each other round the corner. */
+const TRAY_BEND_M = 0.08
+
+/** The line an end goes up or down in, x/z. */
+const riserOf = (e: EndRun): Pt => {
+  const p = e.railAt(0)
+  return [p[0], p[2]]
+}
+
+/** Within this of a tray (cells) `routeCable` takes an end for a point on
+ * it, and its route has no drop there. */
+const AT_TRAY = 0.375
+
+/** The part of a route that lies in the trays, both ends on them. An end
+ * right at a tray, as a device hanging from it, is put on it. */
+export function trayWay(
+  route: readonly Pt[],
+  ends: readonly [Pt, Pt],
+  trays: readonly (readonly Pt[])[]
+): Pt[] {
+  const far = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1])
+  const from = (way: readonly Pt[], end: Pt): Pt[] => {
+    const [first, ...rest] = way
+    if (far(first, end) < 1e-6) return rest
+    const at = trays
+      .map((t) => nearestOn(t, end))
+      .reduce((a, h) => (h && (!a || h.d < a.d) ? h : a), null)?.at
+    if (!at || far(at, end) > AT_TRAY) return rest
+    // `first` is a tray's point near the end: a corner on the way, or one
+    // the cable never comes to.
+    const next = rest.at(0) ?? at
+    return far(first, at) + far(at, next) - far(first, next) < 1e-6
+      ? [at, ...rest]
+      : [at, ...way]
+  }
+  if (route.length < 2) return []
+  return from(from(route, ends[0]).reverse(), ends[1]).reverse()
+}
+
+/**
+ * Where every cable of the room lies in its trays (tray-lay). The cords at
+ * the ports don't count: they come in one by one as the models load, and
+ * the cables must not move for them.
+ */
+export function layRoom(
+  scene: ScenePayload,
+  sites: Map<string, DeviceSite>,
+  cables: readonly FloorPlanCablePath[],
+  exits?: WayExits | null,
+  scale = 1
+): RoomLay {
+  const { plan, trays } = scene
+  const heights = trays.map((t) => trayElevationM(plan, t, scene.raised_floors))
+  const cell = cellToWorld(plan, 1, 0)[0]
+  const ways: TrayCable[] = []
+  for (const cp of cables) {
+    const mine = trays.flatMap((t, i) =>
+      cp.tray_ids.includes(t.id) ? [i] : []
+    )
+    if (!mine.length || cp.a_tiles[0] === cp.b_tiles[0]) continue
+    if (
+      ![cp.a_tiles[0], cp.b_tiles[0]].every((id) =>
+        scene.tiles.some((t) => t.id === id)
+      )
+    )
+      continue
+    const { A, B } = endsOf(scene, sites, cp, null, exits)
+    const ends = [A, B].map((e, i) => ({
+      at: riserOf(e),
+      key: (i ? cp.b_tiles : cp.a_tiles)[0],
+    })) as TrayCable["ends"]
+    // Trays crossing at different heights do not join, as the server routes.
+    const at = ends.map((e) => [e.at[0] / cell, e.at[1] / cell]) as [Pt, Pt]
+    const route = routeCable(
+      at[0],
+      at[1],
+      mine.map((i) => trays[i].points),
+      undefined,
+      mine.map((i) => Math.round(heights[i] * 1000))
+    )
+    const way = trayWay(
+      route,
+      at,
+      mine.map((i) => trays[i].points)
+    ).map((p) => cellToWorld(plan, p[0], p[1]))
+    if (!way.length) continue
+    if (way.length < 2) way.push(way[0])
+    ways.push({
+      id: cp.id,
+      dia: layDiameterM(cp.type, cp.outer_diameter_mm) * scale,
+      medium: mediumOf(cp.type),
+      way,
+      trayIds: cp.tray_ids,
+      ends,
+    })
+  }
+  return layTrays(
+    trays.map((t, i) => ({
+      id: t.id,
+      points: t.points.map((p) => cellToWorld(plan, p[0], p[1])),
+      floor: heights[i] - TRAY_H_M / 2 + TRAY_RAIL_T_M,
+    })),
+    ways,
+    TRAY_SIZE
+  )
+}
+
+/** How many cables go down side by side at a rack's corner: more where
+ * many do, up to the cabinet's wall. */
+const riserCols = (n: number) =>
+  Math.max(4, Math.min(9, Math.ceil(Math.sqrt(n))))
+
+/** A run through its trays: out of the port, up the rack, over the tray's
+ * side in its turn, along its place, and down again. */
+function laidPoints(
+  scene: ScenePayload,
+  lay: CableLay,
+  A: EndRun,
+  B: EndRun,
+  minBend: number
+): Vec3[] {
+  const bend = minBend || BEND_BY_DIA * lay.dia
+  const lead = (end: EndRun, i: 0 | 1): Vec3[] => {
+    const entry = end.entry.map((p) => [...p] as Vec3)
+    let shift: Vec3 = [0, 0, 0]
+    if (end.away) {
+      // Along the pole, or past the device's edge: three beside each other,
+      // the next ones outside them.
+      const [ax, az] = end.away
+      const n = lay.slot[i]
+      const side = [0, 1, -1][n % 3] * lay.pitch[i]
+      const out = Math.floor(n / 3) * lay.pitch[i]
+      shift = [ax * out - az * side, 0, az * out + ax * side]
+    } else if (entry.length > 2) {
+      // A corner of the rack takes them all: a block of places, not one.
+      const { tile, chanX, z, stubZ } = end.local
+      const n = lay.slot[i]
+      const cols = riserCols(lay.fan[i])
+      const o = worldOf(scene, tile, 0, 0, 0)
+      const p = worldOf(
+        scene,
+        tile,
+        Math.sign(chanX) * (n % cols) * lay.pitch[i],
+        0,
+        Math.sign(stubZ - z) * Math.floor(n / cols) * lay.pitch[i]
+      )
+      shift = [p[0] - o[0], 0, p[2] - o[2]]
+    }
+    if (end.away || entry.length > 2) {
+      const last = entry[entry.length - 1]
+      entry[entry.length - 1] = [
+        last[0] + shift[0],
+        last[1],
+        last[2] + shift[2],
+      ]
+    }
+    const from = entry[entry.length - 1][1]
+    const [over, side, down] = lay.exits[i]
+    const riser = (y: number): Vec3 => {
+      const p = end.railAt(y)
+      return [p[0] + shift[0], y, p[2] + shift[2]]
+    }
+    if (from > over[1]) {
+      // Up from a tray under the floor: clear of the others first.
+      const y = Math.min(from, over[1] + 0.1)
+      return [...entry, riser(y), over]
+    }
+    const rack = end.local.tile.rack
+    const roof = rack && entry.length > 2 ? rackFootprintM(rack).height : from
+    // Above the rack and what goes in there, below the tray. A hanging
+    // device's goes along its pole all the way to there.
+    const y = Math.max(
+      from,
+      end.away ? down[1] : Math.min(roof + 0.03, down[1])
+    )
+    return [
+      ...entry,
+      riser(y),
+      [down[0], Math.max(down[1], y), down[2]],
+      side,
+      over,
+    ]
+  }
+  const ride = lay.ride
+  // Each end is rounded with the cable's own bend up to half way to the
+  // next corner, the corners between with the tray's.
+  const mid = (a: Vec3, b: Vec3): Vec3 => [
+    (a[0] + b[0]) / 2,
+    (a[1] + b[1]) / 2,
+    (a[2] + b[2]) / 2,
+  ]
+  const m = ride.length - 1
+  const m1 = mid(ride[0], ride[1])
+  const m2 = mid(ride[m - 1], ride[m])
+  const head = roundCorners([...lead(A, 0), ride[0], m1], bend)
+  const tail = roundCorners([...lead(B, 1), ride[m], m2], bend).reverse()
+  const inner =
+    m > 1 ? roundCorners([m1, ...ride.slice(1, m), m2], TRAY_BEND_M) : [m1]
+  return [
+    ...head.slice(0, -1),
+    ...inner.slice(0, m > 1 ? -1 : undefined),
+    ...(m > 1 ? tail : tail.slice(1)),
+  ]
 }
 
 /** Whether each end of ``cp`` anchored on a port marker (A, B). An end that
@@ -830,16 +1110,25 @@ export function CableTrace3D({
   const sites = useMemo(() => deviceSites(scene), [scene])
   const cords = useCordEnds()
   const version = useCordVersion(cords)
+  // The places come from all the cables, so a traced one keeps its own.
+  const any = traced.size > 0
+  const lay = useMemo(
+    () =>
+      any
+        ? layRoom(scene, sites, paths.data?.cables ?? [], exits, scale)
+        : null,
+    [any, scene, sites, paths.data, exits, scale]
+  )
   const runs = useMemo(() => {
     const out: { cp: FloorPlanCablePath; run: CableRun }[] = []
     for (const cp of paths.data?.cables ?? []) {
       if (!traced.has(cp.id)) continue
-      const run = cableRun(scene, sites, cp, cords, exits)
+      const run = cableRun(scene, sites, cp, cords, exits, lay)
       if (run) out.push({ cp, run })
     }
     return out
     // `version` stands for what `cords` holds.
-  }, [paths.data, traced, scene, sites, cords, version, exits])
+  }, [paths.data, traced, scene, sites, cords, version, exits, lay])
   usePutTraced(store, traced, runs, scale)
   return null
 }
@@ -865,6 +1154,16 @@ function usePutTraced(
   }, [store, traced, runs, scale])
 }
 
+/** A run's points on the smooth curve its tube takes, 2 cm apart. */
+export function smoothPoints(run: readonly Vec3[]): Vec3[] {
+  const v = run.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+  let len = 0
+  for (let i = 0; i < v.length - 1; i++) len += v[i].distanceTo(v[i + 1])
+  const path = new THREE.CatmullRomCurve3(v, false, "centripetal")
+  const segments = Math.min(1200, Math.max(48, Math.round(len / 0.02)))
+  return path.getSpacedPoints(segments).map((p) => [p.x, p.y, p.z] as Vec3)
+}
+
 /** A room run as the trace draws it: along the same smooth curve its tube
  * takes, A to B, at the cable's width (its cord's jackets side by side
  * where a cord is drawn). */
@@ -876,20 +1175,9 @@ export function runTracePart(
   run: CableRun,
   scale = 1
 ): TracePart {
-  const v = run.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
-  let len = 0
-  for (let i = 0; i < v.length - 1; i++) len += v[i].distanceTo(v[i + 1])
-  const path = new THREE.CatmullRomCurve3(v, false, "centripetal")
-  const segments = Math.min(1200, Math.max(48, Math.round(len / 0.02)))
-  const points = path
-    .getSpacedPoints(segments)
-    .map((p) => [p.x, p.y, p.z] as Vec3)
-  const pr = runProfile(run, scale, cp.outer_diameter_mm)
-  const radius = !pr
-    ? cableRadiusM(cp.type, cp.outer_diameter_mm) * scale
-    : pr.kind === "round"
-      ? pr.radius
-      : pr.radius + (pr.pitch * (pr.count - 1)) / 2
+  const points = run.laid ? run.points : smoothPoints(run.points)
+  const { radius: r, pitch, count } = runJacket(cp, run, scale)
+  const radius = r + (pitch * (count - 1)) / 2
   const label = (ends: FloorPlanCableEnd[]) => {
     for (const e of ends)
       if (!e.hidden) return `${e.device_name ?? ""} · ${e.port}`
@@ -956,6 +1244,10 @@ export function CablesLayer({
   const sites = useMemo(() => deviceSites(scene), [scene])
   const cords = useCordEnds()
   const version = useCordVersion(cords)
+  const lay = useMemo(
+    () => layRoom(scene, sites, paths.data?.cables ?? [], exits, scale),
+    [scene, sites, paths.data, exits, scale]
+  )
   // Each run is kept while the cords at its ends are the same, so a cord
   // appearing on one device re-routes only that device's runs - and their
   // tubes, keyed on the points, are the only ones rebuilt.
@@ -964,7 +1256,7 @@ export function CablesLayer({
     runs: Map<string, { sig: string; run: CableRun | null }>
   }>({ base: [], runs: new Map() })
   const runs = useMemo(() => {
-    const base = [paths.data, scene, sites, cords, exits]
+    const base = [paths.data, scene, sites, cords, exits, lay]
     if (base.some((b, i) => b !== cache.current.base[i]))
       cache.current = { base, runs: new Map() }
     const kept = cache.current.runs
@@ -976,14 +1268,14 @@ export function CablesLayer({
       const sig = `${endSignature(a)}\u0000${endSignature(b)}`
       let hit = kept.get(cp.id)
       if (!hit || hit.sig !== sig) {
-        hit = { sig, run: cableRun(scene, sites, cp, cords, exits) }
+        hit = { sig, run: cableRun(scene, sites, cp, cords, exits, lay) }
         kept.set(cp.id, hit)
       }
       if (hit.run) out.push({ cp, run: hit.run })
     }
     return out
     // `version` stands for what `cords` holds.
-  }, [paths.data, scene, sites, cords, version, skip, exits])
+  }, [paths.data, scene, sites, cords, version, skip, exits, lay])
 
   // Each run is its own Line2/tube draw call, so a big hall is well over a
   // thousand per frame - the dominant cost while orbiting. Hide the bulk layer
@@ -994,9 +1286,7 @@ export function CablesLayer({
   const group = useRef<THREE.Group>(null)
   const shown = useRef(true)
   const invalidate = useThree((s) => s.invalidate)
-  const cull = runs.length > MOTION_CULL_LIMIT
-  const tubes =
-    look === "tubes" || (look === "auto" && runs.length <= TUBE_LIMIT)
+  const tubes = look !== "lines"
   // A near rack draws its short patches itself, hanging (cable-loops-3d).
   // Deferred: a hall's racks get theirs one after another, and the loops
   // fade in meanwhile.
@@ -1005,10 +1295,31 @@ export function CablesLayer({
     () => (loops.size ? runs.filter(({ cp }) => !loops.has(cp.id)) : runs),
     [runs, loops]
   )
+  const cull = !tubes && rest.length > MOTION_CULL_LIMIT
+  // Kept per run, so that one cord coming in builds one tube again.
+  const made = useRef(
+    new WeakMap<CableRun, { scale: number; tube: CableTube }>()
+  )
+  const cableTubes = useMemo(
+    () =>
+      tubes
+        ? rest.map(({ cp, run }) => {
+            const has = made.current.get(run)
+            if (has?.scale === scale) return has.tube
+            const tube = runTube(cp, run, scale)
+            made.current.set(run, { scale, tube })
+            return tube
+          })
+        : [],
+    [tubes, rest, scale]
+  )
+  const hidden = useMemo(
+    () => new Set([...traced, ...(selectedId ? [selectedId] : [])]),
+    [traced, selectedId]
+  )
   usePutTraced(store, traced, rest, scale)
   // While a cable is traced, everything else steps back.
   const dim = dimOthers || traced.size > 0
-  const skipDraw = (id: string) => id === selectedId || traced.has(id)
   useFrame(() => {
     if (!cull) return
     const want = !isCameraMoving()
@@ -1021,31 +1332,32 @@ export function CablesLayer({
 
   return (
     <>
+      {tubes && (
+        <MergedCables
+          tubes={cableTubes}
+          bundles={lay.bundles}
+          hidden={hidden}
+          xray={xray}
+          dim={dim ? DIM_OPACITY : null}
+          order={xray ? XRAY_CABLE_ORDER : 0}
+          onSelect={onSelect}
+        />
+      )}
       <group ref={group}>
-        {rest.map(({ cp, run }) =>
-          skipDraw(cp.id) ? null : tubes ? (
-            <CableTube
-              key={cp.id}
-              points={run.points}
-              color={runColor(cp, run)}
-              radius={cableRadiusM(cp.type, cp.outer_diameter_mm) * scale}
-              profile={runProfile(run, scale, cp.outer_diameter_mm)}
-              xray={xray}
-              dim={dim}
-              onClick={() => onSelect(cp.id)}
-            />
-          ) : (
-            <CableLine
-              key={cp.id}
-              points={run.points}
-              color={runColor(cp, run)}
-              scale={scale}
-              xray={xray}
-              dim={dim}
-              onClick={() => onSelect(cp.id)}
-            />
-          )
-        )}
+        {!tubes &&
+          rest.map(({ cp, run }) =>
+            hidden.has(cp.id) ? null : (
+              <CableLine
+                key={cp.id}
+                points={run.points}
+                color={runColor(cp, run)}
+                scale={scale}
+                xray={xray}
+                dim={dim}
+                onClick={() => onSelect(cp.id)}
+              />
+            )
+          )}
       </group>
     </>
   )
@@ -1054,94 +1366,9 @@ export function CablesLayer({
 /** The other runs while a cable is traced or its way picked. */
 const DIM_OPACITY = 0.15
 
-/** Above this many runs, tubes fall back to cheap lines - geometry for a
- * thousand-cable hall is a loom problem (roadmap P8 follow-up), not a
- * per-cable-mesh problem. */
-const TUBE_LIMIT = 200
-
-/** Above this run count, the bulk cable layer hides while the camera moves -
- * each run is its own draw call, so a full hall is the per-frame bottleneck. */
+/** Above this run count, lines hide while the camera moves - each line is
+ * its own draw call. */
 const MOTION_CULL_LIMIT = 300
-
-/**
- * One cable as REAL geometry: a tube with a millimetre jacket radius by kind
- * (power > copper > fibre), lit and AO'd like everything else in the room -
- * a screen-space line neither thickens up close nor sits in the light.
- * Static geometry, demand-frameloop safe; hover glows instead of re-widening.
- */
-function CableTube({
-  points,
-  color,
-  radius,
-  profile = null,
-  xray = false,
-  dim = false,
-  onClick,
-}: {
-  points: [number, number, number][]
-  color: string
-  radius: number
-  /** The cord's cross-section where a cord is drawn at an end. */
-  profile?: RunProfile | null
-  xray?: boolean
-  /** Another cable is picked: this one see-through. */
-  dim?: boolean
-  onClick: () => void
-}) {
-  const [hovered, setHovered] = useState(false)
-  const profileKey = profile ? JSON.stringify(profile) : ""
-  const geometry = useMemo(() => {
-    const v = points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
-    let len = 0
-    for (let i = 0; i < v.length - 1; i++) len += v[i].distanceTo(v[i + 1])
-    // A smooth spline THROUGH the filleted points, not straight segments
-    // between them: with the short stubs an in-rack run now has, a fillet
-    // is clamped to a few centimetres and straight chords across it read as
-    // facets. Centripetal keeps the curve from overshooting a tight bend.
-    // Two-centimetre steps and a rounder cross-section keep the sweep
-    // smooth at the thickest slider setting.
-    const path = new THREE.CatmullRomCurve3(v, false, "centripetal")
-    const segments = Math.min(1200, Math.max(48, Math.round(len / 0.02)))
-    if (!profile)
-      return new THREE.TubeGeometry(path, segments, radius, 10, false)
-    if (profile.kind === "round")
-      return new THREE.TubeGeometry(path, segments, profile.radius, 8, false)
-    return jacketsGeometry(path, segments, profile)
-    // `profileKey` stands for `profile`.
-  }, [points, radius, profileKey])
-  useEffect(() => () => geometry.dispose(), [geometry])
-  return (
-    <mesh
-      geometry={geometry}
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick()
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation()
-        setHovered(true)
-        document.body.style.cursor = "pointer"
-      }}
-      onPointerOut={() => {
-        setHovered(false)
-        document.body.style.cursor = ""
-      }}
-      renderOrder={xray ? XRAY_CABLE_ORDER : 0}
-    >
-      <meshStandardMaterial
-        key={dim ? "dim" : "solid"}
-        color={color}
-        roughness={0.55}
-        emissive={color}
-        emissiveIntensity={hovered ? 0.5 : 0}
-        depthTest={!xray}
-        transparent={xray || dim}
-        opacity={dim ? DIM_OPACITY : xray ? 0.75 : 1}
-        depthWrite={!dim}
-      />
-    </mesh>
-  )
-}
 
 /** A run's cross-section from the cord at its ends (lib/cord-run): a round
  * jacket, or a zip cord's two jackets or a ribbon's `count` at their
@@ -1167,6 +1394,43 @@ export function runProfile(
     pitch: (drawn.cable.pitch_mm ?? drawn.cable.jacket_mm) * k,
     startUp: run.a?.y ?? null,
     endUp: run.b?.y ?? null,
+  }
+}
+
+/** The jackets a run is drawn with (m). In a tray it is as thick as its
+ * place there, whatever the cord at its port. */
+function runJacket(
+  cp: Pick<FloorPlanCablePath, "type" | "outer_diameter_mm">,
+  run: CableRun,
+  scale: number
+): CableTube["jacket"] {
+  const pr = runProfile(run, scale, cp.outer_diameter_mm)
+  if (pr?.kind === "jackets") {
+    const wide = pr.pitch * (pr.count - 1) + 2 * pr.radius
+    if (!run.laid || wide <= run.laid + 1e-6)
+      return { radius: pr.radius, pitch: pr.pitch, count: pr.count }
+  }
+  const radius = run.laid
+    ? run.laid / 2
+    : (pr?.radius ?? cableRadiusM(cp.type, cp.outer_diameter_mm) * scale)
+  return { radius, pitch: 0, count: 1 }
+}
+
+function runTube(
+  cp: FloorPlanCablePath,
+  run: CableRun,
+  scale: number
+): CableTube {
+  const jacket = runJacket(cp, run, scale)
+  return {
+    cableId: cp.id,
+    points: run.laid ? run.points : thinPoints(smoothPoints(run.points)),
+    color: runColor(cp, run),
+    radius: ((jacket.count - 1) * jacket.pitch) / 2 + jacket.radius,
+    jacket,
+    startUp: run.a?.y ?? null,
+    endUp: run.b?.y ?? null,
+    apart: [0, 0],
   }
 }
 

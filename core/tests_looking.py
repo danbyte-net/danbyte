@@ -32,6 +32,7 @@ KEPT = {
     "api/port_state.py": CODE, "api/report_background.py": CODE, "api/reports/cover.py": CODE,
     "api/reports/registry.py": WIRED, "api/search_index.py": CODE, "api/serializers.py": CODE,
     "api/revision_scope.py": REQUEST, "auth_api/people_scope.py": REQUEST,
+    "core/json_fields.py": CODE,
     "core/render_slots.py": REQUEST, "danbyte/settings.py": "the settings", "integrations/script_targets.py": REQUEST,
     "integrations/servicenow_runs.py": REQUEST, "routing/models.py": WRITES,
     "api/stack_cables.py": WRITES, "api/summary_hooks.py": CODE,

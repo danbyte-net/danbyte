@@ -2,13 +2,19 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import type { FloorTileType, FloorTileTypeWritePayload } from "@/lib/api"
+import type {
+  DefaultMount,
+  FloorTileType,
+  FloorTileTypeWritePayload,
+} from "@/lib/api"
+import { DEFAULT_MOUNT_OPTIONS } from "@/components/floorplan/mounting"
 import {
   FormCheckbox,
   FormColor,
   FormFooter,
   FormIcon,
   FormSection,
+  FormSelect,
   FormText,
   FormTextarea,
   useFieldErrors,
@@ -44,6 +50,9 @@ export function FloorTileTypeForm({
   )
   const [isZone, setIsZone] = useState(tileType?.is_zone ?? false)
   const [hasFov, setHasFov] = useState(tileType?.has_fov ?? false)
+  const [defaultMount, setDefaultMount] = useState<DefaultMount>(
+    tileType?.default_mount ?? ""
+  )
   const [perforated, setPerforated] = useState(tileType?.perforated ?? false)
   const [description, setDescription] = useState(tileType?.description ?? "")
 
@@ -57,6 +66,7 @@ export function FloorTileTypeForm({
         default_height: Math.max(1, parseInt(defaultHeight, 10) || 1),
         is_zone: isZone,
         has_fov: hasFov,
+        default_mount: isZone ? "" : defaultMount,
         perforated,
         description,
       }
@@ -138,6 +148,17 @@ export function FloorTileTypeForm({
           checked={hasFov}
           onChange={setHasFov}
         />
+        {!isZone && (
+          <FormSelect
+            label="Default mounting"
+            hint="New tiles of this type"
+            value={defaultMount || null}
+            onChange={(v) => setDefaultMount((v ?? "") as DefaultMount)}
+            options={DEFAULT_MOUNT_OPTIONS}
+            noneLabel="Floor"
+            placeholder="Floor"
+          />
+        )}
         <FormCheckbox
           label="Perforated floor (3D)"
           hint="Zone tiles of this type render as grate/supply tiles in the 3D room - the cold-aisle read"

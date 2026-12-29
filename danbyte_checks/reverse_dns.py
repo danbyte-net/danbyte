@@ -51,7 +51,7 @@ def split_resolver(entry: str) -> tuple[str, int]:
         port = rest.lstrip(":")
         return host, int(port) if port else 53
     host, sep, port = entry.rpartition(":")
-    if sep and port.isdigit() and ":" not in host:
+    if sep and port.isdecimal() and ":" not in host:
         return host, int(port)
     return entry, 53
 

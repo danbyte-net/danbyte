@@ -369,6 +369,14 @@ function Overview({
     { label: "Platforms", value: names(p.scope.platforms) },
     { label: "Device types", value: names(p.scope.device_types) },
     { label: "Device roles", value: names(p.scope.device_roles) },
+    ...(p.scope.hidden
+      ? [
+          {
+            label: "Other sites",
+            value: <span className="text-muted-foreground">Hidden</span>,
+          },
+        ]
+      : []),
     {
       label: "Whole tenant",
       value: p.scope.global ? <Badge variant="warning">Yes</Badge> : dash,

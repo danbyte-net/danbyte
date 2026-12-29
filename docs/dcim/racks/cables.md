@@ -79,7 +79,7 @@ With a stored route, the cable's length is counted from port to port: along the 
 
 In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid and a proposed one is see-through. Only stored ones count for how full a manager is.
 
-- **Fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, that of its [cable type](../cable-types.md) is used, or else the usual one for its medium.
+- **Cable manager fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, that of its [cable type](../cable-types.md) is used, or else the usual one for its medium.
 - Click a cable to follow it. It stays visible behind other equipment, its ends are marked **A** and **B**, and patch panels on the way have numbers. **Fit** shows all of it, and ++esc++ lets it go.
 
 ### Cable shape {#cable-shape}

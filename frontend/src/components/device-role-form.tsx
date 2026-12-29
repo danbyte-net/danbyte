@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { apiAll } from "@/lib/api-all"
 import type {
+  DefaultMount,
   DeviceRole,
   DeviceRoleWritePayload,
   ExportTemplate,
@@ -15,6 +16,7 @@ import {
   FormCheckbox,
   FormFooter,
   FormSection,
+  FormSelect,
   FormTags,
   FormText,
   FormTextarea,
@@ -25,6 +27,7 @@ import {
   photoSizeOf,
   TopologyPhotoSizeSelect,
 } from "@/components/topology-photo-size-select"
+import { DEFAULT_MOUNT_OPTIONS } from "@/components/floorplan/mounting"
 import { useSaveObject } from "@/lib/save-object"
 import { ScopeField, useScopeState } from "@/components/local-catalog"
 
@@ -66,6 +69,9 @@ export function DeviceRoleForm({
     role?.is_patch_panel ?? false
   )
   const [hasFov, setHasFov] = useState(role?.has_fov ?? false)
+  const [defaultMount, setDefaultMount] = useState<DefaultMount>(
+    role?.default_mount ?? ""
+  )
   const [photoSize, setPhotoSize] = useState(
     photoSizeOf(role?.topology_photo_size)
   )
@@ -85,6 +91,7 @@ export function DeviceRoleForm({
     setIcon(role.icon ?? "")
     setIsPatchPanel(role.is_patch_panel)
     setHasFov(role.has_fov)
+    setDefaultMount(role.default_mount ?? "")
     setPhotoSize(photoSizeOf(role.topology_photo_size))
     setConfigTemplateId(role.config_template?.id ?? null)
     setDescription(role.description)
@@ -114,6 +121,7 @@ export function DeviceRoleForm({
         icon: icon || "",
         is_patch_panel: isPatchPanel,
         has_fov: hasFov,
+        default_mount: defaultMount,
         topology_photo_size: photoSize ?? "",
         config_template_id: configTemplateId,
         description: description.trim(),
@@ -213,6 +221,15 @@ export function DeviceRoleForm({
           hint="Floor-plan tiles typed by this role get a direction / angle / reach cone (e.g. a CCTV role)."
           checked={hasFov}
           onChange={setHasFov}
+        />
+        <FormSelect
+          label="Default mounting"
+          hint="New floor plan tiles of these devices"
+          value={defaultMount || null}
+          onChange={(v) => setDefaultMount((v ?? "") as DefaultMount)}
+          options={DEFAULT_MOUNT_OPTIONS}
+          noneLabel="Floor"
+          placeholder="Floor"
         />
         <TopologyPhotoSizeSelect
           value={photoSize}

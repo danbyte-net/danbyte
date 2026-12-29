@@ -62,6 +62,11 @@ choices must be booleans (`api/floor_plan_view_defaults.py`).
 change log gets the keys with old and new values, never the whole object. Quality, cable thickness and the choices for parts in ports are kept in
 the browser instead: a strong workstation's setting must not follow the plan to a weak laptop.
 
+`readViewPrefs` (`floorplan/use-plan-view-prefs.ts`) holds every key's default. The menu lists only what the present view draws, so each view has its
+own list of keys in `floorplan/display-menu.tsx`, and **Reset to default** sends those that differ as one patch. A key both views use is one setting,
+also where the views name it differently: `object_size` is **Object size** in 2D and **Object names** in 3D, where only the names change. **Cables in
+racks** isn't tied to **Cables**: the racks draw their own routed cables. The browser keeps the tab opened last.
+
 ## Backgrounds
 
 Two layers instead of one, because a map and a blueprint are wanted at the same time (`api/floor_plan_layers.py`).
@@ -248,6 +253,8 @@ then + extra length %, rounded up
 A racked device's port is at the middle of its units: 100 mm of plinth plus U × 44.45 mm. A rack without a position uses its top. A device that isn't in a rack uses the
 tenant's height. An overhead tray lies 300 mm under the ceiling. An underfloor tray lies at the depth of the raised floor, or at 300 mm.
 
+A [mounted device](#mounted-devices) is measured from its wall height, the ceiling or its tray, and its pole is added.
+
 The server always measures. Lengths in a call are ignored, so the plan and the API can't disagree. `length_source` tells a typed length from a computed one, because a
 measured length must not be overwritten.
 
@@ -325,6 +332,16 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 
 - A 19-inch front is 482.6 mm wide and a unit 44.45 mm high. The 2D elevation and the panels use the same numbers.
 - The front of a device's ears is its origin, one plate thickness in front of the rails.
+- `tray-lay.ts` gives each cable in a tray its place. It is a pure function without drawing code: the same cables always get the same places, in any order.
+    - Thickness: the cable's, else its type's, else 4 mm for fibre, 6.1 mm for copper and 8 mm for power. The cord models don't count, because they load one by one.
+    - Alike cables (medium, thickness, side they leave over) form stacks. The lowest pile that fits is used. The shortest ride lies nearest its side, so that no cable crosses another on
+      the way out. Racks have stacks of their own while there is room, so a new cable moves few others.
+    - Trays that share cables share one cross-section while it fits, so a cable keeps its place into the next tray. Else each tray has its own.
+    - Leaving, the cables of a rack go over the side as a fan, one cable width apart and at most 0.4 m wide, then in a second row.
+    - A tray holds what lies under its rim: 330 cables of 6.1 mm. The rest is one round bundle on top, at most 10 cm thick.
+- The cables are cut into pieces of about 1.5 m and drawn in one mesh for each 2.5 m square of the room (`cable-tubes-3d.tsx`): round tubes near by, thinner tubes further off, and
+  lines where a cable is thinner than a pixel. The nearest squares get the detail, up to 450,000 triangles for the room. In a mesh the upper layers come first, because they hide
+  the ones below. The pointer is tested against the cables' middle lines.
 - A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks.
 - A tray is a wire basket of 200 × 80 mm: 6 mm wire, with a cross wire every 100 mm.
 - Markers for ports show within 3.5 m of a device on the floor and go again past 4.5 m (`lib/model-ports.ts`). From 14 m a model on the floor uses its
@@ -345,6 +362,23 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - A lifted floor also opens the slab of the room under it. The pedestals and the bars between them are only made while a floor is see-through,
   and the pedestals are only drawn within 12 m.
 - Text and area colors on the floor lie a few millimetres over the tiles.
+
+### Mounted devices {#mounted-devices}
+
+- The tile stores what a person sets: `mount`, the height on a wall, the drop under a ceiling or a tray, the tray, its side and the tilt. The height above
+  the floor is worked out (`api/mounting.py`, and the same in `floorplan/mounting.ts`), so it follows when the ceiling or the tray gets another height.
+- Existing tiles have `mount` `floor` and are read, drawn and checked as before.
+- Mounted tiles are left out of every check for free floor: placing, moving, turning, **Back to the grid…** and the obstacles a cable goes round.
+- A tray and the devices on it change in one step. `followTrays` runs inside the draft step that changes the tray, so undo takes both back. A tray that is
+  split or joined hands its devices to the piece they are on.
+- In 3D a device turns about the middle of its mounting face. A model lying flat has that face at z = 0, +Z as its visible face and +Y as its top. Rack
+  equipment hangs by its lid. `mount-pose.ts` gives the place and the turn, `mount-hardware.tsx` the pole, flange and plate.
+- `mount_tilt` turns the whole device at its mounting. It is not a lens turning in its housing.
+- `cameraEye` in `mount-pose.ts` is the one place that says where a camera's cone starts and where it looks. The angle on the floor still comes from the
+  tile's `fov_direction`.
+- A mounted model keeps its own size in metres when the type has none. The tile under it says nothing about it.
+- Without a model or a recorded size it is 150 × 150 × 80 mm, and a camera a dome of 120 mm (`mount-dome.ts`). Rack units don't count as a size for a camera.
+- A change of the plan's ceiling height doesn't mark cable routes out of date, as with trays under the ceiling.
 
 ### Color says one thing
 

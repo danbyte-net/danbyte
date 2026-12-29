@@ -356,8 +356,8 @@ def _rows(request, tenant, subjects, types) -> list[dict]:
 def nvd_query(row: dict) -> str:
     """The subject's name without its version numbers, its maker in front
     when the name lacks it (``Cisco`` + ``IOS XE 17``)."""
-    ws = [w for w in known_products.words(row["name"]) if not w.isdigit()]
-    maker = [w for w in known_products.words(row["manufacturer"]) if not w.isdigit()]
+    ws = [w for w in known_products.words(row["name"]) if not w.isdecimal()]
+    maker = [w for w in known_products.words(row["manufacturer"]) if not w.isdecimal()]
     if maker and not set(maker) & set(ws):
         ws = maker[:2] + ws
     return " ".join(ws)[:fetch_api.Q_MAX]

@@ -40,6 +40,7 @@ from django.utils.http import base36_to_int, urlsafe_base64_decode, urlsafe_base
 from django.views.decorators.http import require_POST
 
 from audit.context import by_the_owner, cause
+from core.json_body import text_or_empty
 from core.public_url import public_url
 
 from . import login_api
@@ -170,7 +171,7 @@ def password_change_api(request):
     data = _json(request) or {}
     current = data.get("current_password") or ""
     new = data.get("new_password") or ""
-    if not isinstance(current, str) or not isinstance(new, str):
+    if text_or_empty(current) != current or text_or_empty(new) != new:
         return JsonResponse({"detail": "Invalid request."}, status=400)
     if not new:
         return JsonResponse({"new_password": ["Enter a new password."]}, status=400)
@@ -266,7 +267,7 @@ def password_reset_request_api(request):
         return JsonResponse({"detail": "Not found."}, status=404)
     data = _json(request) or {}
     identifier = data.get("identifier")
-    identifier = identifier.strip()[:254] if isinstance(identifier, str) else ""
+    identifier = text_or_empty(identifier).strip()[:254]
     if not identifier:
         return JsonResponse({"identifier": ["Enter your username or email."]}, status=400)
     if not _reserve_reset_request(request, identifier):
@@ -341,8 +342,9 @@ def password_reset_confirm_api(request):
     if not reset_available():
         return JsonResponse({"detail": "Not found."}, status=404)
     data = _json(request) or {}
-    uidb64, token, password = (data.get(k) for k in ("uid", "token", "password"))
-    if not all(isinstance(v, str) for v in (uidb64, token, password)):
+    uidb64, token, password = (
+        text_or_empty(data.get(k)) for k in ("uid", "token", "password"))
+    if not uidb64 or not token:
         return JsonResponse({"detail": INVALID_LINK_TEXT}, status=400)
     try:
         uid = int(force_str(urlsafe_base64_decode(uidb64)))

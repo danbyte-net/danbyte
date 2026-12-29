@@ -9,19 +9,52 @@ import type { ScenePayload } from "./world"
 /** Over the area tints (0.003) and their outlines, under the racks. */
 const Y = 0.006
 
+/** The sides of a cone from `eye` to the rim of what it sees on the floor,
+ * and the lines to its two ends (none round a ring). */
+function coneGeometry(
+  eye: [number, number, number],
+  rim: readonly (readonly [number, number])[],
+  view: CameraView,
+  c: number
+) {
+  const pos: number[] = []
+  const floor = (p: readonly [number, number]) => [p[0] * c, 0, p[1] * c]
+  const face = (a: readonly [number, number], b: readonly [number, number]) =>
+    pos.push(...eye, ...floor(a), ...floor(b))
+  for (let i = 0; i + 1 < rim.length; i++) face(rim[i], rim[i + 1])
+  const ends = view.ring ? [] : [rim[0], rim[rim.length - 1]]
+  for (const e of ends) face(view.origin, e)
+  const sides = new THREE.BufferGeometry()
+  sides.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+  const lines = new THREE.BufferGeometry()
+  lines.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      ends.flatMap((e) => [...eye, ...floor(e)]),
+      3
+    )
+  )
+  return { sides, lines }
+}
+
 /**
  * The cameras' views on the 3D floor, as the 2D plan draws them: each
  * camera's visible area - its cone (or ring) cut short by the walls - as a
  * flat translucent fan in its colour with a dashed edge. A view is
  * star-shaped round its apex, so a fan of triangles from it fills it
- * exactly. Never picked: clicks go through to the floor and the racks.
+ * exactly. A camera that hangs (`eyes`, by tile) also shows the cone from
+ * where it is down to that area. Never picked: clicks go through to the
+ * floor and the racks.
  */
 export function CameraFanMeshes({
   plan,
   views,
+  eyes,
 }: {
   plan: ScenePayload["plan"]
   views: readonly CameraView[]
+  /** Where each hanging camera's cone starts (mount-pose `cameraEye`). */
+  eyes?: ReadonlyMap<string, [number, number, number]>
 }) {
   const c = cellM(plan)
   const built = useMemo(
@@ -45,15 +78,19 @@ export function CameraFanMeshes({
           const edge = new THREE.BufferGeometry().setFromPoints(
             pts.map(([x, y]) => new THREE.Vector3(x * c, 0, y * c))
           )
-          return { id: v.id, color: v.color, ring: v.ring, fan, edge }
+          const eye = eyes?.get(v.id)
+          const cone = eye ? coneGeometry(eye, rim, v, c) : null
+          return { id: v.id, color: v.color, ring: v.ring, fan, edge, cone }
         }),
-    [views, c]
+    [views, c, eyes]
   )
   useEffect(
     () => () => {
       for (const b of built) {
         b.fan.dispose()
         b.edge.dispose()
+        b.cone?.sides.dispose()
+        b.cone?.lines.dispose()
       }
     },
     [built]
@@ -91,6 +128,37 @@ export function CameraFanMeshes({
               depthWrite={false}
             />
           </lineLoop>
+          {b.cone && (
+            <>
+              <mesh
+                geometry={b.cone.sides}
+                renderOrder={3}
+                raycast={() => null}
+              >
+                <meshBasicMaterial
+                  color={b.color}
+                  transparent
+                  opacity={0.06}
+                  toneMapped={false}
+                  side={THREE.DoubleSide}
+                  depthWrite={false}
+                />
+              </mesh>
+              <lineSegments
+                geometry={b.cone.lines}
+                renderOrder={3}
+                raycast={() => null}
+              >
+                <lineBasicMaterial
+                  color={b.color}
+                  transparent
+                  opacity={0.45}
+                  toneMapped={false}
+                  depthWrite={false}
+                />
+              </lineSegments>
+            </>
+          )}
         </group>
       ))}
     </group>

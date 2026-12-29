@@ -46,7 +46,7 @@ def person_or_404(request, who: str):
     tenant, viewer = _get_active_tenant(request), request.user
     if who.startswith("@"):
         found = {"username": who[1:]}
-    elif who.isascii() and who.isdigit() and len(who) < 10:
+    elif who.isascii() and who.isdecimal() and len(who) < 10:
         found = {"pk": int(who)}
     else:
         raise NotFound(NOBODY)

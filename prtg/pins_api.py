@@ -34,6 +34,7 @@ from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyR
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.json_body import text_of
 from integrations.toggles import IntegrationToggleMixin
 
 from . import status as st
@@ -254,7 +255,7 @@ class PrtgSensorPinViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             try:
                 response = super(TenantScopedViewSet, self).create(request, *args, **kwargs)
             except IntegrityError:
-                channel = (request.data.get("channel_id") or "").strip() if hasattr(
+                channel = text_of(request.data, "channel_id") if hasattr(
                     request.data, "get") else ""
                 raise ValidationError({"channel_id": _already(channel)}) from None
             self._assert_write_in_site_scope(response, "change")

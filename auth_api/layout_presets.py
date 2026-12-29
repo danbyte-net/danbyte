@@ -28,6 +28,7 @@ from api.views import _get_active_tenant
 from audit.models import ChangeAction
 from audit.signals import _record
 from auth_api.people_scope import current as people_now
+from core import json_body
 
 from .column_prefs import clean_layout
 from .models import LayoutPreset, UserPreference
@@ -55,7 +56,7 @@ def _gate(request):
 
 def _body(request) -> dict:
     try:
-        data = json.loads(request.body or b"{}")
+        data = json_body.loads(request.body or b"{}")
     except json.JSONDecodeError as e:
         raise _Bad("non_field_errors", f"invalid JSON: {e}") from None
     if not isinstance(data, dict):

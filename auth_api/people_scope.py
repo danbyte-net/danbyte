@@ -350,7 +350,7 @@ class People:
         if value == "me" and me is not None:
             return Q(**{field: me.pk})
         value = str(value)
-        if not value.isascii() or not value.isdigit() or len(value) > 9 or not self.sees(value):
+        if not value.isascii() or not value.isdecimal() or len(value) > 9 or not self.sees(value):
             return Q(pk__in=[])
         return Q(**{field: int(value)})
 
@@ -623,15 +623,18 @@ class CustomFieldsField(serializers.JSONField):
     user", stays when that comes back, and cannot be picked by number."""
 
     def to_representation(self, value):
-        return current().custom_fields(super().to_representation(value))
+        value = super().to_representation(value)
+        # One that was saved as a list or a number has no fields to show (#636).
+        return current().custom_fields(value if isinstance(value, dict) else {})
 
     def to_internal_value(self, data):
         data = super().to_internal_value(data)
         if not isinstance(data, dict):
-            return data
+            raise serializers.ValidationError("Must be an object.")
         people = current()
         obj = getattr(self.parent, "instance", None)
-        held = (getattr(obj, self.source, None) if hasattr(obj, "_meta") else None) or {}
+        held = getattr(obj, self.source, None) if hasattr(obj, "_meta") else None
+        held = held if isinstance(held, dict) else {}
         data = restore_custom_fields(
             data, held, getattr(obj, "tenant", None) or people.tenant)
         if not people.everyone:

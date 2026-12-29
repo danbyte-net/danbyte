@@ -221,6 +221,9 @@ export function ruleSummary(
     min_count?: number | null
     uplink_roles?: string[]
     count_members?: boolean
+    config_has?: string
+    config_has_not?: string
+    config_block?: string
     check_type: string
     check_type_display?: string
     scope?: ComplianceExpr | null
@@ -291,6 +294,19 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
       return "power supplies on two feeds"
     case "single_point":
       return "no single device takes the site down"
+    case "config": {
+      const lines = (text: string | undefined, start: string) => {
+        const n = (text ?? "").split("\n").filter((l) => l.trim()).length
+        return n ? [`${start} ${n} line${n === 1 ? "" : "s"}`] : []
+      }
+      const what = [
+        ...lines(r.config_has, "must have"),
+        ...lines(r.config_has_not, "must not have"),
+      ].join(", ")
+      return `${r.config_block ? `each ${r.config_block}` : "configuration"} ${
+        what || "is checked"
+      }`
+    }
     default:
       return r.check_type_display ?? r.check_type
   }

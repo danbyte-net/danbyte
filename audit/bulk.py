@@ -299,7 +299,7 @@ def apply_and_log_bulk_tags(
         return [
             int(i) for i in raw
             if not isinstance(i, bool)
-            and (isinstance(i, int) or (isinstance(i, str) and i.strip().isdigit()))
+            and (isinstance(i, int) or (isinstance(i, str) and i.strip().isdecimal()))
         ]
 
     add_tag_ids, remove_tag_ids = _ids(add_tag_ids), _ids(remove_tag_ids)

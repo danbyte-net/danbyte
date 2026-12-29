@@ -433,7 +433,7 @@ def _since(text: str):
     text = str(text).strip().lower()
     if not text:
         return None
-    if text[-1] in "hd" and text[:-1].isdigit():
+    if text[-1] in "hd" and text[:-1].isdecimal():
         amount = int(text[:-1])
         delta = timedelta(hours=amount) if text[-1] == "h" else timedelta(days=amount)
         return timezone.now() - delta

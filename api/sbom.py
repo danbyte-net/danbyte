@@ -147,8 +147,8 @@ def _site_ids(request, tenant, params) -> list[uuid.UUID] | None:
 
 
 def _tag_q(values: list[str]) -> Q:
-    ids = [int(v) for v in values if v.isdigit()]
-    slugs = [v for v in values if not v.isdigit()]
+    ids = [int(v) for v in values if v.isdecimal()]
+    slugs = [v for v in values if not v.isdecimal()]
     return Q(tags__id__in=ids) | Q(tags__slug__in=slugs)
 
 

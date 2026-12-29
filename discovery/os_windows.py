@@ -112,7 +112,7 @@ def _release(fact) -> tuple[bool, str, str] | None:
             return True, "Server", half[1].upper() if half else f"{fam.year}{r2}"
         return False, "11" if fam.key.startswith("windows_11") else "10", fam.release
     build = (fact.build or "").strip()
-    if server is None or not build.isdigit():
+    if server is None or not build.isdecimal():
         return None
     lines = {f.line.rsplit(".", 1)[1] for f in FAMILIES.values() if f.server == server}
     text = (fact.pretty_name or "").lower()

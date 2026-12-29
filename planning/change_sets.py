@@ -231,7 +231,7 @@ def _points_at(model, payload) -> set[str]:
             if related is not None and counts_ids(related):
                 out |= {str(id_in(related, v))
                         for v in (value if isinstance(value, list) else [value])
-                        if str(v).isdigit()}
+                        if str(v).isdecimal()}
     return out
 
 

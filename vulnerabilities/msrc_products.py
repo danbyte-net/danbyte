@@ -213,7 +213,7 @@ def resolve(*, os_id: str = "", version_id: str = "", build: str = "", ubr=None,
         return HostProduct(flag=PRODUCT_UNKNOWN)
     m = _VERSION.match((version_id or "").strip())
     build = (build or "").strip() or (m[3] if m else "")
-    if not build.isdigit():
+    if not build.isdecimal():
         return HostProduct(flag=PRODUCT_UNKNOWN)
     if ubr is None and m and m[4] is not None:
         ubr = int(m[4])

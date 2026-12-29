@@ -101,6 +101,7 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   const hosts =
     r.check_type === "expression" &&
     (asksHosts(r.condition) || asksHosts(r.scope))
+  const config = r.check_type === "config"
   const judgedAt = connected
     ? violations.data?.result?.checked_at
     : violations.data?.evaluated_at
@@ -139,7 +140,7 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           subtitle={
             <span className="text-xs text-muted-foreground">
               {r.object_type_label} · {ruleSummary(r)}
-              {judgedAt && (
+              {judgedAt && !config && (
                 <>
                   {" "}
                   · {connected ? "checked" : "evaluated"}{" "}
@@ -181,10 +182,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        {connected || hosts ? (
+        {connected || hosts || config ? (
           <ConnectionResults
             rule={r}
             hosts={hosts}
+            config={config}
             notChecked={violations.data?.result?.not_checked}
           />
         ) : (
@@ -314,31 +316,58 @@ function RuleOverview({
         { label: "Check type", value: r.check_type_display || r.check_type },
         { label: "Must have", value: ruleSummary({ ...r, scope: null }) },
       ]
-    : r.check_type === "expression"
+    : r.check_type === "config"
       ? [
           { label: "Check type", value: r.check_type_display || r.check_type },
-          {
-            label: "Must match",
-            value: (
-              <ExpressionView
-                expr={r.condition}
-                refs={r.refs}
-                fields={fields}
-              />
-            ),
-          },
+          ...(r.config_block
+            ? [
+                {
+                  label: "Blocks that start with",
+                  value: mono(r.config_block),
+                },
+                {
+                  label: "Only blocks that have",
+                  value: mono(r.config_block_if ?? ""),
+                },
+              ]
+            : []),
+          { label: "Must have", value: pasted(r.config_has) },
+          { label: "Must not have", value: pasted(r.config_has_not) },
+          ...(r.config_regex
+            ? [{ label: "Lines are patterns", value: "Yes" }]
+            : []),
         ]
-      : [
-          { label: "Check type", value: r.check_type_display || r.check_type },
-          {
-            label: "Condition",
-            value: mono(ruleSummary({ ...r, scope: null })),
-          },
-          { label: "Field", value: mono(r.field) },
-          { label: "Pattern", value: mono(r.pattern) },
-          { label: "Tag", value: r.tag || dash },
-          { label: "Custom field", value: mono(r.cf_key) },
-        ]
+      : r.check_type === "expression"
+        ? [
+            {
+              label: "Check type",
+              value: r.check_type_display || r.check_type,
+            },
+            {
+              label: "Must match",
+              value: (
+                <ExpressionView
+                  expr={r.condition}
+                  refs={r.refs}
+                  fields={fields}
+                />
+              ),
+            },
+          ]
+        : [
+            {
+              label: "Check type",
+              value: r.check_type_display || r.check_type,
+            },
+            {
+              label: "Condition",
+              value: mono(ruleSummary({ ...r, scope: null })),
+            },
+            { label: "Field", value: mono(r.field) },
+            { label: "Pattern", value: mono(r.pattern) },
+            { label: "Tag", value: r.tag || dash },
+            { label: "Custom field", value: mono(r.cf_key) },
+          ]
 
   const record: KvRow[] = [
     ...(r.pack
@@ -362,6 +391,16 @@ function RuleOverview({
     </div>
   )
 }
+
+/** Lines as they were pasted. */
+const pasted = (text: string | undefined) =>
+  text?.trim() ? (
+    <pre className="max-h-80 overflow-auto font-mono text-xs leading-5">
+      {text.replace(/\s+$/, "")}
+    </pre>
+  ) : (
+    dash
+  )
 
 /** Live evaluation of the rule against its tenant - {violations, objects,
  * total}. Owned by the detail page so the tab and the panel share one run. */

@@ -56,11 +56,11 @@ A type's page lists every tile that uses it. A type in use can't be deleted.
 | Turn 90° | ++r++. The thin bar in a tile is its front |
 | Resize | Drag a corner |
 | Select several | ++shift++ + click, or ++shift++ + drag on empty floor |
-| Turn or retype several | Use the bar that appears: **Facing**, **Set type…** |
+| Turn, retype or mount several | Use the bar that appears: **Front faces**, **Set type…**, **Mounting** |
 | Undo, redo | ++ctrl+z++, ++ctrl+shift+z++, up to 100 steps |
 
 On a grid, tiles take whole cells and can't stand on each other. Only zones may lie under other
-tiles.
+tiles, and [mounted devices](#mounting) may hang over them.
 
 ### Free placement {#free-placement}
 
@@ -74,24 +74,52 @@ right-click it and choose **Fit to size**.
 **Back to the grid…** moves every tile to the nearest cell. It first shows how many move and which
 would then overlap.
 
+## Mount on a wall, the ceiling or a tray {#mounting}
+
+Select a device, for example an access point or a camera, and pick its **Mounting**.
+
+| Mounting | What you can set |
+|---|---|
+| **Floor** | Nothing. Every tile starts here |
+| **Wall** | **Height (mm)** above the floor, 2400 when empty. Its front turns away from the nearest wall |
+| **Ceiling** | **Drop (mm)**, the length of the pole it hangs on. Empty is right against the ceiling |
+| **Tray** | Which tray, and under it or on one of its sides. Under a tray it can have a **Drop (mm)** too |
+
+**Above the floor** shows the height that gives. **Tilt (°)** turns the whole device at its mounting:
+down on a wall or the side of a tray, up towards its front under a ceiling or a tray.
+
+- To mount many at once, select them, press **Mounting** in the bar and pick **Ceiling**.
+- Drop a device on a tray and press **Mount on tray …** on the card that appears.
+- To have new tiles mounted from the start, set **Default mounting** on the device role or the tile
+  type.
+
+A device on a tray follows when the tray moves or gets another height. When the tray is deleted, the
+device hangs from the ceiling at the same height.
+
+A mounted device draws smaller than its cell, over what stands under it. It takes no floor space, so
+an access point can hang over a rack. Racks, cabinets and zones always stand on the floor.
+
 ## How tiles look {#icon-tiles}
 
 A placed device or rack has the color of its role. Its icon is the first of these that is set: the
 device's own, its device type's, the tile type's, the role's.
 
-These choices are under **Display**. When you may change the plan they are saved for everyone, else
-they last for your visit.
+These choices are under **Display → Objects**. When you may change the plan they are saved for everyone,
+else they last for your visit. **Reset to default** [puts them back](3d.md#display-reset).
 
 | Setting | What it does |
 |---|---|
 | **Object size** | **Readable** keeps small objects large enough to see. **Real** draws true sizes |
 | **Detail** | **Auto** shows rooms from afar, rows closer and every rack up close. **Always full** draws everything |
-| **Callouts** | **Auto** names a row as one, and puts names that don't fit in a box beside the object |
-| **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
-| **Tile icons** | Shows an icon in each tile |
 | **Direction line** | Shows the line along the front of **All** tiles, of **Racks** and cabinets, or **Off**. A selected tile always shows it |
+| **Tile icons** | Shows an icon in each tile |
+| **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
+| **Callouts** | Names a row as one, and puts names that don't fit in a box beside the object |
+| **Fit labels to tiles** | Makes a name as large as its tile allows |
 | **Photos** | Shows a photo of each object that has one. **Show as photo** does it for one tile |
-| **Area names** | Position, size and color of room names |
+| **Photo outlines** | Draws a line in the object's color around its photo |
+
+**Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
 
@@ -100,7 +128,9 @@ With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++
 A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
 reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
 
-**Display → Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+In 3D the cone of a [mounted](#mounting) camera starts at the camera.
+
+**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 

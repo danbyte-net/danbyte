@@ -266,7 +266,7 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
             raise ValidationError({"kind": "technical or business."})
         raw = str(data.get("group") or "")
         group = (_groups(self.request.user, _get_active_tenant(self.request))
-                 .filter(pk=raw).first() if raw.isdigit() else None)
+                 .filter(pk=raw).first() if raw.isdecimal() else None)
         if raw and group is None:
             raise ValidationError({"group": "Pick a group that exists."})
         return group, ApprovalKind(kind)
@@ -280,7 +280,7 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
         group, kind = self._named(params)
         people = params.get("people") or "1"
         return Response({"stuck": approval_ways.why(
-            _get_active_tenant(request), kind, int(people) if people.isdigit() else 1,
+            _get_active_tenant(request), kind, int(people) if people.isdecimal() else 1,
             group.pk if group else None, request.user)})
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)

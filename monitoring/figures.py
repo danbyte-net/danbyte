@@ -119,10 +119,10 @@ def span_window(since: datetime, until: datetime) -> Window:
 
 def window_from_params(params, now=None) -> Window:
     hours = params.get("hours")
-    if hours and str(hours).isdigit():
+    if hours and str(hours).isdecimal():
         return window(hours=int(hours), now=now)
     days = params.get("days")
-    return window(days=int(days) if days and str(days).isdigit() else 7, now=now)
+    return window(days=int(days) if days and str(days).isdecimal() else 7, now=now)
 
 
 #: Aggregate aliases carry this prefix: Django refuses an alias that
