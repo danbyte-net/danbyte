@@ -781,7 +781,8 @@ class SceneTests(_WayBase):
         return r.json()["cords"]
 
     def test_no_cords_of_a_rack_of_another_tenant(self):
-        other = self.tenant.__class__.objects.create(name="Other cords", slug="other-cords")
+        other = self.tenant.__class__.objects.create(
+            org=self.tenant.org, name="Other cords", slug="other-cords")
         s = self.client.session
         s["current_tenant_id"] = str(other.pk)
         s.save()
