@@ -90,6 +90,7 @@ import { RackMesh } from "./rack-mesh"
 import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
 import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
 import { TraceStore } from "./trace-store"
+import { ManagerHud } from "./manager-hud"
 import { CableStores, useNaturalWays, usePortCable } from "./natural-cables"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
@@ -452,6 +453,14 @@ function RackView({
             tile={tile}
             dev={picked}
             stack={stackOf(leds, picked.id)}
+            className={CARD_PLACE[card.place]}
+          />
+        )}
+        {selection?.kind === "manager" && selection.deviceId && (
+          <ManagerHud
+            rack={rack}
+            id={selection.deviceId}
+            onPickCable={(id) => ways.store.select(id)}
             className={CARD_PLACE[card.place]}
           />
         )}

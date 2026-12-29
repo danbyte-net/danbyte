@@ -73,6 +73,9 @@ export interface SlotPose {
  * origin is its faceplate with the ears' plate drawn in front of it. */
 export interface ModelOrigin {
   z: number
+  /** Its x and y there too, for a part placed by its origin alone. */
+  x?: number
+  y?: number
   generated?: boolean
 }
 

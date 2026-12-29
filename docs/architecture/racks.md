@@ -69,6 +69,14 @@ didn't change that part.
 - The fill limit is 40 % of the cross-section, as in TIA-569.
 - A kit's manager stands as far from the nearest side, front or rear as in the kit's own rack. It then looks right in a wider or deeper rack.
 
+### Horizontal cable managers in 3D {#horizontal-managers}
+
+- The `scene/` answers of a rack and of a floor plan have `managers`: each accessory type once, with its model, its channel (`run`) and its openings (`passes`). It is empty for a reader who may not view accessory types, and the managers are then plates. A pathway names its accessory type in `part`, or the device it is in `device`, which is then drawn as a device only.
+- The channel and openings are read at import (`manager_pathway`) and kept on the accessory type. A pack that was imported before has to be imported again. They are in mm on the part: right of its middle seen from its front, behind the front of its ears, above its bottom.
+- The front of the ears stands 2 mm before the rail, as for a device. The place of the pathway is then the channel of the model. A size that somebody typed counts instead, and the channel then starts at the rail.
+- The models share the devices' loading, triangle budget and instances (`rack-managers-3d.tsx`, `useSlotModels`). They have no far copy, so a manager that isn't near is a plate.
+- The elevations of a whole site don't draw them, because that would take one request for each rack.
+
 ## Ways of cables {#cable-ways}
 
 `cable_way_engine.py` works out a proposal. It has no Django in it and always gives the same answer for the same rack.

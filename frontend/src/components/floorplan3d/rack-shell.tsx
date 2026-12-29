@@ -27,7 +27,7 @@ import {
   mm,
   rackBaseM,
 } from "./world"
-import type { SceneDevice, SceneRack } from "./world"
+import type { SceneRack } from "./world"
 
 /** Painted rack steel - slight sheen so the studio environment reads on it. */
 const STEEL_ROUGHNESS = 0.6
@@ -638,7 +638,7 @@ export function BlankingFill({
 }: {
   rack: SceneRack
   look: SceneLook
-  devices: readonly SceneDevice[]
+  devices: Parameters<typeof blankingSlots>[1]
   depth: number
 }) {
   const pitch = mm(PANEL_MM.uPitch)

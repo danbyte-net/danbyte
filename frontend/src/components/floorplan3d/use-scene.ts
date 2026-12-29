@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 
+import { shareManagers } from "./rack-managers"
 import type { ScenePayload } from "./world"
 
 /** The 3D room's one-fetch structural payload. Live status is NOT here - the
@@ -13,7 +14,10 @@ export function useScene(
 ) {
   return useQuery({
     queryKey: ["floor-plan-scene", planId],
-    queryFn: () => api<ScenePayload>(`/api/floor-plans/${planId}/scene/`),
+    queryFn: async () =>
+      shareManagers(
+        await api<ScenePayload>(`/api/floor-plans/${planId}/scene/`)
+      ),
     staleTime: 30_000,
     enabled: enabled && !!planId,
   })

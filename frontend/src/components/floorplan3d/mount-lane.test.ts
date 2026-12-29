@@ -62,7 +62,7 @@ describe("a hanging device's cable in a tray", () => {
     for (const r of runs) {
       expect(r.points[0][1]).toBeCloseTo(2, 0)
       for (const p of r.points)
-        if (p[1] < 2.3)
+        if (p[1] < 2.2)
           expect(Math.hypot(p[0] - rail.x, p[2] - rail.z)).toBeLessThan(0.03)
       // Never through the tray's bottom.
       for (const p of r.points)

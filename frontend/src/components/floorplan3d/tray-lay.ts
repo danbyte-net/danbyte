@@ -1,5 +1,15 @@
 import type { Pt } from "@/components/floorplan/cable-route"
 
+import {
+  ASIDE,
+  BUNDLE_CABLES,
+  bundleOffsets,
+  dropLines,
+  flatColumns,
+  roundColumns,
+} from "./tray-drop"
+import type { Offset } from "./tray-drop"
+
 /**
  * Where each cable lies in a cable tray: a place of its own across the tray
  * and up from its floor, the same along the whole run. No drawing code, and
@@ -285,11 +295,23 @@ export interface LayTray {
   floor: number
 }
 
-/** A cable's end: the line it goes up or down beside the tray. */
+/** Where a cable's end leaves for: a rack's opening, a cabinet's top, a
+ * port. */
 export interface LayEnd {
+  /** The opening's middle, or with `own` the cable's place in it. */
   at: Pt
-  /** The ends with one key leave as one fan: a rack's. */
+  own?: boolean
+  /** The ends with one key and one medium leave together. */
   key: string
+  /** The height it goes straight down (up) to; without one, a little way. */
+  y?: number
+  /** The opening: the way it is long, how long, and how deep (m). */
+  axis?: Pt
+  room?: [number, number]
+  /** The cables lie from `at` on this way: beside a pole. */
+  away?: Pt
+  /** What they may lie on beside the opening: the top of the roof. */
+  roof?: number
 }
 
 export interface TrayCable {
@@ -308,12 +330,15 @@ export type V3 = [number, number, number]
 
 export interface CableLay {
   dia: number
+  /** The radius it bends in at each end (m). */
+  bend: [number, number]
   /** Its middle through the trays, corners not yet rounded, A to B. */
   ride: V3[]
-  /** From the tray's end of the ride over the side, per end (A, B). */
+  /** From the tray's end of the ride on to `LayEnd.y`, per end (A, B). The
+   * bends are in the points, but for the corner at the first of them. */
   exits: [V3[], V3[]]
-  /** Its number in the fan at each end, of how many, and how far apart the
-   * fan is. */
+  /** Its number among those it leaves with, of how many, and how far apart
+   * they lie. */
   slot: [number, number]
   fan: [number, number]
   pitch: [number, number]
@@ -517,7 +542,7 @@ export function layTrays(
     trays,
     list.map((x) => x.legs)
   )
-  const segOf = (l: Leg) => {
+  const segOf = (l: Leg): Seg => {
     const pts = trays[l.tray].points
     const u = unit(sub(pts[l.seg + 1], pts[l.seg]))
     const left = leftOf(u)
@@ -575,150 +600,34 @@ export function layTrays(
     sections[tray]?.places.get(id) as Place
 
   // ── where each climbs out ──
-  interface Exit {
-    item: (typeof items)[number]
-    end: 0 | 1
-    want: number
-    /** Its ride goes on this way along the tray from here. */
-    to: 1 | -1
-    order: [number, number]
-  }
-  const fans = new Map<string, Map<string, Exit[]>>()
-  for (const item of items)
-    for (const end of [0, 1] as const) {
-      const l = item.legs[end === 0 ? 0 : item.legs.length - 1]
-      const f = segOf(l)
-      const want = Math.max(
-        0,
-        Math.min(f.len, dot(sub(item.c.ends[end].at, f.a), f.u))
-      )
-      const other =
-        item.legs.length === 1
-          ? dot(sub(item.c.ends[end === 0 ? 1 : 0].at, f.a), f.u) - want
-          : (end === 0 ? 1 : -1) * l.dir
-      const p = placeOn(item.c.id, l.tray)
-      const seg = `${l.tray}:${l.seg}`
-      const byKey = fans.get(seg) ?? new Map<string, Exit[]>()
-      fans.set(seg, byKey)
-      const k = `${item.c.ends[end].key}|${item.sides[end]}`
-      const fan = byKey.get(k) ?? []
-      byKey.set(k, fan)
-      fan.push({
-        item,
-        end,
-        want,
-        to: other < 0 ? -1 : 1,
-        // From the side it leaves over, then from the top down.
-        order: [p.col * item.sides[end], p.above],
-      })
-    }
-  const exitAt = new Map<
-    string,
-    { s: number; row: number; slot: number; fan: number; pitch: number }
-  >()
-  for (const byKey of fans.values()) {
-    const { len: length } = segOf(
-      (() => {
-        const e = byKey.values().next().value?.[0] as Exit
-        return e.item.legs[e.end === 0 ? 0 : e.item.legs.length - 1]
-      })()
+  const fans = fansOf(items, segOf, placeOn, (tray) => trays[tray].floor)
+  setFans(fans)
+  dropFans(fans, trays, size)
+  const exitOf = new Map<string, { fan: Fan; exit: Exit }>()
+  for (const fan of fans)
+    for (const exit of fan.exits)
+      exitOf.set(`${exit.c.id}|${exit.end}`, { fan, exit })
+  for (const { c, legs } of items) {
+    const [a, b] = [0, 1].map(
+      (e) => exitOf.get(`${c.id}|${e}`) as { fan: Fan; exit: Exit }
     )
-    const keys = [...byKey.keys()].sort()
-    const blocks = keys.map((k) => {
-      const fan = byKey.get(k) as Exit[]
-      // First out is the outermost of the fan on the side its ride comes
-      // from, so no cable crosses one that still lies in the tray.
-      const first = (a: Exit, b: Exit) =>
-        a.order[0] - b.order[0] ||
-        a.order[1] - b.order[1] ||
-        (a.item.c.id < b.item.c.id ? -1 : 1)
-      const seq = [
-        ...fan.filter((e) => e.to < 0).sort(first),
-        ...fan
-          .filter((e) => e.to > 0)
-          .sort(first)
-          .reverse(),
-      ]
-      const pitch = Math.max(...fan.map((e) => e.item.c.dia)) + GAP_M
-      const perRow = Math.max(1, Math.floor(Math.min(FAN_M, length) / pitch))
-      const rows = Math.ceil(seq.length / perRow)
-      const cols = Math.ceil(seq.length / rows)
-      const want = fan.reduce((n, e) => n + e.want, 0) / fan.length
-      return { seq, pitch, rows, cols, want, width: cols * pitch }
-    })
-    const starts = spreadBlocks(blocks, length)
-    blocks.forEach((b, i) =>
-      b.seq.forEach((e, slot) =>
-        exitAt.set(`${e.item.c.id}|${e.end}`, {
-          s: starts[i] + (Math.floor(slot / b.rows) + 0.5) * b.pitch,
-          row: slot % b.rows,
-          slot,
-          fan: b.seq.length,
-          pitch: b.pitch,
-        })
-      )
-    )
-  }
-
-  for (const { c, legs, sides } of items) {
-    const ends = [legs[0], legs[legs.length - 1]].map((l, e) => {
-      const f = segOf(l)
-      const x = exitAt.get(`${c.id}|${e}`) as {
-        s: number
-        row: number
-        slot: number
-        fan: number
-        pitch: number
-      }
-      let { s } = x
-      // Never past the corner it is heading for.
-      if (legs.length > 1) {
-        const stop = dot(sub(e === 0 ? l.b : l.a, f.a), f.u)
-        const to = (e === 0 ? 1 : -1) * l.dir
-        s =
-          to > 0
-            ? Math.min(s, Math.max(0, stop - 0.05))
-            : Math.max(s, Math.min(f.len, stop + 0.05))
-      }
-      const p = placeOn(c.id, l.tray)
-      const sec = sections[l.tray] as Section
-      const pile = Math.max(
-        size.rim,
-        sec.height + (sec.bundle ? sec.bundle.radius * 2 : 0)
-      )
-      const y = trays[l.tray].floor + pile + CLEAR_M + (x.row + 0.5) * x.pitch
-      const arc = 2 * (c.bend ?? BEND_BY_DIA * c.dia)
-      const side = sides[e]
-      const beside =
-        Math.max(size.half + CLEAR_M + c.dia / 2, p.u * side + arc) +
-        x.row * x.pitch
-      const at = (u: number, h: number): V3 => {
-        const q = along(along(f.a, f.u, s), f.left, u)
-        return [q[0], h, q[1]]
-      }
-      const down = trays[l.tray].floor - Math.max(0.03, arc / 2)
-      return {
-        start: along(f.a, f.u, s),
-        exit: [at(p.u, y), at(side * beside, y), at(side * beside, down)],
-        ...x,
-      }
-    })
     const own = legs.map((l) => ({ ...l }))
-    own[0].a = ends[0].start
-    own[own.length - 1].b = ends[1].start
+    own[0].a = along(a.fan.seg.a, a.fan.seg.u, a.exit.s)
+    own[own.length - 1].b = along(b.fan.seg.a, b.fan.seg.u, b.exit.s)
     // Two fans over one stretch may have changed which end comes first.
     if (own.length === 1)
       own[0].dir = dot(sub(own[0].b, own[0].a), segOf(own[0]).u) < 0 ? -1 : 1
     out.cables.set(c.id, {
       dia: c.dia,
+      bend: [a.fan.bend, b.fan.bend],
       ride: rideLine(own, (tray) => {
         const p = placeOn(c.id, tray)
         return { u: p.u * sign[tray], y: trays[tray].floor + p.v }
       }),
-      exits: [ends[0].exit, ends[1].exit],
-      slot: [ends[0].slot, ends[1].slot],
-      fan: [ends[0].fan, ends[1].fan],
-      pitch: [ends[0].pitch, ends[1].pitch],
+      exits: [a.exit.line, b.exit.line],
+      slot: [a.exit.slot, b.exit.slot],
+      fan: [a.fan.exits.length, b.fan.exits.length],
+      pitch: [a.fan.pitch, b.fan.pitch],
     })
   }
 
@@ -748,6 +657,369 @@ export function layTrays(
     }
   })
   return out
+}
+
+// ── out of the trays ─────────────────────────────────────────────────────
+
+/** A stretch of tray: where it starts, its direction, and its left. */
+interface Seg {
+  a: Pt
+  u: Pt
+  len: number
+  left: Pt
+}
+
+/** One cable's end on its way out of a tray. */
+interface Exit {
+  c: TrayCable
+  legs: readonly Leg[]
+  end: 0 | 1
+  target: LayEnd
+  place: Place
+  want: number
+  /** Its ride goes on this way along the tray from here. */
+  to: 1 | -1
+  /** Where it leaves, along the stretch, and in which row over the side. */
+  s: number
+  row: number
+  slot: number
+  line: V3[]
+}
+
+/** The cables of one medium that leave one stretch for one place. */
+interface Fan {
+  key: string
+  stretch: string
+  tray: number
+  seg: Seg
+  /** The side they leave over; the tray's left where they go up. */
+  side: 1 | -1
+  up: boolean
+  exits: Exit[]
+  pitch: number
+  bend: number
+  rows: number
+  /** Every cable has a place of its own at the end. */
+  own: boolean
+}
+
+function fansOf(
+  items: readonly { c: TrayCable; legs: Leg[]; sides: (1 | -1)[] }[],
+  segOf: (l: Leg) => Seg,
+  placeOn: (id: string, tray: number) => Place,
+  floorOf: (tray: number) => number
+): Fan[] {
+  const fans = new Map<string, Fan>()
+  for (const { c, legs, sides } of items)
+    for (const end of [0, 1] as const) {
+      const l = legs[end === 0 ? 0 : legs.length - 1]
+      const seg = segOf(l)
+      const target = c.ends[end]
+      const on = (p: Pt) => dot(sub(p, seg.a), seg.u)
+      const want = Math.max(0, Math.min(seg.len, on(target.at)))
+      const other =
+        legs.length === 1
+          ? on(c.ends[end === 0 ? 1 : 0].at) - want
+          : (end === 0 ? 1 : -1) * l.dir
+      const up = (target.y ?? -Infinity) > floorOf(l.tray)
+      const side = up ? 1 : sides[end]
+      const stretch = `${l.tray}:${l.seg}`
+      const key = [stretch, target.key, c.medium, side, up].join("|")
+      const fan: Fan = fans.get(key) ?? {
+        key,
+        stretch,
+        tray: l.tray,
+        seg,
+        side,
+        up,
+        exits: [],
+        pitch: 0,
+        bend: 0,
+        rows: 1,
+        own: true,
+      }
+      fans.set(key, fan)
+      fan.exits.push({
+        c,
+        legs,
+        end,
+        target,
+        place: placeOn(c.id, l.tray),
+        want,
+        to: other < 0 ? -1 : 1,
+        s: 0,
+        row: 0,
+        slot: 0,
+        line: [],
+      })
+      fan.pitch = Math.max(fan.pitch, c.dia + GAP_M)
+      fan.bend = Math.max(fan.bend, c.bend ?? BEND_BY_DIA * c.dia)
+    }
+  for (const f of fans.values())
+    f.own = f.exits.every(
+      ({ target: t }, i) =>
+        t.own &&
+        f.exits
+          .slice(0, i)
+          .every((o) => len(sub(o.target.at, t.at)) > f.pitch * 0.9)
+    )
+  return [...fans.values()].sort((a, b) => (a.key < b.key ? -1 : 1))
+}
+
+/** The order the cables of a fan lie in over the side. */
+function inOrder(fan: Fan): Exit[] {
+  const { seg, side, exits } = fan
+  if (fan.own) {
+    // As they lie at the end.
+    const at = (e: Exit): Pt => [
+      Math.round(dot(e.target.at, seg.u) * 1e4),
+      Math.round(dot(e.target.at, seg.left) * side * 1e4),
+    ]
+    return [...exits].sort((a, b) => {
+      const [p, q] = [at(a), at(b)]
+      return p[0] - q[0] || p[1] - q[1]
+    })
+  }
+  // First out is the outermost of the fan on the side its ride comes from,
+  // so no cable crosses one that still lies in the tray.
+  const first = (a: Exit, b: Exit) =>
+    (a.place.col - b.place.col) * side ||
+    a.place.above - b.place.above ||
+    (a.c.id < b.c.id ? -1 : 1)
+  return [
+    ...exits.filter((e) => e.to < 0).sort(first),
+    ...exits
+      .filter((e) => e.to > 0)
+      .sort(first)
+      .reverse(),
+  ]
+}
+
+/** Where along the tray each cable leaves, and in which row. */
+function setFans(fans: readonly Fan[]) {
+  for (const stretch of new Set(fans.map((f) => f.stretch))) {
+    const list = fans.filter((f) => f.stretch === stretch)
+    const { len: length } = list[0].seg
+    const blocks = list.map((fan) => {
+      fan.exits = inOrder(fan)
+      const n = fan.exits.length
+      const perRow = Math.floor(Math.min(FAN_M, length) / fan.pitch)
+      fan.rows = Math.ceil(n / Math.max(1, perRow))
+      return {
+        want: fan.exits.reduce((a, e) => a + e.want, 0) / n,
+        width: Math.ceil(n / fan.rows) * fan.pitch,
+      }
+    })
+    const starts = spreadBlocks(blocks, length)
+    list.forEach((fan, i) => {
+      const { rows, side, seg } = fan
+      const cols: Exit[][] = []
+      for (let k = 0; k < fan.exits.length; k += rows)
+        cols.push(
+          fan.exits
+            .slice(k, k + rows)
+            // The lowest row for the one that lies nearest the side.
+            .sort((a, b) => (b.place.u - a.place.u) * side)
+        )
+      fan.exits = cols.flat()
+      // Never past the corner a cable is heading for.
+      let move = 0
+      fan.exits.forEach((e, k) => {
+        e.slot = k
+        e.row = k % rows
+        e.s = starts[i] + (Math.floor(k / rows) + 0.5) * fan.pitch
+        if (e.legs.length < 2) return
+        const l = e.legs[e.end === 0 ? 0 : e.legs.length - 1]
+        const stop = dot(sub(e.end === 0 ? l.b : l.a, seg.a), seg.u)
+        const past = e.to > 0 ? stop - 0.05 - e.s : stop + 0.05 - e.s
+        if (past * e.to < 0 && Math.abs(past) > Math.abs(move)) move = past
+      })
+      for (const e of fan.exits) e.s = Math.max(0, Math.min(length, e.s + move))
+    })
+  }
+}
+
+/** Some of a fan's cables, that go down as one. */
+interface Bundle {
+  fan: Fan
+  exits: Exit[]
+  /** Where it leaves, along the stretch: its middle. */
+  s: number
+  /** Its cables' places at the end, about `place`. */
+  ends: Offset[]
+  place: Pt | null
+}
+
+/** Every fan as bundles, and every cable's line down. */
+function dropFans(
+  fans: readonly Fan[],
+  trays: readonly LayTray[],
+  size: TraySize
+) {
+  const openings = new Map<string, Bundle[]>()
+  for (const fan of fans) {
+    const { exits, rows, seg, side } = fan
+    // Whole columns only: the cables of one stay over each other.
+    const cols = Math.ceil(exits.length / rows)
+    // A short way down leaves no room to gather many.
+    const high = trays[fan.tray].floor - (exits[0].target.y ?? -Infinity)
+    const each = Math.abs(high) < SHORT_M ? BUNDLE_CABLES / 2 : BUNDLE_CABLES
+    const most = Math.max(1, Math.floor(each / rows))
+    const n = fan.own ? 1 : Math.ceil(cols / most)
+    const from = (k: number) => Math.round((k * cols) / n) * rows
+    for (let k = 0; k < n; k++) {
+      const part = exits.slice(from(k), from(k + 1))
+      const mean = (f: (e: Exit) => number) =>
+        part.reduce((a, e) => a + f(e), 0) / part.length
+      const mid: Pt = [mean((e) => e.target.at[0]), mean((e) => e.target.at[1])]
+      const key = part[0].target.key
+      const list = openings.get(key) ?? []
+      openings.set(key, list)
+      list.push({
+        fan,
+        exits: part,
+        s: mean((e) => e.s),
+        place: fan.own ? mid : null,
+        ends: fan.own
+          ? part.map((e) => {
+              const d = sub(e.target.at, mid)
+              return [dot(d, seg.u), dot(d, seg.left) * side]
+            })
+          : [],
+      })
+    }
+  }
+  for (const list of openings.values()) {
+    placeBundles(list, trays, size)
+    for (const b of list) dropBundle(b, trays[b.fan.tray].floor, size)
+  }
+}
+
+/** Less than this from the tray to the opening is a short way (m). */
+const SHORT_M = 0.35
+
+/** Air between two bundles in one opening (m). */
+const BUNDLE_GAP_M = 0.006
+
+/** The bundles that go to one opening, side by side in it: round, or flat
+ * where they lie along the roof or the opening is too narrow. */
+function placeBundles(
+  list: readonly Bundle[],
+  trays: readonly LayTray[],
+  size: TraySize
+) {
+  const free = list.filter((b) => !b.place)
+  if (!free.length) return
+  const { target } = free[0].exits[0]
+  const axis = target.axis ?? free[0].fan.seg.u
+  const across: Pt = target.away ?? leftOf(axis)
+  const [wide, deep] = target.room ?? [0.2, 0.08]
+  const width = (b: Bundle, d: Pt) => {
+    const { u, left } = b.fan.seg
+    const at = b.ends.map((o) => o[0] * dot(u, d) + o[1] * dot(left, d))
+    return Math.max(...at) - Math.min(...at) + b.fan.pitch
+  }
+  const total = () =>
+    free.reduce((a, b) => a + width(b, axis) + BUNDLE_GAP_M, -BUNDLE_GAP_M)
+  const shape = (columns: (stacks: number, rows: number) => number[]) => {
+    for (const { fan, exits, ends } of free) {
+      const n = exits.length
+      const cols = columns(Math.ceil(n / fan.rows), fan.rows)
+      ends.splice(0, n, ...bundleOffsets(n, fan.rows, fan.pitch, cols))
+    }
+  }
+  const flat = (high: number) =>
+    shape((n, rows) => flatColumns(n, Math.floor(high / rows)))
+  const lies = free.some(({ fan: { seg, side, tray, up } }) => {
+    if (target.roof === undefined || up) return false
+    const off = dot(sub(target.at, seg.a), seg.left) * side - size.half
+    return Math.abs(off) > ASIDE * (trays[tray].floor - target.roof) + 0.1
+  })
+  if (target.away) flat(1)
+  else if (lies) flat(3)
+  else shape(roundColumns)
+  if (total() > wide) {
+    // As high as it must be to fit, and at most as the opening is deep.
+    const { pitch } = free[0].fan
+    const most = Math.max(4, Math.floor(deep / pitch))
+    for (let high = lies ? 4 : 2; high <= most; high++) {
+      flat(high)
+      if (total() <= wide) break
+    }
+  }
+  const s = (b: Bundle) => dot(along(b.fan.seg.a, b.fan.seg.u, b.s), axis)
+  free.sort((a, b) => s(a) - s(b) || (a.fan.key < b.fan.key ? -1 : 1))
+  // In the middle; beside the cables that have their places there already,
+  // on the side with more room.
+  const taken = list
+    .filter((b) => b.place)
+    .flatMap((b) => b.exits.map((e) => dot(sub(e.target.at, target.at), axis)))
+  let x = -total() / 2
+  if (taken.length) {
+    const [lo, hi] = [Math.min(...taken), Math.max(...taken)]
+    x = -lo < hi ? lo - total() - 2 * BUNDLE_GAP_M : hi + 2 * BUNDLE_GAP_M
+  }
+  for (const b of free) {
+    const w = width(b, axis)
+    const off = target.away ? (width(b, across) - b.fan.pitch) / 2 : 0
+    b.place = along(along(target.at, axis, x + w / 2), across, off)
+    x += w + BUNDLE_GAP_M
+  }
+}
+
+/** How far a cable without an end below goes down beside the tray (m). */
+const HANG_M = 0.3
+
+function dropBundle(b: Bundle, floor: number, size: TraySize) {
+  const { fan, exits, ends } = b
+  const { seg, side, up, pitch, bend } = fan
+  const { target } = exits[0]
+  const over: Pt = [seg.left[0] * side, seg.left[1] * side]
+  const at = (u: number, y: number): V3 => {
+    const p = along(along(seg.a, seg.u, b.s), over, u)
+    return [p[0], y, p[1]]
+  }
+  // Out of the tray in a bend each way, whatever it lies on.
+  const top = (list: readonly Exit[]) =>
+    floor + Math.max(...list.map((e) => e.place.v)) + 2 * bend
+  const rim = floor + size.rim + CLEAR_M + pitch / 2
+  let from: V3
+  let row: Offset[]
+  if (up) {
+    const mid = exits.reduce((a, e) => a + e.place.u, 0) / exits.length
+    from = at(mid, top(exits) - bend)
+    row = exits.map((e) => [e.s - b.s, e.place.u - mid])
+  } else {
+    const beside = fan.exits.reduce(
+      (a, e) => Math.max(a, e.place.u * side + 2 * bend),
+      size.half + CLEAR_M + pitch / 2
+    )
+    from = at(beside - bend, Math.max(rim, top(fan.exits)))
+    row = exits.map((e) => [e.s - b.s, e.row * pitch])
+  }
+  // The line runs along the bundle's near side, its end is its middle's.
+  const far = ends.map((o) => o[1])
+  const half = fan.own ? 0 : (Math.min(...far) + Math.max(...far)) / 2
+  const end = along(b.place as Pt, over, -half)
+  const lines = dropLines(
+    {
+      from,
+      over,
+      rim: up ? null : bend,
+      clear: up ? rim : floor - 0.02,
+      to: [end[0], target.y ?? floor - HANG_M, end[1]],
+      roof: target.roof,
+      bend,
+      pitch,
+    },
+    seg.u,
+    row,
+    ends
+  )
+  exits.forEach((e, i) => {
+    const p = along(along(seg.a, seg.u, e.s), seg.left, e.place.u)
+    e.line = up ? lines[i] : [[p[0], lines[i][0][1], p[1]], ...lines[i]]
+  })
 }
 
 /** The line at each tray's place: corners where the shifted lines meet, so

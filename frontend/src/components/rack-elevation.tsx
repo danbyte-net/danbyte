@@ -58,6 +58,7 @@ import { usePathwayRights } from "@/components/rack-pathways-pane"
 import {
   EntryMarks,
   HorizontalPathways,
+  ManagerPlates,
   PathwayStrip,
   usePathwayFills,
   useRackPathways,
@@ -178,8 +179,13 @@ export function RackElevation({
   })
   // The Pathways layer: the rack's pathways, as its Pathways tab has them.
   const layer = picker ? undefined : pathways
-  const pathwaysQ = useRackPathways(rack.id, !!layer)
-  const pathwayItems = layer ? (pathwaysQ.data?.items ?? []) : []
+  // Its horizontal managers draw without it too, as the gear they are. Not
+  // on the elevations wall: that would ask once per rack.
+  const pathwaysQ = useRackPathways(
+    rack.id,
+    !!layer || (!prefetched && canDo("rackpathway", "view"))
+  )
+  const pathwayItems = pathwaysQ.data?.items ?? []
   const fills = usePathwayFills(rack.id, !!layer)
   const pathwayRights = usePathwayRights("rack")
   const gridRef = useRef<HTMLDivElement>(null)
@@ -545,6 +551,23 @@ export function RackElevation({
                   </UnitBand>
                 ))}
 
+                {!layer && (
+                  <ManagerPlates
+                    face={face}
+                    items={
+                      show === "all"
+                        ? pathwayItems
+                        : pathwayItems.filter(
+                            (p) => (p.face === "rear") === (show === "rear")
+                          )
+                    }
+                    units={units}
+                    descUnits={rack.desc_units}
+                    pictures={mode !== "names"}
+                    text={labels}
+                    inert={!!picker}
+                  />
+                )}
                 {/* Device blocks spanning their u_height. */}
                 {visible.map(({ d, view }) => {
                   // When desc_units is false (highest at top), a device occupying

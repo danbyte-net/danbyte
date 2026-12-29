@@ -328,6 +328,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FloorPlanTile", "Floor-plan tiles", "DCIM"),
     ("api.FloorPlanDrawing", "Floor-plan drawings", "DCIM"),
     ("api.FloorPlanTray", "Floor-plan cable trays", "DCIM"),
+    ("api.TrayLaneSet", "Cable tray lanes", "DCIM"),
     ("api.FloorPlanRaisedFloorArea", "Floor-plan raised floors", "DCIM"),
     ("api.FloorPlanWall", "Floor-plan walls", "DCIM"),
     ("api.FloorPlanArea", "Floor-plan areas", "DCIM"),

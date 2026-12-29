@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
 
@@ -52,6 +52,8 @@ import type { ScenePathway, Vec3 } from "./way-geometry"
 import { useBlanksShown } from "@/lib/blanks-pref"
 
 import type { ModelBudget } from "./rack-models"
+import { managerPlaceM } from "./rack-managers"
+import { RackManagers, useManagerModels } from "./rack-managers-3d"
 import {
   RackModelInstances,
   useDrawnModelDevices,
@@ -116,8 +118,9 @@ export type ShellMode = "solid" | "cutaway" | "xray"
 export interface Sel {
   /** "tile": a tile drawn as massing (power, cooling, unlinked, Hidden) -
    * selected, its popover pinned by the plan. */
-  kind: "rack" | "cabinet" | "device" | "port" | "tile"
+  kind: "rack" | "cabinet" | "device" | "port" | "tile" | "manager"
   tileId: string
+  /** The device; for a cable manager its id in the view (rack-managers). */
   deviceId?: string
   /** Set when kind === "port": the clicked photo-port marker. */
   portName?: string
@@ -424,6 +427,38 @@ export function RackMesh({
     skip: ghostIds,
     budget,
   })
+  const managerId =
+    selection?.kind === "manager" && selection.tileId === tile.id
+      ? (selection.deviceId ?? null)
+      : null
+  const { managers, draws: managerModels } = useManagerModels({
+    owner: tile.id,
+    rack,
+    depthM: depth,
+    centre: rackCentre,
+    rotY,
+    active: tier === "detail" && !dimmed,
+    skip: useCallback(
+      (id: string) => focusDeviceId != null && focusDeviceId !== id,
+      [focusDeviceId]
+    ),
+    budget,
+  })
+  // The units the blanking fill leaves alone: devices and managers.
+  const filled = useMemo(
+    () => [
+      ...positioned,
+      ...managers.map((m) => ({
+        position: rack.desc_units
+          ? rack.starting_unit + rack.u_height - m.u - m.h
+          : rack.starting_unit + m.u,
+        u_height: m.h,
+        face: m.rear ? ("rear" as const) : ("front" as const),
+        is_full_depth: false,
+      })),
+    ],
+    [positioned, managers, rack]
+  )
   // Their LEDs: the room's, else this rack's own request.
   const drawn = useDrawnModelDevices(budget)
   const ownLeds = useDeviceLeds(
@@ -520,7 +555,7 @@ export function RackMesh({
             <BlankingFill
               rack={rack}
               look={look}
-              devices={positioned}
+              devices={filled}
               depth={depth}
             />
           )}
@@ -663,6 +698,37 @@ export function RackMesh({
             />
           )}
         </group>
+      )}
+      {!dimmed && tier !== "far" && (
+        <RackManagers
+          rack={rack}
+          depthM={depth}
+          managers={managers}
+          draws={managerModels}
+          fill={waysFill}
+          selectedId={managerId}
+          focusId={focusDeviceId}
+          interactive={tier === "detail"}
+          onSelect={(deviceId) =>
+            onSelect({ kind: "manager", tileId: tile.id, deviceId })
+          }
+          onZoomTo={(m) => {
+            const p = managerPlaceM(rack, m, depth)
+            const vp = deviceViewpoint(plan, tile, {
+              y: p.y,
+              h: p.h,
+              boxH: p.h,
+              dx: 0,
+              dz: p.z,
+              dd: 0,
+              mountedRear: m.rear,
+            })
+            onFlyTo(
+              new THREE.Vector3(...vp.target),
+              new THREE.Vector3(...vp.position)
+            )
+          }}
+        />
       )}
       {!dimmed && (
         <RackCableWays

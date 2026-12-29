@@ -96,7 +96,7 @@ routingpolicy routingpolicyrule rpkicache sensitivitylabel service servicenowcha
 servicenowlink servicetemplate silence site sitemapoutline sitemarker slaagreement slacheckgroup
 slaexclusion slaincidentcause slaincidentfollowup slamember slatemplate snmpsensor staticroute
 station status supportcontract supportcoverage tag tagrule task tasklabel tasklink taskstatus
-tenantgroup topologyview tunnel tunnelgroup tunneltermination virtchange virtnetwork
+tenantgroup topologyview traylaneset tunnel tunnelgroup tunneltermination virtchange virtnetwork
 virtplacementrule virtualchassis virtualdisk virtualmachine virtualmachinegroup virtualswitch
 vlan vlangroup vminterface vrf vtep vtepmembership watchedendpoint wirelesslan wirelesslangroup
 zone
