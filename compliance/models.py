@@ -36,6 +36,7 @@ class CheckType(models.TextChoices):
     UPLINKS = "uplinks", "Uplinks"
     POWER_FEEDS = "power_feeds", "Power on two feeds"
     SINGLE_POINT = "single_point", "Single point of failure"
+    CONFIG = "config", "Configuration"
 
 
 #: The single-field checks from before conditions. They keep working; the
@@ -111,6 +112,13 @@ SOFTWARE_TARGET_OBJECT_TYPES = ("device", "virtualmachine")
 # Object types a ``vulnerabilities`` rule can target: the hosts matches are
 # kept for (#451).
 VULN_OBJECT_TYPES = ("device", "virtualmachine")
+
+# Object types a ``config`` rule can target: the ones with a configuration (#464).
+CONFIG_OBJECT_TYPES = ("device", "virtualmachine")
+
+#: What a ``config`` rule asks (``compliance.config_match.Asked``).
+CONFIG_FIELDS = ("config_has", "config_has_not", "config_block", "config_block_if",
+                 "config_regex")
 
 
 class ComplianceRule(TimestampedModel):
@@ -193,6 +201,27 @@ class ComplianceRule(TimestampedModel):
         default=False, db_default=False,
         help_text="Members of one stack count as devices of their own.",
     )
+    #   config                        → {"config_has": lines, "config_has_not": lines,
+    #                                    "config_block": "interface Gigabit*",
+    #                                    "config_block_if": "switchport mode access",
+    #                                    "config_regex": false}. Never with a secret in
+    #                                    them (``compliance.config_match.problems``)
+    config_has = models.TextField(
+        blank=True, default="", db_default="",
+        help_text="Lines the configuration must have.")
+    config_has_not = models.TextField(
+        blank=True, default="", db_default="",
+        help_text="Lines the configuration must not have.")
+    config_block = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Look in each block that starts with this line; blank: in the whole "
+                  "configuration.")
+    config_block_if = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Only in blocks that have this line.")
+    config_regex = models.BooleanField(
+        default=False, db_default=False,
+        help_text="The lines are regular expressions, each for one whole line.")
 
     #: A change set, or a planned change, that would make an object newly fail
     #: this rule is not put live (``compliance.whatif``).
@@ -259,8 +288,8 @@ class ComplianceRule(TimestampedModel):
 
 
 class ComplianceResult(models.Model):
-    """What a connection check last found for one object (#580): machine
-    data, replaced by every run and never edited."""
+    """What a connection check (#580) or a configuration rule (#464) last found
+    for one object: machine data, replaced by every run and never edited."""
 
     class State(models.TextChoices):
         FAILED = "failed", "Failed"
@@ -277,7 +306,9 @@ class ComplianceResult(models.Model):
     state = models.CharField(max_length=8, choices=State.choices)
     #: What the result's sentence is built from when it is read
     #: (``connections.sentences``): ids and counts, never names, so a reader
-    #: is told only about what they may view.
+    #: is told only about what they may view. Of a configuration rule: lines
+    #: with their secrets hidden (``config_rules.facts_of``), for who has view
+    #: config on the object.
     facts = models.JSONField(default=dict, blank=True)
 
     class Meta:
@@ -287,6 +318,43 @@ class ComplianceResult(models.Model):
         ]
         indexes = [models.Index(fields=["rule", "state"]),
                    models.Index(fields=["tenant", "object_id"])]
+
+
+class ConfigRead(models.Model):
+    """What the configuration rules last read of one device or VM, and whether to read it
+    again (#464, ``compliance.config_rules``). Machine data. The configuration itself is
+    never stored."""
+
+    class Source(models.TextChoices):
+        OXIDIZED = "oxidized", "Oxidized"
+        REPORT = "report", "Reported"
+        STORED = "stored", "Stored"
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    object_type = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    source = models.CharField(max_length=10, choices=Source.choices, blank=True, default="")
+    #: When the device had this configuration.
+    config_at = models.DateTimeField(null=True, blank=True)
+    #: Which backup it was: the same one isn't read again by itself.
+    mark = models.CharField(max_length=64, blank=True, default="")
+    checked_at = models.DateTimeField(null=True, blank=True)
+    #: Why it can't be read (``config_rules.PROBLEMS``); blank when it was.
+    problem = models.CharField(max_length=16, blank=True, default="")
+    #: Asked to be read again: when. A later question isn't lost to a job at work.
+    due_at = models.DateTimeField(null=True, blank=True)
+    #: When a job took it, so that no other does.
+    taken_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "object_type", "object_id"], name="uniq_configread_object")
+        ]
+        indexes = [models.Index(
+            fields=["tenant", "due_at"], name="configread_due",
+            condition=models.Q(due_at__isnull=False))]
 
 
 class ComplianceRun(models.Model):

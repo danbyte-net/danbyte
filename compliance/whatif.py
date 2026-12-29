@@ -55,7 +55,8 @@ class Blocked(WouldFail):
 
 
 def rules_for(tenant, blocking: bool = False) -> list[ComplianceRule]:
-    qs = ComplianceRule.objects.filter(tenant=tenant, enabled=True)
+    """Not the ones on configurations: a change here changes nothing on the device."""
+    qs = ComplianceRule.objects.filter(tenant=tenant, enabled=True).exclude(check_type="config")
     return list(qs.filter(blocks=True) if blocking else qs)
 
 

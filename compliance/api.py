@@ -24,10 +24,12 @@ from core.expressions import validate as validate_expression
 from core.models import Tag
 from danbyte_checks import patterns
 
+from . import config_match, config_rules
 from .connections import sentences
 from .engine import (
     _link,
     asks_hosts,
+    config_not_known_for,
     connection_details,
     connection_results_for,
     detail_for,
@@ -42,6 +44,8 @@ from .engine import (
 )
 from .fields import REF_MODELS, ref_model, refs_of
 from .models import (
+    CONFIG_FIELDS,
+    CONFIG_OBJECT_TYPES,
     CONNECTION_CHECKS,
     CONNECTION_OBJECT_TYPE,
     COVERAGE_OBJECT_TYPES,
@@ -316,12 +320,14 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
-            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
+            "count_members", *CONFIG_FIELDS, "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
             "pass_tags", "pass_tag_ids", "fail_tagged", "pass_tagged",
             "made_from",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
+        # The spaces before the first line say what it is under.
+        extra_kwargs = {k: {"trim_whitespace": False} for k in ("config_has", "config_has_not")}
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
@@ -473,6 +479,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             })
         self._validate_uplinks(attrs, ct)
         self._validate_expressions(attrs, types, ct)
+        self._validate_config(attrs, types, type_key, ct)
         self._check_tags(attrs, types)
         return attrs
 
@@ -508,6 +515,40 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"uplink_roles": "Not one of this tenant's device roles."})
         attrs["uplink_roles"] = roles
+
+    def _validate_config(self, attrs, types, type_key, ct):
+        """A configuration check: who may write it, on what, and lines without a secret."""
+        old = self.instance
+        was = old is not None and old.check_type == "config"
+        blank = {k: ComplianceRule._meta.get_field(k).default for k in CONFIG_FIELDS}
+        if ct != "config":
+            if was:
+                self._may_write_config(old.types)
+            attrs.update(blank)
+            return
+        now = {k: attrs.get(k, getattr(old, k, blank[k])) for k in CONFIG_FIELDS}
+        new = not was or any(now[k] != getattr(old, k) for k in CONFIG_FIELDS)
+        if new or types != old.types or attrs.get("scope") != old.scope:
+            self._may_write_config([*types, *(old.types if was else ())])
+        if not set(types) <= set(CONFIG_OBJECT_TYPES):
+            raise serializers.ValidationError({
+                type_key: "A configuration check applies to devices or virtual machines."})
+        if attrs.get("blocks", getattr(old, "blocks", False)):
+            raise serializers.ValidationError({
+                "blocks": "A change in Danbyte doesn't change what runs on a device, so this "
+                          "check can't block merging."})
+        if new and (wrong := config_match.problems(config_match.Asked(
+                **{k.removeprefix("config_"): v for k, v in now.items()}))):
+            raise serializers.ValidationError({f"config_{k}": v for k, v in wrong.items()})
+
+    def _may_write_config(self, types):
+        """Who writes the lines, or picks what they are tried on, can read a secret from
+        who passes: ``community a*``, then ``community b*``. So they have to be allowed to
+        read all configurations. At one site, or some rows, isn't enough."""
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request is not None else None
+        if tenant is None or not _reads_configs(request.user, tenant, types):
+            raise serializers.ValidationError({"check_type": [_needs_config(types)]})
 
     @staticmethod
     def _role_field(_key):
@@ -677,6 +718,18 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         return rule
 
 
+def _reads_configs(user, tenant, types) -> bool:
+    """Whether ``user`` may read every configuration of ``types`` in the tenant."""
+    return all(rbac.row_filter(user, tenant, slug, "view_config") is True
+               for slug in {*types} & {*CONFIG_OBJECT_TYPES})
+
+
+def _needs_config(types) -> str:
+    return "You need view config on all devices to write this check." \
+        if "virtualmachine" not in types else \
+        "You need view config on all devices and virtual machines to write this check."
+
+
 class ComplianceRuleViewSet(TenantScopedViewSet):
     queryset = ComplianceRule.objects.all().select_related("tag_rule").prefetch_related(
         "fail_tags", "pass_tags").order_by(
@@ -684,7 +737,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
     serializer_class = ComplianceRuleSerializer
     # The preview checks add-or-change itself: it saves nothing, so the gate
     # only asks that the caller sees rules at all.
-    rbac_action_map = {"preview": "view", "results": "view", "violations": "view"}
+    rbac_action_map = {"preview": "view", "results": "view", "violations": "view",
+                       "config_lines": "view", "try_config": "view"}
 
     @action(detail=True, methods=["get"], url_path="violations")
     def violations(self, request, pk=None):
@@ -733,7 +787,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
             response=OpenApiTypes.OBJECT,
             description="count, counts per state, checked_at and results: "
                         "[{object_type, object_id, object_repr, site_id, site_name, state, "
-                        "detail, link}].",
+                        "detail, link}]. Of a configuration rule also waiting, the number to "
+                        "be read, and source and config_at of each result.",
         ),
     )
     @action(detail=True, methods=["get"], url_path="results")
@@ -748,6 +803,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         rule = self.get_object()
         if asks_hosts(rule):
             return self._host_results(rule, request)
+        if rule.check_type == "config":
+            return self._config_results(rule, request)
         if rule.check_type not in CONNECTION_CHECKS:
             raise serializers.ValidationError({"detail": "This rule keeps no results."})
         states = list(ComplianceResult.State.values)
@@ -791,6 +848,110 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         response.data["counts"] = counts
         response.data["checked_at"] = rule.checked_at
         return response
+
+    def _config_results(self, rule, request):
+        """``results`` of a rule on configurations. Everything in its scope is one of the
+        three: what nobody looked at yet, or can't, is unknown."""
+        from django.db import DatabaseError
+
+        from .engine import Plan, _models, _query_error, _site_of, statement_timeout
+        from .installed import TooBroad
+
+        p, states = request.query_params, (
+            config_match.FAILED, config_match.UNKNOWN, config_match.PASSED)
+        state, t = p.get("state") or "failed", p.get("object_type") or rule.types[0]
+        if state not in states:
+            raise serializers.ValidationError({"state": f"One of {', '.join(states)}."})
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "Not one of the rule's types."})
+        plan = Plan(rule.tenant, [rule])
+        error = plan.error(rule)
+        inside = rbac.restrict_queryset(
+            _models()[t].objects.filter(tenant=rule.tenant), request.user, rule.tenant, t, "view")
+        q = (p.get("search") or "").strip()
+        if q:
+            inside = inside.filter(name__icontains=q)
+        if error or not rule.enabled:
+            inside = inside.none()
+        elif (scope_q := plan.scope_q(rule, t)) is not None:
+            inside = inside.filter(scope_q)
+        rows = {s: inside.none() for s in states} | {"unknown": inside} \
+            if plan.not_checked(rule) else config_rules.stored(rule, t, inside)
+        try:
+            with statement_timeout():
+                counts = {s: found.count() for s, found in rows.items()}
+                waiting = config_rules.waiting(rule, t, inside).count()
+                page = self.paginate_queryset(
+                    rows[state].select_related("site").order_by("name", "pk"))
+        except (DatabaseError, TooBroad) as exc:
+            raise serializers.ValidationError({"detail": _query_error(exc)}) from exc
+        seen = config_rules.seen(rule.tenant, [(rule, t, o.pk) for o in page])
+        out = []
+        for o in page:
+            site_id, site_name = _site_of(t, o)
+            one = seen[rule.pk, o.pk]
+            out.append({
+                "object_type": t, "object_id": str(o.pk), "object_repr": str(o)[:120],
+                "site_id": site_id, "site_name": site_name, "state": state,
+                "detail": one.detail, "source": one.source, "config_at": one.config_at,
+                "link": _link(rule, t, o)})
+        response = self.get_paginated_response(out)
+        response.data |= {"counts": counts, "waiting": waiting, "checked_at": None,
+                          "error": error}
+        return response
+
+    @extend_schema(
+        summary="The lines a configuration rule found on one object",
+        tags=["compliance"],
+        parameters=[
+            OpenApiParameter(name="object_type", type=OpenApiTypes.STR,
+                             location=OpenApiParameter.QUERY, required=True,
+                             description="device or virtualmachine."),
+            OpenApiParameter(name="object_id", type=OpenApiTypes.UUID,
+                             location=OpenApiParameter.QUERY, required=True,
+                             description="The device or virtual machine.")],
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description="state (failed, unknown or passed), detail, source (oxidized, report "
+                        "or stored), config_at, missing and extra: [{in, line, n}] with "
+                        "missing_count and extra_count, absent: [{in, line}] for lines of the "
+                        "rule with others under them that aren't there, and blocks: {of, "
+                        "failed} or null. Passwords and keys read •••. Needs view config on "
+                        "the object."),
+    )
+    @action(detail=True, methods=["get"], url_path="config-lines")
+    def config_lines(self, request, pk=None):
+        """The lines that are missing and the ones that must go, as they were found when
+        the configuration was last read."""
+        from .engine import Plan, _models, config_seen_for
+
+        rule = self.get_object()
+        if rule.check_type != "config":
+            raise serializers.ValidationError({"detail": "This rule keeps no lines."})
+        t, object_id = request.query_params.get("object_type"), request.query_params.get(
+            "object_id")
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "One of the rule's types."})
+        model = _models()[t]
+        obj = rbac.restrict_queryset(
+            model.objects.filter(tenant=rule.tenant), request.user, rule.tenant, t, "view",
+        ).filter(pk=object_id).first() if valid_pk(model, object_id) else None
+        if obj is None:
+            return Response({"detail": "Not found."}, status=404)
+        if not rbac.can_act_on(request.user, rule.tenant, t, "view_config", obj):
+            return Response({"detail": f"Seeing these lines needs view config on the "
+                                       f"{'device' if t == 'device' else 'virtual machine'}."},
+                            status=403)
+        plan = Plan(rule.tenant, [rule])
+        error, why = plan.error(rule), plan.not_checked(rule)
+        found = [] if error or why else config_seen_for(plan, [rule], t, obj)
+        if not (error or why or found):
+            return Response({"detail": "The rule isn't for this object."}, status=404)
+        one = found[0][1] if found else None
+        if one is None:
+            one = config_rules.Seen(rule, None, None)
+            one.why = error or why
+        return Response(config_rules.lines_for(one))
 
     def _host_results(self, rule, request):
         """``results`` of a rule on software or services, worked out now: also the
@@ -890,6 +1051,53 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         from .drafts import COMPLIANCE, read
 
         return Response(read(self, COMPLIANCE, request.data, lambda ser, _old: self._try(ser)))
+
+    @extend_schema(
+        summary="Try a configuration rule on one device, without saving",
+        tags=["compliance"], request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "As config-lines, plus present: the lines that must be there and are, as the "
+            "device has them, present_count, and in_scope. Passwords and keys read •••. "
+            "Needs add or change on compliance rules, and view config on all devices.")))
+    @action(detail=False, methods=["post"], url_path="try-config")
+    def try_config(self, request):
+        """``{rule, object_type, object_id}``: reads the object's configuration now and
+        says what the rule finds. The rule is checked as when it is saved."""
+        from .engine import Plan, _models
+
+        tenant = self._tenant_or_403()
+        if not (rbac.has_action(request.user, tenant, "compliancerule", "add")
+                or rbac.has_action(request.user, tenant, "compliancerule", "change")):
+            return Response(
+                {"detail": "compliancerule.add or compliancerule.change required."}, status=403)
+        body = request.data.get("rule")
+        if not isinstance(body, dict):
+            raise serializers.ValidationError({"rule": ["The rule as an object."]})
+        ser = self.get_serializer(data={**body, "name": body.get("name") or "Try"})
+        ser.is_valid(raise_exception=True)
+        fields = {k: v for k, v in ser.validated_data.items()
+                  if k not in ("fail_tags", "pass_tags", "fail_tags_by")}
+        rule = ComplianceRule(tenant=tenant, **fields)
+        if rule.check_type != "config":
+            raise serializers.ValidationError({"rule": ["This is no configuration rule."]})
+        t, pk = request.data.get("object_type"), request.data.get("object_id")
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "One of the rule's types."})
+        model = _models()[t]
+        obj = rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant), request.user, tenant, t, "view",
+        ).filter(pk=pk).first() if valid_pk(model, pk) else None
+        if obj is None:
+            return Response({"detail": "Not found."}, status=404)
+        if not rbac.can_act_on(request.user, tenant, t, "view_config", obj):
+            return Response({"detail": "This needs view config on the object."}, status=403)
+        plan = Plan(tenant, [rule])
+        if error := plan.error(rule):
+            raise serializers.ValidationError({"detail": error})
+        q = plan.scope_q(rule, t)
+        inside = q is None or model.objects.filter(pk=obj.pk).filter(q).exists()
+        one, answer = config_rules.try_on(rule, t, obj)
+        return Response({**config_rules.lines_for(one, answer), "in_scope": inside})
 
     def _try(self, ser) -> dict:
         request, tenant = self.request, self._tenant_or_403()
@@ -1230,15 +1438,21 @@ def _status_of(request, object_type: str, pk) -> Response:
                 {"rule_id": str(rule.id), "rule_name": rule.name, "reason": why}
                 for rule, why in not_checked_for(tenant, object_type)
             ],
-            # Connection rules that could not tell from what is documented.
+            # Connection rules that could not tell from what is documented, and
+            # configuration rules that have nothing to look at.
             "unknown": [
                 {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type,
                  "detail": undecided_text[rule.id, str(obj.pk)]}
                 for rule, _facts in undecided
             ] + [
-                {"rule_id": str(rule.id), "rule_name": rule.name, "detail":
-                 why_not_read(tenant, object_type, rule, [obj.pk], scope.may_view).get(
-                     obj.pk, "")}
+                {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type, "detail": why}
+                for rule, why in config_not_known_for(tenant, object_type, obj)
+            ] + [
+                {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type, "detail": why_not_read(
+                     tenant, object_type, rule, [obj.pk], scope.may_view).get(obj.pk, "")}
                 for rule in not_read_for(tenant, object_type, obj)
             ],
         }
@@ -1266,6 +1480,7 @@ def _check_fields(rule, refs: dict) -> dict:
         "scope": rule.scope,
         "condition": rule.condition,
         "refs": refs.get(str(rule.id), {}),
+        **{name: getattr(rule, name) for name in CONFIG_FIELDS},
     }
 
 
@@ -1404,7 +1619,9 @@ def compliance_object_types(request):
     ],
     responses=OpenApiResponse(
         response=OpenApiTypes.OBJECT,
-        description="fields: [{key, label, kind, types, ops, ref, choices}].",
+        description="fields: [{key, label, kind, types, ops, ref, choices}], and "
+                    "config_needs: what the caller lacks to write a configuration check for "
+                    "these types, or empty.",
     ),
 )
 @api_view(["GET"])
@@ -1427,7 +1644,8 @@ def compliance_fields(request):
     if not types:
         types = list(OBJECT_TYPES)
     # What a host has is offered to who may see it there.
-    return Response({"fields": [
+    return Response({"config_needs": "" if _reads_configs(request.user, tenant, types)
+                     else _needs_config(types), "fields": [
         f for f in payload(Registry(tenant), types)
         if f["kind"] != "has" or offered(f["key"], lambda slug: rbac.has_action(
             request.user, tenant, slug, "view"), f["types"])]})
@@ -1585,6 +1803,8 @@ def compliance_summary(request):
                 "fail_on_unknown": False, "vuln_fail_on": "", "cvss_min": None,
                 "vuln_version_only": False, "min_count": None, "uplink_roles": [], "count_members": False,
                 "scope": None, "condition": None, "refs": {},
+                **{name: False if name == "config_regex" else ""
+                   for name in CONFIG_FIELDS},
             })
     # Worst first: open failures by severity, then by how many, then name.
     rows.sort(key=lambda r: (
@@ -1656,6 +1876,7 @@ def compliance_run(request):
         return Response({"detail": "compliancerule.view required."}, status=403)
     if request.method == "POST":
         request_run(tenant.pk)
+        config_rules.try_again(tenant.pk)
     return Response({"run": state_of(tenant)})
 
 

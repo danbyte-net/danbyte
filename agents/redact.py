@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import re
 
+from core.config_secrets import mask_text
+
 MASK = "•••"
 # A key carrying one of these holds a credential wherever it sits. "key"
 # also covers api_key, private_key and key_hash; "credential" the encrypted
@@ -45,24 +47,34 @@ def digest(arguments: dict, *, max_items: int | None = 20) -> dict:
                  _secret_names(arguments), max_items)
 
 
-def _mask(value, names: frozenset[str], max_items):
+def _of_a_configuration(value: dict) -> bool:
+    """A compliance rule on configurations: any text in it may be a line of one."""
+    return value.get("check_type") == "config" or any(
+        str(k).startswith("config_h") or str(k).startswith("config_b") for k in value)
+
+
+def _mask(value, names: frozenset[str], max_items, lines: bool = False):
     if isinstance(value, dict):
+        lines = lines or _of_a_configuration(value)
         return {
             key: (MASK if val not in (None, "") else val) if _is_secret(key, names)
-            else _mask(val, names, max_items)
+            else _mask(val, names, max_items, lines)
             for key, val in value.items()
         }
     if isinstance(value, list):
-        return [_mask(v, names, max_items) for v in value[:max_items]]
+        return [_mask(v, names, max_items, lines) for v in value[:max_items]]
     if isinstance(value, str):
         # Tools also take an object sent as JSON text, so a payload can
         # arrive as a string; mask what it holds rather than storing it raw.
         parsed = _as_json(value)
         if parsed is not None:
-            masked = _mask(parsed, names, max_items)
+            masked = _mask(parsed, names, max_items, lines)
             return masked if masked != parsed else value
-        if value.lstrip()[:1] in ("{", "[") and _CREDENTIAL.search(value):
+        if value.lstrip()[:1] in ("{", "[") and (
+                _CREDENTIAL.search(value) or "config_" in value):
             return MASK  # an object sent as broken JSON: no telling what is what
+        if lines:
+            return mask_text(value)
     return value
 
 

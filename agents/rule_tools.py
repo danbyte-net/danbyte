@@ -146,7 +146,10 @@ def numbers(ctx, slug: str, preview: dict) -> dict:
                "fail": sum(r["failing"] for r in rows),
                "not_checked": sum(r.get("unknown", 0) for r in rows),
                "notes": [n for r in rows for n in r.get("notes", ())]}
-        if preview.get("not_checked"):
+        if any("with_config" in r for r in rows):   # nothing was judged
+            del out["fail"], out["not_checked"]
+            out["have_a_configuration"] = sum(r["with_config"] for r in rows)
+        elif preview.get("not_checked"):
             out["notes"].append(preview["not_checked"])
         hosts = [f"{s['repr']}: {s['detail']}" if s.get("detail") else s["repr"]
                  for r in rows for s in r["sample"]]

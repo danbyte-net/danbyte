@@ -408,6 +408,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         stops="Compliance results for uplinks and power stay as they are.",
     ),
     ScheduledTask(
+        unit="danbyte-compliance-config",
+        commands=("compliance_config",),
+        at=("02:20",),
+        title="Configuration rules",
+        does="Looks for devices the configuration rules haven't read yet.",
+        stops="A device that comes under a rule later isn't checked until its next backup.",
+    ),
+    ScheduledTask(
         unit="danbyte-automatic-tags",
         commands=("automatic_tags",),
         at=("03:10",),

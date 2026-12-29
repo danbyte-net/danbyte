@@ -13586,6 +13586,51 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/compliance-rules/{id}/config-lines/:
+    get:
+      operationId: compliance_rules_config_lines_retrieve
+      description: |-
+        The lines that are missing and the ones that must go, as they were found when
+        the configuration was last read.
+      summary: The lines a configuration rule found on one object
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this compliance rule.
+        required: true
+      - in: query
+        name: object_id
+        schema:
+          type: string
+          format: uuid
+        description: The device or virtual machine.
+        required: true
+      - in: query
+        name: object_type
+        schema:
+          type: string
+        description: device or virtualmachine.
+        required: true
+      tags:
+      - compliance
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'state (failed, unknown or passed), detail, source (oxidized,
+            report or stored), config_at, missing and extra: [{in, line, n}] with
+            missing_count and extra_count, absent: [{in, line}] for lines of the rule
+            with others under them that aren''t there, and blocks: {of, failed} or
+            null. Passwords and keys read •••. Needs view config on the object.'
   /api/compliance-rules/{id}/results/:
     get:
       operationId: compliance_rules_results_retrieve
@@ -13620,7 +13665,9 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'count, counts per state, checked_at and results: [{object_type,
-            object_id, object_repr, site_id, site_name, state, detail, link}].'
+            object_id, object_repr, site_id, site_name, state, detail, link}]. Of
+            a configuration rule also waiting, the number to be read, and source and
+            config_at of each result.'
   /api/compliance-rules/{id}/violations/:
     get:
       operationId: compliance_rules_violations_retrieve
@@ -13721,6 +13768,43 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'by_type: {type: {in_scope, failing, sample}}, error and not_checked.'
+  /api/compliance-rules/try-config/:
+    post:
+      operationId: compliance_rules_try_config_create
+      description: |-
+        ``{rule, object_type, object_id}``: reads the object's configuration now and
+        says what the rule finds. The rule is checked as when it is saved.
+      summary: Try a configuration rule on one device, without saving
+      tags:
+      - compliance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'As config-lines, plus present: the lines that must be there
+            and are, as the device has them, present_count, and in_scope. Passwords
+            and keys read •••. Needs add or change on compliance rules, and view config
+            on all devices.'
   /api/compliance/devices/{device_id}/:
     get:
       operationId: compliance_devices_retrieve
@@ -13847,7 +13931,9 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
-          description: 'fields: [{key, label, kind, types, ops, ref, choices}].'
+          description: 'fields: [{key, label, kind, types, ops, ref, choices}], and
+            config_needs: what the caller lacks to write a configuration check for
+            these types, or empty.'
   /api/compliance/installed/:
     post:
       operationId: compliance_installed_create
@@ -19791,6 +19877,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19818,6 +19906,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19857,6 +19947,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19895,6 +19987,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -19913,6 +20007,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this dashboard.
         required: true
       tags:
       - dashboards
@@ -92178,6 +92274,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92199,6 +92297,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92232,6 +92332,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92264,6 +92366,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       tags:
       - saved-filters
@@ -92288,6 +92392,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -92334,6 +92440,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this saved filter.
         required: true
       - in: query
         name: scope
@@ -119464,6 +119572,7 @@ components:
       - uplinks
       - power_feeds
       - single_point
+      - config
       type: string
       description: |-
         * `required` - Field must be set
@@ -119479,6 +119588,7 @@ components:
         * `uplinks` - Uplinks
         * `power_feeds` - Power on two feeds
         * `single_point` - Single point of failure
+        * `config` - Configuration
     ChecksumTypeEnum:
       enum:
       - md5
@@ -120881,6 +120991,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         pack:
@@ -121024,6 +121152,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         fail_tag_ids:
@@ -154869,6 +155015,24 @@ components:
         count_members:
           type: boolean
           description: Members of one stack count as devices of their own.
+        config_has:
+          type: string
+          description: Lines the configuration must have.
+        config_has_not:
+          type: string
+          description: Lines the configuration must not have.
+        config_block:
+          type: string
+          description: 'Look in each block that starts with this line; blank: in the
+            whole configuration.'
+          maxLength: 255
+        config_block_if:
+          type: string
+          description: Only in blocks that have this line.
+          maxLength: 255
+        config_regex:
+          type: boolean
+          description: The lines are regular expressions, each for one whole line.
         blocks:
           type: boolean
         fail_tag_ids:

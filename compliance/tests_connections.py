@@ -396,7 +396,7 @@ class ReadingTests(_Base):
         self.assertEqual(page(self.bad)["violations"][0]["detail"], "1 uplink (d1), needs 2")
         self.assertEqual(page(self.bad)["unknown"], [])
         self.assertEqual(page(self.dark)["unknown"], [{
-            "rule_id": str(self.rule.pk), "rule_name": "uplinks",
+            "rule_id": str(self.rule.pk), "rule_name": "uplinks", "check_type": "uplinks",
             "detail": "No network cables recorded"}])
         self.assertEqual(evaluate_for_object(self.tenant, "device", self.dark), [])
 

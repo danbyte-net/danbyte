@@ -43,7 +43,8 @@ Open the device or VM and go to its **Config** tab, to **Config backup**.
 **Fetch now** asks Oxidized to read the device next. **Changed since you last looked** means that there is a newer
 version than your browser saw last time.
 
-Danbyte also takes the [software version](lifecycle.md#where-the-running-version-comes-from) from it.
+Danbyte also takes the [software version](lifecycle.md#where-the-running-version-comes-from) from it. And
+[compliance rules](compliance/configuration.md) can check which lines are in it.
 
 ## Which node is which device {#matching-nodes-to-devices-and-vms}
 

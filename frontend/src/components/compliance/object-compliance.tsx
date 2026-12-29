@@ -20,7 +20,9 @@ import { Markdown } from "@/components/markdown"
 import { QueryError } from "@/components/query-error"
 import { NotChecked } from "@/components/columns/compliance-columns"
 import { SEV_VARIANT, ruleSummary } from "@/routes/compliance"
+import { ConfigRuleLines } from "@/components/compliance/config-lines"
 import { ViolationDetail } from "@/components/compliance/compliance-shared"
+import { useMe } from "@/lib/use-me"
 
 /** Where each type has its page, and what it is called there. */
 const PAGES = {
@@ -49,6 +51,8 @@ export function ObjectCompliancePage({
     refetchOnWindowFocus: false,
   })
   const d = q.data
+  // A configuration nobody could read is no reason to call it compliant.
+  const notKnown = d?.unknown?.filter((r) => r.check_type === "config").length
 
   return (
     <div className="flex h-full flex-1 flex-col">
@@ -69,11 +73,17 @@ export function ObjectCompliancePage({
             {d.total} violation{d.total === 1 ? "" : "s"}
           </Badge>
         )}
-        {d && d.all_clear && (
-          <Badge variant="success" className="ml-2">
-            Compliant
-          </Badge>
-        )}
+        {d &&
+          d.all_clear &&
+          (notKnown ? (
+            <Badge variant="outline" className="ml-2">
+              {notKnown} not known
+            </Badge>
+          ) : (
+            <Badge variant="success" className="ml-2">
+              Compliant
+            </Badge>
+          ))}
         <Button
           size="sm"
           variant="outline"
@@ -94,7 +104,9 @@ export function ObjectCompliancePage({
           {q.isError && <QueryError error={q.error} />}
 
           {d && d.all_clear && (
-            <EmptyState title="All green - no violations.">
+            <EmptyState
+              title={notKnown ? "No violations." : "All green - no violations."}
+            >
               {d.object.name} passes every enabled compliance rule
               {d.not_checked?.length || d.unknown?.length
                 ? " that could be checked"
@@ -110,7 +122,7 @@ export function ObjectCompliancePage({
                 {d.total === 1 ? "" : "s"}.
               </p>
               {d.violations.map((v) => (
-                <ViolationCard key={v.rule_id} v={v} />
+                <ViolationCard key={v.rule_id} v={v} type={type} id={id} />
               ))}
             </>
           )}
@@ -127,7 +139,9 @@ export function ObjectCompliancePage({
               >
                 {r.rule_name}
               </Link>
-              <Badge variant="outline">Unknown</Badge>
+              <Badge variant="outline">
+                {r.check_type === "config" ? "Not known" : "Unknown"}
+              </Badge>
               <span className="truncate text-xs text-muted-foreground">
                 {r.detail}
               </span>
@@ -156,8 +170,17 @@ export function ObjectCompliancePage({
 
 /** One failed rule: severity, what the rule asserts, and (expandable) its
  * Markdown remediation guide. */
-function ViolationCard({ v }: { v: DeviceComplianceViolation }) {
+function ViolationCard({
+  v,
+  type,
+  id,
+}: {
+  v: DeviceComplianceViolation
+  type: CompliantType
+  id: string
+}) {
   const [open, setOpen] = useState(false)
+  const { canDo } = useMe()
   const isDrift = v.rule_id === "config-drift"
 
   return (
@@ -211,6 +234,16 @@ function ViolationCard({ v }: { v: DeviceComplianceViolation }) {
         <p className="px-4 pb-3 text-[13px] text-muted-foreground">
           {v.description}
         </p>
+      )}
+      {v.check_type === "config" && canDo(type, "view_config") && (
+        <div className="border-t border-border px-4 py-3">
+          <ConfigRuleLines
+            ruleId={v.rule_id}
+            type={type}
+            id={id}
+            patterns={v.config_regex}
+          />
+        </div>
       )}
       {open && v.remediation && (
         <div className="border-t border-border px-4 py-3">

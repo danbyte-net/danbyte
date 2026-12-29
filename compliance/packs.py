@@ -292,7 +292,9 @@ _PARAMS = {"eol_fail_on": "", "coverage_fail_on": "", "vuln_fail_on": "", "cvss_
            "vuln_version_only": False,
            "include_software": False, "fail_on_unknown": False, "field": "", "pattern": "",
            "tag": "", "cf_key": "", "min_count": None, "uplink_roles": [],
-           "count_members": False}
+           "count_members": False,
+           "config_has": "", "config_has_not": "", "config_block": "", "config_block_if": "",
+           "config_regex": False}
 
 #: The parts of a rule an update decides on one by one. A check and its
 #: parameters go together, and so do the types and the scope over them.

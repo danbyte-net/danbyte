@@ -93,13 +93,14 @@ For example: *Only objects where* device role is any of *Server*, *Must match* o
 | Field | |
 |---|---|
 | **Enabled** | Untick it to pause the rule |
-| **Block merging** | [Stops a change](#before-saving) that breaks the rule |
+| **Block merging** | [Stops a change](#before-saving) that breaks the rule. Not for rules on [configurations](compliance/configuration.md) |
 | **How to fix** | Your own guide, in Markdown. It is shown wherever the rule fails |
 
 ## Look at the results {#read-the-results}
 
 Rules are checked against your data each time you open the page. **Evaluate now** does it again. Only the
-[checks on connections](compliance/checks.md#connection-runs) run at night.
+[checks on connections](compliance/checks.md#connection-runs) and on [configurations](compliance/configuration.md#when)
+run in the background.
 
 - **Overview** has the numbers, a card for each rule, and the objects that fail most rules.
 - **Violations** lists every object that fails, the worst first. You can filter, group by rule, save the view and
@@ -117,6 +118,7 @@ A rule can also say:
 | **Not checked** | The data it needs isn't there, such as [vulnerability data](vulnerabilities.md#turn-it-on). It starts by itself when it is |
 | **Broken** | It names something that was deleted, or took too long. Edit it |
 | **Unknown** | Too little is documented to say |
+| **Not known** | There is no [configuration](compliance/configuration.md#not-known) to look at |
 
 None of these counts as passed.
 
@@ -161,6 +163,7 @@ is assigned to and those who can change rules get one.
 | Add, change or delete rules | *add*, *change* or *delete* on compliance rules |
 | Say what is what | *add* or *change* on compliance rules, and *change* if rules change with it. You choose from the roles you may view |
 | Acknowledge or snooze | *change* on compliance triage, and *view* on the objects |
+| Write a rule on configurations | [*view config* on all devices](compliance/configuration.md#permissions) as well |
 | Go past a rule that blocks | *override_block* on compliance rules |
 
 The numbers count all objects of the tenant. The lists only name those that you may view.
