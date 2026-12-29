@@ -414,6 +414,7 @@ function PlacedDevice({
             showPlugs={full}
             pluggables={pluggables}
             deviceId={dev.id}
+            aim={tile}
             overlay={
               // Up close, as its ports: a bay's module menu on right-click.
               showPorts && !ghosted && onDeviceMenu && model?.bays?.length

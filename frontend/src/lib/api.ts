@@ -17100,10 +17100,10 @@ export interface CameraAim {
 
 /** How a placed device hangs and is aimed (a device's `floor_pose`). */
 export interface DeviceFloorPose extends CameraAim {
-  mount: FloorTileMount
-  mount_side: FloorTileMountSide
-  mount_drop_mm: number | null
-  mount_tilt: number
+  mount?: FloorTileMount
+  mount_side?: FloorTileMountSide
+  mount_drop_mm?: number | null
+  mount_tilt?: number
 }
 
 export interface FloorPlanTile extends CameraAim {

@@ -19,7 +19,12 @@ import {
   usePortPerms,
 } from "@/components/model-viewer-menus"
 import type { BayMenuAt, PortMenuAt } from "@/components/model-viewer-menus"
-import type { FacePort, Model3DEffective, ModelView } from "@/lib/api"
+import type {
+  DeviceFloorPose,
+  FacePort,
+  Model3DEffective,
+  ModelView,
+} from "@/lib/api"
 import type { DeviceLeds } from "@/lib/led-state"
 import { plannedParts } from "@/lib/model-assembly"
 import { memberText } from "@/lib/stacks"
@@ -60,6 +65,8 @@ import {
   presetCamera,
 } from "./viewer-stage"
 import type { ViewPreset } from "./viewer-stage"
+import { turnJoints } from "./joints"
+import { HungStand, hungPose } from "./viewer-mount"
 import { modelTargetM } from "./world"
 
 /**
@@ -112,6 +119,7 @@ export interface ModelViewerProps {
     width_mm?: number | null
     height_mm?: number | null
     depth_mm?: number | null
+    u_height?: number | null
   } | null
   /** A device: its markers coloured by port state. */
   deviceId?: string | null
@@ -131,6 +139,9 @@ export interface ModelViewerProps {
   /** A stack member: draw every member the reader may view, stacked, with
    * the stack cables (stack-viewer). */
   stackView?: boolean
+  /** How the device hangs and is aimed on its floor plan. None: its
+   * joints at rest, and nothing about a mounting. */
+  pose?: DeviceFloorPose | null
   /** The camera preset; `n` replays the same one. */
   view?: { preset: ViewPreset; n: number }
   /** The view with moving parts that is open (`model.views`), by id. */
@@ -208,28 +219,50 @@ function Fitted({
   )
   // Keyed on what it says: a poll brings a new object for the same view.
   const open = useMemo(() => JSON.parse(viewKey) as ModelView | null, [viewKey])
+  const poseKey = JSON.stringify(props.pose ?? null)
+  const pose = useMemo(
+    () => JSON.parse(poseKey) as DeviceFloorPose | null,
+    [poseKey]
+  )
+  const iso = !open && !isFaceView(view.preset)
   const shown = useMemo(
-    () => (open ? viewShot(entry.scene!, fitMatrix(fit), open) : null),
-    [entry.scene, fit, open]
+    () =>
+      open
+        ? viewShot(entry.scene!, fitMatrix(fit), open, (root) =>
+            turnJoints(root, pose)
+          )
+        : null,
+    [entry.scene, fit, open, pose]
+  )
+  const uHeight = props.sizeMm?.u_height ?? 0
+  const hung = useMemo(
+    () => (iso ? hungPose(pose, size, uHeight) : null),
+    [iso, pose, size, uHeight]
   )
   const shadowKey = `${props.model.url}|${partsKey}`
   const stage = (key: string) => (
     <ViewerStage
-      size={size}
+      size={hung?.size ?? size}
       baked={baked}
-      view={shown ? { ...view, shot: shown.shot } : view}
+      view={
+        shown
+          ? { ...view, shot: shown.shot }
+          : { ...view, hangs: !!hung, below: hung?.below }
+      }
       reach={shown?.bounds}
       shadowKey={key}
     >
       <PlugOverlayScope>
-        <FittedContent
-          entry={entry}
-          fit={fit}
-          parts={parts}
-          props={props}
-          pickers={pickers}
-          leds={props.deviceId ? (leds[props.deviceId] ?? null) : undefined}
-        />
+        <HungStand hung={hung}>
+          <FittedContent
+            entry={entry}
+            fit={fit}
+            parts={parts}
+            props={props}
+            pickers={pickers}
+            leds={props.deviceId ? (leds[props.deviceId] ?? null) : undefined}
+          />
+        </HungStand>
       </PlugOverlayScope>
     </ViewerStage>
   )
@@ -319,6 +352,7 @@ export function FittedContent({
         pluggables={pluggables}
         deviceId={deviceId}
         serials={serials}
+        aim={props.pose}
         overlay={
           pickBays
             ? (root, drawn) => (

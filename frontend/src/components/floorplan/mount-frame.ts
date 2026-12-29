@@ -223,13 +223,25 @@ export function mountFrame(
   }
   const flat = kind === "ceiling" || kind === "tray-under"
   const top0 = flat ? ahead : UP
-  // A device looking down tilts up towards its front; one looking out
-  // tilts down.
+  const { face, top } = turnedOut(out, top0, flat, tilt)
+  return { kind, fixed, at, out, face, top, pole, tilt }
+}
+
+/** The face and top of a device fixed to something that looks `out`, turned
+ * by its tilt (rad). One looking down (`flat`) tilts up towards its front;
+ * one looking out tilts down. */
+export function turnedOut(
+  out: Vec3,
+  top: Vec3,
+  flat: boolean,
+  tilt: number
+): { face: Vec3; top: Vec3 } {
   const cos = Math.cos(tilt)
   const sin = Math.sin(tilt)
-  const face = add(scale(out, cos), flat ? top0 : DOWN, sin)
-  const top = add(scale(top0, cos), out, flat ? -sin : sin)
-  return { kind, fixed, at, out, face, top, pole, tilt }
+  return {
+    face: add(scale(out, cos), flat ? top : DOWN, sin),
+    top: add(scale(top, cos), out, flat ? -sin : sin),
+  }
 }
 
 /** The upright frame's axes and its origin, in the room. */

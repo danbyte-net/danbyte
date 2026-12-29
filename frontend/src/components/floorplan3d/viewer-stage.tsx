@@ -34,6 +34,10 @@ export interface StageView {
   preset: ViewPreset
   n: number
   shot?: ViewShot | null
+  /** It hangs: no floor under it for a shadow. */
+  hangs?: boolean
+  /** Looked at from below. */
+  below?: boolean
 }
 
 const FOV = 35
@@ -44,12 +48,15 @@ export const isFaceView = (p: ViewPreset): p is "front" | "rear" | "top" =>
 
 /** Where the perspective camera stands for the three-quarter view, around a
  * model of upright size `size` standing on the origin, front on −Z. */
-export function presetCamera(size: V3): { position: V3; target: V3 } {
+export function presetCamera(
+  size: V3,
+  below = false
+): { position: V3; target: V3 } {
   const cy = size[1] / 2
   const radius = Math.max(Math.hypot(size[0], size[1], size[2]) / 2, 1e-3)
   const d = radius * 2.6
   return {
-    position: [d * 0.45, cy + d * 0.35, -d * 0.85],
+    position: [d * 0.45, cy + d * (below ? -0.45 : 0.35), -d * 0.85],
     target: [0, cy, 0],
   }
 }
@@ -139,7 +146,7 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
       if (framed.current !== camera && face.current && !reducedMotion())
         from = sameSight(face.current, size, height)
     } else {
-      ;({ position, target } = presetCamera(size))
+      ;({ position, target } = presetCamera(size, view.below))
       camera.near = radius / 100
       camera.far = radius * 100
     }
@@ -174,6 +181,7 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
     size,
     view.preset,
     view.n,
+    view.below,
     shot,
     width,
     height,
@@ -253,7 +261,7 @@ export function ViewerStage({
         />
       )}
       {children}
-      {!flat && (
+      {!flat && !view.hangs && (
         <ContactShadows
           key={shadowKey}
           position={[0, shadow.y, 0]}

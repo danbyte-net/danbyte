@@ -2248,6 +2248,7 @@ function DeviceFrontPanel({
               serial: device.serial_number,
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
+              pose: device.floor_pose,
             }}
             {...view3d}
             note={
