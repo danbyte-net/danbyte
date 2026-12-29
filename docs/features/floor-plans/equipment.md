@@ -79,19 +79,22 @@ would then overlap.
 A placed device or rack has the color of its role. Its icon is the first of these that is set: the
 device's own, its device type's, the tile type's, the role's.
 
-These choices are under **Display**. When you may change the plan they are saved for everyone, else
-they last for your visit.
+These choices are under **Display → Objects**. When you may change the plan they are saved for everyone,
+else they last for your visit. **Reset to default** [puts them back](3d.md#display-reset).
 
 | Setting | What it does |
 |---|---|
 | **Object size** | **Readable** keeps small objects large enough to see. **Real** draws true sizes |
 | **Detail** | **Auto** shows rooms from afar, rows closer and every rack up close. **Always full** draws everything |
-| **Callouts** | **Auto** names a row as one, and puts names that don't fit in a box beside the object |
-| **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
-| **Tile icons** | Shows an icon in each tile |
 | **Direction line** | Shows the line along the front of **All** tiles, of **Racks** and cabinets, or **Off**. A selected tile always shows it |
+| **Tile icons** | Shows an icon in each tile |
+| **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
+| **Callouts** | Names a row as one, and puts names that don't fit in a box beside the object |
+| **Fit labels to tiles** | Makes a name as large as its tile allows |
 | **Photos** | Shows a photo of each object that has one. **Show as photo** does it for one tile |
-| **Area names** | Position, size and color of room names |
+| **Photo outlines** | Draws a line in the object's color around its photo |
+
+**Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
 
@@ -100,7 +103,7 @@ With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++
 A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
 reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
 
-**Display → Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 
