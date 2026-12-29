@@ -28,6 +28,7 @@ points' x, y and z steps.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from .pathfinding import RACK_PLINTH_MM, U_PITCH_MM
@@ -232,9 +233,11 @@ class _Cand:
     exit: str
     reasons: list
     penalty: float
+    #: How far the way out is from the tray the cable goes on in (mm).
+    away: int = 0
 
     def sort_key(self):
-        return (self.penalty, round(_length(self.points)), tuple(h["key"] for h in self.hops),
+        return (self.penalty, self.away, round(_length(self.points)), tuple(h["key"] for h in self.hops),
                 self.exit)
 
     def doc(self) -> dict:
@@ -305,16 +308,28 @@ def _exit_cands(pl: _Place, entries, exit_pref: str):
     return out
 
 
+#: Entries whose distances to the tray differ by less count as equally near.
+NEAR_MM = 50
+
+
+def _away(pl: _Place, entry, toward) -> int:
+    if entry is None or toward is None:
+        return 0
+    x, y, _z = pl.entry(entry)
+    return round(math.hypot(x - toward[0], y - toward[1]) / NEAR_MM) * NEAR_MM
+
+
 def _exit_reason(exit_pref: str) -> str:
     return {"top": "exit-overhead", "bottom": "exit-underfloor"}.get(exit_pref, "exit-default")
 
 
-def _out_cands(pl: _Place, items, e: End, exit_pref: str) -> list[_Cand]:
+def _out_cands(pl: _Place, items, e: End, exit_pref: str, toward=None,
+               entry_key: str = "") -> list[_Cand]:
     """The ways from one end out of the rack."""
     geo = pl.geo
     verticals = _shown(items, "vertical")
     hms = _shown(items, "horizontal")
-    entries = _shown(items, "entry")
+    entries = [i for i in _shown(items, "entry") if not entry_key or i["key"] == entry_key]
     channels = {i["key"]: i for i in _shown(items, "channel")}
     hm = _nearest_hm(hms, e)
     base = _side_reasons(e) + ([] if hm is None else ["horizontal-manager"])
@@ -338,7 +353,8 @@ def _out_cands(pl: _Place, items, e: End, exit_pref: str) -> list[_Cand]:
             pts = [pl.port(e), (x, y, geo.z(e.u))]
             pts += [(x, y, geo.z(u_out))] + leave(x, y, surface, entry)
             hops = [_hop(ch, e.u, u_out)] + ([_hop(entry)] if entry else [])
-            cands.append(_Cand(hops, pts, surface, ["pdu-channel", first, *why], pen))
+            cands.append(_Cand(hops, pts, surface, ["pdu-channel", first, *why], pen,
+                               _away(pl, entry, toward)))
         return cands
 
     fits = [v for v in verticals if _faces_meet(v.get("face"), e.face) and _covers(v, e.u)]
@@ -356,7 +372,8 @@ def _out_cands(pl: _Place, items, e: End, exit_pref: str) -> list[_Cand]:
             u_out = v["u_to"] if surface != "bottom" else v["u_from"]
             pts = list(lead) + [(vx, vy, geo.z(u_out))] + leave(vx, vy, surface, entry)
             hops = lead_hops + [_hop(v, e.u, u_out)] + ([_hop(entry)] if entry else [])
-            cands.append(_Cand(hops, pts, surface, [*why, first, *ewhy], pen + epen))
+            cands.append(_Cand(hops, pts, surface, [*why, first, *ewhy], pen + epen,
+                               _away(pl, entry, toward)))
     if not fits and (entries or hm is not None):
         # No manager reaches the port: straight to the way out.
         for entry, surface, epen, ewhy in exits:
@@ -368,7 +385,7 @@ def _out_cands(pl: _Place, items, e: End, exit_pref: str) -> list[_Cand]:
             pts = lead + [target]
             hops = lead_hops + ([_hop(entry)] if entry else [])
             cands.append(_Cand(hops, pts, surface, [*base, "no-vertical", first, *ewhy],
-                               P_NO_VERTICAL + epen))
+                               P_NO_VERTICAL + epen, _away(pl, entry, toward)))
     return cands
 
 
@@ -438,18 +455,22 @@ def _same_rack_cands(pl: _Place, items, a: End, b: End) -> list[_Cand]:
     return cands
 
 
-def propose(items: list[dict], geo: Geo, ends: list[End], *, exit_pref: str = "") -> dict | None:
+def propose(items: list[dict], geo: Geo, ends: list[End], *, exit_pref: str = "",
+            toward: tuple[float, float] | None = None, entry: str = "") -> dict | None:
     """The way through one rack: ``{hops, exit, points, length_mm, reasons,
     alternatives}``, or None when no pathway of the rack serves it.
 
     ``ends``: the cable's one end in this rack (it leaves the rack), or its
     A and B ends (both here). ``exit_pref``: ``top`` / ``bottom`` - where
-    the room route meets the rack (overhead, underfloor) - or blank."""
+    the room route meets the rack (overhead, underfloor) - or blank.
+    ``toward``: where the route's tray is, right of the rack's centre and
+    behind its front (mm): of equally good ways the one out nearest to it.
+    ``entry``: the key of the only entry it may leave by."""
     pl = _Place(geo)
     if len(ends) >= 2:
         cands = _same_rack_cands(pl, items, ends[0], ends[1])
     else:
-        cands = _out_cands(pl, items, ends[0], exit_pref)
+        cands = _out_cands(pl, items, ends[0], exit_pref, toward, entry)
     if not cands:
         return None
     cands.sort(key=_Cand.sort_key)
