@@ -13628,7 +13628,8 @@ paths:
                 additionalProperties: {}
           description: 'state (failed, unknown or passed), detail, source (oxidized,
             report or stored), config_at, missing and extra: [{in, line, n}] with
-            missing_count and extra_count, absent: [{in, line}] for lines of the rule
+            missing_count and extra_count (one of missing that has now is there with
+            another value, at line n), absent: [{in, line}] for lines of the rule
             with others under them that aren''t there, and blocks: {of, failed} or
             null. Passwords and keys read •••. Needs view config on the object.'
   /api/compliance-rules/{id}/results/:
@@ -14023,6 +14024,44 @@ paths:
                 additionalProperties: {}
           description: The object, an all_clear flag, total, and the failed rules
             with their remediation guides.
+  /api/compliance/objects/{object_type}/{id}/config-marks/:
+    get:
+      operationId: compliance_objects_config_marks_retrieve
+      description: 'For the text on the object''s Configuration tab: all rules in
+        one answer.'
+      summary: Where the configuration rules fail in one object's configuration
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: object_type
+        schema:
+          type: string
+        required: true
+      tags:
+      - compliance
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'text_id of the configuration that was checked: the line numbers
+            are for a text with the same text_id only. source (oxidized, report or
+            stored) whose newest text is checked, why there is nothing to say of it,
+            unknown (how many rules nobody knows), and the failed rules: [{id, name,
+            severity, extra: [line], under: [[line, [index in texts]]], other: [[line,
+            [index in texts of what it must be]]], top: [index in texts], texts: [{in,
+            line}], more}]. Passwords and keys read •••. Needs view config on the
+            object.'
   /api/compliance/packs/:
     get:
       operationId: compliance_packs_retrieve
@@ -35258,7 +35297,8 @@ paths:
           placing" - including those leaving the floor (``off_floor``, no
           route) but not those between two of them on one tile. Without
           either: every cable with both ends placed here (at most
-          ``ROUTE_MAX``; ``truncated`` says when there were more).
+          ``ROUTE_MAX``, those without a stored route first; ``truncated``
+          says when there were more).
         - the unsaved draft: ``positions`` (``{tile_id: {x, y, width?,
           height?}}``), ``new_tiles`` (``[{"id", x, y, width, height,
           "link_kind", "link_id"}]``, the draft's own ids), ``removed_tiles``
@@ -80461,6 +80501,35 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/racks/{id}/cords/:
+    get:
+      operationId: racks_cords_retrieve
+      description: |-
+        The cables between two ports of the rack's devices that the caller
+        may view, with what a 3D view draws a patch cord by. The floor plan's
+        3D room asks for the racks near the camera.
+      summary: The cables between two ports of one rack, for a 3D view
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack.
+        required: true
+      tags:
+      - racks
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`cords`, as the rack''s own `scene/` has them.'
   /api/racks/{id}/export/pdf/:
     post:
       operationId: racks_export_pdf_create
@@ -126784,6 +126853,9 @@ components:
         config:
           type: string
           readOnly: true
+        text_id:
+          type: string
+          readOnly: true
       required:
       - config
       - created_at
@@ -126796,6 +126868,7 @@ components:
       - sha256
       - size
       - source
+      - text_id
     DeviceConfigVersionDiff:
       type: object
       properties:

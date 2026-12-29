@@ -367,6 +367,18 @@ class StaleTests(_Plan):
         self.cable.save()
         self.assertEqual(said(), 7)
 
+    def test_the_smallest_bend_is_the_cables_or_its_types(self):
+        def said():
+            return self.cable_paths()[str(self.cable.id)]["min_bend_mm"]
+        self.assertIsNone(said())
+        self.cable.cable_type = CableType.objects.create(
+            tenant=self.tenant, name="Patch", medium="cat6a", min_bend_mm=30)
+        self.cable.save()
+        self.assertEqual(said(), 30)
+        self.cable.min_bend_mm = 45
+        self.cable.save()
+        self.assertEqual(said(), 45)
+
     def test_editing_a_tile_in_place_does_not(self):
         self.tile_b.label = "renamed"
         self.tile_b.save()

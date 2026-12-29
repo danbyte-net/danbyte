@@ -12458,6 +12458,8 @@ export interface ConfigLine {
   line: string
   /** Its number in the configuration. */
   n?: number
+  /** A missing line: the one that is there with another value, at line `n`. */
+  now?: string
 }
 /** What a configuration rule found on one object: config-lines, and
  * try-config of a rule that isn't saved. */
@@ -12477,6 +12479,34 @@ export interface ConfigFound {
   present?: ConfigLine[]
   present_count?: number
   in_scope?: boolean
+}
+/** One rule that fails on a configuration, by the numbers of its lines. */
+export interface ConfigMarkRule {
+  id: string
+  name: string
+  severity: ComplianceSeverity
+  /** Lines that aren't allowed. */
+  extra: number[]
+  /** Lines with something missing under them: which of `texts`. */
+  under: [number, number[]][]
+  /** Lines with another value: which of `texts` they must be. */
+  other: [number, number[]][]
+  /** Missing with no line they belong under: which of `texts`. */
+  top: number[]
+  texts: ConfigLine[]
+  /** Not every line is here. */
+  more: boolean
+}
+/** Where the configuration rules fail: the numbers are for the text with this
+ * `text_id`, and for no other. */
+export interface ConfigMarks {
+  text_id: string
+  /** The source whose newest text the rules are for; empty without a rule. */
+  source: string
+  why: string
+  rules: ConfigMarkRule[]
+  /** Rules nobody can tell of. */
+  unknown: number
 }
 export interface ComplianceConnectionResult {
   object_type: string
@@ -16280,6 +16310,8 @@ export interface DeviceConfigState {
   updated_at: string
   /** The reader lacks view_config: the config text and diff are blank. */
   config_hidden?: boolean
+  /** Of `actual_config`; as on OxidizedConfig. */
+  text_id?: string
 }
 
 // Light row from the tenant-wide drift list (/api/config-states/) - no blobs.
@@ -18480,6 +18512,8 @@ export interface FloorPlanCablePath {
   type_display?: string
   /** The cable's own diameter, else its cable type's; null when unknown. */
   outer_diameter_mm?: number | null
+  /** The same for the smallest radius it may bend in. */
+  min_bend_mm?: number | null
   /** The cable's status, with whether it means planned work. */
   status?: (StatusMini & { is_planned: boolean }) | null
   /** The stored length, in `length_unit`; null when none is recorded. */
@@ -21368,6 +21402,8 @@ export interface OxidizedConfig {
   bytes: number
   lines: number
   cached: boolean
+  /** Equal for equal texts; says which one the rules checked. */
+  text_id: string
 }
 
 export interface OxidizedVersion {
@@ -21403,6 +21439,8 @@ export interface DeviceConfigVersion {
   created_by_name: string
   created_at: string
   config?: string
+  /** With `config`; as on OxidizedConfig. */
+  text_id?: string
 }
 
 /** A diff between two stored versions; same shape as the Oxidized one. */

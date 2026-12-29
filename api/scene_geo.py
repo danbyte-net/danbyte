@@ -293,7 +293,7 @@ def cords_geo(devices, user, tenant) -> list[dict]:
     from django.db.models import Q
 
     from .cable_scope import viewable_cable_ids
-    from .cable_types import outer_diameter
+    from .cable_types import min_bend, outer_diameter
     from .models import Cable, CableTermination
 
     ids = {d.pk for d in devices}
@@ -321,7 +321,8 @@ def cords_geo(devices, user, tenant) -> list[dict]:
         out.append({
             "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
             "color": c.color or "", "type": c.type or "",
-            "outer_diameter_mm": outer_diameter(c), "ends": ends,
+            "outer_diameter_mm": outer_diameter(c), "min_bend_mm": min_bend(c),
+            "ends": ends,
         })
     return out
 

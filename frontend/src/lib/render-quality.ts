@@ -71,6 +71,25 @@ export function detectRenderQuality(): RenderQuality {
   return detected
 }
 
+/** Above this many racks, Auto draws a room at Low. */
+export const BIG_HALL_RACKS = 40
+
+/**
+ * The tier a room with this many racks is drawn at. Low = no shadows or AO
+ * and a capped dpr, Medium = shadows, High = shadows and AO. Auto asks the
+ * GPU once - and past BIG_HALL_RACKS falls back to Low: the shadow pass
+ * draws the whole room again every frame, which a hundred cabinets of gear
+ * make the dominant cost. A picked tier is the operator's call and stays.
+ */
+export function roomQuality(
+  setting: RenderQualitySetting,
+  racks = 0
+): RenderQuality {
+  if (setting !== "auto") return setting
+  const own = detectRenderQuality()
+  return racks > BIG_HALL_RACKS ? "low" : own
+}
+
 const CABLE_SCALE_KEY = "danbyte.floorplan3d.cableScale"
 // A quarter to double life size: a cat6 jacket is 4.5 mm in radius, so the
 // top end is an 18 mm tube - readable across an aisle without turning into

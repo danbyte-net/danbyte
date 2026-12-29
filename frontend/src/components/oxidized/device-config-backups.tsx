@@ -1,5 +1,5 @@
 import { savedName } from "@/lib/change-set-request"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Copy, Download, RefreshCw, Search } from "lucide-react"
 import { toast } from "sonner"
@@ -26,6 +26,8 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { MarkedConfig } from "@/components/compliance/config-marks"
+import type { MarkedLines } from "@/components/compliance/config-marks"
 import { DiffLine } from "@/components/device-drift-panel"
 import { LanguagePicker } from "@/components/file-viewer"
 import type { Highlight } from "@/components/file-viewer"
@@ -61,38 +63,69 @@ export function VmConfigBackups({ vmId }: { vmId: string }) {
  * view_config on the owner's type. The server enforces both; this only keeps
  * the panel out of the way of everyone else. */
 function ConfigBackups({ owner, id }: { owner: Owner; id: string }) {
+  const nodes = useOxidizedLinks(owner, id)
+  return nodes.on ? <Backups owner={owner} id={id} nodes={nodes} /> : null
+}
+
+/** The Oxidized nodes of a device or VM. `links` stays undefined where
+ * Oxidized is off or the reader may not see configurations. */
+export function useOxidizedLinks(owner: Owner, id: string) {
   const { canDo } = useMe()
+  const may = canDo(owner, "view_config")
   const enabled = useQuery({
     queryKey: ["integrations-enabled"],
     queryFn: () => api<Record<string, boolean>>("/api/integrations/enabled/"),
     staleTime: 60_000,
   })
-  if (!enabled.data?.oxidized || !canDo(owner, "view_config")) return null
-  return <Backups owner={owner} id={id} />
+  const on = may && !!enabled.data?.oxidized
+  const q = useQuery({
+    queryKey: ["oxidized-owner", owner, id],
+    queryFn: () =>
+      api<{ links: OxidizedDeviceLink[] }>(
+        `/api/oxidized/${OWNER[owner].path}/${id}/`
+      ),
+    enabled: on,
+  })
+  return {
+    on,
+    links: on ? q.data?.links : undefined,
+    isLoading: may && (enabled.isLoading || q.isLoading),
+    isError: on && q.isError,
+    error: q.error,
+  }
 }
 
-function Backups({ owner, id }: { owner: Owner; id: string }) {
+function Backups({
+  owner,
+  id,
+  nodes,
+}: {
+  owner: Owner
+  id: string
+  nodes: ReturnType<typeof useOxidizedLinks>
+}) {
   const base = `/api/oxidized/${OWNER[owner].path}/${id}`
-  const nodes = useQuery({
-    queryKey: ["oxidized-owner", owner, id],
-    queryFn: () => api<{ links: OxidizedDeviceLink[] }>(`${base}/`),
-  })
   const [linkId, setLinkId] = useState<string | null>(null)
   const [view, setView] = useState<View>("current")
-  const links = nodes.data?.links ?? []
+  const links = nodes.links ?? []
   const link = links.find((l) => l.id === linkId) ?? links.at(0)
 
+  if (nodes.links && !link)
+    return (
+      <Section
+        title="Config backup"
+        description={`No Oxidized node is linked to this ${OWNER[owner].noun}.`}
+      >
+        {null}
+      </Section>
+    )
   return (
     <Section title="Config backup" badge={link && <NodeBadge link={link} />}>
       {nodes.isLoading ? (
         <Loading />
       ) : nodes.isError ? (
         <QueryError error={nodes.error} />
-      ) : !link ? (
-        <EmptyState title="Not in Oxidized">
-          No Oxidized node is linked to this {OWNER[owner].noun}.
-        </EmptyState>
-      ) : (
+      ) : !link ? null : (
         <div className="space-y-3">
           {links.length > 1 && (
             <SegmentedTabs
@@ -113,7 +146,16 @@ function Backups({ owner, id }: { owner: Owner; id: string }) {
               { value: "diff", label: "Diff" },
             ]}
           />
-          <BackupView key={link.id} base={base} link={link} view={view} />
+          <BackupView
+            key={link.id}
+            owner={owner}
+            id={id}
+            base={base}
+            link={link}
+            // The rules read the first one.
+            checked={link === links[0]}
+            view={view}
+          />
         </div>
       )}
     </Section>
@@ -129,12 +171,18 @@ function NodeBadge({ link }: { link: OxidizedDeviceLink }) {
 }
 
 function BackupView({
+  owner,
+  id,
   base,
   link,
+  checked,
   view,
 }: {
+  owner: Owner
+  id: string
   base: string
   link: OxidizedDeviceLink
+  checked: boolean
   view: View
 }) {
   const qs = `?link=${link.id}`
@@ -157,10 +205,21 @@ function BackupView({
       {changed && (
         <Badge variant="warning">Changed since you last looked</Badge>
       )}
-      {view === "current" && <CurrentConfig base={base} qs={qs} link={link} />}
+      {view === "current" && (
+        <CurrentConfig
+          owner={owner}
+          id={id}
+          base={base}
+          qs={qs}
+          link={link}
+          checked={checked}
+        />
+      )}
       {view === "history" &&
         (viewing ? (
           <VersionText
+            owner={owner}
+            id={id}
             base={base}
             qs={qs}
             version={viewing}
@@ -218,13 +277,19 @@ function fileName(link: OxidizedDeviceLink, suffix = "") {
 }
 
 function CurrentConfig({
+  owner,
+  id,
   base,
   qs,
   link,
+  checked,
 }: {
+  owner: Owner
+  id: string
   base: string
   qs: string
   link: OxidizedDeviceLink
+  checked: boolean
 }) {
   const qc = useQueryClient()
   const [refresh, setRefresh] = useState(0)
@@ -251,42 +316,94 @@ function CurrentConfig({
   if (!q.data) return null
   const text = q.data.config
   return (
-    <ConfigText
-      text={text}
-      meta={
-        <span className="text-[12px] text-muted-foreground tabular-nums">
-          {q.data.lines.toLocaleString()} lines
-        </span>
-      }
-      actions={
-        <>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={q.isFetching}
-            onClick={() => setRefresh((n) => n + 1)}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            {q.isFetching ? "Reloading…" : "Reload"}
-          </Button>
-          <Button
-            writes="POST /api/oxidized/{}/{}/fetch-now/"
-            size="sm"
-            variant="outline"
-            disabled={fetchNow.isPending}
-            onClick={() => fetchNow.mutate()}
-          >
-            {fetchNow.isPending ? "Queueing…" : "Fetch now"}
-          </Button>
-        </>
-      }
-      fileName={fileName(link)}
-    />
+    <MarkedConfig
+      type={owner}
+      id={id}
+      textId={q.data.text_id}
+      newest
+      source={checked ? "oxidized" : null}
+    >
+      {(marked) => (
+        <ConfigText
+          {...marked}
+          text={text}
+          meta={
+            <span className="text-[12px] text-muted-foreground tabular-nums">
+              {q.data.lines.toLocaleString()} lines
+            </span>
+          }
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={q.isFetching}
+                onClick={() => setRefresh((n) => n + 1)}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {q.isFetching ? "Reloading…" : "Reload"}
+              </Button>
+              <Button
+                writes="POST /api/oxidized/{}/{}/fetch-now/"
+                size="sm"
+                variant="outline"
+                disabled={fetchNow.isPending}
+                onClick={() => fetchNow.mutate()}
+              >
+                {fetchNow.isPending ? "Queueing…" : "Fetch now"}
+              </Button>
+            </>
+          }
+          fileName={fileName(link)}
+        />
+      )}
+    </MarkedConfig>
   )
 }
 
 /** Colouring stops past this many lines; the text stays whole. */
 const HIGHLIGHT_MAX_LINES = 5000
+
+function matches(line: string, needle: string) {
+  return line.toLowerCase().includes(needle.trim().toLowerCase())
+}
+
+/** What a marked line has: its tint, and its number for the tooltip. */
+function markOf(tints: MarkedLines["tints"], n: number) {
+  const tint = tints?.get(n)
+  return tint
+    ? {
+        "data-mark": n,
+        tabIndex: -1,
+        // Over the padding of the box, so that its edge stands clear of the text.
+        className: `-mx-3 w-max min-w-[calc(100%+1.5rem)] px-3 ${tint}`,
+      }
+    : {}
+}
+
+/** The text as it is, with elements only for the marked lines. */
+function PlainText({
+  lines,
+  tints,
+}: {
+  lines: string[]
+  tints: ReadonlyMap<number, string>
+}) {
+  const out: React.ReactNode[] = []
+  let from = 0
+  for (const n of [...tints.keys()].sort((a, b) => a - b)) {
+    if (n > lines.length) break
+    if (n - 1 > from) out.push(lines.slice(from, n - 1).join("\n") + "\n")
+    out.push(
+      <div key={n} {...markOf(tints, n)}>
+        {lines[n - 1] || "\n"}
+      </div>
+    )
+    from = n
+  }
+  out.push(lines.slice(from).join("\n"))
+  return out
+}
 
 /** One config line in colour, as React text runs. */
 function Line({ runs }: { runs: [string, string | null][] }) {
@@ -314,7 +431,9 @@ export function ConfigText({
   meta,
   actions,
   fileName: name,
-}: {
+  tints,
+  reveal,
+}: MarkedLines & {
   text: string
   meta?: React.ReactNode
   actions?: React.ReactNode
@@ -322,7 +441,30 @@ export function ConfigText({
 }) {
   const [needle, setNeedle] = useState("")
   const [picked, setPicked] = useState<Highlight | "auto">("auto")
-  const lines = useMemo(() => text.split("\n"), [text])
+  const lines = useMemo(() => text.split(/\r\n?|\n/), [text])
+  const pre = useRef<HTMLPreElement>(null)
+  const [asked, setAsked] = useState(reveal)
+  if (reveal !== asked) {
+    setAsked(reveal)
+    if (reveal && !matches(lines[reveal.line - 1] ?? "", needle)) setNeedle("")
+  }
+  useEffect(() => {
+    const box = pre.current
+    const line = box?.querySelector<HTMLElement>(
+      `[data-mark="${reveal?.line}"]`
+    )
+    if (!box || !line) return
+    const top =
+      line.getBoundingClientRect().top - box.getBoundingClientRect().top
+    box.scrollTop += top - (box.clientHeight - line.offsetHeight) / 2
+    box.scrollLeft = 0
+    // After the scroll, which closes tooltips.
+    const timer = window.setTimeout(
+      () => line.focus({ preventScroll: true }),
+      80
+    )
+    return () => window.clearTimeout(timer)
+  }, [reveal])
   const detected = useMemo(
     () => pickHighlight({ name, text, fallback: "netconf" }),
     [name, text]
@@ -331,16 +473,15 @@ export function ConfigText({
   const coloured = useMemo(
     () =>
       isBuiltin(lang) && lines.length <= HIGHLIGHT_MAX_LINES
-        ? highlightLines(lang, text)
+        ? highlightLines(lang, lines.join("\n"))
         : null,
-    [lang, text, lines.length]
+    [lang, lines]
   )
   const shown = useMemo(() => {
-    const n = needle.trim().toLowerCase()
-    if (!n) return null
+    if (!needle.trim()) return null
     const out: { no: number; line: string }[] = []
     lines.forEach((line, i) => {
-      if (line.toLowerCase().includes(n)) out.push({ no: i + 1, line })
+      if (matches(line, needle)) out.push({ no: i + 1, line })
     })
     return out
   }, [lines, needle])
@@ -389,29 +530,34 @@ export function ConfigText({
         </div>
       </div>
       <pre
+        ref={pre}
         data-testid="config-text"
         tabIndex={0}
         className="max-h-[32rem] overflow-auto rounded-md bg-muted/40 p-3 font-mono text-[12px] leading-relaxed"
       >
-        {shown
-          ? shown.map((r) => (
-              <div key={r.no}>
-                <span className="mr-3 inline-block w-12 text-right text-muted-foreground select-none">
-                  {r.no}
-                </span>
-                {coloured ? <Line runs={coloured[r.no - 1]} /> : r.line}
-              </div>
-            ))
-          : !text
-            ? "(empty)"
-            : coloured
-              ? coloured.map((runs, i) => (
-                  <div key={i}>
-                    <Line runs={runs} />
-                    {runs.length === 0 && "\n"}
-                  </div>
-                ))
-              : text}
+        {shown ? (
+          shown.map((r) => (
+            <div key={r.no} {...markOf(tints, r.no)}>
+              <span className="mr-3 inline-block w-12 text-right text-muted-foreground select-none">
+                {r.no}
+              </span>
+              {coloured ? <Line runs={coloured[r.no - 1]} /> : r.line}
+            </div>
+          ))
+        ) : !text ? (
+          "(empty)"
+        ) : coloured ? (
+          coloured.map((runs, i) => (
+            <div key={i} {...markOf(tints, i + 1)}>
+              <Line runs={runs} />
+              {runs.length === 0 && "\n"}
+            </div>
+          ))
+        ) : tints?.size ? (
+          <PlainText lines={lines} tints={tints} />
+        ) : (
+          text
+        )}
       </pre>
     </div>
   )
@@ -479,11 +625,15 @@ function History({
 }
 
 function VersionText({
+  owner,
+  id,
   base,
   qs,
   version,
   onBack,
 }: {
+  owner: Owner
+  id: string
   base: string
   qs: string
   version: OxidizedVersion
@@ -492,26 +642,39 @@ function VersionText({
   const q = useQuery({
     queryKey: ["oxidized-version", base, version.oid],
     queryFn: () =>
-      api<{ config: string }>(`${base}/versions/${version.oid}/${qs}`),
+      api<{ config: string; text_id: string }>(
+        `${base}/versions/${version.oid}/${qs}`
+      ),
   })
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
   return (
-    <ConfigText
-      text={q.data?.config ?? ""}
-      fileName={`${version.oid.slice(0, 10)}.cfg`}
-      meta={
-        <span className="inline-flex items-center gap-2 text-[12px] text-muted-foreground">
-          <span className="font-mono">{version.oid.slice(0, 10)}</span>
-          {version.date && <TimeCell iso={version.date} />}
-        </span>
-      }
-      actions={
-        <Button size="sm" variant="ghost" onClick={onBack}>
-          Back
-        </Button>
-      }
-    />
+    <MarkedConfig
+      type={owner}
+      id={id}
+      textId={q.data?.text_id}
+      newest={false}
+      source="oxidized"
+    >
+      {(marked) => (
+        <ConfigText
+          {...marked}
+          text={q.data?.config ?? ""}
+          fileName={`${version.oid.slice(0, 10)}.cfg`}
+          meta={
+            <span className="inline-flex items-center gap-2 text-[12px] text-muted-foreground">
+              <span className="font-mono">{version.oid.slice(0, 10)}</span>
+              {version.date && <TimeCell iso={version.date} />}
+            </span>
+          }
+          actions={
+            <Button size="sm" variant="ghost" onClick={onBack}>
+              Back
+            </Button>
+          }
+        />
+      )}
+    </MarkedConfig>
   )
 }
 

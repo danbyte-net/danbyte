@@ -11,12 +11,14 @@ from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.management import call_command
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from api.models import Device, Site
+from core.config_secrets import mask_text
 from core.models import Tag, TaggedItem, Tenant
 from core.tests_config_secrets import ANYWHERE, HIDDEN
+from core.text_id import text_id
 from integrations.models import DeviceConfigState, IntegrationSettings
 from integrations.stored_configs import create_version
 from oxidized.client import OxidizedClient, OxidizedUnreachable
@@ -793,6 +795,7 @@ class ShowTests(Base):
                             f"&object_id={self.device.pk}",
                             f"/api/compliance-rules/{rule.pk}/results/",
                             f"/api/compliance/devices/{self.device.pk}/",
+                            f"/api/compliance/objects/device/{self.device.pk}/config-marks/",
                             "/api/compliance/evaluate/", "/api/compliance/summary/"):
                     r = self.client.get(url)
                     self.assertEqual(r.status_code, 200)
@@ -803,11 +806,179 @@ class ShowTests(Base):
                         continue
                     for row in model._base_manager.values_list():
                         self.assertNotIn(SECRET, str(row), model)
-        self.assertEqual(len(asked), 5)
+        self.assertEqual(len(asked), 6)
         self.assertGreater(found, 130)
         self.assertNotIn(SECRET, "\n".join(logs))
         self.assertNotIn(SECRET, str(getattr(cache, "_cache", "")))
         self.assertFalse(CompliancePack.objects.exists())
+
+
+class MarkTests(Base):
+    """The marks on the Configuration tab: only on the very text that was checked."""
+
+    def setUp(self):
+        super().setUp()
+        self.oxidized("sw1", BAD)
+        self.ntp = self.rule(config_has_not="snmp-server community * RO", severity="critical")
+        self.snmp = self.rule(name="SNMP", config_has="", config_has_not="snmp-server *")
+        self.run_due()
+
+    def marks(self, device=None):
+        r = self.client.get(
+            f"/api/compliance/objects/device/{(device or self.device).pk}/config-marks/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def shown(self, path="config/"):
+        """The id of the text the tab shows."""
+        cache.clear()
+        return self.client.get(f"/api/oxidized/devices/{self.device.pk}/{path}").json()["text_id"]
+
+    def test_several_rules_on_a_line(self):
+        self.login()
+        m = self.marks()
+        self.assertEqual((m["source"], m["why"], m["unknown"]), ("oxidized", "", 0))
+        self.assertEqual(m["text_id"], self.shown())
+        self.assertEqual([(r["name"], r["severity"], r["extra"], r["top"]) for r in m["rules"]],
+                         [("NTP", "critical", [3], [0]), ("SNMP", "warning", [3], [])])
+        self.assertEqual(m["rules"][0]["texts"], [{"in": [], "line": "ntp server 192.0.2.1"}])
+
+    def test_a_line_with_another_value(self):
+        self.login()
+        self.oxidized("sw1", "hostname sw1\nline vty 0 4\n transport input telnet ssh\n")
+        rule = self.rule(name="VTY", config_has="line vty 0 4\n transport input ssh",
+                         config_has_not="")
+        ConfigRead.objects.update(due_at=timezone.now())
+        self.run_due()
+        marks = next(r for r in self.marks()["rules"] if r["name"] == "VTY")
+        self.assertEqual((marks["under"], marks["other"]), ([[2, [0]]], [[3, [0]]]))
+        r = self.client.get(f"/api/compliance-rules/{rule.pk}/config-lines/",
+                            {"object_type": "device", "object_id": str(self.device.pk)})
+        self.assertEqual(r.json()["missing"], [{
+            "in": ["line vty 0 4"], "line": "transport input ssh",
+            "now": "transport input telnet ssh", "n": 3}])
+
+    def test_a_newer_backup(self):
+        self.login()
+        was = self.marks()
+        self.oxidized("sw1", BAD + "ip http server\n")
+        self.assertNotEqual(self.shown(), was["text_id"])
+        self.assertEqual(self.marks(), was)
+        ConfigRead.objects.update(due_at=timezone.now())
+        self.run_due()
+        self.assertEqual(self.marks()["text_id"], self.shown())
+
+    def test_an_older_version(self):
+        self.login()
+        oid = "a" * 40
+        with mock.patch("oxidized.configs.version", return_value=(GOOD, False)):
+            old = self.shown(f"versions/{oid}/")
+        self.assertNotEqual(old, self.marks()["text_id"])
+
+    def test_a_rule_that_changed_has_no_marks(self):
+        self.login()
+        self.ntp.config_has_not = "line *"
+        self.ntp.save()
+        m = self.marks()
+        self.assertEqual(([r["name"] for r in m["rules"]], m["unknown"]), (["SNMP"], 1))
+        self.run_due()
+        self.assertEqual([r["extra"] for r in self.marks()["rules"]], [[4], [3]])
+
+    def test_a_job_that_judged_the_rule_as_it_was(self):
+        known = config_rules.Rules(self.tenant.pk)
+        self.ntp.config_has_not = "line *"
+        self.ntp.save()
+        row = self.read()
+        found = config_rules.Found("oxidized", timezone.now(), row.mark, BAD)
+        config_rules.judge(row, found, known, known.rules)
+        self.assertEqual(set(self.read().marks), {str(self.snmp.pk)})
+
+    def test_passed_and_no_rule(self):
+        self.login()
+        self.oxidized("sw1", GOOD.replace("snmp-server", "x"))
+        ConfigRead.objects.update(due_at=timezone.now())
+        self.run_due()
+        m = self.marks()
+        self.assertEqual((m["rules"], m["unknown"], self.read().marks), ([], 0, {}))
+        ComplianceRule.objects.all().delete()
+        m = self.marks()
+        self.assertEqual((m["rules"], m["unknown"], m["source"]), ([], 0, ""))
+
+    def test_nothing_known(self):
+        self.login()
+        m = self.marks(self.sw2)
+        self.assertEqual((m["text_id"], m["rules"], m["unknown"], m["why"]),
+                         ("", [], 2, "No configuration yet"))
+
+    def test_a_link_that_moved(self):
+        self.login()
+        OxidizedNodeLink.objects.get(device=self.device).delete()
+        self.assertEqual((self.read().text_id, self.read().marks), ("", {}))
+        self.assertEqual(self.marks()["rules"], [])
+
+    def test_a_stored_one_and_a_report(self):
+        self.login()
+        version = create_version(self.sw2, BAD, source="manual")
+        self.run_due()
+        m = self.marks(self.sw2)
+        url = f"/api/devices/{self.sw2.pk}"
+        self.assertEqual((m["source"], m["text_id"]), ("stored", self.client.get(
+            f"{url}/stored-configs/{version.pk}/").json()["text_id"]))
+        self.assertEqual(m["rules"][1]["extra"], [3])
+        DeviceConfigState.objects.update_or_create(device=self.sw2, defaults={
+            "tenant": self.tenant, "actual_config": "!\n" + BAD, "source": "runner",
+            "reported_at": timezone.now()})
+        self.assertEqual(self.marks(self.sw2)["source"], "report")   # due
+        self.run_due()
+        m = self.marks(self.sw2)
+        self.assertEqual((m["source"], m["text_id"]), (
+            "report", self.client.get(f"{url}/config-state/").json()["text_id"]))
+        self.assertEqual(m["rules"][1]["extra"], [4])
+
+    def test_who_may(self):
+        def get(*grants, name, device=None, tenant=None):
+            self.login(self.member(*grants, username=name), tenant)
+            return self.client.get(f"/api/compliance/objects/device/"
+                                   f"{(device or self.device).pk}/config-marks/").status_code
+
+        rules = (["compliancerule"], ["view"], None)
+        view, config = (["device"], ["view"], None), (["device"], ["view_config"], self.site_a)
+        self.assertEqual(get(view, config, name="a"), 403)
+        self.assertEqual(get(rules, config, name="b", device=self.sw2), 404)
+        self.assertEqual(get(rules, view, name="c"), 403)
+        self.assertEqual(get(rules, view, config, name="d"), 200)
+        self.assertEqual(get(rules, view, config, name="e", device=self.sw2), 403)
+        self.login(tenant=self.other_tenant)
+        self.assertEqual(self.client.get(
+            f"/api/compliance/objects/device/{self.device.pk}/config-marks/").status_code, 404)
+        self.assertEqual(self.client.get(
+            f"/api/compliance/objects/site/{self.site_a.pk}/config-marks/").status_code, 404)
+
+    def test_the_drift_state_hides_the_id_with_the_text(self):
+        DeviceConfigState.objects.create(
+            tenant=self.tenant, device=self.device, actual_config=BAD, reported_at=timezone.now())
+        self.login(self.member((["device"], ["view"], None)))
+        r = self.client.get(f"/api/devices/{self.device.pk}/config-state/").json()
+        self.assertTrue(r["config_hidden"])
+        self.assertNotIn("text_id", r)
+
+    def test_the_id(self):
+        one = text_id(self.tenant.pk, BAD)
+        self.assertEqual(one, self.read().text_id)
+        self.assertNotEqual(one, text_id(self.other_tenant.pk, BAD))
+        with override_settings(SECRET_KEY="another-example-key"):
+            self.assertNotEqual(one, text_id(self.tenant.pk, BAD))
+            self.assertEqual(ConfigRead.objects.filter(due_at__isnull=False).count(), 0)
+            config_rules.night(self.tenant.pk)
+            self.assertIn(self.device.pk, ConfigRead.objects.filter(
+                due_at__isnull=False).values_list("object_id", flat=True))
+
+    def test_a_masked_text_has_the_same_lines(self):
+        text = BAD.replace("line vty", "crypto key x\n-----BEGIN CERTIFICATE-----\nZq8\n"
+                                       "-----END CERTIFICATE-----\nline vty")
+        a, b = text.split("\n"), mask_text(text).split("\n")
+        self.assertEqual(len(a), len(b))
+        self.assertEqual(a.index("line vty 0 4"), b.index("line vty 0 4"))
 
 
 class TryTests(Base):

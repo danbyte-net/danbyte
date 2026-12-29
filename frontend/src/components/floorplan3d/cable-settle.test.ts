@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { bendLimit, placeLoops } from "./cable-loops"
+import { LoopStore, bendLimit, placeLoops } from "./cable-loops"
 import type { LoopInput, LoopPoints } from "./cable-loops"
 import { nearest, settle } from "./cable-settle"
-import type { SettleInput } from "./cable-settle"
 import { LOOP_SEGMENTS } from "./loop-mesh"
 import type { LoopTube } from "./loop-mesh"
-import { packLoops, unpackLoops, useSettledLoops } from "./settled-loops"
-import type { SettleAnswer, SettleJob } from "./settle-worker"
+import { packLoops, solveLoops, unpackLoops } from "./loop-solve"
+import type { PlacedLoop } from "./loop-solve"
+import { useSettledLoops } from "./settled-loops"
+import type { RackCord } from "./settled-loops"
+import type { LoopAnswer, LoopJob } from "./settle-worker"
 import type { Vec3 } from "./way-geometry"
 
 const R = 0.00305
@@ -31,25 +34,21 @@ const cord = (
 })
 
 /** The loops as they are placed, before they settle. */
-function placed(cords: LoopInput[]): LoopTube[] {
+function placed(cords: LoopInput[]): PlacedLoop[] {
   const at = placeLoops(cords, LOOP_SEGMENTS)
-  return cords.map(
-    (c) =>
-      ({
-        cableId: c.id,
-        cord: { numid: c.numid, label: c.id, ends: [] },
-        points: at.get(c.id)!,
-        color: "#fff",
-        radius: R,
-        bend: bendLimit(c),
-      }) as unknown as LoopTube
-  )
+  return cords.map((c) => ({
+    id: c.id,
+    numid: c.numid,
+    points: at.get(c.id)!,
+    radius: R,
+    bend: bendLimit(c),
+  }))
 }
 
-function settled(tubes: LoopTube[]): LoopPoints[] {
+function settled(tubes: PlacedLoop[]): LoopPoints[] {
   const pack = packLoops(tubes, BOUNDS)
   const got = unpackLoops(pack, settle(pack.input)!)
-  return tubes.map((t) => got.get(t.cableId) ?? t.points)
+  return tubes.map((t) => got.get(t.id) ?? t.points)
 }
 
 /** Pairs of cords as near as `within` (m) or nearer. */
@@ -195,79 +194,153 @@ describe("settling", () => {
 })
 
 describe("the settled loops of a view", () => {
-  const jobs: {
-    job: SettleJob
-    answer: (points: Float32Array | null) => void
-  }[] = []
+  const jobs: { job: LoopJob; answer: () => void; fail: () => void }[] = []
+  let started = 0
   let ended = 0
   class FakeWorker {
-    onmessage: ((e: { data: SettleAnswer }) => void) | null = null
-    onerror = null
-    postMessage(job: SettleJob) {
+    onmessage: ((e: { data: LoopAnswer }) => void) | null = null
+    onerror: (() => void) | null = null
+    constructor() {
+      started++
+    }
+    postMessage(job: LoopJob) {
       jobs.push({
         job,
-        answer: (points) => this.onmessage?.({ data: { id: job.id, points } }),
+        fail: () => this.onerror?.(),
+        answer: () => {
+          const got = solveLoops(job.cords, job.segments, job.bounds)
+          this.onmessage?.({
+            data: {
+              id: job.id,
+              points: Float32Array.from(
+                job.cords.flatMap((c) => got.get(c.id)!.flat())
+              ),
+            },
+          })
+        },
       })
     }
     terminate() {
       ended++
     }
   }
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    jobs.length = 0
-    ended = 0
-  })
-
-  async function view(first: LoopTube[]) {
+  beforeEach(() => {
+    vi.useFakeTimers()
     vi.stubGlobal("Worker", FakeWorker)
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
-    const seen: (readonly LoopTube[])[] = []
-    const View = ({ tubes }: { tubes: LoopTube[] }) => {
-      seen.push(useSettledLoops(tubes, BOUNDS))
+  })
+  const roots: Root[] = []
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    jobs.length = started = ended = 0
+  })
+
+  const hang = (cords: LoopInput[]): RackCord[] =>
+    cords.map((input) => ({
+      input,
+      tube: {
+        cableId: input.id,
+        cord: { label: input.id, ends: [] },
+        color: "#fff",
+        radius: R,
+        bend: bendLimit(input),
+        apart: [0, 0],
+      } as unknown as RackCord["tube"],
+    }))
+
+  async function view(
+    first: RackCord[],
+    {
+      wait = false,
+      store = new LoopStore(),
+      rack = "r",
+    }: { wait?: boolean; store?: LoopStore; rack?: string } = {}
+  ) {
+    let now: readonly LoopTube[] = []
+    const View = ({ cords }: { cords: RackCord[] }) => {
+      now = useSettledLoops(rack, cords, BOUNDS, store, wait)
       return null
     }
     const root = createRoot(document.createElement("div"))
-    const show = (tubes: LoopTube[]) =>
-      act(async () => root.render(createElement(View, { tubes })))
+    roots.push(root)
+    const show = (cords: RackCord[]) =>
+      act(async () => root.render(createElement(View, { cords })))
     await show(first)
-    return { show, now: () => seen[seen.length - 1], root }
+    return { show, now: () => now, points: () => now.map((t) => t.points) }
   }
-  const answer = (n: number, input: SettleInput | null) =>
-    act(async () => jobs[n].answer(input && settle(input)))
+  const answer = (n: number) => act(async () => jobs[n].answer())
+  const asPlaced = (cords: LoopInput[]) => placed(cords).map((t) => t.points)
+  const near = (a: LoopPoints[], b: LoopPoints[]) => {
+    expect(a).toHaveLength(b.length)
+    a.forEach((pts, i) =>
+      pts.forEach((p, j) =>
+        p.forEach((v, k) => expect(v).toBeCloseTo(b[i][j][k], 5))
+      )
+    )
+  }
 
   it("shows the placed loops, then the settled ones once", async () => {
-    const tubes = placed(patch())
-    const v = await view(tubes)
-    expect(v.now().map((t) => t.points)).toEqual(tubes.map((t) => t.points))
-    await answer(0, jobs[0].job.input)
-    expect(v.now().map((t) => t.points)).toEqual(settled(tubes))
+    const v = await view(hang(patch()))
+    expect(v.points()).toEqual(asPlaced(patch()))
+    await answer(0)
+    near(v.points(), settled(placed(patch())))
     const was = v.now()
     // The same cords, fetched again: nothing is worked out or drawn anew.
-    await v.show(placed(patch()))
+    await v.show(hang(patch()))
     expect(jobs).toHaveLength(1)
     expect(v.now()).toBe(was)
-    await act(async () => v.root.unmount())
-    expect(ended).toBe(1)
   })
 
-  it("keeps the placed loops when the time is up", async () => {
-    const tubes = placed(patch())
-    const v = await view(tubes)
-    await answer(0, null)
-    expect(v.now().map((t) => t.points)).toEqual(tubes.map((t) => t.points))
+  it("keeps the placed loops when no worker answers", async () => {
+    const v = await view(hang(patch()))
+    await act(async () => jobs[0].fail())
+    expect(v.points()).toEqual(asPlaced(patch()))
   })
 
   it("keeps the others where they were while a new cord settles", async () => {
-    const v = await view(placed(patch(30)))
-    await answer(0, jobs[0].job.input)
-    const was = v.now().map((t) => t.points)
-    await v.show(placed(patch(31)))
-    expect(
-      v
-        .now()
-        .slice(0, 30)
-        .map((t) => t.points)
-    ).toEqual(was)
+    const v = await view(hang(patch(30)))
+    await answer(0)
+    const was = v.points()
+    await v.show(hang(patch(31)))
+    expect(v.points().slice(0, 30)).toEqual(was)
+    expect(v.points()).toHaveLength(31)
+  })
+
+  it("draws none in a room until they are settled, and asks once the ports are in", async () => {
+    const v = await view(hang(patch(10)), { wait: true })
+    await v.show(hang(patch(30)))
+    expect([v.now().length, jobs.length]).toEqual([0, 0])
+    await act(async () => vi.advanceTimersByTime(200))
+    expect(jobs.map((j) => j.job.cords.length)).toEqual([30])
+    await answer(0)
+    expect(v.now()).toHaveLength(30)
+  })
+
+  it("works out a rack after another in one worker", async () => {
+    const store = new LoopStore()
+    const a = await view(hang(patch(5)), { store, rack: "a" })
+    const b = await view(hang(patch(6)), { store, rack: "b" })
+    expect([started, jobs.length]).toEqual([1, 1])
+    await answer(0)
+    await answer(1)
+    expect([started, a.now().length, b.now().length]).toEqual([1, 5, 6])
+  })
+
+  it("remembers a rack until it is far away", async () => {
+    const store = new LoopStore()
+    const v = await view(hang(patch(5)), { store, wait: true })
+    await act(async () => vi.advanceTimersByTime(200))
+    await answer(0)
+    const was = v.points()
+    await v.show([])
+    expect(v.now()).toHaveLength(0)
+    await v.show(hang(patch(5)))
+    expect(v.points()).toEqual(was)
+    await v.show([])
+    store.forget("r")
+    const again = await view(hang(patch(5)), { store, wait: true })
+    expect(again.now()).toHaveLength(0)
   })
 })

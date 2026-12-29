@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { classifyRenderer } from "./render-quality"
+import { BIG_HALL_RACKS, classifyRenderer, roomQuality } from "./render-quality"
 
 describe("classifyRenderer - GPU string → effects budget", () => {
   it("software rasterisers land on Low", () => {
@@ -23,5 +23,13 @@ describe("classifyRenderer - GPU string → effects budget", () => {
     )
     expect(classifyRenderer("", 1)).toBe("medium")
     expect(classifyRenderer("ANGLE (Intel(R) Iris(R) Xe)", 2)).toBe("high")
+  })
+})
+
+describe("roomQuality", () => {
+  it("draws a big hall at Low only on Auto", () => {
+    expect(roomQuality("auto", BIG_HALL_RACKS)).not.toBe("low")
+    expect(roomQuality("auto", BIG_HALL_RACKS + 1)).toBe("low")
+    expect(roomQuality("medium", 500)).toBe("medium")
   })
 })

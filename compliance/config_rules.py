@@ -29,6 +29,8 @@ from django.db import DatabaseError, transaction
 from django.db.models import Case, F, Q, Value, When
 from django.utils import timezone
 
+from core.text_id import key_part, text_id
+
 from . import config_match
 from .config_match import FAILED, PASSED, UNKNOWN, Asked, Unread, shown
 from .models import CONFIG_FIELDS, CONFIG_OBJECT_TYPES, ComplianceResult, ComplianceRule, ConfigRead
@@ -171,7 +173,8 @@ def _free() -> Q:
 def _take(tenant_id) -> list[ConfigRead]:
     with transaction.atomic():
         rows = list(ConfigRead.objects.select_for_update(skip_locked=True).filter(
-            _free(), tenant_id=tenant_id, due_at__isnull=False).order_by("due_at", "pk")[:AT_ONCE])
+            _free(), tenant_id=tenant_id, due_at__isnull=False).defer("marks").order_by(
+                "due_at", "pk")[:AT_ONCE])
         ConfigRead.objects.filter(pk__in=[r.pk for r in rows]).update(taken_at=timezone.now())
     return rows
 
@@ -399,7 +402,8 @@ def _clean(value: str) -> str:
 
 def _shown_line(s) -> dict:
     return {"in": [_clean(above) for above in s.within], "line": _clean(s.line)} | (
-        {"n": s.number} if s.number is not None else {})
+        {"n": s.number} if s.number is not None else {}) | (
+        {"now": _clean(s.now)} if s.now else {})
 
 
 def facts_of(answer) -> dict:
@@ -420,15 +424,24 @@ def facts_of(answer) -> dict:
     return out
 
 
+def marks_of(answer) -> dict:
+    """Where a rule fails, as it is stored. Empty when it doesn't."""
+    m = answer.marks
+    out = {"extra": m.extra, "under": [[n, of] for n, of in m.under.items()],
+           "other": [[n, of] for n, of in m.other.items()], "top": m.top,
+           "texts": [_shown_line(s) for s in m.texts], "more": m.more}
+    return {k: v for k, v in out.items() if v}
+
+
 def _answers(text: str, rules) -> dict:
-    """``{rule id: (state, facts)}``. :class:`Unread` when it is no configuration."""
+    """``{rule id: (state, facts, marks)}``. :class:`Unread` when it is no configuration."""
     config, end, out = config_match.read(text), time.monotonic() + DEVICE_LIMIT, {}
     for rule in rules:
         left = end - time.monotonic()
         answer = config_match.judge_read(
             config, asked_of(rule), limit=min(config_match.LIMIT, left)) if left > 0 \
             else config_match.Answer(UNKNOWN, config_match.SLOW)
-        out[rule.pk] = (answer.state, facts_of(answer))
+        out[rule.pk] = (answer.state, facts_of(answer), marks_of(answer))
     return out
 
 
@@ -474,7 +487,7 @@ def _write(row, known: Rules, answers: dict, *, problem: str = "", found: Found 
                     result.delete()
                     changed = True
                 continue
-            state, facts = answers[pk]
+            state, facts, _marks = answers[pk]
             if result is None:
                 changed = True
                 new.append(ComplianceResult(
@@ -491,7 +504,9 @@ def _write(row, known: Rules, answers: dict, *, problem: str = "", found: Found 
         ComplianceResult.objects.bulk_update(moved, ["state", "facts"])
         _done(row, problem=problem, checked_at=timezone.now(),
               source=found.source if found else "", config_at=found.at if found else at,
-              mark=found.mark if found else "")
+              mark=found.mark if found else "", text_id=text_id(row.tenant_id, found.text)
+              if found and found.text is not None and not problem else "",
+              marks={str(pk): answers[pk][2] for pk in same if pk in answers and answers[pk][2]})
         if changed:
             auto_tags.touch(row.tenant_id, row.object_type, row.object_id)
     return True
@@ -703,7 +718,7 @@ class Backups:
                             .values_list(column, flat=True))
             # Before the rules: what one that is saved from here on asks stays due.
             self.rows[t] = {r.object_id: r for r in ConfigRead.objects.filter(
-                tenant=conn.tenant_id, object_type=t, object_id__in=linked[t])}
+                tenant=conn.tenant_id, object_type=t, object_id__in=linked[t]).defer("marks")}
         self.known = Rules(conn.tenant_id)
         if not self.known:
             return
@@ -852,7 +867,7 @@ def _relinked(objects: set, *, new: bool = True) -> None:
                 row = ConfigRead.objects.filter(
                     tenant=tenant_id, object_type=t, object_id=pk)
                 if row.filter(source=OXIDIZED).update(
-                        source="", config_at=None, mark="", problem=""):
+                        source="", config_at=None, mark="", problem="", text_id="", marks={}):
                     ComplianceResult.objects.filter(
                         tenant=tenant_id, rule__check_type=CHECK, object_type=t,
                         object_id=pk).delete()
@@ -880,7 +895,7 @@ def saving(sender, instance, raw=False, **kwargs) -> None:
 def night(tenant_id) -> int:
     """What nobody told of: an object that came into a scope or left it, one that is gone,
     a configuration that got too old, a link that was taken away. How many are due."""
-    known = Rules(tenant_id)
+    known, key = Rules(tenant_id), key_part()
     for rule in known.rules:
         if rule.checked_spec != known.spec[rule.pk]:
             settle(rule)
@@ -893,7 +908,7 @@ def night(tenant_id) -> int:
                 object_id__in=there).values_list("object_id", flat=True)))
         asks = known.over(t) if known else {}
         rows = {r.object_id: r for r in ConfigRead.objects.filter(
-            tenant=tenant_id, object_type=t)}
+            tenant=tenant_id, object_type=t).defer("marks")}
         ConfigRead.objects.filter(pk__in=[
             r.pk for pk, r in rows.items() if pk not in asks]).delete()
         if not asks:
@@ -908,7 +923,8 @@ def night(tenant_id) -> int:
             row = rows.get(pk)
             if row is None or row.problem or not _recent(row.config_at, now) \
                     or results[pk] != {r.pk for r in rules} \
-                    or (row.source == OXIDIZED) != (pk in links):
+                    or (row.source == OXIDIZED) != (pk in links) \
+                    or not row.text_id.startswith(key):
                 due.append(pk)
         mark_due(tenant_id, t, due)
     n = ConfigRead.objects.filter(tenant=tenant_id, due_at__isnull=False).count()
@@ -1055,9 +1071,53 @@ def seen(tenant, pairs) -> dict:
     results = {(r.rule_id, r.object_id): r for r in ComplianceResult.objects.filter(
         tenant=tenant, rule__in={r.pk for r, _t, _pk in pairs}, object_id__in=pks)}
     rows = {(r.object_type, r.object_id): r for r in ConfigRead.objects.filter(
-        tenant=tenant, object_id__in=pks)}
+        tenant=tenant, object_id__in=pks).defer("marks")}
     return {(rule.pk, pk): Seen(rule, results.get((rule.pk, pk)), rows.get((t, pk)))
             for rule, t, pk in pairs}
+
+
+def marks_on(tenant, object_type: str, obj, rules) -> dict:
+    """Where ``rules`` fail in the configuration of ``obj``: line numbers of the text with
+    ``text_id``, and of no other. For who has *view config* on it."""
+    from .engine import Plan, config_seen_for
+
+    # Before the results: a rule that is saved in between has none any more.
+    row = ConfigRead.objects.filter(
+        tenant=tenant, object_type=object_type, object_id=obj.pk).first()
+    rules = list(rules)
+    found = config_seen_for(Plan(tenant, rules), rules, object_type, obj)
+    marks = row.marks if row else {}
+    failed = [(rule, marks[str(rule.pk)]) for rule, one in found
+              if one.state == FAILED and str(rule.pk) in marks]
+    unknown = [one.why for _rule, one in found if one.state == UNKNOWN]
+    due = row is None or row.due_at is not None
+    return {
+        "text_id": row.text_id if row else "",
+        # The source whose newest text the rules are for.
+        "source": (row.source if not due else "") or _first_source(tenant, object_type, obj)
+        if found else "",
+        "why": "" if due or row.text_id or not unknown else unknown[0],
+        "rules": [{"id": rule.pk, "name": rule.name, "severity": rule.severity,
+                   "extra": m.get("extra", []), "under": m.get("under", []),
+                   "other": m.get("other", []),
+                   "top": m.get("top", []), "texts": m.get("texts", []),
+                   "more": m.get("more", False)} for rule, m in failed],
+        "unknown": len(unknown),
+    }
+
+
+def _first_source(tenant, object_type: str, obj) -> str:
+    from integrations.models import DeviceConfigState, DeviceConfigVersion
+
+    if links_of(tenant, object_type, [obj.pk]):
+        return OXIDIZED
+    if object_type != "device":
+        return ""
+    if DeviceConfigState.objects.filter(tenant=tenant, device=obj).exclude(
+            source="manual").exclude(actual_config="").exists():
+        return REPORT
+    return STORED if DeviceConfigVersion.objects.filter(
+        tenant=tenant, device=obj).exists() else ""
 
 
 def waiting(rule, object_type: str, inside):

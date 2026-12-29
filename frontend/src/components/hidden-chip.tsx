@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { EyeOff } from "lucide-react"
+import { EyeOff, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -32,6 +32,7 @@ export function HiddenChip({
   label,
   icon,
   action = "Show all",
+  onClose,
 }: {
   count: number
   /** "hidden" or "removed" - what the map calls it. */
@@ -39,12 +40,15 @@ export function HiddenChip({
   position?: HiddenChipPosition
   /** Extra placement, e.g. a z-index above the map's own layers. */
   className?: string
-  onShowAll: () => void
+  /** Absent: the chip only says it. */
+  onShowAll?: () => void
   /** Says it instead of "N hidden" (shown whatever the count). */
   label?: ReactNode
   icon?: ReactNode
   /** The button's word. */
   action?: string
+  /** Puts the chip away, for one that only reminds. */
+  onClose?: () => void
 }) {
   if (label == null && count <= 0) return null
   return (
@@ -63,13 +67,25 @@ export function HiddenChip({
           </>
         )}
       </span>
-      <Button
-        size="xs"
-        variant={position === "inline" ? "ghost" : "outline"}
-        onClick={onShowAll}
-      >
-        {action}
-      </Button>
+      {onShowAll && (
+        <Button
+          size="xs"
+          variant={position === "inline" ? "ghost" : "outline"}
+          onClick={onShowAll}
+        >
+          {action}
+        </Button>
+      )}
+      {onClose && (
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      )}
     </div>
   )
 }

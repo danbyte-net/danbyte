@@ -337,12 +337,15 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
     - Alike cables (medium, thickness, side they leave over) form stacks. The lowest pile that fits is used. The shortest ride lies nearest its side, so that no cable crosses another on
       the way out. Racks have stacks of their own while there is room, so a new cable moves few others.
     - Trays that share cables share one cross-section while it fits, so a cable keeps its place into the next tray. Else each tray has its own.
+    - Bends in and out of a tray take the smallest bend of the cable, else of its type, else of the plug's model, else 4 times the thickness. Where a tray turns all cables take 80 mm, so
+      that they stay side by side.
     - Leaving, the cables of a rack go over the side as a fan, one cable width apart and at most 0.4 m wide, then in a second row.
     - A tray holds what lies under its rim: 330 cables of 6.1 mm. The rest is one round bundle on top, at most 10 cm thick.
 - The cables are cut into pieces of about 1.5 m and drawn in one mesh for each 2.5 m square of the room (`cable-tubes-3d.tsx`): round tubes near by, thinner tubes further off, and
   lines where a cable is thinner than a pixel. The nearest squares get the detail, up to 450,000 triangles for the room. In a mesh the upper layers come first, because they hide
   the ones below. The pointer is tested against the cables' middle lines.
-- A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks.
+- A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks. Without a stored route it is a guess: 60 % of its width and 45 % opacity,
+  full when it is pointed at or selected.
 - A tray is a wire basket of 200 × 80 mm: 6 mm wire, with a cross wire every 100 mm.
 - Markers for ports show within 3.5 m of a device on the floor and go again past 4.5 m (`lib/model-ports.ts`). From 14 m a model on the floor uses its
   far copy.

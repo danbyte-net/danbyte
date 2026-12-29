@@ -340,6 +340,11 @@ class ConfigRead(models.Model):
     #: Which backup it was: the same one isn't read again by itself.
     mark = models.CharField(max_length=64, blank=True, default="")
     checked_at = models.DateTimeField(null=True, blank=True)
+    #: Which text it was (``core.text_id``), and where in it each rule fails:
+    #: ``config_rules.marks_of`` by rule id. Line numbers, and lines of the rules.
+    text_id = models.CharField(max_length=64, blank=True, default="", db_default="")
+    marks = models.JSONField(blank=True, default=dict, db_default=models.Value(
+        {}, output_field=models.JSONField()))
     #: Why it can't be read (``config_rules.PROBLEMS``); blank when it was.
     problem = models.CharField(max_length=16, blank=True, default="")
     #: Asked to be read again: when. A later question isn't lost to a job at work.

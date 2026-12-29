@@ -28,11 +28,13 @@ import {
   lineClasses,
   lineNumbers,
   markGutter,
+  markedLines,
   matchesOf,
   numberGutter,
   scrollWithin,
   sectionFolding,
   setSearch,
+  unfoldAt,
   warnGutter,
 } from "./cm"
 import { CodeView } from "./code-view"
@@ -96,6 +98,11 @@ export interface FileViewerProps {
   /** Lines to flag in the file view (1-based): a `!` in the gutter and the
    * warning tint. The caller lists the messages. */
   marks?: readonly number[]
+  /** Lines to tint in the file view, by number, with their classes. Each has
+   * `data-mark` with its number. */
+  tints?: ReadonlyMap<number, string>
+  /** Show this line and focus it; a new object asks again. */
+  reveal?: { line: number }
   /** A language menu in the toolbar, over the detected colouring. */
   pickLanguage?: boolean
   /** Buttons in the toolbar before Copy and Download - an Edit. */
@@ -209,6 +216,8 @@ export function FileViewer({
   defaultWrap = false,
   emptyText = "(empty)",
   marks,
+  tints,
+  reveal,
   pickLanguage = false,
   actions,
   label,
@@ -266,8 +275,9 @@ export function FileViewer({
   const lineCount = useMemo(() => linesOf(text).length, [text])
 
   // ── Documents and their extensions ──────────────────────────────────────
-  const fileExt = useMemo(() => {
-    const lines = text.split("\n")
+  const plainExt = useMemo(() => {
+    // As CodeMirror splits it, or the positions shift.
+    const lines = text.split(/\r\n?|\n/)
     const doc = Text.of(lines)
     const ext = [lineNumbers(), syntax]
     if (sections.some((s) => s.end > s.line))
@@ -283,6 +293,13 @@ export function FileViewer({
     if (isConfig(hl) || flagged.size) ext.push(lineClasses(doc, classes))
     return ext
   }, [text, sections, hl, syntax, marks])
+  const fileExt = useMemo(
+    () =>
+      tints?.size
+        ? [...plainExt, markedLines(Text.of(text.split(/\r\n?|\n/)), tints)]
+        : plainExt,
+    [plainExt, tints, text]
+  )
 
   const rows = useMemo<DiffRow[]>(() => {
     if (!hasDiff || !diff || view !== "diff") return []
@@ -415,6 +432,39 @@ export function FileViewer({
     }
     setJump(null)
   }, [jump, view, primary])
+
+  // ── To a marked line ────────────────────────────────────────────────────
+  const [wanted, setWanted] = useState(reveal)
+  const [asked, setAsked] = useState(reveal)
+  if (reveal !== asked) {
+    setAsked(reveal)
+    setWanted(reveal)
+    if (reveal) setView("file")
+  }
+  useEffect(() => {
+    // Right after the diff, `primary` is still its view, which is gone.
+    if (!wanted || view !== "file" || !primary?.dom.isConnected) return
+    setWanted(undefined)
+    if (wanted.line > primary.state.doc.lines) return
+    const { from } = primary.state.doc.line(wanted.line)
+    unfoldAt(primary, from)
+    // The line is drawn after the scroll, which also closes tooltips. A new
+    // view has no height to scroll in at first.
+    const go = (tries: number) => {
+      if (!primary.dom.isConnected) return
+      scrollWithin(primary, from)
+      window.setTimeout(() => {
+        const line = primary.dom.querySelector<HTMLElement>(
+          `[data-mark="${wanted.line}"]`
+        )
+        const box = primary.scrollDOM.getBoundingClientRect()
+        const top = line?.getBoundingClientRect().top ?? -1
+        if (tries && (!line || top < box.top || top > box.bottom)) go(tries - 1)
+        else line?.focus({ preventScroll: true })
+      }, 80)
+    }
+    go(5)
+  }, [wanted, view, primary])
 
   // ── Side-by-side scroll sync ────────────────────────────────────────────
   useEffect(() => {

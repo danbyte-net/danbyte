@@ -15,7 +15,13 @@ import {
   lineNumbers,
 } from "@codemirror/view"
 import type { DecorationSet } from "@codemirror/view"
-import { codeFolding, foldGutter, foldService } from "@codemirror/language"
+import {
+  codeFolding,
+  foldGutter,
+  foldService,
+  foldedRanges,
+  unfoldEffect,
+} from "@codemirror/language"
 
 import type { Section } from "./sections"
 
@@ -224,6 +230,37 @@ export function lineClasses(
     b.add(line.from, line.from, deco)
   }
   return EditorView.decorations.of(b.finish())
+}
+
+/** Classes for a few lines by number, on top of the others. `data-mark` has
+ * the number, and each can take the focus. */
+export function markedLines(
+  doc: Text,
+  tints: ReadonlyMap<number, string>
+): Extension {
+  const b = new RangeSetBuilder<Decoration>()
+  for (const [n, cls] of [...tints].sort(([x], [y]) => x - y)) {
+    if (n < 1 || n > doc.lines) continue
+    const { from } = doc.line(n)
+    b.add(
+      from,
+      from,
+      Decoration.line({
+        class: cls,
+        attributes: { "data-mark": String(n), tabindex: "-1" },
+      })
+    )
+  }
+  return EditorView.decorations.of(b.finish())
+}
+
+/** Open what is folded over `pos`. */
+export function unfoldAt(view: EditorView, pos: number) {
+  const effects: StateEffect<unknown>[] = []
+  foldedRanges(view.state).between(pos, pos, (from, to) => {
+    effects.push(unfoldEffect.of({ from, to }))
+  })
+  if (effects.length) view.dispatch({ effects })
 }
 
 /** Mutes comment lines (`!`, `#`, `;`) and bolds section headers. */

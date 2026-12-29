@@ -93,6 +93,8 @@ export interface SceneCord {
   color: string
   type: string
   outer_diameter_mm: number | null
+  /** The cable's own smallest bend, else its type's (mm). */
+  min_bend_mm?: number | null
   /** Its A end, then its B end. */
   ends: SceneWayEnd[]
 }

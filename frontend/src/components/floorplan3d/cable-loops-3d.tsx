@@ -24,6 +24,7 @@ import type { LoopLevel, LoopTube } from "./loop-mesh"
 import { CordFadeContext } from "./cord-fade"
 import { CORD_SURFACE } from "./cord-mesh"
 import { pickCord } from "./cord-pick"
+import { usePointedDevice } from "./pointed-device"
 import type { FadedHit } from "./port-pick"
 import { deviceBoxM, rackFootprintM } from "./world"
 import type { SceneRack } from "./world"
@@ -47,14 +48,13 @@ const DRAG_PX = 4
 
 const noSubscribe = () => () => {}
 const nothing = () => null
-/** How long the pointer rests on another device before the fade (ms). */
-const REST_MS = 140
 /** How fast it fades (per second). */
 const FADE_RATE = 6
 
 export function RackLoops({
   rack,
   tubes,
+  appear = false,
   all,
   lit,
   portsFirst,
@@ -64,6 +64,8 @@ export function RackLoops({
 }: {
   rack: SceneRack
   tubes: readonly LoopTube[]
+  /** Fade in: they take the place of cables drawn another way. */
+  appear?: boolean
   /** Every cord see-through at this opacity (Ghost, a lit cable). */
   all: number | null
   /** The cable the trace draws lit: its plugs stay. */
@@ -156,15 +158,18 @@ export function RackLoops({
 
   const hovered = hover ? (tubes[hover.index] as LoopTube | undefined) : null
   const through = all ?? (portsFirst ? FADE_OPACITY : null)
+  const [entering, setEntering] = useState(
+    () => appear && !prefersReducedMotion()
+  )
   const looks = useMemo(() => {
     const focus = {
-      all: through != null,
+      all: through != null || entering,
       covering,
       stay: [hovered?.cableId, atPort],
       followed,
     }
     return new Map(tubes.map((t) => [t.cableId, loopLook(t.cableId, focus)]))
-  }, [tubes, through, covering, hovered?.cableId, atPort, followed])
+  }, [tubes, through, entering, covering, hovered?.cableId, atPort, followed])
   useLayoutEffect(() => {
     const g = built?.geometry
     if (!g) return
@@ -177,16 +182,19 @@ export function RackLoops({
   const ghostOnly = all != null && lit == null
   useEffect(() => {
     const ends = new Set<string>()
-    if (!ghostOnly)
+    if (!ghostOnly && !entering)
       for (const t of tubes)
         if (looks.get(t.cableId) === 1 && t.cableId !== lit)
           for (const e of t.cord.ends) ends.add(`${e.device}|${e.port}`)
-    fade?.set("loops", ends)
+    fade?.set(`loops:${rack.id}`, ends)
     invalidate()
-  }, [fade, tubes, looks, ghostOnly, lit, invalidate])
-  useEffect(() => () => fade?.set("loops", new Set()), [fade])
+  }, [fade, rack.id, tubes, looks, ghostOnly, entering, lit, invalidate])
+  useEffect(
+    () => () => fade?.set(`loops:${rack.id}`, new Set()),
+    [fade, rack.id]
+  )
 
-  const opacity = useRef(1)
+  const opacity = useRef(entering ? 0 : 1)
   const near = useMemo(
     () => ({
       inverse: new THREE.Matrix4(),
@@ -229,7 +237,10 @@ export function RackLoops({
         Math.min(step, Math.abs(to - opacity.current))
     }
     materials[1].opacity = opacity.current
-    if (fade) fade.level = opacity.current
+    // Only from a rack that fades some: a room has many.
+    if (fade && !entering && (through != null || front))
+      fade.level = opacity.current
+    if (entering && opacity.current === to) setEntering(false)
     // One frame more after the last step: the plugs follow it.
     if (opacity.current !== was) invalidate()
     else if (front && !wanted && through == null) setFront(null)
@@ -286,7 +297,8 @@ export function RackLoops({
         geometry={built.geometry}
         material={materials}
         raycast={raycast}
-        castShadow={through == null}
+        // Thinner than two pixels, its shadow is not seen but still drawn.
+        castShadow={through == null && !entering && level !== "coarse"}
         receiveShadow
         onClick={(e: ThreeEvent<MouseEvent>) => {
           if (e.instanceId == null) return
@@ -344,68 +356,4 @@ function frontBoxes(rack: SceneRack): { id: string; box: THREE.Box3 }[] {
         ),
       }
     })
-}
-
-/**
- * The device whose front the pointer rests on, seen through whatever hangs
- * in front of it - found from the pointer itself, so the cords and ports
- * between them do not matter. Null with a button down (the camera turns).
- */
-function usePointedDevice(
-  ref: React.RefObject<THREE.Object3D | null>,
-  devices: readonly { id: string; box: THREE.Box3 }[]
-): string | null {
-  const gl = useThree((s) => s.gl)
-  const get = useThree((s) => s.get)
-  const [pointed, setPointed] = useState<string | null>(null)
-  useEffect(() => {
-    const el = gl.domElement
-    const caster = new THREE.Raycaster()
-    const at = new THREE.Vector2()
-    const inverse = new THREE.Matrix4()
-    const hit = new THREE.Vector3()
-    let next: string | null = null
-    let timer = 0
-    const want = (id: string | null) => {
-      if (id === next) return
-      next = id
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setPointed(id), REST_MS)
-    }
-    const move = (e: PointerEvent) => {
-      const group = ref.current
-      if (!group || e.buttons) return
-      const r = el.getBoundingClientRect()
-      at.set(
-        ((e.clientX - r.left) / r.width) * 2 - 1,
-        1 - ((e.clientY - r.top) / r.height) * 2
-      )
-      caster.setFromCamera(at, get().camera)
-      const ray = caster.ray.applyMatrix4(
-        inverse.copy(group.matrixWorld).invert()
-      )
-      let id: string | null = null
-      let best = Infinity
-      // Only looking at the front.
-      if (ray.direction.z > 0)
-        for (const d of devices) {
-          if (!ray.intersectBox(d.box, hit)) continue
-          const far = hit.distanceTo(ray.origin)
-          if (far < best) {
-            best = far
-            id = d.id
-          }
-        }
-      want(id)
-    }
-    const leave = () => want(null)
-    el.addEventListener("pointermove", move)
-    el.addEventListener("pointerleave", leave)
-    return () => {
-      window.clearTimeout(timer)
-      el.removeEventListener("pointermove", move)
-      el.removeEventListener("pointerleave", leave)
-    }
-  }, [gl, get, ref, devices])
-  return pointed
 }

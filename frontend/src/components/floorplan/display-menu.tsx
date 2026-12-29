@@ -21,10 +21,16 @@ import {
 } from "@/components/ui/popover"
 import { setBlanksShown, useBlanksShown } from "@/lib/blanks-pref"
 import {
+  CABLE_SHAPE_DEFAULT,
+  CABLE_SHAPE_LABEL,
+  CABLE_SHAPES,
   CABLE_WAYS_LABEL,
   CABLE_WAYS_MODES,
+  setCableShape,
   setCableWaysFill,
   setCableWaysMode,
+  useCableShape,
+  useCableShapeChoice,
   useCableWaysFill,
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
@@ -35,7 +41,12 @@ import {
   usePluggablesMode,
 } from "@/lib/pluggables-pref"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
-import { CABLE_SCALE_MAX, CABLE_SCALE_MIN } from "@/lib/render-quality"
+import {
+  CABLE_SCALE_MAX,
+  CABLE_SCALE_MIN,
+  roomQuality,
+} from "@/lib/render-quality"
+import { useDrawnRoomQuality } from "@/lib/room-quality"
 import {
   STACKS_LABEL,
   STACKS_MODES,
@@ -249,6 +260,7 @@ function useBrowserPrefs(prefs: PlanViewPrefs) {
     one(usePluggablesMode(), "show", setPluggablesMode),
     one(useBlanksShown(), true, setBlanksShown),
     one(useStacksMode(), "show", setStacksMode),
+    one(useCableShape(), CABLE_SHAPE_DEFAULT, setCableShape),
     one(useCableWaysMode(), "show", setCableWaysMode),
     one(useCableWaysFill(), false, setCableWaysFill),
     one(prefs.cableScale, 1, prefs.setCableScale),
@@ -586,6 +598,8 @@ function Cables3D({ prefs }: TabProps) {
   const ways = useCableWaysMode()
   const fill = useCableWaysFill()
   const stacks = useStacksMode()
+  const drawn = useDrawnRoomQuality()
+  const shape = useCableShapeChoice(drawn ?? roomQuality(prefs.quality3d))
   const needsCables = !prefs.show3dCables && "Only with Cables on"
   return (
     <>
@@ -594,8 +608,22 @@ function Cables3D({ prefs }: TabProps) {
         checked={prefs.show3dCables}
         onChange={(v) => setViewPref("show_3d_cables", v)}
       />
-      {/* Shape (lib/cable-ways-pref.ts `useCableShape`) goes here, and in
-          `useBrowserPrefs`, once the room draws hanging cables. */}
+      <DisplaySelect
+        label="Shape"
+        info="Natural lets short cables hang from port to port in the racks near you."
+        disabled={
+          needsCables ||
+          (shape.disabled && prefs.quality3d === "auto"
+            ? "Auto draws this room at 3D quality Low"
+            : shape.disabled)
+        }
+        value={shape.value}
+        options={CABLE_SHAPES.map((s) => ({
+          value: s,
+          label: CABLE_SHAPE_LABEL[s],
+        }))}
+        onChange={setCableShape}
+      />
       <DisplaySlider
         label="Thickness"
         disabled={needsCables}

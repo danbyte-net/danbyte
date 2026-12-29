@@ -20,6 +20,7 @@ from compliance.config_match import (
     TOO_LARGE,
     UNKNOWN,
     Asked,
+    Marks,
     judge,
     lines_of,
     problems,
@@ -416,3 +417,190 @@ class RuleTests(SimpleTestCase):
 
     def test_a_line_twice_counts_once(self):
         self.assertEqual(len(lines_of("a\n b\na\n b\n c")), 3)
+
+
+class MarkTests(SimpleTestCase):
+    """The numbers of the lines a rule fails at."""
+
+    TEXT = ("hostname sw1\n"
+            "interface Gi1\n switchport mode access\n spanning-tree portfast\n!\n"
+            "interface Gi2\n switchport mode access\n!\n"
+            "ip http server\n"
+            "line vty 0 4\n transport input telnet\n")
+
+    def marks(self, text=TEXT, **asked):
+        return judge(text, Asked(**asked)).marks
+
+    def test_lines_that_are_not_allowed(self):
+        m = self.marks(has_not="ip http server\nline vty 0 4\n transport input telnet")
+        self.assertEqual((m.extra, m.under, m.top), ([9, 11], {}, []))
+
+    def test_a_block(self):
+        m = self.marks(has="spanning-tree portfast\nno cdp enable", block="interface *")
+        self.assertEqual([(s.within, s.line) for s in m.texts],
+                         [((), "no cdp enable"), ((), "spanning-tree portfast")])
+        self.assertEqual(m.under, {2: [0], 6: [1, 0]})
+
+    def test_under_a_line_that_is_there(self):
+        m = self.marks(has="line vty 0 4\n transport input ssh")
+        self.assertEqual((m.under, m.top), ({10: [0]}, []))
+        self.assertEqual((m.texts[0].within, m.texts[0].line), ((), "transport input ssh"))
+
+    def test_at_the_top(self):
+        m = self.marks(has="ntp server 192.0.2.1\nline con 0\n logging synchronous")
+        self.assertEqual((m.under, m.top), ({}, [0, 1, 2]))
+        self.assertEqual(m.texts[2].within, ("line con 0",))
+
+    def test_nothing_unless_it_fails(self):
+        self.assertEqual(self.marks(has="hostname sw1"), Marks())
+
+    def test_line_ends(self):
+        for end in ("\r\n", "\r", "\r\r\n"):
+            text = self.TEXT.replace("\n", end)
+            n = 9 if end != "\r\r\n" else 17
+            self.assertEqual(self.marks(text, has_not="ip http server").extra, [n])
+
+    def test_junos(self):
+        braces = ("system {\n    services {\n        ssh;\n        telnet;\n    }\n"
+                  "    name-server [ 192.0.2.1\n        192.0.2.2 ];\n}\n"
+                  "protocols {\n    lldp {\n        interface all {\n        }\n    }\n}\n")
+        for text in (braces, braces.replace("\n", "\r")):
+            m = self.marks(text, has="set system host-name x", has_not=(
+                "set system services telnet\nset protocols lldp interface all\n"
+                "set system name-server *"))
+            self.assertEqual((m.extra, m.under, m.top), ([4, 7, 11], {}, [0]))
+        m = self.marks("set system services ssh\n\nset system services telnet\n",
+                       has_not="set system services telnet")
+        self.assertEqual(m.extra, [3])
+
+    def test_a_key_is_hidden_with_every_line_end(self):
+        key = "-----BEGIN CERTIFICATE-----\nZq8example\n-----END CERTIFICATE-----\n"
+        for end in ("\n", "\r"):
+            a = found(key.replace("\n", end), has_not="Zq8*")
+            self.assertNotIn("Zq8", str(a.extra))
+            self.assertEqual(a.marks.extra, [2])
+
+    def test_a_missing_secret_is_hidden(self):
+        m = self.marks(has="enable secret 9 Zq8example")
+        self.assertNotIn("Zq8", str(m))
+
+    def test_many(self):
+        text = "".join(f"interface Gi{n}\n shutdown\n" for n in range(25_000))
+        start = time.monotonic()
+        m = self.marks(text, has="no cdp enable", has_not="shutdown", block="interface *")
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual((len(m.extra), len(m.under), m.more), (1000, 1000, True))
+        self.assertEqual((m.extra[:2], list(m.under)[:2]), ([2, 4], [1, 3]))
+
+
+class OtherValueTests(SimpleTestCase):
+    """A missing line that is there with another value."""
+
+    def other(self, text, **asked):
+        """``{line: what it must be}``."""
+        self.answer = judge(text, Asked(**asked))
+        m = self.answer.marks
+        return {n: [m.texts[i].line for i in of] for n, of in m.other.items()}
+
+    def test_the_heading_and_the_line(self):
+        text = "line vty 0 4\n login local\n transport input telnet ssh\n"
+        has = "line vty 0 4\n transport input ssh"
+        self.assertEqual(self.other(text, has=has), {3: ["transport input ssh"]})
+        self.assertEqual(self.answer.marks.under, {1: [0]})
+        shown = self.answer.missing[0]
+        self.assertEqual((shown.line, shown.now, shown.number),
+                         ("transport input ssh", "transport input telnet ssh", 3))
+        self.assertEqual(self.other(text, has=has, has_not=(
+            "line vty 0 4\n transport input telnet ssh")), {3: ["transport input ssh"]})
+        self.assertEqual(self.answer.marks.extra, [3])
+
+    def test_at_the_top(self):
+        self.assertEqual(self.other("vtp mode server\n", has="vtp mode transparent"),
+                         {1: ["vtp mode transparent"]})
+        self.assertEqual(self.answer.marks.top, [0])
+
+    def test_makers(self):
+        for text, has, block, n in (
+            ("interface Gi1\n switchport mode access\n", "switchport mode trunk", "interface *", 2),
+            ("interface Gi1\n ip access-group A in\n ip access-group B out\n",
+             "ip access-group C out", "interface *", 3),
+            ("interface Ethernet1/1\n  vrf member A\n  mtu 1500\n", "mtu 9216", "interface *", 3),
+            ("interface Ethernet1\n   switchport trunk allowed vlan 1-5\n",
+             "switchport trunk allowed vlan 1-6", "interface *", 2),
+            ("management ssh\n   idle-timeout 0\n", "idle-timeout 10", "management ssh", 2),
+            ("config system global\n    set admin-telnet enable\n    set admin-telnet-port 23\n"
+             "end\n", "config system global\n set admin-telnet disable", "", 2),
+            ("config firewall policy\n    edit 1\n        set logtraffic utm\n    next\nend\n",
+             "set logtraffic all", "edit *", 3),
+            ("set system services ssh root-login allow\nset system host-name r1\n",
+             "set system services ssh root-login deny", "", 1),
+            ("system {\n    services {\n        ssh {\n            root-login allow;\n"
+             "        }\n    }\n}\n", "set system services ssh root-login deny", "", 4),
+        ):
+            with self.subTest(has=has):
+                self.assertEqual(list(self.other(text, has=has, block=block)), [n])
+
+    def test_a_command_that_stands_several_times(self):
+        for text, has in (
+            ("ntp server 192.0.2.9", "ntp server 192.0.2.1"),
+            ("ntp server 192.0.2.9 prefer", "ntp server 192.0.2.9"),
+            ("logging host 192.0.2.9", "logging host 192.0.2.1"),
+            ("ip route 192.0.2.0 255.255.255.0 192.0.2.9",
+             "ip route 192.0.2.0 255.255.255.0 192.0.2.1"),
+            ("snmp-server location A", "snmp-server contact A"),
+            ("snmp-server host 192.0.2.9 version 3 priv x", "snmp-server host 192.0.2.1"),
+            ("router bgp 64500\n neighbor 192.0.2.9 remote-as 64501",
+             "router bgp 64500\n neighbor 192.0.2.1 remote-as 64501"),
+            ("ip access-list standard A\n permit 192.0.2.9",
+             "ip access-list standard A\n permit 192.0.2.1"),
+            ("username a privilege 15", "username b privilege 15"),
+            ("mtu inside 1500", "mtu outside 1500"),
+            ("vtp mode server mst", "vtp mode transparent"),
+            ("no ip http server", "ip http server"),
+            ("set system ntp server 192.0.2.9", "set system ntp server 192.0.2.1"),
+            ("set policy-options prefix-list A 192.0.2.0/24",
+             "set policy-options prefix-list A 198.51.100.0/24"),
+            ("set interfaces ge-0/0/0 mtu 9000", "set interfaces ge-0/0/1 mtu 9000"),
+            ("config system ntp\n config ntpserver\n  edit 1\n   set server a",
+             "config system ntp\n config ntpserver\n  edit 2\n   set server b"),
+        ):
+            with self.subTest(has=has):
+                self.assertEqual(self.other(text + "\n", has=has), {})
+                self.assertEqual(self.answer.state, FAILED)
+
+    def test_no_doubt(self):
+        one, block = " switchport trunk allowed vlan 1-5\n", "interface *"
+        ask = "switchport trunk allowed vlan 1-9"
+        for name, text, asked in (
+            ("add", f"interface Gi1\n{one} switchport trunk allowed vlan add 7\n",
+             {"has": ask, "block": block}),
+            ("asks for add", f"interface Gi1\n{one}",
+             {"has": "switchport trunk allowed vlan add 9", "block": block}),
+            ("two asked", f"interface Gi1\n{one}",
+             {"has": f"{ask}\nswitchport trunk allowed vlan 1-8", "block": block}),
+            ("the other is asked for", f"interface Gi1\n{one}",
+             {"has": f"{ask}\n{one}", "block": block}),
+            ("a star", "interface Gi1\n mtu 1500\n", {"has": "mtu 9*", "block": block}),
+            ("a pattern", "interface Gi1\n mtu 1500\n",
+             {"has": "mtu 9000", "block": block, "regex": True}),
+            ("another place", "interface Gi1\n mtu 1500\nline vty 0 4\n login\n",
+             {"has": "line vty 0 4\n mtu 9000"}),
+            ("deeper", "router bgp 1\n vrf A\n  router-id 192.0.2.9\n",
+             {"has": "router bgp 1\n router-id 192.0.2.1"}),
+            ("twice", "line vty 0 4\n exec-timeout 1\n exec-timeout 2\n",
+             {"has": "line vty 0 4\n exec-timeout 3"}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.other(text, **asked), {})
+                self.assertEqual(self.answer.state, FAILED)
+
+    def test_each_block_its_own(self):
+        text = "interface Gi1\n mtu 1500\ninterface Gi2\n mtu 9000\ninterface Gi3\n shutdown\n"
+        self.assertEqual(self.other(text, has="mtu 9000", block="interface *"), {2: ["mtu 9000"]})
+        self.assertEqual(self.answer.marks.under, {1: [0], 5: [0]})
+
+    def test_many(self):
+        text = "".join(f"interface Gi{n}\n mtu 1500\n" for n in range(25_000))
+        start = time.monotonic()
+        self.assertEqual(len(self.other(text, has="mtu 9000", block="interface *")), 1000)
+        self.assertLess(time.monotonic() - start, 5)
