@@ -82,7 +82,7 @@ const SOURCE: Record<CableScheduleRow["length_source"], string> = {
 const HEADERS = [
   "Group",
   "Cable",
-  "Type",
+  "Medium",
   "Color",
   "Status",
   "A end",
@@ -132,7 +132,7 @@ export function scheduleTable(data: CableSchedule): {
   ]
   if (data.totals.length) {
     rows.push(blank([]))
-    rows.push(blank(["Totals", "Type", "Cables", "Metres", "Unmeasured"]))
+    rows.push(blank(["Totals", "Medium", "Cables", "Metres", "Unmeasured"]))
     for (const t of data.totals)
       rows.push(
         blank([

@@ -3698,7 +3698,7 @@ function TopologyPage() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="cable">Cable</SelectItem>
-                          <SelectItem value="type">Type</SelectItem>
+                          <SelectItem value="type">Medium</SelectItem>
                           <SelectItem value="status">Status</SelectItem>
                           <SelectItem value="speed">Speed</SelectItem>
                           <SelectItem value="none">None</SelectItem>

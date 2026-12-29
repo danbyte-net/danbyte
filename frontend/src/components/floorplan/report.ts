@@ -349,7 +349,7 @@ export function reportTable(data: FloorPlanReportTables): {
     section("Cables", [
       "Group",
       "Cable",
-      "Type",
+      "Medium",
       "Status",
       "A end",
       "B end",

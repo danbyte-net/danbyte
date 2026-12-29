@@ -147,7 +147,7 @@ describe("legendRows", () => {
     expect(labels("diagram")).toContain("Color by cable")
     expect(labels("hierarchy", "status")).toContain("Color by status")
     // A type legend with no types on the map says which mode it is.
-    expect(labels("diagram", "type")).toContain("Color by type")
+    expect(labels("diagram", "type")).toContain("Color by medium")
     // No parenthesised counts: the chips on the lines carry those.
     expect(labels("diagram").some((l) => l.includes("("))).toBe(false)
   })

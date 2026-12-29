@@ -629,7 +629,7 @@ class Bundles:
         if drawn.mixed:
             colours.append(
                 f"<span class='li'><i class='ln' style='border-top:0.9mm solid {NEUTRAL}'></i>"
-                "Mixed - a count per type</span>"
+                "Mixed - a count per medium</span>"
             )
         styles = []
         if drawn.documented:
@@ -638,7 +638,7 @@ class Bundles:
         if drawn.inferred:
             styles.append(f"<span class='li'><i class='ln' style='border-top:0.6mm dashed "
                           f"{NEUTRAL}'></i>Inferred</span>")
-        rows = [("Cables per stroke", widths), ("Type", "".join(colours)),
+        rows = [("Cables per stroke", widths), ("Medium", "".join(colours)),
                 ("Route", "".join(styles))]
         body = "".join(
             f"<div class='bl-row'><span class='lt'>{escape(k)}</span>{v}</div>"
