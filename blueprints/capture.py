@@ -359,7 +359,7 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
     # ── Cables between captured devices ──
     if captured and "cable" in include:
         ids = list(dev_refs)
-        cables = _cables(request, tenant, ids, inside=True).select_related("status")
+        cables = _cables(request, tenant, ids, inside=True).select_related("status", "cable_type")
         n = cables.count()
         cap_check(n)
         outside = _cables(request, tenant, ids, inside=False).count() - n
@@ -387,7 +387,10 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
                              "end between captured devices; left out.")
                 continue
             add("cable", _clean({
-                "a": ends["A"], "b": ends["B"], "type": c.type, "status": _slug(c.status),
+                "a": ends["A"], "b": ends["B"],
+                # The type brings its medium.
+                "cable_type": c.cable_type.name if c.cable_type_id else None,
+                "type": None if c.cable_type_id else c.type, "status": _slug(c.status),
                 "color": c.color, "length": _num(c.length),
                 "length_unit": c.length_unit if c.length is not None else None,
                 "label": c.label, "description": c.description,
