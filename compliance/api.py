@@ -273,6 +273,8 @@ class _RuleListSerializer(serializers.ListSerializer):
 
 
 class ComplianceRuleSerializer(serializers.ModelSerializer):
+    json_texts = ("uplink_roles",)
+
     object_type_label = serializers.SerializerMethodField()
     check_type_display = serializers.CharField(
         source="get_check_type_display", read_only=True

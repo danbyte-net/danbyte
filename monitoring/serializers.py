@@ -1073,6 +1073,8 @@ class MonitoringProfileSerializer(TenantScopedModelSerializer):
 
 
 class MonitoringPolicySerializer(TenantScopedModelSerializer):
+    json_texts = ("match_tags",)
+
     profile_detail = MonitoringProfileSerializer(source="profiles", many=True, read_only=True)
     template_detail = TemplateMiniSerializer(source="templates", many=True, read_only=True)
 
@@ -1477,6 +1479,8 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
 
 
 class SilenceSerializer(TenantScopedModelSerializer):
+    json_texts = ("match_kinds", "match_statuses", "match_tag_slugs")
+
     match_prefix_cidr = serializers.CharField(
         source="match_prefix.cidr", read_only=True, default=None
     )
@@ -1580,6 +1584,8 @@ class PortUtilizationRuleSerializer(serializers.ModelSerializer):
 
 
 class AlertRuleSerializer(TenantScopedModelSerializer):
+    json_texts = ("match_kinds", "match_statuses", "match_tag_slugs")
+
     match_prefix_cidr = serializers.CharField(
         source="match_prefix.cidr", read_only=True, default=None
     )
@@ -1631,6 +1637,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
     On write a credential key that is present replaces the stored value, an
     empty string clears it, and an absent one keeps it."""
+
+    json_texts = ("on_statuses",)
 
     # Write-only credential - accepted on create/update, never returned.
     bot_token = serializers.CharField(

@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from auth_api.people_scope import current as people_now
+from core.json_body import uuids_of
 
 from .models import Notification
 
@@ -77,7 +78,7 @@ def notifications_read(request):
     """Mark ``{"ids": [...]}`` - or ``{"all": true}`` - as read."""
     qs = Notification.objects.filter(user=request.user, read_at__isnull=True)
     if not request.data.get("all"):
-        ids = [str(i) for i in request.data.get("ids", []) if i]
+        ids = uuids_of(request.data, "ids")
         qs = qs.filter(pk__in=ids[:200])
     qs.update(read_at=timezone.now())
     return Response(_payload(request))

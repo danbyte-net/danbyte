@@ -18,6 +18,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_admin
+from core.json_body import text_of
 
 from .models import NetBoxImportRun
 
@@ -94,11 +95,12 @@ def netbox_test(request):
     if err:
         return err
     from core.ssrf import SSRFError
+
     from .management.commands.import_netbox import NetBoxAnswerError, NetBoxClient
 
     data = request.data or {}
-    url = (data.get("url") or "").strip()
-    token = (data.get("token") or "").strip()
+    url = text_of(data, "url")
+    token = text_of(data, "token")
     if not url or not token:
         return Response({"ok": False, "error": "URL and token are required."},
                         status=400)
@@ -176,8 +178,8 @@ def netbox_imports(request):
     from .netbox_tasks import enqueue_netbox_import
 
     data = request.data or {}
-    url = (data.get("url") or "").strip()
-    token = (data.get("token") or "").strip()
+    url = text_of(data, "url")
+    token = text_of(data, "token")
     if not url or not token:
         return Response({"detail": "URL and token are required."}, status=400)
     # Fail fast on an obviously-bad URL before creating a run row (the client

@@ -40,6 +40,7 @@ from auth_api.people_scope import current as people_now
 from core import numbers, tenant_lock
 from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
+from core.json_body import text_of
 from core.models import Organization, Tag, Tenant, TenantGroup
 from core.tags import TAGS, tags_of
 from customization.models import CustomField, CustomFieldGroup
@@ -2061,7 +2062,7 @@ class PrefixViewSet(
             raise ValidationError({"status_id": "Not found in this tenant."})
         if role_id and not IPRole.objects.filter(pk=role_id, tenant=tenant).exists():
             raise ValidationError({"role_id": "Not found in this tenant."})
-        description = (request.data.get("description") or "").strip()
+        description = text_of(request.data, "description")
 
         wanted = [str(ipmod.ip_address(n)) for n in range(int(start), int(end) + 1)]
         if prefix.allocate_from_ranges:
@@ -6647,7 +6648,7 @@ class InterfaceViewSet(
                 mtu = int(mtu)
             except (TypeError, ValueError):
                 raise ValidationError({"mtu": "Must be a number."})
-        speed = (data.get("speed") or "").strip()
+        speed = text_of(data, "speed")
         enabled = bool(data.get("enabled", True))
         vlan_id = data.get("vlan_id") or None
         # This raw path bypasses the tenant-scoped serializer field - validate

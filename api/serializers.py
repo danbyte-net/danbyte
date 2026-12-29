@@ -23,6 +23,7 @@ from drf_spectacular.utils import extend_schema_field, inline_serializer
 from rest_framework import serializers
 
 from core.hidden_fields import PermissionHiddenFieldsMixin, hidden_related_spec
+from core.json_fields import JSONTextsField
 from core.models import Tag, Tenant, TenantGroup
 from core.tags import tags_of
 from auth_api.people_scope import ANOTHER as ANOTHER_USER
@@ -2736,6 +2737,8 @@ class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin
 
 class StatusSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, NumIdModelSerializer):
     """Full read+write Status for the catalog management page."""
+
+    json_texts = ("available_to", "default_for")
 
     text_color = serializers.CharField(read_only=True)
     slug = serializers.SlugField(required=False, allow_blank=True)
@@ -6088,6 +6091,8 @@ class AntennaSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
     """A device's radiating elements (#111). Not a port: nothing to cable,
     so no cable/reservation fields - the coax terminates on an RF aux port."""
 
+    json_texts = ("bands",)
+
     cf_model = "antenna"
     device = serializers.SerializerMethodField()
     device_id = TenantScopedPrimaryKeyRelatedField(
@@ -6113,6 +6118,8 @@ class AntennaSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
 
 
 class AntennaTemplateSerializer(_ComponentTemplateSerializer):
+    json_texts = ("bands",)
+
     # The base declares a `type` CharField for the port templates; an antenna
     # template has `antenna_type` instead. None removes the inherited field.
     type = None
@@ -8123,6 +8130,8 @@ class CustomFieldSerializer(
     Tenant + (tenant, key) uniqueness are enforced in the viewset, since the
     tenant isn't a writable field here.
     """
+
+    json_texts = ("applies_to", "choices")
 
     # Write the group by id (tenant-scoped); read its name/weight/collapsed so
     # the form + detail page can render sections from the field list alone.
@@ -11695,7 +11704,7 @@ class IPSecProfileSerializer(SecretPSKSerializerMixin, NumIdModelSerializer):
                   "store, never in this row. Blank keeps the stored key, null clears it.",
     )
     ppk_set = serializers.BooleanField(read_only=True)
-    additional_key_exchanges = serializers.JSONField(
+    additional_key_exchanges = JSONTextsField(
         required=False,
         help_text="Additional key exchanges in order, IKEv2 only: a list of ml-kem-512, "
                   "ml-kem-768 and ml-kem-1024.",

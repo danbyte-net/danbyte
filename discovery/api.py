@@ -62,6 +62,7 @@ from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
 from core.job_switch import job_state
+from core.json_body import text_of
 from core.secret_routes import decides, decides_outpost
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
@@ -865,7 +866,7 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
-        text = (data.get("authorisation") or "").strip() if given else profile.authorisation
+        text = text_of(data, "authorisation") if given else profile.authorisation
         changed_scope = _wider(profile, before_scope) \
             or _nmap_rose(profile, before_nmap) \
             or (profile.follow_neighbours and not followed) \

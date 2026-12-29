@@ -103,6 +103,8 @@ class BackupTargetSerializer(serializers.ModelSerializer):
 
 
 class BackupScheduleSerializer(serializers.ModelSerializer):
+    json_texts = ("components",)
+
     target_name = serializers.CharField(source="target.name", read_only=True)
     notify_channels = serializers.PrimaryKeyRelatedField(
         many=True, queryset=NotificationChannel.objects.all(), required=False

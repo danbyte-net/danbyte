@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import StatusSerializerMixin, TenantScopedModelSerializer
 from api.viewsets import TenantScopedViewSet
+from core.json_body import text_of
 
 from .models import (
     EventImpact,
@@ -336,7 +337,7 @@ class MaintenanceEventViewSet(BulkEditMixin, TenantScopedViewSet):
                 raise ValidationError(
                     {"provider": "Unknown provider - ingestion does not invent catalog rows."}
                 )
-        external_ref = (data.get("external_ref") or "").strip()
+        external_ref = text_of(data, "external_ref")
         if not external_ref:
             raise ValidationError(
                 {"external_ref": "Ingestion needs the provider's reference - "

@@ -902,6 +902,8 @@ class RedistributionSerializer(_ChildRowSerializer):
 
 
 class BGPAddressFamilySerializer(_ParentRefMixin, _ChildRowSerializer):
+    json_texts = ("networks",)
+
     parent_field = "instance"
     instance = serializers.SerializerMethodField()
 

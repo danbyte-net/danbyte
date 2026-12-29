@@ -21,6 +21,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from core.json_body import text_of
 
 from api.bulk_delete import SafeBulkDeleteMixin
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
@@ -1965,7 +1966,7 @@ class SnmpSensorViewSet(TenantScopedViewSet):
             else:
                 data["device_type"] = None
 
-            slug = (data.get("slug") or "").strip()
+            slug = text_of(data, "slug")
             existing = (
                 SnmpSensor.objects.filter(tenant=tenant, slug=slug).first()
                 if slug else None
@@ -2966,9 +2967,9 @@ class OutpostReleaseViewSet(viewsets.ModelViewSet):
         from .models import MonitoringSettings
 
         decides(request, "change what Outposts run")
-        git_url = (request.data.get("git_url") or "").strip()
-        ref = (request.data.get("ref") or "").strip()
-        token = (request.data.get("token") or "").strip()
+        git_url = text_of(request.data, "git_url")
+        ref = text_of(request.data, "ref")
+        token = text_of(request.data, "token")
         if not git_url:  # fall back to the configured repo
             s = MonitoringSettings.for_tenant(_get_active_tenant(request))
             git_url = s.outpost_repo_url
