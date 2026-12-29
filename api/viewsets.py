@@ -110,7 +110,8 @@ from .models import (
     Antenna,
     AntennaTemplate,
     Aggregate, ASN, AuxPort, AuxPortTemplate,
-    Cable, CableRoute, Circuit, CircuitTermination, CircuitType, Cluster,
+    Cable, CableRoute, CableType, CableTypePart, Circuit, CircuitTermination,
+    CircuitType, Cluster,
     ClusterGroup, ClusterType,
     VirtualMachineGroup,
     ConsolePort, ConsolePortTemplate, ConsoleServerPort,
@@ -160,6 +161,8 @@ from .serializers import (
     AntennaTemplateSerializer,
     CableRouteSerializer,
     CableSerializer,
+    CableTypeMiniSerializer,
+    CableTypeSerializer,
     FiberSettingsSerializer,
     FloorPlanDrawingUnitsSerializer,
     FloorPlanMiniSerializer,
@@ -6813,13 +6816,123 @@ def validate_cable_rows(rows, make):
     return sers, errors
 
 
-class CableViewSet(TableListMixin, TenantScopedViewSet):
+class CableTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+    """Cable types (#644) - local or global under enhanced site separation,
+    as device types are."""
+
+    queryset = (
+        CableType.objects.select_related("manufacturer")
+        .prefetch_related(TAGS, "parts").order_by(NATURAL_NAME)
+    )
+    serializer_class = CableTypeSerializer
+    pagination_class = StandardPagination
+    rbac_action_map = {"search": "view"}
+
+    def get_serializer_class(self):
+        if self.action == "list" and self.request and \
+                self.request.query_params.get("picker") == "1":
+            return CableTypeMiniSerializer
+        return CableTypeSerializer
+
+    def get_queryset(self):
+        from .topology_views import _uuid_param
+
+        qs = super().get_queryset()
+        if self.request:
+            params = self.request.query_params
+            s = params.get("search", "").strip()
+            if s:
+                qs = qs.filter(
+                    Q(name__icontains=s) | Q(manufacturer__name__icontains=s)
+                    | Q(description__icontains=s) | cf_text_q(qs.model, s)
+                    | Exists(CableTypePart.objects.filter(
+                        cable_type=OuterRef("pk"), part_number__icontains=s))
+                )
+            manufacturer = _uuid_param(params, "manufacturer")
+            if manufacturer:
+                qs = qs.filter(manufacturer_id=manufacturer)
+            medium = params.get("medium")
+            if medium:
+                qs = qs.filter(medium=medium)
+        if self.get_serializer_class() is CableTypeSerializer and self.action != "search":
+            qs = qs.annotate(cable_count_annotated=_visible_n(self, "cables"))
+        return restrict_for_view(self, qs)
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("q", OpenApiTypes.STR,
+                             description="Name, maker, part number, medium, color and "
+                                         "length in any order: cat6a blue 2"),
+            OpenApiParameter("limit", OpenApiTypes.INT, description="At most 100, 50 without."),
+            OpenApiParameter("usable_at", OpenApiTypes.UUID,
+                             description="Only what a cable at this site may have."),
+        ],
+        responses=OpenApiTypes.OBJECT,
+        summary="Find a cable type, color and length at once",
+    )
+    @action(detail=False, methods=["get"], url_path="search")
+    def search(self, request):
+        """The choices for one search text, best first: ``{results: [{id,
+        cable_type: {id, name}, label, manufacturer, part_number, medium,
+        color, length, length_unit, fiber_count, recent}]}`` - one for each
+        "Sold in" row and one for each type itself. ``recent`` marks what the
+        newest cables use (api.cable_types)."""
+        from . import cable_types
+        from .cable_scope import restrict_cables
+
+        tenant = _get_active_tenant(request)
+        try:
+            limit = min(max(int(request.query_params.get("limit", 50)), 1), 100)
+        except ValueError:
+            raise ValidationError({"limit": "A number."}) from None
+        cables = restrict_cables(
+            Cable.objects.filter(tenant=tenant), request.user, tenant, "view")
+        return Response({"results": cable_types.search(
+            self.get_queryset(), cables, request.query_params.get("q", ""), limit)})
+
+    def perform_create(self, serializer):
+        _check_unique_name(CableType, serializer, self._tenant_or_403(), "cable type")
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        _check_unique_name(CableType, serializer, self._tenant_or_403(), "cable type")
+        site = serializer.validated_data.get("owning_site")
+        if site is not None and site.pk != serializer.instance.owning_site_id:
+            self._refuse_cables_away(serializer.instance, site, "owning_site_id")
+        super().perform_update(serializer)
+
+    def check_locality_change(self, obj, site) -> None:
+        if site is not None:
+            self._refuse_cables_away(obj, site, "site_id")
+
+    def _refuse_cables_away(self, obj, site, key) -> None:
+        """A cable has no site of its own, so ``local_use`` does not see it."""
+        from . import local_use
+        from .cable_types import cables_away
+
+        if not local_use.applies(_get_active_tenant(self.request)):
+            return
+        n = cables_away(obj, site.pk)
+        if n:
+            raise ValidationError({key: f"{n} cable{'s' if n != 1 else ''} of this type "
+                                        f"{'have' if n != 1 else 'has'} no end at {site.name}."})
+
+    def destroy(self, request, *args, **kwargs):
+        from .cable_types import in_use
+
+        n = self.get_object().cables.count()
+        if n:
+            return Response({"detail": in_use(n)}, status=drf_status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
+
+
+class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device"}
     # Server paging, sorting, facets and the slim row (#482, #487).
     table_spec = list_specs.CABLE_TABLE
     queryset = (
-        Cable.objects.select_related("status").prefetch_related(
+        Cable.objects.select_related("status", "cable_type").prefetch_related(
             "terminations__interface__device",
             "terminations__front_port__device",
             "terminations__rear_port__device",
@@ -6841,7 +6954,9 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
     pagination_class = StandardPagination
     # Tenant + termination validation live in CableSerializer; the base
     # perform_create stamps the tenant (passed into serializer.create).
-    rbac_action_map = {"bulk_create": "add"}
+    rbac_action_map = {**BulkEditMixin.rbac_action_map, "bulk_create": "add"}
+    bulk_edit = BulkEditSpec(
+        fields=("cable_type_id", "status_id", "color", "description"), custom_fields=True)
     #: Most cables one bulk-create may carry - a few full patch panels.
     BULK_CREATE_MAX = 256
 
@@ -6849,6 +6964,7 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
         from auth_api.drf import _action_for
 
         from .cable_scope import restrict_cables
+        from .topology_views import _uuid_param
 
         qs = super().get_queryset()
         tenant = _get_active_tenant(self.request) if self.request else None
@@ -6862,6 +6978,7 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
                 qs = (qs.filter(label__icontains=s)
                       | qs.filter(description__icontains=s)
                       | qs.filter(type__icontains=s)
+                      | qs.filter(cable_type__name__icontains=s)
                       | qs.filter(terminations__interface__name__icontains=s)
                       | qs.filter(terminations__interface__device__name__icontains=s)
                       | qs.filter(terminations__front_port__name__icontains=s)
@@ -6878,6 +6995,9 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
                     raise ValidationError({"device": "Not an id."}) from exc
                 qs = qs.filter(Exists(CableTermination.objects.filter(
                     on_device_q([device_id]), cable_id=OuterRef("pk"))))
+            type_id = _uuid_param(self.request.query_params, "cable_type")
+            if type_id:
+                qs = qs.filter(cable_type_id=type_id)
             # "What lands on this feed" - the power feed detail page's
             # Terminations tab. Site-level power has no device to filter by.
             feed_id = self.request.query_params.get("power_feed")
@@ -6923,6 +7043,25 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
                 "detail": "Your cable permission does not cover every termination site.",
                 "code": "cable_other_site",
             })
+
+    def normalize_bulk_updates(self, updates):
+        # A type brings its medium, and an edited cable is no longer one an
+        # auto-connect manages - as CableSerializer.update writes them.
+        if updates.get("cable_type_id"):
+            updates["type"] = CableType.objects.get(pk=updates["cable_type_id"]).medium
+        if updates:
+            updates.update(auto_source="", auto_chassis_id=None)
+        return updates
+
+    def bulk_row_updates(self, rows, updates):
+        """The type's fibres, for the cables that have none yet."""
+        if not updates.get("cable_type_id"):
+            return {}
+        fibres = CableType.objects.get(pk=updates["cable_type_id"]).fiber_count
+        if fibres is None:
+            return {}
+        return {c.pk: {"fiber_count": fibres} for c in rows
+                if c.fiber_count is None and str(c.cable_type_id) != str(updates["cable_type_id"])}
 
     @action(detail=False, methods=["post"], url_path="bulk-create")
     def bulk_create(self, request):

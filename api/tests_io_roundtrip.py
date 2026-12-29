@@ -15,6 +15,7 @@ from api.models import (
     VLAN,
     VRF,
     Cable,
+    CableType,
     Circuit,
     Cluster,
     ClusterType,
@@ -331,6 +332,23 @@ class ApiRuleTests(_Case):
         self.assertEqual(res["created"], 0)
         self.assertEqual(res["errors"][0]["error"], "a: Both ends need at least one port.")
         self.assertFalse(Cable.objects.filter(label="orphan").exists())
+
+    def test_cable_type_and_medium(self):
+        """A file's ``type`` column is the medium; ``cable_type`` names the type."""
+        t = CableType.objects.create(tenant=self.tenant, name="Cat6A patch", medium="cat6a")
+        c = Cable.objects.create(tenant=self.tenant, type="cat5e", label="c")
+        res = self.load("cable", f"id,type,label\n{c.pk},cat6,c\n")
+        self.assertEqual((res["updated"], res["errors"]), (1, []))
+        c.refresh_from_db()
+        self.assertEqual(c.type, "cat6")
+        res = self.load("cable", f"id,cable_type,label\n{c.pk},Cat6A patch,c\n")
+        self.assertEqual((res["updated"], res["errors"]), (1, []))
+        c.refresh_from_db()
+        self.assertEqual((c.cable_type_id, c.type), (t.pk, "cat6a"))
+        self.assertIn("Cat6A patch", self.export("cable"))
+        res = self.load("cable", f"id,type,label\n{c.pk},cat6,c\n")
+        self.assertEqual(res["updated"], 0)
+        self.assertTrue(res["errors"])
 
 
 class SiteScopedNaturalKeyTests(_Case):

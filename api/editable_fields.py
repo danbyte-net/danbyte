@@ -63,6 +63,7 @@ DCIM_CHOICE_KEYS: dict[tuple[str, str], str] = {
     ("api.frontport", "type"): "front_port_types",
     ("api.rearport", "type"): "front_port_types",
     ("api.cable", "type"): "cable_types",
+    ("api.cabletype", "medium"): "cable_types",
     ("api.device", "airflow"): "airflow",
     ("api.devicetype", "airflow"): "airflow",
     ("api.device", "cooling_method"): "cooling_method",
