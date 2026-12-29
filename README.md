@@ -10,6 +10,7 @@
 [![Reddit](https://img.shields.io/badge/Reddit-r%2Fdanbyte-FF4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/danbyte)
 [![Docs](https://img.shields.io/badge/docs-read-0ea5e9)](docs/index.md)
 [![License](https://img.shields.io/badge/license-Apache_2.0-0ea5e9)](LICENSE)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18965/badge)](https://www.bestpractices.dev/projects/18965)
 [![Django](https://img.shields.io/badge/Django-5.2_LTS-092e20)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.13-3776ab)](https://www.python.org/)
 
