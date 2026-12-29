@@ -20,6 +20,7 @@ import {
 } from "@/lib/rack-mount"
 import type { RackMountInfo } from "@/lib/rack-mount"
 
+import type { Mounting } from "../floorplan/mounting"
 import { raisedContains } from "../floorplan/raised-floor-shape"
 import type { SceneLook } from "./rack-kit-math"
 import type { ScenePathway, SceneCord, SceneWay } from "./way-geometry"
@@ -170,6 +171,16 @@ export interface SceneTile {
    * view (by hand, or at the same place of an aligned floor plan). */
   riser?: boolean
   riser_to?: { id: string; floor_plan: string }[]
+  /** How it hangs (floorplan/mounting.ts, mount-pose.ts); absent or
+   * "floor" stands. */
+  mount?: Mounting["mount"]
+  mount_height_mm?: number | null
+  mount_drop_mm?: number | null
+  mount_tray?: string | null
+  mount_side?: Mounting["mount_side"]
+  mount_tilt?: number
+  /** Worked out by the server from the mounting; null on the floor. */
+  height_above_floor_mm?: number | null
 }
 
 /** A tile's name as the room writes it: its label, else what it links
