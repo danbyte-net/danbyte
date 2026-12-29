@@ -106,9 +106,7 @@ export function RackLoops({
   const hovered = hover ? (tubes[hover.index] as LoopTube | undefined) : null
   const isFaded = (id: string) =>
     all != null || (covering.has(id) && id !== hovered?.cableId)
-  const fadedRef = useRef(isFaded)
   useLayoutEffect(() => {
-    fadedRef.current = isFaded
     const g = built?.geometry
     if (!g) return
     g.clearGroups()
