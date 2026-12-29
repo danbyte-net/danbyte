@@ -144,6 +144,90 @@ HIDDEN = [
     ("x " * 300, MASK),
 ]
 
+#: One secret in every line. It must be gone, whatever else is.
+ANYWHERE = """\
+http header Authorization Basic SECRET
+header X-Auth Bearer SECRET
+header X-Auth-Token SECRET
+Authorization: Basic SECRET
+Authorization: SECRET
+ url-header "Authorization: Bearer SECRET"
+alias exec go sshpass -p SECRET ssh bob@192.0.2.1
+alias exec go sshpass -pSECRET ssh bob@192.0.2.1
+alias exec go sshpass -p 'SECRET' ssh x
+ action 1.0 cli command "username bob secret SECRET"
+alias exec x "enable password SECRET"
+bash curl -u bob:SECRET https://example.com/
+bash snmpwalk -v2c -c SECRET 192.0.2.1
+username bob algorithm-type scrypt secret SECRET
+username bob sshkey SECRET
+enable password SECRET encrypted
+aaa-server T host 192.0.2.1 key SECRET
+ key SECRET
+ldap-login-password SECRET
+failover key SECRET
+crypto isakmp key SECRET hostname x
+tunnel-group 192.0.2.1 ipsec-attributes ikev1 pre-shared-key SECRET
+snmp-server host 192.0.2.1 informs version 3 priv SECRET
+snmp-server host 192.0.2.1 version 2c SECRET
+snmp-server host 192.0.2.1 use-vrf management version 2c SECRET
+snmp-server community-name SECRET
+snmp-server mib community-map SECRET context x
+snmp-server v3 user bob auth sha SECRET
+snmp-server host outside 192.0.2.1 poll community SECRET
+snmp-server 192.0.2.1 community SECRET
+ip http client password 7 SECRET
+ip ftp password 7 SECRET
+wlan passphrase SECRET
+ passphrase ascii SECRET
+ authentication mode wpa2 SECRET
+neighbor 192.0.2.1 ebgp authentication password SECRET
+authentication mode md5 SECRET
+authentication mode text SECRET
+ ospf authentication-mode md5 1 cipher SECRET
+ vrrp vrid 1 authentication-mode simple SECRET
+ authentication-mode simple cipher SECRET
+ bfd authentication keyed-sha1 1 SECRET
+ ip rip authentication text SECRET
+ ip pim neighbor authentication SECRET
+ l2tp tunnel password 7 SECRET
+ set snmp-community SECRET
+ cts manual sap pmk SECRET modes
+ dot1x credentials x password SECRET
+mka policy x key SECRET
+macsec cak SECRET
+ key-octet-string 7 SECRET cryptographic-algorithm AES_128_CMAC
+crypto pki trustpoint x password SECRET
+ otp SECRET
+ enrollment url http://u:SECRET@192.0.2.1
+ set auth-password-l1 ENC SECRET
+ set wifi-passphrase SECRET
+ radius-server secret SECRET
+ community SECRET view all
+ community "SECRET" hash2 access-permissions r
+/snmp community add name=SECRET
+/user add name=bob password=SECRET
+wireless wpa2 key SECRET
+sntp authentication-key 1 md5 SECRET
+ntp authentication-key-id 1 cipher SECRET
+ eigrp authentication SECRET
+ security-association esp auth sha1 SECRET
+ ip ospf 1 message-digest-key 1 md5 SECRET
+ area 1 virtual-link 192.0.2.1 authentication-key SECRET
+ area 1 virtual-link 192.0.2.1 message-digest-key 1 md5 0 SECRET
+snmp-agent usm-user v3 bob grp authentication-mode sha SECRET privacy-mode aes128 SECRET
+snmp-agent usm-user version v3 bob authentication-mode sha cipher SECRET
+ ap-group x wep SECRET
+ radius-common-pw SECRET
+ passwort SECRET
+ aaa authentication x password SECRET
+ hsrp 1 authentication SECRET
+ authentication SECRET
+ preempt authentication text SECRET
+ priv SECRET
+ auth SECRET
+"""
+
 #: Lines that stay as they are, and may be written in a rule.
 SHOWN = [
     "service password-encryption", "no ip http server", "ntp server 192.0.2.1 prefer",
@@ -164,7 +248,8 @@ SHOWN = [
     " neighbor 192.0.2.9 send-community both", " set community 65000:100 additive",
     " match community 10", "ip community-list standard CUST permit 65000:100",
     "snmp-server group OPS v3 priv read ALL", "snmp-server group OPS v3 priv",
-    " authentication mode md5", " authentication-mode aaa", "snmp-server location Hall 2",
+    " authentication mode md5", "aaa authorization exec default local",
+    "ip http authentication local", "license boot level network-basic", " level basic rate 1", " authentication-mode aaa", "snmp-server location Hall 2",
     "snmp-server enable traps snmp authentication linkdown linkup",
     "set policy-options community CUST members 65000:100",
     "set system services ssh root-login deny", "set system login password minimum-length 12",
@@ -182,6 +267,18 @@ class MaskTests(SimpleTestCase):
                 self.assertEqual(mask_line(line), shown)
                 for secret in (S, HASH5, HASH9, JUNOS9, TYPE7, HEX):
                     self.assertNotIn(secret, mask_line(line))
+
+    def test_one_secret_in_every_line(self):
+        lines = [line.replace("SECRET", S) for line in ANYWHERE.splitlines()]
+        lines += [line for line, _shown in HIDDEN if S in line]
+        self.assertGreater(len(lines), 100)
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertIn(S, line)
+                self.assertNotIn(S, mask_line(line))
+                self.assertEqual(secret_lines(line), [1])
+        # And in a whole text, whichever line comes before.
+        self.assertNotIn(S, mask_text("\n".join(lines)))
 
     def test_ordinary_lines_stay(self):
         for line in SHOWN:

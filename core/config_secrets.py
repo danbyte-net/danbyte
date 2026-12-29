@@ -71,8 +71,14 @@ _PREFIX = frozenset({
     "sha-256", "sha-384", "sha-512", "hmac-md5", "hmac-sha-1", "hmac-sha-256",
     "des", "des56", "3des", "aes", "aes128", "aes192", "aes256", "aes-128", "aes-192",
     "aes-256", "128", "192", "256",
-    "key", "key-string", "password", "secret", "local", "remote",
+    "key", "key-string", "password", "secret", "local", "remote", "basic", "bearer", "digest",
 })
+#: Commands that get a password as an option.
+_COMMANDS = {
+    "sshpass": ("-p",), "curl": ("-u", "--user", "--proxy-user"),
+    "snmpget": ("-c", "-A", "-X"), "snmpwalk": ("-c", "-A", "-X"),
+    "snmpbulkwalk": ("-c", "-A", "-X"), "snmpset": ("-c", "-A", "-X"),
+    "snmptrap": ("-c", "-A", "-X")}
 #: These come with a value of their own: ``level 15``, ``address 192.0.2.1``.
 _PAIRS = frozenset({"level", "address", "hostname"})
 _COMMUNITY_PREFIX = frozenset({"read", "write", "read-only", "read-write", "name"})
@@ -174,6 +180,11 @@ def _words(line: str) -> list[tuple[int, int]]:
     out = []
     for m in _TOKEN.finditer(line):
         start, end = m.span()
+        inside = line[start + 1:end - 1]
+        if line[start] in "\"'" and " " in inside and _Line(inside).first() is not None:
+            # A command in quotes, such as "enable secret x".
+            out += [(start + 1 + a, start + 1 + b) for a, b in _words(inside)]
+            continue
         if line[start] not in "\"'" or ":" in line[start:end] or "=" in line[start:end]:
             at = start
             for i in range(start, end):
@@ -259,6 +270,12 @@ class _Line:
             return self._host(i + 1)
         if word == "trap" and _is_address(rest[0]) and len(rest) > 1 and self._snmp(i):
             return i + 2
+        if word in _COMMANDS:
+            return self._option(i, _COMMANDS[word])
+        if word == "bearer" or word in ("basic", "authorization") and self._header(i):
+            return self._after(i + 1)
+        if "header" in low[:i] and word.startswith(("x-auth", "auth")):
+            return self._after(i + 1)
         if word == "authentication":
             return self._authentication(i)
         if word in ("authentication-mode", "privacy-mode", "auth-mode"):
@@ -273,6 +290,21 @@ class _Line:
         if not _names_secret(self.raw(i)) or self._harmless(i, word, rest):
             return None
         return self._after(i + 1, "community" in word)
+
+    def _header(self, i: int) -> bool:
+        """Whether word ``i`` is in a header of a web request."""
+        return self.raw(i).endswith(":") or any(
+            "header" in w or "auth" in w for w in self.low[:i])
+
+    def _option(self, i: int, options: tuple[str, ...]) -> int | None:
+        """What a command gets a password with: ``sshpass -p X`` or ``-pX``."""
+        for j in range(i + 1, len(self.low)):
+            raw = self.raw(j).strip("\"'")
+            if raw in options:
+                return j + 1 if j + 1 < len(self.low) else None
+            if raw.startswith(options):
+                return j
+        return None
 
     def _snmp(self, i: int) -> bool:
         return bool(self.under & _SNMP) or any("snmp" in w for w in self.low[:i])
