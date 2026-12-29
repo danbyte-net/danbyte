@@ -20,6 +20,7 @@ import {
 } from "@/components/model-viewer-menus"
 import type { BayMenuAt, PortMenuAt } from "@/components/model-viewer-menus"
 import type {
+  CameraAim,
   DeviceFloorPose,
   FacePort,
   Model3DEffective,
@@ -69,7 +70,7 @@ import {
 } from "./viewer-stage"
 import type { ViewPreset } from "./viewer-stage"
 import { upInModel } from "./bay-label"
-import { modelTiltsToBottom, turnJoints } from "./joints"
+import { modelTiltsToBottom, poseAim, turnJoints } from "./joints"
 import { HungStand, hungPose } from "./viewer-mount"
 import { modelTargetM } from "./world"
 
@@ -229,25 +230,30 @@ function Fitted({
     [poseKey]
   )
   const iso = !open && !isFaceView(view.preset)
-  const shown = useMemo(
-    () =>
-      open
-        ? viewShot(entry.scene!, fitMatrix(fit), open, (root) =>
-            turnJoints(root, pose)
-          )
-        : null,
-    [entry.scene, fit, open, pose]
-  )
   const uHeight = props.sizeMm?.u_height ?? 0
-  const hung = useMemo(
+  const hanging = useMemo(
     () =>
-      iso && pose
+      pose
         ? hungPose(pose, size, {
             u_height: uHeight,
             toBottom: modelTiltsToBottom(entry.scene!, upInModel(fit.rotation)),
           })
         : null,
-    [iso, pose, size, uHeight, entry.scene, fit]
+    [pose, size, uHeight, entry.scene, fit]
+  )
+  const hung = iso ? hanging : null
+  const aim = useMemo(
+    () => poseAim(entry.scene!, fit.rotation, pose, hanging?.matrix ?? null),
+    [entry.scene, fit, pose, hanging]
+  )
+  const shown = useMemo(
+    () =>
+      open
+        ? viewShot(entry.scene!, fitMatrix(fit), open, (root) =>
+            turnJoints(root, aim)
+          )
+        : null,
+    [entry.scene, fit, open, aim]
   )
   const shadowKey = `${props.model.url}|${partsKey}`
   const stage = (key: string) => (
@@ -269,6 +275,7 @@ function Fitted({
             fit={fit}
             parts={parts}
             props={props}
+            aim={aim}
             pickers={pickers}
             leds={props.deviceId ? (leds[props.deviceId] ?? null) : undefined}
           />
@@ -305,11 +312,14 @@ export function FittedContent({
   fit,
   parts,
   props,
+  aim = null,
   pickers,
   leds,
   deviceId,
   onPortHover,
 }: {
+  /** What its joints are turned to; null is their rest. */
+  aim?: CameraAim | null
   entry: ModelEntry
   fit: ReturnType<typeof fittedModel>
   parts: readonly ReadyPart[]
@@ -362,7 +372,7 @@ export function FittedContent({
         pluggables={pluggables}
         deviceId={deviceId}
         serials={serials}
-        aim={props.pose}
+        aim={aim}
         overlay={
           pickBays
             ? (root, drawn) => (

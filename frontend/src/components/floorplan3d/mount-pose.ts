@@ -1,5 +1,6 @@
 import * as THREE from "three"
 
+import { cameraPose } from "../floorplan/camera-pose"
 import {
   deviceMountFrame,
   lieOf,
@@ -134,18 +135,27 @@ export function hungView(
   return { target: to.target.toArray(), position: to.position.toArray() }
 }
 
-/** Where every hanging tile's cone starts, by tile. */
+/** Where every hanging tile's cone starts, by tile: at the lens of a model
+ * that has one. */
 export function cameraEyes(
   scene: ScenePayload
 ): Map<string, [number, number, number]> {
   const out = new Map<string, [number, number, number]>()
   for (const t of scene.tiles) {
     const spot = mountSpot(scene, t)
-    if (spot)
-      out.set(
-        t.id,
-        cameraEye(spot, t.device ?? null, mountBody(t)).at.toArray()
-      )
+    if (!spot) continue
+    const dev = t.device
+    const lens =
+      dev?.camera?.lenses.some((l) => l.p) &&
+      cameraPose(scene, t, {
+        camera: dev.camera,
+        size_mm: dev,
+        u_height: dev.u_height,
+      }).lenses.at(0)
+    out.set(
+      t.id,
+      lens ? lens.eye : cameraEye(spot, dev ?? null, mountBody(t)).at.toArray()
+    )
   }
   return out
 }

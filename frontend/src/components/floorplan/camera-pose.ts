@@ -50,8 +50,10 @@ export function jointAngle(
 }
 
 /** Where a joint is: its aim, else its rest. */
-export const jointAt = (j: CameraJoint, aim: CameraAim): number =>
-  aim[AIM_FIELD[j.name]] ?? j.rest
+export const jointAt = (
+  j: Pick<CameraJoint, "name" | "rest">,
+  aim: CameraAim
+): number => aim[AIM_FIELD[j.name]] ?? j.rest
 
 /** The degrees every joint of a camera is at. */
 export function aimOf(
@@ -183,12 +185,12 @@ function floorFrame(room: FrameRoom, tile: FrameTile): Frame {
   }
 }
 
-/** A placed camera's lenses and joints in the room. */
-export function cameraPose(
+/** A placed camera's device in the room: its upright frame and drawn size. */
+export function cameraFrame(
   room: FrameRoom,
   tile: FrameTile,
   body: CameraBody
-): CameraPose {
+) {
   const spot = mountFrame(room, tile)
   const { local } = tileWorldPose(room.plan, tile)
   const size = cameraSize(body, local, !!spot)
@@ -199,6 +201,16 @@ export function cameraPose(
         size
       )
     : floorFrame(room, tile)
+  return { spot, size, frame }
+}
+
+/** A placed camera's lenses and joints in the room. */
+export function cameraPose(
+  room: FrameRoom,
+  tile: FrameTile,
+  body: CameraBody
+): CameraPose {
+  const { spot, size, frame } = cameraFrame(room, tile, body)
   const at = localCamera(body.camera, tile, size)
   const lying =
     !!spot &&

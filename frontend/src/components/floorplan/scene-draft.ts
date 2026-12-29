@@ -91,6 +91,10 @@ function draftTile(t: FloorPlanTile, base: SceneTile | undefined): SceneTile {
     aim_pan: t.aim_pan ?? null,
     aim_tilt: t.aim_tilt ?? null,
     aim_roll: t.aim_roll ?? null,
+    fov_deg: t.fov_deg,
+    fov_distance: t.fov_distance,
+    fov_direction: t.fov_direction,
+    fov_ptz: t.fov_ptz,
     ...(own || t.linked?.hidden
       ? {}
       : {

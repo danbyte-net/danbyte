@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest"
 
 import type { ModelView } from "@/lib/api"
 
-import { modelTiltsToBottom, turnJoints } from "./joints"
+import { modelTiltsToBottom, poseAim, turnJoints } from "./joints"
+import { viewDirection } from "../floorplan/hand-view"
 import { openPose } from "./view-motion"
 import { PartRig, rigOf, viewShot } from "./part-rig"
 import { hungPose } from "./viewer-mount"
@@ -194,5 +195,37 @@ describe("hungPose", () => {
     const h = hungPose({ mount: "tray", mount_side: "under" }, size)!
     expect(h.plate).toBeNull()
     expect(h.below).toBe(true)
+  })
+})
+
+describe("a view set by hand, on the device's page", () => {
+  const size: [number, number, number] = [0.1, 0.1, 0.06]
+  // +Z out of the mounting is the front: stood upright it looks -Z.
+  const upright = new THREE.Euler(0, Math.PI, 0)
+
+  it.each([
+    [{ mount: "ceiling" as const }, { turn: 120, down: 40 }],
+    [
+      { mount: "tray" as const, mount_tilt: 20 },
+      { turn: 300, down: 50 },
+    ],
+    [{ mount: "wall" as const }, { turn: 30, down: 35 }],
+    [{ mount: "floor" as const }, { turn: 330, down: 10 }],
+  ])("turns the model to it: %o", (mount, view) => {
+    const root = camera()
+    const h = hungPose(mount, size, { u_height: 0, toBottom: true })
+    const aim = poseAim(root, upright, { ...mount, view }, h?.matrix ?? null)
+    turnJoints(root, aim)
+    const look = new THREE.Vector3(...pose(root, "fov").y).applyEuler(upright)
+    if (h) look.transformDirection(h.matrix)
+    // Within what the tilt (0 to 60) allows.
+    expect(look.dot(new THREE.Vector3(...viewDirection(view)))).toBeGreaterThan(
+      0.99
+    )
+  })
+
+  it("is the plan's own aim without one", () => {
+    const own = { mount: "ceiling" as const, aim_pan: 12, view: null }
+    expect(poseAim(camera(), upright, own, null)).toMatchObject({ aim_pan: 12 })
   })
 })

@@ -2200,6 +2200,7 @@ export function FloorPlanEditor({
             roles={roles.data?.results ?? []}
             openTile={openTile}
             coverage={areaCoverage}
+            views={camViews}
             onShowTrayCables={(tid, at) =>
               canvasApi.current?.showTrayCables?.(tid, at)
             }

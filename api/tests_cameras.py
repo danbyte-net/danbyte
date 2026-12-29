@@ -1,6 +1,8 @@
 """Cameras (api/cameras.py): a type's lenses from its YAML, the joints and
 lenses of a 3D model, the aim of one on a floor plan - its limits, bulk saves
 and copies - and its pose on the device's page."""
+import math
+
 import yaml
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -17,7 +19,16 @@ from .model_3d import validate_glb
 from .model_anchors import far_mismatches, scan
 from .model_pack import apply_camera
 from .model_pack_check import field_findings
-from .models import Device, DeviceRole, DeviceType, FloorPlan, FloorPlanTile, Rack, Site
+from .models import (
+    Device,
+    DeviceRole,
+    DeviceType,
+    FloorPlan,
+    FloorPlanTile,
+    FloorPlanWall,
+    Rack,
+    Site,
+)
 from .tests_model_anchors import OUT_FRONT, model
 from .tests_mounting import _Mounted
 
@@ -288,9 +299,35 @@ class DevicePageTests(_Camera):
         self.ok({"mount": "ceiling", "mount_drop_mm": 300, "aim_tilt": 10})
         self.assertEqual(self.pose(), {
             "mount": "ceiling", "mount_side": "under", "mount_drop_mm": 300, "mount_tilt": 0,
-            "aim_pan": None, "aim_tilt": 10, "aim_roll": None})
+            "aim_pan": None, "aim_tilt": 10, "aim_roll": None,
+            "view": None})
         self.tile.delete()
         self.assertIsNone(self.pose())
+
+    def test_a_view_set_by_hand_is_told_from_the_front(self):
+        """Its page has no plan: the direction is from the mounting's front."""
+        cell = self.plan.cell_mm
+        self.ok({"mount": "ceiling", "orientation": 90, "fov_deg": 60,
+                 "fov_direction": 180, "fov_distance": 10})
+        view = self.pose()["view"]
+        self.assertEqual(view["turn"], 90)
+        down = math.degrees(math.atan2(self.plan.ceiling_mm, 5 * cell))
+        self.assertAlmostEqual(view["down"], down, places=1)
+        # Out of the wall, whichever way its tile was drawn.
+        FloorPlanWall.objects.create(floor_plan=self.plan, points=[[0, 1], [12, 1]])
+        self.ok({"mount": "wall"})
+        self.assertEqual(self.pose()["view"]["turn"], 0)
+        # The same place from the tray's two sides.
+        turns = {}
+        for side in ("left", "right"):
+            self.ok({"mount": "tray", "mount_tray_id": str(self.tray.id), "mount_side": side})
+            turns[side] = self.pose()["view"]["turn"]
+        self.assertEqual(abs(turns["left"] - turns["right"]), 180)
+        # All round, or the lens's own view: nothing to turn to.
+        self.ok({"fov_ptz": True})
+        self.assertIsNone(self.pose()["view"])
+        self.ok({"fov_ptz": False, "fov_deg": None})
+        self.assertIsNone(self.pose()["view"])
 
     def test_a_reader_without_the_plan_gets_none(self):
         self.ok({"mount": "ceiling", "aim_tilt": 10})

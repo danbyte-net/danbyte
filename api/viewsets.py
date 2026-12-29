@@ -16263,6 +16263,11 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "aim_pan": t.aim_pan,
                 "aim_tilt": t.aim_tilt,
                 "aim_roll": t.aim_roll,
+                # A view set by hand: the camera is turned to it.
+                "fov_deg": t.fov_deg,
+                "fov_distance": t.fov_distance,
+                "fov_direction": t.fov_direction,
+                "fov_ptz": t.fov_ptz,
                 "height_above_floor_mm": device_height_mm(t, src),
                 "riser": t.riser,
                 # The risers it reaches on other floors the reader may view

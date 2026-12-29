@@ -41,6 +41,7 @@ import { InstallModuleDialog } from "@/components/device-modules-pane"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Loading } from "@/components/loading"
+import { useCameraMode } from "@/lib/camera-mode"
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
@@ -127,6 +128,7 @@ import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
+import { aimedScene } from "@/components/floorplan/hand-view"
 import { isMounted } from "../floorplan/mounting"
 import { useLookThrough } from "./look-through"
 import { MountsLayer } from "./mount-hardware"
@@ -221,7 +223,7 @@ export interface SceneEdit {
     row: { kind: "wall" | "tray" | "area"; id: string } | null
   ) => void
   /** The selected tile's handles. */
-  handles: Omit<EditHandlesProps, "scene" | "views"> | null
+  handles: Omit<EditHandlesProps, "scene" | "views" | "view"> | null
 }
 
 /** The room's selection for a tile chosen on the plan. */
@@ -375,9 +377,10 @@ export default function FloorScene3D({
     () => (draft && saved.data ? draft(saved.data) : null),
     [saved.data, draft]
   )
-  const scene = drafted
-    ? { data: drafted, isError: saved.isError, error: saved.error }
-    : saved
+  // Cameras whose view is set by hand are turned to it.
+  const plain = drafted ?? saved.data
+  const data3d = useMemo(() => aimedScene(plain), [plain])
+  const scene = { data: data3d, isError: saved.isError, error: saved.error }
   const qc = useQueryClient()
   // At explode 0: the explode lifts each level's group in the frame loop
   // (level-explode-3d.tsx), so a slider step rebuilds nothing and leaves
@@ -462,6 +465,7 @@ export default function FloorScene3D({
   const navRef = useRef<NavApi | null>(null)
   const panelPlace = useRoomActionsPlace()
   view.canWalk = true
+  const mouseMode = useCameraMode()
   const walking = useSyncExternalStore(view.subscribe, () => view.walking)
   const walkLegendOpen = useWalkLegend()
   const [walkButton] = useState(() => ({
@@ -1079,7 +1083,9 @@ export default function FloorScene3D({
 
   const through = useLookThrough(
     scene.data,
-    edit ? edit.selectedId : (selection?.tileId ?? null)
+    edit ? edit.selectedId : (selection?.tileId ?? null),
+    view,
+    walking
   )
   const eyes = useMemo(
     () => (scene.data ? cameraEyes(scene.data) : undefined),
@@ -1461,16 +1467,20 @@ export default function FloorScene3D({
           {cameraViews.length > 0 && !through.on && (
             <CameraFanMeshes plan={plan} views={cameraViews} eyes={eyes} />
           )}
-          {edit?.handles && !through.on && (
-            <Suspense fallback={null}>
-              <EditHandles
-                key={edit.handles.tile.id}
-                scene={data}
-                views={cameraViews}
-                {...edit.handles}
-              />
-            </Suspense>
-          )}
+          {edit?.handles &&
+            !through.on &&
+            !walking &&
+            mouseMode === "select" && (
+              <Suspense fallback={null}>
+                <EditHandles
+                  key={edit.handles.tile.id}
+                  scene={data}
+                  view={view}
+                  views={cameraViews}
+                  {...edit.handles}
+                />
+              </Suspense>
+            )}
           {areas.map((a) => (
             <AreaFloorMesh
               key={a.id}

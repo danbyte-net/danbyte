@@ -191,6 +191,11 @@ export interface SceneTile {
   aim_pan?: number | null
   aim_tilt?: number | null
   aim_roll?: number | null
+  /** A view set by hand (hand-view.ts). */
+  fov_deg?: number | null
+  fov_distance?: number | null
+  fov_direction?: number | null
+  fov_ptz?: boolean
   /** Worked out by the server from the mounting; null on the floor. */
   height_above_floor_mm?: number | null
 }

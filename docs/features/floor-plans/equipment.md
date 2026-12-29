@@ -140,13 +140,13 @@ the lens, where the camera is [mounted](#mounting) and how it is aimed. 2D and 3
 |---|---|
 | **Aim** | **Turn**, **Tilt** and **Rotate**, as far as the camera itself can. **Reset** puts it back as it comes |
 | **Reach** | How far the view is drawn, 20 m when empty |
-| **Set by hand** | Your own direction and angle, or a full circle with **PTZ**, instead of the lens. **Use the lens** goes back |
+| **Set by hand** | Your own direction, angle and reach, or a full circle with **PTZ**, instead of the lens. The camera turns to it. **Use the lens** goes back |
 
 **Front faces** says how the camera is fixed, and **Turn** turns it from there. With both at the start, a
 camera under a ceiling looks to the tile's front, and one on a wall straight out of the wall.
 
-A camera without a lens has a direction, an angle and a reach. A view that was set by hand before stays
-as it is.
+A camera without a lens has a direction, an angle and a reach. A new one looks to the tile's front, 90°
+wide and 3 cells far. A view that was set by hand before stays as it is.
 
 To see the room as the camera does, select it in [3D](3d.md#edit) and press **Look through**. ++esc++ or
 **Back** ends it.

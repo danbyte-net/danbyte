@@ -1,7 +1,9 @@
 import * as THREE from "three"
 
-import type { CameraAim } from "@/lib/api"
+import type { CameraAim, DeviceFloorPose } from "@/lib/api"
 import { AIM_FIELD, JOINTS } from "@/components/floorplan/camera-pose"
+import { aimToward, viewDirection } from "@/components/floorplan/hand-view"
+import type { Turnable } from "@/components/floorplan/hand-view"
 
 import { whileClosed } from "./part-rig"
 
@@ -45,6 +47,66 @@ export function modelTiltsToBottom(
   return lens.length > 0 && lens[0].dot(up) < -0.1
 }
 
+/** The joints and lens of a camera's model, standing upright (`rotation`,
+ * the fit's) with every joint at 0. */
+function turnableModel(
+  scene: THREE.Object3D,
+  rotation: THREE.Euler
+): Turnable | null {
+  const root = scene.clone(true)
+  turnJoints(root, { aim_pan: 0, aim_tilt: 0, aim_roll: 0 })
+  root.updateMatrixWorld(true)
+  const upright = (o: THREE.Object3D, v: THREE.Vector3) =>
+    v.transformDirection(o.matrixWorld).applyEuler(rotation).toArray()
+  const joints: Turnable["joints"][number][] = []
+  let look: Turnable["look"] | null = null
+  root.traverse((o) => {
+    const { gltfName, ...data } = o.userData
+    if (typeof gltfName !== "string") return
+    if (!look && /^fov(:|$)/.test(gltfName))
+      look = upright(o, new THREE.Vector3(0, 1, 0))
+    const name = JOINTS.find((j) => gltfName === `joint:${j}`)
+    const axis = name && axisOf(data.danbyte_axis)
+    if (axis)
+      joints.push({
+        name,
+        a: upright(o, axis),
+        min: Number(data.danbyte_min) || 0,
+        max: Number(data.danbyte_max) || 0,
+        endless: !!data.danbyte_endless,
+        rest: Number(data.danbyte_rest) || 0,
+      })
+  })
+  return look && joints.length ? { joints, look } : null
+}
+
+/** The aim of a device's model on its own page: as set on the floor plan, or
+ * turned to the view set by hand there. `frame` stands the upright device
+ * as it hangs; null when it stands on the floor. */
+export function poseAim(
+  scene: THREE.Object3D,
+  rotation: THREE.Euler,
+  pose: DeviceFloorPose | null,
+  frame: THREE.Matrix4 | null
+): CameraAim | null {
+  const cam = pose?.view ? turnableModel(scene, rotation) : null
+  if (!pose?.view || !cam) return pose
+  const to = new THREE.Vector3(...viewDirection(pose.view))
+  if (frame) to.transformDirection(frame.clone().invert())
+  return aimToward(cam, pose, to.toArray())
+}
+
+/** An axis as the file names it (`z`, `-x`), or null. */
+function axisOf(raw: unknown): THREE.Vector3 | null {
+  const name = String(raw ?? "").replace(/^\+/, "")
+  const axis = AXES[name.replace(/^-/, "")] as
+    [number, number, number] | undefined
+  if (!axis) return null
+  return new THREE.Vector3(...axis).multiplyScalar(
+    name.startsWith("-") ? -1 : 1
+  )
+}
+
 /** Turns the joints of `root` to `aim`; without one, to their rest. False
  * when it has none. */
 export function turnJoints(
@@ -57,16 +119,14 @@ export function turnJoints(
     if (typeof data.gltfName !== "string") return
     const joint = JOINTS.find((j) => data.gltfName === `joint:${j}`)
     if (!joint) return
-    const name = String(data.danbyte_axis ?? "").replace(/^\+/, "")
-    const axis = AXES[name.replace(/^-/, "")] as
-      [number, number, number] | undefined
+    const axis = axisOf(data.danbyte_axis)
     if (!axis) return
     const deg = Number(aim?.[AIM_FIELD[joint]] ?? data.danbyte_rest ?? 0) || 0
     // As the file has it: every turn starts from there.
     data.jointBase ??= o.quaternion.toArray()
     const turn = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(...axis),
-      THREE.MathUtils.degToRad(name.startsWith("-") ? -deg : deg)
+      axis,
+      THREE.MathUtils.degToRad(deg)
     )
     found.push({
       node: o,

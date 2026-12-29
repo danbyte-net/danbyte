@@ -17134,8 +17134,18 @@ export interface CameraAim {
   aim_roll?: number | null
 }
 
+/** Degrees clockwise of the device's front, and below level to the middle
+ * of its reach. */
+export interface HandView {
+  turn: number
+  down: number
+}
+
 /** How a placed device hangs and is aimed (a device's `floor_pose`). */
 export interface DeviceFloorPose extends CameraAim {
+  /** Where a view set by hand is, which the camera is turned to; null when
+   * its lens says what it sees. */
+  view?: HandView | null
   mount?: FloorTileMount
   mount_side?: FloorTileMountSide
   mount_drop_mm?: number | null

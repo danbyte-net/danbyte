@@ -96,8 +96,9 @@ export const FOV_DEG = 90
 export const FOV_REACH = 3
 
 /** The field of view set by hand on the tile: its angle, or a full ring. */
-export const fovByHand = (t: FloorPlanTile): boolean =>
-  t.fov_deg != null || t.fov_ptz
+export const fovByHand = (
+  t: Partial<Pick<FloorPlanTile, "fov_deg" | "fov_ptz">>
+): boolean => t.fov_deg != null || !!t.fov_ptz
 
 /** The lenses a camera is drawn with: its device's, unless its field of
  * view is set by hand. */
@@ -106,7 +107,15 @@ export const lensesOf = (t: FloorPlanTile) =>
 
 /** A camera's own field of view on the plan. One nobody has set looks the
  * way its front does. */
-export function tileFov(t: FloorPlanTile): {
+export function tileFov(
+  t: Pick<FloorPlanTile, "orientation"> &
+    Partial<
+      Pick<
+        FloorPlanTile,
+        "fov_deg" | "fov_distance" | "fov_direction" | "fov_ptz"
+      >
+    >
+): {
   deg: number
   distance: number
   direction: number

@@ -89,7 +89,10 @@ export function TileInspector({
   onDelete,
   onOpenContents,
   gesture,
+  bearing,
 }: {
+  /** The way a camera's lens looks now (plan degrees). */
+  bearing?: number
   /** Makes a slider's drag one undo step. */
   gesture?: EditGesture
   tile: FloorPlanTile
@@ -313,6 +316,7 @@ export function TileInspector({
         <FovFields
           tile={tile}
           cellMm={cellMm}
+          bearing={bearing}
           onChange={onChange}
           gesture={gesture}
         />

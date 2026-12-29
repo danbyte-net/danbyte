@@ -6,7 +6,7 @@ import { Slider } from "@/components/ui/slider"
 import { cn } from "@/lib/utils"
 
 import { AIM_FIELD, jointAngle, jointAt } from "./camera-pose"
-import { LENS_REACH_M, lensesOf, tileFov } from "./camera-view"
+import { LENS_REACH_M, fovByHand, lensesOf, tileFov } from "./camera-view"
 
 /** A drag of a slider: its edits between the two are one undo step. */
 export interface EditGesture {
@@ -26,7 +26,8 @@ const JOINT_LABEL: Record<CameraJoint["name"], string> = {
 }
 
 /** The aim of a camera whose model turns: only the joints it has, within
- * their limits. */
+ * their limits. With a view set by hand the camera is turned to that
+ * (hand-view.ts), so there is nothing to aim. */
 export function AimFields({
   tile,
   onChange,
@@ -38,6 +39,8 @@ export function AimFields({
 }) {
   const joints = tile.linked?.camera?.joints ?? []
   if (!joints.length) return null
+  if (tile.linked?.camera?.lenses.length && fovByHand(tile) && !tile.fov_ptz)
+    return null
   const aimed = joints.some((j) => tile[AIM_FIELD[j.name]] != null)
   return (
     <div className="grid gap-3" data-part="aim">
@@ -85,23 +88,26 @@ export function FovFields({
   cellMm,
   onChange,
   gesture,
+  bearing,
 }: {
   tile: FloorPlanTile
   cellMm: number
+  /** The way its lens looks now (plan degrees): where a view set by hand
+   * starts. */
+  bearing?: number
   onChange: Change
   gesture?: EditGesture
 }) {
   const camera = lensesOf(tile)
   const hasLens = !!tile.linked?.camera?.lenses.length
   const fov = tileFov(tile)
+  const cells = camera
+    ? (tile.fov_distance ?? Math.round((LENS_REACH_M * 1000) / cellMm))
+    : fov.distance
   const reach = (
     <FovSlider
       label="Reach"
-      value={
-        camera
-          ? (tile.fov_distance ?? Math.round((LENS_REACH_M * 1000) / cellMm))
-          : (fov.distance ?? 3)
-      }
+      value={cells}
       min={1}
       max={50}
       limit={FOV_DISTANCE_LIMIT}
@@ -127,8 +133,8 @@ export function FovFields({
                         360,
                         Math.max(10, Math.round(camera.lenses[0].h))
                       ),
-                      fov_direction: tile.orientation,
-                      fov_distance: tile.fov_distance ?? 3,
+                      fov_direction: bearing ?? tile.orientation,
+                      fov_distance: cells,
                     }
                   : {
                       fov_deg: null,
@@ -189,13 +195,16 @@ export function FovFields({
             {!tile.fov_ptz && (
               <FovSlider
                 label="Angle"
-                value={fov.deg ?? 90}
+                value={fov.deg}
                 min={10}
                 max={360}
                 step={5}
                 unit="°"
                 gesture={gesture}
-                onChange={(v) => onChange({ fov_deg: v })}
+                // With the direction it is drawn at, so that it stays.
+                onChange={(v) =>
+                  onChange({ fov_deg: v, fov_direction: fov.direction })
+                }
               />
             )}
             {reach}
