@@ -12665,10 +12665,62 @@ class FloorPlanTray(TimestampedModel):
         null=True, blank=True,
         help_text="How many cables the run holds. Blank: no limit is known.",
     )
+    width_mm = models.PositiveSmallIntegerField(
+        "width (mm)", null=True, blank=True,
+        validators=[MinValueValidator(20), MaxValueValidator(3000)],
+        help_text="Between its sides, in millimetres. Blank: not known, drawn as 200.",
+    )
+    side_height_mm = models.PositiveSmallIntegerField(
+        "side height (mm)", null=True, blank=True,
+        validators=[MinValueValidator(10), MaxValueValidator(1000)],
+        help_text="How high its sides are, in millimetres. Blank: not known, drawn as 80.",
+    )
+    # The lanes across it (api/tray_lanes.py). They belong to the whole run of
+    # joined trays; ``lanes`` lists the ones this tray has, with their width
+    # here, where that is not simply all of them: [{"id", "width_mm"}, ...].
+    lane_set = models.ForeignKey(
+        "TrayLaneSet", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="trays",
+    )
+    lanes = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+    )
+    # Drawn against the way its run is followed: left and right are the
+    # other way round (api/tray_runs.py). Set when it gets its lanes.
+    lanes_reversed = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["name"]
         indexes = [models.Index(fields=["floor_plan"])]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TrayLaneSet(TimestampedModel):
+    """The lanes of a run of cable trays, from left to right, and the cables
+    somebody put in one by hand. One set serves every tray of the run
+    (``FloorPlanTray.lane_set``), so a cable keeps its lane along all of it.
+    ``api/tray_lanes.py`` reads and writes both lists; their shapes are at
+    the top of ``api/tray_lay.py``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="tray_lane_sets"
+    )
+    site = models.ForeignKey(
+        Site, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="tray_lane_sets",
+    )
+    name = models.CharField(max_length=128)
+    lanes = models.JSONField(default=list, blank=True)
+    # [{"cable", "tray" (null: the whole run), "lane" (null: by itself),
+    #   "bundle"}, ...]
+    placed = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = [natural("name"), "created_at"]
+        indexes = [models.Index(fields=["tenant", "site"])]
 
     def __str__(self) -> str:
         return self.name

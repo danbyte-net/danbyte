@@ -211,6 +211,7 @@ AUDITED_MODELS = [
     "api.SiteMarker",
     "api.SiteMapOutline",
     "api.FloorPlanTray",
+    "api.TrayLaneSet",
     "api.FloorPlanRaisedFloorArea",
     "api.FloorPlanWall",
     "api.FloorPlanArea",

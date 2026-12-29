@@ -256,6 +256,7 @@ IO_SYSTEMS = importlib.import_module("auth_api.migrations.0073_site_roles_io_sys
 ONCALL = importlib.import_module("auth_api.migrations.0083_site_roles_oncall_teams")
 PROBLEMS = importlib.import_module("auth_api.migrations.0084_site_roles_problem_rules")
 CABLE_TYPES = importlib.import_module("auth_api.migrations.0085_site_roles_cable_types")
+TRAY_LANES = importlib.import_module("auth_api.migrations.0086_site_roles_tray_lanes")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -377,7 +378,8 @@ class SiteRoleUpgradeTests(TestCase):
             | set(DELIVERIES.NEW_TYPES)
             | set(BLUEPRINTS.NEW_TYPES)
             | set(STATIONS.NEW_TYPES)
-            | set(IO_SYSTEMS.NEW_TYPES),
+            | set(IO_SYSTEMS.NEW_TYPES)
+            | set(TRAY_LANES.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
@@ -1197,7 +1199,7 @@ class SiteRoleCableUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         made = assemble_site_role(self.tenant, "editor", [self.site_a], name="N")
         edit = next(p for p in made if p.name == "N - site edit")
         self.assertIn("cable", edit.object_types)
-        self.assertLessEqual(set(edit.object_types), IO_SYSTEMS.KNOWN | {"site"})
+        self.assertLessEqual(set(edit.object_types), TRAY_LANES.KNOWN | {"site"})
         made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
         self.assertIn("cable", made[0].object_types)
 
@@ -1326,6 +1328,8 @@ class SiteRoleOnCallUpgradeTests(TestCase):
                     if p.name.endswith((" - site edit", " - site view")))
                for role in ("editor", "viewer")]
         for perm in out:
+            self.assertIn("traylaneset", perm.object_types)
+            perm.object_types.remove("traylaneset")
             for _step, slug in self.STEPS:
                 self.assertEqual(slug in perm.object_types, separation)
                 perm.object_types = [t for t in perm.object_types if t != slug]
@@ -1342,6 +1346,19 @@ class SiteRoleOnCallUpgradeTests(TestCase):
         for _step, slug in self.STEPS:
             self.assertEqual([p.object_types.count(slug) for p in gained], [1, 1])
             self.assertEqual([p.object_types.count(slug) for p in kept], [0, 0])
+
+    def test_every_site_role_gains_the_tray_lanes(self):
+        roles = [*self._made(False, "off"), *self._made(True, "on")]
+        custom = ObjectPermission.objects.create(
+            name="Ops - site view", object_types=["device"], actions=["view"])
+        for step, _slug in self.STEPS:
+            step.forwards(django_apps, None)
+        TRAY_LANES.forwards(django_apps, None)
+        TRAY_LANES.forwards(django_apps, None)
+        for perm in (*roles, custom):
+            perm.refresh_from_db()
+        self.assertEqual([p.object_types.count("traylaneset") for p in roles], [1] * 4)
+        self.assertEqual(custom.object_types, ["device"])
 
 
 def _generic_link_models():
