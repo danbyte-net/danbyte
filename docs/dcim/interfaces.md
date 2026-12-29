@@ -51,8 +51,8 @@ Tick the rows and press **Edit**. Fields on **Keep current** don't change. See [
 
 ## Reset an interface {#reset}
 
-**Reset** puts an interface back to the values of the [device type](device-catalog/components.md), like `default interface` on a switch. It is on the interface's page, and in the bar that comes up when you tick rows on the
-device's **Interfaces** tab. You first see what changes.
+**Reset** puts an interface back to the values of the [device type](device-catalog/components.md), like `default interface` on a switch. On the interface's page it is under **More**. For several, tick them on the device's
+**Interfaces** tab and press **Reset**. You first see what changes.
 
 | | |
 |---|---|

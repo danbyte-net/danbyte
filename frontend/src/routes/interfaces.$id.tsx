@@ -56,6 +56,7 @@ import {
 } from "@/components/cable-trace-path"
 import { PathRow } from "@/components/device-paths-list"
 import { OutsideSet } from "@/components/change-sets/outside-set"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { PortResetDialog } from "@/components/port-reset-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -216,21 +217,22 @@ function Body({ iface: i }: { iface: Interface }) {
               labeled
             />
           )}
-          {!i.virtual && canDo("interface", "change") && (
-            <OutsideSet what="Resets">
-              {(blocked) => (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={blocked}
-                  onClick={() => setResetting(true)}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset
-                </Button>
-              )}
-            </OutsideSet>
-          )}
         </>
+      }
+      more={
+        !i.virtual &&
+        canDo("interface", "change") && (
+          <OutsideSet what="Resets" className="block [&>*]:w-full">
+            {(blocked) => (
+              <DropdownMenuItem
+                disabled={blocked}
+                onSelect={() => setResetting(true)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset to device type
+              </DropdownMenuItem>
+            )}
+          </OutsideSet>
+        )
       }
       remove={
         canDo("interface", "delete") && (
