@@ -1,10 +1,15 @@
 """Fibre strands: colour derivation, per-tenant palette settings, and cable
 fibre-count / strand annotations (validation + round-trip)."""
+from unittest import mock
+
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
 from core.models import Organization, Tenant
 
+from . import topology_views
 from .fiber_colors import fiber_color, is_fiber_type
 from .models import (
     Cable,
@@ -212,6 +217,27 @@ class StrandTraceTests(_Base):
         self.assertIn("eth1", ports1)
         self.assertIn("eth2", ports2)
         self.assertNotIn("eth2", ports1)
+
+    def test_the_other_cables_are_not_read(self):
+        """#642: the same path and the same queries, whatever else is cabled."""
+        spare = Device.objects.create(tenant=self.tenant, name="spare")
+
+        def read(strand):
+            with CaptureQueriesContext(connection) as queries:
+                path = cable_strand_path(Cable.objects.get(pk=self.trunk.pk), strand)
+            return path, len(queries)
+
+        read(1)  # makes the row of fibre settings
+        before = [read(1), read(2)]
+        # As if all of the tenant's cables were read.
+        every = topology_views._physical_links(self.tenant)
+        with mock.patch.object(topology_views, "_links_of", lambda tenant, ids: [
+                link for link in every if link[0].id in set(ids)]):
+            self.assertEqual([read(1)[0], read(2)[0]], [p for p, _ in before])
+        for n in range(1, 21):
+            self._cable(f"other-{n}", Interface.objects.create(device=spare, name=f"s{n}"),
+                        Interface.objects.create(device=self.ea1.device, name=f"o{n}"))
+        self.assertEqual([read(1), read(2)], before)
 
     def test_endpoint(self):
         resp = self.client.get(f"/api/cables/{self.trunk.id}/strand/?n=1")
