@@ -204,6 +204,7 @@ class _EveryType(_Undo):
         ospf = self.live("routing/ospf-instances", device_id=d, process_id=1)
         peers = self.live("routing/bgp-peer-groups", name="PG")
         vtep = self.live("routing/vteps", device_id=d2)
+        platform = self.live("platforms", name="OS")
         seg = self.live("routing/ethernet-segments", name="ES0",
                         esi="00:11:22:33:44:55:66:77:88:99")
         return {
@@ -274,6 +275,11 @@ class _EveryType(_Undo):
             "api.modulerearporttemplate": ("module-rear-port-templates", {
                 **mtpl, "type": "lc"}, rename),
             "api.natrule": ("nat-rules", named, desc),
+            "api.platformtarget": ("platform-targets", {
+                "platform_id": platform, "role_id": str(self.role.pk), "version": "1"},
+                {"version": "2"}),
+            "api.platformversion": ("platform-versions", {
+                "platform_id": platform, "version": "1"}, {"version": "2"}),
             "api.portreservation": ("port-reservations", {"kind": "interface", "port_id": spare}, None),
             "api.poweroutlettemplate": ("power-outlet-templates", tpl, rename),
             "api.powerporttemplate": ("power-port-templates", tpl, rename),

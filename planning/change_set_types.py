@@ -22,7 +22,8 @@ TAKEN: frozenset[str] = frozenset({
     # Racks and devices
     "api.rack", "api.rackrole", "api.racktype", "api.racktypeaccessory", "api.cabinet",
     "api.cabinetrole", "api.cabinettype", "api.device", "api.devicerole", "api.devicetype",
-    "api.manufacturer", "api.platform", "api.platformgroup", "api.module",
+    "api.manufacturer", "api.platform", "api.platformgroup",
+    "api.platformversion", "api.platformtarget", "api.module",
     "api.moduletype", "api.virtualchassis", "api.station", "api.iosystem", "api.iodevice",
     "api.devicedependency", "api.dependencymedium", "api.devicetypeservice",
     # Ports, parts and cables
