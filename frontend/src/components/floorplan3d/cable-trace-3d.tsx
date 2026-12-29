@@ -873,8 +873,10 @@ export function layRoom(
   )
 }
 
-/** How many cables go down side by side at a rack's corner. */
-const RISER_COLS = 4
+/** How many cables go down side by side at a rack's corner: more where
+ * many do, up to the cabinet's wall. */
+const riserCols = (n: number) =>
+  Math.max(4, Math.min(9, Math.ceil(Math.sqrt(n))))
 
 /** A run through its trays: out of the port, up the rack, over the tray's
  * side in its turn, along its place, and down again. */
@@ -893,13 +895,14 @@ function laidPoints(
     if (entry.length > 2) {
       const { tile, chanX, z, stubZ } = end.local
       const n = lay.slot[i]
+      const cols = riserCols(lay.fan[i])
       const o = worldOf(scene, tile, 0, 0, 0)
       const p = worldOf(
         scene,
         tile,
-        Math.sign(chanX) * (n % RISER_COLS) * lay.pitch[i],
+        Math.sign(chanX) * (n % cols) * lay.pitch[i],
         0,
-        Math.sign(stubZ - z) * Math.floor(n / RISER_COLS) * lay.pitch[i]
+        Math.sign(stubZ - z) * Math.floor(n / cols) * lay.pitch[i]
       )
       shift = [p[0] - o[0], 0, p[2] - o[2]]
       const last = entry[entry.length - 1]

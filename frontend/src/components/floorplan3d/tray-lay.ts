@@ -310,8 +310,10 @@ export interface CableLay {
   ride: V3[]
   /** From the tray's end of the ride over the side, per end (A, B). */
   exits: [V3[], V3[]]
-  /** Its number in the fan at each end, and how far apart the fan is. */
+  /** Its number in the fan at each end, of how many, and how far apart the
+   * fan is. */
   slot: [number, number]
+  fan: [number, number]
   pitch: [number, number]
 }
 
@@ -610,7 +612,7 @@ export function layTrays(
     }
   const exitAt = new Map<
     string,
-    { s: number; row: number; slot: number; pitch: number }
+    { s: number; row: number; slot: number; fan: number; pitch: number }
   >()
   for (const byKey of fans.values()) {
     const { len: length } = segOf(
@@ -649,6 +651,7 @@ export function layTrays(
           s: starts[i] + (Math.floor(slot / b.rows) + 0.5) * b.pitch,
           row: slot % b.rows,
           slot,
+          fan: b.seq.length,
           pitch: b.pitch,
         })
       )
@@ -662,6 +665,7 @@ export function layTrays(
         s: number
         row: number
         slot: number
+        fan: number
         pitch: number
       }
       let { s } = x
@@ -711,6 +715,7 @@ export function layTrays(
       }),
       exits: [ends[0].exit, ends[1].exit],
       slot: [ends[0].slot, ends[1].slot],
+      fan: [ends[0].fan, ends[1].fan],
       pitch: [ends[0].pitch, ends[1].pitch],
     })
   }

@@ -156,8 +156,12 @@ export function TrayBaskets({
         colorWrite: false,
         depthWrite: false,
       }),
-      // Not drawn, still under the pointer.
-      hit: new THREE.MeshBasicMaterial({ visible: false }),
+      // Not drawn, still under the pointer: by its far side, so that a cable
+      // in the tray comes before the tray.
+      hit: new THREE.MeshBasicMaterial({
+        visible: false,
+        side: THREE.BackSide,
+      }),
     }),
     [quality]
   )
