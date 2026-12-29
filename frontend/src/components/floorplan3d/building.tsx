@@ -7,11 +7,13 @@ import type { ExplodeStore } from "@/components/floorplan/level-explode"
 import { useTheme } from "@/components/theme-provider"
 import { mutesBasemap } from "@/components/floorplan/background-look"
 
+import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
 import { slabOutline } from "./building-math"
 import type { LevelPlacement } from "./building-math"
 import { useCablePaths } from "./cable-trace-3d"
 import { ExplodedGroup, ExplodeStretch } from "./level-explode-3d"
-import { Blueprint } from "./room"
+import { slabOpenings } from "./floor-tiles"
+import { Blueprint, liftedOutlines } from "./room"
 import { roomLook } from "./room-look"
 import { useScene } from "./use-scene"
 import { WallMesh } from "./wall-mesh"
@@ -102,16 +104,21 @@ function OtherLevel({
   )
 }
 
+const NONE: readonly RaisedRegion<unknown>[] = []
+
 /** A level's slab: its outline (exterior walls, else the grid box) as a
  * slab under its floor. */
 export function Slab({
   scene,
   opacity = 1,
   sink = false,
+  lifted = NONE,
   onClick,
 }: {
   scene: ScenePayload
   opacity?: number
+  /** See-through raised floors: the slab is open under them. */
+  lifted?: readonly RaisedRegion<unknown>[]
   /** Just under the floor: the active level's room draws its own. */
   sink?: boolean
   onClick?: () => void
@@ -125,7 +132,12 @@ export function Slab({
     const shape = new THREE.Shape(
       pts.map(([x, y]) => new THREE.Vector2(x * c, y * c))
     )
-    const g = new THREE.ExtrudeGeometry(shape, {
+    const open = slabOpenings(liftedOutlines(plan, lifted))
+    const path = (ring: readonly Pt[]) =>
+      ring.map(([x, y]) => new THREE.Vector2(x, y))
+    shape.holes = open.holes.map((h) => new THREE.Path(path(h)))
+    const shapes = [shape, ...open.islands.map((i) => new THREE.Shape(path(i)))]
+    const g = new THREE.ExtrudeGeometry(shapes, {
       depth: thick,
       bevelEnabled: false,
     })
@@ -133,7 +145,7 @@ export function Slab({
     g.rotateX(Math.PI / 2)
     if (sink) g.translate(0, -0.005, 0)
     return g
-  }, [plan, scene.walls, thick, sink])
+  }, [plan, scene.walls, thick, sink, lifted])
   useEffect(() => () => geom.dispose(), [geom])
   return (
     <mesh

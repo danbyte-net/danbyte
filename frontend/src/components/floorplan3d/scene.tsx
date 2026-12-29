@@ -423,6 +423,17 @@ export default function FloorScene3D({
     () => raisedRegions((sceneData?.raised_floors ?? []).map(sceneRaised)),
     [sceneData?.raised_floors]
   )
+  // The see-through ones. X-ray lifts them all - the plenum is half the point.
+  const liftedPads = useMemo(
+    () =>
+      raisedPads.filter(
+        (rg) =>
+          floorPeek ||
+          shellMode === "xray" ||
+          rg.rows.some((r) => liftedIds.has(r.id))
+      ),
+    [raisedPads, floorPeek, shellMode, liftedIds]
+  )
   // The racks a tray can stand on: a hidden one carries no posts.
   const trayRacks = useMemo(
     () =>
@@ -1175,10 +1186,11 @@ export default function FloorScene3D({
             drawingFloor={drawingFloor}
             muted={muteBackground}
             slab={!(building && levels.length > 1 && building.mode !== "only")}
+            lifted={liftedPads}
           />
           {building && levels.length > 1 && building.mode !== "only" && (
             <>
-              <Slab scene={data} sink />
+              <Slab scene={data} sink lifted={liftedPads} />
               <BuildingLevels
                 levels={levels}
                 explode={explodeStore}
@@ -1382,12 +1394,7 @@ export default function FloorScene3D({
               key={rg.rows[0].id}
               plan={plan}
               region={rg}
-              // X-ray lifts every raised floor - the plenum is half the point.
-              peek={
-                floorPeek ||
-                shellMode === "xray" ||
-                rg.rows.some((r) => liftedIds.has(r.id))
-              }
+              peek={liftedPads.includes(rg)}
               onToggleLift={(ids) =>
                 setLiftedIds((prev) => {
                   const next = new Set(prev)
