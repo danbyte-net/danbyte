@@ -117,7 +117,7 @@ export function CameraModeToggle({
             onClick={(e) => {
               // The keys are the room's now, not the button's.
               e.currentTarget.blur()
-              if (walking) walk?.stop()
+              if (walking) walk.stop()
               else walk?.start()
             }}
           >

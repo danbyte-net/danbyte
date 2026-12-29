@@ -61,6 +61,8 @@ export class ViewControl {
   openMenu: ((at: MenuSpot) => void) | null = null
   /** Lets go of everything marked; null while nothing is. */
   deselect: (() => void) | null = null
+  /** What is marked has a card or panel, which needs the mouse. */
+  card = false
   /** Where the last menu was asked for. */
   asked: MenuSpot | null = null
   private claimed = false

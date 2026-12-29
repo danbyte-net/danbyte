@@ -4,6 +4,8 @@ import {
   Crosshair,
   Footprints,
   Focus,
+  MousePointer2,
+  Rotate3d,
   Scan,
   ScanSearch,
   X,
@@ -86,6 +88,8 @@ const KEY: Partial<Record<ViewAction, string>> = {
   back: "Alt+←",
 }
 const ICON: Partial<Record<ViewAction, React.ReactNode>> = {
+  select: <MousePointer2 />,
+  look: <Rotate3d />,
   walk: <Footprints />,
   centre: <Crosshair />,
   go: <ScanSearch />,
@@ -160,6 +164,7 @@ function Items({
             checked={mode === a}
             onSelect={() => run(a)}
           >
+            {ICON[a]}
             {LABEL[a]}
             <DropdownMenuShortcut>{KEY[a]}</DropdownMenuShortcut>
           </DropdownMenuCheckboxItem>

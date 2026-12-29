@@ -68,7 +68,7 @@ const ease = (rate: number, dt: number, reduced: boolean) =>
  * - W A S D or the arrows walk (Shift runs, C crouches), stopped by walls,
  *   racks and cabinets (walk-math). Page Up / Down is a ladder. The wheel
  *   zooms as binoculars do, a middle click ends that.
- * - A click or E picks what is under the cross. When that marked something,
+ * - A click or E picks what is under the cross. When that opened a card or panel,
  *   the mouse is let go for its panel; a click in the room walks on.
  *
  * It holds everything in refs and draws only while something moves. The
@@ -203,9 +203,9 @@ export function WalkRig({
     /** Pick what is under the cross. */
     const pick = () => {
       send(["pointerdown", "pointerup", "click"])
-      // Something is marked: its panel or card needs the mouse.
+      // Its panel or card needs the mouse.
       window.setTimeout(() => {
-        if (!view.held || !view.deselect || !locked()) return
+        if (!view.held || !view.card || !locked()) return
         lock = "let-go"
         m.keys.clear()
         doc.exitPointerLock()
@@ -409,6 +409,8 @@ export function WalkRig({
       cam.fov = fov
       cam.userData.magnify = m.zoom
       cam.updateProjectionMatrix()
+      // Detail follows once the zoom has settled, as after a move.
+      markCameraMoving()
     }
     showWalk({ on: true, zoom: m.zoom > 1.04 ? `${m.zoom.toFixed(1)}x` : null })
 

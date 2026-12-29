@@ -96,6 +96,31 @@ export function tileSolids(
   })
 }
 
+/** How far off the plan one can walk (m). */
+const PAST_EDGE_M = 3
+
+/** What keeps one near the plan: a box along each side, out of sight. */
+export function edgeSolids(plan: ScenePayload["plan"]): Solid[] {
+  const [w, d] = cellToWorld(plan, plan.grid_width, plan.grid_height)
+  const side = (x: number, z: number, hu: number, hv: number): Solid => ({
+    x,
+    z,
+    ux: 1,
+    uz: 0,
+    hu,
+    hv,
+    y0: 0,
+    y1: 100,
+  })
+  const off = PAST_EDGE_M + 1
+  return [
+    side(w / 2, -off, w / 2 + off, 1),
+    side(w / 2, d + off, w / 2 + off, 1),
+    side(-off, d / 2, 1, d / 2 + off),
+    side(w + off, d / 2, 1, d / 2 + off),
+  ]
+}
+
 /** Where the line a → b first meets the box, 0…1 along it; null for never. */
 export function lineHitsSolid(a: Vec3, b: Vec3, s: Solid): number | null {
   const local = (p: Vec3): Vec3 => {

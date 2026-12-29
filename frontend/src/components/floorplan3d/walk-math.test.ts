@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { lineHitsSolid, tileSolids, wallSolids } from "./solids"
+import { edgeSolids, lineHitsSolid, tileSolids, wallSolids } from "./solids"
 import type { Solid } from "./solids"
 import {
   BODY_RADIUS,
@@ -141,6 +141,14 @@ describe("where one starts", () => {
     expect(p[1]).toBeGreaterThanOrEqual(0)
     // From a point on its front: straight out in front.
     expect(freeSpot([0, 0.5], [0, 5], [rack])[1]).toBeGreaterThan(0.7)
+  })
+})
+
+describe("the edge of the plan", () => {
+  it("lets one a little way off it, and no further", () => {
+    const edge = edgeSolids({ ...plan, grid_width: 20, grid_height: 10 })
+    expect(go([5, 5], -50, -50, edge).map(Math.round)).toEqual([-3, -3])
+    expect(go([5, 5], 50, 50, edge).map(Math.round)).toEqual([23, 13])
   })
 })
 

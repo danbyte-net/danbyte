@@ -82,7 +82,7 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { FlyToRequest, NavApi } from "./camera-rig"
 import { isEditableTarget, useEscapeLadder } from "./escape"
-import { tileSolids, wallSolids } from "./solids"
+import { edgeSolids, tileSolids, wallSolids } from "./solids"
 import { ViewControl } from "./view-control"
 import type { MenuSpot } from "./view-control"
 import { ViewMenu } from "./view-menu"
@@ -788,6 +788,7 @@ export default function FloorScene3D({
     !!traySel ||
     !!traceCableId ||
     !!links.selected
+  view.card = !!selection || !!cableSel || !!traySel
   /** Everything marked in the room let go; whether anything was. */
   const clearMarks = () => {
     setSelection(null)
@@ -1384,6 +1385,7 @@ export default function FloorScene3D({
             <WalkRig
               view={view}
               solids={[
+                ...edgeSolids(plan),
                 ...(showWalls ? wallSolids(plan, data.walls ?? []) : []),
                 ...tileSolids(plan, namedTiles),
               ]}
