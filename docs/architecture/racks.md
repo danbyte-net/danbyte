@@ -120,19 +120,23 @@ With **Cable shape → Natural**, the rack's own 3D view draws near patch cables
 - Drawn are cables between two ports on the front, at most 3 units apart, without a stored way. Breakout, power and rear cables are left out. A proposed way is hidden while its cable is a loop.
 - A loop is made of arcs and straight pieces from boot to boot, and then hangs. It never bends tighter than the smallest bend of its connector's model. Without one that is 25 mm for copper, 30 for fibre and 35 for a DAC.
 - Between ports closer than a half circle, the loop gets wider than the ports. Between ports side by side it also curls down.
-- Small differences come from the cable's id, so a cable looks the same every time.
-- The oldest cable is placed first. A cable that would run through another one steps out or in, up to 20 mm. If nothing is free, it takes the place with the least contact.
+- The cables of a bundle are placed in the order of their ports, all in one shape. A cable that would run through another one goes one cable width further out, up to nine. The same rack always looks the same. An added cable only moves the ones it would touch.
+- What still touches is settled once (`cable-settle.ts`): 40 steps that part the cables and keep their length, their smallest bend and their ends. The start stays the same, so the result does too. It runs in a web worker (`settle-worker.ts`), and the placed loops show until it answers.
+- The placed loops stay when there are more than 1,500 cables, when it takes longer than 500 ms, or without a worker (`settled-loops.ts`). The last results are kept while the rack is open.
 - Behind a closed front door the loop stands out less, but only as far as its smallest bend allows.
 - Plug models have a straight piece of cable after the boot. It is cut off in this view, so that the loop starts at the boot (`cord-tail.ts`).
 - A plug fades with its cable (`cord-fade.ts`). The cable of the selected port is lit like a picked one. With **Pluggables → Ghost** the ports come first: every loop is faded, and the selected port's only a little less.
-- All loops are one mesh. A faded cable is only another draw group, so nothing is built again. The pointer is tested against the lines of the cables and not their triangles.
-- A cable has 36 pieces with 8 sides. When cables are thinner than about 2 pixels on the screen, they have 18 pieces with 5 sides.
+- `cord-mesh.ts` makes the mesh for loops and for cables with a route: points and a bend radius in, round tubes out. All loops are one mesh. A faded cable is only another draw group, so nothing is built again.
+- A cable has 40 pieces, about 9 degrees each in its bends, and 14 sides close by, 8 further away. Thinner than about 2 pixels on the screen it has 20 pieces with 5 sides.
+- The pointer picks the cable whose surface it meets first (`cord-pick.ts`), and with none under it the nearest within 4 pixels. A cable keeps the pointer until that is clearly on another one. Nothing is picked while the camera moves. A port behind a faded cable goes first.
 
-| Cables | Place | Build the mesh | Pointer test | Triangles |
-|---:|---:|---:|---:|---:|
-| 114 | 5 ms | 3 ms | under 0.1 ms | 79,000 |
-| 500 | 27 ms | 15 ms | under 0.1 ms | 346,000 |
-| 2,000 | 122 ms | 51 ms | under 0.1 ms | 1,382,000 |
+Two panels of 24 patched to the switch between them, the ports in a mixed order. "Through each other" counts the pairs that overlap by more than a third of a cable's radius.
+
+| Cables | Place | Settle (worker) | Mesh, close by | Triangles, close by | Pairs through each other, placed | Settled |
+|---:|---:|---:|---:|---:|---:|---:|
+| 48 | 8 ms | 20 ms | 2 ms | 54,000 | 39 | 0 |
+| 114 | 17 ms | 52 ms | 3 ms | 128,000 | 84 | 0 |
+| 500 | 76 ms | 249 ms | 24 ms | 560,000 | 399 | 0 |
 
 ## Cabinets {#cabinets}
 
