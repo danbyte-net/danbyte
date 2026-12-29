@@ -17,7 +17,8 @@ import { ConfigText } from "@/components/oxidized/device-config-backups"
 import type { ConfigMarkRule, ConfigMarks } from "@/lib/api"
 import { setConfigMarksShown } from "@/lib/config-marks-pref"
 
-import { MarkedConfig, marksByLine, summaryOf } from "./config-marks"
+import { MarkedConfig, summaryOf } from "./config-marks"
+import { marksByLine } from "./use-config-marks"
 
 const api = vi.hoisted(() => vi.fn())
 const may = vi.hoisted(() => ({ view: true }))
@@ -45,6 +46,7 @@ const rule = (over: Partial<ConfigMarkRule>): ConfigMarkRule => ({
   severity: "warning",
   extra: [],
   under: [],
+  other: [],
   top: [],
   texts: [],
   more: false,
@@ -149,6 +151,20 @@ describe("the lines", () => {
     expect(by.get(2)![0].missing).toEqual([RULES[1].texts[0]])
   })
 
+  it("has one entry for a rule on a line, and the heading too", () => {
+    const r = rule({
+      extra: [4],
+      under: [[3, [0]]],
+      other: [[4, [0]]],
+      texts: [{ in: [], line: "transport input ssh" }],
+    })
+    const by = marksByLine([r])
+    expect([...by.keys()]).toEqual([3, 4])
+    expect(by.get(3)).toEqual([{ rule: r, missing: r.texts }])
+    expect(by.get(4)).toEqual([{ rule: r, extra: true, must: r.texts }])
+    expect(summaryOf([r], by)).toBe("2 lines break 1 rule")
+  })
+
   it("counts lines and rules", () => {
     const say = (rules: ConfigMarkRule[]) =>
       summaryOf(rules, marksByLine(rules))
@@ -225,6 +241,28 @@ describe.each([false, true])("marks (file viewer: %s)", (viewer) => {
       ).toContain("spanning-tree portfast")
     )
   })
+})
+
+it("says what a line must be, and stops at the heading and at it", async () => {
+  show(
+    answer({
+      rules: [
+        rule({
+          under: [[2, [0]]],
+          other: [[3, [0]]],
+          texts: [{ in: [], line: "switchport mode trunk" }],
+        }),
+      ],
+    })
+  )
+  await screen.findByText("2 lines break 1 rule")
+  const tip = () =>
+    document.querySelector("[data-slot=tooltip-content]")?.textContent
+  fireEvent.click(screen.getByLabelText("Next line"))
+  await waitFor(() => expect(tip()).toContain("Missingswitchport mode trunk"))
+  fireEvent.click(screen.getByLabelText("Next line"))
+  await waitFor(() => expect(tip()).toContain("Must beswitchport mode trunk"))
+  screen.getByText("2 of 2")
 })
 
 it("goes from the diff to the line in the file", async () => {

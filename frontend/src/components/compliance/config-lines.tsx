@@ -1,10 +1,12 @@
 import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { Copy } from "lucide-react"
 
-import { Link } from "@tanstack/react-router"
-
-import { configMarks } from "@/components/compliance/use-config-marks"
+import {
+  configMarks,
+  marksByLine,
+} from "@/components/compliance/use-config-marks"
 import type { ConfigOwner } from "@/components/compliance/use-config-marks"
 import { api } from "@/lib/api"
 import type { ConfigFound, ConfigLine } from "@/lib/api"
@@ -94,7 +96,10 @@ function Lines({
   count,
   action,
   of,
+  must,
 }: {
+  /** `{line number: what that line must be}`. */
+  must?: Map<number, string>
   /** Whose configuration it is, to link the numbers to it. */
   of?: { type: ConfigOwner; id: string }
   title: string
@@ -129,6 +134,11 @@ function Lines({
               </span>
             )}
             <span>{r.text}</span>
+            {r.n !== undefined && must?.has(r.n) && (
+              <span className="ml-6 text-muted-foreground">
+                <span className="font-sans">Must be</span> {must.get(r.n)}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -160,11 +170,22 @@ export function FoundLines({
         .join("\n") + "\n",
       "Copied"
     )
+  // A missing line that is there with another value. One that isn't allowed
+  // either stands in that list.
+  const must = new Map<number, string>()
+  const other: ConfigLine[] = []
+  for (const { now, n, ...line } of f.missing) {
+    if (now === undefined || n === undefined) continue
+    if (!must.has(n) && !f.extra.some((e) => e.n === n))
+      other.push({ in: line.in, line: now, n })
+    must.set(n, line.line)
+  }
+  const missing = f.missing.map((l) => ({ in: l.in, line: l.line }))
   return (
     <div className="space-y-3 empty:hidden">
       <Lines
         title="Missing"
-        lines={f.missing}
+        lines={missing}
         count={f.missing_count}
         action={
           !patterns && (
@@ -184,10 +205,18 @@ export function FoundLines({
         }
       />
       <Lines
+        title="Another value"
+        lines={other}
+        count={other.length}
+        of={of}
+        must={must}
+      />
+      <Lines
         title="Not allowed"
         lines={f.extra}
         count={f.extra_count}
         of={of}
+        must={must}
       />
       <Lines
         title="Found"
@@ -223,9 +252,7 @@ export function ConfigRuleLines({
   if (!q.data) return <Loading />
   // The first line of the rule there: not allowed, or missing something.
   const rule = marks.data?.rules.find((r) => r.id === ruleId)
-  const first = rule
-    ? [...rule.extra, ...rule.under.map(([n]) => n)].sort((a, b) => a - b)[0]
-    : undefined
+  const first = rule && marksByLine([rule]).keys().next().value
   return (
     <div className="space-y-2">
       <p className="flex items-center gap-3 text-xs text-muted-foreground">

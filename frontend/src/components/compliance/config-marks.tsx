@@ -14,11 +14,16 @@ import { useMe } from "@/lib/use-me"
 import { asConfig } from "@/components/compliance/config-lines"
 import {
   SEVERITY_LABEL,
-  SEVERITY_RANK,
   SeverityBadge,
 } from "@/components/compliance/compliance-shared"
-import { configMarks } from "@/components/compliance/use-config-marks"
-import type { ConfigOwner } from "@/components/compliance/use-config-marks"
+import {
+  configMarks,
+  marksByLine,
+} from "@/components/compliance/use-config-marks"
+import type {
+  ConfigOwner,
+  LineMark,
+} from "@/components/compliance/use-config-marks"
 import { IconTip } from "@/components/icon-tip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,34 +45,11 @@ const TINT: Record<ComplianceSeverity, string> = {
 const FOCUS =
   "outline-none focus:outline-1 focus:-outline-offset-1 focus:outline-ring/50 focus:outline-solid"
 
-/** What one rule says of one line. */
-export interface LineMark {
-  rule: ConfigMarkRule
-  /** Missing under this line; without it the line itself isn't allowed. */
-  missing?: ConfigLine[]
-}
-
 /** What a viewer needs: line numbers with their classes, and where to go.
  * The viewer puts `data-mark` with the number on each of these lines. */
 export interface MarkedLines {
   tints?: ReadonlyMap<number, string>
   reveal?: { line: number }
-}
-
-/** `{line: what the rules say of it}`, in the order of the lines. */
-export function marksByLine(rules: ConfigMarkRule[]): Map<number, LineMark[]> {
-  const out = new Map<number, LineMark[]>()
-  const add = (n: number, mark: LineMark) =>
-    out.set(n, [...(out.get(n) ?? []), mark])
-  const worst = [...rules].sort(
-    (a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
-  )
-  for (const rule of worst) {
-    for (const n of rule.extra) add(n, { rule })
-    for (const [n, which] of rule.under)
-      add(n, { rule, missing: which.map((i) => rule.texts[i]) })
-  }
-  return new Map([...out].sort(([a], [b]) => a - b))
 }
 
 function count(n: number, one: string) {
@@ -428,18 +410,22 @@ function MarkTip({
         }}
       >
         {marks.map((m) => (
-          <div
-            key={`${m.rule.id}${m.missing ? "-" : "+"}`}
-            className="max-w-full space-y-1"
-          >
+          <div key={m.rule.id} className="max-w-full space-y-1">
             <RuleName rule={m.rule} />
-            {m.missing ? (
+            {m.extra && <p className="text-muted-foreground">Not allowed</p>}
+            {m.must && (
+              <p className="flex items-baseline gap-2">
+                <span className="whitespace-nowrap text-muted-foreground">
+                  Must be
+                </span>
+                <Missing lines={onlyLines(m.must)} />
+              </p>
+            )}
+            {m.missing && (
               <p className="flex items-baseline gap-2">
                 <span className="text-muted-foreground">Missing</span>
                 <Missing lines={m.missing} />
               </p>
-            ) : (
-              <p className="text-muted-foreground">Not allowed</p>
             )}
           </div>
         ))}
@@ -449,9 +435,15 @@ function MarkTip({
   )
 }
 
-function spoken({ rule, missing }: LineMark): string {
-  const what = missing
-    ? `Missing ${missing.map((l) => l.line).join(", ")}`
-    : "Not allowed"
-  return `${rule.name}, ${SEVERITY_LABEL[rule.severity]}: ${what}`
+/** Without the lines they are under: the marked line is there already. */
+const onlyLines = (lines: ConfigLine[]) => lines.map((l) => ({ ...l, in: [] }))
+
+function spoken({ rule, missing, must, extra }: LineMark): string {
+  const say = (lines: ConfigLine[]) => lines.map((l) => l.line).join(", ")
+  const what = [
+    extra && "Not allowed",
+    must && `Must be ${say(must)}`,
+    missing && `Missing ${say(missing)}`,
+  ].filter(Boolean)
+  return `${rule.name}, ${SEVERITY_LABEL[rule.severity]}: ${what.join(", ")}`
 }

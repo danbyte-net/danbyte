@@ -4,7 +4,10 @@ import { cleanup, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ConfigRuleLines } from "@/components/compliance/config-lines"
+import {
+  ConfigRuleLines,
+  FoundLines,
+} from "@/components/compliance/config-lines"
 import { lineSearch } from "@/components/compliance/use-config-marks"
 import { VmConfigBackups } from "@/components/oxidized/device-config-backups"
 import { ApiError } from "@/lib/api"
@@ -60,7 +63,16 @@ function answers({
         text_id: "",
         source: checked,
         why: "",
-        rules: [{ id: "r", extra: [9], under: [[4, [0]]], top: [], texts: [] }],
+        rules: [
+          {
+            id: "r",
+            extra: [9],
+            under: [[4, [0]]],
+            other: [],
+            top: [],
+            texts: [],
+          },
+        ],
         unknown: 0,
       })
     if (url.includes("config-lines"))
@@ -196,4 +208,44 @@ it("takes only a line number from the address", () => {
   expect(lineSearch("12")).toEqual({ line: 12 })
   for (const bad of [undefined, "x", 0, -1, 1.5])
     expect(lineSearch(bad)).toEqual({})
+})
+
+it("says what a line must be, once for a line", () => {
+  const line = (n: number, now: string, want: string) => ({
+    in: ["line vty 0 4"],
+    line: want,
+    now,
+    n,
+  })
+  wrap(
+    <FoundLines
+      of={{ type: "device", id: "d" }}
+      found={{
+        state: "failed",
+        detail: "",
+        source: "oxidized",
+        config_at: null,
+        missing: [
+          line(3, "transport input telnet ssh", "transport input ssh"),
+          line(4, "exec-timeout 0 0", "exec-timeout 5 0"),
+        ],
+        missing_count: 2,
+        extra: [
+          { in: ["line vty 0 4"], line: "transport input telnet ssh", n: 3 },
+        ],
+        extra_count: 1,
+        absent: [],
+        blocks: null,
+      }}
+    />
+  )
+  const list = (title: string) =>
+    screen.getByRole("heading", { name: title }).parentElement!.parentElement!
+      .textContent
+  expect(list("Missing")).not.toContain("Must be")
+  expect(list("Another value")).toContain(
+    "4 exec-timeout 0 0Must be exec-timeout 5 0"
+  )
+  expect(list("Another value")).not.toContain("transport")
+  expect(list("Not allowed")).toContain("Must be transport input ssh")
 })
