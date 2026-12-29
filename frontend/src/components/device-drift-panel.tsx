@@ -12,6 +12,7 @@ import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
 import { TimeCell } from "@/components/cells/time-ago"
+import { MarkedConfig } from "@/components/compliance/config-marks"
 import { FileViewer } from "@/components/file-viewer"
 import { Loading } from "@/components/loading"
 
@@ -123,17 +124,29 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
                 View config permission.
               </p>
             ) : q.data.status === "drift" ? (
-              <FileViewer
-                text={q.data.actual_config}
-                filename="actual-config.txt"
-                diff={q.data.diff}
-                fileLabel="Actual"
-                diffLabel="Diff vs intended"
-                defaultView="diff"
-                storageKey="config-drift"
-                label="Actual config"
-                pickLanguage
-              />
+              <MarkedConfig
+                type="device"
+                id={deviceId}
+                textId={q.data.text_id}
+                newest
+                // A stored one has its marks in its own section.
+                source={q.data.source === "manual" ? null : "report"}
+              >
+                {(marked) => (
+                  <FileViewer
+                    {...marked}
+                    text={q.data!.actual_config}
+                    filename="actual-config.txt"
+                    diff={q.data!.diff}
+                    fileLabel="Actual"
+                    diffLabel="Diff vs intended"
+                    defaultView="diff"
+                    storageKey="config-drift"
+                    label="Actual config"
+                    pickLanguage
+                  />
+                )}
+              </MarkedConfig>
             ) : q.data.status === "in_sync" ? (
               <p className="text-sm text-emerald-700 dark:text-emerald-300">
                 Actual config matches the intended config.
