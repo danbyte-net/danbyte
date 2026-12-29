@@ -22,6 +22,7 @@ import {
   cordLead,
   endSignature,
   roundCorners,
+  tightestBend,
   bendMm,
   jacketCount,
   runCable,
@@ -71,7 +72,8 @@ import {
 import type { CableTube } from "./cable-tubes-3d"
 import { isMounted, nearestOn } from "../floorplan/mounting"
 import { mountedLead } from "./mount-cable"
-import { rackWayExits } from "./way-geometry"
+import { rackFrameM, rackLocal, rackWayExits, underRoof } from "./way-geometry"
+import type { EntryGeo } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
 import { useDrawnLoops } from "./natural-cables"
 import type { TracePart } from "./trace-path"
@@ -784,7 +786,7 @@ export function cableRun(
   const inTray = lay?.cables.get(cp.id)
   if (inTray)
     return {
-      points: laidPoints(scene, inTray, A, B, minBend),
+      points: laidPoints(inTray, laidLead(scene, A), laidLead(scene, B)),
       a: ends[0],
       b: ends[1],
       faces,
@@ -910,10 +912,14 @@ export function layRoom(
     )
       continue
     const { A, B } = endsOf(scene, sites, cp, null, exits)
-    const ends = [A, B].map((e, i) => ({
-      at: riserOf(e),
-      key: (i ? cp.b_tiles : cp.a_tiles)[0],
-    })) as TrayCable["ends"]
+    const near = mine.map((i) => ({
+      points: trays[i].points.map((p) => cellToWorld(plan, p[0], p[1])),
+      floor: heights[i] - TRAY_H_M / 2 + TRAY_RAIL_T_M,
+    }))
+    const dia = layDiameterM(cp.type, cp.outer_diameter_mm) * scale
+    const ends = [A, B].map((e) =>
+      laidEnd(scene, e, near, ownBendM(cp) ?? BEND_BY_DIA * dia, dia)
+    ) as TrayCable["ends"]
     // Trays crossing at different heights do not join, as the server routes.
     const at = ends.map((e) => [e.at[0] / cell, e.at[1] / cell]) as [Pt, Pt]
     const route = routeCable(
@@ -932,7 +938,7 @@ export function layRoom(
     if (way.length < 2) way.push(way[0])
     ways.push({
       id: cp.id,
-      dia: layDiameterM(cp.type, cp.outer_diameter_mm) * scale,
+      dia,
       bend: ownBendM(cp),
       medium: mediumOf(cp.type),
       way,
@@ -940,6 +946,7 @@ export function layRoom(
       ends,
     })
   }
+  levelEnds(ways)
   return layTrays(
     trays.map((t, i) => ({
       id: t.id,
@@ -951,85 +958,298 @@ export function layRoom(
   )
 }
 
-/** How many cables go down side by side at a rack's corner: more where
- * many do, up to the cabinet's wall. */
+/** How many cables go up side by side at a rack's corner: more where many
+ * do, up to the cabinet's wall. */
 const riserCols = (n: number) =>
   Math.max(4, Math.min(9, Math.ceil(Math.sqrt(n))))
 
-/** A run through its trays: out of the port, up the rack, over the tray's
- * side in its turn, along its place, and down again. */
-function laidPoints(
-  scene: ScenePayload,
-  lay: CableLay,
-  A: EndRun,
-  B: EndRun,
-  minBend: number
-): Vec3[] {
-  const bend = minBend || BEND_BY_DIA * lay.dia
-  const lead = (end: EndRun, i: 0 | 1): Vec3[] => {
-    const entry = end.entry.map((p) => [...p] as Vec3)
-    let shift: Vec3 = [0, 0, 0]
-    if (end.away) {
-      // Along the pole, or past the device's edge: three beside each other,
-      // the next ones outside them.
-      const [ax, az] = end.away
-      const n = lay.slot[i]
-      const side = [0, 1, -1][n % 3] * lay.pitch[i]
-      const out = Math.floor(n / 3) * lay.pitch[i]
-      shift = [ax * out - az * side, 0, az * out + ax * side]
-    } else if (entry.length > 2) {
-      // A corner of the rack takes them all: a block of places, not one.
-      const { tile, chanX, z, stubZ } = end.local
-      const n = lay.slot[i]
-      const cols = riserCols(lay.fan[i])
-      const o = worldOf(scene, tile, 0, 0, 0)
-      const p = worldOf(
-        scene,
-        tile,
-        Math.sign(chanX) * (n % cols) * lay.pitch[i],
-        0,
-        Math.sign(stubZ - z) * Math.floor(n / cols) * lay.pitch[i]
+/** An end's way from its port to where the run from the tray comes straight
+ * down (up) to, at `at`; `slot` is its number of how many, `pitch` apart. */
+type Lead = (
+  at: Vec3,
+  bend: number,
+  slot: number,
+  of: number,
+  pitch: number
+) => Vec3[]
+
+/** Within a rack, from its corner channel under the roof (over the floor)
+ * to the opening. */
+function laidLead(scene: ScenePayload, end: EndRun): Lead {
+  const { tile, chanX, z, stubZ } = end.local
+  const last = end.entry[end.entry.length - 1]
+  if (end.away)
+    return (at, bend) => {
+      // Out of the port and into the line along the pole in one bend.
+      const [p, q] = end.entry
+      const way = Math.sign(at[1] - last[1]) || 1
+      return softTurn(p, unitOf(p, q), at, [0, way, 0], bend)
+    }
+  if (tile.cabinet)
+    return (at) => [
+      [at[0], at[1] + (at[1] > 0.05 ? -IN_CABINET_M : IN_CABINET_M), at[2]],
+      at,
+    ]
+  const inside = end.entry.length > 2 && tile.rack
+  if (!inside)
+    return (at, bend) =>
+      roundCorners(
+        [...end.entry, [at[0], last[1], at[2]] as Vec3, at].filter(
+          (p, i, all) => !i || distance(p, all[i - 1]) > 1e-4
+        ),
+        bend
       )
-      shift = [p[0] - o[0], 0, p[2] - o[2]]
-    }
-    if (end.away || entry.length > 2) {
-      const last = entry[entry.length - 1]
-      entry[entry.length - 1] = [
-        last[0] + shift[0],
-        last[1],
-        last[2] + shift[2],
-      ]
-    }
-    const from = entry[entry.length - 1][1]
-    const [over, side, down] = lay.exits[i]
-    const riser = (y: number): Vec3 => {
-      const p = end.railAt(y)
-      return [p[0] + shift[0], y, p[2] + shift[2]]
-    }
-    if (from > over[1]) {
-      // Up from a tray under the floor: clear of the others first.
-      const y = Math.min(from, over[1] + 0.1)
-      return [...entry, riser(y), over]
-    }
-    const rack = end.local.tile.rack
-    const roof = rack && entry.length > 2 ? rackFootprintM(rack).height : from
-    // Above the rack and what goes in there, below the tray. A hanging
-    // device's goes along its pole all the way to there.
-    const y = Math.max(
-      from,
-      end.away ? down[1] : Math.min(roof + 0.03, down[1])
+  const frame = rackFrameM(inside)
+  return (at, bend, slot, of, pitch) => {
+    // A corner of the rack takes them all: a block of places, not one.
+    const cols = riserCols(of)
+    const o = worldOf(scene, tile, 0, 0, 0)
+    const p = worldOf(
+      scene,
+      tile,
+      Math.sign(chanX) * (slot % cols) * pitch,
+      0,
+      Math.sign(stubZ - z) * Math.floor(slot / cols) * pitch
     )
+    const corner: Vec3 = [last[0] + p[0] - o[0], last[1], last[2] + p[2] - o[2]]
+    const y =
+      at[1] >= frame.heightM - 1e-3
+        ? underRoof(frame.topUnitM, frame.heightM)
+        : at[1] <= 1e-3
+          ? frame.baseM / 2
+          : null
+    return roundCorners(
+      [
+        ...end.entry.slice(0, -1),
+        corner,
+        ...(y === null
+          ? [[at[0], last[1], at[2]] as Vec3]
+          : ([
+              [corner[0], y, corner[2]],
+              [at[0], y, at[2]],
+            ] as Vec3[])),
+        at,
+      ],
+      bend
+    )
+  }
+}
+
+/** How far a cable goes on into a closed cabinet (m). */
+const IN_CABINET_M = 0.04
+
+const distance = (a: Vec3, b: Vec3) =>
+  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+const unitOf = (a: Vec3, b: Vec3): Vec3 => {
+  const l = distance(a, b) || 1
+  return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l]
+}
+
+/** One soft bend from `a`, leaving along `u`, to `b`, arriving along `v`:
+ * the shortest that is nowhere tighter than `bend`, else the softest. A
+ * port that faces the other way gets a half turn first. */
+export function softTurn(
+  a: Vec3,
+  u: Vec3,
+  b: Vec3,
+  v: Vec3,
+  bend: number
+): Vec3[] {
+  const on = (p: Vec3, d: Vec3, l: number): Vec3 => [
+    p[0] + d[0] * l,
+    p[1] + d[1] * l,
+    p[2] + d[2] * l,
+  ]
+  const facing = u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+  if (facing < -0.5) {
+    // Round to the side `b` is on, then on from there.
+    const to: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const up = to[0] * v[0] + to[1] * v[1] + to[2] * v[2]
+    const off = unitOf(
+      [up * v[0], up * v[1], up * v[2]],
+      Math.hypot(to[0] - up * v[0], to[1] - up * v[1], to[2] - up * v[2]) > 1e-4
+        ? to
+        : [up * v[0] + 1, up * v[1], up * v[2]]
+    )
+    const r = bend * 1.05
+    const c1 = on(a, u, r)
+    const c2 = on(c1, off, 2 * r)
+    const back = on(c2, v, r)
     return [
-      ...entry,
-      riser(y),
-      [down[0], Math.max(down[1], y), down[2]],
-      side,
-      over,
+      ...roundCorners([a, c1, c2, back], r).slice(0, -1),
+      ...softTurn(back, v, b, v, bend),
     ]
   }
-  const ride = lay.ride
-  // Each end is rounded with the cable's own bend up to half way to the
-  // next corner, the corners between with the tray's.
+  let best: Vec3[] = [a, b]
+  let soft = 0
+  for (const k of [0.8, 1.1, 1.4, 1.8, 2.3, 3]) {
+    const m = k * Math.max(distance(a, b), bend)
+    const pts = Array.from({ length: 25 }, (_, i): Vec3 => {
+      const t = i / 24
+      const [t2, t3] = [t * t, t * t * t]
+      const at = (x: 0 | 1 | 2) =>
+        (2 * t3 - 3 * t2 + 1) * a[x] +
+        (t3 - 2 * t2 + t) * m * u[x] +
+        (3 * t2 - 2 * t3) * b[x] +
+        (t3 - t2) * m * v[x]
+      return [at(0), at(1), at(2)]
+    })
+    const r = tightestBend(pts)
+    if (r > soft) [best, soft] = [pts, r]
+    if (soft >= bend) break
+  }
+  if (soft < bend && facing < 0.7) {
+    // No room for one bend: a tight quarter first, then over.
+    const r = bend * 1.05
+    const c = on(a, u, r)
+    const up = on(c, v, r)
+    const pts = [
+      ...roundCorners([a, c, up], r).slice(0, -1),
+      ...softTurn(up, v, b, v, bend),
+    ]
+    if (tightestBend(pts) > soft) return pts
+  }
+  return best
+}
+
+/** Where a cable's end leaves its trays for (tray-lay `LayEnd`): the rack's
+ * opening nearest to them, a cabinet's top, its way's exit, or its port. */
+function laidEnd(
+  scene: ScenePayload,
+  end: EndRun,
+  trays: readonly { points: Pt[]; floor: number }[],
+  bend: number,
+  dia: number
+): TrayCable["ends"][0] {
+  const { tile, chanX } = end.local
+  const last = end.entry[end.entry.length - 1]
+  const at = riserOf(end)
+  const near = (p: Pt) =>
+    trays
+      .map((t) => ({ d: nearestOn(t.points, p)?.d ?? Infinity, t }))
+      .reduce((a, b) => (b.d < a.d ? b : a))
+  const { floor } = near(at).t
+  /** On from its own height to where a bend toward the tray ends. */
+  const toward = (most: number) => {
+    const gap = floor - last[1]
+    return last[1] + Math.sign(gap) * Math.min(most, Math.abs(gap) / 2)
+  }
+  const o = worldOf(scene, tile, 0, 0, 0)
+  const flat = (x: number, z: number): Pt => {
+    const p = worldOf(scene, tile, x, 0, z)
+    return [p[0], p[2]]
+  }
+  const x1 = flat(1, 0)
+  const axis: Pt = [x1[0] - o[0], x1[1] - o[2]]
+  if (end.away)
+    return {
+      at,
+      key: tile.id,
+      y: toward(4 * bend),
+      away: end.away,
+      axis: [-end.away[1], end.away[0]],
+      room: [3.5 * dia, 1],
+    }
+  if (tile.cabinet) {
+    const box = cabinetBoxM(tile.cabinet)
+    const over = floor > box.height
+    return {
+      at: flat(0, 0),
+      key: tile.id,
+      y: over ? box.height : 0,
+      axis,
+      room: [Math.max(0.05, box.width - 0.06), box.depth * 0.6],
+      ...(over ? { roof: box.height } : {}),
+    }
+  }
+  if (!tile.rack) return { at, own: true, key: tile.id, y: toward(2.5 * bend) }
+
+  const { rack } = tile
+  const { heightM, depthM } = rackFrameM(rack)
+  const over = floor > heightM - 0.05
+  const under = floor < -0.05
+  const openings = (rack.pathways ?? []).filter(
+    (p) =>
+      p.kind === "entry" &&
+      p.surface === (over ? "top" : "bottom") &&
+      p.subkind !== "sealed"
+  )
+  const best = openings
+    .map((p) => {
+      const g = p.geo as EntryGeo
+      const [x, , z] = rackLocal(depthM, g.x, g.y, 0)
+      const mid = flat(x, z)
+      return { key: p.key, g, mid, d: near(mid).d }
+    })
+    .reduce<{ key: string; g: EntryGeo; mid: Pt; d: number } | null>(
+      (a, b) => (a && a.d <= b.d + 1e-6 ? a : b),
+      null
+    )
+  const roof = over ? { roof: heightM } : {}
+  // A way of its own through the rack: it comes out where that says.
+  if (end.entry.length === 1 && end.anchored)
+    return {
+      at,
+      own: true,
+      key: `${tile.id}|${best?.key ?? ""}`,
+      y: last[1],
+      ...roof,
+    }
+  if (!over && !under)
+    // The tray passes beside it: along the corner channel to there.
+    return {
+      at,
+      key: `${tile.id}|${chanX > 0}|${end.rear}`,
+      y: toward(2.5 * bend),
+      axis,
+      room: [0.05, 0.1],
+    }
+  const y = over ? heightM : 0
+  if (best)
+    return {
+      at: best.mid,
+      key: `${tile.id}|${best.key}`,
+      y,
+      axis,
+      room: [best.g.w / 1000, best.g.d / 1000],
+      ...roof,
+    }
+  if (rack.look?.frame === "4-post" || rack.look?.frame === "2-post")
+    // Nothing over it: straight down the corner it goes up in.
+    return {
+      at,
+      key: `${tile.id}|${chanX > 0}|${end.rear}`,
+      y,
+      axis,
+      room: [0.05, 0.1],
+    }
+  return {
+    at: flat(0, depthM / 2 - 0.04),
+    key: `${tile.id}|rear`,
+    y,
+    axis,
+    room: [0.3, 0.06],
+    ...roof,
+  }
+}
+
+/** The cables that leave together end their way down at one height. */
+function levelEnds(ways: readonly TrayCable[]) {
+  const by = new Map<string, TrayCable["ends"][0][]>()
+  for (const w of ways)
+    for (const e of w.ends) by.set(e.key, [...(by.get(e.key) ?? []), e])
+  for (const list of by.values()) {
+    const ys = list.map((e) => e.y as number)
+    const y = Math.max(...ys)
+    if (y - Math.min(...ys) < 0.5) for (const e of list) e.y = y
+  }
+}
+
+/** A run through its trays: out of the port, through the rack's opening and
+ * up beside the others, over the tray's side in its turn, along its place,
+ * and down again. */
+function laidPoints(lay: CableLay, A: Lead, B: Lead): Vec3[] {
+  const { ride } = lay
   const mid = (a: Vec3, b: Vec3): Vec3 => [
     (a[0] + b[0]) / 2,
     (a[1] + b[1]) / 2,
@@ -1038,8 +1258,24 @@ function laidPoints(
   const m = ride.length - 1
   const m1 = mid(ride[0], ride[1])
   const m2 = mid(ride[m - 1], ride[m])
-  const head = roundCorners([...lead(A, 0), ride[0], m1], bend)
-  const tail = roundCorners([...lead(B, 1), ride[m], m2], bend).reverse()
+  // From the port to half way along the first stretch. The line down has
+  // its bends; the corner at its first point and the one into the tray get
+  // the cable's own.
+  const outer = (lead: Lead, i: 0 | 1, on: Vec3, half: Vec3): Vec3[] => {
+    const line = lay.exits[i]
+    const bend = lay.bend[i]
+    const end = line[line.length - 1]
+    // Over the side it starts level, else upright.
+    const level = Math.abs(line[0][1] - line[1][1]) < 1e-9
+    const from = level ? 1 : 0
+    return [
+      ...lead(end, bend, lay.slot[i], lay.fan[i], lay.pitch[i]).slice(0, -1),
+      ...line.slice(from + 1).reverse(),
+      ...roundCorners([...line.slice(0, from + 1).reverse(), on, half], bend),
+    ]
+  }
+  const head = outer(A, 0, ride[0], m1)
+  const tail = outer(B, 1, ride[m], m2).reverse()
   const inner =
     m > 1 ? roundCorners([m1, ...ride.slice(1, m), m2], TRAY_BEND_M) : [m1]
   return [
