@@ -37,7 +37,7 @@ import {
   type DeviceTypeOption,
   type DeviceWritePayload,
   type ExportTemplate,
-  type LocationOption,
+  type LocationPickerOption,
   type PlatformOption,
   type PrtgSync,
   type RackOption,
@@ -556,7 +556,11 @@ export function DeviceForm({
   useEffect(() => {
     if (!fillSite.current || !cabinetSite) return
     fillSite.current = false
-    if (cabinetSite !== siteId) setSiteId(cabinetSite)
+    if (cabinetSite !== siteId) {
+      setSiteId(cabinetSite)
+      setLocationId(null) // locations are per-site
+      setRoomId(null)
+    }
   }, [cabinetSite, siteId])
   const roles = useQuery({
     queryKey: ["device-roles-picker"],
@@ -614,9 +618,12 @@ export function DeviceForm({
   })
   const locations = useQuery({
     queryKey: ["locations-picker"],
-    queryFn: () => apiAll<LocationOption>("/api/locations/?picker=1"),
+    queryFn: () => apiAll<LocationPickerOption>("/api/locations/?picker=1"),
     staleTime: 10 * 60_000,
   })
+  const siteLocations = (locations.data?.results ?? []).filter(
+    (l) => l.site_id === siteId || l.id === locationId
+  )
   const clusters = useQuery({
     queryKey: ["clusters-picker"],
     queryFn: () => apiAll<ClusterOption>("/api/clusters/?picker=1"),
@@ -805,6 +812,8 @@ export function DeviceForm({
   }
   const pickSite = (v: string | null) => {
     setSiteId(v)
+    setLocationId(null) // locations are per-site
+    setRoomId(null)
     // A cabinet at another site can't hold the device any more.
     if (v && cabinetSite && v !== cabinetSite) clearCabinet()
     if (v !== siteId) room.setPlanId(null)
@@ -1147,6 +1156,41 @@ export function DeviceForm({
               searchPlaceholder="Search sites…"
               emptyText="No sites."
             />
+            {visibility.location && (
+              <div className="grid gap-3 @md:grid-cols-2">
+                <FormCombobox
+                  label="Location"
+                  hint="optional"
+                  value={locationId}
+                  onChange={(v) => {
+                    setLocationId(v)
+                    setRoomId(null) // rooms are per-location
+                  }}
+                  options={siteLocations.map((l) => ({
+                    value: l.id,
+                    label: l.name,
+                  }))}
+                  noneLabel="No location"
+                  placeholder={
+                    siteId ? "Select a location…" : "Pick a site first"
+                  }
+                  searchPlaceholder="Search locations…"
+                  emptyText="No locations in this site."
+                  disabled={!siteId}
+                  error={fieldErrors.location_id}
+                />
+                <FormRoomCombobox
+                  locationId={locationId}
+                  site={{ id: siteId, locations: siteLocations }}
+                  value={roomId}
+                  onChange={(id, inLocation) => {
+                    setRoomId(id)
+                    if (inLocation && !locationId) setLocationId(inLocation)
+                  }}
+                  error={fieldErrors.room_id}
+                />
+              </div>
+            )}
             <div className="grid gap-3 @md:grid-cols-2">
               <FormCombobox
                 label="Role"
@@ -1451,88 +1495,62 @@ export function DeviceForm({
             />
           </FormSection>
 
-          <FormSection title="Placement" card>
-            {(visibility.location || visibility.cluster) && (
-              <div className="grid gap-3 @md:grid-cols-2">
-                {visibility.location && (
-                  <FormCombobox
-                    label="Location"
-                    hint="optional"
-                    value={locationId}
-                    onChange={(v) => {
-                      setLocationId(v)
-                      setRoomId(null) // rooms are per-location
-                    }}
-                    options={(locations.data?.results ?? []).map((l) => ({
-                      value: l.id,
-                      label: l.name,
-                    }))}
-                    noneLabel="No location"
-                    placeholder="Select a location…"
-                    searchPlaceholder="Search locations…"
-                    emptyText="No locations."
-                    error={fieldErrors.location_id}
-                  />
-                )}
-                {visibility.cluster && (
-                  <FormCombobox
-                    label="Cluster"
-                    hint="optional"
-                    value={clusterId}
-                    onChange={setClusterId}
-                    options={(clusters.data?.results ?? []).map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    }))}
-                    noneLabel="No cluster"
-                    placeholder="Select a cluster…"
-                    searchPlaceholder="Search clusters…"
-                    emptyText="No clusters."
-                    error={fieldErrors.cluster_id}
-                  />
-                )}
-              </div>
-            )}
-            {visibility.location && (
-              <FormRoomCombobox
-                locationId={locationId}
-                value={roomId}
-                onChange={setRoomId}
-                error={fieldErrors.room_id}
-              />
-            )}
-
-            {(visibility.latitude || visibility.longitude) && (
-              <div className="grid gap-3 @md:grid-cols-2">
-                {visibility.latitude && (
-                  <FormText
-                    label="Latitude"
-                    hint="optional"
-                    type="number"
-                    inputMode="decimal"
-                    mono
-                    value={latitude}
-                    onChange={setLatitude}
-                    placeholder="55.6761"
-                    error={fieldErrors.latitude}
-                  />
-                )}
-                {visibility.longitude && (
-                  <FormText
-                    label="Longitude"
-                    hint="optional"
-                    type="number"
-                    inputMode="decimal"
-                    mono
-                    value={longitude}
-                    onChange={setLongitude}
-                    placeholder="12.5683"
-                    error={fieldErrors.longitude}
-                  />
-                )}
-              </div>
-            )}
-          </FormSection>
+          {(visibility.cluster ||
+            visibility.latitude ||
+            visibility.longitude) && (
+            <FormSection
+              title={visibility.cluster ? "Placement" : "Coordinates"}
+              card
+            >
+              {visibility.cluster && (
+                <FormCombobox
+                  label="Cluster"
+                  hint="optional"
+                  value={clusterId}
+                  onChange={setClusterId}
+                  options={(clusters.data?.results ?? []).map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                  noneLabel="No cluster"
+                  placeholder="Select a cluster…"
+                  searchPlaceholder="Search clusters…"
+                  emptyText="No clusters."
+                  error={fieldErrors.cluster_id}
+                />
+              )}
+              {(visibility.latitude || visibility.longitude) && (
+                <div className="grid gap-3 @md:grid-cols-2">
+                  {visibility.latitude && (
+                    <FormText
+                      label="Latitude"
+                      hint="optional"
+                      type="number"
+                      inputMode="decimal"
+                      mono
+                      value={latitude}
+                      onChange={setLatitude}
+                      placeholder="55.6761"
+                      error={fieldErrors.latitude}
+                    />
+                  )}
+                  {visibility.longitude && (
+                    <FormText
+                      label="Longitude"
+                      hint="optional"
+                      type="number"
+                      inputMode="decimal"
+                      mono
+                      value={longitude}
+                      onChange={setLongitude}
+                      placeholder="12.5683"
+                      error={fieldErrors.longitude}
+                    />
+                  )}
+                </div>
+              )}
+            </FormSection>
+          )}
 
           <FormSection title="Mounting" card>
             <SegmentedTabs
@@ -1548,6 +1566,9 @@ export function DeviceForm({
               <DeviceRoomFields
                 room={room}
                 siteName={sites.options.find((s) => s.id === siteId)?.name}
+                locationId={locationId}
+                roomId={roomId}
+                locations={siteLocations}
                 onPickPlan={pickPlan}
               />
             ) : mountTab === "cabinet" ? (

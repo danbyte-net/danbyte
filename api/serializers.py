@@ -13620,7 +13620,7 @@ class FloorPlanMiniSerializer(NumIdModelSerializer):
 
     class Meta:
         model = FloorPlan
-        fields = ["id", "name", "stack_name", "grid_width", "grid_height", "kind"]
+        fields = ["id", "name", "stack_name", "grid_width", "grid_height", "kind", "location_id"]
 
 
 class FloorPlanFloorSerializer(serializers.ModelSerializer):
