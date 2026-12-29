@@ -46,7 +46,7 @@ export function thinPoints(points: readonly V3[]): V3[] {
 /** Cables in one mesh. */
 const CHUNK = 64
 /** So many cables are drawn fine at the most, the nearest first. */
-const FINE_MAX = 256
+const FINE_MAX = 128
 /** Below this many pixels a cable is a line. */
 const LINE_PX = 0.9
 const CORD_M = 0.006
@@ -66,6 +66,18 @@ interface Chunk {
   boxes: THREE.Box3[]
 }
 
+/** The height of a cable's longest straight: where it lies in its tray. */
+function lieY(t: CableTube): number {
+  let long = 0
+  let y = 0
+  for (let i = 1; i < t.points.length; i++) {
+    const [a, b] = [t.points[i - 1], t.points[i]]
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2])
+    if (l > long) [long, y] = [l, (a[1] + b[1]) / 2]
+  }
+  return y
+}
+
 function chunksOf(tubes: readonly CableTube[]): Chunk[] {
   // Neighbours at their first end together.
   const cell = (t: CableTube) =>
@@ -76,7 +88,13 @@ function chunksOf(tubes: readonly CableTube[]): Chunk[] {
     .map((x) => x.t)
   const out: Chunk[] = []
   for (let i = 0; i < list.length; i += CHUNK) {
-    const part = list.slice(i, i + CHUNK)
+    // The upper layers first: they hide the ones below, which then cost
+    // next to nothing.
+    const part = list
+      .slice(i, i + CHUNK)
+      .map((t) => ({ t, y: lieY(t) }))
+      .sort((a, b) => b.y - a.y)
+      .map((x) => x.t)
     const cells = new Map<string, THREE.Box3>()
     const p = new THREE.Vector3()
     for (const t of part)
@@ -216,10 +234,14 @@ export function MergedCables({
       roughness: 0.45,
       metalness: 0,
     })
+    const plain = new THREE.MeshLambertMaterial({ vertexColors: true })
     const line = new THREE.LineBasicMaterial({ vertexColors: true })
     const group = new THREE.Group()
     const parts = chunks.map((c) => {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), solid)
+      const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(
+        new THREE.BufferGeometry(),
+        solid
+      )
       const lines = new THREE.LineSegments(new THREE.BufferGeometry(), line)
       mesh.visible = lines.visible = false
       mesh.userData.boxes = c.boxes
@@ -227,7 +249,7 @@ export function MergedCables({
       group.add(mesh, lines)
       return { mesh, lines, level: null as Level | null, hasLines: false }
     })
-    return { group, parts, solid, line }
+    return { group, parts, solid, plain, line }
   }, [chunks])
   useEffect(
     () => () => {
@@ -236,12 +258,13 @@ export function MergedCables({
         p.lines.geometry.dispose()
       }
       drawn.solid.dispose()
+      drawn.plain.dispose()
       drawn.line.dispose()
     },
     [drawn]
   )
   useEffect(() => {
-    for (const m of [drawn.solid, drawn.line]) {
+    for (const m of [drawn.solid, drawn.plain, drawn.line]) {
       m.depthTest = !xray
       m.transparent = xray || dim !== null
       m.opacity = dim ?? (xray ? 0.75 : 1)
@@ -286,6 +309,7 @@ export function MergedCables({
         if (!part.hasLines) part.lines.geometry = lineGeometry(own)
         part.hasLines = true
       } else {
+        part.mesh.material = level === "fine" ? drawn.solid : drawn.plain
         part.mesh.geometry.dispose()
         part.mesh.geometry =
           buildLoopMesh(asLoops(own), level)?.geometry ??
