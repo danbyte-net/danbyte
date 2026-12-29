@@ -3,6 +3,7 @@ fake in this process and every configuration is made up."""
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from datetime import timedelta
 from unittest import mock
 
@@ -10,6 +11,7 @@ from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.management import call_command
+from django.test import SimpleTestCase
 from django.utils import timezone
 
 from api.models import Device
@@ -20,7 +22,7 @@ from integrations.stored_configs import create_version
 from oxidized.client import OxidizedClient, OxidizedUnreachable
 from oxidized.models import OxidizedNodeLink
 from oxidized.tests import FAKE, _Base, node
-from oxidized.versions import read_versions
+from oxidized.versions import good_backup, read_versions
 
 from . import auto_tags, config_match, config_rules, whatif
 from .config_rules import run_due
@@ -70,6 +72,26 @@ class Base(_Base):
         kw = {"name": "NTP", "config_has": "ntp server 192.0.2.1", **kw}
         return ComplianceRule.objects.create(
             tenant=self.tenant, object_types=["device"], check_type="config", **kw)
+
+    @contextmanager
+    def all_logs(self):
+        """Every line that is logged, also by ``danbyte``, which doesn't pass it on."""
+        out = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = lambda record: out.append(logging.Formatter().format(record))
+        loggers = [logging.getLogger(), logging.getLogger("danbyte"),
+                   logging.getLogger("django")]
+        old = [log.level for log in loggers]
+        for log in loggers:
+            log.addHandler(handler)
+            log.setLevel(logging.DEBUG)
+        try:
+            yield out
+        finally:
+            for log, level in zip(loggers, old, strict=True):
+                log.removeHandler(handler)
+                log.setLevel(level)
+        self.assertTrue(out)
 
     def run_due(self):
         run_due(str(self.tenant.pk))
@@ -238,6 +260,145 @@ class SourceTests(Base):
             ConfigRead.objects.update(due_at=timezone.now())
             self.run_due()
             self.assertEqual(self.seen(rule), ("unknown", why))
+
+
+class StatusTests(SimpleTestCase):
+    """Each word Oxidized has for a backup."""
+
+    def good(self, status):
+        return good_backup({"name": "sw1", "time": "2026-12-29 08:12:00 UTC", "status": status})
+
+    def test_success(self):
+        self.assertIsNotNone(self.good("success"))
+
+    def test_never(self):
+        self.assertIsNone(self.good("never"))
+
+    def test_no_connection(self):
+        self.assertIsNone(self.good("no_connection"))
+
+    def test_timelimit(self):
+        self.assertIsNone(self.good("timelimit"))
+
+    def test_fail(self):
+        self.assertIsNone(self.good("fail"))
+
+    def test_none_and_another_word(self):
+        self.assertIsNone(self.good(""))
+        self.assertIsNone(self.good("unchanged"))
+
+
+class LinkTests(Base):
+    """Another link is another configuration: old and new device are due at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.oxidized("sw2", BAD)
+        self.ntp = self.rule()
+        self.run_due()
+        self.one = OxidizedNodeLink.objects.get(device=self.device)
+        self.two = OxidizedNodeLink.objects.get(device=self.sw2)
+        self.enqueue.reset_mock()
+
+    def due(self):
+        return set(ConfigRead.objects.filter(due_at__isnull=False).values_list(
+            "object_id", flat=True))
+
+    def test_added(self):
+        three = Device.objects.create(tenant=self.tenant, name="sw3", site=self.site_b)
+        self.assertEqual(self.due(), set())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.oxidized("sw3", GOOD)
+        self.assertEqual(self.due(), {three.pk})
+        self.enqueue.assert_called()
+        self.run_due()
+        self.assertEqual(self.seen(self.ntp, three), ("passed", ""))
+
+    def test_taken_away(self):
+        self.one.delete()
+        self.assertEqual(self.due(), {self.device.pk})
+        self.assertEqual(self.seen(self.ntp)[0], "unknown")
+        self.run_due()
+        self.assertEqual(self.seen(self.ntp), ("unknown", "No configuration yet"))
+
+    def test_many_at_once(self):
+        OxidizedNodeLink.objects.all().delete()
+        self.assertEqual(self.due(), {self.device.pk, self.sw2.pk})
+
+    def test_moved(self):
+        three = Device.objects.create(tenant=self.tenant, name="sw3", site=self.site_b)
+        self.one.device = three
+        self.one.save()
+        self.assertEqual(self.due(), {self.device.pk, three.pk})
+        # What it had was of the other one, and is gone before it is read again.
+        self.assertEqual(self.seen(self.ntp)[0], "unknown")
+        self.run_due()
+        self.assertEqual(self.seen(self.ntp, three), ("passed", ""))
+        self.assertEqual(self.seen(self.ntp)[0], "unknown")
+
+    def test_no_longer_proposed(self):
+        self.one.proposed = True
+        self.one.save()
+        self.assertEqual((self.due(), self.seen(self.ntp)[0]), ({self.device.pk}, "unknown"))
+        self.run_due()
+        self.one.proposed = False
+        self.one.save(update_fields=["proposed", "updated_at"])
+        self.assertEqual(self.due(), {self.device.pk})
+        self.run_due()
+        self.assertEqual(self.seen(self.ntp), ("passed", ""))
+
+    def test_another_node(self):
+        self.one.full_name = "sw2"
+        OxidizedNodeLink.objects.filter(pk=self.two.pk).update(full_name="other")
+        self.one.save()
+        self.assertEqual(self.due(), {self.device.pk})
+
+    def test_the_same_link_saved_again(self):
+        """A sync saves every link."""
+        self.one.node_ip = "192.0.2.7"
+        self.one.save()
+        self.assertEqual((self.due(), self.seen(self.ntp)), (set(), ("passed", "")))
+
+    def test_without_a_rule(self):
+        ComplianceRule.objects.all().delete()
+        ConfigRead.objects.all().delete()
+        self.one.delete()
+        self.two.proposed = True
+        self.two.save()
+        self.assertFalse(ConfigRead.objects.exists())
+
+    def test_moved_while_it_is_read(self):
+        """The text that comes back is of the other device."""
+        again = self.rule(name="again")
+        three = Device.objects.create(tenant=self.tenant, name="sw3", site=self.site_b)
+        fetch = OxidizedClient.fetch
+
+        def moved(client, *a, **kw):
+            text = fetch(client, *a, **kw)
+            OxidizedNodeLink.objects.filter(pk=self.one.pk, device=self.device).update(
+                device=three)
+            return text
+
+        with mock.patch.object(OxidizedClient, "fetch", moved):
+            self.run_due()
+        self.assertEqual(OxidizedNodeLink.objects.get(pk=self.one.pk).device, three)
+        self.assertEqual(self.seen(again), ("unknown", "Waiting to be checked"))
+        self.run_due()
+        for rule in (again, self.ntp):
+            self.assertEqual(self.seen(rule), ("unknown", "No configuration yet"))
+
+    def test_a_deleted_device(self):
+        pk = self.device.pk
+        self.device.delete()
+        self.run_due()
+        self.assertFalse(ConfigRead.objects.filter(object_id=pk).exists())
+
+    def test_a_mark_that_fails_breaks_no_save(self):
+        with mock.patch("compliance.config_rules.mark_due", side_effect=ValueError(SECRET)), \
+                self.assertLogs("danbyte.compliance", "ERROR") as logs:
+            self.one.delete()
+        self.assertNotIn(SECRET, str(logs.output))
+        self.assertFalse(OxidizedNodeLink.objects.filter(pk=self.one.pk).exists())
 
 
 class DownTests(Base):
@@ -620,7 +781,7 @@ class ShowTests(Base):
         self.rule(config_has="", config_has_not="*")
         self.login()
         asked, found = set(), 0
-        with self.assertLogs(level=logging.DEBUG) as logs:
+        with self.all_logs() as logs:
             for n in range(0, len(texts), config_match.SHOWN):
                 self.oxidized("sw1", "\n".join(texts[n:n + config_match.SHOWN]))
                 ConfigRead.objects.update(due_at=timezone.now())
@@ -644,7 +805,7 @@ class ShowTests(Base):
                         self.assertNotIn(SECRET, str(row), model)
         self.assertEqual(len(asked), 5)
         self.assertGreater(found, 130)
-        self.assertNotIn(SECRET, "\n".join(logs.output))
+        self.assertNotIn(SECRET, "\n".join(logs))
         self.assertNotIn(SECRET, str(getattr(cache, "_cache", "")))
         self.assertFalse(CompliancePack.objects.exists())
 

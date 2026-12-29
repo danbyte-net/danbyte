@@ -265,10 +265,12 @@ def _mark(link, at) -> str:
 class _Oxidized:
     """One connection during a job. Its list of nodes is read once."""
 
-    def __init__(self, conn):
+    def __init__(self, conn, timeout: int | None = None):
         from oxidized.client import OxidizedClient
 
         self.client = OxidizedClient.for_connection(conn)
+        if timeout:
+            self.client.timeout = timeout
         self.nodes: dict | None = None
         self.down = False
         self.silent = 0
@@ -395,11 +397,15 @@ def _clean(value: str) -> str:
     return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
 
 
+def _shown_line(s) -> dict:
+    return {"in": [_clean(above) for above in s.within], "line": _clean(s.line)} | (
+        {"n": s.number} if s.number is not None else {})
+
+
 def facts_of(answer) -> dict:
     """An answer as it is stored. Its lines have their secrets hidden already."""
     def lines_of(lines):
-        return [{"in": [_clean(above) for above in s.within], "line": _clean(s.line)}
-                | ({"n": s.number} if s.number is not None else {}) for s in lines]
+        return [_shown_line(s) for s in lines]
 
     out: dict = {}
     if answer.why:
@@ -449,6 +455,11 @@ def _write(row, known: Rules, answers: dict, *, problem: str = "", found: Found 
                 pk=row.object_id, tenant=row.tenant_id).exists():
             _drop(row.tenant_id, row.object_type, [row.object_id])
             return False
+        if found is not None and found.source == OXIDIZED and not _still_linked(row, found):
+            # The text is of another device now, and this one is due again.
+            ConfigRead.objects.filter(pk=row.pk).update(taken_at=None)
+            request(row.tenant_id)
+            return False
         same = [rule.pk for rule in ComplianceRule.objects.select_for_update(
             no_key=True).filter(tenant=row.tenant_id, pk__in=known.spec).order_by("pk")
             if rule.enabled and spec_of(rule) == known.spec[rule.pk] == rule.checked_spec]
@@ -484,6 +495,14 @@ def _write(row, known: Rules, answers: dict, *, problem: str = "", found: Found 
         if changed:
             auto_tags.touch(row.tenant_id, row.object_type, row.object_id)
     return True
+
+
+def _still_linked(row, found: Found) -> bool:
+    from oxidized.models import OxidizedNodeLink
+
+    column = "device" if row.object_type == "device" else "virtual_machine"
+    return OxidizedNodeLink.objects.filter(
+        pk=found.mark.partition(":")[0], proposed=False, **{column: row.object_id}).exists()
 
 
 def _done(row, **values) -> None:
@@ -716,6 +735,63 @@ def posted(sender, instance, raw=False, **kwargs) -> None:
                   type(exc).__name__)
 
 
+#: What of a link says whose configuration it is.
+_LINK = ("tenant_id", "connection_id", "device_id", "virtual_machine_id", "full_name", "proposed")
+
+
+def _linked(link) -> set:
+    """``{(tenant, object type, object id)}`` a link gives a configuration."""
+    if link is None or link["proposed"]:
+        return set()
+    return {(link["tenant_id"], t, pk) for t, pk in (
+        ("device", link["device_id"]), ("virtualmachine", link["virtual_machine_id"])) if pk}
+
+
+def link_saving(sender, instance, raw=False, **kwargs) -> None:
+    """Remembers what the link was. A sync saves every link, mostly unchanged."""
+    instance._config_was = None
+    if raw or instance._state.adding or not rules_of(instance.tenant_id).exists():
+        return
+    instance._config_was = sender.objects.filter(pk=instance.pk).values(*_LINK).first()
+
+
+def link_saved(sender, instance, raw=False, **kwargs) -> None:
+    if raw:
+        return
+    was = getattr(instance, "_config_was", None)
+    now = {name: getattr(instance, name) for name in _LINK}
+    if was != now:
+        _relinked(_linked(was) | _linked(now))
+
+
+def link_gone(sender, instance, **kwargs) -> None:
+    # No new row: this may be a tenant that is being deleted.
+    _relinked(_linked({name: getattr(instance, name) for name in _LINK}), new=False)
+
+
+def _relinked(objects: set, *, new: bool = True) -> None:
+    """These have another source now. What was read from Oxidized may be the configuration
+    of another device, so nothing is known until they are read again."""
+    try:
+        with transaction.atomic():
+            for tenant_id, t, pk in objects:
+                if not rules_of(tenant_id).exists():
+                    continue
+                row = ConfigRead.objects.filter(
+                    tenant=tenant_id, object_type=t, object_id=pk)
+                if row.filter(source=OXIDIZED).update(
+                        source="", config_at=None, mark="", problem=""):
+                    ComplianceResult.objects.filter(
+                        tenant=tenant_id, rule__check_type=CHECK, object_type=t,
+                        object_id=pk).delete()
+                if new or row.exists():
+                    mark_due(tenant_id, t, [pk])
+                    request(tenant_id)
+    except Exception as exc:  # noqa: BLE001 - never break the save
+        log.error("configuration rules: a changed Oxidized link not marked: %s",
+                  type(exc).__name__)
+
+
 def saved(sender, instance, raw=False, **kwargs) -> None:
     if not raw:
         settle(instance)
@@ -782,13 +858,20 @@ def rules_of_all():
 
 
 def connect() -> None:
-    from django.db.models.signals import post_save, pre_save
+    from django.db.models.signals import post_delete, post_save, pre_save
 
     from integrations.models import DeviceConfigState, DeviceConfigVersion
+    from oxidized.models import OxidizedNodeLink
 
     for model in (DeviceConfigState, DeviceConfigVersion):
         post_save.connect(posted, sender=model, weak=False,
                           dispatch_uid=f"config-rules-{model.__name__}")
+    pre_save.connect(link_saving, sender=OxidizedNodeLink, weak=False,
+                     dispatch_uid="config-rules-link-before")
+    post_save.connect(link_saved, sender=OxidizedNodeLink, weak=False,
+                      dispatch_uid="config-rules-link")
+    post_delete.connect(link_gone, sender=OxidizedNodeLink, weak=False,
+                        dispatch_uid="config-rules-link-gone")
     pre_save.connect(saving, sender=ComplianceRule, weak=False,
                      dispatch_uid="config-rules-rule-before")
     post_save.connect(saved, sender=ComplianceRule, weak=False,
