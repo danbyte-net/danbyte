@@ -124,6 +124,7 @@ else they last for your visit. **Reset to default** [puts them back](3d.md#displ
 **Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
+Zoomed out, a click on a callout selects its object and zooms in on it.
 
 ## Cameras {#camera-views-and-coverage}
 

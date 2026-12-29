@@ -83,12 +83,27 @@ export function calloutValue(v: string, max = 28): string {
   return v.length > max ? `${v.slice(0, max - 1)}…` : v
 }
 
+/** A name's width, letter by letter: capitals are much wider than the
+ * average textSize counts with, and ran out of their box. */
+function nameWidth(name: string): number {
+  let em = 0.4
+  for (const c of name)
+    em += /[MW@%]/.test(c)
+      ? 0.92
+      : /[A-Z]/.test(c)
+        ? 0.7
+        : /[ijl.,:;|' -]/.test(c)
+          ? 0.42
+          : 0.62
+  return em * CALLOUT_FONT_PX
+}
+
 /** A callout's size (px) for its name and its lines. */
 export function calloutSize(
   name: string,
   lines: readonly CalloutLine[]
 ): { w: number; h: number } {
-  let w = textSize(name, CALLOUT_FONT_PX).w
+  let w = Math.max(textSize(name, CALLOUT_FONT_PX).w, nameWidth(name))
   for (const l of lines.slice(0, CALLOUT_MAX_LINES)) {
     const t = textSize(calloutValue(l.value), CALLOUT_LINE_FONT_PX).w
     // A badge: its own padding round the text.

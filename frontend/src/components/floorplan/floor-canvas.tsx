@@ -126,7 +126,7 @@ import {
 } from "./plan-detail"
 import type { DetailLevel, DetailMode } from "./plan-detail"
 import { RoomLabelsLayer } from "./room-labels-layer"
-import { clickZoomTarget, rowZoomMinK } from "./plan-zoom"
+import { clickZoomTarget, rowZoomMinK, tileZoomView } from "./plan-zoom"
 import { GlyphSprite, spritePrefix } from "./tile-glyph"
 import type { GlyphSheet } from "./tile-glyph"
 import { clusterMembersOf } from "./cluster-members"
@@ -1913,6 +1913,21 @@ export function FloorCanvas({
     }
   }
 
+  /** Zoomed out, a click on a callout also zooms in on its tile. */
+  const zoomToCallout = (tile: FloorPlanTile) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    const view =
+      rect &&
+      tileZoomView(tile, t, rect.width, rect.height, {
+        cell: CELL,
+        cellMm: plan.cell_mm,
+      })
+    if (!rect || !view) return
+    animateTo(view, rect.width, rect.height)
+    // A card the click pins belongs where the tile ends up.
+    onHoverTile?.(tile, { x: rect.width / 2, y: rect.height / 2 })
+  }
+
   /** A press on a tile's callout: what a click on the tile does, but a
    * drag - the callout never moves its tile. */
   const pressCallout = (id: string, e: React.PointerEvent) => {
@@ -1930,6 +1945,7 @@ export function FloorCanvas({
     }
     if (mode === "cable" || mode === "structure" || editing) return
     if (!editable) {
+      zoomToCallout(tile)
       if (onClickTile) onClickTile(tile)
       else onOpenTile?.(tile)
       return
@@ -1938,6 +1954,7 @@ export function FloorCanvas({
       onToggleSelect(tile.id)
       return
     }
+    zoomToCallout(tile)
     onSelect?.(tile.id)
     onSelectShape?.(null)
   }
