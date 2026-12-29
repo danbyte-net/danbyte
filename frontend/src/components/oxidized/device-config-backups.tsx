@@ -344,7 +344,8 @@ function markOf(tints: MarkedLines["tints"], n: number) {
     ? {
         "data-mark": n,
         tabIndex: -1,
-        className: `w-max min-w-full ${tint}`,
+        // Over the padding of the box, so that its edge stands clear of the text.
+        className: `-mx-3 w-max min-w-[calc(100%+1.5rem)] px-3 ${tint}`,
       }
     : {}
 }

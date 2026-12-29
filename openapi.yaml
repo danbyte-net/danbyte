@@ -14023,6 +14023,43 @@ paths:
                 additionalProperties: {}
           description: The object, an all_clear flag, total, and the failed rules
             with their remediation guides.
+  /api/compliance/objects/{object_type}/{id}/config-marks/:
+    get:
+      operationId: compliance_objects_config_marks_retrieve
+      description: 'For the text on the object''s Configuration tab: all rules in
+        one answer.'
+      summary: Where the configuration rules fail in one object's configuration
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: object_type
+        schema:
+          type: string
+        required: true
+      tags:
+      - compliance
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: 'text_id of the configuration that was checked: the line numbers
+            are for a text with the same text_id only. source (oxidized, report or
+            stored) whose newest text is checked, why there is nothing to say of it,
+            unknown (how many rules nobody knows), and the failed rules: [{id, name,
+            severity, extra: [line], under: [[line, [index in texts]]], top: [index
+            in texts], texts: [{in, line}], more}]. Passwords and keys read •••. Needs
+            view config on the object.'
   /api/compliance/packs/:
     get:
       operationId: compliance_packs_retrieve
@@ -126775,6 +126812,9 @@ components:
         config:
           type: string
           readOnly: true
+        text_id:
+          type: string
+          readOnly: true
       required:
       - config
       - created_at
@@ -126787,6 +126827,7 @@ components:
       - sha256
       - size
       - source
+      - text_id
     DeviceConfigVersionDiff:
       type: object
       properties:

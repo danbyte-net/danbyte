@@ -42,7 +42,7 @@ const TINT: Record<ComplianceSeverity, string> = {
   info: "bg-zinc-500/10 shadow-[inset_2px_0_0_var(--color-zinc-400)]",
 }
 const FOCUS =
-  "outline-none focus:outline-1 focus:-outline-offset-1 focus:outline-ring focus:outline-solid"
+  "outline-none focus:outline-1 focus:-outline-offset-1 focus:outline-ring/50 focus:outline-solid"
 
 /** What one rule says of one line. */
 export interface LineMark {
@@ -367,10 +367,21 @@ function MarkTip({
   const marks = open && byLine.get(open.n)
   if (!open || !marks || !open.el.isConnected) return null
   const line = open.el.getBoundingClientRect()
-  const left = Math.max(
-    line.left,
-    box.current?.getBoundingClientRect().left ?? 0
+  // Beside the text, where it hides none of the lines around it.
+  const text = Math.max(
+    ...[
+      open.el.previousElementSibling,
+      open.el,
+      open.el.nextElementSibling,
+    ].map((el) => {
+      if (!el) return 0
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getBoundingClientRect().right
+    })
   )
+  const edge = box.current?.getBoundingClientRect().right ?? line.right
+  const left = Math.min(text, edge)
   return createPortal(
     <Tooltip
       key={open.n}
@@ -391,7 +402,7 @@ function MarkTip({
       <TooltipContent
         ref={content}
         variant="panel"
-        align="start"
+        side="right"
         aria-label={marks.map(spoken).join(". ")}
         className="flex max-w-md flex-col items-start gap-2"
         onPointerEnter={keep}

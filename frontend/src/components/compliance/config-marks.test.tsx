@@ -79,6 +79,7 @@ function show(
     newest = true,
     source = "oxidized" as const,
     viewer = false,
+    diff = "",
   } = {}
 ) {
   api.mockResolvedValue(data)
@@ -96,7 +97,13 @@ function show(
       >
         {(marked) =>
           viewer ? (
-            <FileViewer {...marked} text={text} filename="sw1.cfg" />
+            <FileViewer
+              {...marked}
+              text={text}
+              filename="sw1.cfg"
+              diff={diff}
+              defaultView={diff ? "diff" : "file"}
+            />
           ) : (
             <ConfigText {...marked} text={text} fileName="sw1.cfg" />
           )
@@ -116,7 +123,7 @@ beforeEach(() => {
   setConfigMarksShown(true)
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect()
-  globalThis.ResizeObserver ??= class {
+  globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -194,7 +201,7 @@ describe.each([false, true])("marks (file viewer: %s)", (viewer) => {
     await screen.findByText("2 lines break 2 rules")
     fireEvent.click(screen.getByLabelText("Previous line"))
     await waitFor(() =>
-      expect((document.activeElement as HTMLElement).dataset.mark).toBe("5")
+      expect(document.activeElement?.getAttribute("data-mark")).toBe("5")
     )
     screen.getByText("2 of 2")
     const tip = document.querySelector("[data-slot=tooltip-content]")!
@@ -213,6 +220,19 @@ describe.each([false, true])("marks (file viewer: %s)", (viewer) => {
   })
 })
 
+it("goes from the diff to the line in the file", async () => {
+  show(answer(), {
+    viewer: true,
+    diff: "--- a\n+++ b\n@@ -5 +5 @@\n-no ip http server\n+ip http server\n",
+  })
+  await screen.findByText("2 lines break 2 rules")
+  expect(marked()).toEqual([])
+  fireEvent.click(screen.getByLabelText("Next line"))
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("data-mark")).toBe("2")
+  )
+})
+
 describe("the backup's text", () => {
   it("is whole when it is too long for colours", async () => {
     const long = Array.from({ length: 50_000 }, (_, i) => `line ${i}`).join(
@@ -227,7 +247,7 @@ describe("the backup's text", () => {
     ])
     const pre = screen.getByTestId("config-text")
     // A marked line is a block of its own and needs no line end.
-    expect(pre.textContent!.length).toBe(long.length - 2)
+    expect(pre.textContent.length).toBe(long.length - 2)
   })
 
   it("shows a marked line that the search has left out", async () => {

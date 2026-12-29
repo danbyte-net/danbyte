@@ -442,20 +442,28 @@ export function FileViewer({
     if (reveal) setView("file")
   }
   useEffect(() => {
-    if (!wanted || view !== "file" || !primary) return
+    // Right after the diff, `primary` is still its view, which is gone.
+    if (!wanted || view !== "file" || !primary?.dom.isConnected) return
     setWanted(undefined)
     if (wanted.line > primary.state.doc.lines) return
     const { from } = primary.state.doc.line(wanted.line)
     unfoldAt(primary, from)
-    scrollWithin(primary, from)
-    // After the scroll, which draws the line and closes tooltips.
-    window.setTimeout(
-      () =>
-        primary.dom
-          .querySelector<HTMLElement>(`[data-mark="${wanted.line}"]`)
-          ?.focus({ preventScroll: true }),
-      80
-    )
+    // The line is drawn after the scroll, which also closes tooltips. A new
+    // view has no height to scroll in at first.
+    const go = (tries: number) => {
+      if (!primary.dom.isConnected) return
+      scrollWithin(primary, from)
+      window.setTimeout(() => {
+        const line = primary.dom.querySelector<HTMLElement>(
+          `[data-mark="${wanted.line}"]`
+        )
+        const box = primary.scrollDOM.getBoundingClientRect()
+        const top = line?.getBoundingClientRect().top ?? -1
+        if (tries && (!line || top < box.top || top > box.bottom)) go(tries - 1)
+        else line?.focus({ preventScroll: true })
+      }, 80)
+    }
+    go(5)
   }, [wanted, view, primary])
 
   // ── Side-by-side scroll sync ────────────────────────────────────────────

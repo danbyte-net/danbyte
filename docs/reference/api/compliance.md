@@ -57,6 +57,21 @@ without `present` and `in_scope`.
 | `blocks` | `{"of": 48, "failed": 2}`, or `null` |
 | `in_scope` | Whether the rule is for this device |
 
+`GET /api/compliance/objects/device/<id>/config-marks/` has where all rules fail in one device, by line number. It needs
+*view* on compliance rules and *view config* on the device. `virtualmachine` works too.
+
+| Field | |
+|---|---|
+| `text_id` | The text the numbers are for. The answers with a configuration have a `text_id` as well: use the numbers only when both are the same |
+| `source`, `why` | Whose newest text is checked, and why there is nothing to say of it |
+| `unknown` | How many rules nobody can tell of |
+| `rules` | The rules that fail: `id`, `name`, `severity` and the fields below |
+| `extra` | Lines that aren't allowed: `[149, 153]` |
+| `under` | Lines with something missing under them: `[[43, [0]]]`, the line and which of `texts` |
+| `top` | Which of `texts` are missing and have no line they belong under |
+| `texts` | The missing lines: `{"in": [], "line": "spanning-tree portfast"}` |
+| `more` | There are more than 1,000 |
+
 Passwords and keys are `•••`. For such a rule, `preview` has `with_config`, how many have a configuration, and `first`,
 the first of them. `results` has `waiting`.
 
