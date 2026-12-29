@@ -21,6 +21,30 @@ const AXES: Record<string, [number, number, number]> = {
   z: [0, 0, 1],
 }
 
+/** `tiltsToBottom` (floorplan/mount-frame.ts) read from the model itself;
+ * `up` is the model's way up, in its own frame. */
+export function modelTiltsToBottom(
+  scene: THREE.Object3D,
+  up: THREE.Vector3
+): boolean {
+  let tilt: THREE.Object3D | null = null
+  scene.traverse((o) => {
+    if (o.userData.gltfName === "joint:tilt") tilt = o
+  })
+  if (!tilt) return false
+  const { danbyte_min: lo, danbyte_max: hi } = (tilt as THREE.Object3D)
+    .userData as Record<string, number>
+  const root = scene.clone(true)
+  turnJoints(root, { aim_pan: 0, aim_tilt: -lo > hi ? lo : hi, aim_roll: 0 })
+  root.updateMatrixWorld(true)
+  const lens: THREE.Vector3[] = []
+  root.traverse((o) => {
+    if (/^fov(:|$)/.test(String(o.userData.gltfName)))
+      lens.push(new THREE.Vector3(0, 1, 0).transformDirection(o.matrixWorld))
+  })
+  return lens.length > 0 && lens[0].dot(up) < -0.1
+}
+
 /** Turns the joints of `root` to `aim`; without one, to their rest. False
  * when it has none. */
 export function turnJoints(

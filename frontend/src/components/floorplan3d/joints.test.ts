@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import type { ModelView } from "@/lib/api"
 
-import { turnJoints } from "./joints"
+import { modelTiltsToBottom, turnJoints } from "./joints"
 import { openPose } from "./view-motion"
 import { PartRig, rigOf, viewShot } from "./part-rig"
 import { hungPose } from "./viewer-mount"
@@ -101,6 +101,13 @@ describe("turnJoints", () => {
     const copy = root.clone(true)
     turnJoints(copy, { aim_pan: 0, aim_tilt: 0, aim_roll: 0 })
     expect(pose(copy, "fov")).toEqual(pose(camera(), "fov"))
+  })
+
+  it("tells which way its lens tilts", () => {
+    const up = new THREE.Vector3(0, 1, 0)
+    expect(modelTiltsToBottom(camera(), up)).toBe(true)
+    expect(modelTiltsToBottom(camera(), up.negate())).toBe(false)
+    expect(modelTiltsToBottom(new THREE.Group(), up)).toBe(false)
   })
 
   it("is false for a model without joints", () => {

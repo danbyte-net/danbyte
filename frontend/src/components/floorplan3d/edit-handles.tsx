@@ -185,7 +185,7 @@ function useArm(at: Vec3) {
 /** The one look of a handle: a blue ball in a white rim, over everything. */
 function Knob({
   at,
-  size = 0.085,
+  size = 0.065,
   label,
   shape = "ball",
   up,
@@ -485,7 +485,6 @@ export default function EditHandles({
       {spot && hasPole(tile) && (
         <PoleHandle
           at={spot.at}
-          out={spot.top}
           onDown={(e) => {
             const y = heightOn(rayOf(e), spot.at)
             const grab = y == null ? 0 : y - spot.at[1]
@@ -566,38 +565,48 @@ function ReachHandle({
   )
 }
 
-/** Up and down beside the end of the pole. */
+/** Up and down beside the end of the pole, on the right as seen now, out of
+ * the way of the turn's ring. */
 function PoleHandle({
   at,
-  out,
   onDown,
 }: {
   at: Vec3
-  out: Vec3
   onDown: (e: ThreeEvent<PointerEvent>) => void
 }) {
   const ref = useArm(at)
-  const side = unit([-out[0], 0, -out[2]])
-  const x = scale(side, 1.1)
+  const side = useRef<THREE.Group>(null)
+  useFrame(({ camera }) => {
+    // The camera's right, over the floor.
+    const m = camera.matrixWorld.elements
+    if (side.current) side.current.rotation.y = Math.atan2(-m[2], m[0])
+  })
   return (
     <group ref={ref} position={at}>
-      <Line points={[add(x, UP, 0.22), add(x, UP, -0.22)]} />
-      <Knob
-        at={add(x, UP, 0.24)}
-        up={UP}
-        shape="arrow"
-        size={0.07}
-        label="Shorter pole"
-        onDown={onDown}
-      />
-      <Knob
-        at={add(x, UP, -0.24)}
-        up={DOWN}
-        shape="arrow"
-        size={0.07}
-        label="Longer pole"
-        onDown={onDown}
-      />
+      <group ref={side}>
+        <Line
+          points={[
+            [1.3, 0.16, 0],
+            [1.3, -0.16, 0],
+          ]}
+        />
+        <Knob
+          at={[1.3, 0.2, 0]}
+          up={UP}
+          shape="arrow"
+          size={0.055}
+          label="Shorter pole"
+          onDown={onDown}
+        />
+        <Knob
+          at={[1.3, -0.2, 0]}
+          up={DOWN}
+          shape="arrow"
+          size={0.055}
+          label="Longer pole"
+          onDown={onDown}
+        />
+      </group>
     </group>
   )
 }

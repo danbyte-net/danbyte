@@ -20,7 +20,7 @@ const DOME: CameraDoc = {
   fit: "native",
   joints: [
     { name: "pan", p: [0.5, 0.5, 0], a: [0, 0, -1], axis: "z", min: -180, max: 180, rest: 0, endless: false }, // prettier-ignore
-    { name: "tilt", p: [0.5, 0.5, 0], a: [1, 0, 0], axis: "x", min: 0, max: 80, rest: 0, endless: false }, // prettier-ignore
+    { name: "tilt", p: [0.5, 0.5, 0], a: [-1, 0, 0], axis: "x", min: 0, max: 80, rest: 0, endless: false }, // prettier-ignore
   ],
   lenses: [
     { name: "1", h: 90, v: 60, h_tele: null, v_tele: null, p: [0.5, 0.5, 0], n: [0, 0, -1], u: [0, 1, 0] }, // prettier-ignore
@@ -87,6 +87,16 @@ describe("what a lens sees", () => {
     expect(b.w).toBeCloseTo(2 * eye, 1)
     expect(b.h).toBeCloseTo(2 * eye * Math.tan(Math.PI / 6), 1)
     expect(polygonArea(v.polygon)).toBeCloseTo(b.w * b.h, 1)
+  })
+
+  it("tilts towards the tile's front under a ceiling, down on a wall", () => {
+    const right = see(cam({ aim_tilt: 60, orientation: 90 }))[0].cone!.lens.look
+    expect(right[0]).toBeCloseTo(Math.sin(Math.PI / 3))
+    expect(right[2]).toBeCloseTo(0)
+    const wall = see(
+      cam({ mount: "wall", mount_height_mm: 2500, aim_tilt: 60 })
+    )
+    expect(wall[0].cone!.lens.look[1]).toBeCloseTo(-Math.sin(Math.PI / 3))
   })
 
   it("turns with its base and with its pan the same way round", () => {

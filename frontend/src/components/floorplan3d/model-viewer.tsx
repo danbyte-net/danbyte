@@ -65,7 +65,8 @@ import {
   presetCamera,
 } from "./viewer-stage"
 import type { ViewPreset } from "./viewer-stage"
-import { turnJoints } from "./joints"
+import { upInModel } from "./bay-label"
+import { modelTiltsToBottom, turnJoints } from "./joints"
 import { HungStand, hungPose } from "./viewer-mount"
 import { modelTargetM } from "./world"
 
@@ -236,8 +237,14 @@ function Fitted({
   )
   const uHeight = props.sizeMm?.u_height ?? 0
   const hung = useMemo(
-    () => (iso ? hungPose(pose, size, uHeight) : null),
-    [iso, pose, size, uHeight]
+    () =>
+      iso && pose
+        ? hungPose(pose, size, {
+            u_height: uHeight,
+            toBottom: modelTiltsToBottom(entry.scene!, upInModel(fit.rotation)),
+          })
+        : null,
+    [iso, pose, size, uHeight, entry.scene, fit]
   )
   const shadowKey = `${props.model.url}|${partsKey}`
   const stage = (key: string) => (

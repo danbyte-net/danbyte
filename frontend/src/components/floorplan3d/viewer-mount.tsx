@@ -4,7 +4,11 @@ import * as THREE from "three"
 import type { DeviceFloorPose } from "@/lib/api"
 import type { V3 } from "@/lib/model-ports"
 import { deviceMountFrame, turnedOut } from "@/components/floorplan/mount-frame"
-import type { MountFrame, Size } from "@/components/floorplan/mount-frame"
+import type {
+  HungDevice,
+  MountFrame,
+  Size,
+} from "@/components/floorplan/mount-frame"
 import type { Vec3 } from "@/components/floorplan/vec"
 
 import { sharedBox } from "./device-mesh"
@@ -43,7 +47,7 @@ function kindOf(pose: DeviceFloorPose): MountFrame["kind"] {
 export function hungPose(
   pose: DeviceFloorPose | null | undefined,
   size: V3,
-  uHeight = 0
+  dev: HungDevice = { u_height: 0 }
 ): Hung | null {
   if (!pose?.mount || pose.mount === "floor") return null
   const kind = kindOf(pose)
@@ -62,9 +66,7 @@ export function hungPose(
     pole: drop,
     tilt,
   }
-  const matrix = frameMatrix(
-    deviceMountFrame(spot, { u_height: uHeight }, body)
-  )
+  const matrix = frameMatrix(deviceMountFrame(spot, dev, body))
   const box = new THREE.Box3(
     new THREE.Vector3(-body.w / 2, 0, -body.d / 2),
     new THREE.Vector3(body.w / 2, body.h, body.d / 2)

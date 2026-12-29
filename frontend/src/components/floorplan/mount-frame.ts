@@ -1,4 +1,4 @@
-import type { CameraAim } from "@/lib/api"
+import type { CameraAim, CameraDoc } from "@/lib/api"
 
 import {
   TRAY_H_M,
@@ -23,7 +23,7 @@ import type {
 
 import { deviceHeightMm, isMounted, nearestOn } from "./mounting"
 import type { Mounting } from "./mounting"
-import { add, cross, scale } from "./vec"
+import { add, cross, scale, turned, unit } from "./vec"
 import type { Vec3 } from "./vec"
 
 /**
@@ -277,15 +277,36 @@ export function mountBasis(
   return { ...f, o: add(spot.at, frameDir(f, mid), -1) }
 }
 
-/** The frame in the room of a hanging tile's device drawn at `size`. */
+/** Whether a camera's lens tilts towards the bottom of its housing, as a
+ * dome's does: on a wall it then looks down into the room. */
+export function tiltsToBottom(doc: CameraDoc | null | undefined): boolean {
+  const tilt = doc?.joints.find((j) => j.name === "tilt")
+  const lens = doc?.lenses.find((l) => l.n)
+  if (!tilt || !lens?.n) return false
+  const far = -tilt.min > tilt.max ? tilt.min : tilt.max
+  return turned(lens.n, unit(tilt.a), (far * Math.PI) / 180)[1] < -0.1
+}
+
+/** What the turn of a hanging device depends on. */
+export type HungDevice = Pick<SceneFloorDevice, "u_height" | "camera"> & {
+  /** `tiltsToBottom`, where the model itself was asked. */
+  toBottom?: boolean
+}
+
+/** The frame in the room of a hanging tile's device drawn at `size`. A
+ * camera that looks down is fixed the way round that tilts its lens to the
+ * tile's front. */
 export function deviceMountFrame(
   spot: MountFrame,
-  dev: Pick<SceneFloorDevice, "u_height"> | null,
+  dev: HungDevice | null,
   size: Size
 ): Frame {
   const lie = lieOf(dev, size, spot.kind)
   const at = add(spot.at, spot.out, standoffM(spot, size, lie))
-  return mountBasis({ at, face: spot.face, top: spot.top }, size, lie)
+  const flat = spot.kind === "ceiling" || spot.kind === "tray-under"
+  const round = flat && (dev?.toBottom ?? tiltsToBottom(dev?.camera))
+  const top = round ? scale(spot.top, -1) : spot.top
+  return mountBasis({ at, face: spot.face, top }, size, lie)
 }
 
 type Sized = Pick<SceneFloorDevice, "width_mm" | "height_mm" | "depth_mm">

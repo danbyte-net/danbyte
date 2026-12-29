@@ -1308,11 +1308,11 @@ export function FloorPlanEditor({
 
   /** Bring a tile into view: zoomed to on the plan, flown to in 3D. */
   function showTile(tile: FloorPlanTile) {
+    if (editing) setSelectedId(tile.id)
     if (view3d) {
       setFocus3d((f) => ({ kind: "tile", id: tile.id, n: (f?.n ?? 0) + 1 }))
       return
     }
-    if (editing) setSelectedId(tile.id)
     canvasApi.current?.focusTile(tile)
   }
 
@@ -1339,16 +1339,14 @@ export function FloorPlanEditor({
           ])
         },
         showTile: (tile) => {
-          if (view3d) {
+          if (editing || !view3d) setSelectedId(tile.id)
+          if (view3d)
             setFocus3d((f) => ({
               kind: "tile",
               id: tile.id,
               n: (f?.n ?? 0) + 1,
             }))
-            return
-          }
-          setSelectedId(tile.id)
-          canvasApi.current?.focusTile(tile)
+          else canvasApi.current?.focusTile(tile)
         },
         openTilePanel: (tile) => openTilePanel(tile),
         // showTile has just centred it: the popover anchors there.

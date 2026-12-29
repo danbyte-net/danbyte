@@ -7,7 +7,12 @@ import {
   mountFrame,
   standoffM,
 } from "../floorplan/mount-frame"
-import type { Frame, MountFrame, Size } from "../floorplan/mount-frame"
+import type {
+  Frame,
+  HungDevice,
+  MountFrame,
+  Size,
+} from "../floorplan/mount-frame"
 
 import type { SceneFloorDevice, ScenePayload, SceneTile } from "./world"
 
@@ -61,7 +66,7 @@ export const frameMatrix = (f: Frame): THREE.Matrix4 =>
 /** The room matrix of a hanging tile's device drawn at `size`. */
 export function deviceMountMatrix(
   spot: MountSpot,
-  dev: Pick<SceneFloorDevice, "u_height"> | null,
+  dev: HungDevice | null,
   size: Size
 ): THREE.Matrix4 {
   return frameMatrix(deviceMountFrame(spot.frame, dev, size))

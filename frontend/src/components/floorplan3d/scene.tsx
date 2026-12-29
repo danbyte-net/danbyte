@@ -115,6 +115,7 @@ import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
 import { isMounted } from "../floorplan/mounting"
+import { useLookThrough } from "./look-through"
 import { MountsLayer } from "./mount-hardware"
 import { cameraEyes, hungView } from "./mount-pose"
 import { TrayBaskets } from "./tray-mesh"
@@ -1007,6 +1008,10 @@ export default function FloorScene3D({
     return [ax, height / 2, az]
   }, [selection, scene.data])
 
+  const through = useLookThrough(
+    scene.data,
+    edit ? edit.selectedId : (selection?.tileId ?? null)
+  )
   const eyes = useMemo(
     () => (scene.data ? cameraEyes(scene.data) : undefined),
     [scene.data]
@@ -1358,10 +1363,11 @@ export default function FloorScene3D({
               )}
             </>
           )}
-          {cameraViews.length > 0 && (
+          {through.room}
+          {cameraViews.length > 0 && !through.on && (
             <CameraFanMeshes plan={plan} views={cameraViews} eyes={eyes} />
           )}
-          {edit?.handles && (
+          {edit?.handles && !through.on && (
             <Suspense fallback={null}>
               <EditHandles
                 key={edit.handles.tile.id}
@@ -2071,6 +2077,7 @@ export default function FloorScene3D({
           </LegendFrame>
         )}
       </div>
+      {through.hud}
     </div>
   )
 }

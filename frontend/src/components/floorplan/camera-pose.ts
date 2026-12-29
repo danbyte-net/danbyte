@@ -193,7 +193,11 @@ export function cameraPose(
   const { local } = tileWorldPose(room.plan, tile)
   const size = cameraSize(body, local, !!spot)
   const frame = spot
-    ? deviceMountFrame(spot, { u_height: body.u_height ?? 0 }, size)
+    ? deviceMountFrame(
+        spot,
+        { u_height: body.u_height ?? 0, camera: body.camera },
+        size
+      )
     : floorFrame(room, tile)
   const at = localCamera(body.camera, tile, size)
   const lying =
