@@ -14,7 +14,11 @@ import type {
   OfferedPack,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { fetchPackZip, handOverLibrary } from "@/lib/library-browser"
+import {
+  fetchPackZip,
+  handOverLibrary,
+  reachableLibrary,
+} from "@/lib/library-browser"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { FilterPanelScope } from "@/components/filter-panel"
@@ -111,6 +115,24 @@ function BrowseLibraryPage() {
         ? "server"
         : null
 
+  // Which of the library's addresses this browser reaches. Asked only when
+  // the server can't read the library itself.
+  const first = mine?.catalog_url ?? ""
+  const second = mine?.backup_url ?? ""
+  const canUse = !!mine && (mine.can_add.length > 0 || mine.can_install)
+  const address = useQuery({
+    queryKey: ["library-address", first, second],
+    queryFn: () => reachableLibrary([first, second].filter(Boolean)),
+    enabled:
+      canUse &&
+      !!first &&
+      !q.isLoading &&
+      (source === null || source === "browser"),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const catalogUrl = address.data ?? first
+
   const setOffer = useCallback(
     (o: LibraryOffer) => {
       qc.setQueryData(OFFER_KEY, o)
@@ -122,7 +144,7 @@ function BrowseLibraryPage() {
   const refresh = useMutation({
     mutationFn: async () => {
       if (source !== "server")
-        return setOffer(await handOverLibrary(mine?.catalog_url ?? ""))
+        return setOffer(await handOverLibrary(catalogUrl))
       const data = await api<ModelPackLibrary>(
         "/api/model-packs/library/?refresh=1"
       )
@@ -177,7 +199,10 @@ function BrowseLibraryPage() {
     mutationFn: async (pack: LibraryPack) => {
       if (source === "browser") {
         const body = new FormData()
-        body.append("file", await fetchPackZip(pack as OfferedPack))
+        body.append(
+          "file",
+          await fetchPackZip(pack as OfferedPack, first, catalogUrl)
+        )
         return api<ModelPackDetail>("/api/model-packs/", {
           method: "POST",
           body,
@@ -299,8 +324,10 @@ function BrowseLibraryPage() {
                 ? q.data.detail
                 : ""
           }
-          catalogUrl={mine?.catalog_url ?? ""}
-          canUse={canAdd.size > 0 || !!mine?.can_install}
+          catalogUrl={catalogUrl}
+          canUse={canUse}
+          checking={address.isLoading}
+          reaches={!!address.data}
           reading={refresh.isPending}
           onBrowser={() => refresh.mutate()}
           onUpload={() => fileRef.current?.click()}
@@ -348,7 +375,7 @@ function BrowseLibraryPage() {
             <LibraryTypes
               source={source}
               stamp={fetchedAt ?? ""}
-              catalogUrl={mine?.catalog_url ?? ""}
+              catalogUrl={catalogUrl}
               packs={byId}
               canInstall={canInstall}
               canAdd={canAdd}

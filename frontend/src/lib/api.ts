@@ -24079,6 +24079,8 @@ export interface OfferedPack extends LibraryPack {
 /** The library as this user brought it (GET /api/model-packs/library/offer/). */
 export interface LibraryOffer {
   catalog_url: string
+  /** The same files at a second address, or "". */
+  backup_url: string
   can_install: boolean
   can_add: ("device" | "module")[]
   offer: {

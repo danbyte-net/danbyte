@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
 import { Upload } from "lucide-react"
 
-import { browserReaches, libraryUrl } from "@/lib/library-browser"
+import { libraryUrl } from "@/lib/library-browser"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
 
@@ -11,6 +10,8 @@ export function LibraryOffline({
   detail,
   catalogUrl,
   canUse,
+  checking,
+  reaches,
   reading,
   onBrowser,
   onUpload,
@@ -21,28 +22,23 @@ export function LibraryOffline({
   catalogUrl: string
   /** Whether the user may add anything at all. */
   canUse: boolean
+  /** Whether this browser reaches the library, or is still finding out. */
+  checking: boolean
+  reaches: boolean
   reading: boolean
   onBrowser: () => void
   onUpload: () => void
   uploading: boolean
 }) {
-  const probe = useQuery({
-    queryKey: ["library-browser-reaches", catalogUrl],
-    queryFn: () => browserReaches(catalogUrl),
-    enabled: canUse && !!catalogUrl,
-    staleTime: 60_000,
-    retry: false,
-  })
   if (!canUse)
     return (
       <EmptyState title="This server can't reach the library">
         <p>{detail}</p>
       </EmptyState>
     )
-  const reaches = probe.data === true
   return (
     <EmptyState title="This server can't reach the library">
-      {probe.isLoading ? (
+      {checking ? (
         <p>Checking your browser…</p>
       ) : reaches ? (
         <p>Your browser can reach it.</p>

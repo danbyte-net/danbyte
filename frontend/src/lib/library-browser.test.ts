@@ -7,6 +7,7 @@ import {
   fetchPackZip,
   handOverLibrary,
   libraryUrl,
+  reachableLibrary,
 } from "./library-browser"
 
 // The device library through the browser, for a server without internet: only
@@ -68,6 +69,25 @@ describe("the library in the browser", () => {
     )
     expect(await browserReaches("")).toBe(false)
     expect(calls).toEqual([])
+  })
+
+  it("uses the second address when the first doesn't answer", async () => {
+    const second = "https://second.example.com/lib/packs.json"
+    expect(await reachableLibrary([CATALOG, second])).toBeNull()
+    files[second] = "{}"
+    expect(await reachableLibrary([CATALOG, second])).toBe(second)
+    files[CATALOG] = "{}"
+    calls.length = 0
+    expect(await reachableLibrary([CATALOG, second])).toBe(CATALOG)
+    expect(calls).toHaveLength(1)
+
+    files["https://second.example.com/lib/packs/a%20b.zip"] = "zip"
+    const pack = {
+      url: "https://lib.example.com/device-library/packs/a%20b.zip",
+      sha256: "",
+    }
+    expect((await fetchPackZip(pack, CATALOG, second)).name).toBe("a b.zip")
+    await expect(fetchPackZip(pack, CATALOG, CATALOG)).rejects.toThrow("404")
   })
 
   it("hands over the three files, the community list only if there is one", async () => {

@@ -38,6 +38,14 @@ export async function browserReaches(catalogUrl: string): Promise<boolean> {
   }
 }
 
+/** The first of the library's addresses this browser reaches, or null. */
+export async function reachableLibrary(
+  catalogUrls: string[]
+): Promise<string | null> {
+  for (const url of catalogUrls) if (await browserReaches(url)) return url
+  return null
+}
+
 /** Read the library here and hand it to Danbyte. */
 export async function handOverLibrary(
   catalogUrl: string
@@ -63,12 +71,19 @@ export async function handOverLibrary(
 }
 
 /** A pack's zip, fetched here to be uploaded. Throws when it isn't the file
- * the library lists. */
-export async function fetchPackZip(pack: {
-  url: string
-  sha256: string
-}): Promise<File> {
-  const data = await (await get(pack.url)).arrayBuffer()
+ * the library lists. `from` is the address in the pack's URL, `to` the one
+ * this browser reaches. */
+export async function fetchPackZip(
+  pack: { url: string; sha256: string },
+  from = "",
+  to = from
+): Promise<File> {
+  const base = from && new URL(".", from).href
+  const url =
+    base && to && pack.url.startsWith(base)
+      ? new URL(".", to).href + pack.url.slice(base.length)
+      : pack.url
+  const data = await (await get(url)).arrayBuffer()
   // Only a page served over https (or localhost) can hash.
   const subtle = globalThis.crypto.subtle as SubtleCrypto | undefined
   if (pack.sha256 && subtle) {
