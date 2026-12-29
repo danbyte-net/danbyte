@@ -621,8 +621,17 @@ export function DeviceForm({
     queryFn: () => apiAll<LocationPickerOption>("/api/locations/?picker=1"),
     staleTime: 10 * 60_000,
   })
-  const siteLocations = (locations.data?.results ?? []).filter(
-    (l) => l.site_id === siteId || l.id === locationId
+  // A device without a site can still have a location: that one's site.
+  const placeSite =
+    siteId ??
+    locations.data?.results.find((l) => l.id === locationId)?.site_id ??
+    null
+  const siteLocations = useMemo(
+    () =>
+      (locations.data?.results ?? []).filter(
+        (l) => l.site_id === placeSite || l.id === locationId
+      ),
+    [locations.data, placeSite, locationId]
   )
   const clusters = useQuery({
     queryKey: ["clusters-picker"],
@@ -811,12 +820,13 @@ export function DeviceForm({
     }
   }
   const pickSite = (v: string | null) => {
+    if (v === siteId) return
     setSiteId(v)
     setLocationId(null) // locations are per-site
     setRoomId(null)
     // A cabinet at another site can't hold the device any more.
     if (v && cabinetSite && v !== cabinetSite) clearCabinet()
-    if (v !== siteId) room.setPlanId(null)
+    room.setPlanId(null)
   }
 
   // ─── Rack placement derived state ────────────────────────────────────────
@@ -1172,16 +1182,16 @@ export function DeviceForm({
                   }))}
                   noneLabel="No location"
                   placeholder={
-                    siteId ? "Select a location…" : "Pick a site first"
+                    placeSite ? "Select a location…" : "Pick a site first"
                   }
                   searchPlaceholder="Search locations…"
                   emptyText="No locations in this site."
-                  disabled={!siteId}
+                  disabled={!placeSite}
                   error={fieldErrors.location_id}
                 />
                 <FormRoomCombobox
                   locationId={locationId}
-                  site={{ id: siteId, locations: siteLocations }}
+                  site={{ id: placeSite, locations: siteLocations }}
                   value={roomId}
                   onChange={(id, inLocation) => {
                     setRoomId(id)

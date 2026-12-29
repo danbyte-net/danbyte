@@ -18,7 +18,8 @@ You need *add* on rooms at that site. A name can be used once in a location.
 
 ## Put something in a room {#putting-a-device-rack-or-cabinet-in-a-room}
 
-Set **Room** on the form of the device, rack or cabinet. Pick the location first.
+Set **Room** on the form of the device, rack or cabinet. For a rack or cabinet, pick the location first. On a device you can pick
+the room right away, and its location is filled in.
 
 - When the object gets another location, its room is removed.
 - Placing something on a floor plan, in a rack or in a cabinet doesn't set its room. The floor plan can
