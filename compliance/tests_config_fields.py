@@ -160,6 +160,18 @@ class RightsTests(_ConfigBase):
                 draft = self.client.post(f"{RULES}draft/", {"rule": self.body()}, format="json")
                 self.assertEqual(draft.json()["ok"], status == 201)
 
+    def test_the_form_knows_before(self):
+        def needs(types):
+            return self.client.get(
+                f"/api/compliance/fields/?object_types={types}").json()["config_needs"]
+
+        self.writer("one", ["device"])
+        self.assertEqual(needs("device"), "")
+        self.assertIn("virtual machines", needs("device,virtualmachine"))
+        self.writer("two", ["device"], sites=[self.sw1.site])
+        self.assertEqual(needs("device"),
+                         "You need view config on all devices to write this check.")
+
     def test_machines_need_their_own(self):
         self.writer(types=("device",))
         self.assertEqual(self.post().status_code, 201)

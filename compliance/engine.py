@@ -1408,6 +1408,7 @@ def evaluate(tenant, rules=None, cap: int | None = None, scope=None, triage=None
                 "not_checked": None if errors[rule.id] else plan.not_checked(rule),
                 "judged": min(short) if short else None,
                 "asks_hosts": asks_hosts(rule),
+                "check_type": rule.check_type,
                 "unknown": sum(len(unknown.get((rule.id, t), ())) for t in types),
                 "checked_at": (
                     rule.checked_at.isoformat()

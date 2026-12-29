@@ -557,14 +557,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         read all configurations. At one site, or some rows, isn't enough."""
         request = self.context.get("request")
         tenant = _get_active_tenant(request) if request is not None else None
-        if tenant is None or not all(
-                rbac.row_filter(request.user, tenant, slug, "view_config") is True
-                for slug in {*types} & {*CONFIG_OBJECT_TYPES}):
-            raise serializers.ValidationError({"check_type": [
-                "You need view config on all devices to write this check."
-                if "virtualmachine" not in types else
-                "You need view config on all devices and virtual machines to write this "
-                "check."]})
+        if tenant is None or not _reads_configs(request.user, tenant, types):
+            raise serializers.ValidationError({"check_type": [_needs_config(types)]})
 
     @staticmethod
     def _role_field(_key):
@@ -732,6 +726,18 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
         if removed:
             ComplianceTriage.objects.filter(rule=rule, object_type__in=removed).delete()
         return rule
+
+
+def _reads_configs(user, tenant, types) -> bool:
+    """Whether ``user`` may read every configuration of ``types`` in the tenant."""
+    return all(rbac.row_filter(user, tenant, slug, "view_config") is True
+               for slug in {*types} & {*CONFIG_OBJECT_TYPES})
+
+
+def _needs_config(types) -> str:
+    return "You need view config on all devices to write this check." \
+        if "virtualmachine" not in types else \
+        "You need view config on all devices and virtual machines to write this check."
 
 
 class ComplianceRuleViewSet(TenantScopedViewSet):
@@ -1446,15 +1452,17 @@ def _status_of(request, object_type: str, pk) -> Response:
             # configuration rules that have nothing to look at.
             "unknown": [
                 {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type,
                  "detail": undecided_text[rule.id, str(obj.pk)]}
                 for rule, _facts in undecided
             ] + [
-                {"rule_id": str(rule.id), "rule_name": rule.name, "detail": why}
+                {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type, "detail": why}
                 for rule, why in config_not_known_for(tenant, object_type, obj)
             ] + [
-                {"rule_id": str(rule.id), "rule_name": rule.name, "detail":
-                 why_not_read(tenant, object_type, rule, [obj.pk], scope.may_view).get(
-                     obj.pk, "")}
+                {"rule_id": str(rule.id), "rule_name": rule.name,
+                 "check_type": rule.check_type, "detail": why_not_read(
+                     tenant, object_type, rule, [obj.pk], scope.may_view).get(obj.pk, "")}
                 for rule in not_read_for(tenant, object_type, obj)
             ],
         }
@@ -1625,7 +1633,9 @@ def compliance_object_types(request):
     ],
     responses=OpenApiResponse(
         response=OpenApiTypes.OBJECT,
-        description="fields: [{key, label, kind, types, ops, ref, choices}].",
+        description="fields: [{key, label, kind, types, ops, ref, choices}], and "
+                    "config_needs: what the caller lacks to write a configuration check for "
+                    "these types, or empty.",
     ),
 )
 @api_view(["GET"])
@@ -1648,7 +1658,8 @@ def compliance_fields(request):
     if not types:
         types = list(OBJECT_TYPES)
     # What a host has is offered to who may see it there.
-    return Response({"fields": [
+    return Response({"config_needs": "" if _reads_configs(request.user, tenant, types)
+                     else _needs_config(types), "fields": [
         f for f in payload(Registry(tenant), types)
         if f["kind"] != "has" or offered(f["key"], lambda slug: rbac.has_action(
             request.user, tenant, slug, "view"), f["types"])]})
