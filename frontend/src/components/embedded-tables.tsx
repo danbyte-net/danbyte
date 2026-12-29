@@ -61,6 +61,8 @@ import type {
 } from "@/components/columns/routing-columns"
 import { buildTunnelColumns } from "@/components/columns/tunnel-columns"
 import { buildVmColumns } from "@/components/columns/vm-columns"
+import type { VmColumnId } from "@/components/columns/vm-columns"
+import { allShown } from "@/components/columns/all-shown"
 import { buildVmGroupColumns } from "@/components/columns/vm-group-columns"
 import type { TunnelColumnId } from "@/components/columns/tunnel-columns"
 import { buildWirelessLANColumns } from "@/components/columns/wireless-lan-columns"
@@ -630,17 +632,34 @@ export function EmbeddedClusterTable({
   )
 }
 
+const VM_COLUMNS: VmColumnId[] = [
+  "numid",
+  "name",
+  "status",
+  "power",
+  "vcpus",
+  "memory",
+  "primary_ip",
+  "platform",
+]
+
 /** VMs scoped by any filter the VM list accepts - the Virtual machines tab
  * on a VM group's page. */
 export function EmbeddedVmTable({
   filter,
   emptyText = "No virtual machines.",
   searchable = true,
+  include = VM_COLUMNS,
+  tableId = "embedded-vms",
 }: {
   filter: Record<string, string>
   emptyText?: string
   /** The search box above the rows; off for a list that stays short. */
   searchable?: boolean
+  /** The columns, all of them shown. Keep the array outside the render. */
+  include?: VmColumnId[]
+  /** Its own saved layout, for a table with other columns. */
+  tableId?: string
 }) {
   const { humanIds } = useMe()
   const q = useEmbed<VirtualMachine>(
@@ -649,29 +668,16 @@ export function EmbeddedVmTable({
     filter
   )
   const columns = useMemo<ColumnDef<VirtualMachine>[]>(
-    () =>
-      buildVmColumns({
-        humanIds,
-        include: [
-          "numid",
-          "name",
-          "status",
-          "power",
-          "vcpus",
-          "memory",
-          "primary_ip",
-          "platform",
-        ],
-      }),
-    [humanIds]
+    () => allShown(buildVmColumns({ humanIds, include })),
+    [humanIds, include]
   )
   return (
     <Frame
       q={q}
       emptyText={emptyText}
       columns={columns}
-      flexColumn="primary_ip"
-      tableId="embedded-vms"
+      flexColumn={include.includes("primary_ip") ? "primary_ip" : "name"}
+      tableId={tableId}
       search={searchable ? "Search virtual machines…" : undefined}
     />
   )
