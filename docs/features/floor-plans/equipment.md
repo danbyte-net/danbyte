@@ -128,7 +128,7 @@ With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++
 ## Cameras {#camera-views-and-coverage}
 
 A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
-reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
+reach. A new camera starts with 90° and 3 cells. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
 
 In 3D the cone of a [mounted](#mounting) camera starts at the camera.
 
