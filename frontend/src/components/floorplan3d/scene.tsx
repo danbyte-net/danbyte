@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Scan } from "lucide-react"
@@ -75,9 +82,11 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { FlyToRequest, NavApi } from "./camera-rig"
 import { isEditableTarget, useEscapeLadder } from "./escape"
-import { wallSolids } from "./solids"
+import { tileSolids, wallSolids } from "./solids"
 import { ViewControl } from "./view-control"
+import type { MenuSpot } from "./view-control"
 import { ViewMenu } from "./view-menu"
+import { WalkOverlay, WalkRig } from "./walk-rig"
 import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { Room } from "./room"
@@ -397,6 +406,15 @@ export default function FloorScene3D({
   // The camera's framing calls (frame a box, fit the whole plan).
   const navRef = useRef<NavApi | null>(null)
   const panelPlace = useRoomActionsPlace()
+  view.canWalk = true
+  const walking = useSyncExternalStore(view.subscribe, () => view.walking)
+  const [walkButton] = useState(() => ({
+    start: () => view.startWalk(),
+    stop: () => view.stopWalk(),
+  }))
+  const [walkFrom] = useState(
+    () => (at: MenuSpot) => view.startWalk(at.spot.point)
+  )
   const sceneWalls = scene.data?.walls
   const scenePlan = scene.data?.plan
   const wallsShown = useMemo(
@@ -792,6 +810,10 @@ export default function FloorScene3D({
         return true
       },
       widen: () => {
+        if (view.walking) {
+          view.stopWalk()
+          return true
+        }
         if (!focusOn && !isolation) return false
         setFocusOn(false)
         setIsolation(null)
@@ -1357,6 +1379,15 @@ export default function FloorScene3D({
               }}
             />
           ))}
+          {walking && (
+            <WalkRig
+              view={view}
+              solids={[
+                ...(showWalls ? wallSolids(plan, data.walls ?? []) : []),
+                ...tileSolids(plan, namedTiles),
+              ]}
+            />
+          )}
           {shownRacks.map((t) => (
             <RackMesh
               key={t.id}
@@ -1835,7 +1866,8 @@ export default function FloorScene3D({
       {cableSel && !onOpenCable && (
         <CableHud planId={planId} cableId={cableSel} />
       )}
-      <ViewMenu view={view} plan>
+      <WalkOverlay />
+      <ViewMenu view={view} plan onWalk={walkFrom}>
         <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
         {deviceMenus.menus}
       </ViewMenu>
@@ -1997,7 +2029,11 @@ export default function FloorScene3D({
           ports is in view, and then explains only those colours - in the maps'
           legend frame. The overlay toggles live in the route's View popover. */}
       <div className="absolute top-3 right-3 flex flex-col items-end gap-2 group-has-[[data-map-panel]]/plan:right-[21.5rem]">
-        <CameraModeToggle className="bg-popover/95" tipSide="left" />
+        <CameraModeToggle
+          className="bg-popover/95"
+          tipSide="left"
+          walk={walkButton}
+        />
         <BarIconButton
           label="Fit all"
           shortcut="0"

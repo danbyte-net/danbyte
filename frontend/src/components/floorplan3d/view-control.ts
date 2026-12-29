@@ -42,6 +42,10 @@ export interface NavApi {
   lookAt: (spot: ViewSpot) => void
   /** Fly back to the view before the last jump. False when there is none. */
   back: () => boolean
+  /** Where the middle of the view meets the room, else the middle itself. */
+  ahead: () => Vec3
+  /** Keep this view for `back`. */
+  remember: () => void
   /** What is under a point of the screen (client coordinates). */
   spotAt: (x: number, y: number) => ViewSpot
 }
@@ -60,6 +64,28 @@ export class ViewControl {
   /** Where the last menu was asked for. */
   asked: MenuSpot | null = null
   private claimed = false
+  /** One can walk in this view: a room. */
+  canWalk = false
+  /** Walking is asked for (WalkRig is mounted), and where from. */
+  walking = false
+  walkAt: Vec3 | null = null
+  /** WalkRig has the camera; the rig stands still. */
+  held = false
+
+  /** Walk from a point, or from what the middle of the view shows. */
+  startWalk(at: Vec3 | null = null) {
+    if (!this.canWalk || this.walking) return
+    this.walkAt = at ?? this.nav?.ahead() ?? null
+    this.nav?.remember()
+    this.walking = true
+    this.changed()
+  }
+  /** The view stays where it is; the mode from before is back. */
+  stopWalk() {
+    if (!this.walking) return
+    this.walking = false
+    this.changed()
+  }
 
   /**
    * A right-click (or the menu key) at a spot. What is there may have a menu

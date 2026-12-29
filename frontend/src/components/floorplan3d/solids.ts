@@ -1,11 +1,16 @@
 import type { Vec3 } from "./camera-math"
 import {
   WALL_THICKNESS_M,
+  cabinetBoxM,
   cellToWorld,
+  floorDeviceBoxM,
   mm,
+  rackFootprintM,
+  tileWorldPose,
   wallSegmentsWithOpenings,
 } from "./world"
-import type { ScenePayload, SceneWall } from "./world"
+import type { SceneTile, ScenePayload, SceneWall } from "./world"
+import { isMounted } from "../floorplan/mounting"
 
 /**
  * The room as plain boxes, worked out from the plan's own numbers: what the
@@ -53,6 +58,41 @@ export function wallSolids(
         },
       ]
     })
+  })
+}
+
+/** What stands on the floor: racks, cabinets and devices, as they are turned.
+ * What hangs on a wall, a tray or the ceiling is walked past. */
+export function tileSolids(
+  plan: ScenePayload["plan"],
+  tiles: readonly SceneTile[]
+): Solid[] {
+  return tiles.flatMap((t) => {
+    if (isMounted(t)) return []
+    const size = t.rack
+      ? rackFootprintM(t.rack)
+      : t.cabinet
+        ? cabinetBoxM(t.cabinet)
+        : null
+    const dev = !size && t.device ? floorDeviceBoxM(t.device) : null
+    const box = size ? { w: size.width, h: size.height, d: size.depth } : dev
+    if (!box) return []
+    const {
+      centre: [x, z],
+      rotY,
+    } = tileWorldPose(plan, t)
+    return [
+      {
+        x,
+        z,
+        ux: Math.cos(rotY),
+        uz: -Math.sin(rotY),
+        hu: box.w / 2,
+        hv: box.d / 2,
+        y0: 0,
+        y1: box.h,
+      },
+    ]
   })
 }
 

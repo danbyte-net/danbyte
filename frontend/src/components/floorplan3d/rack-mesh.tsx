@@ -7,7 +7,7 @@ import type { FloorTileCheck } from "@/lib/api"
 import type { LegendReporter } from "@/components/speed-scale"
 
 import { AirflowGlyphs } from "./airflow-glyphs"
-import { isCameraMoving } from "./camera-motion"
+import { isCameraMoving, seenDistance } from "./camera-motion"
 import { DeviceInstances } from "./device-instances"
 import { DeviceMesh } from "./device-mesh"
 import { SideStripMesh } from "./side-strip-mesh"
@@ -282,7 +282,10 @@ export function RackMesh({
     // made every nav keypress cost 130–800 ms. Motion draws; settling
     // re-tiers. See camera-motion.ts.
     if (isCameraMoving()) return
-    const dist = camera.position.distanceTo(centre) - halfDiag
+    const dist = seenDistance(
+      camera,
+      camera.position.distanceTo(centre) - halfDiag
+    )
     const next = tierFor(dist, tierRef.current)
     if (next !== tierRef.current) {
       tierRef.current = next
