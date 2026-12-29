@@ -302,14 +302,25 @@ In 3D the level on screen is complete. Levels below are drawn as slab, walls and
 
 ### Camera
 
-The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`).
+The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`). The mode is kept in the browser (`lib/camera-mode.ts`).
 
-- A click sets the point to turn around, so that you turn around what you look at and not around the middle of the room.
-- In a room the camera stays above the floor (at most 85° from straight up). A single model can be seen from below.
+- A press that stays within 4 pixels is a click, else a drag. Only **Look around** and ++alt++ + click set the point to turn around, so that a click to select never changes the view.
+- Without such a point a drag turns around what is under the pointer. While a single model is wholly in view, it turns around its middle.
+- In a room the camera goes down to 10 cm above the floor. From there a drag tilts it up where it stands. A single model can be seen from below.
+- A flight never ends behind a wall. The camera comes nearer, or looks over the wall (`standClear` in `solids.ts`). With the detail panel open, the object is placed in the middle of what is left free.
+- ++esc++ goes through one ladder for all views (`escape.ts`): an open menu or dialog, then everything selected, then **Focus** and isolation.
+- The menu at the mouse opens when the right button is let go. A port, bay or part opens its own menu for the same press, with the view's items below it (`view-menu.tsx`).
 - Each scroll step is the same share of the distance, 0.2, so a far corner is a few steps away. Close to a surface the zoom goes through it, so that it never stops.
 - The near limit of the view follows the nearest surface, down to 5 cm. Otherwise a door beside the camera would be cut open.
 - Flights take 0.3 seconds. With reduced motion everything lands at once.
 - Walking speed follows the distance to the point you look at, 1.5 to 40 m a second. Shift multiplies by 4.
+
+**Walk** (`walk-rig.tsx`, `walk-math.ts`) has the camera for itself, and the rest of the controls wait.
+
+- What stops you is worked out from the plan: walls without their doors, racks, cabinets and devices on the floor, as plain boxes. The drawn meshes are never tested while walking, so a full hall costs the same as an empty one.
+- You are 44 cm wide, walk 1.4 m a second, run 4 and crouch 0.7. What you already stand in doesn't hold you, so there is always a way out.
+- What is under the cross is only looked up on a click, and once when the view comes to rest.
+- Zooming in counts as being nearer (`seenDistance`), so racks and ports show their detail.
 
 ### How much is drawn
 
@@ -339,8 +350,17 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
     - Trays that share cables share one cross-section while it fits, so a cable keeps its place into the next tray. Else each tray has its own.
     - Bends in and out of a tray take the smallest bend of the cable, else of its type, else of the plug's model, else 4 times the thickness. Where a tray turns all cables take 80 mm, so
       that they stay side by side.
-    - Leaving, the cables of a rack go over the side as a fan, one cable width apart and at most 0.4 m wide, then in a second row.
+    - Leaving, the cables of one medium for one rack go over the side in a row, one cable width apart and at most 0.4 m wide, then in a second row.
     - A tray holds what lies under its rim: 330 cables of 6.1 mm. The rest is one round bundle on top, at most 10 cm thick.
+- `tray-drop.ts` gives the way from the tray to what stands under it. Every cable follows one middle line at an offset of its own that turns with the line, so cables of a bundle don't
+  cut into each other in a bend.
+    - Where it ends (`laidEnd` in `cable-trace-3d.tsx`): the exit of the cable's way through the rack; else the rack's open entry nearest to the tray, in the roof or, from an underfloor
+      tray, in the floor; else the rear top edge of a cabinet, or the corner of an open frame, along its top rail when that is not under the tray. Below the roof the cable goes on to the corner it rises in. Wall boxes are entered in
+      the middle of their top.
+    - A bundle has at most 61 cables, 30 when the way down is under 350 mm. It is round, or as flat as the opening asks for.
+    - From row to bundle the cables first move away from the tray and then together along it. In that order no two meet.
+    - Up to 0.35 m aside for each metre down, the bundle goes over in two soft bends near the tray. Further, it goes down to the roof and lies along it, three cables high.
+    - The distance between two cables' middles may be up to 7 % less than their thickness while they gather on a short way.
 - The cables are cut into pieces of about 1.5 m and drawn in one mesh for each 2.5 m square of the room (`cable-tubes-3d.tsx`): round tubes near by, thinner tubes further off, and
   lines where a cable is thinner than a pixel. The nearest squares get the detail, up to 450,000 triangles for the room. In a mesh the upper layers come first, because they hide
   the ones below. The pointer is tested against the cables' middle lines.

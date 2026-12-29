@@ -59,6 +59,7 @@ from .models import (
     FiberSettings,
     FloorPlan, FloorPlanDrawing, FloorPlanRaisedFloorArea, FloorPlanStack, FloorPlanTile,
     FloorPlanTray,
+    TrayLaneSet,
     AreaType, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
     SensitivityLabel,
     FrontPortTemplate, InterfaceTemplate,
@@ -15071,29 +15072,143 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
         write_only=True, required=False, many=True,
     )
 
+    # The lanes of its run, by reference: ``run/`` writes them.
+    lane_set = serializers.SerializerMethodField()
+    lane_set_id = TenantScopedPrimaryKeyRelatedField(
+        queryset=TrayLaneSet.objects.all(), source="lane_set", write_only=True,
+        required=False, allow_null=True,
+    )
+    lanes = serializers.JSONField(
+        required=False,
+        help_text="The lanes this tray has, `[{id or name, width_mm}]`, where that is not "
+        "simply all lanes of its run. Empty: all of them.",
+    )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_lane_set(self, obj):
+        s = obj.lane_set
+        return {"id": str(s.pk), "name": s.name} if s is not None else None
+
     def validate_points(self, v):
         # Shared with walls: same half-cell lattice, same snap.
         return validate_lattice_points(v)
+
+    def validate(self, attrs):
+        from .tray_lanes import clean_listed
+
+        attrs = super().validate(attrs)
+        if "lane_set" not in attrs and "lanes" not in attrs:
+            return attrs
+        now = self.instance.lane_set if self.instance is not None else None
+        lane_set = attrs.get("lane_set", now)
+        plan = attrs.get("floor_plan") or (
+            self.instance.floor_plan if self.instance is not None else None
+        ) or self.context.get("floor_plan")
+        if lane_set is not None and plan is not None \
+                and lane_set.site_id not in (None, plan.site_id):
+            raise serializers.ValidationError(
+                {"lane_set_id": "These lanes belong to another site."})
+        if lane_set is None:
+            if attrs.get("lanes"):
+                raise serializers.ValidationError(
+                    {"lanes": "Give the tray lanes first, with lane_set_id or run/."})
+            attrs["lanes"] = []
+        elif "lanes" in attrs:
+            attrs["lanes"] = clean_listed(attrs["lanes"], lane_set.lanes)
+        elif lane_set != now:
+            attrs["lanes"] = []
+        return attrs
+
+    def create(self, validated_data):
+        from .tray_lanes import adopt
+
+        with transaction.atomic():
+            tray = super().create(validated_data)
+            adopt(tray)
+        return tray
 
     def update(self, instance, validated_data):
         """The devices mounted on the tray move with it, but the ones the
         same save places (``placed_tiles`` in the context)."""
         from .mounting import follow_tray
+        from .tray_lanes import adopt
 
         old = list(instance.points or [])
+        before = (old, instance.level, instance.elevation_mm, instance.lane_set_id)
         with transaction.atomic():
             tray = super().update(instance, validated_data)
+            if before != (tray.points, tray.level, tray.elevation_mm, tray.lane_set_id) \
+                    and (tray.lane_set_id or not before[3]):
+                adopt(tray)
             follow_tray(tray, old, skip=self.context.get("placed_tiles") or ())
         return tray
 
     class Meta:
         model = FloorPlanTray
         fields = ["id", "floor_plan_id", "name", "kind", "color", "points",
-                  "level", "elevation_mm", "capacity",
+                  "level", "elevation_mm", "capacity", "width_mm", "side_height_mm",
+                  "lane_set", "lane_set_id", "lanes", "lanes_reversed",
                   "description", "cables", "hidden_cable_count", "cable_ids",
                   "created_at", "updated_at"]
-        read_only_fields = ["id", "cables", "hidden_cable_count",
+        read_only_fields = ["id", "cables", "hidden_cable_count", "lanes_reversed",
                             "created_at", "updated_at"]
+
+
+class TrayLaneSetSerializer(NumIdModelSerializer):
+    """The lanes of a run of cable trays, from left to right. ``lanes`` is
+    written whole; a lane sent with its id keeps the cables in it."""
+
+    site = SiteMiniSerializer(read_only=True, allow_null=True)
+    site_id = TenantScopedPrimaryKeyRelatedField(
+        source="site", queryset=Site.objects.all(), write_only=True,
+        required=False, allow_null=True,
+    )
+    lanes = serializers.JSONField(
+        required=False,
+        help_text="`[{id, name, width_mm, takes, tag, lay, bundle_size, divider, optional, "
+        "bundles}]`. takes: any of power, copper, fiber, others. lay: side, round or loose.",
+    )
+    tray_count = serializers.SerializerMethodField()
+
+    def get_tray_count(self, obj) -> int:
+        n = getattr(obj, "n_trays", None)
+        return obj.trays.count() if n is None else n
+
+    def validate_lanes(self, v):
+        from .tray_lanes import clean_lanes
+
+        request = self.context.get("request")
+        from api.views import _get_active_tenant
+
+        try:
+            return clean_lanes(v, _get_active_tenant(request) if request else None)
+        except serializers.ValidationError as e:
+            raise serializers.ValidationError(e.detail["lanes"]) from None
+
+    def validate(self, attrs):
+        from .tray_lanes import tidy
+
+        attrs = super().validate(attrs)
+        if self.instance is None:
+            attrs.setdefault("lanes", [])
+        if self.instance is not None and "lanes" in attrs:
+            gone = {x["id"] for x in self.instance.lanes} - {x["id"] for x in attrs["lanes"]}
+            if any(x["id"] in gone for t in self.instance.trays.all() for x in t.lanes):
+                raise serializers.ValidationError(
+                    {"lanes": "A tray lists a lane this would take away. Change the tray first."})
+            attrs["lanes"], attrs["placed"] = tidy(attrs["lanes"], self.instance.placed)
+        site = attrs.get("site", self.instance.site if self.instance is not None else None)
+        if self.instance is not None and site is not None and "site" in attrs \
+                and self.instance.trays.exclude(floor_plan__site=site).exists():
+            raise serializers.ValidationError(
+                {"site_id": "These lanes are on trays at another site."})
+        return attrs
+
+    class Meta:
+        model = TrayLaneSet
+        fields = ["id", "name", "site", "site_id", "lanes", "tray_count",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "tray_count", "created_at", "updated_at"]
 
 
 class FloorPlanWallSerializer(NumIdModelSerializer):

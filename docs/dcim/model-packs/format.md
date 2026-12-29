@@ -301,7 +301,28 @@ of the cable.
 ### Parts for racks {#rack-accessories}
 
 `blanking`, `cable-manager` and `shelf` have `u_height` instead of `fits`. A vertical cable manager has 0. The origin is the front of the ears. A `path` empty with `danbyte_inner_w`, `danbyte_inner_d` and `danbyte_kind` gives the space for
-cables.
+cables. `model3d.renders` with `front` and `rear` gives the pictures for the [elevation](../racks/elevation.md), 2000 px across.
+
+A horizontal cable manager also says where its openings are:
+
+| Empty | |
+|---|---|
+| `path` | The middle of the channel. `danbyte_inner_w` is its height, `danbyte_inner_d` its depth and `danbyte_len_mm` its length |
+| `pass:top:<n>`, `pass:bottom:<n>` | A slot up or down |
+| `pass:rear:<n>` | A hole to the back |
+| `pass:end:left`, `pass:end:right` | The way out at a side |
+| `pass:ring:<n>` | A ring that the cables run through |
+| `pass:brush:<n>` | A brush |
+
+The empty stands in the middle of the opening, and its +Y (+Z in Blender) points out. These are in mm:
+
+| Field | |
+|---|---|
+| `danbyte_kind` | `finger`, `d-ring`, `brush` or `hole` |
+| `danbyte_w`, `danbyte_h`, `danbyte_d` | The opening along the empty's X and Z, and the thickness of the metal |
+| `danbyte_r`, `danbyte_corner` | The radius of the metal's edge and of the opening's corners |
+| `danbyte_open` | The side it is open to: `front`, `rear`, `top` or `bottom` |
+| `danbyte_gap`, `danbyte_gap_x` | The width of the slit there, and its place along X |
 
 ## Ports for models that Danbyte makes {#port-parts}
 

@@ -6,10 +6,12 @@ pack re-import updating what came from the kit, a 0U device's channel and
 the 0U vertical cable manager (CM-VERT-2POST)."""
 from __future__ import annotations
 
+import io
 from types import SimpleNamespace as NS
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase
+from PIL import Image
 
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
@@ -20,6 +22,8 @@ from .models import (
     AccessoryType,
     Device,
     DeviceType,
+    FloorPlan,
+    FloorPlanTile,
     Manufacturer,
     Rack,
     RackKit,
@@ -642,3 +646,136 @@ class PackTests(_PathBase):
         cm = next(t for t in res.types if t.kind == "accessory-type" and t.name != "BLANK-1U")
         self.assertEqual(cm.action, "error")
         self.assertIn("or 0 for a vertical one", " ".join(cm.notes))
+
+
+class ManagerPartTests(_PathBase):
+    """A horizontal manager drawn as its part: the scene's ``managers``."""
+
+    YAML = ("name: CM-2U-T\nkind: cable-manager\nu_height: 2\n"
+            "model3d:\n  file: models/Generic/CM-2U-T.glb\n"
+            "  renders:\n    front: models/Generic/CM-2U-T.front.webp\n"
+            "    rear: models/Generic/CM-2U-T.rear.webp\n")
+
+    def picture(self, w=2000, h=368):
+        out = io.BytesIO()
+        Image.new("RGB", (w, h), "#222").save(out, "WEBP")
+        return out.getvalue()
+
+    def pack(self, *, path=None, passes=True, front=None):
+        pack = KitPack(kit=KIT, glb=cabinet().glb())
+        ex = {"danbyte_kind": "finger", "danbyte_inner_w": 83.5, "danbyte_inner_d": 50.0,
+              "danbyte_axis": "x", "danbyte_len_mm": 435.0}
+        nodes = [{"name": "CM-2U-T", "mesh": "FRAME", "children": [1, 2, 3, 4]},
+                 {"name": "path", "translation": [0, 0.04445, 0.025], "extras": path or ex},
+                 # Out through the top: +Y up, so w runs across and h in depth.
+                 {"name": "pass:top:1", "translation": [-0.1946, 0.087, 0.0415],
+                  "extras": {"danbyte_kind": "finger", "danbyte_w": 11.5, "danbyte_h": 44.6,
+                             "danbyte_d": 1.5, "danbyte_open": "front"}},
+                 # Turned a quarter about X: out to the front, h up.
+                 {"name": "pass:ring:1", "translation": [0.1, 0.022, 0.048],
+                  "rotation": [0.7071068, 0, 0, 0.7071068],
+                  "extras": {"danbyte_kind": "d-ring", "danbyte_w": 65.0, "danbyte_h": 28.0,
+                             "danbyte_d": 8.0, "danbyte_r": 3.5, "danbyte_corner": 7.5,
+                             "danbyte_open": "top", "danbyte_gap": 4.2, "danbyte_gap_x": 2.9}},
+                 {"name": "pass:odd:1", "extras": {"danbyte_kind": "chute", "danbyte_w": 5.0,
+                                                   "danbyte_h": 5.0}}]
+        if not passes:
+            nodes = [{**nodes[0], "children": [1]}, nodes[1]]
+        pack.write("accessory-types/Generic/CM-2U-T.yaml", self.YAML)
+        pack.write("models/Generic/CM-2U-T.glb", model(nodes, materials=("FRAME",)))
+        pack.write("models/Generic/CM-2U-T.front.webp", front or self.picture())
+        pack.write("models/Generic/CM-2U-T.rear.webp", self.picture())
+        return pack
+
+    def part(self, **kw):
+        res = self.install(self.pack(**kw))
+        self.notes = next(t for t in res.types if t.name == "CM-2U-T").notes
+        return AccessoryType.objects.get(tenant=self.tenant, name="CM-2U-T")
+
+    def manager(self, part, u=10, face="front", **kw):
+        return self.post({"rack_id": str(self.rack.pk), "kind": "horizontal", "face": face,
+                          "u_from": u, "u_to": u + 1,
+                          "accessory_type_id": str(part.pk), **kw})
+
+    def scene(self):
+        r = self.client.get(f"/api/racks/{self.rack.pk}/scene/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_import_reads_the_channel_and_its_openings(self):
+        part = self.part()
+        self.assertEqual(part.pathway["run"], {"at": [0.0, -25.0, 44.5], "s": [435.0, 50.0, 83.5]})
+        top, ring = part.pathway["passes"]
+        self.assertEqual(top, {"name": "pass:top:1", "kind": "finger", "at": [-194.6, -41.5, 87.0],
+                               "s": [11.5, 44.6, 1.5], "out": [0.0, 0.0, 1.0], "open": "front"})
+        self.assertEqual((ring["s"], ring["out"]), ([65.0, 8.0, 28.0], [0.0, -1.0, 0.0]))
+        self.assertEqual((ring["r"], ring["corner"], ring["gap"], ring["gap_at"]),
+                         (3.5, 7.5, 4.2, [2.9, 0.0, 0.0]))
+        self.assertIn("pathway: 2 openings.", self.notes)
+
+    def test_pictures_come_with_the_pack(self):
+        part = self.part()
+        self.assertTrue(part.front_image and part.rear_image)
+        self.manager(part)
+        (it,) = [i for i in self.resolved(rack=self.rack.pk)["items"] if i["kind"] == "horizontal"]
+        self.assertEqual(it["images"], {"front": part.front_image.url,
+                                        "rear": part.rear_image.url})
+        old = part.front_image
+        # The wrong shape is left out, and the old one goes.
+        part = self.part(front=self.picture(2000, 184))
+        self.assertFalse(part.front_image)
+        self.assertFalse(old.storage.exists(old.name))
+        self.assertTrue(any("renders.front" in n for n in self.notes), self.notes)
+
+    def test_the_scene_sends_a_part_once(self):
+        part = self.part()
+        self.manager(part, 10)
+        self.manager(part, 20, face="rear")
+        doc = self.scene()
+        (key, m), = doc["managers"].items()
+        self.assertEqual((key, m["name"], m["u_height"]), (str(part.pk), "CM-2U-T", 2))
+        self.assertEqual(self.client.get(m["model_url"]).status_code, 200)
+        self.assertEqual(len(m["passes"]), 2)
+        front, rear = sorted((p for p in doc["pathways"] if p["kind"] == "horizontal"),
+                             key=lambda p: p["u_from"])
+        self.assertEqual((front["part"], front["device"]), (key, None))
+        fr = rp.Room(rp.Frame.of_rack(self.rack))
+        g = front["geo"]
+        # 2 mm of ear plate in front of the rail, the channel from there on.
+        self.assertAlmostEqual(g["y1"], fr.rail_front - 2, places=1)
+        self.assertAlmostEqual(g["y0"], fr.rail_front - 52, places=1)
+        bottom = fr.z_span(10, 11)[0]
+        self.assertAlmostEqual((g["z0"] + g["z1"]) / 2, bottom + 44.5, delta=0.11)
+        self.assertLess(g["z1"], fr.z_span(10, 11)[1])
+        self.assertAlmostEqual(rear["geo"]["y0"], fr.rail_rear + 2, places=1)
+
+    def test_a_model_without_openings(self):
+        part = self.part(passes=False, path={"danbyte_inner_w": 45.0, "danbyte_inner_d": 80.0})
+        self.manager(part)
+        m = self.scene()["managers"][str(part.pk)]
+        self.assertEqual((m["run"]["s"], m["passes"]), ([None, 80.0, 45.0], []))
+
+    def test_a_size_set_by_hand_stays_in_the_units(self):
+        part = self.part()
+        self.manager(part, inner_d_mm=120)
+        (p,) = [p for p in self.scene()["pathways"] if p["kind"] == "horizontal"]
+        self.assertAlmostEqual(p["geo"]["y1"] - p["geo"]["y0"], 120, places=1)
+
+    def test_who_may_not_view_pluggables_gets_no_parts(self):
+        self.manager(self.part())
+        self.login(self.user_with(["rack", "site"], ("view",)))
+        doc = self.scene()
+        self.assertEqual(doc["managers"], {})
+        self.assertTrue(any(p["kind"] == "horizontal" for p in doc["pathways"]))
+        self.login(self.user_with(["rack", "site", "accessorytype"], ("view",)))
+        self.assertEqual(len(self.scene()["managers"]), 1)
+
+    def test_the_room_sends_them_for_all_its_racks(self):
+        part = self.part()
+        self.manager(part)
+        plan = FloorPlan.objects.create(tenant=self.tenant, name="P", site=self.site,
+                                        grid_width=10, grid_height=10)
+        FloorPlanTile.objects.create(floor_plan=plan, rack=self.rack, x=1, y=1)
+        r = self.client.get(f"/api/floor-plans/{plan.pk}/scene/")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(list(r.json()["managers"]), [str(part.pk)])

@@ -90,6 +90,11 @@ const MIN_ARC_STEP = (0.25 * Math.PI) / 180
  * the floor). */
 export const LENS_REACH_M = 20
 
+/** What a camera nobody has set shows, and what its sliders say: the angle
+ * in degrees and the reach in cells. */
+export const FOV_DEG = 90
+export const FOV_REACH = 3
+
 /** The field of view set by hand on the tile: its angle, or a full ring. */
 export const fovByHand = (t: FloorPlanTile): boolean =>
   t.fov_deg != null || t.fov_ptz
@@ -107,9 +112,10 @@ export function tileFov(t: FloorPlanTile): {
   direction: number
 } {
   return {
-    deg: t.fov_deg ?? 90,
-    distance: t.fov_distance ?? 3,
-    direction: t.fov_direction ?? t.orientation,
+    deg: t.fov_deg ?? FOV_DEG,
+    distance: t.fov_distance ?? FOV_REACH,
+    // One with an angle but no direction looks up the plan, as it always did.
+    direction: t.fov_direction ?? (fovByHand(t) ? 0 : t.orientation),
   }
 }
 

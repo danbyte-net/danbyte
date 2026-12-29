@@ -12,6 +12,7 @@ import {
   roomBox,
   roomLevelK,
   rowZoomMinK,
+  tileZoomView,
   viewAt,
 } from "./plan-zoom"
 import type { AreaShape } from "./shapes"
@@ -125,5 +126,19 @@ describe("click to zoom", () => {
     expect(viewAt(a, b, 1, 800, 600)).toEqual(b)
     // Halfway in scale is the geometric middle.
     expect(viewAt(a, b, 0.5, 800, 600).k).toBeCloseTo(Math.sqrt(0.1))
+  })
+})
+
+describe("a click on a callout", () => {
+  const tile = { x: 10, y: 5, width: 2, height: 1 }
+  const at = { cell: CELL, cellMm: MM }
+  it("puts the tile in the middle, at the detail level", () => {
+    const v = tileZoomView(tile, { k: 0.3, x: 0, y: 0 }, 1200, 800, at)!
+    expect(v.k).toBeGreaterThanOrEqual(rowZoomMinK(MM, CELL))
+    expect(11 * CELL * v.k + v.x).toBeCloseTo(600)
+    expect(5.5 * CELL * v.k + v.y).toBeCloseTo(400)
+  })
+  it("leaves the view alone when it is that close already", () => {
+    expect(tileZoomView(tile, { k: 4, x: 0, y: 0 }, 1200, 800, at)).toBeNull()
   })
 })

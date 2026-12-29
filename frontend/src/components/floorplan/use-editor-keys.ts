@@ -152,6 +152,12 @@ export function useEditorKeys({
         onToggleEdit?.(!canEdit)
         return
       }
+      // K: cables off and on, in both views.
+      if (bare && !e.shiftKey && !e.repeat && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        prefs.toggleCables(view3d)
+        return
+      }
       // P: the Place picker - from View too, for those who may edit.
       if (
         bare &&
@@ -226,7 +232,8 @@ export function useEditorKeys({
           multiSel.size > 0 ||
           drawPoints !== null ||
           !!armed
-        if (canEdit && !busy && onToggleEdit) {
+        // Not for the press that let go of something in the 3D room.
+        if (canEdit && !busy && onToggleEdit && !e.defaultPrevented) {
           onToggleEdit(false)
           return
         }

@@ -8,7 +8,6 @@ import { PortsFigure } from "@/components/cells/ports-figure"
 import { CoolingFigure, PowerFigure } from "@/components/cells/power-figure"
 import { RowCheckBadge } from "@/components/foldable-group"
 import { PanelRow } from "@/components/map-panel"
-import { BarButton, BarTip } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 import { StatusBadge } from "@/components/status-badge"
 import { LEGEND_PILL } from "@/components/map-legend"
@@ -19,6 +18,8 @@ import {
   hasPowerData,
 } from "@/lib/rack-capacity"
 
+import { HudActions } from "./hud-actions"
+import type { HudActionsProps } from "./hud-actions"
 import type { SceneTile } from "./world"
 
 /**
@@ -35,24 +36,13 @@ export function RackHud({
   tile,
   liveState,
   info,
-  focused,
-  viewSide,
-  onToggleFocus,
-  onFlip,
-  onIsolateRow,
-  onIsolateZone,
+  actions,
 }: {
   tile: SceneTile
   liveState: FloorPlanLiveState | null
   /** The rack from the plan's racks, when loaded. */
   info?: Rack | null
-  focused: boolean
-  viewSide: "front" | "rear"
-  onToggleFocus: () => void
-  onFlip: () => void
-  onIsolateRow: () => void
-  /** Present only when the rack stands in a zone (smallest zone wins). */
-  onIsolateZone?: () => void
+  actions: HudActionsProps
 }) {
   const rack = tile.rack!
   const live = liveState?.tiles[tile.id]
@@ -135,29 +125,8 @@ export function RackHud({
       <p className="mt-1 text-[11px] text-muted-foreground">
         double-click to zoom in
       </p>
-      <div className="mt-2 grid grid-cols-2 gap-1.5">
-        <BarTip tip="Focus" shortcut="F">
-          <BarButton
-            variant={focused ? "default" : "outline"}
-            onClick={onToggleFocus}
-          >
-            Focus
-          </BarButton>
-        </BarTip>
-        <BarButton onClick={onFlip}>
-          {viewSide === "front" ? "View rear" : "View front"}
-        </BarButton>
-      </div>
-      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-        <BarButton
-          className={onIsolateZone ? undefined : "col-span-2"}
-          onClick={onIsolateRow}
-        >
-          Isolate row
-        </BarButton>
-        {onIsolateZone && (
-          <BarButton onClick={onIsolateZone}>Isolate zone</BarButton>
-        )}
+      <div className="mt-2">
+        <HudActions {...actions} />
       </div>
       <OpenLink
         to="/racks/$id"

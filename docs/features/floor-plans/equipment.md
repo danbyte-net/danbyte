@@ -124,6 +124,9 @@ else they last for your visit. **Reset to default** [puts them back](3d.md#displ
 **Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
+Zoomed out, a click on a callout selects its object and zooms in on it.
+
+**Cables** on the toolbar, or ++k++, hides the cables for a moment. It changes only your own view.
 
 ## Cameras {#camera-views-and-coverage}
 
@@ -148,7 +151,7 @@ as it is.
 To see the room as the camera does, select it in [3D](3d.md#edit) and press **Look through**. ++esc++ or
 **Back** ends it.
 
-**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+**Display → Plan → Camera cones** turns the cones on and off. With **Detail** on **Auto** they are left out while the plan only shows its rooms. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 

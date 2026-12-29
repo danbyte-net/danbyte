@@ -414,6 +414,13 @@ export function usePlanViewPrefs({
     value: ViewPrefs[TKey]
   ) => setViewPrefs({ [key]: value })
 
+  /** Cables off and on for a quick look, in the view shown: this visit
+   * only, never saved on the plan (Display does that). */
+  const toggleCables = (view3d: boolean) =>
+    view3d
+      ? setShow3dCablesLocal(!now.show_3d_cables)
+      : setShowLinksLocal(!now.show_cable_links)
+
   // Reset goes back to the defaults for an editor, whose choices are the
   // plan's, and to the plan as saved for everyone else.
   const base = canEdit ? readViewPrefs(NO_STATE) : saved
@@ -523,6 +530,7 @@ export function usePlanViewPrefs({
     setCableLook,
     areaNames: now.area_names,
     setViewPref,
+    toggleCables,
     setViewPrefs,
     changedPrefs,
     resetPrefs,

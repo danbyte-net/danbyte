@@ -25,7 +25,7 @@ import {
 } from "./model-generated"
 import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
-import { usePartMotion } from "./part-motion"
+import { useMotionState, usePartMotion } from "./part-motion"
 import { keepClips } from "./part-rig"
 import { insidePorts } from "./inside-ports"
 import { usePlugOverlay } from "./plug-overlay"

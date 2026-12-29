@@ -184,34 +184,36 @@ export function ModelPortMarkers({
   const inside = plugOverlay?.inside
   const closed = useMemo(
     () =>
-      ports.filter((fp) => !inside?.has(fp.marker)).map((fp) => ({
-        port: fp,
-        part: fp.part,
-        at: portLocal(fp.p!, size),
-        normal: fp.n!,
-        // A recessed port (a stepped front, a jack under a ledge) reaches
-        // out to the model's box, or the device's own hit box takes it.
-        reach: Math.max(
-          pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
-            ? PLUG_REACH_M
-            : 0,
-          fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
-        ),
-        front: plugOverlay?.fronts.get(fp.name) ?? 0,
-        seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
-        shape: markerShape(
-          {
-            n: fp.n!,
-            s: fp.s,
-            u: fp.u,
-            r: fp.r,
-            o: fp.o,
-            kind: fp.kind,
-            type: fp.type,
-          },
-          size
-        ),
-      })),
+      ports
+        .filter((fp) => !inside?.has(fp.marker))
+        .map((fp) => ({
+          port: fp,
+          part: fp.part,
+          at: portLocal(fp.p!, size),
+          normal: fp.n!,
+          // A recessed port (a stepped front, a jack under a ledge) reaches
+          // out to the model's box, or the device's own hit box takes it.
+          reach: Math.max(
+            pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
+              ? PLUG_REACH_M
+              : 0,
+            fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
+          ),
+          front: plugOverlay?.fronts.get(fp.name) ?? 0,
+          seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
+          shape: markerShape(
+            {
+              n: fp.n!,
+              s: fp.s,
+              u: fp.u,
+              r: fp.r,
+              o: fp.o,
+              kind: fp.kind,
+              type: fp.type,
+            },
+            size
+          ),
+        })),
     // `frontsKey` stands for the overlay's fronts.
     [ports, inside, size, pluggedKey, frontsKey, plugOverlay]
   )
@@ -314,16 +316,18 @@ export function TemplatePortMarkers({
   const inside = usePlugOverlay()?.inside
   const closed = useMemo(
     () =>
-      ports.filter((mp) => !inside?.has(mp.name)).map((mp) => ({
-        port: mp,
-        part: mp.part,
-        at: portLocal(mp.p, size),
-        normal: mp.n,
-        shape: markerShape(
-          { n: mp.n, s: mp.s, u: mp.u, r: mp.r, o: mp.o, kind: mp.kind },
-          size
-        ),
-      })),
+      ports
+        .filter((mp) => !inside?.has(mp.name))
+        .map((mp) => ({
+          port: mp,
+          part: mp.part,
+          at: portLocal(mp.p, size),
+          normal: mp.n,
+          shape: markerShape(
+            { n: mp.n, s: mp.s, u: mp.u, r: mp.r, o: mp.o, kind: mp.kind },
+            size
+          ),
+        })),
     [ports, inside, size]
   )
   const placed = useOnParts(closed, frame, turnShape)

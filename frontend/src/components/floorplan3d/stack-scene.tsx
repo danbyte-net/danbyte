@@ -32,6 +32,7 @@ import type { StacksMode } from "@/lib/stacks-pref"
 
 import { DEVICE_SELECTED } from "./device-mesh"
 import { jacketsGeometry } from "./jacket-geometry"
+import { useEscapeLadder } from "./escape"
 import { KeepInView } from "./keep-in-view"
 import { GHOST_OPACITY } from "./port-plugs"
 import { PLUG_RENDER_ORDER } from "./plug-overlay"
@@ -214,14 +215,15 @@ export function StackCables({
   // Gone from the view: nothing left to list or pick.
   useEffect(() => () => links?.setStacks([]), [links])
   const selected = links?.selected ?? null
-  useEffect(() => {
-    if (!links || !selected) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") links.clear()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [links, selected])
+  // On its own page the stack's cable is all there is to let go; in a view
+  // with more, that view's own ladder clears it in the same press.
+  useEscapeLadder({
+    clear: () => {
+      if (!selected) return false
+      links?.clear()
+      return true
+    },
+  })
   const runs = useMemo(() => {
     if (!ends || mode === "hide") return []
     const out: {

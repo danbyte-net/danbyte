@@ -124,7 +124,7 @@ from .models import (
     AreaType, FloorPlan, FloorPlanArea, FloorPlanLabel, FloorPlanRaisedFloorArea,
     SensitivityLabel,
     FloorPlanStack,
-    FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker,
+    FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker, TrayLaneSet,
     FrontPort, FrontPortTemplate,
     InterfaceTemplate, DeviceTypeService,
     InstalledSoftware, IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress,
@@ -171,6 +171,7 @@ from .serializers import (
     FloorPlanLabelSerializer,
     FloorPlanRaisedFloorAreaSerializer,
     FloorPlanTraySerializer,
+    TrayLaneSetSerializer,
     FloorPlanWallSerializer,
     FloorPlanSerializer,
     FloorPlanStackSerializer,
@@ -9967,11 +9968,13 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         tenant = _get_active_tenant(request)
         types = scene_geo.prepare_rack_models([loaded], request.user, tenant)
+        look_ctx = scene_geo.look_context(request.user, tenant)
         doc = scene_geo.rack_geo(
             loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded]),
-            types, scene_geo.look_context(request.user, tenant),
+            types, look_ctx,
             scene_geo.ways_geo([loaded], request.user, tenant),
         )
+        doc["managers"] = scene_geo.managers_geo([loaded], look_ctx)
         # The cables between two of its ports: only this view draws them.
         doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
         return Response(doc)
@@ -13893,7 +13896,8 @@ def plan_contents(request, tenant, src, crop=None, view=None) -> dict:
             "floorplantile",
         ), FloorPlanTileSerializer),
         "trays": (visible(
-            src.trays.prefetch_related("cables").order_by(NATURAL_NAME, "id"),
+            src.trays.select_related("lane_set").prefetch_related("cables")
+            .order_by(NATURAL_NAME, "id"),
             "floorplantray",
         ), FloorPlanTraySerializer),
         "walls": (visible(src.walls.order_by("label", "id"), "floorplanwall"),
@@ -16277,6 +16281,9 @@ class FloorPlanViewSet(TenantScopedViewSet):
             if crop is None or snaps.classify("trays", tr, crop)
         ]
         tray_cables = {tr.pk: {c.pk for c in tr.cables.all()} for tr in tray_rows}
+        from .tray_lanes import room_data
+
+        laned = room_data(src, tray_rows, user, tenant)
         seen_cables = viewable_cable_ids(
             user, tenant, set().union(*tray_cables.values())
         )
@@ -16289,6 +16296,10 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "level": tr.level,
                 "elevation_mm": tr.elevation_mm,
                 "points": tr.points,
+                "width_mm": tr.width_mm,
+                "side_height_mm": tr.side_height_mm,
+                # Its lanes and the place of each cable (api/tray_lanes.py).
+                "laid": laned.get(tr.pk),
                 "cable_count": len(tray_cables[tr.pk] & seen_cables),
                 "hidden_cable_count": len(tray_cables[tr.pk] - seen_cables),
             }
@@ -16362,6 +16373,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "align_rot": plan.align_rot,
             },
             "tiles": tiles,
+            # The racks' horizontal cable managers' parts, each once.
+            "managers": scene_geo.managers_geo(racks.values(), look_ctx),
             "trays": trays,
             "raised_floors": raised_floors,
             "walls": walls,
@@ -17204,7 +17217,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 plan.raised_floor_areas.order_by("y", "x", "id"), "floorplanraisedfloorarea",
             ), FloorPlanRaisedFloorAreaSerializer),
             ("trays", "tray_rows", seen(
-                plan.trays.prefetch_related("cables").order_by(NATURAL_NAME, "id"),
+                plan.trays.select_related("lane_set").prefetch_related("cables")
+                .order_by(NATURAL_NAME, "id"),
                 "floorplantray",
             ), FloorPlanTraySerializer),
         ):
@@ -17305,7 +17319,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 ]
             data = {"name": name, "points": points, "level": item.get("level") or "overhead"}
             for key in ("elevation_mm", "kind", "color", "capacity", "description",
-                        "cable_ids"):
+                        "width_mm", "side_height_mm", "lane_set_id", "lanes", "cable_ids"):
                 if item.get(key) is not None:
                     data[key] = item[key]
             ser = FloorPlanTraySerializer(data=data, context=ctx)
@@ -18357,9 +18371,9 @@ class FloorPlanTrayViewSet(_ViaViewMixin, TenantScopedViewSet):
     """Tray/conduit runs - scoped through their plan's tenant, like tiles."""
 
     snapshot_kind = "trays"
-    queryset = FloorPlanTray.objects.select_related("floor_plan").prefetch_related(
-        "cables"
-    ).order_by(NATURAL_NAME)
+    queryset = FloorPlanTray.objects.select_related(
+        "floor_plan", "lane_set"
+    ).prefetch_related("cables").order_by(NATURAL_NAME)
     serializer_class = FloorPlanTraySerializer
     pagination_class = StandardPagination
     tenant_field = None
@@ -18379,6 +18393,118 @@ class FloorPlanTrayViewSet(_ViaViewMixin, TenantScopedViewSet):
         if serializer.validated_data.get("floor_plan") is None:
             raise ValidationError({"floor_plan_id": "This field is required."})
         serializer.save()
+
+    rbac_action_map = {"run": "view", "layout": "view", "move_cables": "change"}
+
+    @extend_schema(
+        methods=["GET"], responses=OpenApiTypes.OBJECT,
+        summary="The run a tray belongs to",
+        description="Every tray it joins, with branches: the direction, the lanes, the cables "
+        "and how full each lane is.",
+    )
+    @extend_schema(
+        methods=["PUT"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+        summary="Write the lanes of a run",
+        description="`{lanes, trays?: [{id, lanes?, width_mm?, side_height_mm?}], placed?: "
+        "[{cable, tray, lane, bundle}], lane_set?, name?, version?, dry_run?}`. Without "
+        "`trays`: every tray of the run. `lanes: []` takes the lanes off. `dry_run` answers "
+        "`{changed}`, the number of trays it would change, and writes nothing. A `version` "
+        "from an older read is a 409.",
+    )
+    @action(detail=True, methods=["get", "put"], url_path="run")
+    def run(self, request, pk=None):
+        from . import tray_lanes
+
+        tray = self.get_object()
+        tenant = self._tenant_or_403()
+        if request.method != "PUT":
+            return Response(tray_lanes.run_data(tray, request.user, tenant))
+        self._assert_changeable(tray)
+        try:
+            done = tray_lanes.write(tray, request.data, request.user, tenant)
+        except tray_lanes.Changed:
+            return Response(
+                {"detail": "These trays were changed since you opened them."},
+                status=drf_status.HTTP_409_CONFLICT,
+            )
+        if request.data.get("dry_run"):
+            return Response(done)
+        tray = self.get_object()
+        return Response({**tray_lanes.run_data(tray, request.user, tenant), **done})
+
+    def _assert_changeable(self, tray):
+        from auth_api import rbac
+
+        if not rbac.can_act_on(
+            self.request.user, self._tenant_or_403(), "floorplantray", "change", tray
+        ):
+            raise PermissionDenied("You may not change this tray.")
+
+    @extend_schema(
+        responses=OpenApiTypes.OBJECT, summary="Where each cable lies in a tray",
+        description="Per cable its lane, its bundle and its middle, in mm from the left side "
+        "and up from the floor, seen along the run from its start.",
+    )
+    @action(detail=True, methods=["get"], url_path="layout")
+    def layout(self, request, pk=None):
+        from . import tray_lanes
+
+        return Response(tray_lanes.layout_data(
+            self.get_object(), request.user, self._tenant_or_403()))
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+        summary="Put cables in a lane by hand",
+        description="`{cables: [id], lane: id or name or null, bundle?: number or id or "
+        "\"new\", apply?: run | onward | tray}`. `lane: null` gives them back to automatic.",
+    )
+    @action(detail=True, methods=["post"], url_path="move-cables")
+    def move_cables(self, request, pk=None):
+        from . import tray_lanes
+
+        tray = self.get_object()
+        tenant = self._tenant_or_403()
+        if not isinstance(request.data, dict):
+            raise ValidationError("An object.")
+        moved = tray_lanes.move(tray, request.data, request.user, tenant)
+        return Response({
+            "moved": moved, **tray_lanes.layout_data(tray, request.user, tenant)})
+
+
+class TrayLaneSetViewSet(TenantScopedViewSet):
+    """The lanes of runs of cable trays. Filters: ``?site=``,
+    ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+    ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+    a run as a whole with the rights on trays alone."""
+
+    queryset = TrayLaneSet.objects.select_related("site").order_by(NATURAL_NAME, "pk")
+    serializer_class = TrayLaneSetSerializer
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        from .topology_views import _uuid_param
+
+        qs = super().get_queryset().annotate(n_trays=Count("trays"))
+        if not self.request:
+            return qs
+        for key, path in (("site", "site_id"), ("floor_plan", "trays__floor_plan_id")):
+            value = _uuid_param(self.request.query_params, key)
+            if value:
+                qs = qs.filter(pk__in=TrayLaneSet.objects.filter(**{path: value}).values("pk"))
+        return qs
+
+    def perform_update(self, serializer):
+        from .tray_lanes import may_change
+
+        if "lanes" in serializer.validated_data:
+            may_change(serializer.instance.trays.all(), self.request.user, self._tenant_or_403())
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        from .tray_lanes import may_change
+
+        may_change(instance.trays.all(), self.request.user, self._tenant_or_403())
+        super().perform_destroy(instance)
 
 
 class FloorPlanWallViewSet(_ViaViewMixin, TenantScopedViewSet):

@@ -463,12 +463,14 @@ def apply_accessory(tenant, path: str, data, files, *, dry_run: bool = False,
     if fields["kind"] == "cable-manager":
         from .rack_pathways import manager_pathway
 
-        obj.pathway = manager_pathway(doc)
+        obj.pathway = manager_pathway(doc, horizontal=bool(fields["u_height"]))
         if obj.pathway is None:
             notes.append("model: no path empty; its inner size is unknown.")
         elif obj.pathway.get("inner_w_mm") and obj.pathway.get("inner_d_mm"):
             notes.append(f"pathway: {obj.pathway['kind']}, inner "
                          f"{obj.pathway['inner_w_mm']} x {obj.pathway['inner_d_mm']} mm.")
+        if n := len((obj.pathway or {}).get("passes") or []):
+            notes.append(f"pathway: {n} opening{'s' if n != 1 else ''}.")
     for f in ("fits", "parts", "standard", "wavelength_nm", "cable"):
         if f in kept:
             if getattr(obj, f) != fields[f]:
@@ -501,13 +503,60 @@ def apply_accessory(tenant, path: str, data, files, *, dry_run: bool = False,
     keep_model = "model" in kept and bool(obj.model_3d)
     if keep_model:
         notes.append("model: replaced by hand - kept.")
+    pictures = read_pictures(data, fields["u_height"], files, notes)
     if dry_run:
         return action, name, "", notes
     if keep_model:
         obj.save()
     else:
         model_3d.store(obj, glb)
+    store_pictures(obj, pictures)
     return action, name, str(obj.pk), notes
+
+
+def read_pictures(data, u_height, files, notes: list[str]) -> dict[str, tuple[bytes, str]]:
+    """A rack part's front and rear render (``model3d.renders``) as ``{face:
+    (bytes, ext)}``. Each must be the part's face at 2000 px across, 19
+    inches by its units; one that isn't is noted and left out."""
+    from .model_pack import _render_image, face_px
+    from .model_studio import RACK_FACE_MM, RACK_UNIT_MM
+
+    block = data.get("model3d")
+    renders = block.get("renders") if isinstance(block, dict) else None
+    if not isinstance(renders, dict) or not u_height:
+        return {}
+    expect = face_px((RACK_FACE_MM, u_height * RACK_UNIT_MM))
+    out = {}
+    for face in ("front", "rear"):
+        if path := renders.get(face):
+            got = _render_image(files, str(path), face, expect, notes)
+            if got is not None:
+                out[face] = got
+    return out
+
+
+def store_pictures(obj, pictures: dict) -> None:
+    """Save the pack's pictures of a rack part's faces; a face the pack has
+    no picture of keeps none."""
+    import uuid
+
+    from django.core.files.base import ContentFile
+
+    stale = []
+    for face in ("front", "rear"):
+        field = getattr(obj, f"{face}_image")
+        if field:
+            stale.append((field.storage, field.name))
+        if face in pictures:
+            data, ext = pictures[face]
+            field.save(f"{uuid.uuid4().hex}.{ext}", ContentFile(data), save=False)
+        elif field:
+            setattr(obj, f"{face}_image", None)
+    if not stale and not pictures:
+        return
+    obj.save(update_fields=["front_image", "rear_image", "updated_at"])
+    for storage, name in stale:
+        storage.delete(name)
 
 
 # ── which part sits where ───────────────────────────────────────────────────

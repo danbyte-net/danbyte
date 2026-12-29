@@ -34618,6 +34618,144 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/floor-plan-trays/{id}/layout/:
+    get:
+      operationId: floor_plan_trays_layout_retrieve
+      description: Per cable its lane, its bundle and its middle, in mm from the left
+        side and up from the floor, seen along the run from its start.
+      summary: Where each cable lies in a tray
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan tray.
+        required: true
+      tags:
+      - floor-plan-trays
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/{id}/move-cables/:
+    post:
+      operationId: floor_plan_trays_move_cables_create
+      description: '`{cables: [id], lane: id or name or null, bundle?: number or id
+        or "new", apply?: run | onward | tray}`. `lane: null` gives them back to automatic.'
+      summary: Put cables in a lane by hand
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan tray.
+        required: true
+      tags:
+      - floor-plan-trays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/{id}/run/:
+    get:
+      operationId: floor_plan_trays_run_retrieve
+      description: 'Every tray it joins, with branches: the direction, the lanes,
+        the cables and how full each lane is.'
+      summary: The run a tray belongs to
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan tray.
+        required: true
+      tags:
+      - floor-plan-trays
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: floor_plan_trays_run_update
+      description: '`{lanes, trays?: [{id, lanes?, width_mm?, side_height_mm?}], placed?:
+        [{cable, tray, lane, bundle}], lane_set?, name?, version?, dry_run?}`. Without
+        `trays`: every tray of the run. `lanes: []` takes the lanes off. `dry_run`
+        answers `{changed}`, the number of trays it would change, and writes nothing.
+        A `version` from an older read is a 409.'
+      summary: Write the lanes of a run
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan tray.
+        required: true
+      tags:
+      - floor-plan-trays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/floor-plan-walls/:
     get:
       operationId: floor_plan_walls_list
@@ -101806,6 +101944,215 @@ paths:
             or scripted analysis. Same filters and RBAC scope as `/api/topology/`.'
         '400':
           description: '`{detail: "<param>: not a valid id"}`'
+  /api/tray-lane-sets/:
+    get:
+      operationId: tray_lane_sets_list
+      description: |-
+        The lanes of runs of cable trays. Filters: ``?site=``,
+        ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+        ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+        a run as a whole with the rights on trays alone.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - tray-lane-sets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTrayLaneSetList'
+          description: ''
+    post:
+      operationId: tray_lane_sets_create
+      description: |-
+        The lanes of runs of cable trays. Filters: ``?site=``,
+        ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+        ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+        a run as a whole with the rights on trays alone.
+      tags:
+      - tray-lane-sets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayLaneSet'
+          description: ''
+  /api/tray-lane-sets/{id}/:
+    get:
+      operationId: tray_lane_sets_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray lane set.
+        required: true
+      tags:
+      - tray-lane-sets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayLaneSet'
+          description: ''
+    put:
+      operationId: tray_lane_sets_update
+      description: |-
+        The lanes of runs of cable trays. Filters: ``?site=``,
+        ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+        ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+        a run as a whole with the rights on trays alone.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray lane set.
+        required: true
+      tags:
+      - tray-lane-sets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayLaneSetRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayLaneSet'
+          description: ''
+    patch:
+      operationId: tray_lane_sets_partial_update
+      description: |-
+        The lanes of runs of cable trays. Filters: ``?site=``,
+        ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+        ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+        a run as a whole with the rights on trays alone.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray lane set.
+        required: true
+      tags:
+      - tray-lane-sets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayLaneSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayLaneSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayLaneSetRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayLaneSet'
+          description: ''
+    delete:
+      operationId: tray_lane_sets_destroy
+      description: |-
+        The lanes of runs of cable trays. Filters: ``?site=``,
+        ``?floor_plan=``. Changing or deleting lanes that trays use also needs
+        ``change`` on those trays. ``floor-plan-trays/<id>/run/`` reads and writes
+        a run as a whole with the rights on trays alone.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray lane set.
+        required: true
+      tags:
+      - tray-lane-sets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/tunnel-groups/:
     get:
       operationId: tunnel_groups_list
@@ -133376,6 +133723,32 @@ components:
           minimum: 0
           nullable: true
           description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
+        lanes_reversed:
+          type: boolean
+          readOnly: true
         description:
           type: string
         cables:
@@ -133398,6 +133771,8 @@ components:
       - created_at
       - hidden_cable_count
       - id
+      - lane_set
+      - lanes_reversed
       - name
       - updated_at
     FloorPlanTrayLevelEnum:
@@ -133449,6 +133824,30 @@ components:
           minimum: 0
           nullable: true
           description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
         description:
           type: string
         cable_ids:
@@ -151860,6 +152259,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TopologyView'
+    PaginatedTrayLaneSetList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrayLaneSet'
     PaginatedTunnelGroupList:
       type: object
       required:
@@ -158038,6 +158460,30 @@ components:
           minimum: 0
           nullable: true
           description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
         description:
           type: string
         cable_ids:
@@ -165295,6 +165741,25 @@ components:
           format: date-time
           writeOnly: true
           nullable: true
+    PatchedTrayLaneSetRequest:
+      type: object
+      description: |-
+        The lanes of a run of cable trays, from left to right. ``lanes`` is
+        written whole; a lane sent with its id keeps the cables in it.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: '`[{id, name, width_mm, takes, tag, lay, bundle_size, divider,
+            optional, bundles}]`. takes: any of power, copper, fiber, others. lay:
+            side, round or loose.'
     PatchedTunnelGroupRequest:
       type: object
       description: |-
@@ -183222,6 +183687,67 @@ components:
       description: |-
         * `tcp` - TCP
         * `ssh` - SSH
+    TrayLaneSet:
+      type: object
+      description: |-
+        The lanes of a run of cable trays, from left to right. ``lanes`` is
+        written whole; a lane sent with its id keeps the cables in it.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 128
+        site:
+          allOf:
+          - $ref: '#/components/schemas/SiteMini'
+          readOnly: true
+          nullable: true
+        lanes:
+          description: '`[{id, name, width_mm, takes, tag, lay, bundle_size, divider,
+            optional, bundles}]`. takes: any of power, copper, fiber, others. lay:
+            side, round or loose.'
+        tray_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - site
+      - tray_count
+      - updated_at
+    TrayLaneSetRequest:
+      type: object
+      description: |-
+        The lanes of a run of cable trays, from left to right. ``lanes`` is
+        written whole; a lane sent with its id keeps the cables in it.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: '`[{id, name, width_mm, takes, tag, lay, bundle_size, divider,
+            optional, bundles}]`. takes: any of power, copper, fiber, others. lay:
+            side, round or loose.'
+      required:
+      - name
     TriggerEnum:
       enum:
       - deploy

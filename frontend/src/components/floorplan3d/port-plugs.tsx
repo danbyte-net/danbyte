@@ -735,16 +735,14 @@ export function PortPlugs({
   const store = ends !== undefined ? ends : roomEnds
   const cords = useMemo((): PublishedCord[] => {
     // A port inside: its cable from where it comes out of the body.
-    const within = entriesIn.map(
-      ({ plug, seat }): PublishedCord => ({
-        name: plug.name,
-        seat,
-        local: IDENTITY,
-        cable: null,
-        color: fibreColor(plug.color, plug.cable_type),
-        bare: true,
-      })
-    )
+    const within = entriesIn.map(({ plug, seat }): PublishedCord => ({
+      name: plug.name,
+      seat,
+      local: IDENTITY,
+      cable: null,
+      color: fibreColor(plug.color, plug.cable_type),
+      bare: true,
+    }))
     if (hidden)
       return within.concat(
         shown.flatMap((p, i) => {
@@ -754,28 +752,30 @@ export function PortPlugs({
             : []
         })
       )
-    const out = within.concat( seats.flatMap((s): PublishedCord[] => {
-      if (s.role !== "cord") return []
-      const sc = sceneOf(s.url)
-      const local = sc ? cableEmptyMatrix(sc) : null
-      const cut =
-        short && sc ? cordCut(sc, s.plug.cord_part?.cable ?? null) : null
-      if (local && cut != null) local.elements[14] = cut
-      return local
-        ? [
-            {
-              name: s.plug.name,
-              seat: s.matrix,
-              local,
-              cable: s.plug.cord_part?.cable ?? null,
-              // The cord's jacket as drawn: a fibre grade's colour, else
-              // the cable's (lib/fibre-colours, as runColor).
-              color: fibreColor(s.plug.color, s.plug.cable_type),
-              bare: false,
-            },
-          ]
-        : []
-    }))
+    const out = within.concat(
+      seats.flatMap((s): PublishedCord[] => {
+        if (s.role !== "cord") return []
+        const sc = sceneOf(s.url)
+        const local = sc ? cableEmptyMatrix(sc) : null
+        const cut =
+          short && sc ? cordCut(sc, s.plug.cord_part?.cable ?? null) : null
+        if (local && cut != null) local.elements[14] = cut
+        return local
+          ? [
+              {
+                name: s.plug.name,
+                seat: s.matrix,
+                local,
+                cable: s.plug.cord_part?.cable ?? null,
+                // The cord's jacket as drawn: a fibre grade's colour, else
+                // the cable's (lib/fibre-colours, as runColor).
+                color: fibreColor(s.plug.color, s.plug.cable_type),
+                bare: false,
+              },
+            ]
+          : []
+      })
+    )
     if (anchorEnds) {
       const have = new Set(out.map((c) => c.name))
       shown.forEach((p, i) => {

@@ -370,7 +370,16 @@ export function FloorPlanEditor({
     rev: number | null
   } | null>(null)
   const setRooms = useSetRooms(id)
-  // Tile popover: hover-preview (delayed) + click-to-pin.
+  // Editing, a click opens the inspector: a detail panel left from viewing,
+  // or from another tile, goes.
+  useEffect(() => {
+    if (editing) setDetail((d) => (d?.kind === "tile" ? null : d))
+  }, [editing])
+  useEffect(() => {
+    if (!editing || !selectedId) return
+    setDetail((d) => (d?.kind === "tile" && d.id !== selectedId ? null : d))
+  }, [editing, selectedId])
+  // Tile popover: hover-preview (delayed); a tile without a panel pins it.
   const popover = useTilePopover()
   // Resolve the row list for the tile in hand: a tile type with its own list
   // wins, otherwise it INHERITS the global one (absence = inherit, so the two
@@ -1629,7 +1638,7 @@ export function FloorPlanEditor({
           />
         )}
 
-        <div className="relative min-w-0 flex-1">
+        <div className="group/plan relative min-w-0 flex-1">
           {data.contentsQuery.isError && (
             <div className="p-4">
               <QueryError error={data.contentsQuery.error} />
@@ -1823,6 +1832,7 @@ export function FloorPlanEditor({
               roles={roles.data?.results ?? []}
               popover={popover}
               popoverFields={popoverFields}
+              panelTileId={detail?.kind === "tile" ? detail.id : null}
               capacity={capacity}
               racksOpen={racksOpen}
               colorLegend={planLegend}

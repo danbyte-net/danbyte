@@ -43,13 +43,15 @@ def look_context(user, tenant) -> dict:
     gets the kits' own URLs (api.rack_kits.kit_doc), and the blanking
     panels the fill draws - the tenant's ``blanking`` accessory types with a
     model, for a reader who may view pluggables (else the room draws plain
-    panels)."""
+    panels). ``types``: the tenant whose parts he may view, for
+    ``managers_geo``."""
     from .models import AccessoryType
     from .port_plugs import may_view_types
     from .rack_kits import may_view
 
     blanks = []
-    if may_view_types(user, tenant):
+    types = may_view_types(user, tenant)
+    if types:
         from .model_3d import version_of
 
         for a in AccessoryType.objects.filter(
@@ -58,7 +60,8 @@ def look_context(user, tenant) -> dict:
             blanks.append({"u_height": a.u_height, "name": a.name,
                            "model_url": f"/api/accessory-types/{a.pk}/model/"
                                         f"?v={version_of(a.model_3d)}"})
-    return {"kit_shared": may_view(user, tenant), "blanks": blanks}
+    return {"kit_shared": may_view(user, tenant), "blanks": blanks,
+            "types": tenant.pk if types else None}
 
 
 def rack_look_geo(r, ctx: dict | None) -> dict:
@@ -257,7 +260,44 @@ def pathways_geo(r) -> list[dict]:
             continue
         doc = {f: it.get(f) for f in PATHWAY_FIELDS}
         doc["id"] = it["id"]
+        if it["kind"] == "horizontal":
+            # The part it is (``managers_geo``), or the device that draws it.
+            acc, dev = it.get("accessory_type"), it.get("device")
+            doc["part"] = str(acc.pk) if acc is not None and dev is None else None
+            doc["device"] = str(dev.pk) if dev is not None else None
         out.append(doc)
+    return out
+
+
+def managers_geo(racks, ctx: dict | None) -> dict:
+    """The parts the horizontal managers of ``racks`` are, each once by its
+    id: its name, height and 3D model, with its channel (``run``) and
+    openings (``passes``) where the model has them (api.rack_pathways.
+    manager_pathway). Empty for a reader who may not view pluggables: the 3D
+    views draw plain plates then."""
+    from .model_3d import version_of
+
+    tenant_id = (ctx or {}).get("types")
+    out: dict = {}
+    if tenant_id is None:
+        return out
+    for r in racks:
+        rows = [*r.pathways.all(), *(r.rack_type.pathways.all() if r.rack_type_id else [])]
+        for row in rows:
+            a = row.accessory_type
+            # A row over a rack type's says no kind; the part's units do.
+            if (a is None or a.u_height is None or a.tenant_id != tenant_id
+                    or str(a.pk) in out):
+                continue
+            pw = a.pathway if isinstance(a.pathway, dict) else {}
+            out[str(a.pk)] = {
+                "name": a.name,
+                "u_height": a.u_height,
+                "model_url": (f"/api/accessory-types/{a.pk}/model/?v={version_of(a.model_3d)}"
+                              if a.model_3d else None),
+                "run": pw.get("run"),
+                "passes": pw.get("passes") or [],
+            }
     return out
 
 

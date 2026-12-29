@@ -144,7 +144,8 @@ LATER: dict[str, str] = {
     **_group("Floor plans can't go into a change set yet",
              "api.floorplan", "api.floorplanarea", "api.floorplanlabel",
              "api.floorplanraisedfloorarea", "api.floorplanstack", "api.floorplantile",
-             "api.floorplantray", "api.floorplanwall", "api.floortiletype"),
+             "api.floorplantray", "api.floorplanwall", "api.floortiletype",
+             "api.traylaneset"),
     # A file is stored when it is sent, and a rollback leaves it behind.
     **_group("Files can't go into a change set yet",
              "api.document", "api.accessorytype", "api.rackkit"),

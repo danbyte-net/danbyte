@@ -79,6 +79,8 @@ SITE_PATHS: dict[str, str] = {
     "floorplantile": "floor_plan__site|floor_plan__location__site",
     "floorplandrawing": "floor_plan__site|floor_plan__location__site",
     "floorplantray": "floor_plan__site|floor_plan__location__site",
+    # The lanes of its trays.
+    "traylaneset": "site",
     "floorplanraisedfloorarea": "floor_plan__site|floor_plan__location__site",
     "floorplanwall": "floor_plan__site|floor_plan__location__site",
     "floorplanarea": "floor_plan__site|floor_plan__location__site",

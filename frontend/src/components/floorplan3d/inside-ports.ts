@@ -188,7 +188,10 @@ function measure(root: THREE.Object3D): Body {
         .addScaledVector(z, j * port.h * 0.35),
       hit: Infinity,
     }))
-    const key = out.toArray().map((c) => c.toFixed(3) + 0).join()
+    const key = out
+      .toArray()
+      .map((c) => c.toFixed(3) + 0)
+      .join()
     const way = ways.get(key)
     if (way) way.rays.push(...rays)
     else ways.set(key, { dir: out, rays: [...rays] })
@@ -223,8 +226,7 @@ function measure(root: THREE.Object3D): Body {
         if (ray.hit === Infinity) s.free += 1
       }
     }
-  for (const s of shut)
-    if (s.free <= s.tried * GAPS) inside.add(s.port.name)
+  for (const s of shut) if (s.free <= s.tried * GAPS) inside.add(s.port.name)
   return { inside, box }
 }
 
@@ -283,7 +285,12 @@ export function cableEntry(
     const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)
     const at = new THREE.Vector3().setFromMatrixPosition(m)
     if (!hole) from = at
-    else holes.push({ name, at, out: new THREE.Vector3(0, 1, 0).transformDirection(m) })
+    else
+      holes.push({
+        name,
+        at,
+        out: new THREE.Vector3(0, 1, 0).transformDirection(m),
+      })
   })
   if (!from) return null
   const port0 = from as THREE.Vector3
@@ -304,7 +311,9 @@ export function cableEntry(
     )
     at.addScaledVector(out, corner.sub(port0).dot(out))
   }
-  const x = new THREE.Vector3(...(Math.abs(out.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]))
+  const x = new THREE.Vector3(
+    ...(Math.abs(out.y) < 0.9 ? [0, 1, 0] : [1, 0, 0])
+  )
     .cross(out)
     .normalize()
   return new THREE.Matrix4()
