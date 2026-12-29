@@ -221,7 +221,7 @@ export interface PlanSvgInput {
   /** Paper mm per plan px of the sheet (planPaperScale) when the drawing
    * is not framed to its content; A3 landscape otherwise. */
   mmPerPx?: number
-  /** Display > Camera FOV cones: each camera's view, cut short by the
+  /** Display > Camera cones: each camera's view, cut short by the
    * walls (camera-view.ts) - `racksBlock` as Display > Racks block view. */
   cameras?: { racksBlock: boolean }
   /** Display > Callouts (Auto): names that do not fit in their tile go

@@ -62,6 +62,11 @@ choices must be booleans (`api/floor_plan_view_defaults.py`).
 change log gets the keys with old and new values, never the whole object. Quality, cable thickness and the choices for parts in ports are kept in
 the browser instead: a strong workstation's setting must not follow the plan to a weak laptop.
 
+`readViewPrefs` (`floorplan/use-plan-view-prefs.ts`) holds every key's default. The menu lists only what the present view draws, so each view has its
+own list of keys in `floorplan/display-menu.tsx`, and **Reset to default** sends those that differ as one patch. A key both views use is one setting,
+also where the views name it differently: `object_size` is **Object size** in 2D and **Object names** in 3D, where only the names change. **Cables in
+racks** isn't tied to **Cables**: the racks draw their own routed cables. The browser keeps the tab opened last.
+
 ## Backgrounds
 
 Two layers instead of one, because a map and a blueprint are wanted at the same time (`api/floor_plan_layers.py`).

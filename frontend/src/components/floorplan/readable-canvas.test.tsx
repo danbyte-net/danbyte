@@ -205,7 +205,10 @@ describe("Display > Object size", () => {
     render(<Harness canEdit mutate={mutate} />)
     expect(screen.getByTestId("size").textContent).toBe("readable")
     fireEvent.click(screen.getByRole("button", { name: /Display/ }))
-    fireEvent.click(await screen.findByRole("button", { name: "Real" }))
+    fireEvent.keyDown(await screen.findByLabelText("Object size"), {
+      key: "Enter",
+    })
+    fireEvent.click(await screen.findByRole("option", { name: "Real" }))
     expect(screen.getByTestId("size").textContent).toBe("real")
     expect(mutate).toHaveBeenCalledWith({ object_size: "real" })
   })
@@ -214,7 +217,10 @@ describe("Display > Object size", () => {
     const mutate = vi.fn()
     render(<Harness canEdit={false} mutate={mutate} />)
     fireEvent.click(screen.getByRole("button", { name: /Display/ }))
-    fireEvent.click(await screen.findByRole("button", { name: "Real" }))
+    fireEvent.keyDown(await screen.findByLabelText("Object size"), {
+      key: "Enter",
+    })
+    fireEvent.click(await screen.findByRole("option", { name: "Real" }))
     expect(screen.getByTestId("size").textContent).toBe("real")
     expect(mutate).not.toHaveBeenCalled()
   })

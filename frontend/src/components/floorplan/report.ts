@@ -193,7 +193,7 @@ export interface LevelLook {
   tileIcons?: boolean
   /** Display > Direction line. */
   directionLines?: DirectionLines
-  /** Display > Camera FOV cones, and whether racks block them. */
+  /** Display > Camera cones, and whether racks block them. */
   showFov?: boolean
   fovRacksBlock?: boolean
   /** Display > Callouts is Auto (plan-svg.ts `callouts`). */
