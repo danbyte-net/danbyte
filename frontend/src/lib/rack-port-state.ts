@@ -109,7 +109,10 @@ export function rackPortInterfaces(
     link_peer: r.peer,
     hide_label: r.hide_label,
     label_color: r.label_color,
-    reservation: !r.cable_id && r.cable_state === "reserved" ? HELD : null,
+    reservation:
+      !r.cable_id && r.cable_state === "reserved"
+        ? (r.reservation ?? HELD)
+        : null,
     ip_addresses: r.ip_addresses,
     tunnel_terminations: [],
     virtual: false,

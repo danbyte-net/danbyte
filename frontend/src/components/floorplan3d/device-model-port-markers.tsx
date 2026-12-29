@@ -775,6 +775,11 @@ function ModelPortCard({
         </div>
       )}
       {far && <div className="font-mono text-muted-foreground">{far}</div>}
+      {port.reservation?.note && (
+        <div className="max-w-64 truncate text-muted-foreground">
+          {port.reservation.note}
+        </div>
+      )}
       {port.vlan && (
         <div className="text-muted-foreground">
           VLAN <span className="num">{port.vlan.vlan_id}</span>

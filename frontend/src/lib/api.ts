@@ -4522,6 +4522,8 @@ export interface FacePort {
   label_color?: string
   /** free | connected | reserved | marked (mark_connected, no cable). */
   cable_state?: string
+  /** The hold on a port without a cable: its note and who has it. */
+  reservation?: PortReservationMini | null
   cable_id: string | null
   /** Interface admin state - feeds the shared portState colouring. */
   enabled: boolean
@@ -4599,6 +4601,7 @@ export interface RackPortInterface {
   mode: string
   mark_connected: boolean
   cable_state: "free" | "connected" | "reserved" | "marked"
+  reservation?: PortReservationMini | null
   cable_id: string | null
   cable_label: string
   cable_type: string

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from auth_api.people_scope import current as people_now
 from core.tags import tags_of
 
 from .anchor_names import chassis_interface, long_form
@@ -133,7 +134,24 @@ ALL_FAR_END_PREFETCH = (
 )
 
 # What ``cable_state`` and a face-ports entry read on a cable-able component.
-CABLED_PREFETCH = ("terminations__cable__status", "reservations", *ALL_FAR_END_PREFETCH)
+CABLED_PREFETCH = (
+    "terminations__cable__status",
+    "reservations__claimed_by",
+    *ALL_FAR_END_PREFETCH,
+)
+
+
+def reservation_of(comp) -> dict | None:
+    """The hold on a port: who has it, the note and since when. None without one."""
+    held = next(iter(comp.reservations.all()), None)  # at most one per port
+    if held is None:
+        return None
+    return {
+        "id": str(held.id),
+        "claimed_by": people_now().username(held.claimed_by) or "",
+        "note": held.note,
+        "created_at": held.created_at.isoformat(),
+    }
 
 
 def cable_state(comp, term) -> str:
@@ -329,6 +347,7 @@ class FacePortLoader:
                     "kind": term_kind, "id": str(comp.id),
                     "connected": term is not None,
                     "cable_state": cable_state(comp, term),
+                    "reservation": None if term else reservation_of(comp),
                     "cable_id": str(term.cable_id) if term else None,
                     "enabled": True, "speed": "",
                     "type": ctype if isinstance(ctype, str) else "",
@@ -416,6 +435,7 @@ class FacePortLoader:
                         "id": str(comp.id),
                         "connected": term is not None,
                         "cable_state": cable_state(comp, term),
+                        "reservation": None if term else reservation_of(comp),
                         "cable_id": str(term.cable_id) if term else None,
                         "enabled": bool(getattr(comp, "enabled", True)),
                         "speed": speed if isinstance(speed, str) else "",
@@ -532,6 +552,7 @@ def interface_state(iface, peer=far_end) -> dict:
         "mode": iface.mode or "",
         "mark_connected": iface.mark_connected,
         "cable_state": cable_state(iface, term),
+        "reservation": None if term is not None else reservation_of(iface),
         "cable_id": str(term.cable_id) if term is not None else None,
         "cable_label": (cable.label if cable is not None else "") or "",
         "cable_type": (cable.type if cable is not None else "") or "",

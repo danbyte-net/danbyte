@@ -69,7 +69,7 @@ All cables together are on the [topology map](../features/topology.md).
 
 When you know that a port will be needed, but not yet for what, reserve it. Use the bookmark at the port, or **Reserve port** on its page, and write a note.
 
-The port is amber and counts as reserved. The reservation ends when a cable is added to the port. All of them are under **DCIM → Connections → Port reservations**.
+The port is amber and counts as reserved. In a rack's 3D view and in the 3D room, its card shows the note and who reserved it. The reservation ends when a cable is added to the port. All of them are under **DCIM → Connections → Port reservations**.
 
 When a cable is in a port but not yet in Danbyte, choose **Mark connected**.
 
