@@ -4,6 +4,10 @@ import * as THREE from "three"
 import { useTheme } from "@/components/theme-provider"
 import { mutesBasemap, muteRgb } from "@/components/floorplan/background-look"
 
+import { mixHex } from "../floorplan/shapes"
+import { outlineContains } from "../floorplan/raised-floor-shape"
+import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
+import { openedFloor, slabOpenings, tileMaterial } from "./floor-tiles"
 import { gridFade, roomLook } from "./room-look"
 
 import {
@@ -14,30 +18,6 @@ import {
   type ScenePayload,
   type SceneTile,
 } from "./world"
-
-// One tiny canvas of grate slots shared by every perforated zone (clones only
-// re-upload the repeat). Canvas-drawn - CSP/airgap-safe like every texture in
-// this room.
-let grateBase: THREE.CanvasTexture | null = null
-function grateTexture(): THREE.CanvasTexture {
-  if (grateBase) return grateBase
-  const c = document.createElement("canvas")
-  c.width = c.height = 64
-  const g = c.getContext("2d")!
-  g.fillStyle = "#3f3f46"
-  g.fillRect(0, 0, 64, 64)
-  g.fillStyle = "#131316"
-  // Two columns of vent slots per 600 mm tile - the supply-tile look.
-  for (const x of [10, 38]) {
-    for (let row = 0; row < 4; row++) {
-      g.fillRect(x, 6 + row * 15, 16, 9)
-    }
-  }
-  grateBase = new THREE.CanvasTexture(c)
-  grateBase.wrapS = grateBase.wrapT = THREE.RepeatWrapping
-  grateBase.colorSpace = THREE.SRGBColorSpace
-  return grateBase
-}
 
 /** The room shell: floor slab, grid lines, optional blueprint texture, and
  * zone tiles painted flat on the floor. Everything static - one draw each.
@@ -104,8 +84,12 @@ export function Room({
   drawingFloor = null,
   muted = true,
   slab = true,
+  lifted,
 }: {
   scene: ScenePayload
+  /** The raised floors that are see-through now: the slab, and a picture
+   * on it, is open under them, or it would hide what is below. */
+  lifted: readonly RaisedRegion<unknown>[]
   /** The background image muted, as Display > Muted background draws it
    * on the 2D plan. */
   muted?: boolean
@@ -134,6 +118,22 @@ export function Room({
     [look.grid, look.gridOpacity, fade.near, fade.far]
   )
   useEffect(() => () => gridMat.dispose(), [gridMat])
+
+  const floor = useMemo(
+    () =>
+      openedFloor(
+        [
+          [0, 0],
+          [w, 0],
+          [w, d],
+          [0, d],
+        ],
+        slabOpenings(liftedOutlines(plan, lifted)),
+        { w, d }
+      ),
+    [plan, lifted, w, d]
+  )
+  useEffect(() => () => floor.dispose(), [floor])
 
   const grid = useMemo(() => {
     const pts: number[] = []
@@ -172,12 +172,7 @@ export function Room({
       </lineLoop>
       {/* Floor slab - ghosted in x-ray so the plenum reads from above. */}
       {slab && (
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[w / 2, -0.01, d / 2]}
-          receiveShadow
-        >
-          <planeGeometry args={[w, d]} />
+        <mesh geometry={floor} position={[0, -0.01, 0]} receiveShadow>
           {/* Keyed single material with explicit mode props - a same-type
             solid/ghost ternary is diffed in place and r3f resets removed
             props to 0 (transparent=0 breaks three's strict checks; see
@@ -200,6 +195,7 @@ export function Room({
           url={plan.base_map}
           w={w}
           d={d}
+          floor={floor}
           opacity={(plan.map_opacity ?? 60) / 100}
           muted={muted && mutesBasemap(plan.basemap)}
           dark={dark}
@@ -214,6 +210,7 @@ export function Room({
           url={plan.background_image}
           w={w}
           d={d}
+          floor={floor}
           opacity={plan.background_opacity / 100}
           muted={muted}
           dark={dark}
@@ -230,7 +227,20 @@ export function Room({
       {scene.tiles
         .filter((t) => t.is_zone)
         .map((t) => (
-          <ZonePatch key={t.id} plan={plan} tile={t} />
+          <ZonePatch
+            key={t.id}
+            plan={plan}
+            tile={t}
+            tileColor={look.tile}
+            lifted={
+              lifted.length > 0 &&
+              lifted.some((r) =>
+                r.pieces.some((p) =>
+                  outlineContains(p, [t.x + t.w / 2, t.y + t.h / 2], 1e-6)
+                )
+              )
+            }
+          />
         ))}
       {ceiling && !xray && (
         // Faces DOWN, so it encloses the room from inside and never blocks
@@ -256,53 +266,118 @@ export function Room({
   )
 }
 
+/** Lifted regions' outer boundaries, in metres. */
+export const liftedOutlines = (
+  plan: ScenePayload["plan"],
+  lifted: readonly RaisedRegion<unknown>[]
+): Pt[][][] =>
+  lifted.map((r) =>
+    r.outline.map((l) => l.map(([x, y]) => cellToWorld(plan, x, y)))
+  )
+
+/** A zone 0.015 up: over a raised floor's top (0.012), so a cold aisle
+ * drawn on a raised floor tints it instead of vanishing inside it. */
+const ZONE_Y = 0.015
+
 function ZonePatch({
   plan,
   tile,
+  tileColor,
+  lifted,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
+  tileColor: string
+  /** It lies on a see-through raised floor. */
+  lifted: boolean
 }) {
   // Turned by its residual about its centre, as the 2D canvas draws it.
   const pose = tileWorldPose(plan, tile)
   const [x, z] = pose.centre
   const { w, d } = pose.footprint
-  // Perforated zones draw the grate pattern at one repeat per 600 mm tile -
-  // the cold-aisle supply floor, legible without a heat map.
-  const grate = useMemo(() => {
-    if (!tile.perforated) return null
-    const t = grateTexture().clone()
-    t.needsUpdate = true
-    t.repeat.set(
-      Math.max(1, Math.round(w / 0.6)),
-      Math.max(1, Math.round(d / 0.6))
+  if (tile.perforated)
+    return (
+      <SlottedTiles
+        at={[x, ZONE_Y, z]}
+        rotY={pose.residualRotY}
+        w={w}
+        d={d}
+        color={tile.color ? mixHex(tile.color, tileColor, 0.16) : tileColor}
+        lifted={lifted}
+      />
     )
-    return t
-  }, [tile.perforated, w, d])
-  useEffect(() => () => grate?.dispose(), [grate])
-  // 0.015 sits ABOVE a raised-floor slab top (0.012): a cold aisle drawn on
-  // a raised pad must tint the pad, not vanish inside it.
   return (
     <mesh
       rotation={[-Math.PI / 2, 0, pose.residualRotY]}
-      position={[x, 0.015, z]}
+      position={[x, ZONE_Y, z]}
     >
       <planeGeometry args={[w, d]} />
-      {grate ? (
-        <meshBasicMaterial
-          map={grate}
-          color={tile.color || "#a1a1aa"}
-          transparent
-          opacity={0.85}
-        />
-      ) : (
-        <meshBasicMaterial
-          color={tile.color || "#52525b"}
-          transparent
-          opacity={0.18}
-        />
-      )}
+      <meshBasicMaterial
+        color={tile.color || "#52525b"}
+        transparent
+        opacity={0.18}
+      />
     </mesh>
+  )
+}
+
+/** A zone of perforated tiles: slotted tiles of about 600 mm, a whole
+ * number of them each way. */
+function SlottedTiles({
+  at,
+  rotY,
+  w,
+  d,
+  color,
+  lifted,
+}: {
+  at: [number, number, number]
+  rotY: number
+  w: number
+  d: number
+  color: string
+  lifted: boolean
+}) {
+  const { geometry, material } = useMemo(() => {
+    const g = new THREE.PlaneGeometry(w, d)
+    g.rotateX(-Math.PI / 2)
+    return {
+      geometry: g,
+      material: tileMaterial(
+        {
+          origin: [-w / 2, -d / 2],
+          dir: [1, 0],
+          pitch: [
+            w / Math.max(1, Math.round(w / 0.6)),
+            d / Math.max(1, Math.round(d / 0.6)),
+          ],
+        },
+        true
+      ),
+    }
+  }, [w, d])
+  useEffect(
+    () => () => {
+      geometry.dispose()
+      material.dispose()
+    },
+    [geometry, material]
+  )
+  useEffect(() => {
+    material.color.set(color)
+    material.transparent = lifted
+    material.opacity = lifted ? 0.14 : 1
+    material.depthWrite = !lifted
+    material.needsUpdate = true
+  }, [material, color, lifted])
+  return (
+    <mesh
+      geometry={geometry}
+      material={material}
+      position={at}
+      rotation={[0, rotY, 0]}
+      receiveShadow
+    />
   )
 }
 
@@ -371,8 +446,11 @@ export function Blueprint({
   muted,
   dark,
   under = false,
+  floor,
 }: {
   url: string
+  /** What it lies on (`openedFloor`); left out, the whole rectangle. */
+  floor?: THREE.BufferGeometry
   w: number
   d: number
   opacity: number
@@ -408,13 +486,15 @@ export function Blueprint({
   }, [url, muted, dark])
   useEffect(() => () => texture?.dispose(), [texture])
   if (!texture) return null
+  const y = under ? 0.0005 : 0.001
   return (
     <mesh
-      rotation={[-Math.PI / 2, 0, 0]}
-      position={[w / 2, under ? 0.0005 : 0.001, d / 2]}
+      geometry={floor}
+      rotation={floor ? undefined : [-Math.PI / 2, 0, 0]}
+      position={floor ? [0, y, 0] : [w / 2, y, d / 2]}
       renderOrder={under ? -1 : 0}
     >
-      <planeGeometry args={[w, d]} />
+      {!floor && <planeGeometry args={[w, d]} />}
       <meshBasicMaterial
         map={texture}
         transparent

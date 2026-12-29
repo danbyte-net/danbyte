@@ -10,6 +10,13 @@
 export interface RoomLook {
   /** The floor slab. */
   slab: string
+  /** A raised floor's tile with no colour of its own, its edge, and the
+   * pit under a lifted one. */
+  tile: string
+  tileEdge: string
+  pit: string
+  /** A tray without a colour from across a hall: apart from the tiles. */
+  trayAfar: string
   /** A wall with no colour of its own, and its edge lines. */
   wall: string
   wallEdge: string
@@ -25,6 +32,10 @@ export interface RoomLook {
 export const ROOM_LOOK: Record<"light" | "dark", RoomLook> = {
   light: {
     slab: "#d4d4d8",
+    tile: "#eceef0",
+    tileEdge: "#3a3d42",
+    pit: "#6f7277",
+    trayAfar: "#8e939b",
     wall: "#f4f4f5",
     wallEdge: "#a1a1aa",
     grid: "#71717a",
@@ -35,6 +46,10 @@ export const ROOM_LOOK: Record<"light" | "dark", RoomLook> = {
   },
   dark: {
     slab: "#1f1f23",
+    tile: "#a9acb1",
+    tileEdge: "#2e3035",
+    pit: "#27272a",
+    trayAfar: "#f4f4f5",
     wall: "#52525b",
     wallEdge: "#a1a1aa",
     grid: "#a1a1aa",

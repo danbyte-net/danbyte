@@ -326,10 +326,25 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - A 19-inch front is 482.6 mm wide and a unit 44.45 mm high. The 2D elevation and the panels use the same numbers.
 - The front of a device's ears is its origin, one plate thickness in front of the rails.
 - A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks.
-- A tray is 200 × 80 mm with a rung every 300 mm.
+- A tray is a wire basket of 200 × 80 mm: 6 mm wire, with a cross wire every 100 mm.
 - Markers for ports show within 3.5 m of a device on the floor and go again past 4.5 m (`lib/model-ports.ts`). From 14 m a model on the floor uses its
   far copy.
 - A power port that the photo doesn't mark gets a small square along the bottom of the rear, so that its cord has a place to end.
+
+### Trays and raised floors {#trays-raised-floors-3d}
+
+- All trays of a room are drawn together as instanced meshes, a handful of draw calls however long they are (`tray-mesh.tsx`). `tray-basket.ts` works out where each wire goes and has no
+  drawing code, so it can be tested alone.
+- A tray is drawn in pieces of 3 m: wires within 12 m, four rails with rungs within 34 m, and a flat band beyond (8 m and 24 m at medium quality, 5 m and 16 m at low, and there a band has no supports). Further off a wire is thinner than a pixel.
+- A side wire is left out where it would cross the inside of another tray at the same height. That one rule opens corners, tees and crossings at any angle. Trays at different heights
+  don't touch each other.
+- The wires cast no shadow, because they are thinner than a point of the shadow map and would leave a row of specks. A strip as wide as the tray casts it.
+- The supports of overhead trays aren't recorded. Every 1.8 m at most Danbyte takes a bracket on a wall within 300 mm that is as high as the tray, else posts on the roof of a rack
+  below, else rods to the ceiling. A support may move 400 mm along the tray to find a wall or a roof.
+- The joints and slots of floor tiles are made in the shader (`floor-tiles.ts`). A hall with 10,000 tiles is the same few triangles as a small room.
+- A lifted floor also opens the slab of the room under it. The pedestals and the bars between them are only made while a floor is see-through,
+  and the pedestals are only drawn within 12 m.
+- Text and area colors on the floor lie a few millimetres over the tiles.
 
 ### Color says one thing
 

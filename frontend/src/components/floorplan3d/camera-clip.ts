@@ -25,6 +25,13 @@ export function forEachVisibleBox(
 ): void {
   scene.traverseVisible((o) => {
     if (!(o instanceof THREE.Mesh) || o === skip) return
+    // Instances spread over the whole room (the trays) bring boxes of their
+    // own: one box round them all would hold the camera itself.
+    const own = o.userData.boxes as THREE.Box3[] | undefined
+    if (own) {
+      for (const b of own) fn(_box.copy(b).applyMatrix4(o.matrixWorld))
+      return
+    }
     const inst = o instanceof THREE.InstancedMesh ? o : null
     if (inst && !inst.boundingBox) inst.computeBoundingBox()
     const g = o.geometry as THREE.BufferGeometry
