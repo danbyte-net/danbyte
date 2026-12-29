@@ -25866,6 +25866,13 @@ paths:
           meanwhile. Empty for the first page, then follow `next`.
         schema:
           type: string
+      - in: query
+        name: effective_platform
+        schema:
+          type: string
+          format: uuid
+        description: Devices with this platform, or with none and a device type that
+          has it.
       - name: page
         required: false
         in: query
@@ -25892,8 +25899,8 @@ paths:
           - 'off'
           - 'on'
           - unknown
-        description: 'Software version against the platform''s target version: `on`
-          (equal), `off` (differs), `unknown` (no version recorded, or no target).'
+        description: 'Software version against the version it should run: `on` (equal),
+          `off` (differs), `unknown` (no version recorded, or no target).'
       - in: query
         name: software_version
         schema:
@@ -44425,9 +44432,9 @@ paths:
                 type: object
                 additionalProperties: {}
           description: '{results: [{platform: {id, name, target_version} | null, version,
-            devices, virtual_machines, on_target: bool | null, sources: {manual, snmp,
-            virtualization, oxidized, import, none}}], facets: {site, platform, role:
-            [{id, name, count}]}}'
+            devices, virtual_machines, on_target: bool | null, on_target_count, off_target_count,
+            sources: {manual, snmp, virtualization, oxidized, import, none}}], facets:
+            {site, platform, role: [{id, name, count}]}}'
   /api/list-fields/:
     get:
       operationId: list_fields_retrieve
@@ -69250,6 +69257,396 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/platform-targets/:
+    get:
+      operationId: platform_targets_list
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: platform
+        schema:
+          type: string
+          format: uuid
+        description: Of one platform.
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - platform-targets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlatformTargetList'
+          description: ''
+    post:
+      operationId: platform_targets_create
+      description: A list that belongs to a platform and has its rights.
+      tags:
+      - platform-targets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTarget'
+          description: ''
+  /api/platform-targets/{id}/:
+    get:
+      operationId: platform_targets_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform target.
+        required: true
+      tags:
+      - platform-targets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTarget'
+          description: ''
+    put:
+      operationId: platform_targets_update
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform target.
+        required: true
+      tags:
+      - platform-targets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlatformTargetRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTarget'
+          description: ''
+    patch:
+      operationId: platform_targets_partial_update
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform target.
+        required: true
+      tags:
+      - platform-targets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformTargetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformTargetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformTargetRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformTarget'
+          description: ''
+    delete:
+      operationId: platform_targets_destroy
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform target.
+        required: true
+      tags:
+      - platform-targets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/platform-versions/:
+    get:
+      operationId: platform_versions_list
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: platform
+        schema:
+          type: string
+          format: uuid
+        description: Of one platform.
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - platform-versions
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPlatformVersionList'
+          description: ''
+    post:
+      operationId: platform_versions_create
+      description: A list that belongs to a platform and has its rights.
+      tags:
+      - platform-versions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformVersion'
+          description: ''
+  /api/platform-versions/{id}/:
+    get:
+      operationId: platform_versions_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform version.
+        required: true
+      tags:
+      - platform-versions
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformVersion'
+          description: ''
+    put:
+      operationId: platform_versions_update
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform version.
+        required: true
+      tags:
+      - platform-versions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlatformVersionRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformVersion'
+          description: ''
+    patch:
+      operationId: platform_versions_partial_update
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform version.
+        required: true
+      tags:
+      - platform-versions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformVersionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformVersionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPlatformVersionRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformVersion'
+          description: ''
+    delete:
+      operationId: platform_versions_destroy
+      description: A list that belongs to a platform and has its rights.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform version.
+        required: true
+      tags:
+      - platform-versions
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/platforms/:
     get:
       operationId: platforms_list
@@ -69587,6 +69984,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Platform'
+          description: ''
+  /api/platforms/{id}/software/:
+    get:
+      operationId: platforms_software_retrieve
+      description: |-
+        ``bulk-update``, ``bulk-edit-fields`` and ``bulk-delete`` from one
+        :class:`BulkEditSpec`; see the module docstring.
+      summary: How many of a platform's devices and VMs are on target
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this platform.
+        required: true
+      tags:
+      - platforms
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSoftware'
           description: ''
   /api/platforms/{id}/used-elsewhere/:
     get:
@@ -102826,8 +103250,8 @@ paths:
           - 'off'
           - 'on'
           - unknown
-        description: 'Software version against the platform''s target version: `on`
-          (equal), `off` (differs), `unknown` (no version recorded, or no target).'
+        description: 'Software version against the version it should run: `on` (equal),
+          `off` (differs), `unknown` (no version recorded, or no target).'
       - in: query
         name: software_version
         schema:
@@ -118160,6 +118584,15 @@ components:
         * `uplinks` - Uplinks
         * `power_feeds` - Power on two feeds
         * `single_point` - Single point of failure
+    ChecksumTypeEnum:
+      enum:
+      - md5
+      - sha1
+      - sha256
+      - sha512
+      type: string
+      description: "* `` - \n* `md5` - md5\n* `sha1` - sha1\n* `sha256` - sha256\n*
+        `sha512` - sha512"
     ChoiceRequest:
       type: object
       properties:
@@ -124571,6 +125004,11 @@ components:
         software_version:
           type: string
           maxLength: 64
+        software_target:
+          allOf:
+          - $ref: '#/components/schemas/SoftwareTarget'
+          nullable: true
+          readOnly: true
         software_version_seen_at:
           type: string
           format: date-time
@@ -124967,6 +125405,7 @@ components:
       - secondary_ip
       - service_count
       - site
+      - software_target
       - software_version_seen_at
       - software_version_source
       - station
@@ -139014,6 +139453,16 @@ components:
         * `valid` - Valid
         * `invalid` - Invalid
         * `notfound` - Not found
+    MatchesEnum:
+      enum:
+      - device_type
+      - role
+      - site
+      type: string
+      description: |-
+        * `device_type` - device_type
+        * `role` - role
+        * `site` - site
     MaterializeCableRequestRequest:
       type: object
       properties:
@@ -147885,6 +148334,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Platform'
+    PaginatedPlatformTargetList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformTarget'
+    PaginatedPlatformVersionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformVersion'
     PaginatedPolicyRuleList:
       type: object
       required:
@@ -159332,6 +159827,64 @@ components:
           format: uuid
           writeOnly: true
           nullable: true
+    PatchedPlatformTargetRequest:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        platform_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        device_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        role_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+    PatchedPlatformVersionRequest:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        platform_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PlatformVersionStatusEnum'
+          default: not_approved
+        checksum:
+          type: string
+          maxLength: 128
+        file_address:
+          type: string
+          maxLength: 1000
+        release_notes_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        note:
+          type: string
     PatchedPluginConfigPatchRequestRequest:
       type: object
       properties:
@@ -165177,6 +165730,218 @@ components:
           nullable: true
       required:
       - name
+    PlatformSoftware:
+      type: object
+      properties:
+        devices:
+          $ref: '#/components/schemas/PlatformSoftwareDevices'
+        running:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformSoftwareRunning'
+      required:
+      - devices
+      - running
+    PlatformSoftwareDevices:
+      type: object
+      properties:
+        'on':
+          type: integer
+        'off':
+          type: integer
+        unknown:
+          type: integer
+        no_target:
+          type: integer
+      required:
+      - no_target
+      - 'off'
+      - 'on'
+      - unknown
+    PlatformSoftwareRunning:
+      type: object
+      properties:
+        version:
+          type: string
+        devices:
+          type: integer
+        virtual_machines:
+          type: integer
+      required:
+      - devices
+      - version
+      - virtual_machines
+    PlatformTarget:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        platform:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        device_type:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        role:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        site:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        version:
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - device_type
+      - id
+      - platform
+      - role
+      - site
+      - updated_at
+      - version
+    PlatformTargetRequest:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        platform_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        device_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        role_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+      required:
+      - version
+    PlatformVersion:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        platform:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        version:
+          type: string
+          maxLength: 64
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PlatformVersionStatusEnum'
+          default: not_approved
+        checksum:
+          type: string
+          maxLength: 128
+        checksum_type:
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/ChecksumTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        file_address:
+          type: string
+          maxLength: 1000
+        release_notes_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - checksum_type
+      - created_at
+      - id
+      - platform
+      - updated_at
+      - version
+    PlatformVersionRequest:
+      type: object
+      description: A row of a platform. It stays with the platform it was made for.
+      properties:
+        platform_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PlatformVersionStatusEnum'
+          default: not_approved
+        checksum:
+          type: string
+          maxLength: 128
+        file_address:
+          type: string
+          maxLength: 1000
+        release_notes_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        note:
+          type: string
+      required:
+      - version
+    PlatformVersionStatusEnum:
+      enum:
+      - approved
+      - not_approved
+      type: string
+      description: |-
+        * `approved` - Approved
+        * `not_approved` - Not approved
     PluginConfigPatchRequestScopeEnum:
       enum:
       - tenant
@@ -177404,6 +178169,45 @@ components:
       required:
       - name
       - oid
+    SoftwareTarget:
+      type: object
+      properties:
+        version:
+          type: string
+        state:
+          $ref: '#/components/schemas/SoftwareTargetStateEnum'
+        platform:
+          $ref: '#/components/schemas/SoftwareTargetPlatform'
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchesEnum'
+      required:
+      - matches
+      - platform
+      - state
+      - version
+    SoftwareTargetPlatform:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+      required:
+      - id
+      - name
+    SoftwareTargetStateEnum:
+      enum:
+      - 'on'
+      - 'off'
+      - unknown
+      type: string
+      description: |-
+        * `on` - on
+        * `off` - off
+        * `unknown` - unknown
     SoftwareVersionSourceEnum:
       enum:
       - manual
@@ -183224,6 +184028,11 @@ components:
         software_version:
           type: string
           maxLength: 64
+        software_target:
+          allOf:
+          - $ref: '#/components/schemas/SoftwareTarget'
+          nullable: true
+          readOnly: true
         software_version_seen_at:
           type: string
           format: date-time
@@ -183334,6 +184143,7 @@ components:
       - scan_exempt
       - service_count
       - site
+      - software_target
       - software_version_seen_at
       - software_version_source
       - status

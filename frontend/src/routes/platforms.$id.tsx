@@ -9,6 +9,7 @@ import { PlatformDeleteDialog } from "@/components/platform-delete-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { PlatformFindings } from "@/components/discovery/platform-findings"
+import { PlatformSoftwareTab } from "@/components/platform-software-tab"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { EmbeddedDeviceTable } from "@/components/embedded-device-table"
@@ -57,7 +58,13 @@ function PlatformDetail() {
 
 function Body({ platform: p }: { platform: Platform }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "devices" | "vms" | "vulnerabilities" | "journal" | "history"
+    | "overview"
+    | "software"
+    | "devices"
+    | "vms"
+    | "vulnerabilities"
+    | "journal"
+    | "history"
   >("overview")
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Platform | null>(null)
@@ -176,6 +183,7 @@ function Body({ platform: p }: { platform: Platform }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        { value: "software", label: "Software" },
         { value: "devices", label: "Devices", count: p.device_count },
         { value: "vms", label: "Virtual machines", count: p.vm_count },
         ...(vuln.enabled
@@ -205,6 +213,9 @@ function Body({ platform: p }: { platform: Platform }) {
             canEdit={scope.canChange}
           />
         </div>
+      </DetailTab>
+      <DetailTab value="software">
+        <PlatformSoftwareTab platform={p} canEdit={scope.canChange} />
       </DetailTab>
       <DetailTab value="devices">
         <EmbeddedDeviceTable filter={{ platform: p.id }} />

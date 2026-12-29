@@ -17,7 +17,10 @@ Platforms are global, or local to a site under enhanced site separation
 from __future__ import annotations
 
 from django.db.models import Count
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
 from rest_framework import status as drf_status
+from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from core.tags import TAGS
@@ -38,6 +41,17 @@ from .viewsets import (
     _visible_n,
     usable_at_filter,
 )
+
+_COUNTS = {k: serializers.IntegerField() for k in ("on", "off", "unknown", "no_target")}
+PLATFORM_SOFTWARE_SCHEMA = inline_serializer("PlatformSoftware", {
+    "devices": inline_serializer("PlatformSoftwareDevices", _COUNTS),
+    "virtual_machines": inline_serializer("PlatformSoftwareVms", _COUNTS),
+    "running": inline_serializer("PlatformSoftwareRunning", {
+        "version": serializers.CharField(),
+        "devices": serializers.IntegerField(),
+        "virtual_machines": serializers.IntegerField(),
+    }, many=True),
+})
 
 
 class PlatformViewSet(BulkEditMixin, DeviceRoleViewSet):
@@ -111,6 +125,14 @@ class PlatformViewSet(BulkEditMixin, DeviceRoleViewSet):
                 status=drf_status.HTTP_409_CONFLICT,
             )
         return TenantScopedViewSet.destroy(self, request, *args, **kwargs)
+
+    @extend_schema(responses=PLATFORM_SOFTWARE_SCHEMA,
+                   summary="How many of a platform's devices and VMs are on target")
+    @action(detail=True, methods=["get"])
+    def software(self, request, pk=None):
+        from .platform_software_api import platform_software
+
+        return Response(platform_software(request, self._tenant_or_403(), self.get_object()))
 
     def bulk_blockers(self, rows) -> dict:
         """The single delete's rule for every row at once: a platform any

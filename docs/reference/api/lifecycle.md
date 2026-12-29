@@ -15,7 +15,7 @@ This page has the rules and limits that one can't say.
 |---|---|
 | `GET /api/lifecycle/` | A row for each object and source. 100 on a page |
 | `GET /api/lifecycle/summary/` | The counts for each window. Takes `source` and `site` |
-| `GET /api/lifecycle/versions/` | Devices and VMs for each platform and version. `site`, `platform` and `role` take ids, or `none` |
+| `GET /api/lifecycle/versions/` | Devices and VMs for each platform and version. `site`, `platform` and `role` take ids, or `none`. `on_target` is false when one of them is off target; `on_target_count` and `off_target_count` say how many |
 
 - `source` is `hardware`, `os`, `coverage` or `software`. `undated=1` adds rows without a date.
 - `f_window` is `past`, `90`, `180`, `365`, `later` or `none`. In the answer they are `past`, `d90`, `d180`, `y1`,
@@ -26,13 +26,17 @@ On `GET /api/devices/` and `GET /api/virtual-machines/`:
 
 | Parameter | Values |
 |---|---|
-| `software_target` | `on`, `off`, `unknown` |
+| `software_target` | `on`, `off`, `unknown`. Unknown is without a version or without a target |
+| `effective_platform` | For devices: the id of a platform, their own or their type's |
 | `software_version` | An exact version |
 | `software_version_source` | `manual`, `import`, `snmp`, `virtualization`, `oxidized`, `catalyst`, `discovery`, `none` |
 | `eol` | `supported`, `ending`, `eol`, `unknown` |
 | `coverage`, `support_contract` | For devices: `covered`, `expiring`, `expired`, `none`, or the id of a contract |
 
 `lifecycle` on `/api/device-types/` and `/api/platforms/` is `eol`, `security_ended`, `eos`, `supported` or `none`.
+
+In each device and VM, `software_target` is `{"version", "state", "platform", "matches"}`, or null without a target.
+`matches` lists what the target names: `device_type`, `role`, `site`. Empty means the platform's own.
 
 Writing `software_version` makes its source `manual`, and no sync changes it any more. Write an empty text to give it
 back.

@@ -2852,6 +2852,8 @@ export interface Device {
   asset_tag: string
   /** The software version running (#395). */
   software_version?: string
+  /** The version it should run; null = no target. Read-only. */
+  software_target?: SoftwareTarget | null
   /** Set when an integration filled software_version; read-only. */
   software_version_seen_at?: string | null
   /** Where software_version came from (#451); read-only, "" when blank. */
@@ -8374,6 +8376,8 @@ export interface VirtualMachine {
   status: StatusMini | null
   /** The software version running (#395). */
   software_version?: string
+  /** The version it should run; null = no target. Read-only. */
+  software_target?: SoftwareTarget | null
   /** Set when an integration filled software_version; read-only. */
   software_version_seen_at?: string | null
   /** Where software_version came from (#451); read-only, "" when blank. */
@@ -14679,6 +14683,80 @@ export type SoftwareVersionSource =
   | "discovery"
   | "catalyst"
 
+export type SoftwareTargetState = "on" | "off" | "unknown"
+
+/** The version a device or VM should run (#395), and whether it does. */
+export interface SoftwareTarget {
+  version: string
+  state: SoftwareTargetState
+  platform: { id: string; name: string }
+  /** What the target names; empty = the platform's own target version. */
+  matches: ("device_type" | "role" | "site")[]
+}
+
+export type PlatformVersionStatus = "approved" | "not_approved"
+
+/** GET /api/platform-versions/?platform= */
+export interface PlatformVersion {
+  id: string
+  platform: { id: string; name: string }
+  version: string
+  status: PlatformVersionStatus
+  checksum: string
+  /** Told by the checksum's length. */
+  checksum_type: "" | "md5" | "sha1" | "sha256" | "sha512"
+  file_address: string
+  release_notes_url: string
+  note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface PlatformVersionWritePayload {
+  platform_id: string
+  version: string
+  status: PlatformVersionStatus
+  checksum: string
+  file_address: string
+  release_notes_url: string
+  note: string
+}
+
+/** GET /api/platform-targets/?platform= */
+export interface PlatformTarget {
+  id: string
+  platform: { id: string; name: string }
+  device_type: { id: string; name: string } | null
+  role: { id: string; name: string; color: string } | null
+  site: { id: string; name: string } | null
+  version: string
+  created_at: string
+  updated_at: string
+}
+
+export interface PlatformTargetWritePayload {
+  platform_id: string
+  device_type_id: string | null
+  role_id: string | null
+  site_id: string | null
+  version: string
+}
+
+/** Devices or VMs of a platform by state; `unknown` has no version. */
+export interface PlatformSoftwareCounts {
+  on: number
+  off: number
+  unknown: number
+  no_target: number
+}
+
+/** GET /api/platforms/<id>/software/ */
+export interface PlatformSoftware {
+  devices: PlatformSoftwareCounts
+  virtual_machines: PlatformSoftwareCounts
+  running: { version: string; devices: number; virtual_machines: number }[]
+}
+
 /** One row of GET /api/lifecycle/versions/ (#451): a platform and version
  * with its device and VM counts. */
 export interface SoftwareVersionRow {
@@ -14687,8 +14765,10 @@ export interface SoftwareVersionRow {
   version: string
   devices: number
   virtual_machines: number
-  /** Null without a version or a platform target. */
+  /** False when any of them is off target; null without a version or target. */
   on_target: boolean | null
+  on_target_count: number
+  off_target_count: number
   /** Count per source; "none" for no source. */
   sources: Partial<Record<Exclude<SoftwareVersionSource, ""> | "none", number>>
 }

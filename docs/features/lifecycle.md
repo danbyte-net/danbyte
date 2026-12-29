@@ -36,9 +36,41 @@ you tick it under **Columns**.
 |---|---|
 | *On target* | It runs exactly this version |
 | *Off target* | It runs another |
-| *Unknown* | The device has no version, or the platform no target |
+| *Not known* | The device has no version, or there is no target |
+
+### Another version for some devices {#targets}
+
+On the platform, open **Software** and select **Add target**. Choose a device type, a role, a site, or more than one, and
+the version. The target counts for devices where everything you chose fits.
+
+A target for the device type goes before one for the role, a role before a site, and the platform's own **Target version**
+counts when none fits.
+
+The page of a device or VM shows its **Target version** and what it is set for. VMs have no device type, so targets with one
+don't count for them. When you delete a site, a role or a device type, its targets go too.
+
+### Who is off target {#off-target}
+
+**Software** on the platform counts its devices and VMs, and lists the ones off target. *No target* there means that the
+device has a version and nothing says which one it should run.
 
 To be warned, add the check **Software target** to a [compliance](compliance.md) rule.
+
+## Keep a list of versions {#versions}
+
+On the platform, open **Software** and select **Add version**:
+
+| Field | |
+|---|---|
+| **Version** | As the device reports it, such as `17.9.5` |
+| **Status** | *Approved* or *Not approved*. For people to read: nothing is blocked |
+| **File address** | Where you keep the file. Danbyte never opens it |
+| **Checksum** | MD5, SHA-1, SHA-256 or SHA-512 |
+| **Release notes** | A link |
+| **Note** | |
+
+An address with a password or a key in it is refused, because everybody who sees the platform can read it. The versions
+here are suggested when you enter a target. To change them you need *change* on platforms.
 
 ## Where the version comes from {#where-the-running-version-comes-from}
 

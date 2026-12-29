@@ -4,6 +4,7 @@ import { PlatformCell } from "@/components/cells/platform-cell"
 import { LifecycleBar, hasLifetime } from "@/components/cells/lifecycle-cell"
 import {
   SoftwareVersionSourceText,
+  SoftwareTargetText,
   SoftwareVersionText,
 } from "@/components/cells/software-version-cell"
 import { CatalogCell } from "@/components/cells/catalog-cell"
@@ -691,10 +692,7 @@ function VmOverview({
           <WithFound findings={found} place="software_version">
             <span className="inline-flex items-center gap-2">
               <PlatformCell platform={vm.platform} />
-              <SoftwareVersionText
-                version={vm.software_version}
-                target={vm.platform?.target_version}
-              />
+              <SoftwareVersionText version={vm.software_version} />
               <SoftwareVersionSourceText
                 source={vm.software_version_source}
                 seenAt={vm.software_version_seen_at}
@@ -704,6 +702,14 @@ function VmOverview({
         </WithFound>
       ),
     },
+    ...(vm.software_target
+      ? [
+          {
+            label: "Target version",
+            value: <SoftwareTargetText target={vm.software_target} />,
+          } satisfies KvRow,
+        ]
+      : []),
     // The platform's effective dates: entered, else its end-of-life mapping.
     ...(hasLifetime(vm.platform)
       ? [

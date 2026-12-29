@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from functools import cached_property
-from types import SimpleNamespace
 
 from auth_api.people_scope import current as people_now
 from core.expressions import compile_both, compile_q, is_unsure, leaves, may_be_unknown
@@ -110,16 +109,17 @@ def _coverage_violates(rule: ComplianceRule, obj, tag_slugs, warning_days) -> bo
 
 def _software_target_violates(rule: ComplianceRule, obj) -> bool:
     """A ``software_target`` rule (#395): the object's software version
-    against its platform's target. No target is nothing to judge; a blank
+    against its target (``api.software_target``). No target is nothing to judge; a blank
     version fails only with ``fail_on_unknown``."""
     from api.software_target import target_of
 
-    if not target_of(obj):
+    target = target_of(obj)
+    if not target:
         return False
     version = getattr(obj, "software_version", "") or ""
     if not version:
         return rule.fail_on_unknown
-    return version != target_of(obj)
+    return version != target
 
 
 def detail_for(rule: ComplianceRule, obj, eol_cfg=None, vuln=None, may_view=None) -> str:
@@ -860,8 +860,9 @@ def _listing_qs(model, object_type, rules):
         qs = qs.prefetch_related("installed_software__eol_mapping",
                                  "installed_software__application")
     if any(r.check_type == "software_target" for r in rules):
-        qs = qs.select_related(
-            "platform", *(("device_type__platform",) if object_type == "device" else ()))
+        from api.software_target import annotate
+
+        qs = annotate(qs)
     return qs
 
 
@@ -966,7 +967,7 @@ def _scan(plan, object_type: str, base, rules, cap: int | None = None):
             qs = annotate_devices(qs)
             names["coverage_end_annotated"] = "coverage_end_annotated"
         platforms = {}
-        if checks & {"eol_status", "software_target"}:
+        if "eol_status" in checks:
             from api.models import Platform
 
             platforms = {
@@ -975,10 +976,12 @@ def _scan(plan, object_type: str, base, rules, cap: int | None = None):
             }
             names["platform_id"] = "platform_id"
         if "software_target" in checks:
+            from api.software_target import annotate
+
+            # The target rides the row too.
+            qs = annotate(qs)
             names["software_version"] = "software_version"
-            if object_type == "device":
-                names["device_type_id"] = "device_type_id"
-                names["_type_platform"] = "device_type__platform_id"
+            names["_software_target"] = "_software_target"
         installs = (
             _installs(plan.tenant, object_type, plan.hosts)
             if any(r.check_type == "eol_status" and r.include_software for r in light) else {}
@@ -989,9 +992,6 @@ def _scan(plan, object_type: str, base, rules, cap: int | None = None):
                 obj = _Row(model._meta, names, values)
                 if platforms:
                     obj.platform = platforms.get(obj.platform_id)
-                if obj.device_type_id:
-                    obj.device_type = SimpleNamespace(
-                        platform=platforms.get(obj._type_platform))
                 if installs:
                     obj.installed_software = installs.get(obj.pk, _Row.installed_software)
                 judge(obj, light, tags.get(obj.pk, frozenset()))

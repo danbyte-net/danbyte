@@ -3,11 +3,22 @@ import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 
 import { api, type Device, type Paginated } from "@/lib/api"
+import { allShown } from "@/components/columns/all-shown"
 import { DataTable } from "@/components/data-table"
 import { useDriftMap } from "@/components/monitoring/device-drift-badge"
 import { usePlannedChangeMap } from "@/components/planning/planned-change-badge"
 import { buildDeviceColumns } from "@/components/columns/device-columns"
+import type { DeviceColumnId } from "@/components/columns/device-columns"
 import { QueryError } from "@/components/query-error"
+
+const DEFAULT_COLUMNS: DeviceColumnId[] = [
+  "name",
+  "status",
+  "role",
+  "type",
+  "site",
+  "primary_ip",
+]
 
 /**
  * The Devices table, embedded on a related object's detail page (device type,
@@ -22,11 +33,17 @@ export function EmbeddedDeviceTable({
   filter,
   emptyText = "No devices.",
   searchable = true,
+  include = DEFAULT_COLUMNS,
+  tableId = "embedded-devices",
 }: {
   filter: Record<string, string>
   emptyText?: string
   /** The search box above the rows; off for a list that stays short. */
   searchable?: boolean
+  /** The columns, all of them shown. Keep the array outside the render. */
+  include?: DeviceColumnId[]
+  /** Its own saved layout, for a table with other columns. */
+  tableId?: string
 }) {
   const qs = useMemo(() => {
     const p = new URLSearchParams({ ...filter, page_size: "500" })
@@ -48,13 +65,15 @@ export function EmbeddedDeviceTable({
   const plannedMap = usePlannedChangeMap()
   const columns = useMemo<ColumnDef<Device>[]>(
     () =>
-      buildDeviceColumns({
-        include: ["name", "status", "role", "type", "site", "primary_ip"],
-        violations: true,
-        drift: driftMap,
-        planned: plannedMap,
-      }),
-    [driftMap]
+      allShown(
+        buildDeviceColumns({
+          include,
+          violations: true,
+          drift: driftMap,
+          planned: plannedMap,
+        })
+      ),
+    [driftMap, include, plannedMap]
   )
 
   if (q.isError) return <QueryError error={q.error} />
@@ -69,7 +88,7 @@ export function EmbeddedDeviceTable({
       total={q.data?.count}
       columns={columns}
       flexColumn="type"
-      tableId="embedded-devices"
+      tableId={tableId}
       onPageRowsChange={onPageRowsChange}
       searchable={searchable}
       searchPlaceholder="Search devices…"

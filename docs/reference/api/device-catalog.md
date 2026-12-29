@@ -99,6 +99,20 @@ On `/api/device-types/<id>/` and `/api/module-types/<id>/`:
 `POST /api/platforms/bulk-update/` takes `{"ids", "fields"}` with `group_id`, `manufacturer_id`, `config_template_id`, `target_version`, `description`, `add_tag_ids` and
 `remove_tag_ids`. `bulk-delete/` with `"dry_run": true` says which are kept and why. See [Bulk calls](../api.md#bulk-calls).
 
+## Versions and targets of a platform {#platform-software}
+
+| Call | What it does |
+|---|---|
+| `/api/platform-versions/` | `platform_id`, `version`, `status` (`approved`, `not_approved`), `checksum`, `file_address`, `release_notes_url`, `note` |
+| `/api/platform-targets/` | `platform_id`, `version`, and at least one of `device_type_id`, `role_id`, `site_id` |
+| `GET /api/platforms/<id>/software/` | Devices and VMs `on`, `off`, `unknown` (no version) and `no_target`, and how many run each version |
+
+- `?platform=` gives those of one platform. A row can't move to another platform.
+- `checksum_type` follows from the length of the checksum.
+- `file_address` starts with `http`, `https`, `ftp`, `ftps`, `sftp`, `scp` or `tftp`. An address with a password or a key is
+  refused.
+- Reading needs *view* on the platform, writing *change*. [Which target counts](../../features/lifecycle.md#targets).
+
 ## YAML that Danbyte reads {#yaml}
 
 Files of the public devicetype-library work as they are. These keys are extra:

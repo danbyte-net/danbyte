@@ -25,6 +25,7 @@ import {
   lifecycleFormValue,
   lifecyclePayload,
 } from "@/components/lifecycle-fields"
+import { usePlatformVersions } from "@/components/platform-software-dialogs"
 import { useSaveObject } from "@/lib/save-object"
 import { ScopeField, useScopeState } from "@/components/local-catalog"
 
@@ -123,6 +124,8 @@ export function PlatformForm({
       apiAll<ExportTemplate>("/api/export-templates/?object_type=device"),
     staleTime: 5 * 60_000,
   })
+
+  const versions = usePlatformVersions(platform?.id)
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -279,6 +282,7 @@ export function PlatformForm({
             onChange={setTargetVersion}
             mono
             placeholder="17.9.5"
+            suggestions={versions.data?.results.map((v) => v.version)}
             error={fieldErrors.target_version}
           />
           <FormText

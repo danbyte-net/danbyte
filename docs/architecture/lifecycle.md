@@ -71,6 +71,20 @@ So an upgrade from `17.9.4a` to `17.9.5` that shows only in a configuration isn'
 A **Version pattern** is tried on the first 512 characters of `sysDescr` and the first 200 lines of a configuration,
 before the built-in readers. A Linux `sysDescr` gives nothing, because the kernel's version isn't that of the system.
 
+## Which target counts {#targets}
+
+`api/software_target.py`. A `PlatformTarget` names a device type, a role, a site, or more of them. Of the ones that fit,
+the order is by device type, then role, then site. A version that doesn't run on a model is worse than one that isn't the
+site's choice, so the hardware goes first. The order is strict: a target for the type alone goes before one for role and
+site. There is one target per combination, so no two are equal.
+
+- Lists, filters, counts and compliance use one subquery (`annotate`). The rows of a page look their target up in what one
+  query read (`Targets`). `api/tests_platform_software.py` compares the two for every combination.
+- A target is deleted with its site, role or type. With the field emptied, it would count for more devices.
+- `PlatformTarget.version` is text, like `Platform.target_version`: a target can be set before the version is in the list.
+- A type of checksum isn't stored. Its length says it.
+- Versions and targets have the rights of their platform. A target for a site that the reader can't see is left out.
+
 ## SBOM {#the-document}
 
 - A device is a `device`, a VM a `platform`. The operating system and each install are components inside it.

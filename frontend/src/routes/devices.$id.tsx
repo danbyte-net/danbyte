@@ -6,6 +6,7 @@ import { WithFound } from "@/components/discovery/found-value"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import {
   SoftwareVersionSourceText,
+  SoftwareTargetText,
   SoftwareVersionText,
 } from "@/components/cells/software-version-cell"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
@@ -1292,10 +1293,7 @@ function DeviceOverview({
               <span className="inline-flex items-center gap-2">
                 <PlatformCell platform={d.platform} />
                 <LifecycleFlag state={d.platform.lifecycle_state} />
-                <SoftwareVersionText
-                  version={d.software_version}
-                  target={d.platform.target_version}
-                />
+                <SoftwareVersionText version={d.software_version} />
                 <SoftwareVersionSourceText
                   source={d.software_version_source}
                   seenAt={d.software_version_seen_at}
@@ -1308,10 +1306,7 @@ function DeviceOverview({
                 <span className="text-[11px] text-muted-foreground">
                   (from type)
                 </span>
-                <SoftwareVersionText
-                  version={d.software_version}
-                  target={d.effective_platform.target_version}
-                />
+                <SoftwareVersionText version={d.software_version} />
                 <SoftwareVersionSourceText
                   source={d.software_version_source}
                   seenAt={d.software_version_seen_at}
@@ -1332,6 +1327,14 @@ function DeviceOverview({
         </WithFound>
       ),
     },
+    ...(d.software_target
+      ? [
+          {
+            label: "Target version",
+            value: <SoftwareTargetText target={d.software_target} />,
+          } satisfies KvRow,
+        ]
+      : []),
     // Its effective dates: entered, else the end-of-life mapping (#436).
     ...(hasLifetime(d.platform)
       ? [
