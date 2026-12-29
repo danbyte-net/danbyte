@@ -107,4 +107,4 @@ room, right-click its area and choose **Raised floor from this**.
 **Underfloor** lie at that depth, and cable lengths count it. Raised floors can touch but not
 overlap.
 
-A zone whose tile type has **Perforated floor (3D)** ticked is drawn as grate tiles in 3D.
+A zone whose tile type has **Perforated floor (3D)** ticked is drawn as tiles with slots in 3D.
