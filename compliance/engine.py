@@ -1547,6 +1547,17 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
         }
     except (DatabaseError, TooBroad) as exc:
         return {"by_type": {}, "error": _query_error(exc), "not_checked": not_checked}
+    if rule.check_type == "config":
+        from .config_rules import having
+
+        for t in types:
+            inside = universe(t, models[t].objects.filter(tenant=tenant))
+            scope_q = plan.scope_q(rule, t)
+            inside = inside if scope_q is None else inside.filter(scope_q)
+            there = having(tenant, t, inside)
+            first = there.order_by("name", "pk").first()
+            by_type[t] |= {"with_config": there.count(), "first": first and {
+                "id": str(first.pk), "repr": str(first)[:120]}}
     if not_checked:
         return {"by_type": by_type, "error": None, "not_checked": not_checked}
     for t in types:

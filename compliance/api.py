@@ -742,7 +742,7 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
     # The preview checks add-or-change itself: it saves nothing, so the gate
     # only asks that the caller sees rules at all.
     rbac_action_map = {"preview": "view", "results": "view", "violations": "view",
-                       "config_lines": "view"}
+                       "config_lines": "view", "try_config": "view"}
 
     @action(detail=True, methods=["get"], url_path="violations")
     def violations(self, request, pk=None):
@@ -952,14 +952,10 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         if not (error or why or found):
             return Response({"detail": "The rule isn't for this object."}, status=404)
         one = found[0][1] if found else None
-        facts = one.facts if one else {}
-        return Response({
-            "state": one.state if one else config_match.UNKNOWN,
-            "detail": one.detail if one else error or why,
-            "source": one.source if one else "", "config_at": one.config_at if one else None,
-            "missing": facts.get("missing", []), "missing_count": facts.get("missing_count", 0),
-            "extra": facts.get("extra", []), "extra_count": facts.get("extra_count", 0),
-            "absent": facts.get("absent", []), "blocks": facts.get("blocks")})
+        if one is None:
+            one = config_rules.Seen(rule, None, None)
+            one.why = error or why
+        return Response(config_rules.lines_for(one))
 
     def _host_results(self, rule, request):
         """``results`` of a rule on software or services, worked out now: also the
@@ -1059,6 +1055,53 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         from .drafts import COMPLIANCE, read
 
         return Response(read(self, COMPLIANCE, request.data, lambda ser, _old: self._try(ser)))
+
+    @extend_schema(
+        summary="Try a configuration rule on one device, without saving",
+        tags=["compliance"], request=OpenApiTypes.OBJECT,
+        responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
+            "As config-lines, plus present: the lines that must be there and are, as the "
+            "device has them, present_count, and in_scope. Passwords and keys read •••. "
+            "Needs add or change on compliance rules, and view config on all devices.")))
+    @action(detail=False, methods=["post"], url_path="try-config")
+    def try_config(self, request):
+        """``{rule, object_type, object_id}``: reads the object's configuration now and
+        says what the rule finds. The rule is checked as when it is saved."""
+        from .engine import Plan, _models
+
+        tenant = self._tenant_or_403()
+        if not (rbac.has_action(request.user, tenant, "compliancerule", "add")
+                or rbac.has_action(request.user, tenant, "compliancerule", "change")):
+            return Response(
+                {"detail": "compliancerule.add or compliancerule.change required."}, status=403)
+        body = request.data.get("rule")
+        if not isinstance(body, dict):
+            raise serializers.ValidationError({"rule": ["The rule as an object."]})
+        ser = self.get_serializer(data={**body, "name": body.get("name") or "Try"})
+        ser.is_valid(raise_exception=True)
+        fields = {k: v for k, v in ser.validated_data.items()
+                  if k not in ("fail_tags", "pass_tags", "fail_tags_by")}
+        rule = ComplianceRule(tenant=tenant, **fields)
+        if rule.check_type != "config":
+            raise serializers.ValidationError({"rule": ["This is no configuration rule."]})
+        t, pk = request.data.get("object_type"), request.data.get("object_id")
+        if t not in rule.types:
+            raise serializers.ValidationError({"object_type": "One of the rule's types."})
+        model = _models()[t]
+        obj = rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant), request.user, tenant, t, "view",
+        ).filter(pk=pk).first() if valid_pk(model, pk) else None
+        if obj is None:
+            return Response({"detail": "Not found."}, status=404)
+        if not rbac.can_act_on(request.user, tenant, t, "view_config", obj):
+            return Response({"detail": "This needs view config on the object."}, status=403)
+        plan = Plan(tenant, [rule])
+        if error := plan.error(rule):
+            raise serializers.ValidationError({"detail": error})
+        q = plan.scope_q(rule, t)
+        inside = q is None or model.objects.filter(pk=obj.pk).filter(q).exists()
+        one, answer = config_rules.try_on(rule, t, obj)
+        return Response({**config_rules.lines_for(one, answer), "in_scope": inside})
 
     def _try(self, ser) -> dict:
         request, tenant = self.request, self._tenant_or_403()

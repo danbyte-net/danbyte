@@ -14,8 +14,8 @@ from django.core.management import call_command
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from api.models import Device
-from core.models import Tag, TaggedItem
+from api.models import Device, Site
+from core.models import Tag, TaggedItem, Tenant
 from core.tests_config_secrets import ANYWHERE, HIDDEN
 from integrations.models import DeviceConfigState, IntegrationSettings
 from integrations.stored_configs import create_version
@@ -808,6 +808,146 @@ class ShowTests(Base):
         self.assertNotIn(SECRET, "\n".join(logs))
         self.assertNotIn(SECRET, str(getattr(cache, "_cache", "")))
         self.assertFalse(CompliancePack.objects.exists())
+
+
+@mock.patch("compliance.models.NOT_OFFERED", frozenset())
+class TryTests(Base):
+    URL = "/api/compliance-rules/try-config/"
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def ask(self, device=None, object_type="device", **rule):
+        return self.client.post(self.URL, {
+            "rule": {"object_types": ["device"], "check_type": "config",
+                     "config_has": "ntp server 192.0.2.1", **rule},
+            "object_type": object_type, "object_id": str((device or self.device).pk)},
+            format="json")
+
+    def test_what_is_there_and_what_isnt(self):
+        got = self.ask(config_has="ntp server 192.0.2.1\nsnmp-server community * RO\n"
+                                  "line vty 0 4\n exec-timeout 5",
+                       config_has_not="hostname *")
+        self.assertEqual(got.status_code, 200, got.json())
+        got = got.json()
+        self.assertEqual((got["state"], got["source"], got["in_scope"]),
+                         ("failed", "oxidized", True))
+        self.assertIsNotNone(got["config_at"])
+        self.assertEqual(got["present"], [
+            {"in": [], "line": "ntp server 192.0.2.1", "n": 2},
+            {"in": [], "line": "snmp-server community ••• RO", "n": 3}])
+        self.assertEqual(got["missing"], [{"in": ["line vty 0 4"], "line": "exec-timeout 5"}])
+        self.assertEqual(got["extra"], [{"in": [], "line": "hostname sw1", "n": 1}])
+        self.assertNotIn(SECRET, str(got))
+
+    def test_passed(self):
+        got = self.ask().json()
+        self.assertEqual((got["state"], got["present_count"], got["missing"]), ("passed", 1, []))
+
+    def test_nothing_is_kept(self):
+        before = {m: list(m._base_manager.values_list()) for m in apps.get_models()
+                  if m._meta.managed and m._meta.app_label in ("compliance", "integrations",
+                                                               "oxidized")}
+        self.ask()
+        self.ask(self.sw2)
+        self.assertEqual(before, {m: list(m._base_manager.values_list()) for m in before})
+        self.assertNotIn("ntp server", str(getattr(cache, "_cache", "")))
+        self.enqueue.assert_not_called()
+
+    def test_not_known(self):
+        self.assertEqual({k: v for k, v in self.ask(self.sw2).json().items()
+                          if k in ("state", "detail", "config_at")},
+                         {"state": "unknown", "detail": "No configuration yet",
+                          "config_at": None})
+        self.oxidized("sw1", GOOD, days=40)
+        got = self.ask().json()
+        self.assertEqual(got["state"], "unknown")
+        self.oxidized("sw1", GOOD, status="no_connection")
+        self.assertEqual(self.ask().json()["detail"][:27], "The last backup didn't work")
+        with mock.patch("oxidized.client.OxidizedClient.nodes",
+                        side_effect=OxidizedUnreachable(SECRET)):
+            r = self.ask()
+        self.assertEqual((r.json()["state"], r.json()["detail"]),
+                         ("unknown", "Oxidized doesn't answer"))
+        self.assertNotIn(SECRET, r.content.decode())
+
+    def test_an_error_says_nothing_of_the_text(self):
+        with mock.patch("compliance.config_match.judge", side_effect=ValueError(SECRET)), \
+                self.assertLogs("danbyte.compliance", "ERROR") as logs:
+            r = self.ask()
+        self.assertEqual((r.status_code, r.json()["state"]), (200, "unknown"))
+        self.assertNotIn(SECRET, r.content.decode() + str(logs.output))
+
+    def test_outside_the_scope(self):
+        self.assertIs(self.ask(scope=only("sw2")).json()["in_scope"], False)
+
+    def test_what_is_refused(self):
+        r = self.ask(config_has=f"snmp-server community {SECRET} RO")
+        self.assertEqual((r.status_code, list(r.json())), (400, ["config_has"]))
+        self.assertNotIn(SECRET, r.content.decode())
+        self.assertIn("•••", str(self.ask(config_has="username x secret •••").json()))
+        self.assertEqual(self.ask(check_type="required", field="serial_number").status_code, 400)
+        self.assertEqual(self.ask(object_type="prefix").status_code, 400)
+        for bad in ({}, {"rule": "x"}, {"rule": {}, "object_type": ["device"]}):
+            self.assertEqual(self.client.post(self.URL, bad, format="json").status_code, 400)
+        r = self.client.post(self.URL, {"rule": {
+            "object_types": ["device"], "check_type": "config", "config_has": "x"},
+            "object_type": "device", "object_id": "x"}, format="json")
+        self.assertEqual(r.status_code, 404)
+
+    def test_another_tenants_device(self):
+        other = Tenant.objects.create(name="Other", slug="other-t", org=self.tenant.org)
+        site = Site.objects.create(tenant=other, name="O")
+        theirs = Device.objects.create(tenant=other, name="theirs", site=site)
+        self.assertEqual(self.ask(theirs).status_code, 404)
+
+    def test_who_may(self):
+        def as_(name, *grants):
+            self.login(self.member(*[([t], a, None) for t, a in grants], username=name))
+
+        as_("viewer", ("compliancerule", ["view"]), ("device", ["view", "view_config"]))
+        self.assertEqual(self.ask().status_code, 403)
+        as_("no-config", ("compliancerule", ["view", "add"]), ("device", ["view"]))
+        r = self.ask()
+        self.assertEqual((r.status_code, list(r.json())), (400, ["check_type"]))
+        self.login(self.member((["compliancerule"], ["view", "add"], None),
+                               (["device"], ["view"], None),
+                               (["device"], ["view_config"], self.device.site), username="site"))
+        r = self.ask()
+        self.assertEqual((r.status_code, list(r.json())), (400, ["check_type"]))
+        self.assertFalse(self.fetches())
+        self.login(self.member((["compliancerule"], ["view", "add"], None),
+                               (["device"], ["view_config"], None),
+                               (["device"], ["view"], self.device.site), username="near"))
+        self.assertEqual(self.ask().status_code, 200)
+        self.assertEqual(self.ask(self.sw2).status_code, 404)
+
+    def test_how_many_have_one(self):
+        r = self.client.post("/api/compliance-rules/preview/", {
+            "name": "x", "object_types": ["device"], "check_type": "config",
+            "config_has": "ntp server 192.0.2.1"}, format="json")
+        got = r.json()["by_type"]["device"]
+        self.assertEqual((got["in_scope"], got["with_config"], got["first"]),
+                         (2, 1, {"id": str(self.device.pk), "repr": str(self.device)}))
+        self.assertFalse(FAKE["requests"])
+
+    def test_never_a_secret(self):
+        texts = [ln.replace("SECRET", SECRET) for ln in ANYWHERE.splitlines()] + [
+            line for line, _shown in HIDDEN if SECRET in line and "\n" not in line]
+        present = 0
+        with self.all_logs() as logs:
+            for n in range(0, len(texts), config_match.SHOWN):
+                self.oxidized("sw1", "\n".join(texts[n:n + config_match.SHOWN]))
+                for rule in ({"config_has": "", "config_has_not": "*"},
+                             {"config_has": "*\nno such line", "config_has_not": ""}):
+                    r = self.ask(**rule)
+                    self.assertEqual(r.status_code, 200, r.content)
+                    self.assertNotIn(SECRET, r.content.decode())
+                    present += r.json()["present_count"]
+        self.assertGreater(present, 5)
+        self.assertNotIn(SECRET, "\n".join(logs))
+        self.assertNotIn(SECRET, str(getattr(cache, "_cache", "")))
 
 
 class TagTests(Base):

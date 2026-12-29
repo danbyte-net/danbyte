@@ -522,6 +522,78 @@ def _drop(tenant_id, object_type: str, pks) -> None:
         tenant=tenant_id, object_type=object_type, object_id__in=pks).delete()
 
 
+# ─── trying a rule ───────────────────────────────────────────────────────────
+
+#: Seconds Oxidized has to answer when somebody waits for it.
+TRY_TIMEOUT = 8
+
+
+def try_on(rule, object_type: str, obj) -> tuple:
+    """``(Seen, Answer or None)``: what a rule that isn't saved says of one object, read
+    now. Nothing is stored, and the text isn't kept anywhere."""
+    now = timezone.now()
+    row = ConfigRead.objects.filter(
+        tenant=rule.tenant_id, object_type=object_type, object_id=obj.pk).first() or ConfigRead(
+        tenant_id=rule.tenant_id, object_type=object_type, object_id=obj.pk)
+    link = links_of(rule.tenant, object_type, [obj.pk]).get(obj.pk)
+    connections = {} if link is None else {
+        link.connection_id: _Oxidized(link.connection, timeout=TRY_TIMEOUT)}
+    read, answer = ConfigRead(tenant_id=rule.tenant_id), None
+    try:
+        found = find(row, link, connections, now)
+        read.source, read.config_at = found.source, found.at
+        if found.text is None:
+            raise Unread(config_match.TOO_LARGE)
+        answer = config_match.judge(found.text, asked_of(rule))
+    except _Down:
+        read.problem = DOWN
+    except (_Nothing, Unread) as exc:
+        read.problem, read.config_at = exc.why, getattr(exc, "at", read.config_at)
+    except Exception as exc:  # noqa: BLE001 - its text may quote the configuration
+        log.error("configuration rules: trying on %s %s failed: %s", object_type, obj.pk,
+                  type(exc).__name__)
+        read.problem, answer = ERROR, None
+    result = None if answer is None else ComplianceResult(
+        rule=rule, state=answer.state, facts=facts_of(answer))
+    return Seen(rule, result, read), answer
+
+
+def lines_for(one: Seen, answer=None) -> dict:
+    """What somebody with *view config* reads: :class:`Seen` and its lines."""
+    facts = one.facts
+    out = {"state": one.state, "detail": one.detail, "source": one.source,
+           "config_at": one.config_at, "missing": facts.get("missing", []),
+           "missing_count": facts.get("missing_count", 0), "extra": facts.get("extra", []),
+           "extra_count": facts.get("extra_count", 0), "absent": facts.get("absent", []),
+           "blocks": facts.get("blocks")}
+    if answer is not None:
+        out["present"] = [_shown_line(s) for s in answer.present]
+        out["present_count"] = answer.present_count
+    return out
+
+
+def having(tenant, object_type: str, inside):
+    """The objects of ``inside`` that have a configuration somewhere, without asking for
+    it: an Oxidized node, a report or a stored one that isn't too old."""
+    from integrations.models import DeviceConfigState, DeviceConfigVersion
+    from integrations.toggles import integration_enabled
+    from oxidized.models import OxidizedNodeLink
+
+    since = timezone.now() - timedelta(days=KEEP_DAYS)
+    column = "device" if object_type == "device" else "virtual_machine"
+    q = Q(pk__in=[])
+    if integration_enabled(tenant, "oxidized"):
+        q |= Q(pk__in=OxidizedNodeLink.objects.filter(
+            tenant=tenant, proposed=False, connection__enabled=True,
+            **{f"{column}__isnull": False}).values(column))
+    if object_type == "device":
+        q |= Q(pk__in=DeviceConfigState.objects.filter(
+            tenant=tenant, reported_at__gte=since).exclude(actual_config="").values("device"))
+        q |= Q(pk__in=DeviceConfigVersion.objects.filter(
+            tenant=tenant, created_at__gte=since).values("device"))
+    return inside.filter(q)
+
+
 # ─── the job ─────────────────────────────────────────────────────────────────
 
 

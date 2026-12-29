@@ -96,6 +96,9 @@ class Answer:
     #: Lines the rule has others under and that are nowhere it looks. A line that must not
     #: be there can't be found under one, so it passes: a typing mistake has to show.
     absent: list[Shown] = field(default_factory=list)
+    #: Lines that must be there and are, as the device has them. Only without blocks.
+    present: list[Shown] = field(default_factory=list)
+    present_count: int = 0
     #: Blocks that were looked at, and how many of them fail. Both 0 without blocks.
     blocks: int = 0
     failed_blocks: int = 0
@@ -482,13 +485,18 @@ def _judge(config: Config, asked: Asked, clock: _Clock) -> Answer:
         if groups := config.groups:
             for t in matcher.among(groups, clock):
                 line.grouped += [groups.numbers[i] for i in groups.where[t]]
-    places, wanted = _found(config, has, blocks, clock)
+    places, wanted, at = _found(config, has, blocks, clock)
     extra, places_not = _extra(config, has_not, near, wanted, clock)
     if config.wild and not extra and any(
             asked.regex or _may_be_wild(line.text, config.wild) for line in has_not):
         extra = None
     answer = _answer(config, asked, has, places, extra, blocks, near, clock)
     answer.absent = _absent([*has, *has_not], {**places, **places_not})
+    if near is None:
+        there = [line for line in has if line.leaf and places[id(line)]]
+        answer.present_count = len(there)
+        keys = key_lines(config.source) if there else set()
+        answer.present = [_line(config, min(at[id(line)]), keys) for line in there[:SHOWN]]
     return answer
 
 
@@ -544,7 +552,8 @@ def _nearest(config: Config, blocks: set[int]) -> list[int]:
 
 
 def _found(config: Config, has: list[_Wanted], blocks: list[int], clock: _Clock):
-    """``({line of the rule: blocks that have it}, lines that are asked for)``."""
+    """``({line of the rule: blocks that have it}, lines that are asked for, {line of the
+    rule: {line that fits: its block}})``."""
     inside = set(blocks)
     at: dict[int, dict[int, int]] = {}   # line of the rule → {line: its block}
     places: dict[int, set[int]] = {}
@@ -563,7 +572,7 @@ def _found(config: Config, has: list[_Wanted], blocks: list[int], clock: _Clock)
         # Written without a line above it, it is fine everywhere.
         wanted.update(line.fits if line.parent is None else here)
         wanted.update(line.grouped)
-    return places, wanted
+    return places, wanted, at
 
 
 def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
@@ -678,6 +687,11 @@ def problems(asked: Asked) -> dict[str, list[str]]:
         raw = _split(text)
         if len(raw) > MAX_LINES:
             say(name, f"At most {MAX_LINES} lines.")
+            continue
+        hidden = [n for n, line in enumerate(raw, 1) if MASK in line]
+        if hidden:
+            say(name, f"Line {hidden[0]} has {MASK} in it, which hides something. Write * in "
+                      "its place.")
             continue
         long = [n for n, line in enumerate(raw, 1) if len(line) > MAX_LINE]
         if long:
