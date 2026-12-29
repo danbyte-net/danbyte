@@ -29,6 +29,8 @@ const EMPTY: Record<ConnectionState, string> = {
   unknown: "Nothing is unknown.",
   passed: "Nothing passes yet.",
 }
+/** How often the page looks again while objects wait to be checked. */
+const WAIT = 3000
 
 /** The Results tab of an uplink, power or single-point-of-failure rule: what
  * the last run found, failed, unknown and passed kept apart. */
@@ -36,11 +38,14 @@ export function ConnectionResults({
   rule: r,
   notChecked,
   hosts = false,
+  config = false,
 }: {
   rule: ComplianceRule
   notChecked?: string | null
   /** The rule asks what hosts have: judged now, for one object type at a time. */
   hosts?: boolean
+  /** The rule is on configurations: one object type at a time too. */
+  config?: boolean
 }) {
   const types = r.object_types.length ? r.object_types : [r.object_type]
   const [type, setType] = useState(types[0])
@@ -58,7 +63,7 @@ export function ConnectionResults({
     page: String(page),
     page_size: String(PAGE),
     search: find.trim(),
-    ...(hosts ? { object_type: type } : {}),
+    ...(hosts || config ? { object_type: type } : {}),
   }).toString()
   const q = useQuery({
     queryKey: ["compliance-rule-results", r.id, params],
@@ -67,8 +72,10 @@ export function ConnectionResults({
         `/api/compliance-rules/${r.id}/results/?${params}`
       ),
     placeholderData: keepPreviousData,
+    refetchInterval: (query) =>
+      config && query.state.data?.waiting ? WAIT : false,
   })
-  const columns = useMemo(() => connectionResultColumns(), [])
+  const columns = useMemo(() => connectionResultColumns({ config }), [config])
   const counts = q.data?.counts
 
   return (
@@ -89,13 +96,13 @@ export function ConnectionResults({
             { value: "failed", label: "Failed", count: counts?.failed },
             {
               value: "unknown",
-              label: hosts ? "Not checked" : "Unknown",
+              label: hosts ? "Not checked" : config ? "Not known" : "Unknown",
               count: counts?.unknown,
             },
             { value: "passed", label: "Passed", count: counts?.passed },
           ]}
         />
-        {hosts && types.length > 1 && (
+        {(hosts || config) && types.length > 1 && (
           <SegmentedTabs
             value={type}
             onValueChange={(v) => {
@@ -122,7 +129,12 @@ export function ConnectionResults({
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
-          {run?.status === "failed" && (
+          {config && !!q.data?.waiting && (
+            <span className="text-xs whitespace-nowrap text-muted-foreground">
+              {q.data.waiting.toLocaleString()} waiting
+            </span>
+          )}
+          {!config && run?.status === "failed" && (
             <Badge variant="destructive">{run.error}</Badge>
           )}
           {!!counts?.failed && (
@@ -138,7 +150,11 @@ export function ConnectionResults({
               writes="POST /api/compliance/run/"
               size="sm"
               variant="outline"
-              onClick={start}
+              onClick={() =>
+                start(() => {
+                  if (config) void q.refetch()
+                })
+              }
               disabled={checking || !r.enabled}
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -165,7 +181,9 @@ export function ConnectionResults({
                   ? "No objects match."
                   : hosts && state === "unknown"
                     ? "Every host was read."
-                    : EMPTY[state])
+                    : config && state === "unknown"
+                      ? "Every configuration was read."
+                      : EMPTY[state])
           }
         />
       ) : (

@@ -39,6 +39,6 @@ export function useConnectionRun() {
   return {
     run: q.data?.run ?? null,
     checking: open || start.isPending,
-    start: () => start.mutate(),
+    start: (then?: () => void) => start.mutate(undefined, { onSuccess: then }),
   }
 }
