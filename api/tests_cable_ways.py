@@ -780,6 +780,14 @@ class SceneTests(_WayBase):
         self.assertEqual(alone.json(), {"cords": r.json()["cords"]})
         return r.json()["cords"]
 
+    def test_no_cords_of_a_rack_of_another_tenant(self):
+        other = self.tenant.__class__.objects.create(name="Other cords", slug="other-cords")
+        s = self.client.session
+        s["current_tenant_id"] = str(other.pk)
+        s.save()
+        r = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertEqual(r.status_code, 404, r.content)
+
     def test_no_cords_of_a_rack_the_reader_may_not_view(self):
         user = User.objects.create_user("v3", password="x")
         UserProfile.objects.create(user=user).tenants.add(self.tenant)
