@@ -10034,8 +10034,8 @@ class DeviceRoleViewSet(LocalCopyMixin, CatalogLocalityMixin, TenantScopedViewSe
     serializer_class = DeviceRoleSerializer
     pagination_class = StandardPagination
     rbac_action_map = {**COPY_ACTIONS}
-    copy_fields = ("color", "icon", "has_fov", "is_patch_panel", "topology_photo_size",
-                   "config_template", "description")
+    copy_fields = ("color", "icon", "has_fov", "default_mount", "is_patch_panel",
+                   "topology_photo_size", "config_template", "description")
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -13717,12 +13717,22 @@ def _resolve_route_endpoints(plan, body):
 
     Each endpoint is ``{"kind": "device"|"rack"|"cabinet", "id": …}``; a
     device resolves to its own tile, else its rack's or cabinet's tile - the
-    same fallback ``cable_paths`` uses. Returns ``((a, b, rack_a, rack_b),
-    None)`` on success - the racks (or None) feed the vertical-drop estimate -
+    same fallback ``cable_paths`` uses. Returns ``((a, b, start_a, start_b),
+    None)`` on success - ``start`` is ``(height, pole)`` in mm, where the cable
+    leaves (a rack's top, a mounted device) and the pole it runs along -
     or ``(None, error_message)``."""
     from .models import Device
+    from .mounting import anchor_height_mm, pole_mm
+    from .pathfinding import RACK_PLINTH_MM, U_PITCH_MM
 
-    tiles = list(plan.tiles.select_related("rack"))
+    tiles = list(plan.tiles.select_related("rack", "mount_tray"))
+
+    def start(rack=None, tile=None):
+        if rack is not None:
+            return rack.u_height * U_PITCH_MM + RACK_PLINTH_MM, 0.0
+        if tile is not None and tile.mount != "floor":
+            return anchor_height_mm(tile, plan), pole_mm(tile)
+        return 0.0, 0.0
 
     def centre(t):
         return (t.x + t.width / 2, t.y + t.height / 2)
@@ -13733,15 +13743,15 @@ def _resolve_route_endpoints(plan, body):
         oid = str(spec.get("id") or "")
         if spec["kind"] == "rack":
             t = next((t for t in tiles if str(t.rack_id) == oid), None)
-            return (centre(t), t.rack, None) if t else (
+            return (centre(t), start(t.rack), None) if t else (
                 None, None, "That rack isn't placed on this plan.")
         if spec["kind"] == "cabinet":
             t = next((t for t in tiles if str(t.cabinet_id) == oid), None)
-            return (centre(t), None, None) if t else (
+            return (centre(t), start(), None) if t else (
                 None, None, "That cabinet isn't placed on this plan.")
         t = next((t for t in tiles if str(t.device_id) == oid), None)
         if t:
-            return centre(t), None, None
+            return centre(t), start(tile=t), None
         try:
             dev = Device.objects.filter(
                 id=oid, tenant=plan.tenant
@@ -13755,20 +13765,20 @@ def _resolve_route_endpoints(plan, body):
         if dev.rack_id:
             t = next((t for t in tiles if t.rack_id == dev.rack_id), None)
             if t:
-                return centre(t), t.rack, None
+                return centre(t), start(t.rack), None
         if dev.cabinet_id:
             t = next((t for t in tiles if t.cabinet_id == dev.cabinet_id), None)
             if t:
-                return centre(t), None, None
+                return centre(t), start(), None
         return None, None, "That device (or its rack or cabinet) isn't placed on this plan."
 
-    a, rack_a, err_a = resolve(body.get("from"))
+    a, start_a, err_a = resolve(body.get("from"))
     if err_a:
         return None, err_a
-    b, rack_b, err_b = resolve(body.get("to"))
+    b, start_b, err_b = resolve(body.get("to"))
     if err_b:
         return None, err_b
-    return (a, b, rack_a, rack_b), None
+    return (a, b, start_a, start_b), None
 
 
 def _clone_drawing(src, dst) -> None:
@@ -13816,7 +13826,7 @@ TILE_RELATED = (
     "cabinet__room", "cabinet__role", "device__room", "device__role",
     "device__device_type", "power_panel", "power_feed", "cooling_source",
     "linked_floor_plan", "rack__rack_type", "cabinet__cabinet_type",
-    "device__status", "rack__status", "cabinet__status",
+    "device__status", "rack__status", "cabinet__status", "mount_tray",
 )
 #: The linked object's tags (the plan's filter reads them).
 TILE_PREFETCH = ("device__tags", "rack__tags", "cabinet__tags")
@@ -14507,8 +14517,10 @@ class FloorPlanViewSet(TenantScopedViewSet):
             dst.tags.set(tags_of(src))
             # Areas before walls: a wall made from an area stays linked to
             # the clone's copy of it.
+            # Trays before tiles: a device on a tray hangs on the clone's.
             area_ids: dict = {}
-            for rel in ("tiles", "trays", "raised_floor_areas", "areas", "walls", "labels"):
+            tray_ids: dict = {}
+            for rel in ("trays", "tiles", "raised_floor_areas", "areas", "walls", "labels"):
                 for obj in getattr(src, rel).all():
                     old_pk = obj.pk
                     obj.pk = None
@@ -14524,7 +14536,10 @@ class FloorPlanViewSet(TenantScopedViewSet):
                         # A cloned riser is unpaired: its pair stays the
                         # original's.
                         obj.riser_to_id = None
+                        obj.mount_tray_id = tray_ids.get(obj.mount_tray_id)
                     obj.save()
+                    if rel == "trays":
+                        tray_ids[old_pk] = obj.pk
                     if rel == "areas":
                         area_ids[old_pk] = obj.pk
             _clone_drawing(src, dst)
@@ -15272,7 +15287,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         trays it rides, and the estimated physical length (run + vertical
         drops + slack)."""
         from .pathfinding import (
-            estimate_length_m, rack_drop_mm, route_through_trays,
+            estimate_length_m, route_through_trays, tray_elevation_mm,
             tray_elevations, underfloor_plenum_mm,
         )
 
@@ -15282,7 +15297,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         ends, err = _resolve_route_endpoints(plan, request.data or {})
         if err:
             return Response({"detail": err}, status=400)
-        a, b, rack_a, rack_b = ends
+        a, b, start_a, start_b = ends
 
         trays = list(plan.trays.all())
         # Plenum-aware drops: an underfloor run dives as deep as the raised
@@ -15297,17 +15312,17 @@ class FloorPlanViewSet(TenantScopedViewSet):
         )
         used = [trays[i] for i in result.tray_indexes]
 
-        def _drop(rack, tray):
+        def _drop(start, tray):
+            top, pole = start
             if tray is None:
-                return 0.0
+                return pole
             plenum = underfloor_plenum_mm(area_rects, tray.points)
-            return rack_drop_mm(
-                rack.u_height if rack is not None else None,
+            return pole + abs(tray_elevation_mm(
                 tray.level, tray.elevation_mm, plan.ceiling_mm, plenum,
-            )
+            ) - top)
 
-        drop_a = _drop(rack_a, used[0] if used else None)
-        drop_b = _drop(rack_b, used[-1] if used else None)
+        drop_a = _drop(start_a, used[0] if used else None)
+        drop_b = _drop(start_b, used[-1] if used else None)
         length_m = estimate_length_m(
             result.run_cells, plan.cell_mm, drop_a, drop_b
         )
@@ -15615,7 +15630,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
 
         from auth_api import rbac
 
-        from .cable_routing import virtual_tile
+        from .cable_routing import draft_mounting, virtual_tile
 
         if raw in (None, ""):
             return []
@@ -15650,7 +15665,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 continue
             out.append(virtual_tile(
                 row["id"][:64], x=geo[0] + ox, y=geo[1] + oy, width=geo[2], height=geo[3],
-                **{f"{kind}_id": link},
+                **{f"{kind}_id": link}, **draft_mounting(row),
             ))
         return out
 
@@ -16050,6 +16065,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         from .cable_routing import riser_links
         from .floor_plan_placement import HIDDEN, TileLinks
         from .floor_stacks import floor_elevation
+        from .mounting import device_height_mm
 
         plan = self.get_object()
         src, crop = self._resolved(plan)
@@ -16061,7 +16077,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
 
         tiles_qs = list(visible(src.tiles.select_related(
             "tile_type", "role_type", "rack__role", "cabinet__role", "device__role",
-            "device__device_type",
+            "device__device_type", "mount_tray",
         ), "floorplantile"))
         if crop is not None:
             tiles_qs = [t for t, _e in snaps.in_crop("tiles", tiles_qs, crop)]
@@ -16195,6 +16211,14 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "cabinet": cabinet_geo(t.cabinet)
                 if t.cabinet_id and t.pk not in hidden_tiles else None,
                 "device": placed_geo(t),
+                # How it hangs (api/mounting.py); the room works out the rest.
+                "mount": t.mount,
+                "mount_height_mm": t.mount_height_mm,
+                "mount_drop_mm": t.mount_drop_mm,
+                "mount_tray": str(t.mount_tray_id) if t.mount_tray_id else None,
+                "mount_side": t.mount_side,
+                "mount_tilt": t.mount_tilt,
+                "height_above_floor_mm": device_height_mm(t, src),
                 "riser": t.riser,
                 # The risers it reaches on other floors the reader may view
                 # (by hand, or at the same place on an aligned floor plan):
@@ -16930,9 +16954,9 @@ class FloorPlanViewSet(TenantScopedViewSet):
         "raised_floors", "tray_rows"}`` in the contents shape. Deletes run
         first. At most ``BULK_MAX`` operations. A wall, raised floor or tray
         needs its own row permission, as on its endpoint. New trays go in
-        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`) and
-        are made after the tiles; a tray writes its cables only when it
-        carries ``cable_ids``.
+        ``trays.create`` with their draft key (:meth:`_bulk_trays_spec`),
+        which a tile may name as its ``mount_tray_id``; a tray writes its
+        cables only when it carries ``cable_ids``.
         ``cable_paths`` (:meth:`_cable_paths_spec`) stores routes last.
 
         An update - or a delete sent as ``{"id", "version"}`` - may carry the
@@ -17014,7 +17038,14 @@ class FloorPlanViewSet(TenantScopedViewSet):
         # the key as its ``source_area_id``.
         area_keys: dict[str, str] = {}
 
+        # A new tray's key -> its id: a tile saved with it may name the key
+        # as its ``mount_tray_id``.
+        tray_keys: dict[str, str] = {}
+
         def linked(body):
+            ref = body.get("mount_tray_id")
+            if isinstance(ref, str) and ref in tray_keys:
+                body = {**body, "mount_tray_id": tray_keys[ref]}
             ref = body.get("source_area_id")
             if isinstance(ref, str) and ref in area_keys:
                 body = {**body, "source_area_id": area_keys[ref]}
@@ -17042,7 +17073,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 )
             if crop is not None:
                 self._view_rows_editable(view, plan, crop, kinds, specs, row)
-            for key, rel, _ser, _noun in kinds:
+
+            def drop(key, rel):
                 for pk_ in specs[key]["delete"]:
                     if isinstance(pk_, dict):
                         pk_ = pk_.get("id")
@@ -17050,7 +17082,22 @@ class FloorPlanViewSet(TenantScopedViewSet):
                     if obj is not None:
                         may(key, "delete", obj)
                         obj.delete()
+
+            # A tray goes after the tiles are written: the ones the save
+            # takes off it are off it by then, and the rest are hung under
+            # the ceiling (api/mounting.py).
+            for key, rel, _ser, _noun in kinds:
+                if key != "trays":
+                    drop(key, rel)
+            # New trays (runs kept from "After placing") first: a tile may
+            # hang on one.
+            tray_keys.update(self._bulk_trays(request, plan, crop, trays_spec))
+            ctx["placed_tiles"] = {
+                str(t.get("id")) for t in specs["tiles"]["update"] if isinstance(t, dict)
+            }
             for key, rel, ser_cls, noun in kinds:
+                if key == "trays":
+                    drop(key, rel)
                 for item in specs[key]["update"]:
                     if not isinstance(item, dict) or not item.get("id"):
                         raise ValidationError({key: "Each update needs an id."})
@@ -17058,7 +17105,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                     if obj is None:
                         raise ValidationError({key: f"Unknown {noun} {item['id']}."})
                     body = {k: v for k, v in _on_plan(item).items() if k != "version"}
-                    if key == "walls":
+                    if key in ("walls", "tiles"):
                         body = linked(body)
                     may(key, "change", obj)
                     ser = ser_cls(obj, data=body, partial=True, context=ctx)
@@ -17071,7 +17118,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                         raise ValidationError({key: "Each create is an object."})
                     body = _on_plan(item)
                     draft_key = body.pop("key", None) if key == "areas" else None
-                    if key == "walls":
+                    if key in ("walls", "tiles"):
                         body = linked(body)
                     ser = ser_cls(data=body, context=ctx)
                     ser.is_valid(raise_exception=True)
@@ -17086,10 +17133,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                         raise ValidationError({key: [
                             f"{obj} would leave the view. Move it on {plan.name}."
                         ]})
-            # New trays (runs kept from "After placing"), then the cable
-            # paths: a route computed here sees the tiles and trays saved.
-            tray_keys = self._bulk_trays(request, plan, crop, trays_spec)
-            # New cables (Connect to…), then every route.
+            # New cables (Connect to…), then every route: one computed here
+            # sees the tiles and trays saved.
             made = self._bulk_cables(request, cables_spec)
             paths_spec["upsert"] += new_paths
             paths_out = self._bulk_cable_paths(
@@ -17668,7 +17713,11 @@ class FloorPlanViewSet(TenantScopedViewSet):
             t for t in tiles
             if snapped[t.pk] != (t.x, t.y, t.width, t.height, t.orientation)
         ]
-        solid = [t for t in tiles if not (t.tile_type_id and t.tile_type.is_zone)]
+        # A device that hangs takes no floor space.
+        solid = [
+            t for t in tiles
+            if not (t.tile_type_id and t.tile_type.is_zone) and t.mount == "floor"
+        ]
         hits = set()
         for i, a in enumerate(solid):
             ax, ay, aw, ah, _ = snapped[a.pk]
