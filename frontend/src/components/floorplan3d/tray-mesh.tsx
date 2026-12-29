@@ -111,9 +111,14 @@ export function TrayBaskets({
   walls,
   racks,
   selectedId = null,
+  showWalls = true,
+  showCeiling = true,
   quality,
   onSelect,
-}: Omit<TrayRoom, "openId"> & {
+}: Omit<TrayRoom, "openId" | "hide"> & {
+  /** Off: the brackets go with the walls, the hangers with the ceiling. */
+  showWalls?: boolean
+  showCeiling?: boolean
   selectedId?: string | null
   /** Below high: fewer wires, simpler light. */
   quality: RenderQuality
@@ -122,8 +127,20 @@ export function TrayBaskets({
   const afar = roomLook(useTheme().theme === "dark").trayAfar
   const [hovered, setHovered] = useState<string | null>(null)
   const { runs, pieces } = useMemo(
-    () => trayPieces({ plan, trays, areas, walls, racks, openId: selectedId }),
-    [plan, trays, areas, walls, racks, selectedId]
+    () =>
+      trayPieces({
+        plan,
+        trays,
+        areas,
+        walls,
+        racks,
+        openId: selectedId,
+        hide: [
+          ...(showWalls ? [] : (["bracket"] as const)),
+          ...(showCeiling ? [] : (["hanger"] as const)),
+        ],
+      }),
+    [plan, trays, areas, walls, racks, selectedId, showWalls, showCeiling]
   )
   const shared = useMemo(
     () => ({

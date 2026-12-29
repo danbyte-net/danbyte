@@ -1381,6 +1381,8 @@ export default function FloorScene3D({
             areas={data.raised_floors}
             walls={data.walls}
             racks={trayRacks}
+            showWalls={showWalls}
+            showCeiling={showCeiling}
             selectedId={traySel}
             quality={rq}
             onSelect={(id) => {
