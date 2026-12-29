@@ -320,6 +320,10 @@ class FloorPlanSceneParityTests(_PinnedScene):
             "type_name": "Rack", "color": "#64748b", "is_zone": False,
             "perforated": False, "rack": None, "cabinet": None, "device": None,
             "hidden": False, "icon": "", "riser": False, "riser_to": [],
+            # Mountings and camera cones, added since.
+            "has_fov": False, "mount": "floor", "mount_height_mm": None,
+            "mount_drop_mm": None, "mount_tray": None, "mount_side": "under",
+            "mount_tilt": 0, "height_above_floor_mm": None,
         }
         body = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertTrue(body.pop("as_of"))
