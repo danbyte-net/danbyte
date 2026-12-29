@@ -128,7 +128,7 @@ With **Cable shape → Natural**, the rack's own 3D view and the 3D room of a fl
 - Plug models have a straight piece of cable after the boot. It is cut off in this view, so that the loop starts at the boot (`cord-tail.ts`).
 - A plug fades with its cable (`cord-fade.ts`). The cable of the selected port is lit like a picked one. With **Pluggables → Ghost** the ports come first: every loop is faded, and the selected port's only a little less.
 - `cord-mesh.ts` makes the mesh for loops and for cables with a route: points and a bend radius in, round tubes out. All loops of a rack are one mesh. A faded cable is only another draw group, so nothing is built again.
-- A cable has 40 pieces, about 9 degrees each in its bends, and 14 sides close by, 8 further away. Thinner than about 2 pixels on the screen it has 20 pieces with 5 sides.
+- A cable has 40 pieces, about 9 degrees each in its bends, and 14 sides close by, 8 further away. Thinner than about 2 pixels on the screen it has 20 pieces with 5 sides and no shadow.
 - The pointer picks the cable whose surface it meets first (`cord-pick.ts`), and with none under it the nearest within 4 pixels. A cable keeps the pointer until that is clearly on another one. Nothing is picked while the camera moves. A port behind a faded cable goes first.
 
 Two panels of 24 patched to the switch between them, the ports in a mixed order. "Through each other" counts the pairs that overlap by more than a third of a cable's radius.

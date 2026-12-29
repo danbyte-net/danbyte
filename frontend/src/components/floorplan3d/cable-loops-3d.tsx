@@ -297,7 +297,8 @@ export function RackLoops({
         geometry={built.geometry}
         material={materials}
         raycast={raycast}
-        castShadow={through == null && !entering}
+        // Thinner than two pixels, its shadow is not seen but still drawn.
+        castShadow={through == null && !entering && level !== "coarse"}
         receiveShadow
         onClick={(e: ThreeEvent<MouseEvent>) => {
           if (e.instanceId == null) return

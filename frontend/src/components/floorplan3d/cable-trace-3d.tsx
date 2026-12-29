@@ -1,5 +1,6 @@
 import {
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -997,7 +998,9 @@ export function CablesLayer({
   const tubes =
     look === "tubes" || (look === "auto" && runs.length <= TUBE_LIMIT)
   // A near rack draws its short patches itself, hanging (cable-loops-3d).
-  const loops = useDrawnLoops()
+  // Deferred: a hall's racks get theirs one after another, and the loops
+  // fade in meanwhile.
+  const loops = useDeferredValue(useDrawnLoops())
   const rest = useMemo(
     () => (loops.size ? runs.filter(({ cp }) => !loops.has(cp.id)) : runs),
     [runs, loops]
