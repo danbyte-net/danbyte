@@ -384,8 +384,11 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
         resp = self._scene()
         self.assertEqual(resp.status_code, 200, resp.content)
         plan = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
-        self.assertEqual(resp.json(), plan["tiles"][0]["rack"])
-        self.assertEqual(_without_ways(self, resp.json()), self.expected_rack())
+        body = resp.json()
+        # Only the rack's own view draws the cords between its devices.
+        self.assertEqual(len(body.pop("cords")), 1)
+        self.assertEqual(body, plan["tiles"][0]["rack"])
+        self.assertEqual(_without_ways(self, body), self.expected_rack())
 
     def test_only_the_devices_the_caller_may_view(self):
         self._viewer((["rack"], None), (["device"], {"name__startswith": "pdu-"}))
