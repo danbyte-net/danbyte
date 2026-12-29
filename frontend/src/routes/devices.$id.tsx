@@ -15,6 +15,7 @@ import {
   FollowDialog,
   useCanFollow,
 } from "@/components/discovery/follow-dialog"
+import { roomRows, useDevicePlacements } from "@/components/device-room-fields"
 import { ShowOnFloorPlan } from "@/components/show-on-floor-plan"
 import { HScroll } from "@/components/table-scroll"
 import { PrintLabelMenuItem } from "@/components/print-label-button"
@@ -1623,6 +1624,9 @@ function DeviceOverview({
       ),
     },
   ]
+  const placements = (useDevicePlacements(d.id).data?.results ?? []).filter(
+    (t) => t.floor_plan
+  )
   const locationRows: KvRow[] = [
     {
       label: "Site",
@@ -1654,7 +1658,13 @@ function DeviceOverview({
       : []),
     // A device sits in a rack or a cabinet, never both: a cabinet's rail
     // and offset stand where a rack's unit and face do.
-    ...(d.cabinet ? cabinetRows(d, d.cabinet) : rackRows(d)),
+    // One on a floor plan and in neither says how it is mounted there.
+    ...(d.cabinet
+      ? cabinetRows(d, d.cabinet)
+      : d.rack || !placements.length
+        ? rackRows(d)
+        : []),
+    ...roomRows(placements),
     ...(visibility.latitude || visibility.longitude
       ? [
           {
