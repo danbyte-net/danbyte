@@ -293,6 +293,7 @@ def cords_geo(devices, user, tenant) -> list[dict]:
     from django.db.models import Q
 
     from .cable_scope import viewable_cable_ids
+    from .cable_types import outer_diameter
     from .models import Cable, CableTermination
 
     ids = {d.pk for d in devices}
@@ -312,14 +313,15 @@ def cords_geo(devices, user, tenant) -> list[dict]:
     terms = _cable_ends(shown)
     names = {str(i) for i in ids}
     out = []
-    for c in Cable.objects.filter(pk__in=shown).order_by("numid", "pk"):
+    for c in Cable.objects.filter(pk__in=shown).select_related("cable_type").order_by(
+            "numid", "pk"):
         ends = terms.get(c.pk, [])
         if [e["end"] for e in ends] != ["A", "B"] or any(e["device"] not in names for e in ends):
             continue
         out.append({
             "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
             "color": c.color or "", "type": c.type or "",
-            "outer_diameter_mm": getattr(c, "outer_diameter_mm", None), "ends": ends,
+            "outer_diameter_mm": outer_diameter(c), "ends": ends,
         })
     return out
 
@@ -330,13 +332,14 @@ def ways_geo(racks, user, tenant) -> dict:
     the 3D views draw them by - the cable's colour, type, label and outer
     diameter, and its ends in that rack (device, port name and kind)."""
     from .cable_scope import viewable_cable_ids
+    from .cable_types import outer_diameter
     from .models import CableWay
 
     rack_ids = [r.pk for r in racks]
     if not rack_ids:
         return {}
     rows = list(CableWay.objects.filter(rack_id__in=rack_ids).exclude(state="dismissed")
-                .select_related("cable").order_by("rack_id", "cable_id"))
+                .select_related("cable__cable_type").order_by("rack_id", "cable_id"))
     shown = viewable_cable_ids(user, tenant, {w.cable_id for w in rows})
     rows = [w for w in rows if w.cable_id in shown]
     if not rows:
@@ -349,7 +352,7 @@ def ways_geo(racks, user, tenant) -> dict:
         out.setdefault(w.rack_id, []).append({
             "id": str(w.pk), "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
             "color": c.color or "", "type": c.type or "",
-            "outer_diameter_mm": getattr(c, "outer_diameter_mm", None),
+            "outer_diameter_mm": outer_diameter(c),
             "end": w.end, "state": w.state, "source": w.source, "exit": w.exit,
             "hops": [{"key": h.get("key"), "kind": h.get("kind"), "enter_u": h.get("enter_u"),
                       "leave_u": h.get("leave_u")} for h in w.hops or []],
