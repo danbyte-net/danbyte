@@ -2,16 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useSearch } from "@tanstack/react-router"
 import { ChevronDown, ChevronUp } from "lucide-react"
 
-import { api } from "@/lib/api"
-import type {
-  ComplianceSeverity,
-  ConfigLine,
-  ConfigMarkRule,
-  ConfigMarks,
-} from "@/lib/api"
+import type { ComplianceSeverity, ConfigLine, ConfigMarkRule } from "@/lib/api"
 import {
   setConfigMarksShown,
   useConfigMarksShown,
@@ -23,6 +17,8 @@ import {
   SEVERITY_RANK,
   SeverityBadge,
 } from "@/components/compliance/compliance-shared"
+import { configMarks } from "@/components/compliance/use-config-marks"
+import type { ConfigOwner } from "@/components/compliance/use-config-marks"
 import { IconTip } from "@/components/icon-tip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -100,7 +96,7 @@ export function MarkedConfig({
   source,
   children,
 }: {
-  type: "device" | "virtualmachine"
+  type: ConfigOwner
   id: string
   /** The id the server gave with the text. */
   textId: string | undefined
@@ -111,9 +107,7 @@ export function MarkedConfig({
 }) {
   const { canDo } = useMe()
   const q = useQuery({
-    queryKey: ["object-compliance", "config-marks", type, id],
-    queryFn: () =>
-      api<ConfigMarks>(`/api/compliance/objects/${type}/${id}/config-marks/`),
+    ...configMarks(type, id),
     enabled: canDo("compliancerule", "view"),
     // The check comes a little after a new configuration.
     refetchInterval: (query) => {
@@ -128,19 +122,41 @@ export function MarkedConfig({
   const rules = checked ? q.data!.rules : null
   const byLine = useMemo(() => marksByLine(rules ?? []), [rules])
   const lines = useMemo(() => [...byLine.keys()], [byLine])
+  const [reveal, setReveal] = useState<{ line: number }>()
+
+  // A link to a line: once, and only in the text its number is of.
+  const search = useSearch({ strict: false })
+  const line = typeof search.line === "number" ? search.line : undefined
+  const [arrived, setArrived] = useState<number>()
+  if (
+    line &&
+    line !== arrived &&
+    newest &&
+    source === q.data?.source &&
+    byLine.has(line)
+  ) {
+    setArrived(line)
+    setReveal({ line })
+  }
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (arrived) root.current?.scrollIntoView({ block: "start" })
+  }, [arrived])
   const tints = useMemo(
     () =>
-      shown && byLine.size
+      byLine.size && (shown || arrived)
         ? new Map(
-            [...byLine].map(([n, marks]) => [
-              n,
-              `${TINT[marks[0].rule.severity]} ${FOCUS}`,
-            ])
+            [...byLine]
+              // The line somebody came for is marked in any case.
+              .filter(([n]) => shown || n === arrived)
+              .map(([n, marks]) => [
+                n,
+                `${TINT[marks[0].rule.severity]} ${FOCUS}`,
+              ])
           )
         : undefined,
-    [byLine, shown]
+    [byLine, shown, arrived]
   )
-  const [reveal, setReveal] = useState<{ line: number }>()
   const box = useRef<HTMLDivElement>(null)
 
   const at = reveal ? lines.indexOf(reveal.line) : -1
@@ -212,10 +228,10 @@ export function MarkedConfig({
   }
 
   return (
-    <div className="space-y-2">
+    <div ref={root} className="scroll-mt-4 space-y-2">
       {bar}
       <div ref={box}>
-        {children({ tints, reveal: shown ? reveal : undefined })}
+        {children({ tints, reveal: tints ? reveal : undefined })}
       </div>
       {tints && <MarkTip box={box} byLine={byLine} />}
     </div>

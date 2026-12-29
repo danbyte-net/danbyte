@@ -63,38 +63,69 @@ export function VmConfigBackups({ vmId }: { vmId: string }) {
  * view_config on the owner's type. The server enforces both; this only keeps
  * the panel out of the way of everyone else. */
 function ConfigBackups({ owner, id }: { owner: Owner; id: string }) {
+  const nodes = useOxidizedLinks(owner, id)
+  return nodes.on ? <Backups owner={owner} id={id} nodes={nodes} /> : null
+}
+
+/** The Oxidized nodes of a device or VM. `links` stays undefined where
+ * Oxidized is off or the reader may not see configurations. */
+export function useOxidizedLinks(owner: Owner, id: string) {
   const { canDo } = useMe()
+  const may = canDo(owner, "view_config")
   const enabled = useQuery({
     queryKey: ["integrations-enabled"],
     queryFn: () => api<Record<string, boolean>>("/api/integrations/enabled/"),
     staleTime: 60_000,
   })
-  if (!enabled.data?.oxidized || !canDo(owner, "view_config")) return null
-  return <Backups owner={owner} id={id} />
+  const on = may && !!enabled.data?.oxidized
+  const q = useQuery({
+    queryKey: ["oxidized-owner", owner, id],
+    queryFn: () =>
+      api<{ links: OxidizedDeviceLink[] }>(
+        `/api/oxidized/${OWNER[owner].path}/${id}/`
+      ),
+    enabled: on,
+  })
+  return {
+    on,
+    links: on ? q.data?.links : undefined,
+    isLoading: may && (enabled.isLoading || q.isLoading),
+    isError: on && q.isError,
+    error: q.error,
+  }
 }
 
-function Backups({ owner, id }: { owner: Owner; id: string }) {
+function Backups({
+  owner,
+  id,
+  nodes,
+}: {
+  owner: Owner
+  id: string
+  nodes: ReturnType<typeof useOxidizedLinks>
+}) {
   const base = `/api/oxidized/${OWNER[owner].path}/${id}`
-  const nodes = useQuery({
-    queryKey: ["oxidized-owner", owner, id],
-    queryFn: () => api<{ links: OxidizedDeviceLink[] }>(`${base}/`),
-  })
   const [linkId, setLinkId] = useState<string | null>(null)
   const [view, setView] = useState<View>("current")
-  const links = nodes.data?.links ?? []
+  const links = nodes.links ?? []
   const link = links.find((l) => l.id === linkId) ?? links.at(0)
 
+  if (nodes.links && !link)
+    return (
+      <Section
+        title="Config backup"
+        description={`No Oxidized node is linked to this ${OWNER[owner].noun}.`}
+      >
+        {null}
+      </Section>
+    )
   return (
     <Section title="Config backup" badge={link && <NodeBadge link={link} />}>
       {nodes.isLoading ? (
         <Loading />
       ) : nodes.isError ? (
         <QueryError error={nodes.error} />
-      ) : !link ? (
-        <EmptyState title="Not in Oxidized">
-          No Oxidized node is linked to this {OWNER[owner].noun}.
-        </EmptyState>
-      ) : (
+      ) : !link ? null : (
         <div className="space-y-3">
           {links.length > 1 && (
             <SegmentedTabs

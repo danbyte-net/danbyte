@@ -21,6 +21,7 @@ import { MarkedConfig, marksByLine, summaryOf } from "./config-marks"
 
 const api = vi.hoisted(() => vi.fn())
 const may = vi.hoisted(() => ({ view: true }))
+const search = vi.hoisted(() => ({ line: undefined as number | undefined }))
 const copied = vi.hoisted(() => vi.fn(async () => true))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), api }))
 vi.mock("@/lib/clipboard", () => ({ copyWithToast: copied }))
@@ -29,6 +30,7 @@ vi.mock("@/lib/use-me", () => ({
 }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
+  useSearch: () => search,
   Link: ({ children, params }: { children: ReactNode; params: object }) => (
     <a href={`/rule/${Object.values(params)[0]}`}>{children}</a>
   ),
@@ -123,6 +125,8 @@ configure({ asyncUtilTimeout: 4000 })
 
 beforeEach(() => {
   may.view = true
+  search.line = undefined
+  Element.prototype.scrollIntoView = vi.fn()
   setConfigMarksShown(true)
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect()
@@ -234,6 +238,39 @@ it("goes from the diff to the line in the file", async () => {
   await waitFor(() =>
     expect(document.activeElement?.getAttribute("data-mark")).toBe("2")
   )
+})
+
+describe.each([false, true])("a link to a line (viewer: %s)", (viewer) => {
+  const focused = () => document.activeElement?.getAttribute("data-mark")
+
+  it("goes there once", async () => {
+    search.line = 5
+    show(answer(), { viewer })
+    await waitFor(() => expect(focused()).toBe("5"))
+    screen.getByText("2 of 2")
+    fireEvent.click(screen.getByLabelText("Next line"))
+    await waitFor(() => expect(focused()).toBe("2"))
+  })
+
+  it("marks that line also where the marks are off", async () => {
+    setConfigMarksShown(false)
+    search.line = 5
+    show(answer(), { viewer })
+    await waitFor(() => expect(focused()).toBe("5"))
+    expect(marked()).toHaveLength(1)
+  })
+
+  it("goes nowhere in another text, or to a line without a mark", async () => {
+    search.line = 5
+    show(answer(), { viewer, textId: "b" })
+    await screen.findByText("Not checked yet")
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+    cleanup()
+    search.line = 3
+    show(answer(), { viewer })
+    await screen.findByText("2 lines break 2 rules")
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  })
 })
 
 describe("the backup's text", () => {

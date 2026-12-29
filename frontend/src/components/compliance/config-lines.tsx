@@ -2,6 +2,10 @@ import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Copy } from "lucide-react"
 
+import { Link } from "@tanstack/react-router"
+
+import { configMarks } from "@/components/compliance/use-config-marks"
+import type { ConfigOwner } from "@/components/compliance/use-config-marks"
 import { api } from "@/lib/api"
 import type { ConfigFound, ConfigLine } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
@@ -62,12 +66,37 @@ export function asConfig(lines: ConfigLine[]): { text: string; n?: number }[] {
   return out
 }
 
+/** To the Config tab of a device or VM, at a line when there is one. */
+function ToConfig({
+  of,
+  line,
+  children,
+}: {
+  of: { type: ConfigOwner; id: string }
+  line?: number
+  children: ReactNode
+}) {
+  return (
+    <Link
+      to={of.type === "device" ? "/devices/$id" : "/virtual-machines/$id"}
+      params={{ id: of.id }}
+      search={{ tab: "config", line }}
+      className="link"
+    >
+      {children}
+    </Link>
+  )
+}
+
 function Lines({
   title,
   lines,
   count,
   action,
+  of,
 }: {
+  /** Whose configuration it is, to link the numbers to it. */
+  of?: { type: ConfigOwner; id: string }
   title: string
   lines: ConfigLine[]
   count: number
@@ -90,7 +119,13 @@ function Lines({
           <li key={i} className="flex whitespace-pre">
             {numbered && (
               <span className="mr-3 w-10 shrink-0 text-right text-muted-foreground select-none">
-                {r.n ?? ""}
+                {of && r.n ? (
+                  <ToConfig of={of} line={r.n}>
+                    {r.n}
+                  </ToConfig>
+                ) : (
+                  r.n
+                )}
               </span>
             )}
             <span>{r.text}</span>
@@ -110,8 +145,11 @@ function Lines({
 export function FoundLines({
   found: f,
   patterns,
+  of,
 }: {
   found: ConfigFound
+  /** Whose lines they are; their numbers link to its configuration then. */
+  of?: { type: ConfigOwner; id: string }
   /** What is missing is a pattern then, and no use to copy. */
   patterns?: boolean
 }) {
@@ -145,7 +183,12 @@ export function FoundLines({
           )
         }
       />
-      <Lines title="Not allowed" lines={f.extra} count={f.extra_count} />
+      <Lines
+        title="Not allowed"
+        lines={f.extra}
+        count={f.extra_count}
+        of={of}
+      />
       <Lines
         title="Found"
         lines={f.present ?? []}
@@ -164,7 +207,7 @@ export function ConfigRuleLines({
 }: {
   ruleId: string
   patterns?: boolean
-  type: string
+  type: ConfigOwner
   id: string
 }) {
   const q = useQuery({
@@ -175,14 +218,25 @@ export function ConfigRuleLines({
       ),
     refetchOnWindowFocus: false,
   })
+  const marks = useQuery(configMarks(type, id))
   if (q.isError) return <QueryError error={q.error} />
   if (!q.data) return <Loading />
+  // The first line of the rule there: not allowed, or missing something.
+  const rule = marks.data?.rules.find((r) => r.id === ruleId)
+  const first = rule
+    ? [...rule.extra, ...rule.under.map(([n]) => n)].sort((a, b) => a - b)[0]
+    : undefined
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
+      <p className="flex items-center gap-3 text-xs text-muted-foreground">
         <ConfigSource source={q.data.source} at={q.data.config_at} />
+        {q.data.source && (
+          <ToConfig of={{ type, id }} line={first}>
+            Show in configuration
+          </ToConfig>
+        )}
       </p>
-      <FoundLines found={q.data} patterns={patterns} />
+      <FoundLines found={q.data} patterns={patterns} of={{ type, id }} />
     </div>
   )
 }
