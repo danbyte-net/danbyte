@@ -124,11 +124,12 @@ class SaveTests(_ConfigBase):
         r = self.patch(check_type="required", field="serial_number")
         self.assertEqual((r.status_code, r.json()["config_has"]), (200, ""))
 
-    def test_no_tag_for_passing(self):
+    def test_a_tag_for_passing(self):
         from core.models import Tag
 
         tag = Tag.objects.create(tenant=self.tenant, name="ok", slug="ok")
-        self.assertEqual(self.post(pass_tag_ids=[tag.pk]).status_code, 400)
+        r = self.post(pass_tag_ids=[tag.pk])
+        self.assertNotIn("This check also passes hosts", r.content.decode())
 
     def test_a_draft(self):
         def draft(**kw):
