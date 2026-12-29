@@ -344,6 +344,7 @@ from .viewsets import (
     FloorPlanStackViewSet,
     FloorPlanTileViewSet,
     FloorPlanTrayViewSet,
+    TrayLaneSetViewSet,
     FloorPlanViewSet,
     FloorPlanWallViewSet,
     FloorTileTypeViewSet,
@@ -616,6 +617,7 @@ router.register(r"floor-plan-stacks", FloorPlanStackViewSet, basename="floor-pla
 router.register(r"panel-layouts", PanelLayoutViewSet, basename="panel-layout")
 router.register(r"floor-plan-tiles", FloorPlanTileViewSet, basename="floor-plan-tile")
 router.register(r"floor-plan-trays", FloorPlanTrayViewSet, basename="floor-plan-tray")
+router.register(r"tray-lane-sets", TrayLaneSetViewSet, basename="tray-lane-set")
 router.register(
     r"floor-plan-raised-floors",
     FloorPlanRaisedFloorAreaViewSet,
