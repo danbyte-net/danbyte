@@ -52,9 +52,11 @@ interface Size {
 export const PLATE_T_M = 0.004
 /** How far past a tile's own edge a wall may be and still carry it (m). */
 const WALL_REACH_M = 0.4
-/** A device with no size and no model: a small flat body (m), its back the
- * mounting face. */
-export const DEFAULT_BODY: Size = { w: 0.2, h: 0.2, d: 0.045 }
+/** The body of a hanging device with no model and no recorded size (m),
+ * upright, its back on the mounting. */
+export const DEFAULT_BODY: Size = { w: 0.15, h: 0.15, d: 0.08 }
+/** The same for a camera, drawn as a small dome (mount-dome.ts). */
+export const CAMERA_BODY: Size = { w: 0.12, h: 0.12, d: 0.08 }
 
 const DOWN = new THREE.Vector3(0, -1, 0)
 const UP = new THREE.Vector3(0, 1, 0)
@@ -277,16 +279,35 @@ export function cameraEye(
   }
 }
 
-/** The body a hanging tile draws before (or without) a model: its
- * device's own size, else a small flat one. */
-export function mountBody(tile: Pick<SceneTile, "device">): Size {
-  return (tile.device && floorDeviceBoxM(tile.device)) || DEFAULT_BODY
+const measured = (d: SceneFloorDevice) =>
+  !!(d.width_mm || d.height_mm || d.depth_mm)
+
+/** Whether a hanging tile draws the plain camera: one whose device has no
+ * recorded size. Rack units say nothing about a camera's size. */
+export const isPlainCamera = (
+  tile: Pick<SceneTile, "device" | "has_fov">
+): boolean => !!tile.has_fov && !(tile.device && measured(tile.device))
+
+/** The body a hanging tile draws before (or without) a model: its device's
+ * own size - what is not recorded of it taken from the plain body - else
+ * the plain body. Never the tile's size. */
+export function mountBody(tile: Pick<SceneTile, "device" | "has_fov">): Size {
+  if (isPlainCamera(tile)) return CAMERA_BODY
+  const dev = tile.device
+  if (!dev) return DEFAULT_BODY
+  const box = floorDeviceBoxM(dev)
+  if (box || !measured(dev)) return box ?? DEFAULT_BODY
+  return {
+    w: dev.width_mm ? mm(dev.width_mm) : DEFAULT_BODY.w,
+    h: dev.height_mm ? mm(dev.height_mm) : DEFAULT_BODY.h,
+    d: dev.depth_mm ? mm(dev.depth_mm) : DEFAULT_BODY.d,
+  }
 }
 
 /** What a hanging device's model is fitted to: its recorded size, else
  * nothing - the model's own size. The tile it is on says nothing about it.
  * A model that would then be a speck or fill the room (`native`, its
- * upright size, not in metres) is drawn as big as the plain body. */
+ * upright size, not in metres) is drawn 200 mm wide. */
 export function hungModelTargetM(
   dev: Pick<SceneFloorDevice, "width_mm" | "height_mm" | "depth_mm">,
   native: readonly [number, number, number]
@@ -294,7 +315,7 @@ export function hungModelTargetM(
   const own = modelTargetM(dev)
   const largest = Math.max(...native)
   if (own || (largest > 0.02 && largest < 2)) return own
-  return { w: DEFAULT_BODY.w, h: DEFAULT_BODY.w, d: DEFAULT_BODY.w }
+  return { w: 0.2, h: 0.2, d: 0.2 }
 }
 
 /** Where to stand to look at a hanging device: out along its face, on its

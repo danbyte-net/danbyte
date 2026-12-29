@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest"
 
 import { mountedLead } from "./mount-cable"
 import { mountHardware } from "./mount-hardware"
+import { cameraDome } from "./mount-dome"
 import {
+  CAMERA_BODY,
   DEFAULT_BODY,
   PLATE_T_M,
   cameraEye,
   deviceMountMatrix,
   hungModelTargetM,
   lieOf,
+  mountBody,
   mountSpot,
 } from "./mount-pose"
 import type { ScenePayload, SceneTile } from "./world"
@@ -203,5 +206,44 @@ describe("the size of a hanging device's model", () => {
     ).toEqual({ w: 0.3 })
     // Drawn in millimetres: not a room-sized access point.
     expect(hungModelTargetM(none, [206, 206, 46])).toMatchObject({ w: 0.2 })
+  })
+})
+
+describe("the body of a hanging device without a model", () => {
+  const dev = (over: object = {}) =>
+    ({
+      u_height: 1,
+      rack_width: "full",
+      is_full_depth: true,
+      width_mm: null,
+      height_mm: null,
+      depth_mm: null,
+      ...over,
+    }) as unknown as NonNullable<SceneTile["device"]>
+
+  it("is small without a recorded size, a camera's too", () => {
+    expect(mountBody({ device: dev({ u_height: 0 }) })).toEqual(DEFAULT_BODY)
+    expect(mountBody({ device: null })).toEqual(DEFAULT_BODY)
+    expect(mountBody({ device: dev(), has_fov: true })).toEqual(CAMERA_BODY)
+  })
+  it("keeps what is recorded", () => {
+    const size = { width_mm: 300, height_mm: 90, depth_mm: 60 }
+    expect(mountBody({ device: dev(size), has_fov: true })).toEqual({
+      w: 0.3,
+      h: 0.09,
+      d: 0.06,
+    })
+    expect(
+      mountBody({ device: dev({ u_height: 0, width_mm: 300 }) })
+    ).toMatchObject({ w: 0.3, d: DEFAULT_BODY.d })
+    // Rack equipment hung up is as big as its units.
+    expect(mountBody({ device: dev() }).w).toBeCloseTo(0.4826)
+  })
+  it("fills its box as a dome", () => {
+    const { solid } = cameraDome()
+    solid.computeBoundingBox()
+    const s = solid.boundingBox!.getSize(new THREE.Vector3())
+    expect(s.x).toBeCloseTo(CAMERA_BODY.w, 2)
+    expect(s.z).toBeCloseTo(CAMERA_BODY.d, 3)
   })
 })

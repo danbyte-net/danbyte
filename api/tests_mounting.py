@@ -255,6 +255,17 @@ class PlanTests(_Mounted):
             ("tray", str(self.tray.id), 200, 2500),
         )
 
+    def test_the_scene_names_a_camera_by_its_role(self):
+        def camera():
+            r = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
+            return next(t for t in r["tiles"] if t["id"] == str(self.tile.id))["has_fov"]
+
+        self.assertFalse(camera())
+        self.ap.role = DeviceRole.objects.create(
+            tenant=self.ap.tenant, name="Camera", slug="camera", has_fov=True)
+        self.ap.save()
+        self.assertTrue(camera())
+
     def test_a_hanging_device_never_overlaps(self):
         FloorPlanTile.objects.filter(pk=self.tile.pk).update(x=10, y=2)
         r = self.client.post(f"/api/floor-plans/{self.plan.id}/snap-all/",

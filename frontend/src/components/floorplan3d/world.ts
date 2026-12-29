@@ -149,6 +149,9 @@ export interface SceneTile {
    * cached payloads. */
   icon?: string
   is_zone: boolean
+  /** A camera: its type or role has a field of view. Optional for older
+   * cached payloads. */
+  has_fov?: boolean
   rack: SceneRack | null
   /** The linked cabinet. Optional so older cached payloads stay valid. */
   cabinet?: SceneCabinet | null

@@ -15,11 +15,13 @@ import {
   PLATE_T_M,
   deviceMountMatrix,
   lieOf,
+  isPlainCamera,
   mountBody,
   mountLabelAt,
   mountSpot,
   standoffM,
 } from "./mount-pose"
+import { cameraDome } from "./mount-dome"
 import type { MountSpot } from "./mount-pose"
 import { TextSprite } from "./text-sprite"
 import { TRANSPARENT_ORDER, sceneTileName } from "./world"
@@ -195,6 +197,7 @@ function PlainBody({
   const turn = new THREE.Quaternion()
   deviceMountMatrix(spot, null, size).decompose(at, turn, new THREE.Vector3())
   const name = sceneTileName(tile)
+  const dome = isPlainCamera(tile) ? cameraDome() : null
   return (
     <>
       <group
@@ -214,7 +217,7 @@ function PlainBody({
       >
         <mesh
           position={[0, size.h / 2, 0]}
-          geometry={sharedBox(size.w, size.h, size.d)}
+          geometry={dome ? dome.solid : sharedBox(size.w, size.h, size.d)}
           renderOrder={TRANSPARENT_ORDER.ghost}
         >
           <meshStandardMaterial
@@ -227,7 +230,7 @@ function PlainBody({
         </mesh>
         <lineSegments
           position={[0, size.h / 2, 0]}
-          geometry={sharedEdges(size.w, size.h, size.d)}
+          geometry={dome ? dome.edges : sharedEdges(size.w, size.h, size.d)}
           raycast={() => null}
         >
           <lineBasicMaterial color={selected ? DEVICE_SELECTED : DEVICE_EDGE} />

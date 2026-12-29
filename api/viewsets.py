@@ -16202,6 +16202,13 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 ),
                 "icon": tile_icon(t),
                 "is_zone": bool(t.tile_type_id and t.tile_type.is_zone),
+                # A camera, by its type or role or by its device's role.
+                "has_fov": bool(
+                    (t.tile_type_id and t.tile_type.has_fov)
+                    or (t.role_type_id and t.role_type.has_fov)
+                    or (t.device_id and t.pk not in hidden_tiles
+                        and t.device.role_id and t.device.role.has_fov)
+                ),
                 # Perforated zone types render as grate floor in 3D - the
                 # cold-aisle supply-tile read.
                 "perforated": bool(

@@ -46,12 +46,14 @@ import { isMounted } from "../floorplan/mounting"
 import {
   deviceMountMatrix,
   hungModelTargetM,
+  isPlainCamera,
   mountBody,
   mountLabelAt,
   mountSpot,
   mountViewpoint,
 } from "./mount-pose"
 import type { MountSpot } from "./mount-pose"
+import { cameraDome } from "./mount-dome"
 import {
   TRANSPARENT_ORDER,
   tileWorldPose,
@@ -362,6 +364,7 @@ function PlacedDevice({
   )
   if (!size || !matrix) return null
   const [w, h, d] = size
+  const dome = p.spot && !fit && isPlainCamera(tile) ? cameraDome() : null
   const edgeColor = selected
     ? DEVICE_SELECTED
     : check
@@ -477,7 +480,7 @@ function PlacedDevice({
       ) : (
         <mesh
           position={[0, h / 2, 0]}
-          geometry={sharedBox(w, h, d)}
+          geometry={dome ? dome.solid : sharedBox(w, h, d)}
           castShadow={!ghosted && !overBudget}
           receiveShadow={!ghosted && !overBudget}
           renderOrder={ghosted || overBudget ? TRANSPARENT_ORDER.ghost : 0}
@@ -514,7 +517,7 @@ function PlacedDevice({
         // colour, else the plain edge line.
         <lineSegments
           position={[0, h / 2, 0]}
-          geometry={sharedEdges(w, h, d)}
+          geometry={dome ? dome.edges : sharedEdges(w, h, d)}
           raycast={() => null}
         >
           <lineBasicMaterial
