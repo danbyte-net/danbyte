@@ -162,9 +162,54 @@ def _tray_going(sender, instance, origin=None, **kwargs):
         release_tray(instance)
 
 
-def connect_signals() -> None:
-    from django.db.models.signals import pre_delete
+# ── A device put in a rack or a cabinet ────────────────────────────────────
+#
+# It stands where that stands, so its own tile goes: one device, one place.
+# Only when it goes in - a tile drawn for a device already in a rack stays.
 
-    from .models import FloorPlanTray
+
+def _device_going_in(sender, instance, raw=False, update_fields=None, **kwargs):
+    instance._off_plans = False
+    if raw or instance._state.adding or not (instance.rack_id or instance.cabinet_id):
+        return
+    if update_fields is not None and not {
+        "rack", "rack_id", "cabinet", "cabinet_id"
+    } & set(update_fields):
+        return
+    if not instance.floor_tiles.exists():
+        return
+    old = sender.objects.filter(pk=instance.pk).values_list("rack_id", "cabinet_id").first()
+    instance._off_plans = old is not None and not any(old)
+
+
+def _device_went_in(sender, instance, **kwargs):
+    if not getattr(instance, "_off_plans", False):
+        return
+    instance._off_plans = False
+    put_in(instance, instance.rack or instance.cabinet)
+
+
+def put_in(device, where) -> None:
+    """Take ``device`` off every plan it is placed on, now that it is in the
+    rack or cabinet ``where``. A tile with a type of its own stays as that,
+    linked to nothing."""
+    from audit.context import cause
+
+    with cause(f"{device.name} was put in {where}"):
+        for t in device.floor_tiles.all():
+            if t.tile_type_id is None:
+                t.delete()
+                continue
+            t.device = None
+            t.link_kind = ""
+            t.save(update_fields=["device", "link_kind", "updated_at"])
+
+
+def connect_signals() -> None:
+    from django.db.models.signals import post_save, pre_delete, pre_save
+
+    from .models import Device, FloorPlanTray
 
     pre_delete.connect(_tray_going, sender=FloorPlanTray, dispatch_uid="mounting.tray_going")
+    pre_save.connect(_device_going_in, sender=Device, dispatch_uid="mounting.device_going_in")
+    post_save.connect(_device_went_in, sender=Device, dispatch_uid="mounting.device_went_in")

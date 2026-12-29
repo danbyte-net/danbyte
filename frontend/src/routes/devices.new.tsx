@@ -166,6 +166,14 @@ function NewDevicePage() {
               : nav({ to: "/devices" })
           }
           onSaved={(d, opts) => {
+            if (opts?.place) {
+              void nav({
+                to: "/floorplans/$id",
+                params: { id: opts.place.planId },
+                search: { place: d.id, mounting: opts.place.mount },
+              })
+              return
+            }
             if (opts?.send) {
               // Straight on to Send to site.
               nav({

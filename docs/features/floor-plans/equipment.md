@@ -93,6 +93,8 @@ down on a wall or the side of a tray, up towards its front under a ceiling or a 
 - To have new tiles mounted from the start, set **Default mounting** on the device role or the tile
   type.
 
+You can also set it on the device's own form, see [Place a device in a room](../../dcim/devices.md#room).
+
 A device on a tray follows when the tray moves or gets another height. When the tray is deleted, the
 device hangs from the ceiling at the same height.
 

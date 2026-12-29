@@ -47,6 +47,7 @@ import {
 import { allSites, useDefaultSite } from "@/lib/use-working-site"
 import { useDeliveryDestinations } from "@/components/send-to-site-dialog"
 import type {
+  FloorTileMount,
   NeighborDetail,
   NeighborPrefill,
   ResolvedPathways,
@@ -98,6 +99,11 @@ import {
 } from "@/components/neighbors/connection-section"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { DeviceCabinetFields } from "@/components/device-cabinet-fields"
+import {
+  DeviceRoomFields,
+  MountRefused,
+  useRoomMounting,
+} from "@/components/device-room-fields"
 import { RackPicker } from "@/components/rack-picker"
 import { RackPlacement } from "@/components/rack-placement"
 import { unitOptions as unitOptionsOf } from "@/lib/rack-placement"
@@ -179,8 +185,9 @@ export interface DeviceFormProps {
    * absent by design, so they start blank; type/role/site/etc. are pre-filled.
    * Distinct from `device` so this still POSTs a new device. */
   clone?: Partial<Device>
-  /** `send`: the Send to site box was ticked. */
-  onSaved: (d: Device, opts?: { send?: boolean }) => void
+  /** `send`: the Send to site box was ticked. `place`: the plan to place the
+   * device on next, picked on the Room tab. */
+  onSaved: (d: Device, opts?: { send?: boolean; place?: DevicePlaceOn }) => void
   /** After a name range (`sw-[1-10]`) created several devices at once. */
   onSavedMany?: (r: DeviceBulkCreateResult) => void
   onCancel: () => void
@@ -197,6 +204,12 @@ export interface DeviceFormProps {
   /** Create only: the address this one device is for. Saving gives it the
    * address, with the services on it. */
   addressId?: string
+}
+
+/** The floor plan a saved device goes to, and how it is mounted there. */
+export interface DevicePlaceOn {
+  planId: string
+  mount: FloorTileMount
 }
 
 /** The form's own field values, by state name. */
@@ -333,10 +346,11 @@ export function DeviceForm({
   // The rack's 0U channel it sits in, by key (api.rack_pathways); null
   // until picked - the saved one stands.
   const [channelKey, setChannelKey] = useState<string | null>(null)
-  // A cabinet's DIN rail instead of a rack (#277): picking either clears
-  // the other. The tabs only choose which one the section shows.
-  const [mountIn, setMountIn] = useState<"rack" | "cabinet">(
-    device?.cabinet || initial?.cabinetId ? "cabinet" : "rack"
+  // A cabinet's DIN rail instead of a rack (#277), or a place in the room
+  // on a floor plan: picking one clears the others. The tabs only choose
+  // which one the section shows; null until one is, see `mountTab`.
+  const [mountIn, setMountIn] = useState<"rack" | "cabinet" | "room" | null>(
+    null
   )
   const [cabinetId, setCabinetId] = useState<string | null>(
     device?.cabinet?.id ?? initial?.cabinetId ?? null
@@ -449,7 +463,7 @@ export function DeviceForm({
     )
     setMountSpan(device.mount_span_u != null ? String(device.mount_span_u) : "")
     setEarPosition(device.ear_position ?? "")
-    setMountIn(device.cabinet ? "cabinet" : "rack")
+    setMountIn(null)
     setCabinetId(device.cabinet?.id ?? null)
     setRailId(device.din_rail?.id ?? null)
     setDinOffset(
@@ -484,76 +498,6 @@ export function DeviceForm({
     setIcon(device.icon ?? "")
     reset()
   }, [device, reset])
-
-  // Every field's value and setter, by name: what a draft holds and restores.
-  const draftFields: Record<string, readonly [unknown, (v: never) => void]> = {
-    name: [name, setName],
-    deviceTypeId: [deviceTypeId, setDeviceTypeId],
-    siteId: [siteId, setSiteId],
-    roleId: [roleId, setRoleId],
-    platformId: [platformId, setPlatformId],
-    configTemplateId: [configTemplateId, setConfigTemplateId],
-    localData: [localData, setLocalData],
-    statusId: [statusId, setStatusId],
-    serial: [serial, setSerial],
-    assetTag: [assetTag, setAssetTag],
-    softwareVersion: [softwareVersion, setSoftwareVersion],
-    warrantyEnd: [warrantyEnd, setWarrantyEnd],
-    expectedOn: [expectedOn, setExpectedOn],
-    orderRef: [orderRef, setOrderRef],
-    description: [description, setDescription],
-    rackId: [rackId, setRackId],
-    position: [position, setPosition],
-    face: [face, setFace],
-    side: [side, setSide],
-    mount: [mount, setMount],
-    mountOffset: [mountOffset, setMountOffset],
-    mountSpan: [mountSpan, setMountSpan],
-    earPosition: [earPosition, setEarPosition],
-    channelKey: [channelKey, setChannelKey],
-    mountIn: [mountIn, setMountIn],
-    cabinetId: [cabinetId, setCabinetId],
-    railId: [railId, setRailId],
-    dinOffset: [dinOffset, setDinOffset],
-    tagIds: [tagIds, setTagIds],
-    customFields: [customFields, setCustomFields],
-    comments: [comments, setComments],
-    prtgSync: [prtgSync, setPrtgSync],
-    prtgHost: [prtgHost, setPrtgHost],
-    locationId: [locationId, setLocationId],
-    roomId: [roomId, setRoomId],
-    clusterId: [clusterId, setClusterId],
-    airflow: [airflow, setAirflow],
-    coolingMethod: [coolingMethod, setCoolingMethod],
-    widthMm: [widthMm, setWidthMm],
-    heightMm: [heightMm, setHeightMm],
-    depthMm: [depthMm, setDepthMm],
-    portLabels: [portLabels, setPortLabels],
-    latitude: [latitude, setLatitude],
-    longitude: [longitude, setLongitude],
-    vcId: [vcId, setVcId],
-    vcPosition: [vcPosition, setVcPosition],
-    vcPriority: [vcPriority, setVcPriority],
-    stationId: [stationId, setStationId],
-    stationSlot: [stationSlot, setStationSlot],
-    topologyCard: [topologyCard, setTopologyCard],
-    photoSize: [photoSize, setPhotoSize],
-    portName: [portName, setPortName],
-    icon: [icon, setIcon],
-  }
-  useImperativeHandle(handle, () => ({
-    snapshot: () =>
-      Object.fromEntries(Object.entries(draftFields).map(([k, [v]]) => [k, v])),
-  }))
-  // Lay a draft over the device once, after the effect above seeded it.
-  const draftApplied = useRef(false)
-  useEffect(() => {
-    if (!draft || draftApplied.current) return
-    draftApplied.current = true
-    for (const [k, v] of Object.entries(draft))
-      if (Object.hasOwn(draftFields, k)) draftFields[k][1](v as never)
-    // The setters are stable; this runs once per draft.
-  }, [draft])
 
   const types = useQuery({
     queryKey: ["device-types-picker"],
@@ -713,6 +657,109 @@ export function DeviceForm({
     ? inheritedCardLines(cardConfig.data, role?.slug)
     : null
 
+  // The Room tab: where it stands on a floor plan (device-room-fields.tsx).
+  const wasIn = device?.rack ?? device?.cabinet
+  const room = useRoomMounting({
+    device,
+    siteId,
+    suggested: role?.default_mount || "floor",
+    wasIn: wasIn?.name ?? null,
+    leaves: wasIn
+      ? null
+      : rackId
+        ? (racks.data?.results.find((r) => r.id === rackId)?.name ?? "a rack")
+        : cabinetId
+          ? (cabinet.data?.name ?? "a cabinet")
+          : null,
+    cantPlace: isPlanning
+      ? "A planned change can't change a floor plan."
+      : isRange
+        ? "Create the devices first, then place them there."
+        : null,
+  })
+  // The tab that opens: where the device is, else the room when it stands
+  // on a plan or its role hangs on something.
+  const mountTab =
+    mountIn ??
+    (cabinetId
+      ? "cabinet"
+      : rackId
+        ? "rack"
+        : room.placed || role?.default_mount
+          ? "room"
+          : "rack")
+
+  // Every field's value and setter, by name: what a draft holds and restores.
+  const draftFields: Record<string, readonly [unknown, (v: never) => void]> = {
+    name: [name, setName],
+    deviceTypeId: [deviceTypeId, setDeviceTypeId],
+    siteId: [siteId, setSiteId],
+    roleId: [roleId, setRoleId],
+    platformId: [platformId, setPlatformId],
+    configTemplateId: [configTemplateId, setConfigTemplateId],
+    localData: [localData, setLocalData],
+    statusId: [statusId, setStatusId],
+    serial: [serial, setSerial],
+    assetTag: [assetTag, setAssetTag],
+    softwareVersion: [softwareVersion, setSoftwareVersion],
+    warrantyEnd: [warrantyEnd, setWarrantyEnd],
+    expectedOn: [expectedOn, setExpectedOn],
+    orderRef: [orderRef, setOrderRef],
+    description: [description, setDescription],
+    rackId: [rackId, setRackId],
+    position: [position, setPosition],
+    face: [face, setFace],
+    side: [side, setSide],
+    mount: [mount, setMount],
+    mountOffset: [mountOffset, setMountOffset],
+    mountSpan: [mountSpan, setMountSpan],
+    earPosition: [earPosition, setEarPosition],
+    channelKey: [channelKey, setChannelKey],
+    mountIn: [mountIn, setMountIn],
+    room: [room.picks, room.setPicks],
+    cabinetId: [cabinetId, setCabinetId],
+    railId: [railId, setRailId],
+    dinOffset: [dinOffset, setDinOffset],
+    tagIds: [tagIds, setTagIds],
+    customFields: [customFields, setCustomFields],
+    comments: [comments, setComments],
+    prtgSync: [prtgSync, setPrtgSync],
+    prtgHost: [prtgHost, setPrtgHost],
+    locationId: [locationId, setLocationId],
+    roomId: [roomId, setRoomId],
+    clusterId: [clusterId, setClusterId],
+    airflow: [airflow, setAirflow],
+    coolingMethod: [coolingMethod, setCoolingMethod],
+    widthMm: [widthMm, setWidthMm],
+    heightMm: [heightMm, setHeightMm],
+    depthMm: [depthMm, setDepthMm],
+    portLabels: [portLabels, setPortLabels],
+    latitude: [latitude, setLatitude],
+    longitude: [longitude, setLongitude],
+    vcId: [vcId, setVcId],
+    vcPosition: [vcPosition, setVcPosition],
+    vcPriority: [vcPriority, setVcPriority],
+    stationId: [stationId, setStationId],
+    stationSlot: [stationSlot, setStationSlot],
+    topologyCard: [topologyCard, setTopologyCard],
+    photoSize: [photoSize, setPhotoSize],
+    portName: [portName, setPortName],
+    icon: [icon, setIcon],
+  }
+  useImperativeHandle(handle, () => ({
+    snapshot: () =>
+      Object.fromEntries(Object.entries(draftFields).map(([k, [v]]) => [k, v])),
+  }))
+  // Lay a draft over the device once, after the effect above seeded it.
+  const draftApplied = useRef(false)
+  useEffect(() => {
+    if (!draft || draftApplied.current) return
+    draftApplied.current = true
+    for (const [k, v] of Object.entries(draft))
+      if (Object.hasOwn(draftFields, k)) draftFields[k][1](v as never)
+    // The setters are stable; this runs once per draft.
+  }, [draft])
+
   const clearRack = () => {
     setRackId(null)
     setPosition("")
@@ -730,22 +777,37 @@ export function DeviceForm({
   const pickRack = (v: string | null) => {
     setRackId(v)
     setPosition("") // stale unit numbers don't carry across racks
-    if (v) clearCabinet()
+    setMountIn("rack")
+    if (v) {
+      clearCabinet()
+      room.setPlanId(null)
+    }
   }
   const pickCabinet = (v: string | null) => {
     setCabinetId(v)
     // A rail and an offset belong to the cabinet they were picked in.
     setRailId(null)
     setDinOffset("")
+    setMountIn("cabinet")
     if (v) {
       clearRack()
+      room.setPlanId(null)
       fillSite.current = true
+    }
+  }
+  const pickPlan = (v: string | null) => {
+    room.setPlanId(v)
+    setMountIn("room")
+    if (v) {
+      clearRack()
+      clearCabinet()
     }
   }
   const pickSite = (v: string | null) => {
     setSiteId(v)
     // A cabinet at another site can't hold the device any more.
     if (v && cabinetSite && v !== cabinetSite) clearCabinet()
+    if (v !== siteId) room.setPlanId(null)
   }
 
   // ─── Rack placement derived state ────────────────────────────────────────
@@ -926,6 +988,8 @@ export function DeviceForm({
         // Only while PRTG is on: the field is not shown otherwise.
         ...(prtgOn ? { prtg_sync: prtgSync, prtg_host: prtgHost.trim() } : {}),
       }
+      // The mounting first: refused, nothing is saved yet.
+      if (!isPlanning) await room.commit()
       if (isRange && !isPlanning) {
         // One request, all or nothing: the server makes every name, and
         // gives each the groups and profiles picked here.
@@ -1011,10 +1075,20 @@ export function DeviceForm({
         setWarrantyEnd("")
         return
       }
-      onSaved(saved, { send: sendAfter && canSendAfter })
+      onSaved(saved, {
+        send: sendAfter && canSendAfter,
+        ...(room.placeOn
+          ? { place: { planId: room.placeOn, mount: room.mount } }
+          : {}),
+      })
     },
     onError: (err) => {
       if (err.message === LOCAL_DATA_INVALID) return
+      if (err instanceof MountRefused) {
+        setMountIn("room")
+        toast.error(err.message)
+        return
+      }
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },
@@ -1465,11 +1539,18 @@ export function DeviceForm({
               items={[
                 { value: "rack", label: "Rack" },
                 { value: "cabinet", label: "Cabinet" },
+                { value: "room", label: "Room" },
               ]}
-              value={mountIn}
+              value={mountTab}
               onValueChange={setMountIn}
             />
-            {mountIn === "cabinet" ? (
+            {mountTab === "room" ? (
+              <DeviceRoomFields
+                room={room}
+                siteName={sites.options.find((s) => s.id === siteId)?.name}
+                onPickPlan={pickPlan}
+              />
+            ) : mountTab === "cabinet" ? (
               <DeviceCabinetFields
                 name={name}
                 siteId={siteId}
@@ -1665,6 +1746,11 @@ export function DeviceForm({
                 )}
               </>
             )}
+            {mountTab !== "room" && room.leaves && room.placed && (
+              <p className="text-sm text-muted-foreground">
+                Saving takes it off the floor plan.
+              </p>
+            )}
           </FormSection>
 
           <FormSection title="Stack membership" card>
@@ -1825,7 +1911,7 @@ export function DeviceForm({
         value={customFields}
         onChange={setCustomFields}
       />
-      {canSendAfter && (
+      {canSendAfter && !room.placeOn && (
         <FormCheckbox
           label="Send to another site"
           checked={sendAfter}
@@ -1843,14 +1929,16 @@ export function DeviceForm({
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={
-          isEdit
-            ? "Save changes"
-            : isRange
-              ? `Create ${rangeNames.length} devices`
-              : "Create device"
+          room.placeOn
+            ? "Save and place on plan"
+            : isEdit
+              ? "Save changes"
+              : isRange
+                ? `Create ${rangeNames.length} devices`
+                : "Create device"
         }
         secondary={
-          isEdit || single ? undefined : (
+          isEdit || single || room.placeOn ? undefined : (
             <Button
               type="button"
               variant="outline"

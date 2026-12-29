@@ -1,6 +1,9 @@
 """Devices on a floor plan that hang on a wall, the ceiling or a tray
 (api/mounting.py): what may go together, the worked-out height, trays moved
 and deleted, copies of the plan, and the cable length at that end."""
+from django.contrib.auth import get_user_model
+
+from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
 
 from . import floor_plan_snapshots as snaps
@@ -18,6 +21,8 @@ from .models import (
 )
 from .mounting import moved_with_tray, nearest_on
 from .tests_floorplan_cable_paths import _Plan
+
+User = get_user_model()
 
 
 class _Mounted(_Plan):
@@ -318,3 +323,113 @@ class PlanTests(_Mounted):
         self.on_tray(mount_drop_mm=200)
         self.tile.refresh_from_db()
         self.assertEqual(_mounting(self.tile), "OH-1, 2500 mm")
+
+
+class DeviceFormMountingTests(_Mounted):
+    """What the device form asks and writes: where the device is placed, its
+    mounting through the plan, and the tile once it goes into a rack."""
+
+    def as_user(self, *grants):
+        user = User.objects.create_user("eve", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        for slug, actions, sites in grants:
+            perm = ObjectPermission.objects.create(
+                name=f"{slug}-{'-'.join(actions)}", object_types=[slug], actions=list(actions),
+            )
+            perm.users.add(user)
+            perm.tenants.add(self.tenant)
+            perm.sites.set(sites)
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+
+    def placed(self):
+        r = self.client.get(f"/api/floor-plan-tiles/?device={self.ap.id}")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()["results"]
+
+    def save(self, **body):
+        return self.client.post(
+            f"/api/floor-plans/{self.plan.id}/bulk/",
+            {"tiles": {"update": [{"id": str(self.tile.id), **body}]}}, format="json",
+        )
+
+    def test_a_refusal_names_the_field(self):
+        r = self.save(mount="ceiling", mount_drop_mm=3500)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("mount_drop_mm", r.json())
+
+    def test_changing_the_plan_is_what_it_takes(self):
+        view = ("view",)
+        self.as_user(("device", ("view", "change"), []), ("floorplan", view, []),
+                     ("floorplantile", view, []))
+        self.assertEqual(len(self.placed()), 1)
+        self.assertEqual(self.save(mount="ceiling").status_code, 403)
+        plan = self.client.get(f"/api/floor-plans/{self.plan.id}/").json()
+        self.assertFalse(plan["permissions"]["change"])
+        # The device itself still saves.
+        r = self.client.patch(f"/api/devices/{self.ap.id}/", {"serial_number": "S1"},
+                              format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.tile.refresh_from_db()
+        self.assertEqual(self.tile.mount, "floor")
+
+    def test_with_the_plan_it_is_written_and_logged(self):
+        from audit.models import ChangeLogEntry
+
+        self.as_user(("floorplan", ("view", "change"), []), ("floorplantile", ("view",), []))
+        self.assertEqual(self.save(mount="ceiling").status_code, 200)
+        self.tile.refresh_from_db()
+        self.assertEqual(self.tile.mount, "ceiling")
+        self.assertTrue(ChangeLogEntry.objects.filter(
+            object_id=str(self.tile.pk), user_name="eve").exists())
+
+    def test_a_plan_at_another_site_or_tenant_is_out_of_reach(self):
+        other = Site.objects.create(tenant=self.tenant, name="RTM")
+        self.as_user(("floorplan", ("view", "change"), [other]), ("device", ("view",), []),
+                     ("floorplantile", ("view",), []))
+        self.assertEqual(self.save(mount="ceiling").status_code, 404)
+        t2 = Tenant.objects.create(org=self.org, name="T2", slug="t2")
+        self.plan.tenant = t2
+        self.plan.save()
+        User.objects.filter(username="eve").update(is_superuser=True)
+        self.assertEqual(self.save(mount="ceiling").status_code, 404)
+        self.assertEqual(self.placed(), [])
+
+    def test_a_plan_the_reader_may_not_view_is_not_named(self):
+        self.as_user(("device", ("view",), []), ("floorplantile", ("view",), []))
+        self.assertEqual(self.placed(), [])
+
+    def test_a_device_put_in_a_rack_leaves_the_plan(self):
+        from audit.models import ChangeLogEntry
+
+        self.as_user(("device", ("view", "change"), []), ("rack", ("view",), []))
+        r = self.client.patch(f"/api/devices/{self.ap.id}/",
+                              {"rack_id": str(self.rack_a.id)}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(self.ap.floor_tiles.exists())
+        self.assertTrue(ChangeLogEntry.objects.filter(
+            object_id=str(self.tile.pk), action="delete").exists())
+
+    def test_a_tile_with_a_type_stays_without_its_device(self):
+        kind = FloorTileType.objects.create(tenant=self.tenant, name="AP", slug="ap")
+        self.tile.tile_type = kind
+        self.tile.save()
+        self.ap.rack = self.rack_a
+        self.ap.save()
+        self.tile.refresh_from_db()
+        self.assertEqual((self.tile.device_id, self.tile.link_kind), (None, ""))
+
+    def test_other_edits_leave_the_tile_alone(self):
+        self.ap.serial_number = "S2"
+        self.ap.save()
+        self.assertTrue(self.ap.floor_tiles.exists())
+        # Drawn on its own although it is in a rack: an edit keeps it.
+        self.ap.rack = self.rack_a
+        self.ap.save()
+        FloorPlanTile.objects.create(
+            floor_plan=self.plan, x=8, y=8, device=self.ap, link_kind="device")
+        self.ap.position = 3
+        self.ap.save()
+        self.assertTrue(self.ap.floor_tiles.exists())
