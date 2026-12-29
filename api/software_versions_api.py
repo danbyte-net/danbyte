@@ -25,6 +25,7 @@ from rest_framework.response import Response
 
 from auth_api import rbac, working_site
 
+from . import software_target
 from .models import Device, DeviceRole, Platform, Site, VirtualMachine
 from .software_versions import version_sort_key
 from .views import _get_active_tenant
@@ -111,7 +112,8 @@ def _facets(tenant, visible) -> dict:
     responses=OpenApiResponse(
         response=OpenApiTypes.OBJECT,
         description="{results: [{platform: {id, name, target_version} | null, version, "
-                    "devices, virtual_machines, on_target: bool | null, sources: "
+                    "devices, virtual_machines, on_target: bool | null, on_target_count, "
+                    "off_target_count, sources: "
                     "{manual, snmp, virtualization, oxidized, import, none}}], "
                     "facets: {site, platform, role: [{id, name, count}]}}",
     ),
@@ -135,8 +137,9 @@ def software_versions_summary(request):
         for q in wanted:
             qs = qs.filter(q)
         grouped = (
-            qs.order_by()
-            .values("platform_id", "software_version", "software_version_source")
+            software_target.annotate(qs).order_by()
+            .values("platform_id", "software_version", "software_version_source",
+                    "_software_target")
             .annotate(n=Count("pk"))
         )
         for r in grouped:
@@ -144,8 +147,12 @@ def software_versions_summary(request):
             row = rows.setdefault((pid, r["software_version"]), {
                 "platform_ref": pid, "version": r["software_version"],
                 "devices": 0, "virtual_machines": 0, "sources": {},
+                "on_target_count": 0, "off_target_count": 0,
             })
             row[key] += r["n"]
+            state = software_target.state_for(r["software_version"], r["_software_target"])
+            if state != "unknown":
+                row[f"{state}_target_count"] += r["n"]
             source = r["software_version_source"] or "none"
             row["sources"][source] = row["sources"].get(source, 0) + r["n"]
 
@@ -164,7 +171,11 @@ def software_versions_summary(request):
                 if p else None
             ),
             **row,
-            "on_target": (row["version"] == target) if row["version"] and target else None,
+            # Null when no object of the row has a target.
+            "on_target": (
+                row["off_target_count"] == 0
+                if row["on_target_count"] or row["off_target_count"] else None
+            ),
         })
     results.sort(key=lambda r: (
         r["platform"] is None,

@@ -545,7 +545,7 @@ SOFTWARE_TARGET_PARAMETER = OpenApiParameter(
     location=OpenApiParameter.QUERY,
     enum=["on", "off", "unknown"],
     description=(
-        "Software version against the platform's target version: `on` (equal), "
+        "Software version against the version it should run: `on` (equal), "
         "`off` (differs), `unknown` (no version recorded, or no target)."
     ),
 )
@@ -4765,6 +4765,12 @@ def _device_rows(*, one: bool = False, counts: bool = False):
             ),
         ),
         SOFTWARE_TARGET_PARAMETER,
+        OpenApiParameter(
+            name="effective_platform",
+            type=OpenApiTypes.UUID,
+            location=OpenApiParameter.QUERY,
+            description="Devices with this platform, or with none and a device type that has it.",
+        ),
         *SOFTWARE_VERSION_PARAMETERS,
     ]),
 )
@@ -5774,6 +5780,10 @@ class DeviceViewSet(
             qs = support_coverage.apply_device_filter(qs, self.request)
             # ?software_target=on|off|unknown (#395).
             qs = software_target.apply_filter(qs, self.request)
+            # ?effective_platform= - its own platform, else its type's.
+            effective = _uuid_param(self.request.query_params, "effective_platform")
+            if effective:
+                qs = qs.filter(software_target.runs_q(Device, effective))
             # ?software_version= / ?software_version_source= (#451).
             qs = software_versions.apply_list_filters(qs, self.request)
             # ?prtg=linked|unlinked|up|degraded|down|unknown - the PRTG roll-up.

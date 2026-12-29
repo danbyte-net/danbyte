@@ -3099,6 +3099,24 @@ def _platform_lifecycle(platform, context) -> dict:
     }
 
 
+#: The ``software_target`` shape on devices and VMs (#395).
+SOFTWARE_TARGET_SCHEMA = inline_serializer("SoftwareTarget", {
+    "version": serializers.CharField(),
+    "state": serializers.ChoiceField(choices=["on", "off", "unknown"]),
+    "platform": inline_serializer("SoftwareTargetPlatform", {
+        "id": serializers.UUIDField(), "name": serializers.CharField(),
+    }),
+    "matches": serializers.ListField(
+        child=serializers.ChoiceField(choices=["device_type", "role", "site"])),
+}, allow_null=True)
+
+
+def _software_target(serializer, obj) -> dict | None:
+    from .software_target import payload
+
+    return payload(obj, serializer.context)
+
+
 #: The ``vulnerabilities`` shape on device and VM table rows (#451).
 VULNERABILITIES_SCHEMA = inline_serializer("HostVulnerabilities", {
     "open": serializers.IntegerField(),
@@ -4028,6 +4046,8 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
     role = serializers.SerializerMethodField()
     platform = serializers.SerializerMethodField()
     effective_platform = serializers.SerializerMethodField()
+    # The version it should run, whether it does, and which target says so.
+    software_target = serializers.SerializerMethodField()
     # Model property: the device's own airflow, else its type's default.
     effective_airflow = serializers.CharField(read_only=True)
     # Model property: the device's own cooling method, else its type's, else
@@ -4249,6 +4269,10 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         from .led_state import locate_state
 
         return locate_state(obj, timezone.now())
+
+    @extend_schema_field(SOFTWARE_TARGET_SCHEMA)
+    def get_software_target(self, obj):
+        return _software_target(self, obj)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_effective_platform(self, obj):
@@ -5001,7 +5025,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                   "image_ports",
                   "config_template", "config_template_id", "local_context_data",
                   "status", "status_id",  "serial_number", "asset_tag",
-                  "software_version", "software_version_seen_at",
+                  "software_version", "software_target", "software_version_seen_at",
                   "software_version_source",
                   "warranty_end", "expected_on", "arrival", "order_ref",
                   "coverage", "lifecycle_next", "vulnerabilities",
@@ -8408,6 +8432,11 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
     cluster = ClusterMiniSerializer(read_only=True)
     #: What the PRTG plan made of a save that changed prtg_sync; else null.
     prtg_plan = serializers.SerializerMethodField()
+    software_target = serializers.SerializerMethodField()
+
+    @extend_schema_field(SOFTWARE_TARGET_SCHEMA)
+    def get_software_target(self, obj):
+        return _software_target(self, obj)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_prtg_plan(self, obj):
@@ -8676,7 +8705,7 @@ class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixi
                   "intended", "represents_device", "represents_device_id",
                   "vmid", "cpu_type", "sockets", "image", "storage",
                   "hypervisor_options", "missing_since", "local_context_data",
-                  "software_version", "software_version_seen_at",
+                  "software_version", "software_target", "software_version_seen_at",
                   "software_version_source",
                   "interface_count", "disk_count", "service_count",
                   "certificate_count", "routing_count", "install_count",
