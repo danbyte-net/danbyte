@@ -1,5 +1,6 @@
 import {
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -61,12 +62,18 @@ import {
 import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
 import { BEND_BY_DIA, layDiameterM, layTrays, mediumOf } from "./tray-lay"
 import type { CableLay, RoomLay, TrayCable } from "./tray-lay"
-import { MergedCables, thinPoints } from "./cable-tubes-3d"
+import {
+  GUESS_OPACITY,
+  GUESS_WIDTH,
+  MergedCables,
+  thinPoints,
+} from "./cable-tubes-3d"
 import type { CableTube } from "./cable-tubes-3d"
 import { isMounted, nearestOn } from "../floorplan/mounting"
 import { mountedLead } from "./mount-cable"
 import { rackWayExits } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
+import { useDrawnLoops } from "./natural-cables"
 import type { TracePart } from "./trace-path"
 import { useTracedCables } from "./trace-store"
 import type { TraceStore } from "./trace-store"
@@ -688,11 +695,12 @@ export function cableRun(
   )
     return null
   const { A, B, ends } = endsOf(scene, sites, cp, cords, exits)
-  // A drawn cord's minimum bend - the length the cable's label names,
-  // else the cord's - at the model's scale.
+  // The cable's own or its type's smallest bend, else a drawn cord's - the
+  // length the cable's label names, else the cord's - at the model's scale.
   const drawn = runCable(ends[0], ends[1])
   const bend = drawn ? bendMm(drawn.cable, cp.label) : null
-  const minBend = drawn && bend ? (bend / 1000) * drawn.scale : 0
+  const minBend =
+    ownBendM(cp) ?? (drawn && bend ? (bend / 1000) * drawn.scale : 0)
   const faces: CableRun["faces"] = [endFacing(scene, A), endFacing(scene, B)]
   const fillet = (pts: Vec3[], r: number): CableRun => ({
     points: minBend > 0 ? roundCorners(pts, minBend, r) : filletPath(pts, r),
@@ -820,6 +828,11 @@ export function cableRun(
   return fillet(pts, 0.12)
 }
 
+/** The smallest radius the cable or its type says it may bend in (m). */
+function ownBendM(cp: FloorPlanCablePath): number | undefined {
+  return cp.min_bend_mm ? cp.min_bend_mm / 1000 : undefined
+}
+
 /** How a cable's middle rests on the tray's wires. */
 const TRAY_SIZE = {
   // Inside the wires of its sides.
@@ -920,6 +933,7 @@ export function layRoom(
     ways.push({
       id: cp.id,
       dia: layDiameterM(cp.type, cp.outer_diameter_mm) * scale,
+      bend: ownBendM(cp),
       medium: mediumOf(cp.type),
       way,
       trayIds: cp.tray_ids,
@@ -1285,7 +1299,15 @@ export function CablesLayer({
   const shown = useRef(true)
   const invalidate = useThree((s) => s.invalidate)
   const tubes = look !== "lines"
-  const cull = !tubes && runs.length > MOTION_CULL_LIMIT
+  // A near rack draws its short patches itself, hanging (cable-loops-3d).
+  // Deferred: a hall's racks get theirs one after another, and the loops
+  // fade in meanwhile.
+  const loops = useDeferredValue(useDrawnLoops())
+  const rest = useMemo(
+    () => (loops.size ? runs.filter(({ cp }) => !loops.has(cp.id)) : runs),
+    [runs, loops]
+  )
+  const cull = !tubes && rest.length > MOTION_CULL_LIMIT
   // Kept per run, so that one cord coming in builds one tube again.
   const made = useRef(
     new WeakMap<CableRun, { scale: number; tube: CableTube }>()
@@ -1293,7 +1315,7 @@ export function CablesLayer({
   const cableTubes = useMemo(
     () =>
       tubes
-        ? runs.map(({ cp, run }) => {
+        ? rest.map(({ cp, run }) => {
             const has = made.current.get(run)
             if (has?.scale === scale) return has.tube
             const tube = runTube(cp, run, scale)
@@ -1301,13 +1323,22 @@ export function CablesLayer({
             return tube
           })
         : [],
-    [tubes, runs, scale]
+    [tubes, rest, scale]
   )
+  const [sure, guesses] = useMemo(() => {
+    const guessed = new Set(
+      rest.flatMap(({ cp, run }) => (isGuess(cp, run) ? [cp.id] : []))
+    )
+    return [
+      cableTubes.filter((t) => !guessed.has(t.cableId)),
+      cableTubes.filter((t) => guessed.has(t.cableId)),
+    ]
+  }, [rest, cableTubes])
   const hidden = useMemo(
     () => new Set([...traced, ...(selectedId ? [selectedId] : [])]),
     [traced, selectedId]
   )
-  usePutTraced(store, traced, runs, scale)
+  usePutTraced(store, traced, rest, scale)
   // While a cable is traced, everything else steps back.
   const dim = dimOthers || traced.size > 0
   useFrame(() => {
@@ -1324,8 +1355,19 @@ export function CablesLayer({
     <>
       {tubes && (
         <MergedCables
-          tubes={cableTubes}
+          tubes={sure}
           bundles={lay.bundles}
+          hidden={hidden}
+          xray={xray}
+          dim={dim ? DIM_OPACITY : null}
+          order={xray ? XRAY_CABLE_ORDER : 0}
+          onSelect={onSelect}
+        />
+      )}
+      {tubes && guesses.length > 0 && (
+        <MergedCables
+          tubes={guesses}
+          guess
           hidden={hidden}
           xray={xray}
           dim={dim ? DIM_OPACITY : null}
@@ -1335,7 +1377,7 @@ export function CablesLayer({
       )}
       <group ref={group}>
         {!tubes &&
-          runs.map(({ cp, run }) =>
+          rest.map(({ cp, run }) =>
             hidden.has(cp.id) ? null : (
               <CableLine
                 key={cp.id}
@@ -1344,6 +1386,7 @@ export function CablesLayer({
                 scale={scale}
                 xray={xray}
                 dim={dim}
+                guess={isGuess(cp, run)}
                 onClick={() => onSelect(cp.id)}
               />
             )
@@ -1406,6 +1449,15 @@ function runJacket(
   return { radius, pitch: 0, count: 1 }
 }
 
+/** Nobody recorded its route and no tray holds it: from rack to rack
+ * through the air is only a guess. */
+export function isGuess(
+  cp: Pick<FloorPlanCablePath, "path" | "a_tiles" | "b_tiles">,
+  run: Pick<CableRun, "laid">
+): boolean {
+  return !cp.path && !run.laid && cp.a_tiles[0] !== cp.b_tiles[0]
+}
+
 function runTube(
   cp: FloorPlanCablePath,
   run: CableRun,
@@ -1454,6 +1506,7 @@ function CableLine({
   scale = 1,
   xray = false,
   dim = false,
+  guess = false,
   onClick,
 }: {
   points: [number, number, number][]
@@ -1462,6 +1515,8 @@ function CableLine({
   xray?: boolean
   /** Another cable is traced: this one steps back. */
   dim?: boolean
+  /** Its route is a guess (`isGuess`). */
+  guess?: boolean
   onClick: () => void
 }) {
   const [hovered, setHovered] = useState(false)
@@ -1469,9 +1524,19 @@ function CableLine({
     <Line
       points={points}
       color={color}
-      lineWidth={(hovered ? 5 : 3.5) * scale}
+      lineWidth={(hovered ? 5 : guess ? 3.5 * GUESS_WIDTH : 3.5) * scale}
       transparent
-      opacity={dim ? DIM_OPACITY : xray ? 0.55 : hovered ? 1 : 0.8}
+      opacity={
+        dim
+          ? DIM_OPACITY
+          : hovered && !xray
+            ? 1
+            : guess && !hovered
+              ? GUESS_OPACITY
+              : xray
+                ? 0.55
+                : 0.8
+      }
       depthTest={!xray}
       depthWrite={!dim}
       renderOrder={xray ? XRAY_CABLE_ORDER : 0}

@@ -125,7 +125,7 @@ describe("usePlanViewPrefs", () => {
         usePlanViewPrefs({ id: "p1", plan, canEdit: true, saveDefaults }),
       { initialProps: { plan: PLAN } }
     )
-    act(() => result.current.setShellMode("cutaway"))
+    act(() => result.current.setViewPref("shell_3d", "cutaway"))
     expect(saveDefaults).toHaveBeenCalledWith({ shell_3d: "cutaway" })
     expect(result.current.shell3d).toBe("cutaway")
     // Another editor's choice, read on a refetch, shows through.

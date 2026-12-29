@@ -4,9 +4,12 @@ import { readCableShape, readCableWaysMode } from "./cable-ways-pref"
 
 describe("the stored cable choices", () => {
   it("fall back to their defaults", () => {
-    expect(readCableShape("natural")).toBe("natural")
-    expect(readCableShape(null)).toBe("straight")
-    expect(readCableShape("curly")).toBe("straight")
+    expect(readCableShape(null)).toBe("natural")
+    expect(readCableShape("curly")).toBe("natural")
     expect(readCableWaysMode(null)).toBe("show")
+  })
+
+  it("keep Straight for who chose it", () => {
+    expect(readCableShape("straight")).toBe("straight")
   })
 })

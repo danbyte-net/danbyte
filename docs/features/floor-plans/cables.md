@@ -94,7 +94,7 @@ Reserved ports, disabled ports and patch panel paths aren't used. When one cable
 
 ## Read the cables on the plan {#seeing-cables-ab-routed-through-the-trays}
 
-Turn on **Display → Cable links (A↔B)**.
+Turn on **Display → Cables → Cables between objects**. **Cable trays** in the same tab shows or hides the trays.
 
 ![Cables between two racks and a cabinet. The legend explains the lines and colors](../../assets/floor-plans/cables.png)
 
@@ -109,10 +109,12 @@ Turn on **Display → Cable links (A↔B)**.
 
 **Color cables by** uses the status, the cable's own color or its medium. The legend shows what is in use
 and how many cables aren't placed. Cables that lie close together are drawn as one line with a count.
-Click it to choose one.
+Click it to choose one. **Bundle parallel runs** turns that off, and **Cable labels** hides the names.
 
 Click a cable to trace it and open its panel, with both ends, the trays and the length. To find it on the
 plan from its own page, use **Trace on map**.
+
+**N cables without a route**, in the corner in 2D and 3D, counts the cables between two tiles with nothing stored. **Document routes…** on it opens [the list](#routing-a-cable) for those who may route them.
 
 Cables you may not see aren't drawn. A tray shows how many are hidden.
 

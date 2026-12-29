@@ -88,6 +88,7 @@ from auth_api.token_api import ApiTokenViewSet
 from auth_api.working_hours import my_working_hours
 from compliance.api import (
     ComplianceRuleViewSet,
+    compliance_config_marks,
     compliance_device_status,
     compliance_object_status,
     compliance_evaluate,
@@ -726,6 +727,8 @@ urlpatterns = [
     path("compliance/installed/", compliance_installed, name="compliance-installed"),
     path("compliance/devices/<uuid:device_id>/", compliance_device_status,
          name="compliance-device-status"),
+    path("compliance/objects/<slug:object_type>/<uuid:pk>/config-marks/",
+         compliance_config_marks, name="compliance-config-marks"),
     path("compliance/objects/<slug:object_type>/<uuid:pk>/", compliance_object_status,
          name="compliance-object-status"),
     path("eol/settings/", eol_settings, name="eol-settings"),

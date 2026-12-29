@@ -305,6 +305,14 @@ def outer_diameter(cable) -> float | None:
     return cable.cable_type.outer_diameter_mm if cable.cable_type_id else None
 
 
+def min_bend(cable) -> float | None:
+    """The cable's own smallest bend, else its type's, else None: then what
+    its connector says counts."""
+    if cable.min_bend_mm is not None:
+        return cable.min_bend_mm
+    return cable.cable_type.min_bend_mm if cable.cable_type_id else None
+
+
 def sizes(cable, user, tenant) -> dict:
     """``{outer_diameter_mm: {value, source}, min_bend_mm: {value, source}}``.
     ``source`` is ``cable``, ``type``, ``cord`` (the 3D cord drawn at one of

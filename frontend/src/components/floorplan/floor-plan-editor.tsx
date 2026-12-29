@@ -67,6 +67,7 @@ import { ConnectCablesPanel, connectable } from "./connect-cables"
 import type { ConnectApply, ConnectSource } from "./connect-cables"
 import { AreaLegend, areaLegendEntries, areaTypesInUse } from "./area-legend"
 import { DocumentRoutesPanel } from "./document-routes-panel"
+import { UnroutedChip } from "./unrouted-chip"
 import { CELL } from "./floor-canvas"
 import type { FloorCanvasApi, FloorCanvasProps } from "./floor-canvas"
 import {
@@ -642,6 +643,27 @@ export function FloorPlanEditor({
     },
     [isDirty, selectTool, setEdit]
   )
+  const openDocRoutes = () => {
+    setPlaceCablesOpen(false)
+    setReroute(null)
+    setDocRoutesOpen(true)
+  }
+  // From the chip too: that panel is 2D's, while editing.
+  const mayRoute =
+    canEdit &&
+    !isDirty &&
+    canDo("cable", "change") &&
+    canDo("floorplancablepath", "add")
+  const goDocRoutes = () => {
+    changeEditing(true)
+    openDocRoutes()
+    if (view3d)
+      void nav({
+        to: "/floorplans/$id",
+        params: { id },
+        search: search.pf ? { pf: search.pf } : {},
+      })
+  }
   const toggleFree = () => {
     if (!plan) return
     if (plan.layout_mode === "free") setSnapOpen(true)
@@ -1456,13 +1478,7 @@ export function FloorPlanEditor({
         onOpenSettings={() => ed.setSettingsOpen(true)}
         onOpenBackground={() => ed.setBackgroundOpen(true)}
         onDocumentRoutes={
-          editing && !view3d && cablePaths.length
-            ? () => {
-                setPlaceCablesOpen(false)
-                setReroute(null)
-                setDocRoutesOpen(true)
-              }
-            : undefined
+          editing && !view3d && cablePaths.length ? openDocRoutes : undefined
         }
         onUpdateStale={
           editing && !view3d && staleIds.length
@@ -1591,6 +1607,18 @@ export function FloorPlanEditor({
               }
             />
           )}
+          {(view3d ? prefs.show3dCables : prefs.showCableLinks) &&
+            (view3d || !docRoutesOpen) && (
+              <UnroutedChip
+                planId={id}
+                cables={drawnCablePaths}
+                onDocument={mayRoute ? goDocRoutes : undefined}
+                raised={
+                  (view3d && ed.show3dHint) ||
+                  (!showObjects && hiddenCount(hidden) > 0)
+                }
+              />
+            )}
           {aligned && (
             <LevelPanel
               stack={stackData}

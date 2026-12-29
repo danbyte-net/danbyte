@@ -20,6 +20,7 @@ from compliance.config_match import (
     TOO_LARGE,
     UNKNOWN,
     Asked,
+    Marks,
     judge,
     lines_of,
     problems,
@@ -416,3 +417,77 @@ class RuleTests(SimpleTestCase):
 
     def test_a_line_twice_counts_once(self):
         self.assertEqual(len(lines_of("a\n b\na\n b\n c")), 3)
+
+
+class MarkTests(SimpleTestCase):
+    """The numbers of the lines a rule fails at."""
+
+    TEXT = ("hostname sw1\n"
+            "interface Gi1\n switchport mode access\n spanning-tree portfast\n!\n"
+            "interface Gi2\n switchport mode access\n!\n"
+            "ip http server\n"
+            "line vty 0 4\n transport input telnet\n")
+
+    def marks(self, text=TEXT, **asked):
+        return judge(text, Asked(**asked)).marks
+
+    def test_lines_that_are_not_allowed(self):
+        m = self.marks(has_not="ip http server\nline vty 0 4\n transport input telnet")
+        self.assertEqual((m.extra, m.under, m.top), ([9, 11], {}, []))
+
+    def test_a_block(self):
+        m = self.marks(has="spanning-tree portfast\nno cdp enable", block="interface *")
+        self.assertEqual([(s.within, s.line) for s in m.texts],
+                         [((), "no cdp enable"), ((), "spanning-tree portfast")])
+        self.assertEqual(m.under, {2: [0], 6: [1, 0]})
+
+    def test_under_a_line_that_is_there(self):
+        m = self.marks(has="line vty 0 4\n transport input ssh")
+        self.assertEqual((m.under, m.top), ({10: [0]}, []))
+        self.assertEqual((m.texts[0].within, m.texts[0].line), ((), "transport input ssh"))
+
+    def test_at_the_top(self):
+        m = self.marks(has="ntp server 192.0.2.1\nline con 0\n logging synchronous")
+        self.assertEqual((m.under, m.top), ({}, [0, 1, 2]))
+        self.assertEqual(m.texts[2].within, ("line con 0",))
+
+    def test_nothing_unless_it_fails(self):
+        self.assertEqual(self.marks(has="hostname sw1"), Marks())
+
+    def test_line_ends(self):
+        for end in ("\r\n", "\r", "\r\r\n"):
+            text = self.TEXT.replace("\n", end)
+            n = 9 if end != "\r\r\n" else 17
+            self.assertEqual(self.marks(text, has_not="ip http server").extra, [n])
+
+    def test_junos(self):
+        braces = ("system {\n    services {\n        ssh;\n        telnet;\n    }\n"
+                  "    name-server [ 192.0.2.1\n        192.0.2.2 ];\n}\n"
+                  "protocols {\n    lldp {\n        interface all {\n        }\n    }\n}\n")
+        for text in (braces, braces.replace("\n", "\r")):
+            m = self.marks(text, has="set system host-name x", has_not=(
+                "set system services telnet\nset protocols lldp interface all\n"
+                "set system name-server *"))
+            self.assertEqual((m.extra, m.under, m.top), ([4, 7, 11], {}, [0]))
+        m = self.marks("set system services ssh\n\nset system services telnet\n",
+                       has_not="set system services telnet")
+        self.assertEqual(m.extra, [3])
+
+    def test_a_key_is_hidden_with_every_line_end(self):
+        key = "-----BEGIN CERTIFICATE-----\nZq8example\n-----END CERTIFICATE-----\n"
+        for end in ("\n", "\r"):
+            a = found(key.replace("\n", end), has_not="Zq8*")
+            self.assertNotIn("Zq8", str(a.extra))
+            self.assertEqual(a.marks.extra, [2])
+
+    def test_a_missing_secret_is_hidden(self):
+        m = self.marks(has="enable secret 9 Zq8example")
+        self.assertNotIn("Zq8", str(m))
+
+    def test_many(self):
+        text = "".join(f"interface Gi{n}\n shutdown\n" for n in range(25_000))
+        start = time.monotonic()
+        m = self.marks(text, has="no cdp enable", has_not="shutdown", block="interface *")
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual((len(m.extra), len(m.under), m.more), (1000, 1000, True))
+        self.assertEqual((m.extra[:2], list(m.under)[:2]), ([2, 4], [1, 3]))

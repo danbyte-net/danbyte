@@ -74,7 +74,7 @@ On the plug, a green band may only go into a switch. In Danbyte the yellow band 
 Stack cables show in a [rack](racks/elevation.md#the-rack-in-3d), in the 3D room, on the stack's page and on the page of a member, where **Stack** draws all members together.
 { #on-the-device-page }
 
-- **Stacks** has **Show**, **Ghost** and **Hide**.
+- **Stack cables**, or **Stacks** on a device's page, has **Show**, **Ghost** and **Hide**.
 - **Cables** lists each cable, such as *1/1 → 2/2*. Click a cable or its row to follow it, and press ++esc++ to stop.
   { #tracing-a-cable }
 - A port with a cable that is only drawn says *derived* on its page. It doesn't count as connected.

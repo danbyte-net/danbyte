@@ -22,6 +22,7 @@ from .cable_routing import length_total
 from .models import (
     Cable,
     CableTermination,
+    CableType,
     CableWay,
     Device,
     DeviceType,
@@ -774,7 +775,29 @@ class SceneTests(_WayBase):
     def cords(self):
         r = self.client.get(f"/api/racks/{self.rack.pk}/scene/")
         self.assertEqual(r.status_code, 200, r.content)
+        alone = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertEqual(alone.status_code, 200, alone.content)
+        self.assertEqual(alone.json(), {"cords": r.json()["cords"]})
         return r.json()["cords"]
+
+    def test_no_cords_of_a_rack_of_another_tenant(self):
+        other = self.tenant.__class__.objects.create(
+            org=self.tenant.org, name="Other cords", slug="other-cords")
+        s = self.client.session
+        s["current_tenant_id"] = str(other.pk)
+        s.save()
+        r = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertEqual(r.status_code, 404, r.content)
+
+    def test_no_cords_of_a_rack_the_reader_may_not_view(self):
+        user = User.objects.create_user("v3", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.pk)
+        s.save()
+        r = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertIn(r.status_code, (403, 404))
 
     def test_the_cables_between_two_ports_of_the_rack(self):
         c = self.cable(self.sw, self.pp)
@@ -789,6 +812,17 @@ class SceneTests(_WayBase):
             {"end": "B", "device": str(self.pp.pk), "port": "eth-l", "kind": "interface"}])
         # A drawing, not a route.
         self.assertFalse(CableWay.objects.exists())
+
+    def test_a_cord_carries_its_own_smallest_bend_or_its_types(self):
+        c = self.cable(self.sw, self.pp)
+        self.assertIsNone(self.cords()[0]["min_bend_mm"])
+        c.cable_type = CableType.objects.create(
+            tenant=self.tenant, name="Thin", medium="cat6", min_bend_mm=18)
+        c.save()
+        self.assertEqual(self.cords()[0]["min_bend_mm"], 18)
+        c.min_bend_mm = 40
+        c.save()
+        self.assertEqual(self.cords()[0]["min_bend_mm"], 40)
 
     def test_cords_only_of_cables_and_devices_the_reader_may_view(self):
         self.cable(self.sw, self.pp)

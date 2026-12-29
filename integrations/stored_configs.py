@@ -37,6 +37,7 @@ from api.views import _get_active_tenant
 from auth_api import rbac
 from auth_api.people_scope import PersonId
 from auth_api.people_scope import current as people_now
+from core.text_id import text_id
 
 from .models import DeviceConfigState, DeviceConfigVersion
 
@@ -244,9 +245,14 @@ class DeviceConfigVersionSerializer(serializers.ModelSerializer):
 class DeviceConfigVersionDetailSerializer(DeviceConfigVersionSerializer):
     """One version with its text."""
 
+    text_id = serializers.SerializerMethodField()
+
     class Meta(DeviceConfigVersionSerializer.Meta):
-        fields = [*DeviceConfigVersionSerializer.Meta.fields, "config"]
+        fields = [*DeviceConfigVersionSerializer.Meta.fields, "config", "text_id"]
         read_only_fields = fields
+
+    def get_text_id(self, obj) -> str:
+        return text_id(obj.tenant_id, obj.config)
 
 
 class _StoredConfigView(APIView):

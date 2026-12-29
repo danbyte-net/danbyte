@@ -11,7 +11,7 @@ import {
 } from "@/lib/render-quality"
 import type { CableLook, RenderQualitySetting } from "@/lib/render-quality"
 
-import { readAreaNameStyle } from "./area-name-style"
+import { readAreaNameStyle, resolveAreaNameLook } from "./area-name-style"
 import { readCableColorBy } from "./cable-draw"
 import type { CableColorBy } from "./cable-draw"
 import { readFloorHidden } from "./hidden"
@@ -34,40 +34,123 @@ import type { ColorBy } from "./tile-paint"
 export const SHELL_MODES_3D = ["solid", "cutaway", "xray"] as const
 export type ShellMode3D = (typeof SHELL_MODES_3D)[number]
 
-export type ViewPrefKey =
-  | "label_fit"
-  | "show_fov"
-  | "show_zone_labels"
-  | "show_photos"
-  | "show_photo_outlines"
-  | "show_trays"
-  | "show_cable_links"
-  | "show_objects"
-  | "show_3d_u"
-  | "show_3d_names"
-  | "show_3d_cables"
-  | "show_3d_airflow"
-  | "show_3d_floor_peek"
-  | "show_3d_walls"
-  | "show_3d_ceiling"
-  | "show_3d_labels"
-  | "show_3d_area_names"
-  | "show_3d_names_scope"
-  | "show_3d_names_edge"
-  | "color_by"
-  | "show_racks"
-  | "cable_color_by"
-  | "show_cable_labels"
-  | "bundle_cables"
-  | "object_size"
-  | "icon_tiles"
-  | "tile_icons"
-  | "callouts"
-  | "direction_lines"
-  | "detail"
-  | "mute_background"
-  | "show_fov_coverage"
-  | "fov_racks_block"
+/** The plan's view preferences by the key they have in `plan.state`. */
+export interface ViewPrefs {
+  label_fit: boolean
+  show_fov: boolean
+  /** Blind spots over the floor. */
+  show_fov_coverage: boolean
+  /** Racks standing in the cameras' way. */
+  fov_racks_block: boolean
+  show_zone_labels: boolean
+  /** Every device and rack with a photo drawn as it, whatever each tile's
+   * own saved `display` says - a view, not an edit. */
+  show_photos: boolean
+  /** A photo tile's coloured outline while it is not selected. */
+  show_photo_outlines: boolean
+  show_trays: boolean
+  show_cable_links: boolean
+  cable_color_by: CableColorBy
+  show_cable_labels: boolean
+  bundle_cables: boolean
+  show_objects: boolean
+  /** What rack tiles are coloured by, in 2D and in the room (#247). A rack
+   * measure brings the rack table (`show_racks`) up under the plan. */
+  color_by: ColorBy
+  show_racks: boolean
+  object_size: ObjectSize
+  icon_tiles: boolean
+  tile_icons: boolean
+  callouts: CalloutMode
+  direction_lines: DirectionLines
+  detail: DetailMode
+  mute_background: boolean
+  area_names: AreaNameStyle
+  show_3d_u: boolean
+  show_3d_names: boolean
+  show_3d_names_scope: "all" | "selected"
+  show_3d_names_edge: boolean
+  show_3d_cables: boolean
+  show_3d_airflow: boolean
+  show_3d_floor_peek: boolean
+  show_3d_walls: boolean
+  show_3d_ceiling: boolean
+  show_3d_labels: boolean
+  show_3d_area_names: boolean
+  shell_3d: ShellMode3D
+}
+
+export type ViewPrefKey = keyof ViewPrefs
+
+/** A plan's saved view preferences, each key it does not hold at its
+ * default - so an empty state reads as the defaults themselves. */
+export function readViewPrefs(state: Record<string, unknown>): ViewPrefs {
+  const on = (key: ViewPrefKey, fallback: boolean) =>
+    (state[key] as boolean | undefined) ?? fallback
+  return {
+    label_fit: Boolean(state.label_fit),
+    show_fov: on("show_fov", true),
+    show_fov_coverage: on("show_fov_coverage", false),
+    fov_racks_block: on("fov_racks_block", false),
+    show_zone_labels: on("show_zone_labels", true),
+    show_photos: on("show_photos", false),
+    show_photo_outlines: on("show_photo_outlines", false),
+    show_trays: on("show_trays", true),
+    show_cable_links: on("show_cable_links", false),
+    cable_color_by: readCableColorBy(state.cable_color_by),
+    show_cable_labels: on("show_cable_labels", true),
+    // Parallel runs bundle by default: a big plan is a hairball otherwise.
+    bundle_cables: on("bundle_cables", true),
+    show_objects: on("show_objects", false),
+    color_by: readColorBy(state.color_by),
+    show_racks: on("show_racks", true),
+    object_size: readObjectSize(state.object_size),
+    icon_tiles: readIconTiles(state.icon_tiles),
+    tile_icons: readTileIcons(state.tile_icons),
+    callouts: readCallouts(state.callouts),
+    direction_lines: readDirectionLines(state.direction_lines),
+    detail: readDetailMode(state.detail),
+    // Muted by default: a map or a photo at full colour drowns the racks,
+    // trays and cables drawn over it.
+    mute_background: on("mute_background", true),
+    area_names: readAreaNameStyle(state.area_names),
+    show_3d_u: on("show_3d_u", false),
+    show_3d_names: on("show_3d_names", false),
+    show_3d_names_scope:
+      (state.show_3d_names_scope as "all" | "selected" | undefined) ?? "all",
+    show_3d_names_edge: on("show_3d_names_edge", false),
+    show_3d_cables: on("show_3d_cables", false),
+    show_3d_airflow: on("show_3d_airflow", false),
+    show_3d_floor_peek: on("show_3d_floor_peek", false),
+    // On by default: a wall or a text someone placed must show up without
+    // a hunt through the menu.
+    show_3d_walls: on("show_3d_walls", true),
+    show_3d_ceiling: on("show_3d_ceiling", false),
+    show_3d_labels: on("show_3d_labels", true),
+    show_3d_area_names: on("show_3d_area_names", true),
+    shell_3d: SHELL_MODES_3D.includes(state.shell_3d as ShellMode3D)
+      ? (state.shell_3d as ShellMode3D)
+      : "cutaway",
+  }
+}
+
+/** Whether two values of a preference draw the same. */
+function samePref<TKey extends ViewPrefKey>(
+  key: TKey,
+  a: ViewPrefs[TKey],
+  b: ViewPrefs[TKey]
+): boolean {
+  if (key !== "area_names") return a === b
+  const [x, y] = [resolveAreaNameLook(a), resolveAreaNameLook(b)]
+  return (
+    x.position === y.position &&
+    x.size === y.size &&
+    x.color === y.color &&
+    x.plate === y.plate
+  )
+}
+
+const NO_STATE: Record<string, unknown> = {}
 
 /** The plan's view preferences: seeded from plan.state, a session override
  * on top, persisted back to the plan for editors - only the key changed
@@ -215,39 +298,6 @@ export function usePlanViewPrefs({
     setMuteBackgroundLocal(null)
   }, [id])
 
-  // View prefs: seeded from the plan's saved state; editors persist toggles.
-  const labelFit = labelFitLocal ?? Boolean(plan?.state.label_fit)
-  const showFov =
-    showFovLocal ?? (plan?.state.show_fov as boolean | undefined) ?? true
-  // Blind spots over the floor, and racks standing in the cameras' way.
-  const showCoverage =
-    coverageLocal ??
-    (plan?.state.show_fov_coverage as boolean | undefined) ??
-    false
-  const fovRacksBlock =
-    racksBlockLocal ??
-    (plan?.state.fov_racks_block as boolean | undefined) ??
-    false
-  const showZoneLabels =
-    showZoneLabelsLocal ??
-    (plan?.state.show_zone_labels as boolean | undefined) ??
-    true
-  const showTrays =
-    showTraysLocal ?? (plan?.state.show_trays as boolean | undefined) ?? true
-  const showCableLinks =
-    showLinksLocal ??
-    (plan?.state.show_cable_links as boolean | undefined) ??
-    false
-  // Every device and rack with a photo drawn as it, whatever each tile's
-  // own saved `display` says - a view, not an edit.
-  const showPhotos =
-    showPhotosLocal ?? (plan?.state.show_photos as boolean | undefined) ?? false
-  // A photo tile's coloured outline while it is not selected - off unless
-  // asked for: the photo reads on its own.
-  const showPhotoOutlines =
-    photoOutlinesLocal ??
-    (plan?.state.show_photo_outlines as boolean | undefined) ??
-    false
   // The eyes (#hide): a type, a role or one tile off the plan. Lives on the
   // plan like the other view preferences, with the same session override,
   // and only ever narrows what is drawn - `tiles` (all of them) keeps
@@ -258,172 +308,128 @@ export function usePlanViewPrefs({
     setHiddenLocal(next)
     if (canEdit && plan) saveDefaults?.({ hidden: next })
   }
-  const showObjects =
-    showObjectsLocal ??
-    (plan?.state.show_objects as boolean | undefined) ??
-    false
-  const show3dU =
-    show3dULocal ?? (plan?.state.show_3d_u as boolean | undefined) ?? false
-  const show3dNames =
-    show3dNamesLocal ??
-    (plan?.state.show_3d_names as boolean | undefined) ??
-    false
-  const names3dScope =
-    names3dScopeLocal ??
-    (plan?.state.show_3d_names_scope as "all" | "selected" | undefined) ??
-    "all"
-  const names3dEdge =
-    names3dEdgeLocal ??
-    (plan?.state.show_3d_names_edge as boolean | undefined) ??
-    false
-  const show3dCables =
-    show3dCablesLocal ??
-    (plan?.state.show_3d_cables as boolean | undefined) ??
-    false
-  const show3dAirflow =
-    show3dAirflowLocal ??
-    (plan?.state.show_3d_airflow as boolean | undefined) ??
-    false
-  const floorPeek =
-    floorPeekLocal ??
-    (plan?.state.show_3d_floor_peek as boolean | undefined) ??
-    false
-  // Walls default ON: a wall someone drew must show up without a hunt
-  // through the View popover - hiding the shell is the deliberate act.
-  const show3dWalls =
-    show3dWallsLocal ??
-    (plan?.state.show_3d_walls as boolean | undefined) ??
-    true
-  const show3dCeiling =
-    show3dCeilingLocal ??
-    (plan?.state.show_3d_ceiling as boolean | undefined) ??
-    false
-  // On unless the plan turned them off: text someone placed must show.
-  const show3dLabels =
-    show3dLabelsLocal ??
-    (plan?.state.show_3d_labels as boolean | undefined) ??
-    true
-  const show3dAreaNames =
-    show3dAreaNamesLocal ??
-    (plan?.state.show_3d_area_names as boolean | undefined) ??
-    true
-  const shell3dRaw =
-    shell3dLocal ?? (plan?.state.shell_3d as string | undefined) ?? "cutaway"
-  const shell3d: ShellMode3D = SHELL_MODES_3D.includes(
-    shell3dRaw as ShellMode3D
-  )
-    ? (shell3dRaw as ShellMode3D)
-    : "cutaway"
-  const setShellMode = (v: ShellMode3D) => {
-    setShell3dLocal(v)
-    if (canEdit && plan) saveDefaults?.({ shell_3d: v })
-  }
-
-  // Color by (#247): what rack tiles are coloured by, in 2D and in the 3D
-  // room - Type, the default, is the plan as it always looked. A rack
-  // measure brings the rack table up under the plan, which then lists the
-  // racks the Objects sidebar otherwise would.
-  const colorBy = colorByLocal ?? readColorBy(plan?.state.color_by)
-  const showRacks =
-    showRacksLocal ?? (plan?.state.show_racks as boolean | undefined) ?? true
-  const cableColorBy =
-    cableColorByLocal ?? readCableColorBy(plan?.state.cable_color_by)
-  const showCableLabels =
-    cableLabelsLocal ??
-    (plan?.state.show_cable_labels as boolean | undefined) ??
-    true
-  // Parallel runs bundle by default: a big plan is a hairball otherwise.
-  const bundleCables =
-    bundleCablesLocal ??
-    (plan?.state.bundle_cables as boolean | undefined) ??
-    true
-
-  // Readable unless the plan chose Real (zoomed in the two look the same).
-  const objectSize = objectSizeLocal ?? readObjectSize(plan?.state.object_size)
-  // On unless the plan turned it off.
-  const iconTiles = iconTilesLocal ?? readIconTiles(plan?.state.icon_tiles)
-  const tileIcons = tileIconsLocal ?? readTileIcons(plan?.state.tile_icons)
-  const callouts = calloutsLocal ?? readCallouts(plan?.state.callouts)
-  const directionLines =
-    directionLocal ?? readDirectionLines(plan?.state.direction_lines)
-  const detail = detailLocal ?? readDetailMode(plan?.state.detail)
-  // Muted unless the plan turned it off: a map or a photo at full colour
-  // drowns the racks, trays and cables drawn over it.
-  const muteBackground =
-    muteBackgroundLocal ??
-    (plan?.state.mute_background as boolean | undefined) ??
-    true
 
   // The plan's default look for its areas' names (each area may override
-  // it in its inspector) - top left, M, Auto, no plate unless set.
+  // it in its inspector).
   const [areaNamesLocal, setAreaNamesLocal] = useState<AreaNameStyle | null>(
     null
   )
   useEffect(() => setAreaNamesLocal(null), [id])
-  const storedAreaNames = plan?.state.area_names
-  const areaNamesStored = useMemo(
-    () => readAreaNameStyle(storedAreaNames),
-    [storedAreaNames]
+
+  // Each preference: the session's choice, else what the plan has saved,
+  // else its default.
+  const state = plan?.state ?? NO_STATE
+  const saved = useMemo(() => readViewPrefs(state), [state])
+  // Kept while it is: the canvas lays its names out again on a new one.
+  const savedAreaNames = useMemo(
+    () => readAreaNameStyle(state.area_names),
+    [state.area_names]
   )
-  const areaNames = areaNamesLocal ?? areaNamesStored
-  const setAreaNames = (next: AreaNameStyle) => {
-    setAreaNamesLocal(next)
-    if (canEdit && plan) saveDefaults?.({ area_names: next })
+  const now: ViewPrefs = {
+    label_fit: labelFitLocal ?? saved.label_fit,
+    show_fov: showFovLocal ?? saved.show_fov,
+    show_fov_coverage: coverageLocal ?? saved.show_fov_coverage,
+    fov_racks_block: racksBlockLocal ?? saved.fov_racks_block,
+    show_zone_labels: showZoneLabelsLocal ?? saved.show_zone_labels,
+    show_photos: showPhotosLocal ?? saved.show_photos,
+    show_photo_outlines: photoOutlinesLocal ?? saved.show_photo_outlines,
+    show_trays: showTraysLocal ?? saved.show_trays,
+    show_cable_links: showLinksLocal ?? saved.show_cable_links,
+    cable_color_by: cableColorByLocal ?? saved.cable_color_by,
+    show_cable_labels: cableLabelsLocal ?? saved.show_cable_labels,
+    bundle_cables: bundleCablesLocal ?? saved.bundle_cables,
+    show_objects: showObjectsLocal ?? saved.show_objects,
+    color_by: colorByLocal ?? saved.color_by,
+    show_racks: showRacksLocal ?? saved.show_racks,
+    object_size: objectSizeLocal ?? saved.object_size,
+    icon_tiles: iconTilesLocal ?? saved.icon_tiles,
+    tile_icons: tileIconsLocal ?? saved.tile_icons,
+    callouts: calloutsLocal ?? saved.callouts,
+    direction_lines: directionLocal ?? saved.direction_lines,
+    detail: detailLocal ?? saved.detail,
+    mute_background: muteBackgroundLocal ?? saved.mute_background,
+    area_names: areaNamesLocal ?? savedAreaNames,
+    show_3d_u: show3dULocal ?? saved.show_3d_u,
+    show_3d_names: show3dNamesLocal ?? saved.show_3d_names,
+    show_3d_names_scope: names3dScopeLocal ?? saved.show_3d_names_scope,
+    show_3d_names_edge: names3dEdgeLocal ?? saved.show_3d_names_edge,
+    show_3d_cables: show3dCablesLocal ?? saved.show_3d_cables,
+    show_3d_airflow: show3dAirflowLocal ?? saved.show_3d_airflow,
+    show_3d_floor_peek: floorPeekLocal ?? saved.show_3d_floor_peek,
+    show_3d_walls: show3dWallsLocal ?? saved.show_3d_walls,
+    show_3d_ceiling: show3dCeilingLocal ?? saved.show_3d_ceiling,
+    show_3d_labels: show3dLabelsLocal ?? saved.show_3d_labels,
+    show_3d_area_names: show3dAreaNamesLocal ?? saved.show_3d_area_names,
+    shell_3d: shell3dLocal ?? saved.shell_3d,
+  }
+  const setLocal: {
+    [TKey in ViewPrefKey]: (v: ViewPrefs[TKey] | null) => void
+  } = {
+    label_fit: setLabelFitLocal,
+    show_fov: setShowFovLocal,
+    show_fov_coverage: setCoverageLocal,
+    fov_racks_block: setRacksBlockLocal,
+    show_zone_labels: setShowZoneLabelsLocal,
+    show_photos: setShowPhotosLocal,
+    show_photo_outlines: setPhotoOutlinesLocal,
+    show_trays: setShowTraysLocal,
+    show_cable_links: setShowLinksLocal,
+    cable_color_by: setCableColorByLocal,
+    show_cable_labels: setCableLabelsLocal,
+    bundle_cables: setBundleCablesLocal,
+    show_objects: setShowObjectsLocal,
+    color_by: setColorByLocal,
+    show_racks: setShowRacksLocal,
+    object_size: setObjectSizeLocal,
+    icon_tiles: setIconTilesLocal,
+    tile_icons: setTileIconsLocal,
+    callouts: setCalloutsLocal,
+    direction_lines: setDirectionLocal,
+    detail: setDetailLocal,
+    mute_background: setMuteBackgroundLocal,
+    area_names: setAreaNamesLocal,
+    show_3d_u: setShow3dULocal,
+    show_3d_names: setShow3dNamesLocal,
+    show_3d_names_scope: setNames3dScopeLocal,
+    show_3d_names_edge: setNames3dEdgeLocal,
+    show_3d_cables: setShow3dCablesLocal,
+    show_3d_airflow: setShow3dAirflowLocal,
+    show_3d_floor_peek: setFloorPeekLocal,
+    show_3d_walls: setShow3dWallsLocal,
+    show_3d_ceiling: setShow3dCeilingLocal,
+    show_3d_labels: setShow3dLabelsLocal,
+    show_3d_area_names: setShow3dAreaNamesLocal,
+    shell_3d: setShell3dLocal,
   }
 
-  const setViewPref = (
-    key: ViewPrefKey,
-    value:
-      | boolean
-      | "all"
-      | "selected"
-      | ColorBy
-      | CableColorBy
-      | ObjectSize
-      | CalloutMode
-      | DirectionLines
-      | DetailMode
-  ) => {
-    if (key === "object_size") setObjectSizeLocal(value as ObjectSize)
-    else if (key === "callouts") setCalloutsLocal(value as CalloutMode)
-    else if (key === "direction_lines")
-      setDirectionLocal(value as DirectionLines)
-    else if (key === "detail") setDetailLocal(value as DetailMode)
-    else if (key === "icon_tiles") setIconTilesLocal(value as boolean)
-    else if (key === "tile_icons") setTileIconsLocal(value as boolean)
-    else if (key === "label_fit") setLabelFitLocal(value as boolean)
-    else if (key === "mute_background") setMuteBackgroundLocal(value as boolean)
-    else if (key === "cable_color_by")
-      setCableColorByLocal(value as CableColorBy)
-    else if (key === "show_cable_labels") setCableLabelsLocal(value as boolean)
-    else if (key === "bundle_cables") setBundleCablesLocal(value as boolean)
-    else if (key === "color_by") setColorByLocal(value as ColorBy)
-    else if (key === "show_racks") setShowRacksLocal(value as boolean)
-    else if (key === "show_fov") setShowFovLocal(value as boolean)
-    else if (key === "show_fov_coverage") setCoverageLocal(value as boolean)
-    else if (key === "fov_racks_block") setRacksBlockLocal(value as boolean)
-    else if (key === "show_zone_labels")
-      setShowZoneLabelsLocal(value as boolean)
-    else if (key === "show_trays") setShowTraysLocal(value as boolean)
-    else if (key === "show_photos") setShowPhotosLocal(value as boolean)
-    else if (key === "show_photo_outlines")
-      setPhotoOutlinesLocal(value as boolean)
-    else if (key === "show_objects") setShowObjectsLocal(value as boolean)
-    else if (key === "show_3d_u") setShow3dULocal(value as boolean)
-    else if (key === "show_3d_names") setShow3dNamesLocal(value as boolean)
-    else if (key === "show_3d_cables") setShow3dCablesLocal(value as boolean)
-    else if (key === "show_3d_airflow") setShow3dAirflowLocal(value as boolean)
-    else if (key === "show_3d_floor_peek") setFloorPeekLocal(value as boolean)
-    else if (key === "show_3d_walls") setShow3dWallsLocal(value as boolean)
-    else if (key === "show_3d_ceiling") setShow3dCeilingLocal(value as boolean)
-    else if (key === "show_3d_labels") setShow3dLabelsLocal(value as boolean)
-    else if (key === "show_3d_area_names")
-      setShow3dAreaNamesLocal(value as boolean)
-    else if (key === "show_3d_names_scope")
-      setNames3dScopeLocal(value as "all" | "selected")
-    else if (key === "show_3d_names_edge") setNames3dEdgeLocal(value as boolean)
-    else setShowLinksLocal(value as boolean)
-    if (canEdit && plan) saveDefaults?.({ [key]: value })
+  /** Change some preferences: at once here and, for an editor, on the plan
+   * in one save. */
+  const setViewPrefs = (patch: Partial<ViewPrefs>) => {
+    for (const key of Object.keys(patch) as ViewPrefKey[])
+      (setLocal[key] as (v: unknown) => void)(patch[key])
+    if (canEdit && plan) saveDefaults?.(patch)
+  }
+  const setViewPref = <TKey extends ViewPrefKey>(
+    key: TKey,
+    value: ViewPrefs[TKey]
+  ) => setViewPrefs({ [key]: value })
+
+  // Reset goes back to the defaults for an editor, whose choices are the
+  // plan's, and to the plan as saved for everyone else.
+  const base = canEdit ? readViewPrefs(NO_STATE) : saved
+  /** Those of `keys` that are not at their default, with their value. */
+  const changedPrefs = (keys: readonly ViewPrefKey[]): Partial<ViewPrefs> =>
+    Object.fromEntries(
+      keys
+        .filter((key) => !samePref(key, now[key], base[key]))
+        .map((key) => [key, now[key]])
+    )
+  const resetPrefs = (keys: readonly ViewPrefKey[]) => {
+    const changed = Object.keys(changedPrefs(keys)) as ViewPrefKey[]
+    if (!changed.length) return
+    if (canEdit)
+      setViewPrefs(Object.fromEntries(changed.map((key) => [key, base[key]])))
+    else for (const key of changed) setLocal[key](null)
   }
 
   // An editor's choices are saved on the plan, whose cached state takes
@@ -471,54 +477,55 @@ export function usePlanViewPrefs({
   }, [canEdit, savedState])
 
   return {
-    labelFit,
-    showFov,
-    showCoverage,
-    fovRacksBlock,
-    showZoneLabels,
-    showTrays,
-    showCableLinks,
-    showPhotos,
-    showPhotoOutlines,
+    labelFit: now.label_fit,
+    showFov: now.show_fov,
+    showCoverage: now.show_fov_coverage,
+    fovRacksBlock: now.fov_racks_block,
+    showZoneLabels: now.show_zone_labels,
+    showTrays: now.show_trays,
+    showCableLinks: now.show_cable_links,
+    showPhotos: now.show_photos,
+    showPhotoOutlines: now.show_photo_outlines,
     /** Turn the cable links on for this session only (a trace). */
     setShowLinksLocal,
     hidden,
     setHiddenPref,
-    showObjects,
-    show3dU,
-    show3dNames,
-    names3dScope,
-    names3dEdge,
-    show3dCables,
-    show3dAirflow,
-    floorPeek,
-    show3dWalls,
-    show3dCeiling,
-    show3dLabels,
-    show3dAreaNames,
-    shell3d,
-    setShellMode,
-    colorBy,
-    showRacks,
-    cableColorBy,
-    showCableLabels,
-    bundleCables,
-    objectSize,
-    iconTiles,
-    tileIcons,
-    callouts,
-    directionLines,
-    detail,
-    muteBackground,
+    showObjects: now.show_objects,
+    show3dU: now.show_3d_u,
+    show3dNames: now.show_3d_names,
+    names3dScope: now.show_3d_names_scope,
+    names3dEdge: now.show_3d_names_edge,
+    show3dCables: now.show_3d_cables,
+    show3dAirflow: now.show_3d_airflow,
+    floorPeek: now.show_3d_floor_peek,
+    show3dWalls: now.show_3d_walls,
+    show3dCeiling: now.show_3d_ceiling,
+    show3dLabels: now.show_3d_labels,
+    show3dAreaNames: now.show_3d_area_names,
+    shell3d: now.shell_3d,
+    colorBy: now.color_by,
+    showRacks: now.show_racks,
+    cableColorBy: now.cable_color_by,
+    showCableLabels: now.show_cable_labels,
+    bundleCables: now.bundle_cables,
+    objectSize: now.object_size,
+    iconTiles: now.icon_tiles,
+    tileIcons: now.tile_icons,
+    callouts: now.callouts,
+    directionLines: now.direction_lines,
+    detail: now.detail,
+    muteBackground: now.mute_background,
     quality3d,
     setQuality3d,
     cableScale,
     setCableScale,
     cableLook,
     setCableLook,
-    areaNames,
-    setAreaNames,
+    areaNames: now.area_names,
     setViewPref,
+    setViewPrefs,
+    changedPrefs,
+    resetPrefs,
   }
 }
 

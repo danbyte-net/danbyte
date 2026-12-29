@@ -285,6 +285,31 @@ describe("layTrays", () => {
       expect(over[i] - over[i - 1]).toBeGreaterThan(0.0061)
   })
 
+  it("goes over the side as wide as the cable may bend", () => {
+    const beside = (over: Partial<TrayCable>) => {
+      const c = run(
+        0,
+        [
+          [2, 0],
+          [6, 0],
+        ],
+        [
+          [2, 0.3],
+          [6, 0.3],
+        ],
+        over
+      )
+      const [, side, down] = layTrays([straight], [c], SIZE).cables.get(c.id)!
+        .exits[0]
+      return [Math.abs(side[2]), side[1] - down[1]]
+    }
+    const usual = beside({})
+    const wide = beside({ bend: 0.1 })
+    expect(wide[0]).toBeGreaterThan(usual[0])
+    expect(wide[1]).toBeGreaterThan(usual[1])
+    expect(beside({ bend: 4 * 0.0061 })).toEqual(usual)
+  })
+
   it("lets no two touch, in the tray or on the way out", () => {
     const { cables } = layTrays([straight], rackful, SIZE)
     const lines = rackful.map((c) => whole(cables.get(c.id)!))

@@ -38,7 +38,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
-| See the cables | **Cable routes**: **Show**, **Ghost** or **Hide** |
+| See the cables | **Cables in racks**: **Show**, **Ghost** or **Hide** |
 | See patch cables hang | **Cable shape → Natural**, see [Cable shape](cables.md#cable-shape) |
 | Hide the transceivers and plugs | **Pluggables** |
 | Save a picture | **PNG** |
@@ -51,7 +51,7 @@ The **Look** card on a rack or a rack type says how the rack is drawn: the frame
 **Type's**. Without a type it is a black cabinet with perforated doors.
 
 - **Kit** draws a real model of rack from a [model pack](../model-packs/format.md#rack-kits).
-- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Blanks** in the toolbar hides them for you.
+- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Blank panels** in the toolbar hides them for you.
 
 ## Export {#export}
 

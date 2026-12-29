@@ -61,7 +61,7 @@ export function PlanScene3D({
   popoverFields: FloorplanPopoverConfig["fields"]
   /** Such a tile clicked (null: deselected) - the plan's selection. */
   onSelectTile: (tileId: string | null) => void
-  /** The cameras' views on show (Display > Camera FOV cones). */
+  /** The cameras' views on show (Display > Camera cones). */
   cameraViews?: readonly CameraView[]
   /** An aligned floor plan: the building around this level. */
   building?: Building3D | null

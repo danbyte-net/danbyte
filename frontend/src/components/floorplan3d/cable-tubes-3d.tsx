@@ -229,11 +229,36 @@ export function pickBoxes(tubes: readonly CableTube[]): THREE.Box3[] {
   })
 }
 
+/** A guessed route steps back, as on the plan in 2D (cable-draw
+ * `CABLE_LINE.inferred`): thinner and lighter. */
+export const GUESS_WIDTH = 0.6
+export const GUESS_OPACITY = 0.45
+
+/** The cables as they are drawn at rest. */
+export function atRest(
+  tubes: readonly CableTube[],
+  guess: boolean
+): readonly CableTube[] {
+  if (!guess) return tubes
+  return tubes.map((t) => ({
+    ...t,
+    radius: t.radius * GUESS_WIDTH,
+    jacket: {
+      ...t.jacket,
+      radius: t.jacket.radius * GUESS_WIDTH,
+      pitch: t.jacket.pitch * GUESS_WIDTH,
+    },
+  }))
+}
+
 const BUNDLE_COLOR = "#52525b"
+
+const NO_BUNDLES: RoomLay["bundles"] = []
 
 export function MergedCables({
   tubes,
-  bundles = [],
+  bundles = NO_BUNDLES,
+  guess = false,
   hidden,
   xray,
   dim,
@@ -242,6 +267,8 @@ export function MergedCables({
 }: {
   tubes: readonly CableTube[]
   bundles?: RoomLay["bundles"]
+  /** Guessed routes: thinner and lighter until pointed at. */
+  guess?: boolean
   /** Drawn by someone else: the selected and the traced. */
   hidden: ReadonlySet<string>
   xray: boolean
@@ -256,7 +283,7 @@ export function MergedCables({
     () => (hidden.size ? tubes.filter((t) => !hidden.has(t.cableId)) : tubes),
     [tubes, hidden]
   )
-  const chunks = useMemo(() => chunksOf(shown), [shown])
+  const chunks = useMemo(() => chunksOf(atRest(shown, guess)), [shown, guess])
   const drawn = useMemo(() => {
     const solid = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -295,14 +322,14 @@ export function MergedCables({
   useEffect(() => {
     for (const m of [drawn.solid, drawn.plain, drawn.line]) {
       m.depthTest = !xray
-      m.transparent = xray || dim !== null
-      m.opacity = dim ?? (xray ? 0.75 : 1)
+      m.transparent = xray || guess || dim !== null
+      m.opacity = dim ?? (guess ? GUESS_OPACITY : xray ? 0.75 : 1)
       m.depthWrite = dim === null
       m.needsUpdate = true
     }
     for (const o of drawn.group.children) o.renderOrder = order
     invalidate()
-  }, [drawn, xray, dim, order, invalidate])
+  }, [drawn, xray, guess, dim, order, invalidate])
 
   useFrame(({ camera, size }) => {
     if (drawn.parts.length && drawn.parts[0].level && isCameraMoving()) return
@@ -321,16 +348,18 @@ export function MergedCables({
         Infinity
       )
     )
+    // Guesses get along with a quarter of the triangles.
+    const [most, mostFine] = guess ? [TUBE_TRIS / 4, 0] : [TUBE_TRIS, FINE_TRIS]
     let tris = 0
     for (const i of dist.map((_, k) => k).sort((a, b) => dist[a] - dist[b])) {
       const part = drawn.parts[i]
       const { tubes: own, spans } = chunks[i]
       let level = cableLevel(pxPerM(dist[i]), part.level ?? "coarse")
-      if (level === "near" && tris + spans * 28 > FINE_TRIS) level = "fine"
-      if (level === "fine" && tris + spans * 16 > FINE_TRIS) level = "coarse"
+      if (level === "near" && tris + spans * 28 > mostFine) level = "fine"
+      if (level === "fine" && tris + spans * 16 > mostFine) level = "coarse"
       // Coarse takes every second point, five sides round.
       const cost = spans * { near: 28, fine: 16, coarse: 5, line: 0 }[level]
-      if (level !== "line" && tris + cost > TUBE_TRIS) level = "line"
+      if (level !== "line" && tris + cost > most) level = "line"
       if (level !== "line") tris += cost
       if (level === part.level) continue
       part.level = level

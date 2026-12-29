@@ -5659,6 +5659,7 @@ class DeviceViewSet(
         """
         from django.utils import timezone
 
+        from core.text_id import text_id
         from integrations.api import DeviceConfigStateSerializer
         from integrations.drift import compute_drift
         from integrations.models import DeviceConfigState
@@ -5677,6 +5678,8 @@ class DeviceViewSet(
                                    "view_config", device):
                 data.update(intended_config="", actual_config="", diff="",
                             config_hidden=True)
+            else:
+                data["text_id"] = text_id(state.tenant_id, state.actual_config)
             return data
 
         if request.method == "GET":
@@ -9546,7 +9549,7 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # them (#188).
         from .models import Document
 
-        if self.action in ("scene", "export_pdf_file", "move", "kit_model"):
+        if self.action in ("scene", "cords", "export_pdf_file", "move", "kit_model"):
             # The scene loads its own geometry (api.scene_geo), and a print
             # link only checks the rack is still in view; the figures below
             # would only be thrown away.
@@ -9973,6 +9976,25 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # The cables between two of its ports: only this view draws them.
         doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
         return Response(doc)
+
+    @extend_schema(
+        summary="The cables between two ports of one rack, for a 3D view",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description="`cords`, as the rack's own `scene/` has them.",
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="cords")
+    def cords(self, request, pk=None):
+        """The cables between two ports of the rack's devices that the caller
+        may view, with what a 3D view draws a patch cord by. The floor plan's
+        3D room asks for the racks near the camera."""
+        rack = self.get_object()
+        from .views import _get_active_tenant
+
+        return Response({"cords": scene_geo.cords_geo(
+            list(self._viewable_devices(rack)), request.user, _get_active_tenant(request))})
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="kit-model")
@@ -15357,7 +15379,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
           placing" - including those leaving the floor (``off_floor``, no
           route) but not those between two of them on one tile. Without
           either: every cable with both ends placed here (at most
-          ``ROUTE_MAX``; ``truncated`` says when there were more).
+          ``ROUTE_MAX``, those without a stored route first; ``truncated``
+          says when there were more).
         - the unsaved draft: ``positions`` (``{tile_id: {x, y, width?,
           height?}}``), ``new_tiles`` (``[{"id", x, y, width, height,
           "link_kind", "link_id"}]``, the draft's own ids), ``removed_tiles``
@@ -15504,9 +15527,16 @@ class FloorPlanViewSet(TenantScopedViewSet):
             Cable.objects.filter(pk__in=visible).select_related("status")
             .order_by("created_at", "pk")
         )
-        if len(cables) > ROUTE_MAX:
-            cables, truncated = cables[:ROUTE_MAX], True
         router.prime(cables)
+        if len(cables) > ROUTE_MAX:
+            # Those that want a route first: a plan's many cables inside one
+            # rack must not push them out.
+            routed = set(
+                FloorPlanCablePath.objects.filter(floor_plan=plan)
+                .values_list("cable_id", flat=True)
+            )
+            cables.sort(key=lambda c: (not router.pairs(c), c.pk in routed))
+            cables, truncated = cables[:ROUTE_MAX], True
         if dropped:
             # Not the cables between two of the objects on one tile.
             cables = [
@@ -16362,7 +16392,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         stack it is placed on, if any - and ``place``, the device, rack or
         cabinet to place to bring it here when it is on this plan's site.
         The query count does not grow with the cables."""
-        from .cable_types import outer_diameter
+        from .cable_types import min_bend, outer_diameter
         from django.db.models import Prefetch
 
         from auth_api import rbac
@@ -16595,6 +16625,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                     "type": cable.type,
                     "type_display": cable.get_type_display() if cable.type else "",
                     "outer_diameter_mm": outer_diameter(cable),
+                    "min_bend_mm": min_bend(cable),
                     "status": {
                         "id": str(st.id),
                         "name": st.name,
