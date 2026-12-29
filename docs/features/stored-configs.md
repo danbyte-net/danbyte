@@ -21,7 +21,8 @@ with **Edit**. **Diff** compares two. Above 50,000 lines the browser doesn't com
 The colors come from the language, which Danbyte guesses. Choose another in the menu. It knows Cisco, Arista, Junos,
 FortiOS, RouterOS, LANCOM and common file formats.
 
-The newest version is also compared with your template under [config drift](iac-runner.md).
+The newest version is also compared with your template under [config drift](iac-runner.md), and
+[compliance rules](compliance/configuration.md) can check which lines are in it.
 
 ## Delete old versions {#retention}
 
