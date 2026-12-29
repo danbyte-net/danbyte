@@ -251,3 +251,57 @@ describe("trayTier", () => {
     expect([4, 10, 20].map((d) => trayTier(d, 2, "low"))).toEqual([0, 1, 2])
   })
 })
+
+describe("a tray's own size and lanes", () => {
+  const lane = (x_mm: number, width_mm: number) => ({
+    ...{ id: `${x_mm}`, name: "", x_mm, width_mm },
+    ...{ divider: true, too_full: false },
+  })
+  const wide = tray(
+    "a",
+    [
+      [0, 5],
+      [4, 5],
+      [4, 9],
+    ],
+    {
+      width_mm: 292,
+      side_height_mm: 92,
+      laid: {
+        reversed: false,
+        lanes: [lane(0, 100), lane(100, 192)],
+        places: {},
+        bundles: [],
+      },
+    }
+  )
+  const { runs, pieces } = trayPieces({ plan, trays: [wide] })
+
+  it("is as wide as recorded, on the floor of the usual ones", () => {
+    expect(runs[0].w).toBeCloseTo(0.3)
+    expect(runs[0].ext[1]).toBeCloseTo(0.15)
+    const floor = (p: (typeof pieces)[0]) => p.centre[1] - p.half[1]
+    expect(floor(pieces[0])).toBeCloseTo(
+      floor(trayPieces({ plan, trays: [tray("b", wide.points)] }).pieces[0])
+    )
+  })
+
+  it("has a divider between two lanes, whole round a corner", () => {
+    const plates = pieces.map((p) => p.plates.data)
+    // 100 mm from the left (z up the plan is left of +x): 46 mm off the
+    // middle, and as far past the corner on its outside.
+    const ends = [0, 1].map((run) => {
+      const at = pieces.findIndex((p) => p.tray === 0 && p.plates.count > 0)
+      expect(at).toBeGreaterThanOrEqual(0)
+      const mine = pieces
+        .map((p, i) => ({ p, m: plates[i] }))
+        .filter(({ p }) => (run ? p.centre[2] > 5.2 : p.centre[2] < 5.2))
+      const m = mine[run ? 0 : mine.length - 1].m
+      const half = Math.hypot(m[0], m[2]) / 2
+      return run ? [m[12], m[14] - half] : [m[12] + half, m[14]]
+    })
+    expect(ends[0][1]).toBeCloseTo(5 - 0.046, 3)
+    expect(ends[0][0]).toBeCloseTo(ends[1][0], 3)
+    expect(ends[0][1]).toBeCloseTo(ends[1][1], 3)
+  })
+})
