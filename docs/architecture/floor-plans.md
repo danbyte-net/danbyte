@@ -335,7 +335,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 
 - All trays of a room are drawn together as instanced meshes, a handful of draw calls however long they are (`tray-mesh.tsx`). `tray-basket.ts` works out where each wire goes and has no
   drawing code, so it can be tested alone.
-- A tray is drawn in pieces of 3 m: wires within 12 m, four rails with rungs within 34 m, and a flat band beyond (5 m and 16 m at low quality, where the wires would cost the most time). Further off a wire is thinner than a pixel.
+- A tray is drawn in pieces of 3 m: wires within 12 m, four rails with rungs within 34 m, and a flat band beyond (5 m and 16 m at low quality, and there a band has no supports). Further off a wire is thinner than a pixel.
 - A side wire is left out where it would cross the inside of another tray at the same height. That one rule opens corners, tees and crossings at any angle. Trays at different heights
   don't touch each other.
 - The wires cast no shadow, because they are thinner than a point of the shadow map and would leave a row of specks. A strip as wide as the tray casts it.
@@ -343,7 +343,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
   below, else rods to the ceiling. A support may move 400 mm along the tray to find a wall or a roof.
 - The joints and slots of floor tiles are made in the shader (`floor-tiles.ts`). A hall with 10,000 tiles is the same few triangles as a small room.
 - A lifted floor also opens the slab of the room under it. The pedestals and the bars between them are only made while a floor is see-through,
-  and the pedestals are only drawn within 20 m.
+  and the pedestals are only drawn within 20 m (10 m at low quality).
 - Text and area colors on the floor lie a few millimetres over the tiles.
 
 ### Color says one thing

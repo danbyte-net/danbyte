@@ -1396,6 +1396,7 @@ export default function FloorScene3D({
               plan={plan}
               region={rg}
               peek={liftedPads.includes(rg)}
+              low={rq === "low"}
               onToggleLift={(ids) =>
                 setLiftedIds((prev) => {
                   const next = new Set(prev)

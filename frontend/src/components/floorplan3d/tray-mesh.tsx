@@ -56,8 +56,15 @@ const rodGeometry = () => new THREE.CylinderGeometry(1, 1, 1, 4, 1, true)
 const LAYERS = ["rods", "hoops", "bands", "posts", "bars"] as const
 type Layer = (typeof LAYERS)[number]
 
-/** What a piece puts in a layer at its distance. */
-function layerOf(p: TrayPiece, layer: Layer, tier: Tier): number[] {
+/** What a piece puts in a layer at its distance. Low quality leaves out the
+ * supports of a tray drawn as a band. */
+function layerOf(
+  p: TrayPiece,
+  layer: Layer,
+  tier: Tier,
+  low: boolean
+): number[] {
+  if (low && tier === 2 && layer !== "bands") return []
   if (layer === "posts") return p.posts.data
   if (layer === "bars") return p.bars.data
   if (layer === "hoops") return tier === 0 ? p.near.hoops.data : []
@@ -152,7 +159,7 @@ export function TrayBaskets({
         (n, p) =>
           n +
           Math.max(
-            ...([0, 1, 2] as const).map((t) => layerOf(p, l, t).length)
+            ...([0, 1, 2] as const).map((t) => layerOf(p, l, t, low).length)
           ) /
             16,
         0
@@ -194,7 +201,7 @@ export function TrayBaskets({
     shade.instanceMatrix.array.set(shades.data)
     shade.count = shades.count
     return { layers, hit, shade }
-  }, [pieces, runs, shared])
+  }, [low, pieces, runs, shared])
   useEffect(
     () => () => {
       for (const l of LAYERS) drawn.layers[l].dispose()
@@ -242,7 +249,7 @@ export function TrayBaskets({
       ))
       let n = 0
       pieces.forEach((p, i) => {
-        const data = layerOf(p, l, tiers.current[i])
+        const data = layerOf(p, l, tiers.current[i], low)
         const id = trays[p.tray].id
         tint.set(
           l === "posts" || l === "bars"
