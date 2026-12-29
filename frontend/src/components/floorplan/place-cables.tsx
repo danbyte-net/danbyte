@@ -124,8 +124,11 @@ export function AfterPlacingCard({
   cables,
   onRouteCables,
   onConnect,
+  mount,
   onDismiss,
 }: {
+  /** What was placed lies on a cable tray: mount it there. */
+  mount?: { tray: string; onMount: () => void } | null
   /** "Connect to…": plan new cables from what was placed. */
   onConnect?: () => void
   room: RoomPromptState | null
@@ -136,7 +139,7 @@ export function AfterPlacingCard({
   onRouteCables: () => void
   onDismiss: () => void
 }) {
-  if (!room && !cables && !onConnect) return null
+  if (!room && !cables && !onConnect && !mount) return null
   const n = room?.objects.length ?? 0
   return (
     <div
@@ -160,6 +163,16 @@ export function AfterPlacingCard({
               {roomBusy ? "Setting…" : "Set room"}
             </Button>
           </div>
+        )}
+        {mount && (
+          <Button
+            size="sm"
+            className="h-7 self-start"
+            data-part="mount-offer"
+            onClick={mount.onMount}
+          >
+            Mount on tray {mount.tray}
+          </Button>
         )}
         {cables > 0 && (
           <div data-part="place-cables" className="flex items-center gap-2">
