@@ -80332,7 +80332,8 @@ paths:
                 type: object
                 additionalProperties: {}
           description: 'The rack as a floor-plan scene tile carries it (`tile.rack`):
-            its size and the positioned or side-mounted devices the caller may view.'
+            its size and the positioned or side-mounted devices the caller may view,
+            with `cords`: the cables between two ports of those devices.'
   /api/racks/{id}/sync-from-type/:
     post:
       operationId: racks_sync_from_type_create
