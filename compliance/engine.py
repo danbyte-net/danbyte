@@ -1558,7 +1558,7 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
         if row and row["error"]:
             return {"by_type": by_type, "error": row["error"], "not_checked": None}
         by_type[t]["failing"] = row["violations"] if row else 0
-        if rule.check_type in CONNECTION_CHECKS or asks_hosts(rule):
+        if rule.check_type in (*CONNECTION_CHECKS, "config") or asks_hosts(rule):
             by_type[t]["unknown"] = row["unknown"] if row else 0
         by_type[t]["sample"] = [
             {"id": v["object_id"], "repr": v["object_repr"], "site_name": v["site_name"]}

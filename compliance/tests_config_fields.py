@@ -8,7 +8,7 @@ from auth_api.models import ObjectPermission
 from core.models import Tenant
 
 from . import drafts, packs
-from .engine import evaluate, evaluate_for_object, not_checked_for, preview_rule
+from .engine import config_not_known_for, evaluate, evaluate_for_object, preview_rule
 from .models import CONFIG_FIELDS, ComplianceRule
 from .tests_overview import SUMMARY, _Base
 
@@ -64,16 +64,18 @@ class NotOfferedTests(_ConfigBase):
             self.assertTrue(set(CONFIG_FIELDS) <= set(drafts.keys_of(drafts.COMPLIANCE)))
 
     def test_one_that_is_there_all_the_same_never_passes(self):
-        result = evaluate(self.tenant, rules=[self.rule])
-        self.assertTrue(result["rules"][0]["not_checked"])
+        """Nothing was read: both devices are unknown."""
+        row = evaluate(self.tenant, rules=[self.rule])["rules"][0]
+        self.assertEqual((row["violations"], row["unknown"]), (0, 2))
         self.assertNotIn(self.rule, evaluate_for_object(self.tenant, "device", self.sw1))
-        self.assertIn(self.rule, [r for r, _why in not_checked_for(self.tenant, "device")])
-        shown = preview_rule(self.tenant, self.rule, lambda _t, qs: qs)
-        self.assertTrue(shown["not_checked"])
+        self.assertEqual(config_not_known_for(self.tenant, "device", self.sw1),
+                         [(self.rule, "Waiting to be checked")])
+        shown = preview_rule(self.tenant, self.rule, lambda _t, qs: qs)["by_type"]["device"]
+        self.assertEqual((shown["failing"], shown["unknown"]), (0, 2))
         before = self.client.get(SUMMARY).json()["totals"]
         self.rule.delete()
         after = self.client.get(SUMMARY).json()["totals"]
-        self.assertEqual(before["not_checked"], after["not_checked"] + 1)
+        self.assertEqual(before["unknown"], after["unknown"] + 1)
         self.assertEqual(before["passing"], after["passing"])
 
 
