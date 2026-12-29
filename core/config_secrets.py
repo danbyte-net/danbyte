@@ -214,7 +214,7 @@ def _only_algorithms(words: list[str]) -> bool:
 
 
 def _is_address(word: str) -> bool:
-    return word.count(".") == 3 and word.replace(".", "").replace("/", "").isdigit() \
+    return word.count(".") == 3 and word.replace(".", "").replace("/", "").isdecimal() \
         or word.count(":") > 1
 
 
@@ -320,7 +320,7 @@ class _Line:
                 while word == "address" and i < last and _is_address(low[i]):
                     i += 1   # its mask
             elif self.is_prefix(i) or community and word in _COMMUNITY_PREFIX \
-                    or word.isdigit() and len(word) < 4 and low[i + 1] in _NUMBERED:
+                    or word.isdecimal() and len(word) < 4 and low[i + 1] in _NUMBERED:
                 i += 1
             else:
                 break
@@ -369,7 +369,7 @@ class _Line:
             return True
         if "passw" in word:
             return rest[0] in _PASSWORD_RULES and all(
-                w in _PASSWORD_RULES or w.isdigit() for w in rest)
+                w in _PASSWORD_RULES or w.isdecimal() for w in rest)
         if "community" in word or word == "communities":
             if self._snmp(i):
                 return False
@@ -378,9 +378,9 @@ class _Line:
                 or before[-1:] == ["set"] and all(map(_BGP_VALUE.fullmatch, rest)) \
                 or ":" in rest[0] and all(map(_BGP_VALUE.fullmatch, rest))
         if word == "trusted-key":
-            return all(w.isdigit() or w == "-" for w in rest)
+            return all(w.isdecimal() or w == "-" for w in rest)
         if word == "key":
-            number = rest[0].isdigit() and len(rest[0]) < 6
+            number = rest[0].isdecimal() and len(rest[0]) < 6
             return (
                 rest[0] == "chain" and len(rest) == 2
                 or before[-1:] == ["crypto"] and rest[0] in ("generate", "zeroize")
@@ -402,11 +402,11 @@ def _shape(word: str) -> bool:
         return True
     for m in _HEX.finditer(word):
         run = m.group()
-        if len(run) >= 20 or not run.isdigit() and not run.isalpha():
+        if len(run) >= 20 or not run.isdecimal() and not run.isalpha():
             return True
     for m in _LONG.finditer(word):
         run = m.group()
-        if any(c.isdigit() for c in run) and any(c.isalpha() for c in run) \
+        if any(c.isdecimal() for c in run) and any(c.isalpha() for c in run) \
                 and not _INTERFACE.fullmatch(run) \
                 and (len(run) >= 32 or run.lower() != run != run.upper()):
             return True
