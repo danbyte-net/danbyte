@@ -74,7 +74,15 @@ function EditDevicePage() {
             <RelatedObjectsStrip device={q.data ?? seed} />
             <DeviceForm
               device={seed}
-              onSaved={back}
+              onSaved={(_, opts) => {
+                if (!opts?.place) return back()
+                clearFormDraft(draftKey)
+                void nav({
+                  to: "/floorplans/$id",
+                  params: { id: opts.place.planId },
+                  search: { place: id, mounting: opts.place.mount },
+                })
+              }}
               onCancel={back}
               draft={draft}
               handle={form}
