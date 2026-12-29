@@ -365,7 +365,7 @@ def site_access_directory_mapping(request, ref: str):
         return Response({"detail": "No active tenant."}, status=400)
     kind, _, pk = ref.partition(":")
     groups = site_groups(request.user, tenant).values("group_id")
-    if pk.isdigit() and kind in ("ldap", "sso"):
+    if pk.isdecimal() and kind in ("ldap", "sso"):
         for s in sources(request.user, tenant):
             if s.kind != kind:
                 continue

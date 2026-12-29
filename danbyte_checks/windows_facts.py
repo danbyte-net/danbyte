@@ -265,7 +265,7 @@ def _center_state(raw) -> str:
     """On or off from ``productState``: 0x1000 is set while it protects (266240 is on,
     262144 off). Snoozed and expired have other values there: not known."""
     raw = str(raw or "")
-    if not raw.isdigit() or len(raw) > 10:
+    if not raw.isdecimal() or len(raw) > 10:
         return UNKNOWN
     return {0: OFF, 1: ON}.get(int(raw) >> 12 & 0xF, UNKNOWN)
 

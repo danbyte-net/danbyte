@@ -239,7 +239,7 @@ class DeliveryViewSet(TenantScopedViewSet):
             q = (Q(origin_name__icontains=search) | Q(destination_name__icontains=search)
                  | Q(supplier__icontains=search) | Q(carrier__icontains=search)
                  | Q(tracking__icontains=search) | Q(note__icontains=search))
-            if search.isdigit():
+            if search.isdecimal():
                 q |= Q(numid=int(search))
             qs = qs.filter(q)
         live = ~Q(items__state=DeliveryItem.REMOVED)

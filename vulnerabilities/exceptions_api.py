@@ -410,7 +410,7 @@ class VulnerabilityExceptionViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
                 qs = qs.filter(**{f"{scope}__isnull": False})
         owner = params.get("owner")
         if owner:
-            if not owner.isdigit():
+            if not owner.isdecimal():
                 raise ValidationError({"owner": "A user id."})
             qs = qs.filter(owner_id=int(owner)).filter(people_now().q("owner"))
         active = (params.get("active") or "").strip().lower()

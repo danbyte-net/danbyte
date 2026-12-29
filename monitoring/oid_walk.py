@@ -74,7 +74,7 @@ def walk_device_oid(device, tenant, oid: str, walk: bool = True, profile=None) -
     oid = (oid or "").strip().strip(".")
     if not oid:
         return _empty(oid, "enter an OID to explore")
-    if not all(part.isdigit() for part in oid.split(".")):
+    if not all(part.isdecimal() for part in oid.split(".")):
         return _empty(
             oid,
             "numeric OIDs only - a MIB name can't be resolved without its MIB "
@@ -171,7 +171,7 @@ def walk_device_oid(device, tenant, oid: str, walk: bool = True, profile=None) -
 def _oid_key(s: str) -> tuple:
     """Numeric-aware ordering, so column 10 follows column 9 and rows read
     1..n rather than 1, 10, 11, 2 - as tables sort everywhere else here."""
-    return tuple(int(p) if p.isdigit() else p for p in s.split("."))
+    return tuple(int(p) if p.isdecimal() else p for p in s.split("."))
 
 
 def _scalar(args, oid: str, timeout_ms: int) -> dict:

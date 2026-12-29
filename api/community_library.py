@@ -129,7 +129,7 @@ _DIGITS = re.compile(r"(\d+)")
 
 
 def _natural(text: str) -> tuple:
-    return tuple((1, int(p), "") if p.isdigit() and p.isascii() else (0, 0, p)
+    return tuple((1, int(p), "") if p.isdecimal() and p.isascii() else (0, 0, p)
                  for p in _DIGITS.split(text.casefold()) if p)
 
 
@@ -264,7 +264,7 @@ class Library:
         """Types with a 3D model still first; within each group an exact part
         number or model, then one starting with it, then the rest."""
         whole = "".join(keys)
-        names = {whole, *(k for k in keys if any(c.isdigit() for c in k))}
+        names = {whole, *(k for k in keys if any(c.isdecimal() for c in k))}
 
         def rank(t: Type) -> int:
             if t.part_key in names or t.model_key in names:

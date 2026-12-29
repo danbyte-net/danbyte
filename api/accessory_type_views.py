@@ -25,13 +25,14 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from . import port_plugs as pp
 from .edit_version import EditVersionMixin
 from .models import AccessoryType
 from .pagination import StandardResultsSetPagination
+from .parsers import ObjectJSONParser
 
 #: The editable fields, in the order a hand edit lists them.
 EDITABLE = ("fits", "parts", "standard", "wavelength_nm", "reach_m", "cable")
@@ -168,7 +169,7 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
     pagination_class = StandardResultsSetPagination
     serializer_class = AccessoryTypeSerializer
     queryset = AccessoryType.objects.all()
-    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    parser_classes = [ObjectJSONParser, MultiPartParser, FormParser]
 
     def _tenant(self):
         from .views import _get_active_tenant

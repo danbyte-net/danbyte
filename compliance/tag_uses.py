@@ -216,7 +216,7 @@ def _join(names) -> str:
 
 
 def refused(tag, doors) -> str:
-    one = len(doors) == 1 and not doors[0][0].isdigit()
+    one = len(doors) == 1 and not doors[0][0].isdecimal()
     return (f"{tag.name} can't be set by a rule: {_join(doors)} {'uses' if one else 'use'}"
             " it to give access. Choose another tag.")
 
@@ -276,7 +276,7 @@ def _permission_tenants(sender, instance, action, reverse, pk_set, model, **kwar
 
 def _approval(sender, instance, raw=False, **kwargs):
     if not raw and instance.when == "tags":
-        _check_door("match", [int(v) for v in instance.match if str(v).isdigit()])
+        _check_door("match", [int(v) for v in instance.match if str(v).isdecimal()])
 
 
 def _by_slug(instance) -> None:

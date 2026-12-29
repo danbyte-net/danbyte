@@ -1151,6 +1151,7 @@ class MonitoringSettings(SettingsRow):
         "https://github.com/danbyte-net/danbyte-outpost.",
     )
     outpost_repo_token = EncryptedJSONField(
+        objects=True,
         help_text="Optional GitHub token for a private Outpost repo; {} if none.",
     )
 
@@ -1261,6 +1262,7 @@ class MonitoringEngine(TimestampedModel):
     # Encrypted at rest, never serialised out. {"private_key": …} or
     # {"password": …} - how Danbyte authenticates to the host.
     ssh_credential = EncryptedJSONField(
+        objects=True,
         help_text="SSH key/password for the SSH transport; {} until set."
     )
     # The host's expected public key ("ssh-ed25519 AAAA…"), pinned so Danbyte

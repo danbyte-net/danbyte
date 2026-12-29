@@ -152,11 +152,16 @@ class EncryptedJSONField(models.TextField):
     Decryption failure (wrong key, corrupted row) returns ``{}`` rather than
     raising mid-query - misconfiguration must not 500 a list view - and is the
     caller's cue that the key changed.
+
+    A value is often a plain text (a webhook's secret, a target's token). With
+    ``objects`` it is always an object, and one that was saved as anything else
+    reads as ``{}``: it must not close the page that repairs it (#640).
     """
 
     description = "JSON value encrypted at rest via the monitoring secrets backend"
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, objects: bool = False, **kwargs: Any) -> None:
+        self.objects = objects  # no matter to the database, so not in migrations
         kwargs.setdefault("blank", True)
         kwargs.setdefault("default", dict)
         super().__init__(*args, **kwargs)
@@ -172,9 +177,10 @@ class EncryptedJSONField(models.TextField):
         except (InvalidToken, ValueError, TypeError):
             return {}
         try:
-            return json.loads(plaintext.decode())
+            out = json.loads(plaintext.decode())
         except (ValueError, UnicodeDecodeError):
             return {}
+        return out if isinstance(out, dict) or not self.objects else {}
 
     def to_python(self, value):
         if value is None:

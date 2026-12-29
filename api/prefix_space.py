@@ -108,7 +108,7 @@ def parse_length(raw, version: int | None = None, *, required: bool = True):
             raise SpaceError("A prefix length, e.g. 29.")
         return None
     text = str(raw).strip().lstrip("/")
-    if not text.isdigit():
+    if not text.isdecimal():
         raise SpaceError("A prefix length, e.g. 29.")
     length = int(text)
     width = 32 if version == 4 else 128
@@ -128,7 +128,7 @@ def parse_limit(raw, default: int) -> int:
     if raw is None or str(raw).strip() == "":
         return default
     text = str(raw).strip()
-    if not text.isdigit() or int(text) < 1:
+    if not text.isdecimal() or int(text) < 1:
         raise SpaceError("A whole number from 1.", field_name="limit")
     return min(int(text), MAX_LIMIT)
 

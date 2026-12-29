@@ -26,38 +26,6 @@ def validate_context_object(value):
         raise ValidationError("Context data must be a JSON object.")
 
 
-def _region_chain(region):
-    """A region and all of its ancestors (so a context on a parent region also
-    matches sites nested under it)."""
-    seen = []
-    node = region
-    guard = 0
-    while node is not None and guard < 50:
-        seen.append(node.pk)
-        node = node.parent
-        guard += 1
-    return set(seen)
-
-
-def _matches(ctx, *, site, region_pks, role_id, platform_id, tag_pks) -> bool:
-    crit = [
-        (ctx.sites.all(), site.pk if site else None),
-        (ctx.device_roles.all(), role_id),
-        (ctx.platforms.all(), platform_id),
-    ]
-    for qs, value in crit:
-        ids = {o.pk for o in qs}
-        if ids and value not in ids:
-            return False
-    region_ids = {r.pk for r in ctx.regions.all()}
-    if region_ids and not (region_ids & region_pks):
-        return False
-    ctx_tags = {t.pk for t in ctx.tags.all()}
-    if ctx_tags and not (ctx_tags & tag_pks):
-        return False
-    return True
-
-
 def _deep_merge(base: dict, overlay: dict) -> dict:
     out = dict(base)
     for k, v in (overlay or {}).items():
@@ -76,7 +44,72 @@ def _tag_pks(obj) -> set:
     return {t.pk for t in tags_of(obj)}
 
 
-def render_config_context(obj):
+class ContextSet:
+    """A tenant's active contexts, read once: what renders one object, or a
+    whole inventory with the same few queries (#641)."""
+
+    def __init__(self, tenant_id):
+        from .models import ConfigContext, Region
+
+        self.tenant_id = tenant_id
+        self._contexts = [
+            (ctx, *({o.pk for o in rows.all()} for rows in (
+                ctx.sites, ctx.device_roles, ctx.platforms, ctx.regions, ctx.tags)))
+            for ctx in ConfigContext.objects.filter(tenant_id=tenant_id, is_active=True)
+            .prefetch_related("sites", "device_roles", "platforms", "regions", "tags")
+            .order_by("weight", "name")
+        ]
+        # Only a context that names regions asks where a site's region lies.
+        self._parents = dict(
+            Region.objects.filter(tenant_id=tenant_id).values_list("pk", "parent_id")
+        ) if any(regions for _, _, _, _, regions, _ in self._contexts) else {}
+        self._merged: dict[tuple, dict] = {}
+
+    def _regions(self, region_id) -> set:
+        """A region and all of its ancestors (so a context on a parent region
+        also matches sites nested under it)."""
+        seen: set = set()
+        while region_id is not None and region_id not in seen:
+            seen.add(region_id)
+            region_id = self._parents.get(region_id)
+        return seen
+
+    def _matching(self, obj) -> list:
+        site = getattr(obj, "site", None)
+        site_id = site.pk if site else None
+        region_pks = self._regions(site.region_id) if site else set()
+        role_id = getattr(obj, "role_id", None)
+        platform_id = getattr(obj, "platform_id", None)
+        tag_pks = _tag_pks(obj)
+        return [
+            ctx for ctx, sites, roles, platforms, regions, tags in self._contexts
+            if (not sites or site_id in sites) and (not roles or role_id in roles)
+            and (not platforms or platform_id in platforms)
+            and (not regions or regions & region_pks) and (not tags or tags & tag_pks)
+        ]
+
+    def render(self, obj) -> dict:
+        """:func:`render_config_context` for one object of the tenant."""
+        contexts = self._matching(obj)
+        # Hosts that match the same contexts share what those merge to.
+        key = tuple(ctx.pk for ctx in contexts)
+        rendered = self._merged.get(key)
+        if rendered is None:
+            rendered = {}
+            for ctx in contexts:
+                rendered = _deep_merge(rendered, ctx.data or {})
+            self._merged[key] = rendered
+        sources = [{"kind": "context", "id": str(ctx.pk), "name": ctx.name, "weight": ctx.weight}
+                   for ctx in contexts]
+        local = getattr(obj, "local_context_data", None)
+        if isinstance(local, dict) and local:
+            rendered = _deep_merge(rendered, local)
+            sources.append({"kind": "local", "name": LOCAL_SOURCE_NAME})
+        return {"rendered": rendered, "applied": [ctx.name for ctx in contexts],
+                "sources": sources}
+
+
+def render_config_context(obj, contexts: ContextSet | None = None):
     """Return the rendered context of a device/VM::
 
         {"rendered": {...}, "applied": [context names],
@@ -85,40 +118,10 @@ def render_config_context(obj):
 
     ``applied`` lists the matching contexts in merge order; ``sources`` is the
     same plus the object's own data last, when it has any. ``obj`` must have
-    ``tenant_id``, ``site``, ``role_id`` and ``platform_id``.
+    ``tenant_id``, ``site``, ``role_id`` and ``platform_id``. ``contexts`` is
+    the tenant's :class:`ContextSet` when many objects are rendered; they may
+    share parts of ``rendered``, so nothing may write to it.
     """
-    from .models import ConfigContext
-
-    site = getattr(obj, "site", None)
-    region = getattr(site, "region", None) if site else None
-    region_pks = _region_chain(region) if region else set()
-    tag_pks = _tag_pks(obj)
-
-    contexts = (
-        ConfigContext.objects.filter(tenant_id=obj.tenant_id, is_active=True)
-        .prefetch_related("sites", "device_roles", "platforms", "regions", "tags")
-        .order_by("weight", "name")
-    )
-    rendered: dict = {}
-    applied: list[str] = []
-    sources: list[dict] = []
-    for ctx in contexts:
-        if _matches(
-            ctx,
-            site=site,
-            region_pks=region_pks,
-            role_id=getattr(obj, "role_id", None),
-            platform_id=getattr(obj, "platform_id", None),
-            tag_pks=tag_pks,
-        ):
-            rendered = _deep_merge(rendered, ctx.data or {})
-            applied.append(ctx.name)
-            sources.append({
-                "kind": "context", "id": str(ctx.pk), "name": ctx.name,
-                "weight": ctx.weight,
-            })
-    local = getattr(obj, "local_context_data", None)
-    if isinstance(local, dict) and local:
-        rendered = _deep_merge(rendered, local)
-        sources.append({"kind": "local", "name": LOCAL_SOURCE_NAME})
-    return {"rendered": rendered, "applied": applied, "sources": sources}
+    if contexts is None or contexts.tenant_id != obj.tenant_id:
+        contexts = ContextSet(obj.tenant_id)
+    return contexts.render(obj)

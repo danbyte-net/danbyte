@@ -12,12 +12,13 @@ payload for anything.
 """
 from __future__ import annotations
 
-import json
 import logging
 
 from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+
+from core import json_body
 
 log = logging.getLogger("danbyte.csp")
 
@@ -30,7 +31,7 @@ _MAX_BODY = 16 * 1024
 def csp_report(request):
     raw = request.body[:_MAX_BODY]
     try:
-        payload = json.loads(raw.decode("utf-8", "replace") or "{}")
+        payload = json_body.loads(raw.decode("utf-8", "replace") or "{}")
     except ValueError:
         return HttpResponse(status=204)  # ignore malformed reports quietly
 

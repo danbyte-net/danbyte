@@ -76,7 +76,7 @@ def _read() -> Known:
             if len(fixed) != 1 or len(kbs) != 1:
                 continue
             ubr = fixed[0].rsplit(".", 1)[1]
-            if not ubr.isdigit():
+            if not ubr.isdecimal():
                 continue
             kb = f"KB{kbs[0]}"
             have = builds[kb].get(release)

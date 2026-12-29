@@ -24,6 +24,8 @@ from rest_framework.response import Response
 from api.bulk_delete import MAX_IDS, SafeBulkDeleteMixin, int_bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.edit_version import EditVersionMixin
+from core.json_body import ints_of, uuids_of
+from core.json_fields import JSONObjectField, JSONObjectsField
 
 from . import superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
@@ -120,7 +122,7 @@ class UserSerializer(serializers.ModelSerializer):
     # One-click site scoping: {role: "editor"|"viewer", site_ids: [...],
     # silo?: bool}. Assembles the ObjectPermission combo in the active tenant
     # so an admin doesn't hand-build permissions for a local-IT user.
-    site_role = serializers.JSONField(write_only=True, required=False)
+    site_role = JSONObjectField(write_only=True, required=False)
 
     def get_groups(self, obj):
         return [{"id": g.id, "name": g.name} for g in obj.groups.all()]
@@ -508,7 +510,7 @@ class GroupSerializer(serializers.ModelSerializer):
     }
     # Same one-click site scoping as the user serializer - scopes the whole
     # group to a site (everyone in it becomes site editors/viewers).
-    site_role = serializers.JSONField(write_only=True, required=False)
+    site_role = JSONObjectField(write_only=True, required=False)
     # Where members start in the active tenant: a dashboard id, "sites" for the
     # built-in one, null for none. Read it at ``start-dashboards``.
     start_dashboard = serializers.CharField(write_only=True, required=False, allow_null=True)
@@ -680,6 +682,13 @@ def _is_builtin_admin_grant(perm) -> bool:
 
 
 class ObjectPermissionSerializer(serializers.ModelSerializer):
+    json_texts = ("object_types", "actions")
+    constraints = JSONObjectsField(
+        required=False, allow_null=True,
+        help_text="Queryset filter limiting which rows. A dict, or a list of dicts "
+                  "OR'd together. Null/empty = all rows.",
+    )
+
     groups = serializers.SerializerMethodField()
     users = serializers.SerializerMethodField()
     tenants = serializers.SerializerMethodField()
@@ -965,7 +974,7 @@ def _apply_site_role(request, site_role, *, user_ids=None, group_ids=None):
     if not (user and (user.is_superuser or can_manage_admin(user, tenant))):
         raise PermissionDenied("Admin required to assign a site role.")
     sites = list(Site.objects.filter(
-        id__in=(site_role.get("site_ids") or []), tenant=tenant
+        id__in=uuids_of(site_role, "site_ids"), tenant=tenant
     ))
     if not sites:
         raise ValidationError({"site_role": "Pick at least one site in this tenant."})
@@ -1129,7 +1138,7 @@ def create_site_role(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     sites = list(
-        Site.objects.filter(id__in=(data.get("site_ids") or []), tenant=tenant)
+        Site.objects.filter(id__in=uuids_of(data, "site_ids"), tenant=tenant)
     ) if tenant else []
     if not sites:
         return Response(
@@ -1161,8 +1170,8 @@ def create_site_role(request):
                     {"detail": "You may only invite viewers to sites you edit."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-    user_ids = data.get("user_ids") or []
-    group_ids = data.get("group_ids") or []
+    user_ids = ints_of(data, "user_ids")
+    group_ids = ints_of(data, "group_ids")
     # A delegated (non-admin) site editor may only grant to members of the
     # active tenant, and not to global groups - otherwise they could attach a
     # permission to a user in another tenant (issue #59 delegation leak).

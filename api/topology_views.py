@@ -2591,11 +2591,20 @@ def cable_strand_path(cable, strand):
     from .models import FiberSettings
 
     tenant = cable.tenant
-    links = _physical_links(tenant)
-    by_port = {}
-    for cab, da, pa, ka, db, pb, kb in links:
-        by_port.setdefault((ka, pa.id), []).append((cab, db, pb, kb))
-        by_port.setdefault((kb, pb.id), []).append((cab, da, pa, ka))
+
+    def next_hop(kind, port):
+        """``(cable, device, port, kind)`` the strand goes on with from a
+        port, or None. Read when the walk gets there: the tenant's other
+        cables have no say in it (#642)."""
+        ids = CableTermination.objects.filter(
+            **{kind: port.id, "cable__tenant": tenant}
+        ).exclude(cable=cable.id).values_list("cable_id", flat=True)
+        for cab, da, pa, ka, db, pb, kb in _links_of(tenant, ids):
+            if (ka, pa.id) == (kind, port.id):
+                return cab, db, pb, kb
+            if (kb, pb.id) == (kind, port.id):
+                return cab, da, pa, ka
+        return None
 
     palette = FiberSettings.for_tenant(tenant).colors
     col = fiber_color(strand, palette)
@@ -2674,14 +2683,11 @@ def cable_strand_path(cable, strand):
                 return steps, False
             skind, sport, spos = s
             steps.append(panel_chip(dev, port, sport))
-            hops = [
-                h for h in by_port.get((skind, sport.id), [])
-                if h[0].id != cable.id
-            ]
-            if not hops:  # panel's far side uncabled
+            hop = next_hop(skind, sport)
+            if hop is None:  # panel's far side uncabled
                 return steps, False
-            _, dev, port, kind = hops[0]
-            steps.append(seg(hops[0][0]))
+            cab, dev, port, kind = hop
+            steps.append(seg(cab))
             position = spos
 
     a = b = None

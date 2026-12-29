@@ -160,6 +160,6 @@ def for_list(qs, request):
     raw = (request.query_params.get("os_updated_older_than") or "").strip()
     if not raw:
         return qs
-    if not raw.isdigit() or int(raw) > 36_500:
+    if not raw.isdecimal() or int(raw) > 36_500:
         raise ValidationError({"os_updated_older_than": "A number of days."})
     return qs.filter(older_than(int(raw)))

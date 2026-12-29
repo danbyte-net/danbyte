@@ -974,7 +974,7 @@ class BGPInstance(_DeviceInstance):
     def clean(self):
         super().clean()
         label = (self.vpn_label_export or "").strip().lower()
-        if label and label != "auto" and not label.isdigit():
+        if label and label != "auto" and not label.isdecimal():
             raise ValidationError(
                 {"vpn_label_export": "'auto' or a label number."}
             )
@@ -1733,7 +1733,7 @@ def normalize_area_id(value: str) -> str:
     """``0`` and ``0.0.0.0`` are the same area; keep the dotted form the box
     prints unless the user wrote a plain number, which stays a number."""
     v = (value or "").strip()
-    if v.isdigit():
+    if v.isdecimal():
         return str(int(v))
     try:
         return str(ipaddress.IPv4Address(v))
@@ -2074,7 +2074,7 @@ class EIGRPInstance(_DeviceInstance):
             raise ValidationError({"asn": "An EIGRP AS number is 1 to 65535."})
         k = (self.k_values or "").split()
         if k:
-            if len(k) != 5 or any(not v.isdigit() or int(v) > 255 for v in k):
+            if len(k) != 5 or any(not v.isdecimal() or int(v) > 255 for v in k):
                 raise ValidationError(
                     {"k_values": "Five values 0-255, K1 to K5 - for example 1 0 1 0 0."}
                 )

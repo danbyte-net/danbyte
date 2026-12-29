@@ -41,6 +41,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.json_body import text_of
+
 from .deployment import _require_manage
 
 STATUS_FILE = settings.BASE_DIR / ".upgrade-status.json"
@@ -910,7 +912,7 @@ def system_upgrade(request):
     """Kick off an upgrade to ``{version}`` (a release tag). users.manage only."""
     if not _require_manage(request):
         return Response({"detail": "Only administrators can do this."}, status=403)
-    version = (request.data.get("version") or "").strip()
+    version = text_of(request.data, "version")
     if not version:
         return Response({"detail": "version is required."}, status=400)
     if not _valid_target(version):

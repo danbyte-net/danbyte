@@ -79,7 +79,7 @@ class PrtgNotFound(PrtgError):
 def version_tuple(text: str) -> tuple[int, ...]:
     out = []
     for part in re.split(r"[.\s+]", str(text or "").strip()):
-        if not part.isdigit():
+        if not part.isdecimal():
             break
         out.append(int(part))
     return tuple(out)

@@ -147,7 +147,7 @@ def _split_list(raw) -> list[str]:
     items = parse_tag_cell(raw)
     if len(items) == 1 and "," in items[0]:
         parts = [p.strip() for p in items[0].split(",") if p.strip()]
-        if all(p.isdigit() for p in parts):
+        if all(p.isdecimal() for p in parts):
             return list(dict.fromkeys(parts))
     return items
 

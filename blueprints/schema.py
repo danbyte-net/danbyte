@@ -699,7 +699,7 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
             count = 1
             if "count" in spec:
                 count = substitute(spec["count"], ctx)
-                if isinstance(count, str) and count.strip().isdigit():
+                if isinstance(count, str) and count.strip().isdecimal():
                     count = int(count)
                 if not _is_int(count) or count < 0 or count > MAX_COUNT:
                     raise RenderError(f"count is a whole number from 0 to {MAX_COUNT}.")
@@ -797,7 +797,7 @@ def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, lo
         version = None
         if spec.get("version") not in (None, ""):
             version = substitute(spec["version"], ctx)
-            if isinstance(version, str) and version.strip().isdigit():
+            if isinstance(version, str) and version.strip().isdecimal():
                 version = int(version)
             if not _is_int(version) or version < 1:
                 raise RenderError("version is a whole number from 1.")

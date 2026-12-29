@@ -887,7 +887,7 @@ def schedule(request):
 @permission_classes([permissions.IsAuthenticated])
 def gaps(request):
     raw = request.query_params.get("days") or "30"
-    if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw[:6]) <= MAX_DAYS:
+    if not raw.isascii() or not raw.isdecimal() or not 1 <= int(raw[:6]) <= MAX_DAYS:
         raise ValidationError({"days": f"A number from 1 to {MAX_DAYS}."})
     teams = _teams(request)
     now = timezone.now().replace(second=0, microsecond=0)

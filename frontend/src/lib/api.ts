@@ -23154,6 +23154,8 @@ export interface InventoryProfile {
     device_types: { id: string; name: string }[]
     device_roles: { id: string; name: string }[]
     global: boolean
+    /** It covers more than you may view. */
+    hidden?: boolean
   }
   interval_hours: number
   window_start: string | null

@@ -332,6 +332,8 @@ class ZabbixChangeSerializer(serializers.ModelSerializer):
 class ZabbixProvisionRuleSerializer(serializers.ModelSerializer):
     """A rule saying what a kind of device carries in Zabbix."""
 
+    json_texts = ("templates", "groups")
+
     # A connection id from anywhere is not proof it is this tenant's.
     connection = TenantScopedPrimaryKeyRelatedField(
         queryset=ZabbixConnection.objects.all()

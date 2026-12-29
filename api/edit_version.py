@@ -199,7 +199,8 @@ def stored_value(t: Tracked, instance, serializer_class):
         rows = rows.all() if hasattr(rows, "all") else rows or []
         return _rows(rows, _child(serializer_class, t.key))
     if t.kind == "map":
-        raw = getattr(instance, t.source) or {}
+        raw = getattr(instance, t.source)
+        raw = raw if isinstance(raw, dict) else {}  # saved wrong once (#636)
         return {k: c for k, v in raw.items() if (c := _canon(v)) is not None}
     return _canon(getattr(instance, t.model_field.attname))
 
@@ -620,7 +621,7 @@ def person_for(reader, tenant, user_ids) -> dict[str, dict]:
 
     if tenant is None:
         return {}
-    ids = {int(i) for i in user_ids if str(i).isdigit()}
+    ids = {int(i) for i in user_ids if str(i).isdecimal()}
     if not ids:
         return {}
     rows = tenant_members(tenant, reader).filter(pk__in=ids).select_related("profile")

@@ -238,7 +238,7 @@ _PARTS = re.compile(r"\d+|[a-z]+")
 
 
 def _parts(version: str) -> list:
-    return [int(t) if t.isdigit() else t for t in _PARTS.findall(version.lower())]
+    return [int(t) if t.isdecimal() else t for t in _PARTS.findall(version.lower())]
 
 
 def less_specific(general: str, specific: str) -> bool:
@@ -304,7 +304,7 @@ def version_sort_key(version: str):
     for tok in _TOKEN.split(version.lower()):
         if not tok:
             continue
-        parts.append((0, int(tok), "") if tok.isdigit() else (1, 0, tok))
+        parts.append((0, int(tok), "") if tok.isdecimal() else (1, 0, tok))
     return (0, tuple(parts))
 
 
