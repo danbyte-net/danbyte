@@ -64,7 +64,7 @@ def find(lookup, kind, value):
         found = list(qs.filter(pk=uuid.UUID(text))[:2])
     except ValueError:
         if kind == "vlan":
-            found = list(qs.filter(vlan_id=int(text))[:2] if text.isdigit()
+            found = list(qs.filter(vlan_id=int(text))[:2] if text.isdecimal()
                          else qs.filter(name=text)[:2])
         elif kind == "prefix":
             try:

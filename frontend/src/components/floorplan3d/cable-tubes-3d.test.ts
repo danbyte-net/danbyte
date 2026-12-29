@@ -35,16 +35,16 @@ describe("pickCable", () => {
 
   it("hits the cable on top where the pointer is", () => {
     for (const col of [0, 7, 19]) {
-      const hit = pickCable(tubes, boxes, down(2, col * 0.0063 + 0.001), 0.001)
+      const hit = pickCable(tubes, boxes, down(2, col * 0.0063 + 0.001), 0.0005)
       expect(tubes[hit!.index].cableId).toBe(`c${80 + col}`)
       expect(hit!.distance).toBeCloseTo(2 - 4 * 0.0063, 2)
     }
   })
 
-  it("takes the nearest one a pixel or two off, and none further away", () => {
-    const hit = pickCable(tubes, boxes, down(2, -0.004), 0.001)
+  it("takes the nearest one a few pixels off, and none further away", () => {
+    const hit = pickCable(tubes, boxes, down(2, -0.004), 0.0005)
     expect(hit!.index % 20).toBe(0)
-    expect(pickCable(tubes, boxes, down(2, -0.02), 0.001)).toBeNull()
+    expect(pickCable(tubes, boxes, down(2, -0.02), 0.0005)).toBeNull()
   })
 })
 

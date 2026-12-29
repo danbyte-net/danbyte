@@ -6,6 +6,7 @@ import {
   changedTrayIds,
   mergeIds,
   movedTileIds,
+  remountedTileIds,
   routesTouched,
 } from "./cable-reroute"
 import type { PlanDraftApi } from "./edit-history"
@@ -66,7 +67,8 @@ export function useMoveReroute({
       paths.current,
       draft.tiles,
       movedTileIds(before.tiles, draft.tiles),
-      changedTrayIds(before.structure, draft.structure)
+      changedTrayIds(before.structure, draft.structure),
+      remountedTileIds(before.tiles, draft.tiles)
     )
     if (!ids.length) return
     setPrompt((p) => ({

@@ -125,7 +125,7 @@ def _update_hits(request, tenant, q) -> list[dict]:
         # Also one in no list: its page says which hosts have it in a newer one.
         if update and update.key not in keys and windows_hosts(request, tenant).exists():
             keys.append(update.key)
-    whole = f"KB{q}" if q.isdigit() else q
+    whole = f"KB{q}" if q.isdecimal() else q
     return [_row(UPDATE, k, 4.0 if k == whole else 3.0, f"/windows-updates/{k}")
             for k in keys]
 

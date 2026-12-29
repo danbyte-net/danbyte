@@ -587,7 +587,7 @@ def _fetch(url: str, path: Path) -> tuple[str, int]:
     resp = _get(url, "application/zip, application/octet-stream")
     try:
         declared = resp.headers.get("Content-Length")
-        if declared and declared.isdigit() and int(declared) > limit:
+        if declared and declared.isdecimal() and int(declared) > limit:
             raise _Failed(f"The pack is larger than {limit // (1024 * 1024)} MB.", "refused")
         path.parent.mkdir(parents=True, exist_ok=True)
         digest, written = hashlib.sha256(), 0

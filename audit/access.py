@@ -259,7 +259,7 @@ def _ids(items) -> set[str]:
 def _group_tenants(ids) -> set[str]:
     from auth_api.models import SiteAccessGroup
 
-    ids = [i for i in ids if str(i).isdigit()]
+    ids = [i for i in ids if str(i).isdecimal()]
     if not ids:
         return set()
     made_for = SiteAccessGroup.objects.filter(group_id__in=ids).values_list("tenant_id", flat=True)

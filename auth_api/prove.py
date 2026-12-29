@@ -44,6 +44,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.json_body import text_or_empty
+
 from .token_auth import ApiTokenAuthentication
 
 log = logging.getLogger(__name__)
@@ -343,7 +345,8 @@ class ProveView(APIView):
         from . import login_api
 
         name = request.user.get_username()
-        if not isinstance(password, str) or not password:
+        password = text_or_empty(password)
+        if not password:
             raise ValidationError({"password": ["Type your password."]})
         if not login_api._reserve_login_attempt(request, name):
             raise Throttled(detail="Too many wrong tries. Try again later.")
@@ -357,7 +360,7 @@ class ProveView(APIView):
     def _code(request, code) -> None:
         from . import login_api
 
-        code = str(code or "").replace(" ", "")
+        code = text_or_empty(str(code or "")).replace(" ", "")
         if not code:
             raise ValidationError({"code": ["Type the code."]})
         if not login_api._reserve_mfa_attempt(request.user):

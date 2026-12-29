@@ -732,12 +732,49 @@ def copy_contents(src, dst, crop: Crop) -> list[dict]:
     their geometry allows; the rest are copied whole and listed in the
     answer (``{"kind", "id", "name"}``, ids of the copies)."""
     from .models import FloorPlanTile
+    from .mounting import ceiling_from_tray, nearest_on
 
     dx, dy = -crop.x, -crop.y
     whole: list[dict] = []
 
+    # Trays first: a device on a tray hangs on the copy's. A tray cut into
+    # several runs: on the nearest of them.
+    tray_copies: dict = {}
+    for tray in src.trays.order_by("name", "id"):
+        c = classify("trays", tray, crop)
+        if c is None:
+            continue
+        old_pk = tray.pk
+        if c == "in":
+            copy = _new(tray, dst, points=_shift_points(tray.points, dx, dy))
+            tray_copies[old_pk] = [(copy.pk, copy.points)]
+            continue
+        runs = clip_polyline(tray.points, crop)
+        base = tray.name
+        for n, run in enumerate(runs, 1):
+            name = base if n == 1 else f"{base} ({n})"[:64]
+            pts = [[_r(x + dx), _r(y + dy)] for x, y in run["points"]]
+            copy = _new(tray, dst, points=pts, name=name)
+            tray_copies.setdefault(old_pk, []).append((copy.pk, copy.points))
+
+    def mounting(t) -> dict:
+        """The copy's mounting: its tray's copy, else - the tray is not in
+        the crop - under the ceiling at the height it has."""
+        if t.mount != "tray" or not t.mount_tray_id:
+            return {}
+        runs = tray_copies.get(t.mount_tray_id)
+        if not runs:
+            return ceiling_from_tray(t, t.mount_tray, src)
+        at = (t.x + t.width / 2 + dx, t.y + t.height / 2 + dy)
+
+        def off(run):
+            hit = nearest_on(run[1], at)
+            return math.dist(hit[2], at) if hit else math.inf
+
+        return {"mount_tray_id": min(runs, key=off)[0]}
+
     link_fields = list(FloorPlanTile.LINK_FIELDS.values())
-    for t in src.tiles.select_related("tile_type").order_by("y", "x", "id"):
+    for t in src.tiles.select_related("tile_type", "mount_tray").order_by("y", "x", "id"):
         c = classify("tiles", t, crop)
         if c is None:
             continue
@@ -745,10 +782,11 @@ def copy_contents(src, dst, crop: Crop) -> list[dict]:
         if c == "edge" and tile_residual(t.orientation) == 0 \
                 and not any(getattr(t, f"{f}_id") for f in link_fields):
             x, y, w, h = _clip_rect(t.x, t.y, t.width, t.height, crop)
-            _new(t, dst, x=x + dx, y=y + dy, width=w, height=h, riser_to_id=None)
+            _new(t, dst, x=x + dx, y=y + dy, width=w, height=h, riser_to_id=None,
+                 **mounting(t))
             continue
         # A copied riser is unpaired: its pair stays the original's.
-        t = _new(t, dst, x=t.x + dx, y=t.y + dy, riser_to_id=None)
+        t = _new(t, dst, x=t.x + dx, y=t.y + dy, riser_to_id=None, **mounting(t))
         if c == "edge":
             whole.append({"kind": "tile", "id": str(t.pk), "name": name})
 
@@ -832,19 +870,6 @@ def copy_contents(src, dst, crop: Crop) -> list[dict]:
             # A cut wall no longer follows its area's outline.
             _new(wall, dst, points=pts, openings=kept, source_area_id=None)
 
-    for tray in src.trays.order_by("name", "id"):
-        c = classify("trays", tray, crop)
-        if c is None:
-            continue
-        if c == "in":
-            _new(tray, dst, points=_shift_points(tray.points, dx, dy))
-            continue
-        runs = clip_polyline(tray.points, crop)
-        base = tray.name
-        for n, run in enumerate(runs, 1):
-            name = base if n == 1 else f"{base} ({n})"[:64]
-            pts = [[_r(x + dx), _r(y + dy)] for x, y in run["points"]]
-            _new(tray, dst, points=pts, name=name)
     return whole
 
 

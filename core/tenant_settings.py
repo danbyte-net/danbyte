@@ -25,6 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_admin
+from core.json_body import text_of
 
 from .deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 from .effective_settings import effective_device_fields, effective_email
@@ -35,6 +36,10 @@ from .stored_secret import require_mail_server, require_smtp_password
 
 
 class TenantSettingsSerializer(serializers.ModelSerializer):
+    json_texts = ("floorplan_popover_fields",)
+    #: A list of ids, or {"v": 2, "items": [...]}.
+    json_unchecked = ("default_dashboard_widgets",)
+
     smtp_password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
@@ -178,6 +183,11 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         from core.deployment import clean_popover_fields
 
         return clean_popover_fields(value)
+
+    def validate_default_dashboard_widgets(self, value):
+        if value and not isinstance(value, (list, dict)):
+            raise serializers.ValidationError("Expected a list or a JSON object.")
+        return value or []
 
     def validate_floorplan_popover_tile_overrides(self, value):
         from core.deployment import clean_popover_overrides
@@ -526,7 +536,7 @@ def tenant_test_digest(request):
     from core.email import parse_recipients
     from monitoring.digest import send_tenant_digest
 
-    to = (request.data or {}).get("to")
+    to = text_of(request.data or {}, "to")
     recipients = parse_recipients(to) if to else None
     if not recipients and not request.user.email:
         recipients = None  # fall through to configured recipients

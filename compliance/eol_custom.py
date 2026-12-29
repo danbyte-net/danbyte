@@ -113,7 +113,7 @@ def clean_cycles(raw) -> list[dict]:
 
 
 def _natural(name: str) -> tuple:
-    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p)
+    return tuple((0, int(p), "") if p.isdecimal() else (1, 0, p)
                  for p in re.split(r"[.\-_+]", name))
 
 

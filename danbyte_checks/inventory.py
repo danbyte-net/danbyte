@@ -261,7 +261,7 @@ def parse_rpm(text: str) -> ParseResult:
             continue
         arch = "" if arch == "(none)" else arch
         epoch, sep, vr = evr.partition(":")
-        if not sep or not epoch.isdigit():
+        if not sep or not epoch.isdecimal():
             vr, epoch = evr, "0"
         version = f"{int(epoch)}:{vr}"
         if not _RPM_NAME.match(name) or not _VERSION.match(version) or "-" not in vr \

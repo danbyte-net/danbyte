@@ -12,13 +12,14 @@ How [Compliance](../features/compliance.md) judges objects, and the reasons. For
 | `engine.py` | Judges rules |
 | `fields.py` | The fields and operators a condition can use |
 | `eol.py`, `vuln_rule.py` | The checks on end of life and vulnerabilities |
+| `config_rules.py`, `config_match.py`, `config_junos.py` | The checks on configurations |
 | `connections.py`, `runs.py` | The checks on connections, and their background run |
 | `packs.py`, `places.py` | The rule pack, and what it must know about the tenant |
 | `whatif.py` | Testing a change before it is made |
 
 ## Judging {#judging}
 
-Results aren't stored. A rule becomes one database query, so the numbers are always those of the data as it is. What is
+Results aren't stored, but for [configurations](#configurations) and [connections](#connections). A rule becomes one database query, so the numbers are always those of the data as it is. What is
 stored is what users decide: acknowledged or snoozed.
 
 A rule may take 5 seconds. One that takes longer is shown as broken. Only the list is cut at 5,000, never the count. The
@@ -100,6 +101,47 @@ An unknown result is never counted as passed. Else the least documented site wou
 
 A port could be an uplink when it is of another kind than most ports of the device, or when its *Uplink* is *Always*. So
 desk ports patched to an undocumented outlet don't make the result unknown.
+
+## Configurations {#configurations}
+
+`config_match.py` compares a text with the lines of a rule and knows nothing of Django. `config_junos.py` turns both forms of
+Junos into one. `config_rules.py` finds the text, runs the check and stores the result.
+
+### What is due {#due}
+
+`ConfigRead` has one row for each object that a rule asks for: where its configuration came from, from when it is, and
+`due_at` when it has to be read. A job on the `low` queue takes 200 at a time. All rules of an object are judged with
+one read, and nothing is read without a rule that asks.
+
+| Due | When |
+|---|---|
+| All in a scope | A rule is saved with other lines or another scope |
+| One object | A new backup, report or stored version. An Oxidized link that is added, moved, taken away or no longer proposed, for the old and the new device |
+| What came into a scope, or got too old | The nightly job `compliance-config` at 02:20 |
+
+A link that changes also drops the result, since what was read may be another device's.
+
+### Sources {#sources}
+
+Oxidized, then what a runner reported, then stored versions. The first with something of the last 30 days counts. A
+backup counts only if its status is `success`: one that failed moves the same time while the text stays the old one.
+
+When Oxidized doesn't answer, results stay and the objects stay due. After three silent devices the job no longer waits
+for that connection. An unreachable source never becomes passed or failed.
+
+### No text is kept {#no-text}
+
+The text is only in the memory of the job. It isn't in the database, the cache, an argument of the queue, a log line or the text
+of an error. Errors are logged by their type, because a message may quote a line. A result has at most 20 lines of each
+kind, masked by [`mask_line`](configs.md#masker). **Try it on a device** reads anew each time and stores nothing.
+
+### Who may write one {#who}
+
+Whoever writes the lines, or picks which devices they are tried on, can read a secret letter by letter from who passes:
+`community a*`, then `community b*`. So writing takes *view config* on every device of the tenant. At one site isn't
+enough. Everybody else sees the result without the lines.
+
+The assistant gets the same answers as the API, masked. What it sends is masked before it is written in its log.
 
 ## Testing a change {#what-if}
 

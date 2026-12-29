@@ -565,6 +565,8 @@ SPECTACULAR_SETTINGS = {
     # Keep operationIds and component names stable/readable.
     "COMPONENT_SPLIT_REQUEST": True,
     "SORT_OPERATIONS": True,
+    # A floor plan tile's mount must not rename the rack-rail one clients use.
+    "ENUM_NAME_OVERRIDES": {"MountEnum": "api.models.Device.MOUNT_CHOICES"},
 }
 
 CORS_ALLOWED_ORIGINS = os.getenv(

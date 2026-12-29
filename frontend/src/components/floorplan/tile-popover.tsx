@@ -50,6 +50,7 @@ import {
   hasCoolingData,
   hasPowerData,
 } from "@/lib/rack-capacity"
+import { MOUNT_LABEL, isMounted } from "./mounting"
 import { shownLink } from "./shown-link"
 
 type LiveTile = FloorPlanLiveState["tiles"][string]
@@ -325,6 +326,21 @@ export const POPOVER_FIELDS: Record<string, PopoverField> = {
         </span>
       )
     },
+  },
+  mounting: {
+    label: "Mounting",
+    render: ({ tile }) =>
+      isMounted(tile) ? (
+        <span>
+          {MOUNT_LABEL[tile.mount!]}
+          {tile.height_above_floor_mm != null && (
+            <span className="num text-muted-foreground">
+              {" "}
+              · {tile.height_above_floor_mm} mm
+            </span>
+          )}
+        </span>
+      ) : null,
   },
   utilization: {
     label: "Utilization",

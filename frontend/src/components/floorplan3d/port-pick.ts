@@ -33,8 +33,8 @@ export const PORT_PICK_SLACK_M = 0.015
 /** The userData flag of a port markers' hit mesh. */
 export const PORT_MARKERS_KEY = "portMarkers"
 
-/** A hit on a cord that is faded because the pointer is on the device
- * behind it (cable-loops-3d): a port behind it goes first. */
+/** A hit on a cord that gives way to a port behind it (cable-loops-3d): it
+ * is faded, or the pointer is only near it. */
 export interface FadedHit extends THREE.Intersection {
   fadedCord?: boolean
 }

@@ -38,7 +38,14 @@ import { cn } from "@/lib/utils"
 import { useTheme } from "@/components/theme-provider"
 
 import type { Pt } from "./cable-route"
-import { CELL, gridLineStep, tileIsZone, tileName } from "./canvas-geometry"
+import {
+  CELL,
+  gridLineStep,
+  mountedLast,
+  tileIsZone,
+  tileName,
+} from "./canvas-geometry"
+import { isMounted } from "./mounting"
 import type { CellPoint, PaletteEntry } from "./canvas-geometry"
 import {
   ClusterTile,
@@ -209,6 +216,7 @@ export {
   tileHasFov,
   tileIsZone,
   tileName,
+  tileTakesFloor,
   tilesCollide,
 } from "./canvas-geometry"
 export type { CellPoint, PaletteEntry } from "./canvas-geometry"
@@ -656,7 +664,7 @@ function useElementSize(ref: React.RefObject<Element | null>) {
  */
 export function FloorCanvas({
   plan,
-  tiles: allTiles,
+  tiles: givenTiles,
   selectedId,
   editable,
   showGrid,
@@ -845,6 +853,8 @@ export function FloorCanvas({
   const areaNameDefault = areaNameDefaultProp ?? plan.state.area_names
   // The icons the tiles draw, each once in the canvas's sprite.
   const glyphPrefix = spritePrefix(useId())
+  // What hangs draws over what stands under it.
+  const allTiles = useMemo(() => mountedLast(givenTiles), [givenTiles])
   const glyphNames = useMemo(
     () => new Set(allTiles.map((tl) => tileIcon(tl)).filter(Boolean)),
     [allTiles]
@@ -2509,7 +2519,11 @@ export function FloorCanvas({
       free
         ? tiles
             .filter((tl) => !tileIsZone(tl))
-            .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+            .sort(
+              (a, b) =>
+                Number(isMounted(a)) - Number(isMounted(b)) ||
+                (a.z ?? 0) - (b.z ?? 0)
+            )
         : tiles.filter((tl) => !tileIsZone(tl)),
       shapeOf ? pxPerCell : null,
       pinnedNames,
@@ -3111,7 +3125,7 @@ export function FloorCanvas({
               showSeen={!showFov}
             />
           )}
-          {solidTiles.real.map(renderTile)}
+          {solidTiles.real.filter((tl) => !isMounted(tl)).map(renderTile)}
           {/* From afar a placed device, rack or cabinet keeps a marker in
               its colour where it would shrink to a dot - Readable grows
               the whole symbol instead. */}
@@ -3229,6 +3243,9 @@ export function FloorCanvas({
                 />
               )
             })}
+
+          {/* What hangs: over the trays, as some of it hangs on them. */}
+          {solidTiles.real.filter(isMounted).map(renderTile)}
 
           {/* Cable A↔B runs (cable-layer.tsx): in lanes along their trays,
               orthogonal elbows between tiles, bundled where lanes would not

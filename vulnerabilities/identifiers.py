@@ -332,7 +332,7 @@ def osv_ecosystems(release: Release) -> list[str]:
         return [f"Debian:{number}"]
     if family == "ubuntu":
         yy, _, mm = number.partition(".")
-        lts = mm == "04" and yy.isdigit() and int(yy) % 2 == 0
+        lts = mm == "04" and yy.isdecimal() and int(yy) % 2 == 0
         return [f"Ubuntu:{number}:LTS" if lts else f"Ubuntu:{number}"]
     if family == "alpine":
         return [f"Alpine:v{number}"]

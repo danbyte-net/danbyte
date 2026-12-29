@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { ConfigSource } from "@/components/compliance/config-lines"
 import type { ColumnDef } from "@tanstack/react-table"
 
 import type {
@@ -108,6 +109,7 @@ export function RuleResult({
     | "judged"
     | "unknown"
     | "asks_hosts"
+    | "check_type"
   >
   enabled?: boolean
 }) {
@@ -142,7 +144,11 @@ export function RuleResult({
     >
       <Badge variant="outline">
         {rule.unknown.toLocaleString()}{" "}
-        {rule.asks_hosts ? "not checked" : "unknown"}
+        {rule.asks_hosts
+          ? "not checked"
+          : rule.check_type === "config"
+            ? "not known"
+            : "unknown"}
       </Badge>
     </Link>
   )
@@ -553,7 +559,12 @@ export function offenderColumns(): ColumnDef<ComplianceOffender>[] {
 // ─── Connection results ──────────────────────────────────────────────────────
 
 /** What a connection rule found, one row per object of one state. */
-export function connectionResultColumns(): ColumnDef<ComplianceConnectionResult>[] {
+export function connectionResultColumns({
+  config = false,
+}: {
+  /** A rule on configurations: also which one was read. */
+  config?: boolean
+} = {}): ColumnDef<ComplianceConnectionResult>[] {
   return [
     {
       id: "object",
@@ -579,6 +590,24 @@ export function connectionResultColumns(): ColumnDef<ComplianceConnectionResult>
         />
       ),
     },
+    ...(config
+      ? [
+          {
+            id: "configuration",
+            accessorKey: "config_at",
+            header: "Configuration",
+            cell: ({ row: { original: r } }) => (
+              <span className="text-muted-foreground">
+                {r.source && r.config_at ? (
+                  <ConfigSource source={r.source} at={r.config_at} />
+                ) : (
+                  "-"
+                )}
+              </span>
+            ),
+          } satisfies ColumnDef<ComplianceConnectionResult>,
+        ]
+      : []),
     {
       id: "site",
       accessorKey: "site_name",

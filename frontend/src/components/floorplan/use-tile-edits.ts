@@ -20,7 +20,17 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { resizedRect } from "./cabinet-tile"
 import { cableDraftPayload } from "./cable-draft"
 import type { CableDraft } from "./cable-draft"
-import { findCollision, tileIsZone } from "./floor-canvas"
+import { findCollision, tileTakesFloor } from "./floor-canvas"
+import {
+  canMount,
+  centredAt,
+  isMounted,
+  mountPatch,
+  nearestOn,
+  nearestTray,
+  wallFacing,
+} from "./mounting"
+import type { Mounting } from "./mounting"
 import {
   droppedRect,
   linkedTile,
@@ -35,6 +45,9 @@ import { structureLists, structureOf } from "./structure"
 import type { RaisedRow, StructShape, TrayRow, WallRow } from "./structure"
 import { floorPlanContentsKey } from "./use-floor-plan-data"
 import type { EditTile, PlanEditState } from "./use-plan-edit-state"
+
+/** A grid tile this near its tray's line (cells) is on it. */
+const GRID_REACH_CELLS = 0.75
 
 let tempCounter = 0
 export const tempId = () => `new-${++tempCounter}`
@@ -211,7 +224,7 @@ export function useTileEdits({
         ("x" in patch || "y" in patch || "width" in patch || "height" in patch)
       if (touchesGeometry) {
         const tile = tiles.find((t) => t.id === tileId)
-        if (tile && !tileIsZone(tile)) {
+        if (tile && tileTakesFloor(tile)) {
           const rect = {
             x: patch.x ?? tile.x,
             y: patch.y ?? tile.y,
@@ -275,7 +288,12 @@ export function useTileEdits({
         height: Math.max(1, h),
       }
       // Zones may cover anything; normal tiles never stack.
-      if (!free && !armed.isZone && findCollision(tiles, candidate)) {
+      if (
+        !free &&
+        !armed.isZone &&
+        !armed.defaultMount &&
+        findCollision(tiles, candidate)
+      ) {
         toast.error("Tiles can't stack - that spot is taken.")
         return
       }
@@ -320,6 +338,9 @@ export function useTileEdits({
         fov_direction: armed.hasFov ? 0 : null,
         fov_anchor: "",
         fov_ptz: false,
+        ...(armed.defaultMount && !armed.isZone
+          ? mountPatch({}, armed.defaultMount)
+          : {}),
         created_at: now,
         updated_at: now,
       }
@@ -458,7 +479,7 @@ export function useTileEdits({
       }
       if (
         quarter &&
-        !tileIsZone(tile) &&
+        tileTakesFloor(tile) &&
         findCollision(tiles, rect, tile.id)
       ) {
         toast.error("No room to rotate - a neighbour is in the way.")
@@ -467,6 +488,69 @@ export function useTileEdits({
       changeTile(tile.id, { orientation, ...rect })
     },
     [changeTile, plan, tiles, free]
+  )
+
+  /** Mount tiles: `change.mount` alone starts that mounting afresh, other
+   * fields alter the one they have. On a tray a tile goes to the tray named
+   * - else the nearest - and stands on its line; on a wall its front turns
+   * away from it. Racks, cabinets and zones stay on the floor. */
+  const setMounting = useCallback(
+    (ids: readonly string[], change: Mounting) => {
+      if (!plan) return
+      const { trays, walls } = structureLists(draft.structure)
+      const patches = new Map<string, Partial<EditTile>>()
+      let blocked = 0
+      for (const tid of ids) {
+        const t = tiles.find((x) => x.id === tid)
+        if (!t || !canMount(t)) continue
+        const mount = change.mount ?? t.mount ?? "floor"
+        const c: Pt = [t.x + t.width / 2, t.y + t.height / 2]
+        let patch: Partial<EditTile> = change
+        if (change.mount || change.mount_tray) {
+          const tray =
+            mount !== "tray"
+              ? null
+              : change.mount_tray
+                ? trays.find((x) => x.id === change.mount_tray)
+                : nearestTray(trays, c)?.tray
+          if (mount === "tray" && !tray) continue
+          patch = change.mount
+            ? {
+                ...mountPatch(t, mount, tray?.id ?? null),
+                ...change,
+                mount_tray: tray?.id ?? null,
+              }
+            : change
+          const on = tray ? nearestOn(tray.points, c) : null
+          // A grid tile whose cell the tray runs by stays in its cell.
+          if (on && (free ? on.d > 1e-3 : on.d > GRID_REACH_CELLS))
+            patch = { ...patch, ...centredAt(t, on.at, plan) }
+          if (change.mount === "wall" && t.width === t.height) {
+            const deg = wallFacing(t, walls, plan)
+            if (deg !== null) patch = { ...patch, orientation: deg }
+          }
+          if (
+            change.mount === "floor" &&
+            isMounted(t) &&
+            !free &&
+            findCollision(tiles, t, t.id)
+          ) {
+            blocked += 1
+            continue
+          }
+        }
+        // The saved height no longer says where it hangs.
+        patches.set(tid, { ...patch, height_above_floor_mm: null })
+      }
+      if (blocked)
+        toast.error(
+          blocked === 1
+            ? "Another tile stands on the floor there."
+            : `${blocked} have another tile on the floor under them.`
+        )
+      if (patches.size) applyPatches(patches)
+    },
+    [plan, draft.structure, tiles, free, applyPatches]
   )
 
   const rotateTile = useCallback(
@@ -480,7 +564,11 @@ export function useTileEdits({
     (tile: EditTile, size: { width: number; height: number }) => {
       if (!plan) return
       const rect = resizedRect(tile, size, plan)
-      if (!free && !tileIsZone(tile) && findCollision(tiles, rect, tile.id)) {
+      if (
+        !free &&
+        tileTakesFloor(tile) &&
+        findCollision(tiles, rect, tile.id)
+      ) {
         toast.error("No room to fit it - a neighbour is in the way.")
         return
       }
@@ -512,6 +600,12 @@ export function useTileEdits({
         fov_ptz: t.fov_ptz,
         display: t.display ?? "icon",
         z: t.z ?? 0,
+        mount: t.mount ?? "floor",
+        mount_height_mm: t.mount_height_mm ?? null,
+        mount_drop_mm: t.mount_drop_mm ?? null,
+        mount_tray_id: t.mount_tray ?? null,
+        mount_side: t.mount_side ?? "under",
+        mount_tilt: t.mount_tilt ?? 0,
         riser: t.riser ?? false,
         riser_height_mm: t.riser ? (t.riser_height_mm ?? null) : null,
         // A pair on a floor the writer may not view is kept as it is.
@@ -695,7 +789,11 @@ export function useTileEdits({
         const c = theirs.find((x) => x.id === t.id && x.kind === "tile")
         if (c) return c.current ? [c.current as EditTile] : []
         const nid = remade.get(t.id)
-        return [nid ? { ...t, id: nid } : t]
+        const tray = t.mount_tray ? remade.get(t.mount_tray) : undefined
+        if (!nid && !tray) return [t]
+        return [
+          { ...t, id: nid ?? t.id, ...(tray ? { mount_tray: tray } : {}) },
+        ]
       }
       const takeShape = (sh: PlanShape) => {
         const c = theirs.find((x) => x.id === sh.id && x.kind === sh.kind)
@@ -795,6 +893,7 @@ export function useTileEdits({
     placeRows,
     restackTile,
     setTileDisplay,
+    setMounting,
     save,
     conflicts,
     resolveConflicts,

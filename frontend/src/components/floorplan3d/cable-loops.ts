@@ -36,7 +36,9 @@ const BEND_M: Record<CordKind, number> = {
  * a unit for ports not in the middle of theirs. */
 export const LOOP_SPAN_M = 3.5 * 0.04445
 /** Between two cords' jackets (m). */
-const GAP_M = 0.0004
+const GAP_M = 0.00025
+/** The straight bit every cord has before it bends (m). */
+const STUB_M = 0.003
 export interface LoopInput {
   id: string
   numid: number | null
@@ -94,13 +96,17 @@ export interface LoopShape {
 
 const PI2 = Math.PI * Math.PI
 
+/** How tight a cord may bend (m). */
+export function bendLimit(c: Pick<LoopInput, "kind" | "minBendMm">): number {
+  return c.minBendMm ? c.minBendMm / 1000 : BEND_M[c.kind]
+}
+
 /** A cord's own shape before it makes way for others. */
 export function loopShape(c: LoopInput): LoopShape {
-  const limit = c.minBendMm ? c.minBendMm / 1000 : BEND_M[c.kind]
+  const limit = bendLimit(c)
   const dx = Math.abs(c.b.p[0] - c.a.p[0])
   const d = Math.hypot(dx, c.b.p[1] - c.a.p[1])
   const flat = d > 1e-6 ? dx / d : 0
-  const h = idHash(c.id)
   // Ports closer than a half circle: the loop widens past them, as tight as
   // it may. Else its bends are softer, as far as the room goes.
   const tight = limit * (1.03 + 0.3 * flat)
@@ -111,11 +117,11 @@ export function loopShape(c: LoopInput): LoopShape {
     : tight
   const spare = room - loopReach(d, bend)
   return {
-    stub: Math.max(0, Math.min((h % 7) / 1000, spare)),
+    stub: Math.max(0, Math.min(STUB_M, spare)),
     bend,
     curl: flat / ((wide ? 3 : 2) * limit),
     // Side by side, a cord hangs; one above the other, it hardly does.
-    sag: 0.004 + 0.22 * dx * flat * flat + ((h >>> 8) % 5) * 0.0006,
+    sag: 0.005 + 0.22 * dx * flat * flat,
     limit,
   }
 }
@@ -244,38 +250,72 @@ function lead(len: number): number {
   return len < LEAD_M ? len * (1 - len / LEAD_M) ** 2 : 0
 }
 
-/** The steps a cord tries when its place is taken (m, out or in). */
-const STEPS = [0, 3, -3, 6, -6, 9, 12, 16, 20].map((v) => v / 1000)
+/** How many cable widths further out a cord may go to pass the others. */
+const LAYERS = 10
+/** Ports this near in height are one row (m). */
+const ROW_M = 0.008
 const CELL_M = 0.01
+/** Between two places a cord is checked at (m). */
+const CHECK_M = 0.003
+
+/** Rows from top to bottom, and in a row the ports from side to side: the
+ * cords of one bundle after one another. */
+function byPort(a: LoopInput, b: LoopInput): number {
+  const key = ({ a: p, b: q }: LoopInput) => {
+    const [hi, lo] = p.p[1] >= q.p[1] ? [p.p, q.p] : [q.p, p.p]
+    return [
+      -Math.round(hi[1] / ROW_M),
+      -Math.round(lo[1] / ROW_M),
+      Math.round((hi[0] + lo[0]) * 2000),
+    ]
+  }
+  const [ka, kb] = [key(a), key(b)]
+  for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]
+  return byAge(a, b)
+}
+
+/** Places along a cord close enough to find what it meets. */
+function checked(pts: LoopPoints): number[] {
+  const out: number[] = []
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]]
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    const n = Math.max(1, Math.ceil(d / CHECK_M))
+    for (let k = 0; k < n; k++)
+      for (let v = 0; v < 3; v++) out.push(a[v] + ((b[v] - a[v]) * k) / n)
+  }
+  return out
+}
+
 /**
- * The points of every cord's loop, by id. Each has a place of its own from
- * its id; oldest first, a cord whose place another one is in steps out
- * or in until it is free. With no free place it takes the least crossed one.
+ * The points of every cord's loop, by id. The cords of a bundle go in the
+ * order of their ports, all in one shape, so they run beside each other;
+ * one that would meet another goes one cable width further out, or two. So
+ * they lie in layers. With no free place it takes the least crossed one,
+ * and cable-settle parts what is left.
  */
 export function placeLoops(
   cords: readonly LoopInput[],
   segments: number
 ): Map<string, LoopPoints> {
   const out = new Map<string, LoopPoints>()
-  // The placed cords' check points by place on the face: x, y, z, radius.
+  // The placed cords' places on the face: x, y, z, radius.
   const cells = new Map<number, number[]>()
   const cell = (x: number, y: number) => (x + 4096) * 8192 + y
-  const taken = (pts: LoopPoints, radius: number, best: number): number => {
+  const taken = (at: number[], radius: number, best: number): number => {
     let n = 0
-    // Every second point: they lie closer than a cord is thick where it bends.
-    for (let q = 0; q < pts.length; q += 2) {
-      const p = pts[q]
-      const cx = Math.floor(p[0] / CELL_M)
-      const cy = Math.floor(p[1] / CELL_M)
+    for (let q = 0; q < at.length; q += 3) {
+      const cx = Math.floor(at[q] / CELL_M)
+      const cy = Math.floor(at[q + 1] / CELL_M)
       let hit = false
       for (let i = -1; i <= 1 && !hit; i++)
         for (let j = -1; j <= 1 && !hit; j++) {
           const c = cells.get(cell(cx + i, cy + j))
           if (!c) continue
           for (let k = 0; k < c.length; k += 4) {
-            const dx = c[k] - p[0]
-            const dy = c[k + 1] - p[1]
-            const dz = c[k + 2] - p[2]
+            const dx = c[k] - at[q]
+            const dy = c[k + 1] - at[q + 1]
+            const dz = c[k + 2] - at[q + 2]
             const r = c[k + 3] + radius + GAP_M
             if (dx * dx + dy * dy + dz * dz < r * r) {
               hit = true
@@ -287,35 +327,37 @@ export function placeLoops(
     }
     return n
   }
-  for (const c of [...cords].sort(byAge)) {
+  for (const c of [...cords].sort(byPort)) {
     const want = loopShape(c)
     const d = Math.hypot(c.b.p[0] - c.a.p[0], c.b.p[1] - c.a.p[1])
     const most =
       c.roomM == null
         ? Infinity
         : Math.max(0, c.roomM - loopReach(d, want.bend))
-    let bestPts: LoopPoints = []
+    let best: LoopPoints = []
+    let bestAt: number[] = []
     let crossed = Infinity
     let last = NaN
-    for (const step of STEPS) {
-      const stub = Math.max(0, Math.min(want.stub + step, most))
-      if (stub === last) continue
+    for (let layer = 0; layer < LAYERS && crossed; layer++) {
+      const stub = Math.min(want.stub + layer * (2 * c.radius + GAP_M), most)
+      if (stub === last) break
       last = stub
       const pts = loopCurve(c.a, c.b, { ...want, stub }, segments)
-      const n = taken(pts, c.radius, crossed)
-      if (n < crossed) {
-        crossed = n
-        bestPts = pts
-      }
-      if (!n) break
+      const at = checked(pts)
+      const n = taken(at, c.radius, crossed)
+      if (n < crossed) [crossed, best, bestAt] = [n, pts, at]
     }
-    for (const p of bestPts) {
-      const k = cell(Math.floor(p[0] / CELL_M), Math.floor(p[1] / CELL_M))
+    for (let q = 0; q < bestAt.length; q += 3) {
+      const k = cell(
+        Math.floor(bestAt[q] / CELL_M),
+        Math.floor(bestAt[q + 1] / CELL_M)
+      )
       const list = cells.get(k)
-      if (list) list.push(p[0], p[1], p[2], c.radius)
-      else cells.set(k, [p[0], p[1], p[2], c.radius])
+      const [x, y, z] = [bestAt[q], bestAt[q + 1], bestAt[q + 2]]
+      if (list) list.push(x, y, z, c.radius)
+      else cells.set(k, [x, y, z, c.radius])
     }
-    out.set(c.id, bestPts)
+    out.set(c.id, best)
   }
   return out
 }

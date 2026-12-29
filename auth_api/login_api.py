@@ -36,6 +36,9 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_POST
 
+from core import json_body
+from core.json_body import text_or_empty
+
 from . import prove
 from .models import UserProfile
 
@@ -173,8 +176,8 @@ def _json(request):
     """The JSON object body, or None when it is not valid JSON or not an
     object (a string or list body used to crash the callers, #373)."""
     try:
-        data = json.loads(request.body or b"{}")
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = json_body.loads(request.body or b"{}")
+    except json.JSONDecodeError:
         return None
     return data if isinstance(data, dict) else None
 
@@ -348,8 +351,8 @@ def login_api(request):
     data = _json(request)
     if data is None:
         return HttpResponseBadRequest("invalid JSON")
-    username = (data.get("username") or "").strip()
-    password = data.get("password") or ""
+    username = text_or_empty(data.get("username")).strip()
+    password = text_or_empty(data.get("password"))
     # Lockout after repeated password failures (brute-force guard), per
     # client and account - see _login_keys.
     # The attempt is counted before the password is checked, so parallel
@@ -414,7 +417,7 @@ def mfa_verify_api(request):
         )
     data = _json(request) or {}
     method = data.get("method")
-    code = (data.get("code") or "").strip()
+    code = text_or_empty(data.get("code")).strip()
     if method not in pending.get("methods", []):
         return JsonResponse(
             {"detail": "Unsupported verification method."}, status=400
@@ -598,9 +601,9 @@ def set_password_api(request):
     from django.utils.http import urlsafe_base64_decode
 
     data = _json(request) or {}
-    uidb64 = data.get("uid") or ""
-    token = data.get("token") or ""
-    password = data.get("password") or ""
+    uidb64 = text_or_empty(data.get("uid"))
+    token = text_or_empty(data.get("token"))
+    password = text_or_empty(data.get("password"))
 
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
@@ -663,7 +666,7 @@ def totp_confirm_api(request):
     if pending_login is None and (no := prove.refusal(request, user)):
         return no
     data = _json(request) or {}
-    code = (data.get("code") or "").strip()
+    code = text_or_empty(data.get("code")).strip()
     profile = _profile(user)
     pending = (profile.secrets or {}).get("totp_pending")
     if not pending:

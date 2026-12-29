@@ -196,6 +196,11 @@ describe("writes a change set refuses", () => {
     expect(wrong).toEqual([])
   })
 
+  it("lets a rule be tried, which saves nothing", () => {
+    expect(made.has("POST /api/compliance-rules/try-config/")).toBe(true)
+    expect(why("POST /api/compliance-rules/try-config/")).toBeFalsy()
+  })
+
   it("has no reason left over", () => {
     const unused = ABOVE.filter(
       ([w]) => ![...made.keys()].some((m) => w.test(m) && why(m))

@@ -336,7 +336,7 @@ def _tiles(part, user, tenant, hidden_tiles=frozenset()):
     tiles = list(rbac.restrict_queryset(
         part.plan.tiles.filter(
             Q(device__isnull=False) | Q(rack__isnull=False) | Q(cabinet__isnull=False)
-        ).order_by("y", "x", "id"),
+        ).select_related("floor_plan", "mount_tray").order_by("y", "x", "id"),
         user, tenant, "floorplantile", "view",
     ))
     if part.crop is not None:
@@ -366,8 +366,20 @@ def _room(obj) -> str:
     return loc.name if loc is not None else ""
 
 
-def _device_row(d, part, names, parent=None) -> dict:
-    holder, pos = "", ""
+def _mounting(tile) -> str:
+    """How a placed device hangs, as the inventory's position; "" on the
+    floor."""
+    from .mounting import device_height_mm
+
+    if tile is None or tile.mount == "floor":
+        return ""
+    where = {"wall": "Wall", "ceiling": "Ceiling"}.get(tile.mount) or (
+        tile.mount_tray.name if tile.mount_tray_id else "Ceiling")
+    return f"{where}, {device_height_mm(tile, tile.floor_plan)} mm"
+
+
+def _device_row(d, part, names, parent=None, tile=None) -> dict:
+    holder, pos = "", _mounting(tile)
     if d.rack_id:
         holder = names.get(("rack", d.rack_id), "Hidden")
         pos = f"U{d.position}" if d.position else ""
@@ -418,6 +430,7 @@ def _part_inventory(part, user, tenant, hidden_tiles, seen: set):
     ))
     hidden = (len(rack_ids) - len(racks)) + (len(cab_ids) - len(cabs)) \
         + (dev_q.count() - len(devs))
+    placed = {t.device_id: t for t in tiles if t.device_id}
     names = {("rack", r.pk): r.name for r in racks}
     names.update({("cabinet", c.pk): c.name for c in cabs})
     inside: dict = {}
@@ -443,7 +456,8 @@ def _part_inventory(part, user, tenant, hidden_tiles, seen: set):
             ds.sort(key=lambda d: (-(d.position or 0), natural_key(d.name)))
             rows.extend(_device_row(d, part, names, str(h.pk)) for d in ds)
     for d in sorted(loose, key=lambda d: natural_key(d.name)):
-        rooms.setdefault(_room(d) or NO_ROOM, []).append(_device_row(d, part, names))
+        rooms.setdefault(_room(d) or NO_ROOM, []).append(
+            _device_row(d, part, names, tile=placed.get(d.pk)))
     return rooms, listed, hidden
 
 

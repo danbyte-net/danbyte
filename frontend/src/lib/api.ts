@@ -3111,6 +3111,9 @@ export const DEFAULT_DEVICE_FIELD_VISIBILITY: DeviceFieldVisibility = {
 
 // ─── DCIM: device roles ─────────────────────────────────────────────────────
 
+/** What a role or tile type suggests for a new tile. */
+export type DefaultMount = "" | "wall" | "ceiling"
+
 export interface DeviceRole {
   id: string
   numid: number | null
@@ -3120,6 +3123,8 @@ export interface DeviceRole {
   icon: string
   is_patch_panel: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   /** Photo size on the topology Diagram; "" inherits. */
   topology_photo_size?: "" | TopologyPhotoSize
   config_template: { id: string; name: string } | null
@@ -3139,6 +3144,8 @@ export interface DeviceRoleWritePayload {
   owning_site_id?: string | null
   is_patch_panel?: boolean
   has_fov?: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   topology_photo_size?: "" | TopologyPhotoSize
   name: string
   slug?: string
@@ -12022,6 +12029,7 @@ export type ComplianceCheck =
   | "uplinks"
   | "power_feeds"
   | "single_point"
+  | "config"
   | "expression"
 export type ComplianceSeverity = "critical" | "warning" | "info"
 
@@ -12103,6 +12111,9 @@ export interface CompliancePreview {
       failing: number
       /** Connection checks: objects too little is documented about. */
       unknown?: number
+      /** A configuration check: how many have one, and the first of them. */
+      with_config?: number
+      first?: { id: string; repr: string } | null
       sample: {
         id: string
         repr: string
@@ -12247,6 +12258,12 @@ export interface ComplianceRule {
   /** vulnerabilities checks: also on a match by a banner's version alone. */
   vuln_version_only?: boolean
   /** uplinks checks: how many devices, of which roles. */
+  /** A configuration check: the lines, as they were pasted. */
+  config_has?: string
+  config_has_not?: string
+  config_block?: string
+  config_block_if?: string
+  config_regex?: boolean
   min_count?: number | null
   uplink_roles?: string[]
   /** uplinks checks: members of one stack count as devices of their own. */
@@ -12319,6 +12336,7 @@ export interface ComplianceRuleResult {
    * failed nor passed. */
   /** A rule on what hosts have: `unknown` counts the hosts nobody read. */
   asks_hosts?: boolean
+  check_type?: string
   unknown?: number
   /** When a connection check last ran. */
   checked_at?: string | null
@@ -12400,6 +12418,11 @@ export interface ComplianceSummary {
         | "min_count"
         | "uplink_roles"
         | "count_members"
+        | "config_has"
+        | "config_has_not"
+        | "config_block"
+        | "config_block_if"
+        | "config_regex"
       >
     >)[]
   /** The background run of the connection checks; null without such a rule. */
@@ -12418,8 +12441,36 @@ export type ConnectionState = "failed" | "unknown" | "passed"
 export interface ComplianceConnectionResults {
   count: number
   counts: Record<ConnectionState, number>
+  /** A configuration rule: how many wait to be checked. */
+  waiting?: number
   checked_at: string | null
   results: ComplianceConnectionResult[]
+}
+/** A line of a configuration, and the ones it stands under. */
+export interface ConfigLine {
+  in: string[]
+  line: string
+  /** Its number in the configuration. */
+  n?: number
+}
+/** What a configuration rule found on one object: config-lines, and
+ * try-config of a rule that isn't saved. */
+export interface ConfigFound {
+  state: ConnectionState
+  detail: string
+  /** oxidized, report or stored; empty when there was none. */
+  source: string
+  config_at: string | null
+  missing: ConfigLine[]
+  missing_count: number
+  extra: ConfigLine[]
+  extra_count: number
+  absent: ConfigLine[]
+  blocks: { of: number; failed: number } | null
+  /** Only of try-config. */
+  present?: ConfigLine[]
+  present_count?: number
+  in_scope?: boolean
 }
 export interface ComplianceConnectionResult {
   object_type: string
@@ -12430,6 +12481,9 @@ export interface ComplianceConnectionResult {
   state: ConnectionState
   detail: string
   link: string
+  /** A configuration rule: where it was read, and from when it is. */
+  source?: string
+  config_at?: string | null
 }
 export interface ComplianceOffender {
   object_type: string
@@ -12490,6 +12544,10 @@ export interface DeviceComplianceViolation {
   vuln_fail_on?: string
   cvss_min?: DecimalValue | null
   vuln_version_only?: boolean
+  config_has?: string
+  config_has_not?: string
+  config_block?: string
+  config_regex?: boolean
   /** Where the fix is looked up, an SPA path (vulnerabilities checks). */
   link?: string
 }
@@ -12504,7 +12562,12 @@ export interface ObjectComplianceStatus {
   /** Enabled rules for its type with nothing to judge on yet. */
   not_checked?: { rule_id: string; rule_name: string; reason: string }[]
   /** Connection rules too little is documented to answer. */
-  unknown?: { rule_id: string; rule_name: string; detail: string }[]
+  unknown?: {
+    rule_id: string
+    rule_name: string
+    check_type?: string
+    detail: string
+  }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */
@@ -16882,6 +16945,8 @@ export interface FloorTileType {
   default_height: number
   is_zone: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   /** Zone tiles of this type render as perforated/grate floor in 3D. */
   perforated: boolean
   description: string
@@ -16901,6 +16966,8 @@ export interface FloorTileTypeOption {
   default_height: number
   is_zone: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
 }
 
 export interface FloorTileTypeWritePayload {
@@ -16912,6 +16979,8 @@ export interface FloorTileTypeWritePayload {
   default_height?: number
   is_zone?: boolean
   has_fov?: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   perforated?: boolean
   description?: string
 }
@@ -16960,6 +17029,11 @@ export type FloorPlanLinkKind =
 
 export type FloorTileStatus =
   "" | "active" | "planned" | "reserved" | "decommissioning"
+
+/** What a tile's device is fixed to. */
+export type FloorTileMount = "floor" | "wall" | "ceiling" | "tray"
+/** Where on its tray, as seen along the tray's drawn direction. */
+export type FloorTileMountSide = "under" | "left" | "right"
 
 export interface FloorPlanTile {
   id: string
@@ -17042,6 +17116,18 @@ export interface FloorPlanTile {
   } | null
   /** The vertical run to the paired floor; blank works it out. */
   riser_height_mm?: number | null
+  mount?: FloorTileMount
+  /** On a wall: above the finished floor; blank takes 2400. */
+  mount_height_mm?: number | null
+  /** Under a ceiling or a tray: the pole's length; blank or 0 for none. */
+  mount_drop_mm?: number | null
+  /** The tray it hangs on (its id). */
+  mount_tray?: string | null
+  mount_side?: FloorTileMountSide
+  /** Degrees the whole device is turned at its mounting. */
+  mount_tilt?: number
+  /** Worked out by the server; null on the floor. */
+  height_above_floor_mm?: number | null
   created_at: string
   updated_at: string
 }
@@ -17195,7 +17281,13 @@ export interface FloorPlanPlaceable {
   room: FloorPlanRoomRef | null
   location: { id: string; name: string } | null
   status: { id: string; name: string; color: string } | null
-  role: { id: string; name: string; color: string; icon?: string } | null
+  role: {
+    id: string
+    name: string
+    color: string
+    icon?: string
+    default_mount?: DefaultMount
+  } | null
   photo: FloorTilePhoto | null
   /** A device's measured size; null without one (and for racks and
    * cabinets). Optional for older payloads. */
@@ -17283,6 +17375,13 @@ export interface FloorPlanTileWritePayload {
   /** Omit to keep the pair as it is; null unpairs. */
   riser_to_id?: string | null
   riser_height_mm?: number | null
+  mount?: FloorTileMount
+  mount_height_mm?: number | null
+  mount_drop_mm?: number | null
+  /** The tray's id, or the key of a tray made in the same save. */
+  mount_tray_id?: string | null
+  mount_side?: FloorTileMountSide
+  mount_tilt?: number
 }
 
 /** POST /api/floor-plans/<id>/tiles/bulk/ - one transaction, fresh list back. */
@@ -23111,6 +23210,8 @@ export interface InventoryProfile {
     device_types: { id: string; name: string }[]
     device_roles: { id: string; name: string }[]
     global: boolean
+    /** It covers more than you may view. */
+    hidden?: boolean
   }
   interval_hours: number
   window_start: string | null

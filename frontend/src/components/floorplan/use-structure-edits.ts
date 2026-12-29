@@ -11,6 +11,7 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 
+import { followTrays } from "./mounting"
 import { viaQuery } from "./snapshot"
 import { areaName } from "./shapes"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
@@ -191,6 +192,25 @@ export function useStructureEdits({
         for (const r of [...update, ...create]) dirty.add(r.id)
         for (const x of synced.changed) dirty.add(x)
         for (const x of gone) dirty.delete(x)
+        // What hangs on a tray goes with it (mounting.ts).
+        const hung = plan
+          ? followTrays(
+              d.tiles,
+              {
+                ceilingMm: plan.ceiling_mm,
+                trays: structureLists(d.structure).trays,
+                areas: structureLists(d.structure).raised,
+              },
+              structureLists(rows).trays,
+              plan,
+              // A run cut in two, or two joined: the piece they are on.
+              structureLists([...create, ...(gone.size ? update : [])]).trays
+            )
+          : null
+        for (const x of hung?.keys() ?? []) dirty.add(x)
+        const tiles = hung?.size
+          ? d.tiles.map((t) => hung.get(t.id) ?? t)
+          : d.tiles
         let deleted = d.deleted
         const saved = d.structure.filter((r) => gone.has(r.id) && !isTemp(r.id))
         if (saved.length) {
@@ -198,10 +218,17 @@ export function useStructureEdits({
           for (const r of saved) next.add(`${r.part}:${r.id}`)
           deleted = next
         }
-        return { ...d, structure: rows, shapes: synced.shapes, dirty, deleted }
+        return {
+          ...d,
+          tiles,
+          structure: rows,
+          shapes: synced.shapes,
+          dirty,
+          deleted,
+        }
       })
     },
-    [applyDraft]
+    [applyDraft, plan]
   )
 
   const find = useCallback(
@@ -688,7 +715,14 @@ export function useStructureEdits({
     change(trayId, rest)
   }
   const deleteTray = (trayId: string) => {
+    const n = ed.tiles.filter(
+      (t) => t.mount === "tray" && t.mount_tray === trayId
+    ).length
     remove(trayId)
+    if (n)
+      toast.info(
+        `${n} ${n === 1 ? "device" : "devices"} on it now ${n === 1 ? "hangs" : "hang"} from the ceiling at the same height.`
+      )
     setSelectedTrayId(null)
   }
   // A tray's cables are written at once: the cable side keeps its own

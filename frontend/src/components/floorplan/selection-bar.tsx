@@ -20,9 +20,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+
+import { canMount } from "./mounting"
+import type { Mounting } from "./mounting"
+import { MountingFields } from "./mounting-fields"
+import type { MountTarget } from "./mounting-fields"
 import type { EditTile } from "./use-plan-edit-state"
 
-/** The bulk bar over a multi-selection: facing, turn, type and delete for
+/** The bulk bar over a multi-selection: facing, turn, type, mounting and delete for
  * every selected tile at once. */
 export function SelectionBar({
   multiSel,
@@ -34,6 +44,8 @@ export function SelectionBar({
   rotateSelectionTurn,
   changeTile,
   deleteTile,
+  mountTarget,
+  setMounting,
 }: {
   multiSel: Set<string>
   setMultiSel: (next: Set<string>) => void
@@ -44,7 +56,11 @@ export function SelectionBar({
   rotateSelectionTurn: () => void
   changeTile: (tileId: string, patch: Partial<FloorPlanTile>) => void
   deleteTile: (tileId: string) => void
+  /** What the selection may hang on. */
+  mountTarget: MountTarget
+  setMounting: (ids: string[], change: Mounting) => void
 }) {
+  const hangable = tiles.filter((t) => multiSel.has(t.id) && canMount(t))
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
       <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg">
@@ -139,6 +155,22 @@ export function SelectionBar({
             ))}
           </SelectContent>
         </Select>
+        {hangable.length > 0 && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="outline" className="h-7 text-xs">
+                Mounting
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent side="top" className="w-72">
+              <MountingFields
+                tiles={hangable}
+                target={mountTarget}
+                onChange={setMounting}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
         <span className="h-4 w-px bg-border" />
         <Button
           size="sm"

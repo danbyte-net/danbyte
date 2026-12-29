@@ -173,6 +173,9 @@ def _link(rule: ComplianceRule, object_type: str, obj) -> str:
         from .connections import link_for
 
         return link_for(rule, obj.pk)
+    if rule.check_type == "config":
+        return f"/devices/{obj.pk}/compliance" if object_type == "device" \
+            else f"/compliance/{object_type}/{obj.pk}"
     if rule.check_type == "expression" and _has_nodes(rule) \
             and object_type in ("device", "virtualmachine"):
         from .subjects import link
@@ -362,6 +365,13 @@ class Plan:
     def not_checked(self, rule) -> str | None:
         """Why there is nothing to judge ``rule`` on, or None. Such a rule
         neither passes nor fails."""
+        if rule.check_type == "config":
+            from .config_rules import WAITING
+            from .config_rules import spec_of as config_spec
+
+            if rule._state.adding or rule.enabled and rule.checked_spec != config_spec(rule):
+                return WAITING
+            return None if rule.enabled else "The rule is off"
         if rule.check_type in CONNECTION_CHECKS and not rule._state.adding:
             from .connections import spec_of
 
@@ -466,7 +476,7 @@ def valid_pk(model, value) -> bool:
         except ValueError:
             return False
         return True
-    return str(value).isdigit()
+    return str(value).isdecimal()
 
 
 @contextmanager
@@ -559,14 +569,15 @@ def evaluate_for_object(tenant, object_type: str, obj) -> list[ComplianceRule]:
     )
     plan = Plan(tenant, rules)
     failed_expr, outside = failing_for_object(plan, rules, object_type, obj)
-    stored = _stored_states(rules, obj.pk)
+    stored = _stored_states(rules, obj.pk) | {
+        rule.id: s.state for rule, s in config_seen_for(plan, rules, object_type, obj)}
     tag_slugs: set[str] | None = None
     vuln = None
     failed = []
     for rule in rules:
         if plan.error(rule) or rule.id in outside or plan.not_checked(rule):
             continue
-        if rule.check_type in CONNECTION_CHECKS:
+        if rule.check_type in (*CONNECTION_CHECKS, "config"):
             if stored.get(rule.id) == "failed":
                 failed.append(rule)
             continue
@@ -585,6 +596,33 @@ def evaluate_for_object(tenant, object_type: str, obj) -> list[ComplianceRule]:
                      plan.coverage_days if rule.check_type == "coverage" else None, vuln):
             failed.append(rule)
     return failed
+
+
+def config_seen_for(plan, rules, object_type: str, obj) -> list[tuple]:
+    """``(rule, config_rules.Seen)`` of the configuration rules among ``rules`` that have
+    ``obj`` in their scope."""
+    from .config_rules import seen
+
+    mine = [r for r in rules if r.check_type == "config" and object_type in r.types
+            and not plan.error(r) and not plan.not_checked(r)]
+    base = type(obj).objects.filter(pk=obj.pk)
+    inside = []
+    for rule in mine:
+        q = plan.scope_q(rule, object_type)
+        if q is None or base.filter(q).exists():
+            inside.append((rule, object_type, obj.pk))
+    found = seen(plan.tenant, inside)
+    return [(rule, found[rule.pk, pk]) for rule, _t, pk in inside]
+
+
+def config_not_known_for(tenant, object_type: str, obj) -> list[tuple]:
+    """``(rule, why)`` of the enabled configuration rules that nobody knows of ``obj``."""
+    from .config_match import UNKNOWN
+
+    rules = list(ComplianceRule.objects.filter(
+        tenant=tenant, enabled=True, check_type="config").order_by("name"))
+    return [(rule, s.why) for rule, s in config_seen_for(
+        Plan(tenant, rules), rules, object_type, obj) if s.state == UNKNOWN]
 
 
 def not_read_for(tenant, object_type: str, obj) -> list[ComplianceRule]:
@@ -619,6 +657,7 @@ def connection_results_for(tenant, object_id, state: str) -> list[tuple]:
     rows = [
         (r.rule, r.facts) for r in ComplianceResult.objects.filter(
             tenant=tenant, object_id=object_id, state=state, rule__enabled=True,
+            rule__check_type__in=CONNECTION_CHECKS,
         ).select_related("rule").order_by("rule__name")
     ]
     plan = Plan(tenant, [rule for rule, _f in rows])
@@ -634,7 +673,8 @@ def not_checked_for(tenant, object_type: str) -> list[tuple[ComplianceRule, str]
     rules = list(
         ComplianceRule.objects.filter(
             tenant=tenant, enabled=True,
-            check_type__in=("eol_status", "vulnerabilities", "coverage", *CONNECTION_CHECKS),
+            check_type__in=("eol_status", "vulnerabilities", "coverage", "config",
+                            *CONNECTION_CHECKS),
         ).filter(
             Q(object_types__contains=[object_type])
             | Q(object_types=[], object_type=object_type)
@@ -1052,7 +1092,7 @@ def _judge(tenant, plan, rules, base_of, cap=None):
     ``{rule id: {object type: [failing pk]}}``; a rule that cannot be judged
     is in ``errors`` and in no results. ``judged`` holds, for a rule and type
     that stopped short, the pks it did reach, and ``unknown`` the pks a
-    connection check could not decide.
+    connection check or a configuration rule could not decide.
 
     A connection check is read from its stored results; one that is not saved
     (a preview) is worked out here."""
@@ -1079,9 +1119,26 @@ def _judge(tenant, plan, rules, base_of, cap=None):
             for t in types:
                 results[rule.id][t], unknown[rule.id, t] = _stored(rule, base_of(t))
             continue
-        if rule.check_type != "expression":
+        if rule.check_type not in ("expression", "config"):
             for t in types:
                 scans.setdefault(t, []).append(rule)
+            continue
+        if rule.check_type == "config":
+            from .config_rules import stored
+
+            try:
+                for t in types:
+                    q = plan.scope_q(rule, t)
+                    with statement_timeout():
+                        rows = stored(rule, t, base_of(t) if q is None else base_of(t).filter(q))
+                        results[rule.id][t], unknown[rule.id, t] = (
+                            list(rows[state].values_list("pk", flat=True))
+                            for state in ("failed", "unknown"))
+            except (DatabaseError, TooBroad) as exc:
+                errors[rule.id] = _query_error(exc)
+                del results[rule.id]
+                for t in types:
+                    unknown.pop((rule.id, t), None)
             continue
         # Condition rules: SQL per (rule, type). A rule whose query fails on
         # any of its types reports the error and nothing else.
@@ -1146,14 +1203,19 @@ def _stored(rule, base) -> tuple[list, list]:
 
 def connection_details(tenant, pairs, scope=None) -> dict:
     """``{(rule id, object id): sentence}`` for the connection rules among
-    ``(rule, object type, pk)`` pairs, named for the reader ``scope`` is for."""
+    ``(rule, object type, pk)`` pairs, named for the reader ``scope`` is for, and for the
+    ones on configurations."""
+    from .config_rules import seen
     from .connections import sentences
     from .models import ComplianceResult
 
+    configs = {key: s.detail for key, s in seen(
+        tenant, [p for p in pairs if p[0].check_type == "config"]).items()}
+    configs = {(rid, str(pk)): text for (rid, pk), text in configs.items()}
     rules = {r.id: r for r, _t, _pk in pairs if r.check_type in CONNECTION_CHECKS}
     if not rules:
-        return {}
-    return sentences(tenant, [
+        return configs
+    return configs | sentences(tenant, [
         (rules[rid], oid, state, facts) for rid, oid, state, facts in
         ComplianceResult.objects.filter(
             rule__in=rules, object_id__in={pk for r, _t, pk in pairs if r.id in rules},
@@ -1346,6 +1408,7 @@ def evaluate(tenant, rules=None, cap: int | None = None, scope=None, triage=None
                 "not_checked": None if errors[rule.id] else plan.not_checked(rule),
                 "judged": min(short) if short else None,
                 "asks_hosts": asks_hosts(rule),
+                "check_type": rule.check_type,
                 "unknown": sum(len(unknown.get((rule.id, t), ())) for t in types),
                 "checked_at": (
                     rule.checked_at.isoformat()
@@ -1485,6 +1548,17 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
         }
     except (DatabaseError, TooBroad) as exc:
         return {"by_type": {}, "error": _query_error(exc), "not_checked": not_checked}
+    if rule.check_type == "config":
+        from .config_rules import having
+
+        for t in types:
+            inside = universe(t, models[t].objects.filter(tenant=tenant))
+            scope_q = plan.scope_q(rule, t)
+            inside = inside if scope_q is None else inside.filter(scope_q)
+            there = having(tenant, t, inside)
+            first = there.order_by("name", "pk").first()
+            by_type[t] |= {"with_config": there.count(), "first": first and {
+                "id": str(first.pk), "repr": str(first)[:120]}}
     if not_checked:
         return {"by_type": by_type, "error": None, "not_checked": not_checked}
     for t in types:
@@ -1496,7 +1570,7 @@ def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
         if row and row["error"]:
             return {"by_type": by_type, "error": row["error"], "not_checked": None}
         by_type[t]["failing"] = row["violations"] if row else 0
-        if rule.check_type in CONNECTION_CHECKS or asks_hosts(rule):
+        if rule.check_type in (*CONNECTION_CHECKS, "config") or asks_hosts(rule):
             by_type[t]["unknown"] = row["unknown"] if row else 0
         by_type[t]["sample"] = [
             {"id": v["object_id"], "repr": v["object_repr"], "site_name": v["site_name"]}

@@ -12,6 +12,7 @@ import { slabOutline } from "./building-math"
 import type { LevelPlacement } from "./building-math"
 import { useCablePaths } from "./cable-trace-3d"
 import { ExplodedGroup, ExplodeStretch } from "./level-explode-3d"
+import { isMounted } from "../floorplan/mounting"
 import { slabOpenings } from "./floor-tiles"
 import { Blueprint, liftedOutlines } from "./room"
 import { roomLook } from "./room-look"
@@ -192,6 +193,13 @@ function tileBox(
   // Its footprint turned by its residual, as the 2D canvas draws it.
   const pose = tileWorldPose(plan, t)
   const [x, z] = pose.centre
+  // A hanging device: a small body at its height.
+  if (isMounted(t))
+    return {
+      at: [x, (t.height_above_floor_mm ?? 0) / 1000, z],
+      size: [0.2, 0.05, 0.2],
+      rotY: pose.residualRotY,
+    }
   return {
     at: [x, h / 2, z],
     size: [pose.footprint.w * 0.92, h, pose.footprint.d * 0.92],

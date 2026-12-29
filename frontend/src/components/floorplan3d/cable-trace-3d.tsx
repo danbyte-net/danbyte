@@ -63,6 +63,8 @@ import { BEND_BY_DIA, layDiameterM, layTrays, mediumOf } from "./tray-lay"
 import type { CableLay, RoomLay, TrayCable } from "./tray-lay"
 import { MergedCables, thinPoints } from "./cable-tubes-3d"
 import type { CableTube } from "./cable-tubes-3d"
+import { isMounted, nearestOn } from "../floorplan/mounting"
+import { mountedLead } from "./mount-cable"
 import { rackWayExits } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
 import type { TracePart } from "./trace-path"
@@ -90,7 +92,8 @@ function deviceSites(scene: ScenePayload): Map<string, DeviceSite> {
     // mapped onto its model.
     if (
       tile.device &&
-      (floorDeviceBoxM(tile.device) ||
+      (isMounted(tile) ||
+        floorDeviceBoxM(tile.device) ||
         (tile.device.model && tile.device.model_ports))
     )
       map.set(tile.device.id, { tile, devIndex: -1, floor: true })
@@ -114,6 +117,7 @@ function floorEndRun(
 ): EndRun | null {
   const dev = tile.device
   if (!dev) return null
+  if (isMounted(tile)) return mountedEndRun(scene, tile, point.port)
   const mapped = modelPortEndRun(scene, tile, point)
   if (mapped) return mapped
   const size = floorDeviceBoxM(dev)
@@ -143,6 +147,27 @@ function floorEndRun(
     rear,
     anchored: Boolean(m ?? synth),
     local: { tile, x: lx, y: ly, z: lz, stubZ: lz + outZ, chanX: lx },
+  }
+}
+
+/** A device on a wall, the ceiling or a tray (mount-cable.ts): its lead
+ * runs along the pole, when it hangs on one. */
+function mountedEndRun(
+  scene: ScenePayload,
+  tile: SceneTile,
+  port: string | null
+): EndRun | null {
+  const lead = mountedLead(scene, tile, port)
+  if (!lead) return null
+  const [x, y, z] = localOf(scene, tile, lead.entry[0])
+  const next = localOf(scene, tile, lead.entry[1] ?? lead.entry[0])
+  return {
+    entry: lead.entry,
+    railAt: (ry) => [lead.rail.x, ry, lead.rail.z],
+    rear: true,
+    anchored: lead.anchored,
+    away: lead.away,
+    local: { tile, x, y, z, stubZ: next[2], chanX: x },
   }
 }
 
@@ -202,6 +227,8 @@ interface EndRun {
   /** False when no marker matched the port and the lead is anchored on the
    * panel's centre - the card says so, rather than the run looking wrong. */
   anchored: boolean
+  /** A hanging device's: level, away from its pole or edge (mount-cable). */
+  away?: Pt
   /** Rack-LOCAL anchor + tile, so a same-rack run can be routed in local
    * coords (rotation-safe) and transformed once. `chanX` is this end's side
    * channel; `stubZ` is the depth the lead exits to. */
@@ -607,6 +634,8 @@ function endsOf(
     if (onCabinet) return onCabinet
     // Fallback: a plain drop at the endpoint tile's centre.
     const t = scene.tiles.find((x) => x.id === tileId)
+    const hung = t && isMounted(t) ? mountedEndRun(scene, t, null) : null
+    if (hung) return { ...hung, anchored: false }
     const y = t?.rack ? rackFootprintM(t.rack).height * 0.7 : 0.8
     const [x, z] = cellToWorld(
       plan,
@@ -810,6 +839,36 @@ const riserOf = (e: EndRun): Pt => {
   return [p[0], p[2]]
 }
 
+/** Within this of a tray (cells) `routeCable` takes an end for a point on
+ * it, and its route has no drop there. */
+const AT_TRAY = 0.375
+
+/** The part of a route that lies in the trays, both ends on them. An end
+ * right at a tray, as a device hanging from it, is put on it. */
+export function trayWay(
+  route: readonly Pt[],
+  ends: readonly [Pt, Pt],
+  trays: readonly (readonly Pt[])[]
+): Pt[] {
+  const far = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1])
+  const from = (way: readonly Pt[], end: Pt): Pt[] => {
+    const [first, ...rest] = way
+    if (far(first, end) < 1e-6) return rest
+    const at = trays
+      .map((t) => nearestOn(t, end))
+      .reduce((a, h) => (h && (!a || h.d < a.d) ? h : a), null)?.at
+    if (!at || far(at, end) > AT_TRAY) return rest
+    // `first` is a tray's point near the end: a corner on the way, or one
+    // the cable never comes to.
+    const next = rest.at(0) ?? at
+    return far(first, at) + far(at, next) - far(first, next) < 1e-6
+      ? [at, ...rest]
+      : [at, ...way]
+  }
+  if (route.length < 2) return []
+  return from(from(route, ends[0]).reverse(), ends[1]).reverse()
+}
+
 /**
  * Where every cable of the room lies in its trays (tray-lay). The cords at
  * the ports don't count: they come in one by one as the models load, and
@@ -843,15 +902,20 @@ export function layRoom(
       key: (i ? cp.b_tiles : cp.a_tiles)[0],
     })) as TrayCable["ends"]
     // Trays crossing at different heights do not join, as the server routes.
+    const at = ends.map((e) => [e.at[0] / cell, e.at[1] / cell]) as [Pt, Pt]
     const route = routeCable(
-      [ends[0].at[0] / cell, ends[0].at[1] / cell],
-      [ends[1].at[0] / cell, ends[1].at[1] / cell],
+      at[0],
+      at[1],
       mine.map((i) => trays[i].points),
       undefined,
       mine.map((i) => Math.round(heights[i] * 1000))
     )
-    if (route.length < 3) continue
-    const way = route.slice(1, -1).map((p) => cellToWorld(plan, p[0], p[1]))
+    const way = trayWay(
+      route,
+      at,
+      mine.map((i) => trays[i].points)
+    ).map((p) => cellToWorld(plan, p[0], p[1]))
+    if (!way.length) continue
     if (way.length < 2) way.push(way[0])
     ways.push({
       id: cp.id,
@@ -891,8 +955,16 @@ function laidPoints(
   const lead = (end: EndRun, i: 0 | 1): Vec3[] => {
     const entry = end.entry.map((p) => [...p] as Vec3)
     let shift: Vec3 = [0, 0, 0]
-    // A corner of the rack takes them all: a block of places, not one.
-    if (entry.length > 2) {
+    if (end.away) {
+      // Along the pole, or past the device's edge: three beside each other,
+      // the next ones outside them.
+      const [ax, az] = end.away
+      const n = lay.slot[i]
+      const side = [0, 1, -1][n % 3] * lay.pitch[i]
+      const out = Math.floor(n / 3) * lay.pitch[i]
+      shift = [ax * out - az * side, 0, az * out + ax * side]
+    } else if (entry.length > 2) {
+      // A corner of the rack takes them all: a block of places, not one.
       const { tile, chanX, z, stubZ } = end.local
       const n = lay.slot[i]
       const cols = riserCols(lay.fan[i])
@@ -905,6 +977,8 @@ function laidPoints(
         Math.sign(stubZ - z) * Math.floor(n / cols) * lay.pitch[i]
       )
       shift = [p[0] - o[0], 0, p[2] - o[2]]
+    }
+    if (end.away || entry.length > 2) {
       const last = entry[entry.length - 1]
       entry[entry.length - 1] = [
         last[0] + shift[0],
@@ -925,8 +999,12 @@ function laidPoints(
     }
     const rack = end.local.tile.rack
     const roof = rack && entry.length > 2 ? rackFootprintM(rack).height : from
-    // Above the rack and what goes in there, below the tray.
-    const y = Math.max(from, Math.min(roof + 0.03, down[1]))
+    // Above the rack and what goes in there, below the tray. A hanging
+    // device's goes along its pole all the way to there.
+    const y = Math.max(
+      from,
+      end.away ? down[1] : Math.min(roof + 0.03, down[1])
+    )
     return [
       ...entry,
       riser(y),

@@ -34,7 +34,7 @@ class BackupTarget(TimestampedModel):
     #: Kind-specific, non-secret settings (local: path; s3: bucket, prefix, …).
     config = models.JSONField(default=dict, blank=True)
     #: Kind-specific secrets (s3: access_key, secret_key), encrypted at rest.
-    credentials = EncryptedJSONField(blank=True, default=dict)
+    credentials = EncryptedJSONField(objects=True, blank=True, default=dict)
     is_default = models.BooleanField(default=False)
     enabled = models.BooleanField(default=True)
     last_error = models.TextField(blank=True, default="")

@@ -32,7 +32,7 @@ from auth_api.rbac import restrict_queryset
 from auth_api.people_scope import current as people_now
 from core.tags import TAGS, tags_of
 
-from .config_context import render_config_context
+from .config_context import ContextSet, render_config_context
 from .natural import natural
 from .views import _get_active_tenant
 
@@ -131,17 +131,18 @@ def with_inventory_relations(qs):
         .order_by(natural("name"))
     )
     return qs.select_related(
-        "site", "site__region", "role", "platform",
+        "site", "site__region", "role", "platform", "status",
         "primary_ip", "device_type", "device_type__manufacturer",
     ).prefetch_related(TAGS, Prefetch("interfaces", queryset=iface_qs), *_software_prefetches())
 
 
-def device_hostvars(d, *, providers: bool = True) -> dict:
+def device_hostvars(d, *, providers: bool = True, contexts: ContextSet | None = None) -> dict:
     """The per-host vars Ansible sees for one device - the ``danbyte`` metadata
     block, interfaces, custom fields, merged config context, and ansible_host.
     ``providers`` adds every registered render-context provider's block
     (``danbyte.routing``) - on by default for a single host, opt-in
-    (``?routing=1``) on the fleet export, where most plays never read it."""
+    (``?routing=1``) on the fleet export, where most plays never read it.
+    ``contexts``: the tenant's config contexts, read once for all hosts."""
     hv = {
         "danbyte": {
             "id": str(d.id),
@@ -167,7 +168,7 @@ def device_hostvars(d, *, providers: bool = True) -> dict:
             "interfaces": [_iface_dict(i) for i in d.interfaces.all()],
             **_software_vars(d),
         },
-        "config_context": render_config_context(d)["rendered"],
+        "config_context": render_config_context(d, contexts)["rendered"],
     }
     if providers:
         from .export_templates import provider_context
@@ -245,7 +246,7 @@ def with_vm_inventory_relations(qs):
     ).prefetch_related(TAGS, Prefetch("interfaces", queryset=iface_qs), *_software_prefetches())
 
 
-def vm_hostvars(vm) -> dict:
+def vm_hostvars(vm, *, contexts: ContextSet | None = None) -> dict:
     """Per-host vars for one VM - the ``danbyte`` block (with cluster + resource
     facts), interfaces, custom fields, merged config context, and ansible_host."""
     hv = {
@@ -272,7 +273,7 @@ def vm_hostvars(vm) -> dict:
             "interfaces": [_vm_iface_dict(i) for i in vm.interfaces.all()],
             **_software_vars(vm),
         },
-        "config_context": render_config_context(vm)["rendered"],
+        "config_context": render_config_context(vm, contexts)["rendered"],
     }
     if vm.primary_ip_id:
         hv["ansible_host"] = vm.primary_ip.ip_address
@@ -390,6 +391,7 @@ def ansible_inventory(request):
 
     hostvars: dict = {}
     groups: dict[str, set] = {}
+    contexts = ContextSet(tenant.pk)
 
     def add(group: str, host: str):
         groups.setdefault(group, set()).add(host)
@@ -399,7 +401,7 @@ def ansible_inventory(request):
     if kind != "vm":
         for d in qs:
             host = d.name
-            hostvars[host] = device_hostvars(d, providers=providers)
+            hostvars[host] = device_hostvars(d, providers=providers, contexts=contexts)
             for g in device_groups(d):
                 add(g, host)
 
@@ -428,7 +430,7 @@ def ansible_inventory(request):
             # rather than silently clobbering the device's vars.
             if host in hostvars:
                 continue
-            hostvars[host] = vm_hostvars(vm)
+            hostvars[host] = vm_hostvars(vm, contexts=contexts)
             for g in vm_groups(vm):
                 add(g, host)
 

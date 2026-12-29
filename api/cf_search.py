@@ -23,7 +23,7 @@ def id_search_q(model, q: str) -> Q:
     if not q:
         return Q(pk__in=[])
     out = Q(pk__in=[])
-    if q.isdigit() and any(f.name == "numid" for f in model._meta.fields):
+    if q.isdecimal() and any(f.name == "numid" for f in model._meta.fields):
         out |= Q(numid=int(q))
     if _HEX_PREFIX.fullmatch(q) and isinstance(model._meta.pk, UUIDField):
         out |= Q(pk__istartswith=q)

@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from auth_api.people_scope import PersonName
 from core.cadence import Cadence, CadenceError, Retention
+from core.json_fields import JSONObjectField
 from core.stored_secret import KEY_CHANGED, MOVED
 from monitoring.models import NotificationChannel
 
@@ -21,7 +22,7 @@ def _components(value):
 
 
 class BackupTargetSerializer(serializers.ModelSerializer):
-    credentials = serializers.JSONField(write_only=True, required=False)
+    credentials = JSONObjectField(write_only=True, required=False)
     has_credentials = serializers.SerializerMethodField()
     location = serializers.CharField(read_only=True)
     backups_count = serializers.SerializerMethodField()
@@ -50,8 +51,6 @@ class BackupTargetSerializer(serializers.ModelSerializer):
         if kind == "s3" and not str(config.get("bucket") or "").strip():
             raise serializers.ValidationError({"config": "An S3 target needs a bucket."})
         creds = attrs.get("credentials")
-        if creds is not None and not isinstance(creds, dict):
-            raise serializers.ValidationError({"credentials": "Expected an object."})
         if kind == "sftp":
             self._validate_sftp(attrs, config, creds)
         return attrs
@@ -104,6 +103,8 @@ class BackupTargetSerializer(serializers.ModelSerializer):
 
 
 class BackupScheduleSerializer(serializers.ModelSerializer):
+    json_texts = ("components",)
+
     target_name = serializers.CharField(source="target.name", read_only=True)
     notify_channels = serializers.PrimaryKeyRelatedField(
         many=True, queryset=NotificationChannel.objects.all(), required=False

@@ -20,6 +20,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.json_body import text_of
 from core.models import DeploymentSettings
 from core.stored_secret import require_ldap_password
 
@@ -250,7 +251,7 @@ def ldap_test_login(request):
             {"ok": False, "error": "LDAP is not enabled / no server URI set."},
             status=400,
         )
-    username = (request.data.get("username") or "").strip()
+    username = text_of(request.data, "username")
     password = request.data.get("password") or ""
     if not username or not password:
         return Response(
@@ -586,7 +587,7 @@ def tenant_ldap_test_login(request):
              "error": "This tenant's directory override is not enabled/configured."},
             status=400,
         )
-    username = (request.data.get("username") or "").strip()
+    username = text_of(request.data, "username")
     password = request.data.get("password") or ""
     if not username or not password:
         return Response(

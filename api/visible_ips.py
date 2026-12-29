@@ -143,6 +143,30 @@ def visible_children(data, context, slug, tenant_path) -> list:
     return [row for row in rows if row.pk in allowed]
 
 
+def hidden_children(data, context, slug, tenant_path) -> list:
+    """The rows :func:`visible_children` leaves out. A form that sets such a
+    list as a whole sends back only the rows it was shown, so a save keeps
+    these (#637). Without a request there is no caller to hide them from."""
+    rows = list(data.all()) if hasattr(data, "all") else list(data)
+    if not rows or context.get("request") is None:
+        return []
+    seen = {row.pk for row in visible_children(rows, context, slug, tenant_path)}
+    return [row for row in rows if row.pk not in seen]
+
+
+def keep_hidden(instance, validated_data, context, fields: dict) -> None:
+    """Add to each many-to-many list in ``validated_data`` the rows of
+    ``instance`` its writer can't see. ``fields``: ``{source: (slug,
+    tenant_path)}``."""
+    for name, (slug, tenant_path) in fields.items():
+        if name in validated_data:
+            hidden = hidden_children(getattr(instance, name), context, slug, tenant_path)
+            if hidden:
+                sent = {row.pk for row in validated_data[name]}
+                validated_data[name] = [
+                    *validated_data[name], *(r for r in hidden if r.pk not in sent)]
+
+
 def visible_devices(request):
     """The active tenant's devices the caller may view, unevaluated."""
     from auth_api import rbac
