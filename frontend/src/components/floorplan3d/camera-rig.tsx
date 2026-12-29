@@ -1013,8 +1013,8 @@ export function CameraRig({
           if (downAt!.button === 0 && takesClick(downAt!.alt)) {
             const a = pick(e.clientX, e.clientY)
             if (a.kind !== "free") setCentre(a.point)
-          } else if (downAt!.button === 2 && view?.openMenu)
-            view.openMenu({
+          } else if (downAt!.button === 2 && view)
+            view.askMenu({
               x: e.clientX,
               y: e.clientY,
               spot: pick(e.clientX, e.clientY),
@@ -1243,7 +1243,7 @@ export function CameraRig({
       ) {
         e.preventDefault()
         const { x, y } = view.pointer
-        view.openMenu({ x, y, spot: api.current!.spotAt(x, y) })
+        view.askMenu({ x, y, spot: api.current!.spotAt(x, y) })
         return
       }
       if (!keyboard) return

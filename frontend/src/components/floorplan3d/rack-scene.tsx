@@ -70,6 +70,7 @@ import type { PartMarkerAt } from "@/components/part-status"
 import type { FlyToRequest } from "./camera-rig"
 import { useEscapeLadder } from "./escape"
 import { ViewControl } from "./view-control"
+import { ViewMenu } from "./view-menu"
 import {
   CARD_PLACE,
   DeviceHud,
@@ -291,13 +292,21 @@ function RackView({
   const captureRef = useRef<StageCapture | null>(null)
 
   const [view] = useState(() => new ViewControl())
+  const openPartMenu = (at: PartMarkerAt) => {
+    view.claim(true)
+    setPartMenu(at)
+  }
   const clearMarks = () => {
     const marked = !!selection || !!ways.store.selected
     setSelection(null)
     ways.store.select(null)
     return marked
   }
-  useEscapeLadder({ clear: clearMarks })
+  useEscapeLadder(
+    { clear: clearMarks },
+    view,
+    !!selection || !!ways.store.selected
+  )
 
   const look = (v: ObjectView) => {
     const vp = viewpoint(v)
@@ -417,14 +426,14 @@ function RackView({
             onLegend={onLegend}
             onDeviceMenu={(dev, target, at) => {
               setPartMenu(null)
-              void deviceMenus.open(dev, target, at)
+              view.claim(deviceMenus.open(dev, target, at))
             }}
             onPortMenu={
               canSetStatus
                 ? (sel, at) =>
                     sel.deviceId &&
                     sel.portName &&
-                    setPartMenu({
+                    openPartMenu({
                       ...at,
                       deviceId: sel.deviceId,
                       marker: sel.portName,
@@ -468,8 +477,10 @@ function RackView({
             </>
           }
         />
-        <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
-        {deviceMenus.menus}
+        <ViewMenu view={view}>
+          <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+          {deviceMenus.menus}
+        </ViewMenu>
       </div>
       {/* The room's key, to what the faces actually draw - under the view,
           as the 2D plate keeps its own, so it never sits under a card. */}

@@ -55,6 +55,32 @@ export class ViewControl {
   over = false
   /** Opens the menu at the mouse; set by the menu. */
   openMenu: ((at: MenuSpot) => void) | null = null
+  /** Lets go of everything marked; null while nothing is. */
+  deselect: (() => void) | null = null
+  /** Where the last menu was asked for. */
+  asked: MenuSpot | null = null
+  private claimed = false
+
+  /**
+   * A right-click (or the menu key) at a spot. What is there may have a menu
+   * of its own, which the scene opens for the same press: it says so through
+   * `claim`, so the view's menu waits until the press has been dealt with.
+   */
+  askMenu(at: MenuSpot) {
+    this.asked = at
+    this.claimed = false
+    window.setTimeout(() => {
+      if (!this.claimed) this.openMenu?.(at)
+    })
+  }
+  /** The object under the press opens its own menu - or finds it has nothing
+   * to offer (false), and the view's opens after all. */
+  claim(opened: boolean | Promise<boolean>) {
+    this.claimed = true
+    void Promise.resolve(opened).then((yes) => {
+      if (!yes && this.asked) this.openMenu?.(this.asked)
+    })
+  }
 
   private listeners = new Set<() => void>()
   private version = 0
