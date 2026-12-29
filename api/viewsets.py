@@ -18221,6 +18221,8 @@ class FloorPlanTileViewSet(_ViaViewMixin, _VersionCheckMixin, TenantScopedViewSe
     tenant_field = None
 
     def get_queryset(self):
+        from auth_api import rbac
+
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return self.queryset.none()
@@ -18244,6 +18246,12 @@ class FloorPlanTileViewSet(_ViaViewMixin, _VersionCheckMixin, TenantScopedViewSe
                     if slug and not _may_view_link(self.request.user, tenant, slug, val):
                         return qs.none()
                     qs = qs.filter(**{field: val})
+                    if slug:
+                        # ... nor about a plan the reader may not view.
+                        qs = qs.filter(floor_plan__in=rbac.restrict_queryset(
+                            FloorPlan.objects.filter(tenant=tenant), self.request.user,
+                            tenant, "floorplan", "view",
+                        ))
         return restrict_for_view(self, qs)
 
     def perform_create(self, serializer):
