@@ -81,15 +81,15 @@ export function NeighborConnectionSection({
       )}
       <div className="grid gap-3 @md:grid-cols-2">
         <FormCombobox
-          label="Cable type"
+          label="Medium"
           hint="optional"
           value={value.cable_type || null}
           onChange={(v) => set({ cable_type: v ?? "" })}
           options={choices.cable_types}
-          noneLabel="No type"
-          placeholder="Select a type…"
-          searchPlaceholder="Search types…"
-          emptyText="No types."
+          noneLabel="No medium"
+          placeholder="Select a medium…"
+          searchPlaceholder="Search media…"
+          emptyText="No media."
           disabled={!cable}
           error={errors.cable_type}
         />

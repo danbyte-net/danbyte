@@ -570,7 +570,7 @@ def _cell_text(r: dict, key: str, on_pages: dict) -> str:
 
 
 COLUMNS = (
-    ("label", "Cable", ""), ("type", "Type", ""), ("status", "Status", ""),
+    ("label", "Cable", ""), ("type", "Medium", ""), ("status", "Status", ""),
     ("a", "A end", ""), ("a_room", "A room", ""), ("b", "B end", ""),
     ("b_room", "B room", ""), ("route", "Route", ""), ("detail", "Detail", "ref"),
     ("computed", "Computed", "n"), ("stored", "Stored", "n"), ("source", "Source", ""),
@@ -792,7 +792,7 @@ def trace_html(page: dict, row: dict, *, heading: str = "h2") -> str:
 
     facts = [
         ("Cable", f"{_swatch(row['color'])}<b>{escape(row['label'])}</b>"),
-        ("Type", escape(row["type_display"])),
+        ("Medium", escape(row["type_display"])),
         ("Status", _status_html(row)),
         ("A end", end(row["a"])),
         ("B end", end(row["b"])),

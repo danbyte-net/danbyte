@@ -330,6 +330,7 @@ GROUPS: dict[str, tuple[Part, ...]] = {
         Part("devicetype", "Device type", "/device-types/{id}", name=lambda o: o.name or o.model,
              find=("name", "model")),
         Part("moduletype", "Module type", "/module-types/{id}", name=_named),
+        Part("cabletype", "Cable type", "/cable-types/{id}", name=_named),
     ),
 }
 

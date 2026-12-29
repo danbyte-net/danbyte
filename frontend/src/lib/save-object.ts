@@ -59,6 +59,7 @@ export const PLAN_CAPABLE: ReadonlySet<string> = new Set([
   "api.cabinet",
   "api.cabinetrole",
   "api.cabinettype",
+  "api.cabletype",
   "api.circuit",
   "api.circuittermination",
   "api.circuittype",

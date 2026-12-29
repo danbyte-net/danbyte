@@ -216,7 +216,7 @@ describe("familyLabel", () => {
     expect(linkFamily(ghost)).toBe("Discovered")
     expect(linkFamily(bare)).toBe("Untyped")
     expect(familyLabel(linkFamily(ghost)!)).toBe("LLDP")
-    expect(familyLabel(linkFamily(bare)!)).toBe("No type")
+    expect(familyLabel(linkFamily(bare)!)).toBe("No medium")
   })
   it("leaves cable types and BGP sessions as they are", () => {
     expect(familyLabel("smf")).toBe("smf")

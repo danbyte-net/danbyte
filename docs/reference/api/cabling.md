@@ -11,9 +11,10 @@ The endpoints behind [cables](../../dcim/cabling.md), [interfaces](../../dcim/in
 
 | Call | What it does |
 |---|---|
-| `GET /api/cables/` | Filters `device` (any kind of port), `pathway`, `pve_vnet`, `fiber=1` |
+| `GET /api/cables/` | Filters `device` (any kind of port), `cable_type`, `pathway`, `pve_vnet`, `fiber=1` |
 | `POST /api/cables/` | `a` and `b` are lists of `{"kind", "id"}` |
 | `POST /api/cables/bulk-create/` | `{"cables": []}`, at most 256. All or none. Answers 400 with an error for each cable |
+| `POST /api/cables/bulk-update/` | `{"ids", "fields"}` with `cable_type_id`, `status_id`, `color`, `description`, tags or custom fields |
 | `GET /api/cables/<id>/trace/`, `/api/interfaces/<id>/trace/` | The whole connection |
 | `/api/port-reservations/` | Reserved ports. One for each port, and only for one without a cable |
 
@@ -24,7 +25,22 @@ The endpoints behind [cables](../../dcim/cabling.md), [interfaces](../../dcim/in
 - `kind` is `interface`, `front_port`, `rear_port`, `console_port`, `console_server_port`, `power_port`, `power_outlet`, `power_feed`, `aux_port` or `circuit_termination`. All ports at one end are of one kind.
 - `length_source` is empty for a length that somebody typed, and `computed` for one from a route.
 - `auto_source` is `stack` or `stack-power` for a cable that Danbyte made for a stack. A change to the cable takes it away.
-- Any text is accepted as `type`.
+- `type` is the medium. Any text is accepted. With a `cable_type_id` it can be left out, and another one is refused.
+- `outer_diameter_mm` and `min_bend_mm` are the cable's own, and null when it follows its type. On one cable, `sizes` has the `value` in use and its `source`: `cable`, `type`, `cord` (its 3D model) or null when it isn't known.
+
+### Cable types {#cable-types}
+
+| Call | What it does |
+|---|---|
+| `/api/cable-types/` | [Cable types](../../dcim/cable-types.md). Deleting one that is in use answers 409 |
+| `GET /api/cable-types/search/?q=cat6a blue 2` | A row for each part, color and length that fits, best first. `limit` is 50, at most 100. `usable_at=<site>` leaves out those of other sites |
+
+```json
+{"name": "Cat6A patch", "medium": "cat6a", "outer_diameter_mm": 5.8, "min_bend_mm": 24,
+ "parts": [{"part_number": "EX-6A-B2", "length": "2", "length_unit": "m", "color": "#2563eb"}]}
+```
+
+`parts` replaces all the rows. Send a row's `id` to keep it. Without `parts` in a `PATCH`, they stay. A new `medium` is written to all cables of the type.
 
 ## Interfaces {#interfaces}
 

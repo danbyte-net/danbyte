@@ -295,7 +295,7 @@ describe("EdgePanel", () => {
     expect(within(aside).getByText("#7").className).toContain("font-mono")
     await within(aside).findByText("CAT6")
     expect(rowsOf(aside)).toEqual([
-      ["Type", "CAT6"],
+      ["Medium", "CAT6"],
       ["Status", "Active"],
       ["Length", "3.00 m"],
       ["Speed", "10G"],
@@ -425,7 +425,7 @@ describe("GroupEdgePanel", () => {
       />
     )
     expect(within(aside).getByText("2 cables")).toBeTruthy()
-    const types = within(aside).getByRole("region", { name: "Cable types" })
+    const types = within(aside).getByRole("region", { name: "Media" })
     await within(types).findByText("Singlemode fiber (OS2)")
     expect(within(types).getByText("CAT6")).toBeTruthy()
     expectNoDots(aside)
@@ -436,7 +436,7 @@ describe("GroupEdgePanel", () => {
       <GroupEdgePanel data={{ cable_count: 1, types: [] }} onClose={() => {}} />
     )
     expect(within(aside).getByText("1 cable")).toBeTruthy()
-    expect(within(aside).getByText("No cable types")).toBeTruthy()
+    expect(within(aside).getByText("No media")).toBeTruthy()
   })
 })
 

@@ -58,7 +58,7 @@ A card has the color of the device's role. A small badge in its corner says when
 | Short dashes | A neighbour that SNMP found, with no cable in Danbyte |
 | Dotted | A BGP session |
 
-To make a cable of a line with short dashes, click it, pick the **Cable type** and press **Create cable**. If the two devices have
+To make a cable of a line with short dashes, click it, pick the **Medium** and press **Create cable**. If the two devices have
 several such links, the dialog also asks for the **Port pair**. It needs *add* on cables.
 
 Point at a line to see its cable, speed and ends. Click a card to fade everything it isn't cabled to, and double-click it
@@ -84,7 +84,7 @@ A device counts as a patch panel when all its cabled ports are front or rear por
 | **Display → Color by** | Uses |
 |---|---|
 | **Cable** | The color of the cable itself. This is the default |
-| **Type** | A color for each cable type |
+| **Medium** | A color for each medium |
 | **Status** | The color of the cable's status |
 | **Speed** | The speed of the interface, in the colors that ports have on the device's panel |
 | **None** | One color |
@@ -99,7 +99,7 @@ A device counts as a patch panel when all its cabled ports are front or rear por
 
 ### Hide things {#hiding-things-the-eyes}
 
-The eye beside a row in **Objects** hides a device, a cable or a whole role, site or cable type. ++h++ hides what you have
+The eye beside a row in **Objects** hides a device, a cable or a whole role, site or medium. ++h++ hides what you have
 selected. A role you hide also hides devices that get that role later. **Show all** or ++shift+h++ brings everything back.
 
 Hiding leaves the positions alone, is saved with the view, and is left out of exports.

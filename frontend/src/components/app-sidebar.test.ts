@@ -83,6 +83,7 @@ describe("app sidebar sections", () => {
           "/manufacturers",
           "/device-types",
           "/module-types",
+          "/cable-types",
           "/pluggables",
           "/platforms",
           "/platform-groups",

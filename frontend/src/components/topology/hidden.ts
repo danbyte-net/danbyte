@@ -64,7 +64,7 @@ export const CIRCUITS = "Circuits"
  * this browser's hidden set already hold them. */
 export function familyLabel(family: string): string {
   if (family === DISCOVERED) return "LLDP"
-  if (family === UNTYPED) return "No type"
+  if (family === UNTYPED) return "No medium"
   return family
 }
 

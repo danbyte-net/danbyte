@@ -229,13 +229,14 @@ def log_tag_merge(moved, dropped, source_name: str, target_name: str) -> None:
         ChangeLogEntry.objects.bulk_create(entries)
 
 
-def log_rail_change(instance, old, new) -> None:
+def log_rail_change(instance, old, new, key="rails") -> None:
     """Record a change to a cabinet's or cabinet type's DIN rails. They are
     written as a set through their parent, so the change lands on its entry;
-    ``old`` / ``new`` are one line per rail (``api.din.summaries``)."""
+    ``old`` / ``new`` are one line per rail (``api.din.summaries``). A cable
+    type's "Sold in" rows are logged the same way, under ``key``."""
     if old == new:
         return
-    changes = {"rails": {"old": list(old) or None, "new": list(new) or None}}
+    changes = {key: {"old": list(old) or None, "new": list(new) or None}}
     _entry(instance, ChangeAction.UPDATE, changes, current_user(), current_request_id()).save()
 
 

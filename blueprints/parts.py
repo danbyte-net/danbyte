@@ -55,7 +55,8 @@ def parts_of(objects) -> dict:
                 "count": 0})
             row["count"] += 1
         elif isinstance(obj, Cable):
-            label = obj.get_type_display() if obj.type else ""
+            label = (obj.cable_type.name if obj.cable_type_id
+                     else obj.get_type_display() if obj.type else "")
             length = _length(obj.length)
             unit = (obj.length_unit or "") if length else ""
             row = cables.setdefault((label, length, unit), {
@@ -94,7 +95,8 @@ def deployment_parts(deployment) -> dict:
         .select_related("rack_type__manufacturer"),
         *Device.objects.filter(tenant_id=tenant, pk__in=ids.get("device", []))
         .select_related("device_type__manufacturer"),
-        *Cable.objects.filter(tenant_id=tenant, pk__in=ids.get("cable", [])),
+        *Cable.objects.filter(tenant_id=tenant, pk__in=ids.get("cable", []))
+        .select_related("cable_type"),
     ]
     return parts_of(objs)
 

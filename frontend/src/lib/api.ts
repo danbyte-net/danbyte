@@ -5931,10 +5931,91 @@ export interface ComponentTemplateWritePayload {
 
 export type CableStatus = "connected" | "planned" | "decommissioning"
 
+/** One "Sold in" row of a cable type. */
+export interface CableTypePart {
+  id: string
+  part_number: string
+  length: string | null
+  length_unit: string
+  color: string
+  /** "blue" for a hex. */
+  color_name: string
+}
+
+export interface CableType {
+  id: string
+  numid: number | null
+  name: string
+  manufacturer: { id: string; name: string } | null
+  /** The cable's `type`: cat6a, mmf-om4. */
+  medium: string
+  medium_display: string
+  outer_diameter_mm: number | null
+  min_bend_mm: number | null
+  fiber_count: number | null
+  profile: "" | "round" | "zipcord" | "ribbon"
+  count: number | null
+  pitch_mm: number | null
+  description: string
+  parts: CableTypePart[]
+  cable_count: number
+  owning_site?: { id: string; name: string } | null
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface CableTypeWritePayload {
+  name: string
+  manufacturer_id?: string | null
+  medium: string
+  outer_diameter_mm?: number | null
+  min_bend_mm?: number | null
+  fiber_count?: number | null
+  profile?: CableType["profile"]
+  count?: number | null
+  pitch_mm?: number | null
+  description?: string
+  parts?: (Omit<CableTypePart, "id" | "color_name"> & { id?: string })[]
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** One row of `/api/cable-types/search/`: a type in a length and color it is
+ * sold in, or the type itself. */
+export interface CableTypeChoice {
+  id: string
+  cable_type: { id: string; name: string }
+  label: string
+  manufacturer: string
+  part_number: string
+  medium: string
+  color: string
+  length: string | null
+  length_unit: string
+  fiber_count: number | null
+  /** One of the last used. */
+  recent: boolean
+}
+
+/** Where a cable's size is from; null while it is not known. */
+export interface CableSize {
+  value: number | null
+  source: "cable" | "type" | "cord" | null
+}
+
 export interface Cable {
   id: string
   numid: number | null
   label: string
+  cable_type?: { id: string; name: string; medium: string } | null
+  outer_diameter_mm?: number | null
+  min_bend_mm?: number | null
+  /** The sizes in use (detail only). */
+  sizes?: { outer_diameter_mm: CableSize; min_bend_mm: CableSize } | null
+  /** Its medium. With a cable type set it is the type's. */
   type: string
   type_display: string
   status: StatusMini | null
@@ -6085,6 +6166,9 @@ export interface CableWritePayload {
   b: TerminationInput[]
   label?: string
   pve_vnet?: string
+  cable_type_id?: string | null
+  outer_diameter_mm?: number | null
+  min_bend_mm?: number | null
   type?: string
   status_id?: string | null
   length?: string | null

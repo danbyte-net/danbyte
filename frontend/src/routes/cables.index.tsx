@@ -12,6 +12,7 @@ import { DataTable } from "@/components/data-table"
 import { buildCableColumns } from "@/components/columns/cable-columns"
 import { wireFacetColumns } from "@/components/table-filters"
 import { ListPageShell } from "@/components/list-page-shell"
+import { SafeBulkEditBar } from "@/components/safe-bulk-edit-bar"
 import { CableDeleteDialog } from "@/components/cable-delete-dialog"
 import { CableTraceDialog } from "@/components/cable-trace-dialog"
 import { cableTint } from "@/components/cable-status-control"
@@ -31,7 +32,8 @@ export const Route = createFileRoute("/cables/")({
 })
 
 /** The rail's facets, counted and filtered by the server (api/list_specs.py). */
-const CABLE_FACETS = ["type", "status", "tags"]
+const CABLE_FACETS = ["cable_type", "type", "status", "tags"]
+const NOUN: [string, string] = ["cable", "cables"]
 // Strand counts only mean anything for fibre - /fiber-cables owns them.
 const OMIT = ["strands", "labelled"] as const
 
@@ -39,6 +41,8 @@ function CablesPage() {
   const [q, setQ] = useUrlSearch()
   const { pathway } = Route.useSearch()
   const [deleting, setDeleting] = useState<Cable | null>(null)
+  const [selected, setSelected] = useState<Cable[]>([])
+  const clearSelected = useCallback(() => setSelected([]), [])
   const [tracing, setTracing] = useState<CableTraceTarget | null>(null)
 
   const { canDo, humanIds } = useMe()
@@ -70,7 +74,7 @@ function CablesPage() {
     () => [
       ...buildCableColumns({
         omit: [...OMIT],
-        selection: true,
+        selection: canEdit || canDelete,
         humanIds,
         statusEditable: canEdit,
       }),
@@ -157,6 +161,18 @@ function CablesPage() {
         flexColumn="description"
         tableId="cables"
         rowStyle={(c) => cableTint(c.status)}
+        onSelectedRowsChange={canEdit || canDelete ? setSelected : undefined}
+        selectedRows={canEdit || canDelete ? selected : undefined}
+      />
+      <SafeBulkEditBar
+        selected={selected}
+        endpoint="/api/cables/"
+        noun={NOUN}
+        invalidate={[["cables"], ["cable"], ["cable-types"], ["cable-type"]]}
+        onCleared={clearSelected}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        ioType="cable"
       />
       <CableDeleteDialog
         cable={deleting}

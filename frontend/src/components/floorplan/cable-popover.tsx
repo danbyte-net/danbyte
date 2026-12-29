@@ -219,7 +219,7 @@ function CableFacts({
         <PanelRow label="Status">
           <StatusBadge status={cp.status ?? null} />
         </PanelRow>
-        <PanelRow label="Type">{cp.type_display || cp.type || "-"}</PanelRow>
+        <PanelRow label="Medium">{cp.type_display || cp.type || "-"}</PanelRow>
         <PanelRow label="A">
           {endText(cp.a_points.length ? cp.a_points : (cp.a_far ?? []))}
         </PanelRow>

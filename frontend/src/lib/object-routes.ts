@@ -9,6 +9,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "api.cabinetrole": "/cabinet-roles/$id",
   "api.cabinettype": "/cabinet-types/$id",
   "api.cable": "/cables/$id",
+  "api.cabletype": "/cable-types/$id",
   "api.circuit": "/circuits/$id",
   "api.circuittype": "/circuit-types/$id",
   "api.cluster": "/clusters/$id",
