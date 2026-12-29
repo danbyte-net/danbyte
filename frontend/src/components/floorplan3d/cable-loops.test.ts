@@ -5,9 +5,16 @@ import { CordEndStore } from "@/lib/cord-run"
 import type { CordEnd } from "@/lib/cord-run"
 
 import { rackLoops } from "./cable-ways-3d"
-import { cordKind, loopShape, placeLoops } from "./cable-loops"
+import { cordKind, placeLoops } from "./cable-loops"
 import type { LoopInput } from "./cable-loops"
-import { buildLoopMesh, loopBoxes, loopGroups, pickLoop } from "./loop-mesh"
+import {
+  buildLoopMesh,
+  LOOP_SEGMENTS,
+  loopBoxes,
+  loopGroups,
+  loopLevel,
+  pickLoop,
+} from "./loop-mesh"
 import type { LoopTube } from "./loop-mesh"
 import type { SceneCord, SceneWay, Vec3 } from "./way-geometry"
 import type { SceneDevice, SceneRack } from "./world"
@@ -34,7 +41,57 @@ const least = (a: readonly Vec3[], b: readonly Vec3[]) =>
     )
   )
 
+/** Its sharpest corner (degrees) and its tightest bend (mm). */
+function bends(pts: readonly Vec3[]) {
+  let corner = 0
+  let radius = Infinity
+  for (let i = 1; i < pts.length - 1; i++) {
+    const v = (j: number) =>
+      new THREE.Vector3(...pts[j + 1]).sub(new THREE.Vector3(...pts[j]))
+    const [u, w] = [v(i - 1), v(i)]
+    const angle = u.angleTo(w)
+    corner = Math.max(corner, (angle * 180) / Math.PI)
+    radius = Math.min(
+      radius,
+      (1000 * (u.length() + w.length())) / 2 / Math.max(angle, 1e-9)
+    )
+  }
+  return { corner, radius }
+}
+
+/** The kinds of cabling a rack front has: apart sideways and down (mm). */
+const CABLING: [string, number, number][] = [
+  ["the two rows of a switch", 0, 15],
+  ["side by side", 14, 0],
+  ["neighbouring units", 0, 44],
+  ["neighbouring units, two ports over", 30, 44],
+  ["neighbouring units, far apart", 380, 44],
+  ["three units apart", 100, 133],
+  ["the same row, far apart", 350, 0],
+]
+
 describe("a hanging loop", () => {
+  for (const kind of ["copper", "fibre", "twinax"] as const)
+    for (const roomM of [null, 0.03, 0])
+      for (const [name, dx, dy] of CABLING)
+        for (const minBendMm of [null, 40])
+          it(`is round: ${kind}, ${name}, room ${roomM}, bend ${minBendMm}`, () => {
+            const c = cord(1, {
+              kind,
+              roomM,
+              minBendMm,
+              a: { p: [0, 1, -0.4], dir: OUT },
+              // The other plug may stand further out.
+              b: { p: [dx / 1000, 1 - dy / 1000, -0.42], dir: OUT },
+            })
+            const limit =
+              minBendMm ?? { copper: 25, fibre: 30, twinax: 35 }[kind]
+            const near = bends(placeLoops([c], LOOP_SEGMENTS).get(c.id)!)
+            expect(near.corner).toBeLessThan(16)
+            const fine = bends(placeLoops([c], 400).get(c.id)!)
+            expect(fine.radius).toBeGreaterThan(limit * 0.97)
+          })
+
   it("runs from port to port in front of the face, out and down", () => {
     const pts = placeLoops([cord(3)], 16).get("cable-3")!
     expect(pts[0]).toEqual([-3 * 0.0145, 1, -0.4])
@@ -42,26 +99,58 @@ describe("a hanging loop", () => {
     for (const p of pts) expect(p[2]).toBeLessThanOrEqual(-0.4 + 1e-9)
     const out = -0.4 - Math.min(...pts.map((p) => p[2]))
     expect(out).toBeGreaterThan(0.025)
-    expect(out).toBeLessThan(0.04)
+    expect(out).toBeLessThan(0.05)
     // Its middle hangs below halfway.
     expect(pts[8][1]).toBeLessThan(0.975)
   })
 
-  it("keeps behind a closed door and hangs lower instead", () => {
-    const free = placeLoops([cord(1)], 16).get("cable-1")!
-    const shut = placeLoops([cord(1, { roomM: 0.015 })], 16).get("cable-1")!
-    expect(-0.4 - Math.min(...shut.map((p) => p[2]))).toBeLessThanOrEqual(
-      0.015 + 1e-9
-    )
-    expect(shut[8][1]).toBeLessThan(free[8][1])
+  it("never runs off to the side of its ports by more than its bend", () => {
+    for (const [, dx, dy] of CABLING) {
+      const c = cord(1, {
+        a: { p: [0, 1, -0.4], dir: OUT },
+        b: { p: [dx / 1000, 1 - dy / 1000, -0.4], dir: OUT },
+      })
+      for (const p of placeLoops([c], 48).get(c.id)!) {
+        expect(p[0]).toBeGreaterThan(-0.032)
+        expect(p[0]).toBeLessThan(dx / 1000 + 0.032)
+      }
+    }
   })
 
-  it("stands further out for a wider bend and for ports close together", () => {
-    const c = cord(1)
-    const h = loopShape(c).handle
-    expect(loopShape({ ...c, minBendMm: 40 }).handle).toBeGreaterThan(h)
-    const near = { ...c, b: { p: [-0.0145, 0.985, -0.4] as Vec3, dir: OUT } }
-    expect(loopShape(near).handle).toBeGreaterThan(h)
+  it("hangs between ports far apart in one row", () => {
+    const c = cord(1, {
+      a: { p: [0, 1, -0.4], dir: OUT },
+      b: { p: [0.35, 1, -0.4], dir: OUT },
+    })
+    const low = Math.min(
+      ...placeLoops([c], 48)
+        .get(c.id)!
+        .map((p) => p[1])
+    )
+    expect(1 - low).toBeGreaterThan(0.06)
+    expect(1 - low).toBeLessThan(0.1)
+  })
+
+  it("stands out less behind a closed door, as far as it may bend", () => {
+    const c = cord(1, { b: { p: [-0.01, 0.9, -0.4], dir: OUT } })
+    const out = (roomM: number | null) =>
+      -0.4 -
+      Math.min(
+        ...placeLoops([{ ...c, roomM }], 32)
+          .get(c.id)!
+          .map((p) => p[2])
+      )
+    expect(out(0.03)).toBeLessThanOrEqual(0.03 + 1e-9)
+    expect(out(0.03)).toBeLessThan(out(null))
+    expect(out(0)).toBeGreaterThan(0.025)
+  })
+
+  it("leaves an angled port the way it points", () => {
+    const dir: Vec3 = [Math.sin(0.4), 0, -Math.cos(0.4)]
+    const c = cord(1, { a: { p: [0, 1, -0.4], dir } })
+    const pts = placeLoops([c], 200).get(c.id)!
+    const to = new THREE.Vector3(...pts[1]).sub(new THREE.Vector3(...pts[0]))
+    expect(to.angleTo(new THREE.Vector3(...dir))).toBeLessThan(0.1)
   })
 
   it("knows a cord's kind by its cable type", () => {
@@ -208,11 +297,11 @@ const tube = (n: number, over: Partial<LoopTube> = {}): LoopTube => {
 }
 
 describe("the loops' mesh", () => {
-  it("is 120 triangles a cord at five sides, facing out", () => {
-    const m = buildLoopMesh([tube(0), tube(4)], 5)!
+  it("is 60 triangles a cord when small on the screen, facing out", () => {
+    const m = buildLoopMesh([tube(0), tube(4)], "coarse")!
     expect(m.ranges).toEqual([
-      { cableId: "cable-0", start: 0, count: 360 },
-      { cableId: "cable-4", start: 360, count: 360 },
+      { cableId: "cable-0", start: 0, count: 180 },
+      { cableId: "cable-4", start: 180, count: 180 },
     ])
     const pos = m.geometry.getAttribute("position")
     const nrm = m.geometry.getAttribute("normal")
@@ -235,19 +324,26 @@ describe("the loops' mesh", () => {
           apart: [0.00625, 0],
         }),
       ],
-      6
+      "fine"
     )!
     const pos = m.geometry.getAttribute("position")
     const ring = (i: number) => {
       const c = new THREE.Vector3()
-      for (let k = 0; k < 6; k++)
-        c.add(new THREE.Vector3().fromBufferAttribute(pos, i * 6 + k))
-      return c.multiplyScalar(1 / 6)
+      for (let k = 0; k < 8; k++)
+        c.add(new THREE.Vector3().fromBufferAttribute(pos, i * 8 + k))
+      return c.multiplyScalar(1 / 8)
     }
     // Two jackets of 13 rings each.
     expect(ring(0).distanceTo(ring(13))).toBeCloseTo(0.00625, 5)
     expect(ring(6).distanceTo(ring(19))).toBeCloseTo(0.00184, 5)
     expect(ring(12).distanceTo(ring(25))).toBeCloseTo(0.00184, 5)
+  })
+
+  it("takes its level from the size on the screen, without flicker", () => {
+    expect(loopLevel(1000, "coarse")).toBe("fine")
+    expect(loopLevel(380, "coarse")).toBe("coarse")
+    expect(loopLevel(380, "fine")).toBe("fine")
+    expect(loopLevel(100, "fine")).toBe("coarse")
   })
 
   it("fades a run of cords in as few draws as it can", () => {
@@ -257,7 +353,7 @@ describe("the loops' mesh", () => {
       count: 6,
     }))
     const on = new Set(["b", "c"])
-    expect(loopGroups(ranges, (id) => on.has(id))).toEqual([
+    expect(loopGroups(ranges, (id) => (on.has(id) ? 1 : 0))).toEqual([
       { start: 0, count: 6, material: 0 },
       { start: 6, count: 12, material: 1 },
       { start: 18, count: 6, material: 0 },

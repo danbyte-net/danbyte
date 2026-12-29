@@ -1,4 +1,11 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { ReactNode } from "react"
 import { Camera } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
@@ -36,6 +43,8 @@ import {
   useCableWaysFill,
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
+import type { CableWaysMode } from "@/lib/cable-ways-pref"
+import { fetchFacePortsBatched } from "@/lib/face-ports-batch"
 import { CableWayStore } from "@/lib/cable-way-store"
 import { CordEndStore } from "@/lib/cord-run"
 import { PickedWayCard } from "@/components/cable-way-pick-card"
@@ -88,6 +97,7 @@ import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
 import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
 import { TraceStore } from "./trace-store"
 import { CordEndsContext, ShortCordsContext } from "./cord-ends"
+import { CordFadeContext, CordFadeStore } from "./cord-fade"
 import { LoopStore } from "./cable-loops"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
@@ -214,6 +224,7 @@ function WaysRoot({
     }
   })
   const [loops] = useState(() => new LoopStore())
+  const [fade] = useState(() => new CordFadeStore())
   const shape = useCableShape()
   const natural = shape === "natural" && !lowQuality()
   const ways = useMemo<CableWaysScene>(
@@ -223,9 +234,11 @@ function WaysRoot({
   return (
     <CordEndsContext.Provider value={ways.cords ?? null}>
       <ShortCordsContext.Provider value={natural}>
-        <CableWaysContext.Provider value={ways}>
-          {children}
-        </CableWaysContext.Provider>
+        <CordFadeContext.Provider value={fade}>
+          <CableWaysContext.Provider value={ways}>
+            {children}
+          </CableWaysContext.Provider>
+        </CordFadeContext.Provider>
       </ShortCordsContext.Provider>
     </CordEndsContext.Provider>
   )
@@ -241,6 +254,46 @@ function StackRoot({ children }: { children: ReactNode }) {
     </StackSceneContext.Provider>
   )
 }
+
+/**
+ * Lights the selected port's cable as if it were picked, when the view
+ * draws it. With the ports first (Pluggables: Ghost) it is only faded less
+ * than the others.
+ */
+function usePortCable(
+  rack: SceneRack,
+  port: Sel | null,
+  mode: CableWaysMode,
+  portsFirst: boolean
+) {
+  const { store, loops } = useContext(CableWaysContext)!
+  const deviceId = port?.deviceId
+  const faces = useQuery({
+    queryKey: ["device-face-ports", deviceId],
+    queryFn: () => fetchFacePortsBatched(deviceId!),
+    enabled: !!deviceId,
+    staleTime: 30_000,
+  }).data
+  useSyncExternalStore(
+    loops?.subscribe ?? noSubscribe,
+    loops?.getVersion ?? noVersion,
+    noVersion
+  )
+  const id =
+    (port?.portSide ? faces?.[port.portSide] : undefined)?.find(
+      (p) => p.marker === port?.portName
+    )?.cable_id ?? null
+  const drawn =
+    id != null &&
+    mode !== "hide" &&
+    (loops?.all.has(id) || rack.ways?.some((w) => w.cable_id === id))
+  useEffect(() => {
+    store.setPort(drawn ? id : null, portsFirst)
+  }, [store, drawn, id, portsFirst])
+}
+
+const noSubscribe = () => () => {}
+const noVersion = () => 0
 
 export default RackScene
 
@@ -288,6 +341,7 @@ function RackView({
     if (portSel?.deviceId && portSel.portName)
       stackLinks.selectPort(portSel.deviceId, portSel.portName)
   }, [stackLinks, portSel?.deviceId, portSel?.portName])
+  usePortCable(rack, portSel, waysMode, pluggables === "ghost")
   // A right-click on a disk or a PSU: its part's statuses at the pointer.
   const canSetStatus = useCanSetPartStatus()
   const [partMenu, setPartMenu] = useState<PartMarkerAt | null>(null)

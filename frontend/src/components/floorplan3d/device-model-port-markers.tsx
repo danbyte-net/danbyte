@@ -1,4 +1,5 @@
 import {
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,6 +41,7 @@ import {
   useObservedPorts,
 } from "@/components/device-faceplate"
 
+import { CordFadeContext } from "./cord-fade"
 import { PORT_MARKERS_KEY } from "./port-pick"
 import { KeepInView } from "./keep-in-view"
 import { useOnParts } from "./part-motion"
@@ -252,6 +254,19 @@ export function ModelPortMarkers({
     if (!plugOverlay) return
     return () => plugOverlay.setSolid([])
   }, [plugOverlay])
+  // Its cable stays while the others in front fade (cord-fade).
+  const fade = useContext(CordFadeContext)
+  const pointed =
+    hovered != null
+      ? (placed.find((pk) => pk.port.name === hovered)?.port.cable_id ?? null)
+      : null
+  useEffect(() => {
+    if (!fade || !pointed) return
+    fade.point(pointed)
+    return () => {
+      if (fade.pointed === pointed) fade.point(null)
+    }
+  }, [fade, pointed])
   const hoverChange = useRef(onHoverChange)
   hoverChange.current = onHoverChange
   useEffect(() => {

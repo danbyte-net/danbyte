@@ -13,15 +13,29 @@ import type { Vec3 } from "./way-geometry"
  * triangles.
  */
 
-/** Up to how many cords are drawn round (else with fewer sides). */
-const FINE_MAX = 600
-export function loopDetail(count: number): {
-  segments: number
-  radial: number
-} {
-  return count <= FINE_MAX
-    ? { segments: 24, radial: 8 }
-    : { segments: 12, radial: 5 }
+/** The pieces of a cord: enough that no two meet at a visible corner. */
+export const LOOP_SEGMENTS = 36
+
+/** How the cords are drawn, by their size on the screen: every point and
+ * round, or every second one with fewer sides. */
+export type LoopLevel = "fine" | "coarse"
+const LEVEL: Record<LoopLevel, { stride: number; radial: number }> = {
+  fine: { stride: 1, radial: 8 },
+  coarse: { stride: 2, radial: 5 },
+}
+
+/** A patch cord's thickness (m), to judge its size by. */
+const CORD_M = 0.006
+/** From how many pixels thick a cord is drawn fine, and below how many
+ * coarse again: apart, so it does not switch to and fro. */
+const FINE_PX = 2.5
+const COARSE_PX = 2
+
+/** The level for cords this many pixels per metre large. */
+export function loopLevel(pxPerM: number, now: LoopLevel): LoopLevel {
+  return CORD_M * pxPerM >= (now === "fine" ? COARSE_PX : FINE_PX)
+    ? "fine"
+    : "coarse"
 }
 
 /** A cord to draw: a loop with its jackets. */
@@ -73,9 +87,16 @@ function rails(t: LoopTube): Vec3[][] {
 
 export function buildLoopMesh(
   tubes: readonly LoopTube[],
-  radial: number
+  level: LoopLevel
 ): LoopMesh | null {
-  const lines = tubes.map(rails)
+  const { stride, radial } = LEVEL[level]
+  const lines = tubes.map((t) =>
+    rails(t).map((l) =>
+      stride === 1
+        ? l
+        : l.filter((_, i) => i % stride === 0 || i === l.length - 1)
+    )
+  )
   let rings = 0
   let spans = 0
   for (const l of lines)
@@ -172,15 +193,36 @@ export function buildLoopMesh(
   return { geometry, ranges }
 }
 
-/** The cords' draw groups: material 0 for a solid one, 1 for a faded one,
- * neighbours of one kind together. */
+/** How a cord is drawn, and its material: solid, faded, or faded less (the
+ * selected port's, while the ports come first). */
+export type LoopLook = 0 | 1 | 2
+
+/** What decides a cord's look (cable-loops-3d). */
+export interface LoopFocus {
+  /** Every cord is see-through (Ghost, a cable lit, the ports first). */
+  all: boolean
+  /** The cords in front of the pointed or selected device. */
+  covering: ReadonlySet<string>
+  /** The cords that stay: under the pointer, or at the port under it. */
+  stay: readonly (string | null | undefined)[]
+  /** Faded less than the rest. */
+  followed: string | null
+}
+
+export function loopLook(cableId: string, f: LoopFocus): LoopLook {
+  if (cableId === f.followed) return 2
+  if (f.all) return 1
+  return f.covering.has(cableId) && !f.stay.includes(cableId) ? 1 : 0
+}
+
+/** The cords' draw groups, neighbours of one look together. */
 export function loopGroups(
   ranges: LoopMesh["ranges"],
-  faded: (cableId: string) => boolean
-): { start: number; count: number; material: 0 | 1 }[] {
-  const out: { start: number; count: number; material: 0 | 1 }[] = []
+  look: (cableId: string) => LoopLook
+): { start: number; count: number; material: LoopLook }[] {
+  const out: { start: number; count: number; material: LoopLook }[] = []
   for (const r of ranges) {
-    const material = faded(r.cableId) ? 1 : 0
+    const material = look(r.cableId)
     const last = out[out.length - 1]
     if (out.length && last.material === material) last.count += r.count
     else out.push({ start: r.start, count: r.count, material })
