@@ -93,6 +93,9 @@ class Answer:
     extra: list[Shown] = field(default_factory=list)
     missing_count: int = 0
     extra_count: int = 0
+    #: Lines the rule has others under and that are nowhere it looks. A line that must not
+    #: be there can't be found under one, so it passes: a typing mistake has to show.
+    absent: list[Shown] = field(default_factory=list)
     #: Blocks that were looked at, and how many of them fail. Both 0 without blocks.
     blocks: int = 0
     failed_blocks: int = 0
@@ -480,11 +483,27 @@ def _judge(config: Config, asked: Asked, clock: _Clock) -> Answer:
             for t in matcher.among(groups, clock):
                 line.grouped += [groups.numbers[i] for i in groups.where[t]]
     places, wanted = _found(config, has, blocks, clock)
-    extra = _extra(config, has_not, near, wanted, clock)
+    extra, places_not = _extra(config, has_not, near, wanted, clock)
     if config.wild and not extra and any(
             asked.regex or _may_be_wild(line.text, config.wild) for line in has_not):
         extra = None
-    return _answer(config, asked, has, places, extra, blocks, near, clock)
+    answer = _answer(config, asked, has, places, extra, blocks, near, clock)
+    answer.absent = _absent([*has, *has_not], {**places, **places_not})
+    return answer
+
+
+def _absent(lines: list[_Wanted], places: dict) -> list[Shown]:
+    """The lines with others under them that aren't there, each once. Under one that is
+    missing itself no other is named."""
+    out: dict[Shown, None] = {}
+    for line in lines:
+        if not line.leaf and not places[id(line)] and (
+                line.parent is None or places[id(line.parent)]):
+            above: tuple[str, ...] = ()
+            for text in line.within:
+                above += (_of_rule(text, list(above), False),)
+            out[Shown(_of_rule(line.text, list(line.within), False), above)] = None
+    return list(out)[:SHOWN]
 
 
 def _may_be_wild(line: str, wild: set[str]) -> bool:
@@ -548,8 +567,8 @@ def _found(config: Config, has: list[_Wanted], blocks: list[int], clock: _Clock)
 
 
 def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
-           clock: _Clock) -> list[int]:
-    """The lines that must go, in their order."""
+           clock: _Clock) -> tuple[list[int], dict[int, set[int]]]:
+    """The lines that must go, in their order, and where each line of the rule is."""
     at: dict[int, set[int]] = {}
     out: set[int] = set()
     for line in has_not:
@@ -560,7 +579,7 @@ def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
         at[id(line)] = here
         if line.leaf:
             out |= here - wanted
-    return sorted(out)
+    return sorted(out), at
 
 
 def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,

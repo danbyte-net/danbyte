@@ -179,6 +179,33 @@ class WholeTests(SimpleTestCase):
         self.assertEqual(lines(answer.extra), [MASK])
 
 
+class NoParentTests(SimpleTestCase):
+    """A line with others under it that the device doesn't have."""
+
+    def absent(self, state, **asked):
+        answer = found(**asked)
+        self.assertEqual(answer.state, state, answer)
+        return [(*line.within, line.line) for line in answer.absent]
+
+    def test_it_is_said_whichever_way_it_goes(self):
+        rule = "line vty 0 44\n transport input telnet"
+        self.assertEqual(self.absent(PASSED, has_not=rule), [("line vty 0 44",)])
+        self.assertEqual(self.absent(FAILED, has=rule), [("line vty 0 44",)])
+        self.assertEqual(self.absent(FAILED, has=rule, has_not=rule), [("line vty 0 44",)])
+
+    def test_only_the_outermost(self):
+        self.assertEqual(self.absent(
+            PASSED, has_not="router ospf 2\n address-family ipv4\n  passive-interface x"),
+            [("router ospf 2",)])
+        self.assertEqual(self.absent(
+            PASSED, has_not="router ospf 1\n address-family ipv6\n  passive-interface x"),
+            [("router ospf 1", "address-family ipv6")])
+
+    def test_nothing_when_it_is_there(self):
+        self.assertEqual(self.absent(PASSED, has_not="line vty 0 4\n transport input telnet"), [])
+        self.assertEqual(self.absent(FAILED, has="ntp server 192.0.2.9"), [])
+
+
 class BannerTests(SimpleTestCase):
     def test_its_text_is_no_configuration(self):
         for start, end in (("banner motd ^C", "^C"), ("banner motd ^CHello", "bye ^C"),
