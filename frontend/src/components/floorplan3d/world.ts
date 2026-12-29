@@ -23,6 +23,7 @@ import type { RackMountInfo } from "@/lib/rack-mount"
 import type { Mounting } from "../floorplan/mounting"
 import { raisedContains } from "../floorplan/raised-floor-shape"
 import type { SceneLook } from "./rack-kit-math"
+import type { ManagerPart } from "./rack-managers"
 import type { ScenePathway, SceneCord, SceneWay } from "./way-geometry"
 import {
   planAngleToRotY,
@@ -117,6 +118,9 @@ export interface SceneRack {
    * through it (api.scene_geo; absent in older cached payloads). */
   pathways?: ScenePathway[]
   ways?: SceneWay[]
+  /** Its horizontal managers' parts by id; a room's racks share the room's
+   * (rack-managers shareManagers). */
+  managers?: Record<string, ManagerPart>
   /** The cables between two of its ports (only a rack's own 3D view). */
   cords?: SceneCord[]
 }
@@ -316,6 +320,8 @@ export interface ScenePayload {
     align_dy?: number
     align_rot?: number
   }
+  /** The parts its racks' horizontal cable managers are, each once. */
+  managers?: Record<string, ManagerPart>
   tiles: SceneTile[]
   trays: SceneTray[]
   /** Raised-floor rectangles; optional so older cached payloads stay valid. */

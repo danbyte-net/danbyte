@@ -14,6 +14,8 @@ The rack's **Overview** draws the front and the rear beside each other. Point at
 
 A device with full depth shows its rear on the other side. Where there is no picture of it, its place is striped.
 
+Horizontal [cable managers](cables.md#pathways) are drawn in their units. Give one an accessory type from a [model pack](../model-packs/format.md#rack-accessories) for its picture and its 3D model. Without one it is a plain plate.
+
 Under **Display**:
 
 - **Text** writes the names over the photos.
