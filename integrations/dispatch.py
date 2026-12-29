@@ -79,7 +79,7 @@ def _awx_provider(target, payload, event):
     ctx = current_dispatch.get()
     run = ctx.run if ctx is not None else None
     if not target.job_template_id:
-        return "failed", "No job_template_id set."
+        return "failed", "The target has no job template, so nothing was started."
     url = (
         target.base_url.rstrip("/")
         + f"/api/v2/job_templates/{target.job_template_id}/launch/"

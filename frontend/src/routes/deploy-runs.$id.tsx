@@ -61,7 +61,11 @@ function Body({ run }: { run: DeployRunDetail }) {
   const [tab, setTab] = useUrlTab<Tab>("overview", "tab", TABS)
   const { canDo } = useMe()
   const [setting, setSetting] = useState(false)
-  const awx = run.target_kind === "awx" || run.job_id !== ""
+  // A run that failed before it was sent has nothing in AWX.
+  const awx =
+    run.job_id !== "" ||
+    (run.target_kind === "awx" &&
+      (run.status !== "failed" || run.asked_at !== null))
 
   return (
     <DetailShell
