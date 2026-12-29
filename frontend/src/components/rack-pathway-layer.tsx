@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Cable, Pin } from "lucide-react"
-import { useMemo, useRef, useState } from "react"
+import { Fragment, useMemo, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
 import { toast } from "sonner"
 
@@ -408,6 +408,106 @@ export function PathwayStrip({
 
 function facesMeet(a: string, b: string): boolean {
   return a === b || a === "full" || b === "full" || !a || !b
+}
+
+/**
+ * The horizontal managers as the gear they are, in their units: the part's
+ * picture in Images and Render (from its pack), else a plain plate with the
+ * name. On the other side of the rack its back shows through, faint and out
+ * of the way of the units there. A manager that is a device is left out -
+ * the device draws. With the Pathways layer on, `HorizontalPathways` draws
+ * them instead.
+ */
+export function ManagerPlates({
+  face,
+  items,
+  units,
+  descUnits,
+  pictures,
+  text,
+  inert,
+}: {
+  face: "front" | "rear"
+  items: readonly ResolvedPathway[]
+  units: number[]
+  descUnits: boolean
+  /** Draw the pictures (Images, Render). */
+  pictures: boolean
+  /** Write the name over them. */
+  text: boolean
+  /** The device form's picker: a press goes to the unit under it. */
+  inert: boolean
+}) {
+  return (
+    <>
+      {items.map((p) => {
+        if (p.kind !== "horizontal" || p.device || p.hidden || p.orphan)
+          return null
+        const s = span(p)
+        const row = units.indexOf(descUnits ? s.lo : s.hi) + 1
+        if (row < 1) return null
+        const own = (p.face === "rear") === (face === "rear")
+        const image = pictures
+          ? p.images?.[own ? "front" : "rear"] || null
+          : null
+        if (!own && !image) return null
+        const block = (
+          <div
+            data-manager={p.key}
+            className={cn(
+              "relative z-10 flex items-center gap-2 overflow-hidden border border-border px-2",
+              image ? "bg-zinc-950" : "bg-muted",
+              !own && "z-0 border-transparent opacity-40",
+              (inert || !own) && "pointer-events-none"
+            )}
+            style={{
+              gridColumn: "1 / -1",
+              gridRow: `${row} / span ${s.hi - s.lo + 1}`,
+            }}
+          >
+            {image && (
+              <img
+                src={image}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute inset-0 h-full w-full object-fill"
+              />
+            )}
+            {own && (text || !image) && (
+              <>
+                {image && (
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
+                )}
+                <span
+                  className={cn(
+                    "relative w-6 shrink-0 text-right font-mono text-[10px] tabular-nums",
+                    image ? "text-zinc-300" : "text-muted-foreground"
+                  )}
+                >
+                  {s.lo}
+                </span>
+                <span
+                  className={cn(
+                    "relative truncate text-[12px] font-medium",
+                    image ? "text-white" : "text-foreground"
+                  )}
+                >
+                  {p.label}
+                </span>
+              </>
+            )}
+          </div>
+        )
+        return inert || !own ? (
+          <Fragment key={p.key}>{block}</Fragment>
+        ) : (
+          <PathwayTip key={p.key} p={p}>
+            {block}
+          </PathwayTip>
+        )
+      })}
+    </>
+  )
 }
 
 /** The horizontal managers on a face, in their units over the grid -
