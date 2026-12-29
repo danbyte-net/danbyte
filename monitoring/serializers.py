@@ -18,6 +18,7 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from api.models import Device, DeviceRole, DeviceType, IPAddress, Platform, Prefix, Site, Status, VRF
+from core.json_fields import JSONObjectField
 from core.models import Tag
 from core.stored_secret import KEY_CHANGED, require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
@@ -1204,7 +1205,7 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
         many=True, queryset=Status.objects.all(), required=False
     )
     flap_exclude_ip_status_detail = serializers.SerializerMethodField()
-    outpost_repo_token = serializers.JSONField(write_only=True, required=False)
+    outpost_repo_token = JSONObjectField(write_only=True, required=False, texts=True)
     outpost_repo_token_set = serializers.SerializerMethodField()
     arp_source_devices = TenantScopedPrimaryKeyRelatedField(
         queryset=Device.objects.all(), required=False, many=True
@@ -1979,7 +1980,7 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
     is_local = serializers.BooleanField(read_only=True)
     ssh_configured = serializers.BooleanField(read_only=True)
     # Write-only - the credential is never serialised back out.
-    ssh_credential = serializers.JSONField(write_only=True, required=False)
+    ssh_credential = JSONObjectField(write_only=True, required=False, texts=True)
     binding_count = serializers.SerializerMethodField()
     check_count = serializers.SerializerMethodField()
 
