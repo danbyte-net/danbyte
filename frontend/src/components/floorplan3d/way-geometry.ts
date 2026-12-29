@@ -13,6 +13,7 @@
  */
 import { PANEL_MM } from "@/lib/faceplate-geometry"
 
+import { byAge, idHash } from "./cable-loops"
 import { mm, rackBaseM, rackFootprintM } from "./world"
 import type { SceneRack, Tier } from "./world"
 
@@ -83,10 +84,25 @@ export interface SceneWayEnd {
   kind: string
 }
 
+/** A cable between two ports of one rack (api.scene_geo cords_geo), with a
+ * way recorded or not. */
+export interface SceneCord {
+  cable_id: string
+  numid: number | null
+  label: string
+  color: string
+  type: string
+  outer_diameter_mm: number | null
+  /** Its A end, then its B end. */
+  ends: SceneWayEnd[]
+}
+
 /** A stored cable way through a rack (api.scene_geo ways_geo). */
 export interface SceneWay {
   id: string
   cable_id: string
+  /** The cable's number; absent in older cached payloads. */
+  numid?: number | null
   label: string
   color: string
   type: string
@@ -154,61 +170,83 @@ export interface Lane {
   layer: number
 }
 
+/** Between two cables in a manager (mm). */
+const LANE_GAP_MM = 0.4
+
 /**
- * The lanes of the cables in one manager, deterministic: ordered by cable
- * id, laid in rows of the manager's inner width, one cable diameter (the
- * widest of them, and a hair) apart, the first row against the wall away
- * from the side cables come in by (`open`), so later cables do not cross
- * the earlier ones to reach their lane. Every lane lies inside the inner
- * cross-section; no two lanes of one layer overlap.
+ * The lanes of the cables in one manager, each where it stays: a cable's
+ * column along the wall away from the side cables come in by (`open`)
+ * comes from its id, and it lies as close to that wall as the cables there
+ * before it allow. The oldest cable is placed first, so a new one moves
+ * none, and one taken out moves only those that had made way for it. A
+ * full column sends it to the next one, a full manager to another layer.
+ * Every lane lies inside the inner cross-section; no two lanes of one
+ * layer overlap.
  */
 export function managerLanes(
   innerW: number,
   innerD: number,
   open: ManagerGeo["open"],
-  cables: readonly { id: string; dia: number }[]
+  cables: readonly { id: string; dia: number; numid?: number | null }[]
 ): Map<string, Lane> {
   const out = new Map<string, Lane>()
   if (!cables.length) return out
   const w = Math.max(innerW, 1)
   const d = Math.max(innerD, 1)
-  const pitch = Math.max(...cables.map((c) => c.dia)) + 0.4
-  const cols = Math.max(1, Math.floor(w / pitch))
-  const rows = Math.max(1, Math.floor(d / pitch))
-  const per = cols * rows
-  // From the wall opposite the open side, toward it.
-  const back = open === "rear" ? -1 : 1
-  const fromOuter = open === "inner" ? 1 : open === "outer" ? -1 : 0
-  const ordered = [...cables].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-  )
-  const spanU = Math.min(w, cols * pitch)
-  const spanV = Math.min(d, rows * pitch)
-  ordered.forEach((c, k) => {
-    const layer = Math.floor(k / per)
-    const i = k % per
-    let col: number
-    let row: number
-    if (fromOuter !== 0) {
-      // Entering from a side: fill columns from the far side in.
-      row = i % rows
-      col = Math.floor(i / rows)
-    } else {
-      col = i % cols
-      row = Math.floor(i / cols)
+  // Entering from a side: against the far side, columns front to back.
+  const sideways = open === "inner" || open === "outer"
+  const along = sideways ? d : w
+  const deep = sideways ? w : d
+  const layers: { at: { a: number; b: number; r: number }[]; full: number }[] =
+    []
+  for (const c of [...cables].sort(byAge)) {
+    const r = c.dia / 2 + LANE_GAP_MM / 2
+    const cols = Math.max(1, Math.floor(along / (2 * r)))
+    const wish = idHash(c.id) % cols
+    let placed: { a: number; b: number; layer: number } | null = null
+    for (let layer = 0; !placed; layer++) {
+      const l = (layers[layer] ??= { at: [], full: Infinity })
+      if (l.at.length && c.dia >= l.full) continue
+      for (let k = 0; k < cols && !placed; k++) {
+        const a = -cols * r + r + ((wish + k) % cols) * 2 * r
+        const b = lowest(l.at, a, r)
+        if (b + r <= deep + 1e-6 || !l.at.length) placed = { a, b, layer }
+      }
+      if (placed) l.at.push({ a: placed.a, b: placed.b, r })
+      else l.full = Math.min(l.full, c.dia)
     }
-    const u0 = -spanU / 2 + pitch / 2 + col * pitch
-    const v0 = spanV / 2 - pitch / 2 - row * pitch
     // A layer past the first sits half a pitch over, so overfull reads.
-    const shift = layer > 0 ? (pitch / 2) * (layer % 2) : 0
-    const u = fromOuter !== 0 ? -fromOuter * u0 : u0
+    const shift = placed.layer % 2 ? r : 0
+    const a = placed.a + (sideways ? 0 : shift)
+    // From the wall opposite the open side, toward it.
+    const wall = open === "rear" || open === "outer" ? -1 : 1
+    const b = wall * (deep / 2 - placed.b) + (sideways ? shift : 0)
+    const [u, v] = sideways ? [b, a] : [a, b]
     out.set(c.id, {
-      u: clamp(u + shift, -w / 2 + c.dia / 2, w / 2 - c.dia / 2),
-      v: clamp(back * v0, -d / 2 + c.dia / 2, d / 2 - c.dia / 2),
-      layer,
+      u: clamp(u, -w / 2 + c.dia / 2, w / 2 - c.dia / 2),
+      v: clamp(v, -d / 2 + c.dia / 2, d / 2 - c.dia / 2),
+      layer: placed.layer,
     })
-  })
+  }
   return out
+}
+
+/** How far from the wall a cable of radius `r` lies in column `a`: the
+ * first place clear of the cables `at` there. */
+function lowest(
+  at: readonly { a: number; b: number; r: number }[],
+  a: number,
+  r: number
+): number {
+  const blocked: [number, number][] = []
+  for (const p of at) {
+    const s = (p.r + r) ** 2 - (p.a - a) ** 2
+    if (s > 1e-6) blocked.push([p.b - Math.sqrt(s), p.b + Math.sqrt(s)])
+  }
+  blocked.sort((x, y) => x[0] - y[0])
+  let b = r
+  for (const [from, to] of blocked) if (b > from + 1e-6 && b < to - 1e-6) b = to
+  return b
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -628,10 +666,13 @@ export function rackLanes(
   pathways: ReadonlyMap<string, ScenePathway>,
   ways: readonly Pick<
     SceneWay,
-    "cable_id" | "hops" | "type" | "outer_diameter_mm"
+    "cable_id" | "numid" | "hops" | "type" | "outer_diameter_mm"
   >[]
 ): Map<string, Map<string, Lane>> {
-  const members = new Map<string, { id: string; dia: number }[]>()
+  const members = new Map<
+    string,
+    { id: string; dia: number; numid?: number | null }[]
+  >()
   for (const w of ways) {
     const dia = wayDiameterMm(w.type, w.outer_diameter_mm)
     for (const k of new Set(w.hops.map((h) => h.key))) {
@@ -639,7 +680,7 @@ export function rackLanes(
       if (!p || (p.kind !== "vertical" && p.kind !== "entry")) continue
       let m = members.get(k)
       if (!m) members.set(k, (m = []))
-      m.push({ id: w.cable_id, dia })
+      m.push({ id: w.cable_id, dia, numid: w.numid })
     }
   }
   const out = new Map<string, Map<string, Lane>>()
