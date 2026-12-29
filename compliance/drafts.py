@@ -38,10 +38,20 @@ KEYS = {
         "name", "description", "remediation", "severity", "object_types", "scope", "condition",
         "check_type", "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
         "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
-        "count_members", "blocks", "enabled", "fail_tag_ids", "pass_tag_ids"),
+        "count_members", "config_has", "config_has_not", "config_block", "config_block_if",
+        "config_regex", "blocks", "enabled", "fail_tag_ids", "pass_tag_ids"),
     TAG: ("name", "description", "object_types", "condition", "steps", "keep", "take_over",
           "not_allowed_severity", "enabled"),
 }
+
+
+def keys_of(kind: str) -> tuple[str, ...]:
+    """:data:`KEYS`, without those of a check nobody can choose yet."""
+    from . import models
+
+    if "config" in models.NOT_OFFERED:
+        return tuple(k for k in KEYS[kind] if k not in models.CONFIG_FIELDS)
+    return KEYS[kind]
 
 
 # ─── names ───────────────────────────────────────────────────────────────────
@@ -337,7 +347,7 @@ def _field_for(tenant, body: dict):
 def with_names(kind: str, body: dict, tenant, user, may_name=lambda _ref: True) -> dict:
     """``body`` with the name of each row it holds the id of. One its reader may not
     view stays an id, and so does one of a kind that ``may_name`` leaves out."""
-    body = copy.deepcopy({k: v for k, v in body.items() if k in KEYS[kind]})
+    body = copy.deepcopy({k: v for k, v in body.items() if k in keys_of(kind)})
     slots = list(_slots(kind, body, _field_for(tenant, body)))
     names = Names(tenant, user).of_ids(
         {(ref, str(h[k])) for ref, h, k, _p in slots if may_name(ref)})
@@ -379,8 +389,8 @@ def read(viewset, kind: str, data: dict, preview) -> dict:
             {"detail": f"You can't {'change' if old else 'add'} these rules."})
     if not isinstance(raw, dict):
         raise serializers.ValidationError({"rule": ["The rule as an object."]})
-    unknown = sorted(set(raw) - set(KEYS[kind]))
-    body = copy.deepcopy({k: v for k, v in raw.items() if k in KEYS[kind]})
+    unknown = sorted(set(raw) - set(keys_of(kind)))
+    body = copy.deepcopy({k: v for k, v in raw.items() if k in keys_of(kind)})
     if wrong := _misshapen(body):
         return {"ok": False, "body": body, "refs": {}, "problems": wrong, "preview": None}
     body = _as_typed(body)

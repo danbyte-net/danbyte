@@ -36,6 +36,12 @@ class CheckType(models.TextChoices):
     UPLINKS = "uplinks", "Uplinks"
     POWER_FEEDS = "power_feeds", "Power on two feeds"
     SINGLE_POINT = "single_point", "Single point of failure"
+    CONFIG = "config", "Configuration"
+
+
+#: Checks nobody can choose yet: the code is there, reading the devices isn't (#464).
+#: The API leaves them and their fields out, and a rule that has one is not checked.
+NOT_OFFERED = frozenset({"config"})
 
 
 #: The single-field checks from before conditions. They keep working; the
@@ -111,6 +117,13 @@ SOFTWARE_TARGET_OBJECT_TYPES = ("device", "virtualmachine")
 # Object types a ``vulnerabilities`` rule can target: the hosts matches are
 # kept for (#451).
 VULN_OBJECT_TYPES = ("device", "virtualmachine")
+
+# Object types a ``config`` rule can target: the ones with a configuration (#464).
+CONFIG_OBJECT_TYPES = ("device", "virtualmachine")
+
+#: What a ``config`` rule asks (``compliance.config_match.Asked``).
+CONFIG_FIELDS = ("config_has", "config_has_not", "config_block", "config_block_if",
+                 "config_regex")
 
 
 class ComplianceRule(TimestampedModel):
@@ -193,6 +206,27 @@ class ComplianceRule(TimestampedModel):
         default=False, db_default=False,
         help_text="Members of one stack count as devices of their own.",
     )
+    #   config                        → {"config_has": lines, "config_has_not": lines,
+    #                                    "config_block": "interface Gigabit*",
+    #                                    "config_block_if": "switchport mode access",
+    #                                    "config_regex": false}. Never with a secret in
+    #                                    them (``compliance.config_match.problems``)
+    config_has = models.TextField(
+        blank=True, default="", db_default="",
+        help_text="Lines the configuration must have.")
+    config_has_not = models.TextField(
+        blank=True, default="", db_default="",
+        help_text="Lines the configuration must not have.")
+    config_block = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Look in each block that starts with this line; blank: in the whole "
+                  "configuration.")
+    config_block_if = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Only in blocks that have this line.")
+    config_regex = models.BooleanField(
+        default=False, db_default=False,
+        help_text="The lines are regular expressions, each for one whole line.")
 
     #: A change set, or a planned change, that would make an object newly fail
     #: this rule is not put live (``compliance.whatif``).

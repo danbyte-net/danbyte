@@ -362,6 +362,8 @@ class Plan:
     def not_checked(self, rule) -> str | None:
         """Why there is nothing to judge ``rule`` on, or None. Such a rule
         neither passes nor fails."""
+        if rule.check_type == "config":
+            return "Waiting to be checked"   # no configuration is read yet (#464)
         if rule.check_type in CONNECTION_CHECKS and not rule._state.adding:
             from .connections import spec_of
 
@@ -634,7 +636,8 @@ def not_checked_for(tenant, object_type: str) -> list[tuple[ComplianceRule, str]
     rules = list(
         ComplianceRule.objects.filter(
             tenant=tenant, enabled=True,
-            check_type__in=("eol_status", "vulnerabilities", "coverage", *CONNECTION_CHECKS),
+            check_type__in=("eol_status", "vulnerabilities", "coverage", "config",
+                            *CONNECTION_CHECKS),
         ).filter(
             Q(object_types__contains=[object_type])
             | Q(object_types=[], object_type=object_type)

@@ -24,6 +24,8 @@ from core.expressions import validate as validate_expression
 from core.models import Tag
 from danbyte_checks import patterns
 
+from . import config_match
+from . import models as rule_models
 from .connections import sentences
 from .engine import (
     _link,
@@ -42,6 +44,8 @@ from .engine import (
 )
 from .fields import REF_MODELS, ref_model, refs_of
 from .models import (
+    CONFIG_FIELDS,
+    CONFIG_OBJECT_TYPES,
     CONNECTION_CHECKS,
     CONNECTION_OBJECT_TYPE,
     COVERAGE_OBJECT_TYPES,
@@ -314,12 +318,25 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "vuln_version_only", "min_count", "uplink_roles",
-            "count_members", "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
+            "count_members", *CONFIG_FIELDS, "blocks", "pack", "checked_at", "fail_tags", "fail_tag_ids",
             "pass_tags", "pass_tag_ids", "fail_tagged", "pass_tagged",
             "made_from",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]
+        # The spaces before the first line say what it is under.
+        extra_kwargs = {k: {"trim_whitespace": False} for k in ("config_has", "config_has_not")}
+
+    def get_fields(self):
+        fields = super().get_fields()
+        hidden = rule_models.NOT_OFFERED
+        if hidden:
+            check = fields["check_type"]
+            check.choices = [(k, v) for k, v in check.choices.items() if k not in hidden]
+            if "config" in hidden:
+                for key in CONFIG_FIELDS:
+                    fields.pop(key)
+        return fields
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
@@ -471,6 +488,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             })
         self._validate_uplinks(attrs, ct)
         self._validate_expressions(attrs, types, ct)
+        self._validate_config(attrs, types, type_key, ct)
         self._check_tags(attrs, types)
         return attrs
 
@@ -506,6 +524,46 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"uplink_roles": "Not one of this tenant's device roles."})
         attrs["uplink_roles"] = roles
+
+    def _validate_config(self, attrs, types, type_key, ct):
+        """A configuration check: who may write it, on what, and lines without a secret."""
+        old = self.instance
+        was = old is not None and old.check_type == "config"
+        blank = {k: ComplianceRule._meta.get_field(k).default for k in CONFIG_FIELDS}
+        if ct != "config":
+            if was:
+                self._may_write_config(old.types)
+            attrs.update(blank)
+            return
+        now = {k: attrs.get(k, getattr(old, k, blank[k])) for k in CONFIG_FIELDS}
+        new = not was or any(now[k] != getattr(old, k) for k in CONFIG_FIELDS)
+        if new or types != old.types or attrs.get("scope") != old.scope:
+            self._may_write_config([*types, *(old.types if was else ())])
+        if not set(types) <= set(CONFIG_OBJECT_TYPES):
+            raise serializers.ValidationError({
+                type_key: "A configuration check applies to devices or virtual machines."})
+        if attrs.get("blocks", getattr(old, "blocks", False)):
+            raise serializers.ValidationError({
+                "blocks": "A change in Danbyte doesn't change what runs on a device, so this "
+                          "check can't block merging."})
+        if new and (wrong := config_match.problems(config_match.Asked(
+                **{k.removeprefix("config_"): v for k, v in now.items()}))):
+            raise serializers.ValidationError({f"config_{k}": v for k, v in wrong.items()})
+
+    def _may_write_config(self, types):
+        """Who writes the lines, or picks what they are tried on, can read a secret from
+        who passes: ``community a*``, then ``community b*``. So they have to be allowed to
+        read all configurations. At one site, or some rows, isn't enough."""
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request is not None else None
+        if tenant is None or not all(
+                rbac.row_filter(request.user, tenant, slug, "view_config") is True
+                for slug in {*types} & {*CONFIG_OBJECT_TYPES}):
+            raise serializers.ValidationError({"check_type": [
+                "You need view config on all devices to write this check."
+                if "virtualmachine" not in types else
+                "You need view config on all devices and virtual machines to write this "
+                "check."]})
 
     @staticmethod
     def _role_field(_key):
