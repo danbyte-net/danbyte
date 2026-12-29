@@ -30,7 +30,7 @@ TAKEN: frozenset[str] = frozenset({
     "api.interface", "api.frontport", "api.rearport", "api.consoleport",
     "api.consoleserverport", "api.powerport", "api.poweroutlet", "api.auxport",
     "api.antenna", "api.devicebay", "api.modulebay",
-    "api.inventoryitem", "api.macaddress", "api.cable", "api.portreservation",
+    "api.inventoryitem", "api.macaddress", "api.cable", "api.cabletype", "api.portreservation",
     "api.cableroute", "api.rackpathway", "api.cableway",
     # What a device or module type brings
     "api.interfacetemplate", "api.frontporttemplate", "api.rearporttemplate",
