@@ -45,6 +45,7 @@ import { TileGhostMesh } from "./tile-ghost-mesh"
 import { isMounted } from "../floorplan/mounting"
 import {
   deviceMountMatrix,
+  hungModelTargetM,
   mountBody,
   mountLabelAt,
   mountSpot,
@@ -337,9 +338,15 @@ function PlacedDevice({
   const fit = useMemo(
     () =>
       model && entry?.status === "ready" && entry.box
-        ? fittedModel(entry.box, model, modelTargetM(dev, p.footprint))
+        ? fittedModel(
+            entry.box,
+            model,
+            p.spot
+              ? hungModelTargetM(dev, fittedModel(entry.box, model, null).size)
+              : modelTargetM(dev, p.footprint)
+          )
         : null,
-    [model, entry, dev, p.footprint]
+    [model, entry, dev, p.footprint, p.spot]
   )
   // What stands here: the model when it has loaded (or its bounding box
   // when it is over the budget), else the rack-unit box.

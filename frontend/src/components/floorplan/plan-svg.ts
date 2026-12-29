@@ -2080,6 +2080,7 @@ function planSvgBody({
       )
     )
   }
+  const hung: string[] = []
   for (const t of ordered) {
     // Folded into a cluster: the cluster prints it.
     if (icons.clusterOf.has(t.id)) continue
@@ -2135,7 +2136,8 @@ function planSvgBody({
     ]
       .filter(Boolean)
       .join(" ")
-    body.push(recede(turns ? `<g transform="${turns}">${markup}</g>` : markup))
+    const layer = isMounted(t) ? hung : body
+    layer.push(recede(turns ? `<g transform="${turns}">${markup}</g>` : markup))
   }
   for (const c of icons.clusters) {
     const face = faces.get(c.id)!
@@ -2171,6 +2173,8 @@ function planSvgBody({
   if (showTrays)
     for (const tray of trays)
       body.push(trayMarkup(tray, readable ? paperMmPerPx : null, true))
+  // What hangs: over the trays, as on the canvas.
+  body.push(...hung)
   if (cables) body.push(cablesMarkup(cables))
   body.push(labelsMarkup(labels, paperMmPerPx, showTrays ? trays : []))
   // Row names and callouts, at the canvas's sizes for the paper's scale.

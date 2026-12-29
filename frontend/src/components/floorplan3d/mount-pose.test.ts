@@ -8,6 +8,7 @@ import {
   PLATE_T_M,
   cameraEye,
   deviceMountMatrix,
+  hungModelTargetM,
   lieOf,
   mountSpot,
 } from "./mount-pose"
@@ -189,5 +190,17 @@ describe("the cable to a hanging device", () => {
     const lead = mountedLead(scene, tile({ mount: "ceiling" }), null)!
     const end = lead.entry[lead.entry.length - 1]
     expect(end[2]).toBeCloseTo(3.5 - DEFAULT_BODY.h / 2 - 0.018)
+  })
+})
+
+describe("the size of a hanging device's model", () => {
+  const none = { width_mm: null, height_mm: null, depth_mm: null }
+  it("is its own, whatever tile it is on, unless the type says", () => {
+    expect(hungModelTargetM(none, [0.2, 0.2, 0.04])).toBeNull()
+    expect(
+      hungModelTargetM({ ...none, width_mm: 300 }, [0.2, 0.2, 0.04])
+    ).toEqual({ w: 0.3 })
+    // Drawn in millimetres: not a room-sized access point.
+    expect(hungModelTargetM(none, [206, 206, 46])).toMatchObject({ w: 0.2 })
   })
 })

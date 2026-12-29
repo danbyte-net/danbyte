@@ -9,6 +9,8 @@ import {
 } from "@/lib/model-ports"
 import type { ModelPort, ModelPortsDoc, V3 } from "@/lib/model-ports"
 
+import { isMounted } from "../floorplan/mounting"
+import { hungModelTargetM } from "./mount-pose"
 import { modelRotation, modelScale, modelTargetM, tileWorldPose } from "./world"
 import type {
   ScenePayload,
@@ -26,11 +28,13 @@ import type {
  */
 
 /** The tile's footprint in its own (unrotated) frame (m) - what a model
- * with no measured size is fitted into (`placedOf` gives the same). */
+ * with no measured size is fitted into (`placedOf` gives the same). Null
+ * for a hanging device: its model keeps its own size. */
 export function tileFootprintM(
   plan: ScenePayload["plan"],
-  tile: Pick<SceneTile, "w" | "h" | "orientation">
-): { w: number; d: number } {
+  tile: Pick<SceneTile, "w" | "h" | "orientation" | "mount">
+): { w: number; d: number } | null {
+  if (isMounted(tile)) return null
   return tileWorldPose(plan, { x: 0, y: 0, ...tile }).local
 }
 
@@ -42,7 +46,9 @@ export function mappedModelSizeM(
 ): V3 {
   const scale = modelScale(
     doc.bounds,
-    modelTargetM(dev, footprint),
+    footprint
+      ? modelTargetM(dev, footprint)
+      : hungModelTargetM(dev, doc.bounds),
     dev.model?.fit ?? "auto"
   )
   return fittedSize(doc.bounds, scale)

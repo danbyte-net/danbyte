@@ -3125,7 +3125,7 @@ export function FloorCanvas({
               showSeen={!showFov}
             />
           )}
-          {solidTiles.real.map(renderTile)}
+          {solidTiles.real.filter((tl) => !isMounted(tl)).map(renderTile)}
           {/* From afar a placed device, rack or cabinet keeps a marker in
               its colour where it would shrink to a dot - Readable grows
               the whole symbol instead. */}
@@ -3243,6 +3243,9 @@ export function FloorCanvas({
                 />
               )
             })}
+
+          {/* What hangs: over the trays, as some of it hangs on them. */}
+          {solidTiles.real.filter(isMounted).map(renderTile)}
 
           {/* Cable A↔B runs (cable-layer.tsx): in lanes along their trays,
               orthogonal elbows between tiles, bundled where lanes would not

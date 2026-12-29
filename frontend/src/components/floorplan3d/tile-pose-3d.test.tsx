@@ -72,8 +72,8 @@ describe("tileWorldPose - the 3D twin of the canvas transform", () => {
     expect(p.local.d).toBeCloseTo(1.2)
     // The fitted-model footprint agrees.
     const f = tileFootprintM(plan, { w: 2, h: 1, orientation: 118 })
-    expect(f.w).toBeCloseTo(0.6)
-    expect(f.d).toBeCloseTo(1.2)
+    expect(f!.w).toBeCloseTo(0.6)
+    expect(f!.d).toBeCloseTo(1.2)
   })
 
   it("draws 208° as the same box as 28° on a symmetric footprint", () => {

@@ -9,6 +9,7 @@ import {
   cellM,
   floorDeviceBoxM,
   mm,
+  modelTargetM,
   sceneRaised,
   tileWorldPose,
   trayElevationM,
@@ -280,6 +281,20 @@ export function cameraEye(
  * device's own size, else a small flat one. */
 export function mountBody(tile: Pick<SceneTile, "device">): Size {
   return (tile.device && floorDeviceBoxM(tile.device)) || DEFAULT_BODY
+}
+
+/** What a hanging device's model is fitted to: its recorded size, else
+ * nothing - the model's own size. The tile it is on says nothing about it.
+ * A model that would then be a speck or fill the room (`native`, its
+ * upright size, not in metres) is drawn as big as the plain body. */
+export function hungModelTargetM(
+  dev: Pick<SceneFloorDevice, "width_mm" | "height_mm" | "depth_mm">,
+  native: readonly [number, number, number]
+): ReturnType<typeof modelTargetM> {
+  const own = modelTargetM(dev)
+  const largest = Math.max(...native)
+  if (own || (largest > 0.02 && largest < 2)) return own
+  return { w: DEFAULT_BODY.w, h: DEFAULT_BODY.w, d: DEFAULT_BODY.w }
 }
 
 /** Where to stand to look at a hanging device: out along its face, on its
