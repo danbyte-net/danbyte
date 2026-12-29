@@ -17,7 +17,9 @@ one passes through:
 
 The writer is :func:`api.software_versions.apply_config`: source
 ``oxidized``, never over a value a person typed or imported. A proposed link
-serves nothing (#399), so it is never read either. The version change itself
+serves nothing (#399), so it is never read either. The compliance rules on
+configurations look at the same new backups (``compliance.config_rules``), and
+for them a value a person typed changes nothing. The version change itself
 starts the vulnerability recompute through the device/VM signals.
 """
 from __future__ import annotations
@@ -47,6 +49,14 @@ def backup_time(node: dict) -> datetime | None:
         if when is not None and when.year > 1970:
             return when
     return None
+
+
+def good_backup(node: dict) -> datetime | None:
+    """:func:`backup_time`, but only of a backup that worked: a failed one moves the same
+    time while the configuration stays what it was (#464)."""
+    last = node.get("last") if isinstance(node.get("last"), dict) else {}
+    status = str(node.get("status") or last.get("status") or "").strip().lower()
+    return backup_time(node) if status == "success" else None
 
 
 def _parse(value) -> datetime | None:
@@ -111,22 +121,33 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
 
     if not conn.enabled:
         return 0
+    from compliance.config_rules import Backups
+
     client = OxidizedClient.for_connection(conn)
     backups: dict[str, datetime | None] = {}
+    good: dict[str, datetime | None] = {}
     if not force:
         try:
             for node in client.nodes():
                 full = str(node.get("full_name") or node.get("name") or "").strip()
                 if full:
                     backups[full] = backup_time(node)
+                    good[full] = good_backup(node)
         except OxidizedError as exc:
             log.warning("oxidized %s: no node list for the version read: %s", conn.name, exc)
             return 0
     now = now or timezone.now()
     changed = 0
+    # The configuration rules look at the same new backups (#464).
+    rules = None if force else Backups.of(conn, good)
     for link in _links(conn, platform_id):
         obj = link.target
-        if obj is None or owned_by_person(obj):
+        if obj is None:
+            continue
+        judged = rules is not None and rules.wants(link)
+        if owned_by_person(obj):
+            if judged:
+                rules.later(link)
             continue
         mark = None
         if not force:
@@ -136,6 +157,8 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
             mark = when.astimezone(UTC).isoformat() if when else ""
             try:
                 if mark and cache.get(_mark_key(link)) == mark:
+                    if judged:
+                        rules.later(link)
                     continue  # this backup was read already
             except Exception:  # noqa: BLE001 - Redis down: read it again
                 pass
@@ -143,7 +166,11 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
             text = client.fetch(link.node_name, link.node_group)
         except OxidizedError as exc:
             log.info("oxidized %s: %s not read: %s", conn.name, link.full_name, exc)
+            if judged:
+                rules.later(link)
             continue
+        if judged:
+            rules.judge(link, text)
         if note_config(link, text, now):
             changed += 1
         if mark:
@@ -151,6 +178,8 @@ def read_versions(conn, *, force=False, platform_id=None, now=None) -> int:
                 cache.set(_mark_key(link), mark, MARK_TTL)
             except Exception:  # noqa: BLE001
                 pass
+    if rules is not None:
+        rules.done()
     return changed
 
 
