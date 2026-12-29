@@ -107,8 +107,11 @@ export function SuggestInput({
             aria-expanded={show}
             aria-autocomplete="list"
             onChange={(e) => {
-              onChange(e.target.value)
-              setOpen(true)
+              const typed = e.target.value
+              onChange(typed)
+              // Typed in full: the list has nothing to add, and would lie
+              // over what is below the field, such as Save.
+              setOpen(!suggestions.includes(typed.trim()))
               setActive(-1)
             }}
             // Click, type or ArrowDown opens it - not plain focus, or tabbing
