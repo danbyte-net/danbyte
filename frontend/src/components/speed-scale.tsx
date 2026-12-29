@@ -108,7 +108,7 @@ export function SpeedScale({
   extras?: React.ReactNode
 }) {
   // The ramp is STATIC - always every tier, always the same width per
-  // segment (wide enough for ten labels, "<100M" the longest). It was briefly filtered to only the tiers on screen, which sounds
+  // segment (wide enough for eleven labels, "<100M" the longest). It was briefly filtered to only the tiers on screen, which sounds
   // right and looks wrong: the segments are `flex-1` inside a fixed width, so
   // a two-speed panel rendered two 144px slabs. A colour ramp is a scale, and a
   // scale you can't compare between pages isn't one. Filtering belongs to the
@@ -140,6 +140,7 @@ export function SpeedScale({
           />
           idle
         </span>
+        <Swatch hex={PORT_NEUTRAL.cabled} label="cabled, no speed" />
         <Swatch hex={PORT_NEUTRAL.disabled} label="off" dashed />
         {live && <Swatch hex={PORT_NEUTRAL.down} label="down" />}
         {extras}

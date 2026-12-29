@@ -197,6 +197,7 @@ export function L2vpnTerminationDialog({
           {kind === "vlan" && (
             <FormCombobox
               label="VLAN"
+              required
               value={vlanId}
               onChange={setVlanId}
               placeholder="Pick VLAN"
@@ -221,6 +222,7 @@ export function L2vpnTerminationDialog({
               />
               <FormCombobox
                 label="Interface"
+                required
                 value={interfaceId}
                 onChange={setInterfaceId}
                 placeholder={deviceId ? "Pick interface" : "Pick device first"}
@@ -253,6 +255,7 @@ export function L2vpnTerminationDialog({
               />
               <FormCombobox
                 label="VM interface"
+                required
                 value={vmInterfaceId}
                 onChange={setVmInterfaceId}
                 placeholder={vmId ? "Pick interface" : "Pick VM first"}

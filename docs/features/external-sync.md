@@ -10,7 +10,8 @@ Danbyte can read devices, VMs and addresses from other systems and keep them up 
 |---|---|
 | [Proxmox VE](virt-proxmox.md), [VMware vCenter](virt-vcenter.md), [VMware Cloud Director](virt-vcloud.md) | Clusters, VMs, interfaces, addresses |
 | [Datalix](virt-datalix.md) | Rented servers |
-| [Windows DHCP](windows-sync.md) and [Windows DNS](windows-dns.md) | Scopes, reservations, leases, zones and records |
+| [Microsoft Azure](virt-azure.md) | Virtual networks, VMs, public addresses, DNS zones |
+| [Windows DHCP](windows-sync.md) and [DNS](windows-dns.md) | Scopes, reservations, leases, zones and records |
 | [ServiceNow](servicenow.md) | Devices and sites from the CMDB |
 | [Cisco Catalyst Center](catalyst-center.md) | Switches, routers, access points |
 | [Zabbix](../monitoring/zabbix.md), [PRTG](prtg.md), [Oxidized](oxidized.md) | Status, sensors, configs |
@@ -117,6 +118,7 @@ Pools in Proxmox, folders in vCenter and vApps in Cloud Director become [VM grou
 | *The server's answer isn't from a … API* | A proxy or gateway answers instead. Check host and port |
 | It answers with another address | Danbyte doesn't follow it. Use that address in the connection |
 | A sync waits long | A connection that failed twice is tried less often, up to once an hour. **Sync now** tries at once |
+| You don't know what a sync did | The source of a hypervisor or cloud says how many changes the last one made. The **Sync log** tab names each, up to 50 |
 | Something else | Read the **Sync log** tab. **Copy log** copies it for a report |
 
 A wrong answer never counts as an empty system, so it deletes nothing.

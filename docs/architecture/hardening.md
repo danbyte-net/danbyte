@@ -196,7 +196,7 @@ People share computers, and one person works in several tenants. So names and te
 
 | Kept | How |
 |---|---|
-| Recent searches, the topology map and its role order, what is hidden or folded on a map, the user name for a terminal, the project on a report, the dashboard's layout | In `localStorage`, under a key that ends with the person and the tenant. It is there again after signing out and in |
+| Recent searches, the topology map and its role order, what is hidden or folded on a map, the user name and address for a terminal, the project on a report, the dashboard's layout | In `localStorage`, under a key that ends with the person and the tenant. It is there again after signing out and in |
 | The change set somebody works in, drafts of forms and blueprints | In `sessionStorage`. Gone when they sign out, switch tenant, or somebody else signs in |
 | Widths, theme, sort, open panels | In `localStorage`, for everybody at that browser. They hold no names |
 

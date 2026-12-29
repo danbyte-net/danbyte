@@ -18,7 +18,24 @@ icon: lucide/key-round
 Press **Connect** and choose SSH, Telnet, RDP, HTTP or HTTPS. Your computer opens the app it has for it. **Copy URL**
 and **Copy SSH command** give you the text instead.
 
-The address is the device's primary IP, else its OOB IP, else its name.
+The address is the device's primary IP, else its OOB IP, else its name. If there are more, you can
+[choose one](#address).
+
+### Choose the address {#address}
+
+A device or VM can have more than one address to connect to. Then **Connect** has a list **Address**:
+
+| Address | What it is |
+|---|---|
+| **Primary IP** | Used unless you choose another one |
+| **OOB IP** | The management address of a device |
+| **Public IP**, **External IP** | An address outside that a [NAT rule](../ipam/nat.md#one-to-one) translates to this device or VM, such as the public address of a cloud VM |
+
+A cloud VM can often only be reached from outside at its public IP. Choose it once. **Connect** and the terminal use it
+for this device or VM from then on, in this browser.
+
+The first time at another address, the terminal asks about the [host key](#which-machine-a-login-goes-to) again. That is
+normal: a key is accepted for one address.
 
 ### Add your own button
 
@@ -112,6 +129,7 @@ The same settings card lists all open terminals, with the user, the host and the
 | You see | Do this |
 |---|---|
 | **Allow the SSH terminal** can't be ticked | It is [turned off on the server](#terminal-forbidden) |
+| Nothing answers at the address | If there is another one, choose it under [**Address**](#address). The Danbyte server must be able to reach it |
 | It never connects | The web server must send `/ws/` to the service `danbyte-ws`. The nginx file of the installer does |
 | The host key has changed | Find out why first. Then accept the new key |
 | The login is refused | It is tried only once, so that your account isn't locked. Correct it and connect again |

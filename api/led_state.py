@@ -484,7 +484,7 @@ class LedStates:
         device's switch stack, ``stack_plugs`` the parts at its stack
         cables' ends and ``stack_covers`` the covers only a derived stack
         ring hides (api.stack_links). ``self.stacks`` lists the stacks."""
-        from .anchor_names import chassis_interface, module_interface
+        from .anchor_names import chassis_interface, module_interface, respelled, spellings
         from .dcim_choices import STACK_INTERFACE_TYPES, STACK_POWER_PORT_TYPES
         from .model_3d import drawn_owner, has_bays, installed_parts
         from .models import render_module_name
@@ -578,7 +578,8 @@ class LedStates:
                 return own if own is not None else (_life or "off")
 
             def state(spec, led_id, module_row=None, iface=None, *, _d=d, _key=key,
-                      _life=life, _ifaces=dev_iface, _mods=mods):
+                      _life=life, _ifaces=dev_iface, _forms=spellings(dev_iface),
+                      _mods=mods):
                 src = spec.get("source")
                 if src == "device.status":
                     return device_status_led(_life, mon.get(_key, "unmonitored"))
@@ -600,11 +601,18 @@ class LedStates:
                 if src == "interface.oper_status":
                     if iface is None:
                         return "off"
-                    hit = _ifaces.get(iface)
-                    if hit is None:
-                        return "off"
-                    visible, enabled, observed, documented = hit
-                    return port_led(observed, enabled, documented) if visible else "neutral"
+                    lit = "off"
+                    # A dark port may be lit under its other spelling.
+                    for name in (iface, respelled(iface, _forms)):
+                        hit = _ifaces.get(name)
+                        if hit is None:
+                            continue
+                        visible, enabled, observed, documented = hit
+                        lit = (port_led(observed, enabled, documented)
+                               if visible else "neutral")
+                        if lit != "off":
+                            break
+                    return lit
                 return "off"
 
             for led_id in _led_ids(owner.model_anchors):

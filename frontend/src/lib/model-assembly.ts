@@ -87,7 +87,8 @@ export function plannedParts(
  * - Otherwise a cover shows while its bay is the device's and has no part
  *   drawn in it: empty, or a module whose model hasn't loaded or doesn't
  *   exist (the cover stands in rather than leaving a hole). A cover for a
- *   bay the device doesn't have hides.
+ *   bay the device doesn't have hides, and so does the cover of a bay that
+ *   a wide module, drawn in another bay, covers.
  */
 export function coverVisibility(
   covers: readonly string[],
@@ -96,11 +97,14 @@ export function coverVisibility(
   mode: ModelEmptyMode = "filler"
 ): Map<string, boolean> {
   const out = new Map<string, boolean>()
-  const known = bays ? new Set(bays.map((b) => b.name)) : null
+  const known = bays ? new Map(bays.map((b) => [b.name, b.covered_by])) : null
   for (const c of covers) {
     if (known === null) out.set(c, true)
     else if (mode === "nothing") out.set(c, false)
-    else out.set(c, known.has(c) && !drawn.has(c))
+    else {
+      const by = known.get(c)
+      out.set(c, known.has(c) && !drawn.has(c) && !(by && drawn.has(by)))
+    }
   }
   return out
 }

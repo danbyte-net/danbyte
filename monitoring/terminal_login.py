@@ -9,8 +9,9 @@ what has to be true before its password leaves this server.
    machine: their own (:mod:`monitoring.personal_logins`), one kept on the
    machine, a shared one whose scope covers it, or one they type. An id that is
    none of them reads the same whatever it belongs to.
-2. The connection is opened to the address on record, and the machine shows its
-   host key. Who has no key that is trusted for this login gets no further
+2. The connection is opened to an address on record - the primary one, or another
+   that :mod:`monitoring.connect_addresses` finds for this person on this machine -
+   and the machine shows its host key. Who has no key that is trusted for this login gets no further
    (:func:`_verdict`): **no password has been read yet**.
 3. Only when the machine asks for it is the login looked up once more, its
    secret read, used, and forgotten.
@@ -25,8 +26,8 @@ Which keys are trusted:
   goes nowhere else. Accepting a new key for it accepts it for the machine, so it
   takes the right to change SSH host keys;
 * a login **of one's own** asks its owner once per machine, address and key,
-  also when the key is accepted: whoever edits the machine's address or accepts
-  its keys decides nothing about somebody else's password;
+  also when the key is accepted: whoever edits the machine's address, writes a
+  NAT rule or accepts its keys decides nothing about somebody else's password;
 * a **typed** login asks when the key isn't accepted, or when this person last
   typed one for the machine at another address or to another key.
 
@@ -66,6 +67,10 @@ MOVED = ("The SSH host key of this {noun} was accepted for another address or po
          "not use a saved login here. {who} can accept the key. You can use a personal login.")
 PROVE = "Confirm it's you to use this login."
 REFUSED = "The {noun} refused this login."
+NO_ADDRESS = "This {noun} can't be reached at that address any more. Choose another address."
+#: The code for an address where nothing answered.
+NO_ANSWER = "no_answer"
+OTHER_ADDRESS = "You can choose another address."
 #: DANBYTE_TERMINAL_ALLOWED
 FORBIDDEN = "The SSH terminal is turned off on the server (.env)."
 
@@ -95,6 +100,8 @@ class Pick:
     kind: str = "typed"
     username: str = ""
     port: int = 22
+    #: The IPAddress somebody chose instead of the usual one, or "".
+    address_id: str = ""
 
     @property
     def choice(self) -> str:
@@ -237,7 +244,7 @@ class HostKeys:
     accepted: dict  # fingerprint -> asyncssh key, for this address and port
     seen: set  # fingerprints observed and accepted by nobody
     elsewhere: set = field(default_factory=set)  # accepted, for another place
-    trusted: object = None  # this person's TrustedHost row for this login
+    trusted: object = None  # this person's TrustedHost row for this login, best this address
     may_accept: bool = False
 
     @property
@@ -275,9 +282,12 @@ def host_keys(pick: Pick, address: str) -> HostKeys:
             accepted[row.fingerprint_sha256] = _Unreadable()
     trusted = None
     if pick.source in ("personal", "typed"):
-        trusted = TrustedHost.objects.filter(
+        rows = list(TrustedHost.objects.filter(
             owner_id=pick.user_id, login_id=pick.row_id or None,
-            **_host_q(pick.host_kind, pick.host_id)).first()
+            **_host_q(pick.host_kind, pick.host_id)).order_by("-trusted_at", "-pk"))
+        # The one for this address; else the last one, which says that it is new here.
+        trusted = next((t for t in rows if host_key_trust.bare(t.address)
+                        == host_key_trust.bare(address)), rows[0] if rows else None)
     user = get_user_model().objects.get(pk=pick.user_id)
     tenant = Tenant.objects.get(pk=pick.tenant_id)
     return HostKeys(accepted, seen, elsewhere, trusted,
@@ -475,6 +485,22 @@ async def _apart(fn, *args):
     return await asyncio.to_thread(run)
 
 
+def _still_there(pick: Pick, address: str) -> None:
+    """Refuse when the address somebody chose is no longer one of the machine's
+    for them, or has become another one. Rules and rights may have gone while the
+    host was answering, or a login was typed."""
+    from django.contrib.auth import get_user_model
+
+    from .connect_addresses import choose
+    from .ssh_terminal_consumer import may_connect
+
+    user = get_user_model().objects.filter(pk=pick.user_id, is_active=True).first()
+    host = user and may_connect(user, pick.tenant_id, pick.host_kind, pick.host_id)[0]
+    now = host and choose(user, host.tenant, pick.host_kind, host, pick.address_id)
+    if not now or now.address != address:
+        raise Refused(NO_ADDRESS.format(noun=pick.noun), "address")
+
+
 def _secret_of(pick: Pick) -> dict:
     """The secret, looked up as if nothing had been checked before."""
     from django.contrib.auth import get_user_model
@@ -537,6 +563,8 @@ class _Client(asyncssh.SSHClient):
             return None
         self._given = True
         try:
+            if self.pick.address_id:
+                await _apart(_still_there, self.pick, self.address)
             if self.remember == "machine":
                 await _apart(_accept_for_machine, self.pick, self.line, self.address)
                 if self.proof.used is not None:
@@ -628,9 +656,11 @@ def _why(exc, client: _Client, keys: HostKeys) -> Refused:
         # It has no key of an accepted kind at all.
         return Refused(CHANGED.format(noun=noun), "hostkey_changed")
     if isinstance(exc, TimeoutError):
-        return Refused(f"The {noun} didn't answer in time.", "unreachable")
+        # Before it showed a key nothing was there; after, it is only slow.
+        return Refused(f"The {noun} didn't answer at {client.address} in time.",
+                       "unreachable" if client.line else NO_ANSWER)
     if isinstance(exc, OSError):
-        return Refused(f"The {noun} can't be reached at {client.address}.", "unreachable")
+        return Refused(f"The {noun} can't be reached at {client.address}.", NO_ANSWER)
     log.info("ssh terminal: %s", exc)
     return Refused(f"The {noun} ended the connection before anybody signed in.", "unreachable")
 
@@ -653,8 +683,8 @@ def _opened(pick: Pick, address: str, client: _Client) -> None:
         owner_id=pick.user_id, **where, defaults={"choice": pick.choice})
     if client.remember == "person":
         TrustedHost.objects.update_or_create(
-            owner_id=pick.user_id, login_id=pick.row_id or None, **where,
-            defaults={"address": address, "port": pick.port, "fingerprint": client.fingerprint,
+            owner_id=pick.user_id, login_id=pick.row_id or None, **where, address=address,
+            defaults={"port": pick.port, "fingerprint": client.fingerprint,
                       "trusted_at": timezone.now()})
     if pick.source == "personal":
         PersonalLogin.objects.filter(pk=pick.row_id).update(last_used_at=timezone.now())

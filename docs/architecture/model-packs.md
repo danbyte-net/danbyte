@@ -107,6 +107,21 @@ where the kit has its holes.
 
 The transceiver's part number is compared without case and without a `=` at the end. A cable without a part that fits shows nothing, because a wrong plug would be worse. APC never gets a flat cord.
 
+### Views {#views}
+
+A view with parts that move ([format](../dcim/model-packs/format.md#views)) is `model_views.py` and `model_clips.py` on the server, and `view-motion.ts`, `part-rig.ts`, `part-motion.tsx` and `view-camera.ts` in `frontend/src/components/floorplan3d/`.
+
+- The import stores the views in the type's `model_anchors`, with the parts, their axes, and for each bay, port and light the part it is in. A view that the model can't show is left out with a note, and the rest of the type is imported. `model_3d_views` on a type and `model_3d_effective.views` on a device are the ones the stored model can show. A model that is uploaded later keeps the views of the pack, as far as it has their parts.
+- The device's answer names the view that opens each bay (`bays[].view`). The page can then link to it without knowing about parts.
+- `view-motion.ts` has the movement as numbers: from the pose of now, also halfway, to the one of a view. `part-rig.ts` puts such a pose on the drawn copy, with matrices for `move:` and with three's `AnimationMixer` for `play:`. The mixer's clock stands still, and the motion sets its time. Closed, every node has its loaded transform again, so nothing drifts.
+- There is one way to follow a part: where its node is now against where it was closed. Modules and lights hang under the node. Plugs are in a group that takes this matrix in each frame. The click boxes of bays and the marks of ports are only there when the part stands still and open, and are then put in place once.
+- What sits where is always worked out in the closed pose (`atRest`), also when a poll brings new plugs while a view is open.
+- Only the viewer of one device has this. Rooms, racks and stacks have no motion, so their models are closed and what is in a part takes no clicks there. A model without views doesn't mount any of it.
+- The canvas draws on demand. A movement asks for frames until it ends, and the shadow under the model is drawn again then. The size of the device stays that of the closed model.
+- The camera flies along. From a flat side it starts where the perspective camera sees the same. With less motion in the system's settings, parts and camera jump.
+- The check of an animation reads its first keys from the file, also when gltfpack has packed them (`meshopt.py`). It has only the part of the format that keys use. A stream it can't read is let through, because the browser reads it with the full decoder.
+- A pose has nothing to do with the data of the device and is never saved.
+
 ## Lights {#lights}
 
 `led_state.py`. One call answers for all devices that are drawn, with the same number of queries for one as for 500.

@@ -31,7 +31,7 @@ from .effective_settings import effective_device_fields, effective_email
 from .email import send_test_mail
 from .models import DeploymentSettings, TenantSettings
 from .public_url import public_url
-from .stored_secret import require_smtp_password
+from .stored_secret import require_mail_server, require_smtp_password
 
 
 class TenantSettingsSerializer(serializers.ModelSerializer):
@@ -82,6 +82,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "allow_site_editor_delegation",
             # deliveries between sites
             "sites_may_send",
+            # the on-call badge in the top bar (#245)
+            "oncall_badge",
+            "oncall_badge_hide_empty",
             # whether change sets need approval (the rules: change-sets/rules/),
             # and what one must say before a business approval
             "change_sets_need_approval",
@@ -197,6 +200,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
         attrs = ask_one_timezone(super().validate(attrs))
         inst = self.instance
         require_smtp_password(inst, attrs)
+        require_mail_server(inst, attrs)
         warn = attrs.get("capacity_warn_pct", getattr(inst, "capacity_warn_pct", 80))
         crit = attrs.get("capacity_critical_pct", getattr(inst, "capacity_critical_pct", 95))
         if warn >= crit:

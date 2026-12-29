@@ -184,6 +184,9 @@ class RecipientResolverTests(Base):
             set(notify.resolve_recipients(ch)),
             {"a@x.com", "u1@x.com", "m1@x.com"},
         )
+        # Who left gets nothing any more.
+        User.objects.filter(username__in=["u1", "m1"]).update(is_active=False)
+        self.assertEqual(notify.resolve_recipients(ch), ["a@x.com"])
 
 
 class GroupDeliveryTests(Base):

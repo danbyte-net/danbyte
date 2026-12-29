@@ -69,7 +69,7 @@ export function SnmpProfiles() {
   const [version, setVersion] = useState<Version>("v2c")
   const [community, setCommunity] = useState("")
   const [username, setUsername] = useState("")
-  const [authProto, setAuthProto] = useState("sha")
+  const [authProto, setAuthProto] = useState("sha256")
   const [authKey, setAuthKey] = useState("")
   const [privProto, setPrivProto] = useState("aes")
   const [privKey, setPrivKey] = useState("")
@@ -97,7 +97,7 @@ export function SnmpProfiles() {
     setPrivKey("")
     setIsDefault(false)
     setVersion("v2c")
-    setAuthProto("sha")
+    setAuthProto("sha256")
     setPrivProto("aes")
   }
 
@@ -294,7 +294,7 @@ export function SnmpProfiles() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {["sha", "sha256", "sha512", "md5"].map((p) => (
+                        {["sha256", "sha512", "sha", "md5"].map((p) => (
                           <SelectItem key={p} value={p}>
                             {p}
                           </SelectItem>

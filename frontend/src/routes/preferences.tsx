@@ -16,8 +16,10 @@ import {
   FormColor,
   FormCombobox,
   FormSelect,
+  FormText,
 } from "@/components/forms"
 import { Button } from "@/components/ui/button"
+import { OnCallCalendarCard } from "@/components/oncall/calendar-link"
 import { TwoFactorSection } from "@/components/two-factor-section"
 import { MyLoginsCard } from "@/components/logins/my-logins-card"
 import { PasswordSection } from "@/components/password-section"
@@ -81,6 +83,8 @@ function PreferencesPage() {
                   <PictureCard />
                   <WorkingHoursCard />
                   <TaskEmailsCard />
+                  <TeamsCard />
+                  <OnCallCalendarCard />
                 </SettingsGrid>
               ),
             },
@@ -492,6 +496,34 @@ function TaskEmailsCard() {
         hint="To or from a site you look after, also when late"
         checked={on("notify_deliveries")}
         onChange={(v) => d.set("notify_deliveries", v)}
+      />
+      <FormCheckbox
+        label="Problems"
+        hint="The team answers your report, or a note mentions you"
+        checked={on("notify_problems")}
+        onChange={(v) => d.set("notify_problems", v)}
+      />
+    </SettingsCard>
+  )
+}
+
+/** Whom a message in Microsoft Teams mentions when they are on call. */
+function TeamsCard() {
+  const d = usePrefDraft()
+  return (
+    <SettingsCard
+      title="Microsoft Teams"
+      onSave={d.save}
+      dirty={d.dirty}
+      saving={d.saving}
+    >
+      <FormText
+        label="Microsoft account"
+        type="email"
+        placeholder="name@company.com"
+        value={String(d.get("teams_address") ?? "")}
+        onChange={(v) => d.set("teams_address", v.trim())}
+        hint="The address you sign in to Teams with. Only needed when it is not your email address."
       />
     </SettingsCard>
   )

@@ -124,8 +124,14 @@ import {
   iconTileShape,
   isIconTile,
   readableShape,
+  showsDirection,
 } from "./readable"
-import type { CellBox, ObjectSize, ReadableShape } from "./readable"
+import type {
+  CellBox,
+  DirectionLines,
+  ObjectSize,
+  ReadableShape,
+} from "./readable"
 import { tileIcon } from "@/components/object-icon"
 import {
   CLUSTER_SIDE,
@@ -209,6 +215,9 @@ export interface PlanSvgInput {
   /** Display > Tile icons: tiles print solid in their colour with a glyph
    * of what they are, as the canvas draws them (tile-face.ts). */
   tileIcons?: boolean
+  /** Display > Direction line: which tiles print the line along their
+   * front. */
+  directionLines?: DirectionLines
   /** Paper mm per plan px of the sheet (planPaperScale) when the drawing
    * is not framed to its content; A3 landscape otherwise. */
   mmPerPx?: number
@@ -875,7 +884,8 @@ function tileMarkup(
   figures: RackFigures | undefined,
   live: FloorPlanLiveState["tiles"][string] | undefined,
   hideName = false,
-  icons = false
+  icons = false,
+  direction = true
 ): string {
   const w = t.width * CELL
   const h = t.height * CELL
@@ -912,17 +922,19 @@ function tileMarkup(
   )
   // tile-marks.ts keeps the facing bar clear of the figure bar.
   const bar = facingBarRect(w, h, t.orientation, !!paint.figure)
-  parts.push(
-    el("rect", {
-      x: bar.x,
-      y: bar.y,
-      width: bar.width,
-      height: bar.height,
-      rx: 1.5,
-      fill: ink ?? paint.fill,
-      opacity: ink ? SOLID_MARK_OPACITY : 0.9,
-    })
-  )
+  if (direction)
+    parts.push(
+      el("rect", {
+        "data-part": "facing",
+        x: bar.x,
+        y: bar.y,
+        width: bar.width,
+        height: bar.height,
+        rx: 1.5,
+        fill: ink ?? paint.fill,
+        opacity: ink ? SOLID_MARK_OPACITY : 0.9,
+      })
+    )
   const figure = paint.figure
   const wide = w >= CELL * 2
   const figureText = figure && (wide || figure.always) ? figure.text : null
@@ -1666,6 +1678,7 @@ function planSvgBody({
   objectSize = "real",
   iconTiles = false,
   tileIcons = false,
+  directionLines = "all",
   mmPerPx: sheetMmPerPx,
   cameras,
   callouts = false,
@@ -2036,7 +2049,8 @@ function planSvgBody({
       figures?.get(t.id),
       liveState?.tiles[t.id],
       labels.tileNamesHere.has(t.id),
-      tileIcons
+      tileIcons,
+      showsDirection(t, directionLines)
     )
     const ccx = (t.x + t.width / 2) * CELL
     const ccy = (t.y + t.height / 2) * CELL

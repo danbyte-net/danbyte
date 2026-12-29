@@ -59,6 +59,8 @@ function Body({ login: c }: { login: SharedCredential }) {
   const canEdit = canDo("sharedcredential", "change")
   // Who holds which permission is for who manages users.
   const seesWho = canDo("user", "change")
+  const who = useQuery({ ...whoQuery(c.id), enabled: seesWho })
+  const whoCount = who.data?.results.length
   const hosts = c.hosts ?? { count: 0, hidden: 0 }
   const toHosts = (
     <Link
@@ -99,7 +101,9 @@ function Body({ login: c }: { login: SharedCredential }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "hosts", label: "Hosts", count: hosts.count },
-        ...(seesWho ? [{ value: "who", label: "Who can use it" }] : []),
+        ...(seesWho
+          ? [{ value: "who", label: "Who can use it", count: whoCount }]
+          : []),
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
@@ -217,12 +221,14 @@ function where(sites: string[] | null) {
   return sites.length ? `At ${sites.join(", ")}` : "Yes"
 }
 
+const whoQuery = (id: string) => ({
+  queryKey: ["shared-credentials", id, "who"],
+  queryFn: () =>
+    api<{ results: SharedLoginHolder[] }>(`${SHARED_LOGINS_URL}${id}/who/`),
+})
+
 function Who({ id }: { id: string }) {
-  const q = useQuery({
-    queryKey: ["shared-credentials", id, "who"],
-    queryFn: () =>
-      api<{ results: SharedLoginHolder[] }>(`${SHARED_LOGINS_URL}${id}/who/`),
-  })
+  const q = useQuery(whoQuery(id))
   if (q.isLoading) return <Loading />
   if (!q.data) return <QueryError error={q.error} />
   return (

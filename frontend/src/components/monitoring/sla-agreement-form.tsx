@@ -303,6 +303,7 @@ export function SlaAgreementForm({
       qc.invalidateQueries({
         queryKey: asTemplate ? ["sla-template"] : ["sla-agreement"],
       })
+      if (!asTemplate) qc.invalidateQueries({ queryKey: ["sla-revisions"] })
       onSaved(saved)
     },
     onError: (err) => {

@@ -251,6 +251,21 @@ class ConfigTextGateTests(_Base):
     def history(self):
         return self.client.get("/api/config-snapshots/", {"device": str(self.dev.id)}).json()
 
+    def test_a_report_gets_no_config_back_without_view_config(self):
+        tmpl = ExportTemplate.objects.create(
+            tenant=self.tenant, name="t", object_type="device",
+            template_code="snmp-server community rendered-s3cret")
+        body = {"actual_config": "hostname x", "template": str(tmpl.id)}
+        url = f"/api/devices/{self.dev.id}/config-state/"
+        self.login(self.member((["device"], ["view", "change"], None)))
+        got = self.client.post(url, body, format="json")
+        self.assertEqual((got.status_code, got.json()["status"]), (200, "drift"))
+        self.assertNotIn("s3cret", got.content.decode())
+        self.assertTrue(got.json()["config_hidden"])
+        # With view_config it is all there.
+        get_user_model().objects.update(is_superuser=True)
+        self.assertIn("rendered-s3cret", self.client.post(url, body, format="json").json()["diff"])
+
     def test_without_view_config_only_the_status_shows(self):
         self.login(self.member((["device"], ["view"], None),
                                (["deviceconfigsnapshot"], ["view"], None)))

@@ -263,7 +263,8 @@ export function ListPageShell({
                     {listCapNotice(cap)}
                   </p>
                 )}
-                {summary && <div className="mb-3">{summary}</div>}
+                {/* A summary may have nothing to say: then no gap either. */}
+                {summary && <div className="mb-3 empty:hidden">{summary}</div>}
                 {children}
               </>
             )}

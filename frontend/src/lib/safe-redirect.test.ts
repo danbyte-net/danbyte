@@ -1,6 +1,12 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
 
-import { isServerPath, safeRedirect } from "./safe-redirect"
+import {
+  isServerPath,
+  rememberPlace,
+  safeRedirect,
+  takePlace,
+} from "./safe-redirect"
 
 describe("safeRedirect", () => {
   it("keeps a path on this site", () => {
@@ -26,5 +32,19 @@ describe("isServerPath", () => {
     expect(isServerPath("/admin/")).toBe(true)
     expect(isServerPath("/django-rq/")).toBe(true)
     expect(isServerPath("/devices")).toBe(false)
+  })
+})
+
+describe("rememberPlace", () => {
+  it("gives the place back once", () => {
+    rememberPlace("/alerts?ack_ids=a,b")
+    expect(takePlace()).toBe("/alerts?ack_ids=a,b")
+    expect(takePlace()).toBeNull()
+  })
+
+  it("forgets an old place, and keeps none on another site", () => {
+    rememberPlace("/devices")
+    rememberPlace("//evil.example/")
+    expect(takePlace()).toBeNull()
   })
 })

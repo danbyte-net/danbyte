@@ -22,7 +22,9 @@ import { changeLink } from "@/components/planning/change-panel"
 import { wallStamp } from "@/lib/date-input"
 import { useDateFormat } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
+import { OnCallLanes } from "@/components/oncall/on-call-calendar"
 import { layOutWeek } from "./calendar-month"
+import type { CalendarOnCall } from "./calendar-month"
 
 /** UTC-midnight Date for an ISO day - the convention layOutWeek expects. */
 const parseISODay = (d: string) => new Date(`${d}T00:00:00Z`)
@@ -111,6 +113,7 @@ export function CalendarTimeGrid({
   today,
   onPickDay,
   onMoveTask,
+  onCall,
 }: {
   /** ISO days, one column each - 7 for the week view, 1 for the day view. */
   days: string[]
@@ -118,6 +121,8 @@ export function CalendarTimeGrid({
   today: string
   onPickDay?: (day: string) => void
   onMoveTask?: (task: PlanningCalendarTask, day: string) => void
+  /** Who is on call, above the all-day band. */
+  onCall?: CalendarOnCall
 }) {
   const navigate = useNavigate()
   const { settings } = useDateFormat()
@@ -229,6 +234,24 @@ export function CalendarTimeGrid({
               )
             })}
           </div>
+
+          {onCall && onCall.schedule.teams.length > 0 && (
+            <div className="grid border-b border-border" style={gridCols}>
+              <div className="flex items-start justify-end px-1.5 pt-1.5 text-[9px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+                on-call
+              </div>
+              <div className="col-span-full col-start-2">
+                <OnCallLanes
+                  from={days[0]}
+                  days={cols}
+                  laneHeight={26}
+                  times
+                  named
+                  {...onCall}
+                />
+              </div>
+            </div>
+          )}
 
           {/* ── All-day band: tasks as lane-packed bars, chips for the rest ── */}
           <div className="grid" style={gridCols}>

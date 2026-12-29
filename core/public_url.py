@@ -64,6 +64,16 @@ def link(path: str) -> str:
     return f"{base}{path}" if base and path else ""
 
 
+def own_host() -> str:
+    """A Host header Django's own check lets pass, for a request Danbyte makes
+    to itself. Not an address to link to."""
+    for host in settings.ALLOWED_HOSTS:
+        host = (host or "").strip()
+        if host and host != "*":
+            return host.lstrip(".")
+    return "localhost"
+
+
 def request_origin(request) -> str:
     """The origin of ``request``, "" unless its host is one the operator named
     in ALLOWED_HOSTS. A wildcard entry names nobody: under one, any Host

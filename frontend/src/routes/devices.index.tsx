@@ -102,6 +102,7 @@ const NO_PORTS = new Map<string, number>()
  * the page's rows, so they stay out of the rail and their headers don't
  * sort. */
 const DEVICE_FACETS = [
+  "problem",
   "status",
   "role",
   "platform",

@@ -12,6 +12,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models.expressions import RawSQL
+from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import URLResolver, get_resolver
 from redis.connection import AbstractConnection as Connection
@@ -694,3 +695,16 @@ class DoneWhenTests(_Look):
                              format="json")
         self.assertGreaterEqual(r.status_code, 400)
         self.assertEqual(self.count()[Device], 0)
+
+
+class StartOfAQueryTests(SimpleTestCase):
+    """What stands before the first word of a query."""
+
+    def test_comments_and_brackets_are_skipped(self):
+        self.assertEqual(looked._HEAD.match("/* a */ (\n-- b\nSELECT 1")[1], "SELECT")
+        self.assertTrue(looked._WITH.match("/* a */ -- b\nWITH RECURSIVE x AS")[1])
+
+    def test_many_comments_do_not_hang(self):
+        # Doubles with every comment when the pattern tries each split.
+        for pattern in (looked._HEAD, looked._WITH):
+            self.assertIsNone(pattern.match("/**/" * 5000 + "1"))

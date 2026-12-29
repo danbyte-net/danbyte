@@ -26,7 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-/** True when Windows DNS sync is enabled for the active tenant. Cached, so the
+/** True when a Windows server's or Azure's DNS is synced for the active tenant. Cached, so the
  * IPAM detail pages can cheaply decide whether to show a DNS tab/section. */
 export function useDnsEnabled(): boolean {
   const q = useQuery({
@@ -34,8 +34,20 @@ export function useDnsEnabled(): boolean {
     queryFn: () => api<Record<string, boolean>>("/api/integrations/enabled/"),
     staleTime: 5 * 60_000,
   })
-  return !!q.data?.dns
+  return !!q.data?.dns || !!q.data?.azure_dns
 }
+
+/** Why a record has no address in IPAM. The last three are Azure's, where one
+ * address can be in several VRFs, and can't be added. */
+export const UNLINKED: Record<DnsRecord["unlinked"], string> = {
+  "": "not in IPAM",
+  several: "in several VRFs",
+  waiting: "virtual network not in Danbyte yet",
+  no_vrf: "VRF not known",
+}
+
+/** Whether "Add to IPAM" can do anything for this record. */
+export const addable = (r: DnsRecord) => !r.ip_address && !r.unlinked
 
 const TYPE_VARIANT: Record<string, "info" | "secondary" | "outline"> = {
   // Address records are the ones operators scan for, so they carry the colour.
@@ -102,7 +114,10 @@ export function dnsRecordColumns(showZone: boolean): ColumnDef<DnsRecord>[] {
           </Link>
         ) : (
           <span className="font-mono text-xs text-muted-foreground">
-            {row.original.ip} <span className="not-italic">· not in IPAM</span>
+            {row.original.ip}{" "}
+            <span className="not-italic">
+              · {UNLINKED[row.original.unlinked || ""]}
+            </span>
           </span>
         ),
     },
@@ -207,6 +222,7 @@ export function DnsRecordsTable({
   const [needPrefix, setNeedPrefix] = useState<{
     rec: DnsRecord
     cidr: string
+    vrf_id?: string
   } | null>(null)
 
   const importOne = useMutation({
@@ -223,7 +239,11 @@ export function DnsRecordsTable({
       const body =
         e instanceof ApiError ? (e.body as Record<string, unknown>) : null
       if (body?.reason === "no_prefix") {
-        setNeedPrefix({ rec, cidr: String(body.suggested_prefix ?? "") })
+        setNeedPrefix({
+          rec,
+          cidr: String(body.suggested_prefix ?? ""),
+          ...(body.vrf_id ? { vrf_id: String(body.vrf_id) } : {}),
+        })
       } else {
         apiErrorToast(e)
       }
@@ -234,7 +254,10 @@ export function DnsRecordsTable({
     mutationFn: (cidr: string) =>
       api("/api/prefixes/", {
         method: "POST",
-        body: JSON.stringify({ cidr }),
+        body: JSON.stringify({
+          cidr,
+          ...(needPrefix?.vrf_id ? { vrf_id: needPrefix.vrf_id } : {}),
+        }),
       }),
     onSuccess: () => {
       const rec = needPrefix?.rec
@@ -248,11 +271,11 @@ export function DnsRecordsTable({
 
   // Booleans, not `rows`, because `rows` is a fresh array every render and
   // would rebuild the columns each time.
-  const anyToImport = rows.some((r) => !r.ip_address)
+  const anyToImport = rows.some(addable)
   const anyManaged = rows.some((r) => r.managed)
 
   const [selected, setSelected] = useState<DnsRecord[]>([])
-  const toImport = selected.filter((r) => !r.ip_address)
+  const toImport = selected.filter(addable)
   const bulk = useDnsBulkImport(() => setSelected([]))
   const selectable = bulkImport && canImport && anyToImport
 
@@ -269,7 +292,7 @@ export function DnsRecordsTable({
         header: "",
         enableSorting: false,
         cell: ({ row }) =>
-          row.original.ip_address ? null : (
+          !addable(row.original) ? null : (
             <Button
               writes="POST /api/dns-records/{}/import/"
               size="sm"

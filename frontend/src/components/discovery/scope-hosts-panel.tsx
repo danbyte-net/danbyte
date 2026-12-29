@@ -39,6 +39,14 @@ const SLUG: Record<InventoryScopeHost["kind"], string> = {
 
 const plural = (n: number) => `${n} ${n === 1 ? "host" : "hosts"}`
 
+export const scopeHostsQuery = (id: string, kind: DiscoveryProfileKind) => ({
+  queryKey: ["discovery", "profile", id, "hosts", kind],
+  queryFn: () =>
+    api<{ results: InventoryScopeHost[]; count: number; truncated: boolean }>(
+      `/api/discovery/profiles/${id}/hosts/?kind=${kind}`
+    ),
+})
+
 export function ScopeHostsPanel({
   id,
   kind,
@@ -49,17 +57,8 @@ export function ScopeHostsPanel({
 }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
-  const queryKey = useMemo(
-    () => ["discovery", "profile", id, "hosts", kind],
-    [id, kind]
-  )
-  const q = useQuery({
-    queryKey,
-    queryFn: () =>
-      api<{ results: InventoryScopeHost[]; count: number; truncated: boolean }>(
-        `/api/discovery/profiles/${id}/hosts/?kind=${kind}`
-      ),
-  })
+  const queryKey = useMemo(() => scopeHostsQuery(id, kind).queryKey, [id, kind])
+  const q = useQuery(scopeHostsQuery(id, kind))
   const canChange = useCallback(
     (h: InventoryScopeHost) =>
       h.permissions?.change ?? canDo(SLUG[h.kind], "change"),

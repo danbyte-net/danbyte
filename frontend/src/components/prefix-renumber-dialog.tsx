@@ -253,6 +253,7 @@ export function PrefixRenumberDialog({
             <div className="w-72">
               <FormText
                 label="New prefix"
+                required
                 value={value}
                 onChange={(v) => {
                   setValue(v)

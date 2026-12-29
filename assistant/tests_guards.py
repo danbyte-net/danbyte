@@ -15,7 +15,7 @@ from agents.models import AgentCall
 from api.models import Site
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission
-from core.models import TenantSettings
+from core.models import Tag, TenantSettings
 from integrations.models import IntegrationSettings
 
 from . import asking, loop, running
@@ -252,3 +252,77 @@ class TwoSocketsTests(TransactionTestCase):
         self.assertTrue(all(o and o[0][-1]["text"] == "ok" for o in outs), outs)
         with running.place_of(base.user) as free:
             self.assertTrue(free)
+
+
+class TagTests(ChatBase):
+    """A tag that isn't there: one button makes it and does the write."""
+
+    def add(self, *tags, site=None, **payload):
+        return ("update", {"type": "site", "id": (site or self.old).name,
+                           "add_tags": list(tags), **({"payload": payload} if payload else {})})
+
+    def tags(self, site=None):
+        return set((site or self.old).tags.values_list("name", flat=True))
+
+    def test_the_press_makes_the_tag_and_adds_it(self):
+        frames = self.say("tag it", many(self.add("azure-test")))
+        ask = self.ask_of(frames)
+        self.assertEqual(ask["steps"], [])
+        self.assertEqual(ask["press"]["label"], 'Create tag "azure-test"')
+        self.assertEqual(ask["asked"], 'There is no tag called "azure-test" yet. '
+                                       "This makes it and adds it to Old office.")
+        self.assertNotIn("for_tags", ask)
+        self.assertEqual(frames[-1]["text"], ask["asked"])
+        self.assertFalse(any(f["t"] == "tool" for f in frames))
+        self.assertFalse(Tag.objects.exists())
+
+        frames = self.say(ask["press"]["label"], says("Done."), pressed=ask["press"]["id"])
+        self.assertEqual([(f["name"], f["error"]) for f in frames[:2]],
+                         [("create", ""), ("update", "")])
+        self.assertEqual(self.tags(), {"azure-test"})
+        self.assertEqual(frames[0]["card"]["type_label"], "Tag")
+        self.assertEqual([t["name"] for t in frames[1]["card"]["tags"]], ["azure-test"])
+        line = ChangeLogEntry.objects.get(object_id=str(self.old.pk), changes__has_key="tags")
+        self.assertEqual((line.user, line.via), (self.user, "chat"))
+        self.assertIn("update Old office: done", self.sent[0])
+
+    def test_words_make_nothing(self):
+        self.say("tag it", many(self.add("new")))
+        self.say("yes", says("ok"))
+        self.assertFalse(Tag.objects.exists())
+
+    def test_several_objects_and_tags(self):
+        sites = [Site.objects.create(tenant=self.tenant, name=f"S{n}") for n in range(4)]
+        ask = self.ask_of(self.say("x", many(*[self.add("a", "b", site=s) for s in sites])))
+        self.assertEqual(ask["press"]["label"], "Create 2 tags")
+        self.assertIn("S0, S1, S2, S3", ask["asked"])
+        self.say("go", says("Done."), pressed=ask["press"]["id"])
+        for site in sites:
+            self.assertEqual(self.tags(site), {"a", "b"})
+
+    def test_more_than_tags_counts_as_a_change(self):
+        sites = [Site.objects.create(tenant=self.tenant, name=f"S{n}") for n in range(3)]
+        frames = self.say("x", many(*[self.add("a", site=s, description="z") for s in sites]))
+        self.assertEqual([f["error"] for f in frames if f["t"] == "tool"], [asking.ASK_FIRST])
+        self.assertNotIn("S2", self.ask_of(frames)["asked"])
+
+    def test_made_by_somebody_else_in_between(self):
+        ask = self.ask_of(self.say("x", many(self.add("a"))))
+        Tag.objects.create(tenant=self.tenant, name="a", slug="a")
+        self.say("go", says("Done."), pressed=ask["press"]["id"])
+        self.assertEqual(self.tags(), {"a"})
+        self.assertEqual(Tag.objects.count(), 1)
+
+    def test_without_the_right_to_add_tags_there_is_no_button(self):
+        ObjectPermission.objects.all().delete()
+        perm = ObjectPermission.objects.create(
+            name="sites", object_types=["site"], actions=["view", "change"], enabled=True)
+        perm.tenants.add(self.tenant)
+        perm.users.add(self.user)
+        view = ObjectPermission.objects.create(
+            name="tags", object_types=["tag"], actions=["view"], enabled=True)
+        view.tenants.add(self.tenant)
+        view.users.add(self.user)
+        frames = self.say("x", many(self.add("a")), says("There is no such tag."))
+        self.assertFalse(any(f["t"] == "ask" for f in frames))
+        self.assertIn("There is no tag called 'a'", frames[0]["error"])

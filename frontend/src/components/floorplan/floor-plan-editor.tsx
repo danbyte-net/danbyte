@@ -1050,6 +1050,7 @@ export function FloorPlanEditor({
           objectSize: prefs.objectSize,
           iconTiles: prefs.iconTiles,
           tileIcons: prefs.tileIcons,
+          directionLines: prefs.directionLines,
           callouts: ownCallouts && prefs.callouts === "auto",
           cameras: prefs.showFov
             ? { racksBlock: prefs.fovRacksBlock }
@@ -1110,6 +1111,7 @@ export function FloorPlanEditor({
         objectSize: prefs.objectSize,
         iconTiles: prefs.iconTiles,
         tileIcons: prefs.tileIcons,
+        directionLines: prefs.directionLines,
         showFov: prefs.showFov,
         fovRacksBlock: prefs.fovRacksBlock,
         callouts: prefs.callouts === "auto",

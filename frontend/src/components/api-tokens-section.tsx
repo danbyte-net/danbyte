@@ -276,6 +276,7 @@ export function ApiTokensSection() {
           </Field>
           <FormCombobox
             label="Tenant"
+            required
             value={tenantId}
             onChange={setTenantId}
             options={(tenants.data?.results ?? []).map((t) => ({

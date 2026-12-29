@@ -23,6 +23,7 @@ from auth_api.people_scope import PersonId, PersonName
 from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
+from problems.sets import problems_of_set, solving
 
 from . import (
     activity,
@@ -466,6 +467,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
             # What it does and where, for whoever doesn't read the changes.
             "plainly": plainly(cs, rows, where),
             "sites": {"names": where["names"], "shared": where["shared"]},
+            # The problems it is to fix, and how many the reader can't open.
+            "problems": problems_of_set(request, cs),
             # Of an undo or its way back: what merging it does, in sentences.
             "in_words": undoing.in_words(cs, [
                 pc for pc in rows
@@ -622,6 +625,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         outside its planned time answers ``outside_window``;
         ``{outside_window}``, a reason, merges it now all the same.
 
+        ``{solve: {problem, text, at_fault}}`` solves a linked problem with it:
+        both happen, or neither.
+
         With ``background`` a large set merges as a background run: 202 and
         the ``run``."""
         cs = self._whole(request)
@@ -629,11 +635,13 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         why = {"unapproved": request.data.get("reason"),
                "past_rule": request.data.get("past_rule"),
                "outside": request.data.get("outside_window")}
+        solve = request.data.get("solve") or None
+        then = solving(request, cs, solve)
         try:
             report = self._run_or(
-                request, cs, lambda: merge_runs.start(request, cs, token, why),
+                request, cs, lambda: merge_runs.start(request, cs, token, why, solve),
                 lambda how: engine.merge(cs.tenant, request.user, cs, token=token,
-                                         outer=request, **why, **how))
+                                         outer=request, then=then, **why, **how))
             if isinstance(report, Response):
                 return report
         except NOT_MERGED as exc:

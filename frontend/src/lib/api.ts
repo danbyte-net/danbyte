@@ -812,6 +812,7 @@ export type RBACAction =
   | "merge"
   | "merge_unapproved"
   | "override_block"
+  | "hand_over_unasked"
 
 export interface RBACUser {
   id: number
@@ -1074,6 +1075,8 @@ export interface ObjectTypeMeta {
 export interface RBACObjectTypes {
   object_types: ObjectTypeMeta[]
   actions: RBACAction[]
+  /** Kinds that no webhook or automation may send out. */
+  not_announced?: string[]
 }
 
 // ─── Per-table column preferences (/auth/prefs/columns/<table_id>/) ──────
@@ -2320,6 +2323,8 @@ export interface DeviceType extends LifecycleInfo {
     model_ports: ModelPortsDoc | null
     bays?: number
   } | null
+  /** The model's views with parts that move (detail reads only). */
+  model_3d_views?: ModelView[]
   /** Saved front-panel layout (drag-and-drop builder); null = auto layout. */
   faceplate: FaceplateDoc | null
   /** Port markers anchored on the front/rear photo; null = none placed. */
@@ -2583,6 +2588,33 @@ export interface ModelBay {
   installed: boolean
   /** The installed module type's model, or null. */
   part: { url: string; far_url: string | null } | null
+  /** The view that opens the part this bay sits in (`Model3DEffective.views`);
+   * absent for a bay that is always reachable. */
+  view?: string
+  /** The bay whose module is so wide that it covers this one too. */
+  covered_by?: string
+}
+
+/** A view of a 3D model with parts that move (`model3d: views:` in a pack,
+ * api.model_views). */
+export interface ModelView {
+  id: string
+  name: string
+  /** Where the camera stands; without it the model's `view:<id>` empty says. */
+  camera?:
+    "front" | "rear" | "top" | "left" | "right" | "front-high" | "rear-high"
+  /** The part it looks at; without it the whole device. */
+  look_at?: string
+  /** `turn` in degrees about the part's axis, `slide` in mm along it. */
+  move?: {
+    part: string
+    turn?: number
+    slide?: number
+    hide?: boolean
+    step?: number
+  }[]
+  /** An animation in the model, instead of `move`. */
+  play?: string
 }
 
 /** What the 3D room draws for a device: its own model, else its type's. */
@@ -2599,6 +2631,8 @@ export interface Model3DEffective {
   /** The device's module bays when the model names bays, else empty. */
   bays?: ModelBay[]
   empty_mode?: ModelEmptyMode
+  /** Its views with parts that move; absent when it has none. */
+  views?: ModelView[]
 }
 
 /** What an uploaded model's named anchors hold (api.model_anchors):
@@ -4514,6 +4548,8 @@ export interface FacePort {
   /** The opening's corners when it is no rectangle: x, y, x, y, … in shares
    * of its width and height. */
   o?: number[]
+  /** The part of the model it sits in, when that part can move. */
+  part?: string
   /** A mapped interface's untagged VLAN. */
   vlan?: { vlan_id: number; name: string } | null
 }
@@ -5254,6 +5290,8 @@ export interface ModuleType {
   faceplate: FaceplateDoc | null
   /** How the module is cooled (#434); "" = not recorded. */
   cooling_method?: string
+  /** How many bays it fills, counting its own. */
+  bay_width?: number
   /** Its 3D model's download URL, posed at a chassis' `bay:` anchor. */
   model_3d?: string | null
   model_3d_fit?: Model3DFit
@@ -5285,6 +5323,7 @@ export interface ModuleTypeWritePayload {
   name: string
   manufacturer_id?: string | null
   part_number?: string
+  bay_width?: number
   cooling_method?: string
   description?: string
   tag_ids?: number[]
@@ -5797,6 +5836,8 @@ export interface ModuleBayRow {
   description: string
   /** Installed module, or null when the bay is empty. */
   module: InstalledModuleMini | null
+  /** The wide module in another bay that fills this one too. */
+  covered_by?: { module_id: string; bay: string; module_type: string } | null
   /** Part numbers of the module types that fit, from the type's bay
    * template - offered first on install. */
   suggested_modules?: string[]
@@ -8443,6 +8484,18 @@ export interface VirtNetwork {
     role?: { id: string; name: string; color: string } | null
     iface?: string
   }[]
+  /** Azure: what the network has there, its prefixes here, and how far it is. */
+  facts?: {
+    region?: string
+    subscription_name?: string
+    group?: string
+    spaces?: string[]
+    peers?: string[]
+  }
+  /** The name of the region whose code is in `facts`. */
+  region_name?: string
+  prefixes?: { id: string; cidr: string }[]
+  state?: "" | "here" | "review" | "ignored" | "gone"
   last_seen_at: string | null
 }
 
@@ -11645,6 +11698,12 @@ export interface MonitoringAlert {
   acknowledged: boolean
   acknowledged_at: string | null
   acknowledged_by_name: string | null
+  /** Set when a contact did it, with the link in an on-call mail. No id when
+   * the reader may not see that person. */
+  acknowledged_by_contact?: { id: string | null; name: string } | null
+  /** The steps of the on-call mails (#245); null when there are none, and once
+   * it is resolved. */
+  oncall?: OnCallProgress | null
   ack_note: string
   silenced: boolean
   flapping: boolean
@@ -11655,6 +11714,17 @@ export interface MonitoringAlert {
   notify_state: AlertNotifyState
   notify_after: string | null
   root_cause: AlertRootCause | null
+}
+
+/** How far the on-call mails of an alert are. */
+export interface OnCallProgress {
+  state: "waiting" | "acknowledged" | "stopped" | "done"
+  next_at: string | null
+  next_contact: {
+    id: string | null
+    name: string
+    avatar?: UserAvatarInfo | null
+  } | null
 }
 
 export type AlertNotifyState = "sent" | "held" | "explained" | "withheld"
@@ -13235,6 +13305,9 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  /** The On-call badge in the top bar, and none while nobody is on call. */
+  oncall_badge?: boolean
+  oncall_badge_hide_empty?: boolean
   /** Whether there are approval rules (`/api/change-sets/rules/`). */
   change_sets_need_approval?: boolean
   /** Null: the default choice. */
@@ -13444,11 +13517,29 @@ export interface NotificationChannel {
   match_prefix: string | null
   match_ip: string | null
   match_device: string | null
+  /** Email: their person on call gets the mail. Microsoft Teams: is mentioned.
+   *  PagerDuty: gets the problems reported to them (#245). */
+  oncall_teams?: { id: string; name: string; color: string }[]
+  /** Microsoft Teams: a message when somebody else comes on call. */
+  oncall_turns?: boolean
+  /** Microsoft Teams and PagerDuty: also the problems reported to the teams. */
+  oncall_problems?: boolean
+  /** Only alerts of these. Empty is no limit. */
+  sites?: { id: string; name: string }[]
+  roles?: { id: string; name: string; color?: string }[]
+  tags?: Tag[]
   /** Credentials are write-only; reads only say whether one is stored. The
-   *  webhook `url` and PagerDuty `routing_key` are sent inside `config`. */
+   *  webhook `url` and PagerDuty `routing_key` and `api_key` are sent inside
+   *  `config`. */
   bot_token_set: boolean
   url_set: boolean
   routing_key_set: boolean
+  api_key_set?: boolean
+  /** PagerDuty: why acknowledgements can't be read from there now. */
+  sync_error?: string
+  /** Why the last message wasn't sent. Empty when it was. */
+  last_error?: string
+  last_error_at?: string | null
   auto_created: boolean
   created_at: string
   updated_at: string
@@ -14033,6 +14124,11 @@ export interface ChangeSetChanges {
   plainly: string[]
   /** The sites it changes something at; `shared`: also what is at no site. */
   sites: { names: string[]; shared: boolean }
+  /** The reported problems it is linked to; `hidden`: how many more. */
+  problems?: {
+    seen: { id: string; number: string; status: string; name: string }[]
+    hidden: number
+  }
   /** Of an undo or merging again: what it does to which objects. */
   in_words: string[]
   /** A large undo is reviewed and approved in the background: the reader's
@@ -15721,6 +15817,10 @@ export interface AutomationTarget {
   script_name: string | null
   job_template_id: string
   token_set: boolean
+  /** Takes results signed over the body alone, from before 0.23. */
+  accept_old_signature: boolean
+  /** When a result last came with that signature. */
+  old_signature_at: string | null
   ssl_verify: boolean
   extra_vars: Record<string, unknown>
   auto_on_change: boolean
@@ -15739,6 +15839,7 @@ export interface AutomationTargetWritePayload {
   script?: string | null
   job_template_id?: string
   token?: string
+  accept_old_signature?: boolean
   ssl_verify?: boolean
   extra_vars?: Record<string, unknown>
   auto_on_change?: boolean
@@ -18767,8 +18868,25 @@ export interface DhcpLease {
 
 export interface DnsZone {
   id: string
-  connection: string
+  /** The Windows server it is on. Null for Azure's and Danbyte's own. */
+  connection: string | null
   connection_name: string
+  /** The Azure source it is read from. Danbyte never writes to it. */
+  source: string | null
+  source_name: string
+  /** Of an Azure zone: still read, gone from Azure, or no longer read. */
+  state: "" | "read" | "gone" | "off"
+  /** Of an Azure zone: two groups can each have a zone of the same name. */
+  resource_group: string
+  /** The virtual networks a private zone is linked to. Only for one zone. */
+  networks: {
+    name: string
+    /** VMs in it get a record by themselves. */
+    registration: boolean
+    known: boolean
+    vrfs: string[]
+  }[]
+  missing_since: string | null
   name: string
   zone_type: string
   is_reverse: boolean
@@ -18806,7 +18924,7 @@ export interface DnsLiveRecord {
 export interface VirtualizationSource {
   id: string
   name: string
-  kind: "proxmox" | "vcenter" | "vcloud" | "datalix"
+  kind: "proxmox" | "vcenter" | "vcloud" | "datalix" | "azure"
   kind_display: string
   host: string
   port: number
@@ -18880,9 +18998,29 @@ export interface VirtualizationSource {
   /** Places nobody said the site of. */
   unplaced: { scope: string; name: string; count: number }[]
   last_sync_counts: Partial<
-    Record<"vms" | "hosts" | "vms_created" | "devices_created", number>
+    Record<
+      | "vms"
+      | "hosts"
+      | "vms_created"
+      | "devices_created"
+      | "networks"
+      | "public_ips"
+      | "scale_sets"
+      | "scale_set_vms"
+      | "address_blocks"
+      | "changes",
+      number
+    >
   >
-  /** Datalix: services brought in, and servers nobody decided on yet. */
+  /** Azure: the app registration. Its two ids are no secret. */
+  directory_id: string
+  client_id: string
+  /** Azure: every virtual network gets a VRF of its own. */
+  vrf_per_network: boolean
+  /** Azure: list the DNS zones too. */
+  sync_dns: boolean
+  /** Datalix: services brought in, and servers nobody decided on yet.
+   * Azure: subscriptions. */
   services_chosen: number
   services_new: number
   enabled: boolean
@@ -18919,11 +19057,29 @@ export interface DatalixService {
   } | null
 }
 
+/** A subscription an Azure application sees. Only chosen ones are read. */
+export interface AzureSubscription {
+  id: string
+  name: string
+  /** As Azure writes it: Enabled, Disabled, Warned. "" without access. */
+  state: string
+  gone: boolean
+  /** Null until somebody decides. */
+  chosen: boolean | null
+  /** How much of it is in Danbyte. */
+  networks: number
+  machines: number
+}
+
 /** "Where is Frankfurt am Main?", with the sites it may be. */
 export interface VirtPlaceQuestion {
   scope: string
   name: string
+  /** What people call it: Azure's region "denmarkeast" is Denmark East. */
+  label: string
   count: number
+  /** Azure: how many of them are networks. The others are VMs. */
+  networks?: number
   similar: { id: string; name: string }[]
 }
 
@@ -18954,6 +19110,7 @@ export interface VirtChange {
     | "new_device"
     | "match_device"
     | "new_prefix"
+    | "match_prefix"
     | "gone"
   kind_display: string
   /** Null on a hypervisor that keys guests by string. */
@@ -18961,6 +19118,10 @@ export interface VirtChange {
   /** Whichever identity this guest's hypervisor uses, as text. */
   guest_key: string
   node: string
+  /** Azure: the virtual network it is about. */
+  network: string | null
+  /** Some of that network is in Danbyte already. */
+  network_known: boolean
   vm: string | null
   device: string | null
   /** The VM's or the device's name. */
@@ -18976,8 +19137,12 @@ export interface DnsRecord {
   id: string
   zone: string
   zone_name: string
-  connection: string
+  connection: string | null
   connection_name: string
+  source: string | null
+  source_name: string
+  /** Azure: why the address isn't matched. "" when no prefix holds it. */
+  unlinked: "" | "several" | "waiting" | "no_vrf"
   name: string
   record_type: DnsRecordType
   data: string
@@ -19353,6 +19518,12 @@ export interface ChatConnection {
   ai_base_url: string
   ai_verify_tls: boolean
   ai_api_key_set: boolean
+  /** Only for Azure OpenAI, whose `ai_model` is the name of a deployment. */
+  ai_auth: "entra" | "key"
+  ai_directory_id: string
+  ai_client_id: string
+  ai_authority: string
+  ai_client_secret_set: boolean
   providers: ChatProviderOption[]
 }
 
@@ -22712,6 +22883,9 @@ export interface InventoryProfile {
   /** Neighbours may be followed into its ranges (#581); switching it on
    * clears the authorisation unless a new statement comes with it. */
   follow_neighbours: boolean
+  /** Reads a host at the address outside of a static 1:1 NAT rule for its
+   * primary one. On the server only. */
+  use_public_address: boolean
   /** Its own setting; "" = the tenant's. */
   auto_accept: AutoAccept | ""
   /** What the next run accepts: never more than was authorised. */
@@ -22867,6 +23041,8 @@ export interface InventoryHostResult {
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   status: InventoryHostStatus
   transport: InventoryTransport | ""
   /** Each transport considered, in order: skipped (and why) or what it
@@ -23094,6 +23270,8 @@ export interface InventoryScopeHost {
   id: string
   name: string
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   status: InventoryHostStatus | "ready"
   message: string
   credential: { id: string; name: string } | null
@@ -23118,6 +23296,8 @@ export interface PendingHostKey {
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string
+  /** The host's own address, when `address` is its public one. */
+  inside_address?: string
   key_type: string
   fingerprint: string
   first_seen: string | null

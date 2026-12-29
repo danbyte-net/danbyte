@@ -85,6 +85,7 @@ function ImportPage() {
         <div className={file ? "grid" : "grid grid-cols-[1fr_auto] gap-3"}>
           <FormSelect
             label="Object type"
+            required
             value={objectType}
             onChange={(v) => {
               setObjectType(v)

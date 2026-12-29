@@ -2,11 +2,12 @@
 
 Secrets live as Key Vault secrets named ``danbyte-{tenant}-{ref}``, so Danbyte
 holds only the reference and the key material never touches the database. Auth
-is the client-credentials flow against Entra ID; the client secret is the only
-credential Danbyte keeps, encrypted in ``DeploymentSettings.secrets``.
+is the client-credentials flow against Entra ID (:mod:`core.entra`); the client
+secret is the only credential Danbyte keeps, encrypted in
+``DeploymentSettings.secrets``.
 
-No Azure SDK: this is three REST calls plus a token, and the SDK would pull a
-dependency tree into an airgapped installer for nothing.
+No Azure SDK: this is three REST calls, and the SDK would pull a dependency
+tree into an airgapped installer for nothing.
 
 Like the Vault backend, the vault URL is **deployment-admin-configured** - the
 same trust tier as the SSRF allowlist - so it is reached directly (TLS-verified,
@@ -22,18 +23,20 @@ import hashlib
 import json
 import logging
 import re
-import threading
 import time
 from urllib.parse import urlsplit
 
 import requests
+
+from core import entra
+from core.entra import PUBLIC_AUTHORITY, https_url_problem
+from core.entra import clear_token_cache as clear_token_cache
 
 from .secret_store import SecretPathError, SecretStoreError, clean_secret_path
 
 log = logging.getLogger(__name__)
 
 API_VERSION = "7.4"
-PUBLIC_AUTHORITY = "https://login.microsoftonline.com"
 
 # Key Vault names are `[0-9a-zA-Z-]{1,127}`, which a ref like "csr/<uuid>" or an
 # operator's "team/ssh" does not satisfy. Refs are therefore sanitised for
@@ -47,35 +50,6 @@ _LEGAL_NAME = re.compile(r"[0-9A-Za-z-]{1,127}")
 _MANAGED_NAME = re.compile(
     r"danbyte-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-", re.I
 )
-
-
-# Entra ID tokens, shared by every store instance in this process (#510).
-# ``active_secret_store()`` builds a fresh store per operation, so a cache on
-# the instance never got a second hit. Keyed on everything that decides the
-# token - authority, directory, client, scope, and a digest of the client
-# secret - so a settings change misses the cache and signs in again at once.
-_TOKENS: dict[tuple, tuple[str, float]] = {}
-_TOKENS_LOCK = threading.Lock()
-#: Renew this long before the token's stated expiry (at most half its life).
-TOKEN_MARGIN = 300
-
-
-def clear_token_cache() -> None:
-    """Forget every cached token."""
-    with _TOKENS_LOCK:
-        _TOKENS.clear()
-
-
-def https_url_problem(value: str, label: str) -> str:
-    """Why ``value`` is not an https URL with a host, or ``""`` when it is.
-
-    Azure serves Entra ID and Key Vault over HTTPS only, so a plain-http value
-    is a typo or a man in the middle: the client secret, the bearer token and
-    the secret values would cross the wire in clear (#512)."""
-    parts = urlsplit((value or "").strip())
-    if parts.scheme.lower() != "https" or not parts.hostname:
-        return f"{label} must be an https:// URL."
-    return ""
 
 
 #: A write refused while its name's deleted secret is recovered or purged
@@ -213,59 +187,20 @@ class AzureKeyVaultSecretStore:
         suffix = host.split(".", 1)[1] if "." in host else host
         return f"https://{suffix}/.default"
 
-    def _token_key(self) -> tuple:
-        secret = hashlib.sha256(self.client_secret.encode()).hexdigest()
-        return (self.authority, self.directory_id, self.client_id, self._scope(), secret)
-
     def _access_token(self, *, renew: bool = False) -> str:
-        """A token from the process-wide cache, signing in when there is none,
-        it is about to expire, or ``renew`` (the vault refused the cached one).
-        Under the lock, so concurrent callers share one sign-in."""
-        key = self._token_key()
-        with _TOKENS_LOCK:
-            now = time.monotonic()
-            hit = _TOKENS.get(key)
-            if hit and not renew and now < hit[1]:
-                return hit[0]
-            token, lifetime = self._sign_in()
-            for stale in [k for k, (_, exp) in _TOKENS.items() if exp <= now]:
-                del _TOKENS[stale]
-            margin = min(TOKEN_MARGIN, lifetime // 2)
-            _TOKENS[key] = (token, now + max(0, lifetime - margin))
-            return token
-
-    def _sign_in(self) -> tuple[str, int]:
-        """One client-credentials round trip: ``(access_token, expires_in)``."""
-        url =f"{self.authority}/{self.directory_id}/oauth2/v2.0/token"
+        """A token from the process-wide cache (:mod:`core.entra`); ``renew``
+        when the vault refused the cached one."""
+        app = entra.App(
+            directory_id=self.directory_id, client_id=self.client_id,
+            client_secret=self.client_secret, scope=self._scope(),
+            service="Key Vault", authority=self.authority, timeout=self.timeout,
+            # Direct, like the vault itself: see the top of this file.
+            post=requests.post,
+        )
         try:
-            r = requests.post(
-                url,
-                data={
-                    "grant_type": "client_credentials",
-                    "client_id": self.client_id,
-                    "client_secret": self.client_secret,
-                    "scope": self._scope(),
-                },
-                timeout=self.timeout,
-                allow_redirects=False,
-            )
-        except requests.RequestException as exc:
-            raise SecretStoreError(f"Entra ID unreachable: {exc}") from exc
-        if r.status_code != 200:
-            # The body names the AADSTS code, which is what an operator needs
-            # to tell a wrong secret from a missing role assignment.
-            raise SecretStoreError(
-                f"Key Vault sign-in failed ({r.status_code}): {self._said(r)}"
-            )
-        body = _object(r, "Entra ID")
-        token = body.get("access_token")
-        if not isinstance(token, str) or not token:
-            raise SecretStoreError("Key Vault sign-in returned no access token.")
-        try:
-            lifetime = int(body.get("expires_in") or 3600)
-        except (TypeError, ValueError):
-            lifetime = 3600
-        return token, lifetime
+            return app.token(renew=renew)
+        except entra.EntraError as exc:
+            raise SecretStoreError(str(exc)) from exc
 
     def _req(self, method: str, path: str, **kw):
         r = self._send(method, path, self._access_token(), **kw)
@@ -293,12 +228,7 @@ class AzureKeyVaultSecretStore:
         """The start of an answer, for an error people read. Something in
         between that echoes the request must not hand out what it signs in
         with."""
-        text = r.text or ""
-        # Not under the lock: the sign-in calls this while it holds it.
-        for secret in (self.client_secret, *(token for token, _ in list(_TOKENS.values()))):
-            if secret:
-                text = text.replace(secret, "•••")
-        return text[:200]
+        return entra.scrub(r.text or "", self.client_secret)[:200]
 
     # ─── the SecretStore protocol ───────────────────────────────────────
     def put(self, tenant_id, ref: str, value: dict) -> None:

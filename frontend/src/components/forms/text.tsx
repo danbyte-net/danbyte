@@ -66,7 +66,7 @@ export function FormText({
     ),
   }
   return (
-    <Field {...field}>
+    <Field {...field} required={required}>
       {suggestions && suggestions.length > 0 ? (
         <SuggestInput
           {...shared}

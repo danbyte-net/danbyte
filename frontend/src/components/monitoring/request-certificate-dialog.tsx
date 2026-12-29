@@ -207,6 +207,7 @@ export function RequestCertificateDialog({
             <div className="space-y-4">
               <FormText
                 label="Common name (CN)"
+                required
                 value={cn}
                 onChange={setCn}
                 placeholder="svc.example.com"

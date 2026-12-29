@@ -132,6 +132,16 @@ class PayloadTests(_Base):
         # The anchor as authored (member 1) names the member's own port.
         self.assertEqual(self._entry()["covers"], ["Te1/0/1"])
 
+    def test_a_port_recorded_under_its_other_spelling(self):
+        self.psu.model_anchors = {**self.psu.model_anchors,
+                                  "port_covers": {"TenGigabitEthernet1/{module}/9": {"node": 3}}}
+        self.psu.save()
+        Interface.objects.create(device=self.dev, name="TenGigabitEthernet1/1/9")
+        short = Interface.objects.create(device=self.dev, name="Te1/1/9")
+        self.assertEqual(self._entry()["bay_covers"], {})
+        self._cable(short)
+        self.assertEqual(self._entry()["bay_covers"], {"PS-1": ["TenGigabitEthernet1/1/9"]})
+
     def test_module_cover_on_stack_member_two(self):
         ModuleInterfaceTemplate.objects.create(module_type=self.psu,
                                                name="Te{position}/{module}/9")

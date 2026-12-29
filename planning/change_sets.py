@@ -80,6 +80,7 @@ from .models import (
     PlannedChangeState,
 )
 from .planned_changes import lock_target, model_for_label
+from .signals import change_set_merged
 
 #: The object types a set takes (:mod:`planning.change_set_types`).
 COLLECTABLE: frozenset[str] = TAKEN
@@ -1463,9 +1464,10 @@ def _keep(change_set, user, report, revision) -> None:
 
 
 def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
-          past_rule=None, outside=None, seconds=None, tick=None) -> dict:
+          past_rule=None, outside=None, seconds=None, tick=None, then=None) -> dict:
     """Put the whole set live, or nothing of it. ``seconds`` is how long it
-    may take, ``tick`` see :func:`_run_all`.
+    may take, ``tick`` see :func:`_run_all`. ``then()`` is what goes with it:
+    called last, in the same transaction, so what it raises undoes the merge.
 
     Needs ``merge`` on change sets. Where the tenant's rules ask for approval,
     only an approved set goes live (:class:`NotApproved`), unless
@@ -1497,13 +1499,13 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
         pk=change_set.pk, review_revision=F("revision")).values_list("review", flat=True).first()
     with numbers.reserved(tenant.pk, (known or {}).get("numbers") or {}) as block:
         report = _merge(tenant, user, change_set, rules, token, outer, unapproved,
-                        past_rule, outside, seconds, tick)
+                        past_rule, outside, seconds, tick, then)
         block.saved = report["merged"]
     return report
 
 
 def _merge(tenant, user, change_set, rules, token, outer, unapproved, past_rule, outside,
-           seconds, tick) -> dict:
+           seconds, tick, then) -> dict:
     report: dict = {}
     deadline = time.monotonic() + (seconds or RUN_SECONDS)
     moved = outdated = short = False
@@ -1589,6 +1591,9 @@ def _merge(tenant, user, change_set, rules, token, outer, unapproved, past_rule,
                                unapproved if skipped else "")
             elif skipped:
                 approval._tell(approval.told_unapproved, cs, user)
+            change_set_merged.send(ChangeSet, change_set=cs, user=user)
+            if then is not None:
+                then()
     except _Rollback:
         _keep(cs, user, report, cs.revision)
         if outdated:

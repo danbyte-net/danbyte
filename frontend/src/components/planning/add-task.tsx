@@ -122,6 +122,7 @@ export function AddTaskDialog({
             />
             <FormCombobox
               label="Board"
+              required
               value={activeBoard}
               onChange={setBoardId}
               options={boards.map((b) => ({ value: b.id, label: b.name }))}

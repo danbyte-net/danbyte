@@ -89,6 +89,7 @@ they last for your visit.
 | **Callouts** | **Auto** names a row as one, and puts names that don't fit in a box beside the object |
 | **Icons when zoomed out** | Small objects become icons, and crowded ones are grouped with a count |
 | **Tile icons** | Shows an icon in each tile |
+| **Direction line** | Shows the line along the front of **All** tiles, of **Racks** and cabinets, or **Off**. A selected tile always shows it |
 | **Photos** | Shows a photo of each object that has one. **Show as photo** does it for one tile |
 | **Area names** | Position, size and color of room names |
 

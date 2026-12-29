@@ -42,3 +42,7 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           upload: ${{ vars.CODEQL_UPLOAD || 'never' }}
+        env:
+          # One way to reach each finding instead of four. The findings are the
+          # same; writing all of them took 23 of the Python part's 58 minutes.
+          CODEQL_ACTION_EXTRA_OPTIONS: '{"database": {"interpret-results": ["--max-paths=1"]}}'

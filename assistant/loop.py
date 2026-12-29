@@ -19,6 +19,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from django.utils.text import capfirst
+
 from agents import dispatch, redact, rule_tools
 from agents import tools as tool_registry
 from agents.dispatch import ToolError
@@ -75,11 +77,13 @@ Write in Markdown, which is rendered:
 * A list for a handful of things; a table when each thing has the same two
   or three attributes worth comparing.
 * Link every object you name, using the `url` each row carries:
-  `[aarhus-core-1](/devices/<id>)`. A reader should be able to click
+  `[aarhus-core-1](/devices/<id>)`. It starts with `/`: put no server name
+  in front. A reader should be able to click
   straight through to it.
 
 Filters take names, not ids: `list(type="device", filters={"site": "Aarhus"})`
-works. Only fall back to searching for an id if a name is refused.
+works. Only fall back to searching for an id if a name is refused. Add no
+filter the person did not ask for, such as only active ones.
 
 When a request is broad ("every site", "all of them"), ask before you go
 looking: agreeing the shape first is quicker than exploring and then
@@ -113,6 +117,9 @@ here.
 A password or key a person gives you goes into the tool call only. Never
 repeat one in an answer or a question; say that it is set. `•••` stands for a
 value Danbyte hides: never send it as a password or key.
+
+A change is done only when a tool result shows it. If a result says nothing was
+saved, correct the call or say it failed; never say it was done.
 
 Finish what you start. An object that needs another to be usable is not
 done until both exist, and if you cannot finish it, say which part is
@@ -360,8 +367,12 @@ def preview_of(payload) -> dict | None:
     if lat in (None, "") and isinstance(obj.get("site"), dict):
         lat, lon = obj["site"].get("latitude"), obj["site"].get("longitude")
 
+    model = dispatch.model_of(kind)
     return {
         "type": kind,
+        "type_label": capfirst(model._meta.verbose_name) if model else "",
+        "tags": [{k: t.get(k) for k in ("id", "name", "slug", "color", "text_color", "automatic")}
+                 for t in obj.get("tags") or [] if isinstance(t, dict)][:12],
         "id": str(obj["id"]),
         "title": str(
             name_of(obj) or obj.get("cid") or obj.get("address")
@@ -381,6 +392,41 @@ def preview_of(payload) -> dict | None:
         "proposed": payload.get("proposed") or None,
         "change_set": payload.get("change_set") if payload.get("proposed") else None,
     }
+
+
+# Lookups that name the object they are about.
+_ABOUT_ONE = ("where_is", "monitoring_status", "changes")
+
+
+def _found_one(ctx, name: str, arguments: dict, payload) -> dict | None:
+    """The object a lookup was about, read in full for its card. None unless
+    it was one: several are an answer, not an object."""
+    if name not in ("search", "list", *_ABOUT_ONE) or not isinstance(payload, dict):
+        return None
+    if name in _ABOUT_ONE:
+        found = [{"id": arguments.get("id")}]
+    elif name == "search":
+        found = [h for h in payload.get("hits") or [] if not h.get("partial")]
+        asked = str(arguments.get("q") or "").strip().lower()
+        named = [h for h in found if str(h.get("title") or "").strip().lower() == asked]
+        if len(named) == 1:
+            found = named
+        elif payload.get("total") != 1:
+            return None
+    else:
+        found = payload.get("rows") or []
+        if payload.get("total") != 1:
+            return None
+    if len(found) != 1 or not found[0].get("id"):
+        return None
+    kind = str(found[0].get("type") if name == "search"
+               else payload.get("type") or arguments.get("type") or "")
+    try:
+        return dispatch.get_object(ctx.principal, kind, str(found[0]["id"]),
+                                   settings_row=ctx.settings)
+    except Exception:  # noqa: BLE001 - the answer stands without a card
+        logger.info("no card for a %s", kind, exc_info=True)
+        return None
 
 
 def _url_for(slug: str, value) -> str | None:
@@ -428,6 +474,13 @@ def run_tool(ctx, name: str, arguments: dict, *,
                 ctx.principal, arguments["type"], arguments["id"], arguments["confirm"],
                 settings_row=ctx.settings, sure=True,
             ) if pressed else tool.run(ctx, **arguments)
+            one = _found_one(ctx, name, arguments, payload)
+    except dispatch.MissingTags as exc:
+        wait = asking.for_tags(ctx, name, arguments, exc.names)
+        if wait:
+            return wait, 0, "", None
+        _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))
+        return str(exc), 0, str(exc), None
     except ToolError as exc:
         _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))
         return str(exc), 0, str(exc), None
@@ -439,7 +492,7 @@ def run_tool(ctx, name: str, arguments: dict, *,
     wrote = tool.writes and "proposed" not in payload
     ctx.changed += wrote
     _record(ctx, name, arguments, rows=rows, ms=_ms(started), wrote=wrote)
-    return _shorten(payload), rows, "", preview_of(payload)
+    return _shorten(payload), rows, "", preview_of(one or payload)
 
 
 def _ms(started: float) -> int:
@@ -494,11 +547,34 @@ def delete_pressed(ctx, deletes: list[dict]) -> tuple[list[dict], str]:
     return frames, "[Danbyte: the person pressed Delete. " + "; ".join(told) + "]"
 
 
-def _question(asked: dict | None, deletes: list[dict]) -> dict | None:
+def tags_pressed(ctx, waits: list[dict]) -> tuple[list[dict], str]:
+    """Make the tags the person just pressed the button for, and do the writes
+    that waited for them: the tool frames, and a note for the model."""
+    frames, told = [], []
+
+    def run(name: str, args: dict, what: str) -> None:
+        result, rows, error, card = run_tool(ctx, name, args)
+        if asking.waiting(name, result):
+            error = "The tag is still missing."
+        frames.append({"t": "tool", "name": name, "args": redact.digest(args),
+                       "rows": rows, "error": redact.scrub(error, args),
+                       "card": redact.scrub(card, args)})
+        told.append(f"{what}: {error or 'done'}")
+
+    for tag in asking.to_make(waits):
+        run("create", {"type": "tag", "payload": {"name": tag}}, f"create tag {tag}")
+    for wait in waits:
+        run(wait["name"], wait["arguments"], f"{wait['name']} {wait['shown']}")
+    return frames, "[Danbyte: the person pressed the button. " + "; ".join(told) + "]"
+
+
+def _question(asked: dict | None, deletes: list[dict], waits: list[dict]) -> dict | None:
     """What ends this turn: the model's question, or Danbyte's own about what
-    it wants to delete, which goes first."""
+    it wants to delete, which goes first, or about tags to make."""
     once = list({(d["type"], d["id"]): d for d in deletes}.values())
-    return asking.question(once[:asking.MAX_DELETES]) if once else asked
+    if once:
+        return asking.question(once[:asking.MAX_DELETES])
+    return asking.tag_question(waits[:asking.MAX_DELETES]) if waits else asked
 
 
 def answer(conn, ctx, history: list[dict], question: str, context: dict | None = None):
@@ -551,7 +627,7 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
         if joined and not turn_content:
             transcript.assistant_text(joined)
 
-        asked, deletes = None, []
+        asked, deletes, waits = None, [], []
         for call in calls:
             result, rows, error, card = run_tool(ctx, call["name"], call["arguments"])
             call["result"] = result
@@ -562,13 +638,17 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             if call["name"] == "delete" and not error and ctx.mode == FULL:
                 deletes.append(json.loads(result))
                 continue
+            wait = None if error else asking.waiting(call["name"], result)
+            if wait:
+                waits.append(wait)
+                continue
             # Shown and stored: the tool had the real values, nobody else
             # needs them.
             yield {"t": "tool", "name": call["name"],
                    "args": redact.digest(call["arguments"], max_items=None),
                    "rows": rows, "error": redact.scrub(error, call["arguments"]),
                    "card": redact.scrub(card, call["arguments"])}
-        asked = _question(asked, deletes)
+        asked = _question(asked, deletes, waits)
         if asked is not None:
             # The turn ends here: the answer arrives as their next message.
             for piece in pending_text:
@@ -577,6 +657,9 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
                 full_text.append(joined)
             transcript.assistant_text(joined)
             yield {"t": "ask", **asked}
+            # Kept as what was said: the buttons are gone when it is read again.
+            full_text.append(asked.get("asked") or "\n".join(
+                s.get("title") or "" for s in asked.get("steps") or []))
             break
         transcript.tool_round(calls, turn_content)
     else:

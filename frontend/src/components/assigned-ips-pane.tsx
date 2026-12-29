@@ -16,6 +16,7 @@ import { actionsColumn } from "@/components/columns/actions-column"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
+import { NatAddressesSection } from "@/components/nat-addresses"
 import { MixedStatusBadge } from "@/components/monitoring/mixed-status-badge"
 import { ExternalStatusHover } from "@/components/monitoring/external-status"
 import { QueryError } from "@/components/query-error"
@@ -420,6 +421,14 @@ export function AssignedIpsPane({
             tags: false,
             updated: false,
           }}
+        />
+      )}
+      {scope.kind === "device" && (
+        <NatAddressesSection host={{ kind: "device", id: scope.deviceId }} />
+      )}
+      {scope.kind === "vm" && (
+        <NatAddressesSection
+          host={{ kind: "virtualmachine", id: scope.vmId }}
         />
       )}
       <AssignIpDialog

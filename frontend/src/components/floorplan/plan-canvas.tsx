@@ -261,6 +261,7 @@ export function PlanCanvas({
     tileIcons,
     areaNames,
     callouts,
+    directionLines,
     detail,
     muteBackground,
     showTrays,
@@ -439,6 +440,7 @@ export function PlanCanvas({
         objectSize={objectSize}
         iconTiles={iconTiles}
         tileIcons={tileIcons}
+        directionLines={directionLines}
         areaNameDefault={areaNames}
         callouts={callouts}
         calloutLines={calloutLines}

@@ -51,6 +51,7 @@ class BulkRelationKeyTests(APITestCase):
             object_id=str(self.vlan.id), action=ChangeAction.UPDATE
         )
         self.assertEqual(list(entry.changes), ["status"])
+        self.assertEqual(entry.via, "ui")
         status = self.changes()["status"]
         self.assertEqual(status["old_label"], str(self.active))
         self.assertEqual(status["new_label"], str(self.reserved))

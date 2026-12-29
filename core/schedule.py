@@ -213,8 +213,27 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         commands=("alert_maintenance",),
         every=MINUTE,
         title="Alert follow-up",
-        does="Sends reminders, escalates alerts and closes finished ones.",
-        stops="Alerts are late: no reminders and no escalation.",
+        does="Sends reminders, escalates alerts, closes finished ones, and mails the next person "
+             "on call.",
+        stops="Alerts are late: no reminders, no escalation, and nobody after the first person "
+              "on call gets a mail.",
+    ),
+    ScheduledTask(
+        unit="danbyte-oncall",
+        commands=("oncall_turns",),
+        every=MINUTE,
+        title="On-call turns",
+        does="Writes down who is on call, for the past in the schedule.",
+        stops="A changed rotation then also changes the past in the schedule.",
+    ),
+    ScheduledTask(
+        unit="danbyte-pagerduty",
+        commands=("pagerduty_sync",),
+        every=MINUTE,
+        title="PagerDuty",
+        does="Reads who acknowledged an alert in PagerDuty, and sends what PagerDuty missed.",
+        stops="An alert acknowledged in PagerDuty stays open here. What PagerDuty did not take is "
+              "not sent again.",
     ),
     ScheduledTask(
         unit="danbyte-external-sync",
@@ -312,7 +331,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
         unit="danbyte-prune",
         commands=(
-            "prune_check_results", "prune_changelog", "prune_stored_configs", "housekeeping",
+            "prune_check_results", "prune_changelog", "prune_stored_configs", "prune_problems",
+            "housekeeping",
         ),
         at=("04:17",),
         # housekeeping writes the app tree: its own sandbox paths.
@@ -320,7 +340,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         title="Delete old data",
         does="Deletes old check results, change log entries and files.",
         fixed="Always on: the disk fills up without it. How long data is kept is in Settings.",
-        runs=("prune-results", "prune-changelog", "prune-stored-configs", "housekeeping"),
+        runs=("prune-results", "prune-changelog", "prune-stored-configs", "prune-problems",
+              "housekeeping"),
     ),
     ScheduledTask(
         unit="danbyte-backups",

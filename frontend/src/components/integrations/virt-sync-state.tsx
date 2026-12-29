@@ -14,8 +14,9 @@ export function syncStateText(
 const n = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
-/** The result of the last Datalix sync in one sentence. */
+/** The result of the last Datalix or Azure sync in one sentence. */
 export function syncResult(source: VirtualizationSource): string {
+  if (source.kind === "azure") return azureResult(source)
   const c = source.last_sync_counts
   const read = (c.vms ?? 0) + (c.hosts ?? 0)
   if (!source.services_chosen) return "No server is chosen yet."
@@ -28,8 +29,44 @@ export function syncResult(source: VirtualizationSource): string {
   return `${parts.join(", ")}.`
 }
 
-/** The line under the tabs of a Datalix source: going on, went wrong, done. */
-export function DatalixSyncLine({ source }: { source: VirtualizationSource }) {
+function azureResult(source: VirtualizationSource): string {
+  const c = source.last_sync_counts
+  if (!source.services_chosen) return "No subscription is chosen yet."
+  const parts = [
+    `${n(c.networks ?? 0, "virtual network")} and ${n(c.vms ?? 0, "VM")} read`,
+  ]
+  if (c.vms_created) parts.push(`${n(c.vms_created, "VM")} added`)
+  if (source.pending_count) parts.push(`${source.pending_count} to review`)
+  return `${parts.join(", ")}.`
+}
+
+/** "2 changes" of the last sync, a link to its log, or "Nothing changed". Nothing
+ * for a sync from before this was counted. */
+export function SyncChanges({
+  source,
+  onLog,
+}: {
+  source: VirtualizationSource
+  onLog: () => void
+}) {
+  const changes = source.last_sync_counts.changes
+  if (changes === undefined) return null
+  if (!changes) return <span>Nothing changed</span>
+  return (
+    <button type="button" className="link" onClick={onLog}>
+      {n(changes, "change")}
+    </button>
+  )
+}
+
+/** The line under the tabs of a Datalix or Azure source: going on, went wrong, done. */
+export function ProviderSyncLine({
+  source,
+  onLog,
+}: {
+  source: VirtualizationSource
+  onLog: () => void
+}) {
   if (source.syncing)
     return (
       <p className="text-sm" role="status">
@@ -51,7 +88,7 @@ export function DatalixSyncLine({ source }: { source: VirtualizationSource }) {
   if (!source.last_sync_at) return null
   return (
     <p className="text-sm text-muted-foreground" role="status">
-      {syncResult(source)}
+      {syncResult(source)} <SyncChanges source={source} onLog={onLog} />
     </p>
   )
 }

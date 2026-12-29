@@ -80,6 +80,7 @@ export interface OffJob {
 const PAGES: [RegExp, string[]][] = [
   [/^\/monitoring\/(sla|performance)/, ["dispatch", "rollups", "sla"]],
   [/^\/monitoring\/snmp/, ["snmp-poll"]],
+  [/^\/on-call/, ["oncall", "alert-maintenance"]],
   [/^\/monitoring(\/checks)?\/?$/, ["materialise", "dispatch"]],
   [/^\/monitoring\/(policies|settings)/, ["materialise", "discover"]],
   [/^\/monitoring-engines/, ["drive-outposts"]],

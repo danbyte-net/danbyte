@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { Application } from "@/lib/api"
+import { ProblemMarker } from "@/components/problems/badges"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
@@ -93,6 +94,7 @@ export function buildApplicationColumns<T extends Application = Application>(
             >
               {a.name}
             </Link>
+            <ProblemMarker kind="application" id={a.id} />
           </span>
         )
       },

@@ -253,6 +253,7 @@ export function TunnelTerminationDialog({
               />
               <FormCombobox
                 label="Interface"
+                required
                 value={interfaceId}
                 onChange={setInterfaceId}
                 placeholder={deviceId ? "Pick interface" : "Pick device first"}
@@ -283,6 +284,7 @@ export function TunnelTerminationDialog({
               />
               <FormCombobox
                 label="VM interface"
+                required
                 value={vmInterfaceId}
                 onChange={setVmInterfaceId}
                 placeholder={vmId ? "Pick interface" : "Pick VM first"}

@@ -346,6 +346,8 @@ export function CameraRig({
         goalRef.current = null
         pivotRef.current = null
         fly.current = null
+        // A fly-to asked for and not begun would take the camera away again.
+        requestRef.current = null
         farRef.current = null
         probeRef.current = null
         invalidate()

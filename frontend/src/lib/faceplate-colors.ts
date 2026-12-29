@@ -27,8 +27,11 @@ export type PortState = "fast" | "gig" | "slow" | "cabled" | "free" | "disabled"
 
 /** Neutral tints for the non-speed states. */
 export const PORT_NEUTRAL = {
-  /** Cabled but speed unknown - visible, but doesn't claim a tier. */
-  cabled: "#64748b", // slate-500
+  /** Cabled, speed unknown (a panel, voice or power port): a clear colour
+   * off the speed ramp, which stands out on grey metal and black sockets. */
+  cabled: "#84cc16", // lime-500
+  /** A module bay with a module in it. */
+  installed: "#64748b", // slate-500
   free: "#9ca3af", // gray-400
   disabled: "#6b7280", // gray-500
   /** Live SNMP: link down. */
@@ -82,7 +85,7 @@ export function portState(p: {
 /**
  * A port's display hex from intent: disabled/free neutral; cabled → its speed
  * tier - the explicit speed when recorded, else the TYPE's max speed
- * ("QSFP28 (100GE)" knows it's 100G), else neutral slate. One function,
+ * ("QSFP28 (100GE)" knows it's 100G), else the plain cabled colour. One function,
  * 2D + 3D.
  */
 export function portHex(p: {
@@ -119,7 +122,7 @@ export function portCapabilityHex(p: {
  * own - the module in it does).
  */
 export function bayHex(occupied: boolean): string {
-  return occupied ? PORT_NEUTRAL.cabled : PORT_NEUTRAL.free
+  return occupied ? PORT_NEUTRAL.installed : PORT_NEUTRAL.free
 }
 
 /** Live-SNMP colour: admin-down → zinc, link down → red, up → the OBSERVED

@@ -58,7 +58,10 @@ import {
 } from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
 import { MonitoredAddressSection } from "@/components/monitoring/monitored-addresses"
 import {
@@ -107,6 +110,8 @@ import {
 } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { vmConnectHost } from "@/lib/connect-host"
+import { useHostAddresses } from "@/lib/host-addresses"
+import { natAddressRows } from "@/components/nat-addresses"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 
 const OMIT_DEVICE = ["device" as const]
@@ -188,6 +193,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
     | "journal"
     | "history"
   >("overview")
+  const flows = useFlowCount({ kind: "vm", id: vm.id })
   const vuln = useVulnSettings()
   const drift = useVmDrift(vm.id, vm.drift_count > 0)
   const pkgs = usePackagesTab("virtual_machine", vm.id)
@@ -260,18 +266,17 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           badges={
             <>
               <StatusBadge status={vm.status} />
-              <PowerBadge state={vm.power_state} status={vm.status} />
+              <PowerBadge
+                state={vm.power_state}
+                status={vm.status}
+                missingSince={vm.missing_since}
+                source={vm.synced_from}
+              />
               <ObjectViolationBadge type="virtualmachine" id={vm.id} />
               {vm.intended && (
                 <Badge variant="outline" className="gap-1 text-[10px]">
                   <Target className="h-3 w-3" />
                   Intended
-                </Badge>
-              )}
-              {vm.intended && vm.missing_since && (
-                <Badge variant="warning" className="gap-1 text-[10px]">
-                  <TriangleAlert className="h-3 w-3" />
-                  Not present
                 </Badge>
               )}
               <MonitoringHeaderBadge target={{ virtual_machine: vm.id }} />
@@ -365,7 +370,14 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           count: vm.routing_count || undefined,
         },
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          ? [
+              {
+                value: "flows",
+                label: "Flows",
+                group: "Connections",
+                count: flows || undefined,
+              },
+            ]
           : []),
         {
           value: "software",
@@ -597,6 +609,7 @@ function VmOverview({
     id: vm.id,
   })
   const { humanIds } = useMe()
+  const reached = useHostAddresses({ kind: "virtualmachine", id: vm.id })
   const vmRows: KvRow[] = [
     ...(humanIds && vm.numid != null
       ? [
@@ -611,17 +624,28 @@ function VmOverview({
       label: "Status",
       value: <StatusBadge status={vm.status} />,
     },
-    ...(vm.power_state
+    ...(vm.power_state || vm.missing_since
       ? [
           {
             label: "Power",
             value: (
               <span className="flex items-center gap-2">
-                <PowerBadge state={vm.power_state} status={vm.status} />
-                {vm.power_state_at && (
+                <PowerBadge
+                  state={vm.power_state}
+                  status={vm.status}
+                  missingSince={vm.missing_since}
+                  source={vm.synced_from}
+                />
+                {vm.missing_since ? (
                   <span className="text-xs text-muted-foreground">
-                    as of <TimeCell iso={vm.power_state_at} />
+                    since <TimeCell iso={vm.missing_since} />
                   </span>
+                ) : (
+                  vm.power_state_at && (
+                    <span className="text-xs text-muted-foreground">
+                      as of <TimeCell iso={vm.power_state_at} />
+                    </span>
+                  )
                 )}
               </span>
             ),
@@ -791,6 +815,7 @@ function VmOverview({
       ),
       copy: vm.primary_ip?.ip_address,
     },
+    ...natAddressRows(reached.data),
     {
       label: "DNS name",
       value: (

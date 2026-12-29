@@ -27,7 +27,7 @@ export const Route = createFileRoute("/circuits/")({ component: CircuitsPage })
  * (api/list_specs.py). SLA and availability come from another request for
  * the page's rows, so they stay out of the rail and their headers don't
  * sort. */
-const CIRCUIT_FACETS = ["provider", "type", "status", "tags"]
+const CIRCUIT_FACETS = ["problem", "provider", "type", "status", "tags"]
 const OMIT = ["description"] as const
 
 function CircuitsPage() {

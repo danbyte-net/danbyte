@@ -2,11 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useEffect, useMemo, useState } from "react"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
 
-import {
-  api,
-  type AlertLifecycle,
-  type AlertSeverity,
-  type AlertsResponse,
+import { api } from "@/lib/api"
+import type {
+  AlertLifecycle,
+  AlertSeverity,
+  AlertsResponse,
+  MonitoringAlert,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { decodeText } from "@/lib/url-filters"
@@ -21,7 +22,9 @@ import { SegmentedTabs } from "@/components/segmented-tabs"
 import { DataTable } from "@/components/data-table"
 import { FacetGroup, FilterRail } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
+import { AcknowledgeDialog } from "@/components/monitoring/acknowledge-dialog"
 import { buildAlertColumns } from "@/components/columns/alert-columns"
+import { AlertMailsDialog } from "@/components/oncall/alert-mails"
 import { AlertRulesList } from "@/components/monitoring/alert-rules"
 import { PortRulesList } from "@/components/monitoring/port-rules"
 import { ChannelsList } from "@/components/monitoring/channels-list"
@@ -44,6 +47,8 @@ interface AlertsSearch {
   explained?: boolean
   /** Root causes tab: open (default) or resolved. */
   rc?: "resolved"
+  /** The alerts of the Acknowledge button in a Teams message. */
+  ack_ids?: string
 }
 
 export const Route = createFileRoute("/alerts")({
@@ -67,6 +72,7 @@ export const Route = createFileRoute("/alerts")({
     explained:
       s.explained === true || s.explained === "true" ? true : undefined,
     rc: s.rc === "resolved" ? "resolved" : undefined,
+    ack_ids: typeof s.ack_ids === "string" ? s.ack_ids : undefined,
   }),
 })
 
@@ -84,6 +90,7 @@ function AlertsPage() {
     kind,
     explained,
     rc,
+    ack_ids,
   } = Route.useSearch()
   const nav = useNavigate()
   const go = (next: Partial<AlertsSearch>) =>
@@ -169,8 +176,12 @@ function AlertsPage() {
       <FacetGroup
         label="Acknowledged"
         options={[
-          { value: "unacknowledged", label: "Unacked", count: firing - acked },
-          { value: "acknowledged", label: "Acked", count: acked },
+          {
+            value: "unacknowledged",
+            label: "Not acknowledged",
+            count: firing - acked,
+          },
+          { value: "acknowledged", label: "Acknowledged", count: acked },
         ]}
         selected={ack === "all" ? EMPTY_FACET : new Set([ack])}
         onToggle={(v) => go({ ack: v === ack ? "all" : (v as AckFilter) })}
@@ -178,7 +189,13 @@ function AlertsPage() {
     </FilterRail>
   )
 
-  const columns = useMemo(() => buildAlertColumns(), [])
+  // The column is there when an alert mailed somebody on call (#245).
+  const [mailsOf, setMailsOf] = useState<MonitoringAlert | null>(null)
+  const hasOnCall = rows.some((a) => a.oncall)
+  const columns = useMemo(
+    () => buildAlertColumns({ onMails: hasOnCall ? setMailsOf : undefined }),
+    [hasOnCall]
+  )
   const explainedCount = counts.explained ?? 0
 
   const secondaryTab =
@@ -301,7 +318,23 @@ function AlertsPage() {
             columns={columns}
             flexColumn="check"
           />
+          <AlertMailsDialog alert={mailsOf} onClose={() => setMailsOf(null)} />
         </ListPageShell>
+      )}
+      {ack_ids && (
+        <AcknowledgeDialog
+          ids={ack_ids}
+          onClose={() =>
+            void nav({
+              to: "/alerts",
+              search: (prev): AlertsSearch => ({
+                ...(prev as AlertsSearch),
+                ack_ids: undefined,
+              }),
+              replace: true,
+            })
+          }
+        />
       )}
     </div>
   )

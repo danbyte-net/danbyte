@@ -1517,6 +1517,29 @@
       "docs": "monitoring/alerts/#flapping"
     },
     {
+      "key": "monitoring.oncall",
+      "label": "On-call",
+      "description": "The On-call badge in the top bar",
+      "page": "monitoring",
+      "keywords": [
+        "on call",
+        "oncall",
+        "schedule",
+        "rotation",
+        "rota",
+        "duty",
+        "badge",
+        "top bar"
+      ],
+      "scopes": ["tenant"],
+      "fields": [
+        "Show On-call in the top bar",
+        "Hide it when nobody is on call"
+      ],
+      "tab": "alerts",
+      "docs": "monitoring/on-call/#the-badge-in-the-top-bar"
+    },
+    {
       "key": "monitoring.certificates",
       "label": "Certificates",
       "description": "Days before a certificate alert",
@@ -1697,6 +1720,9 @@
         "llm",
         "anthropic",
         "openai",
+        "azure openai",
+        "microsoft",
+        "entra id",
         "ollama",
         "local model",
         "chat",
@@ -1711,6 +1737,12 @@
         "Endpoint",
         "API key",
         "Server address",
+        "Deployment name",
+        "Sign-in",
+        "Directory (tenant) ID",
+        "Application (client) ID",
+        "Client secret",
+        "Sign-in endpoint",
         "Check the TLS certificate"
       ],
       "scopes": ["deployment"],
@@ -1856,6 +1888,23 @@
       "scopes": ["tenant"],
       "tab": "integrations",
       "docs": "features/virt-datalix/"
+    },
+    {
+      "key": "integrations.azure",
+      "label": "Azure sync",
+      "description": "Import virtual networks and VMs from Azure",
+      "page": "integrations",
+      "keywords": [
+        "azure",
+        "microsoft",
+        "cloud",
+        "vnet",
+        "virtualization",
+        "sync"
+      ],
+      "scopes": ["tenant"],
+      "tab": "integrations",
+      "docs": "features/virt-azure/"
     },
     {
       "key": "integrations.zabbix",
@@ -2137,7 +2186,13 @@
       "label": "Security problems",
       "description": "Known security problems of the version you run",
       "page": "updates",
-      "keywords": ["security update", "vulnerability", "advisory", "cve", "ghsa"],
+      "keywords": [
+        "security update",
+        "vulnerability",
+        "advisory",
+        "cve",
+        "ghsa"
+      ],
       "scopes": ["deployment"],
       "docs": "getting-started/upgrading/#security-problems"
     },
@@ -2405,7 +2460,8 @@
         "reminder",
         "assigned",
         "my team's queue",
-        "changes at sites"
+        "changes at sites",
+        "report a problem"
       ],
       "fields": [
         "Assigned to me",
@@ -2414,11 +2470,43 @@
         "Change sets",
         "Deliveries",
         "New work for my team",
+        "Problems",
         "Daily list of my tasks",
         "Site changes"
       ],
       "scopes": ["user"],
       "docs": "features/planning/boards/#personal-emails-the-bell-mentions"
+    },
+    {
+      "key": "prefs.teams",
+      "label": "Microsoft Teams",
+      "description": "Whom Teams mentions when you are on call",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": ["teams", "microsoft", "on-call", "mention", "entra"],
+      "fields": ["Microsoft account"],
+      "scopes": ["user"],
+      "docs": "monitoring/notifications/#microsoft-teams"
+    },
+    {
+      "key": "prefs.oncall-calendar",
+      "label": "On-call calendar",
+      "description": "Your turns in Outlook, Google Calendar or Apple Calendar",
+      "page": "preferences",
+      "tab": "profile",
+      "keywords": [
+        "on-call",
+        "calendar",
+        "outlook",
+        "google",
+        "apple",
+        "ical",
+        "ics",
+        "subscribe",
+        "link"
+      ],
+      "scopes": ["user"],
+      "docs": "monitoring/on-call/#calendar"
     },
     {
       "key": "prefs.sidebar",

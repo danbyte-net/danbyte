@@ -17,4 +17,10 @@ describe("stageLight", () => {
     expect(high.key).toBeLessThan(medium.key)
     expect(high.environment).toBeLessThan(medium.environment)
   })
+
+  it("keeps light metal darker than a white page at Flat", () => {
+    const { ambient } = stageLight("flat")
+    expect(ambient).toBeGreaterThan(1.5)
+    expect(ambient).toBeLessThan(Math.PI)
+  })
 })

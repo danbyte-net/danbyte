@@ -20,6 +20,9 @@ The ``model3d:`` block of a type's YAML::
       file: models/Cisco/C9500-48Y4C.glb      # path inside the pack
       far: models/Cisco/C9500-48Y4C.far.glb   # optional far-distance copy
       empty: filler                           # filler | hole | nothing
+      views:                                  # device types: moving parts (api.model_views)
+        - { id: mid-bay, name: Mid bay, camera: front-high,
+            move: [{ part: Mid Bay, turn: 28 }] }
       leds:
         SYS: { source: device.status }
       renders:                                # device types: faces rendered in Blender
@@ -64,6 +67,7 @@ from django.core.exceptions import ValidationError
 
 from core import numbers, safe_yaml
 
+from .bay_cover import apply_yaml as apply_bay_width
 from .led_state import SOURCES, validate_bindings
 from .model_anchors import EMPTY_MODES
 
@@ -356,7 +360,7 @@ class PackFiles:
 def model3d_paths(block) -> list[str]:
     if not isinstance(block, dict):
         return []
-    out = [str(block[k]) for k in ("file", "far") if isinstance(block.get(k), str)]
+    out = [str(block[k]) for k in ("file", "far", "inside") if isinstance(block.get(k), str)]
     renders = block.get("renders")
     if isinstance(renders, dict):
         out += [str(renders[k]) for k in RENDER_FACES if isinstance(renders.get(k), str)]
@@ -421,6 +425,7 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
             anchors["empty_mode"] = mode
         else:
             notes.append(f"model3d.empty: {mode!r} is not one of {', '.join(EMPTY_MODES)}.")
+    notes += _apply_views(anchors, block, doc, data)
     notes.append(f"model: {report['summary']}")
     notes += [f"model: {w}" for w in report["warnings"]]
     leds, led_notes = validate_bindings(block.get("leds"))
@@ -449,6 +454,32 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
         notes += [f"far model: {w}" for w in far_report["warnings"]]
         if not dry_run:
             model_3d.store(obj, far_data, far=True)
+    return notes
+
+
+def _apply_views(anchors: dict, block: dict, doc: dict, data: bytes) -> list[str]:
+    """Store the block's ``views`` the model can show, and its ``inside``
+    path; a note for each one left out."""
+    from .model_clips import clip_problems
+    from .model_views import read_views, view_problems
+
+    for key in ("views", "inside"):
+        # The pack's word, not what a former version left.
+        anchors.pop(key, None)
+    inside = _clean_path(block.get("inside")) if block.get("inside") else None
+    if inside:
+        anchors["inside"] = inside
+    views, bad = read_views(block.get("views"))
+    notes = [f"model3d.views: {b}" for b in bad]
+    clips = clip_problems(doc, data) if any(v.get("play") for v in views) else {}
+    kept = []
+    for view in views:
+        why = view_problems(view, anchors, clips=clips, has_inside=bool(inside))
+        notes += [f"model3d.views: view {view['id']}: {w}" for w in why]
+        if not why:
+            kept.append(view)
+    if kept:
+        anchors["views"] = kept
     return notes
 
 
@@ -1194,6 +1225,8 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                         tr.notes += apply_rack_mount(obj, data)
                         tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
+                if kind == "module-type":
+                    tr.notes += apply_bay_width(obj, data)
                 # Templates, bay module lists, lifecycle and links follow the
                 # YAML; what was changed here stays (api.model_pack_update).
                 upd = update_type(obj, data, kind=kind, pack=pack, overwrite=overwrite)

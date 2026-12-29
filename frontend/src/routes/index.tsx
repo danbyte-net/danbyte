@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import type { HomeDashboard } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDashboardData } from "@/lib/use-dashboard-data"
+import { isServerPath, takePlace } from "@/lib/safe-redirect"
 import { readKept, writeKept } from "@/lib/kept-here"
 import { useMe } from "@/lib/use-me"
 import { useUserPrefs } from "@/lib/use-user-prefs"
@@ -69,10 +70,23 @@ function useLandingPage(enabled: boolean) {
   }, [enabled, prefs.landing_page])
 }
 
+/** Goes on to where somebody was going when they signed in with a provider. */
+function useKeptPlace() {
+  const nav = useNavigate()
+  useEffect(() => {
+    const to = takePlace()
+    if (!to) return
+    sessionStorage.setItem("danbyte-landed", "1")
+    if (isServerPath(to)) window.location.assign(to)
+    else void nav({ href: to, replace: true })
+  }, [nav])
+}
+
 /** "/" - the dashboard a user picked as theirs, else their own layout, else
  * the one their group starts on, else the default layout. The server decides
  * (`home`); only a dashboard they picked comes before their landing page. */
 function Dashboard() {
+  useKeptPlace()
   const home = useQuery({
     queryKey: ["dashboard-home"],
     queryFn: () => api<HomeDashboard>("/api/dashboards/home/"),

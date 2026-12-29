@@ -9,6 +9,8 @@ import type {
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
 import { PowerBadge } from "@/components/cells/power-badge"
+import { ProblemMarker } from "@/components/problems/badges"
+import { problemColumn } from "@/components/columns/problem-column"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
@@ -64,6 +66,7 @@ export type VmColumnId =
   | "cluster"
   | "group"
   | "status"
+  | "problem"
   | "monitoring"
   | "prtg"
   | "sla"
@@ -95,6 +98,7 @@ const CANONICAL_ORDER: VmColumnId[] = [
   "cluster",
   "group",
   "status",
+  "problem",
   "monitoring",
   "prtg",
   "sla",
@@ -175,6 +179,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
     !omit.has(id) && (!opts.include || opts.include.includes(id))
 
   const byId: Record<VmColumnId, () => ColumnDef<T, unknown>> = {
+    problem: () => problemColumn<T>("virtualmachine"),
     numid: () => numidColumn<T>({ get: (r) => r.numid }),
     name: () => ({
       id: "name",
@@ -193,6 +198,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
             objectType="api.virtualmachine"
             objectId={row.original.id}
           />
+          <ProblemMarker kind="virtualmachine" id={row.original.id} />
         </span>
       ),
     }),
@@ -287,10 +293,12 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
       accessorFn: (r) => r.power_state ?? "",
       header: ({ column }) => <SortHeader column={column} label="Power" />,
       cell: ({ row }) =>
-        row.original.power_state ? (
+        row.original.power_state || row.original.missing_since ? (
           <PowerBadge
             state={row.original.power_state}
             status={row.original.status}
+            missingSince={row.original.missing_since}
+            source={row.original.synced_from}
           />
         ) : (
           dash

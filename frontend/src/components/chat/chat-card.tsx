@@ -4,6 +4,8 @@ import { ExternalLink, MapPin } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { TagList } from "@/components/cells/tag-list"
+import type { Tag } from "@/lib/api"
 
 export interface ChatCardFact {
   label: string
@@ -13,6 +15,8 @@ export interface ChatCardFact {
 
 export interface ChatCardData {
   type: string
+  type_label?: string
+  tags?: Tag[]
   id: string
   title: string
   url?: string | null
@@ -63,7 +67,7 @@ export function ChatCard({ card }: { card: ChatCardData }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary">
-              {TYPE_LABEL[card.type] ?? card.type}
+              {TYPE_LABEL[card.type] ?? (card.type_label || card.type)}
             </Badge>
             {card.draft && <Badge variant="outline">not saved</Badge>}
             {card.created && <Badge variant="success">created</Badge>}
@@ -103,6 +107,13 @@ export function ChatCard({ card }: { card: ChatCardData }) {
           />
         )}
       </div>
+
+      {!!card.tags?.length && (
+        <TagList
+          tags={card.tags}
+          className="border-t border-border px-3 py-2"
+        />
+      )}
 
       {card.facts.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-[12px]">

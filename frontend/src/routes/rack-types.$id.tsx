@@ -48,7 +48,10 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { DataTable } from "@/components/data-table"
 import { buildRackColumns } from "@/components/columns/rack-columns"
 import { QueryError } from "@/components/query-error"
-import { RackPathwaysPane } from "@/components/rack-pathways-pane"
+import {
+  RackPathwaysPane,
+  usePathwayCount,
+} from "@/components/rack-pathways-pane"
 import { RackTypeDeleteDialog } from "@/routes/rack-types.index"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -93,6 +96,7 @@ function Body({ rackType: rt }: { rackType: RackType }) {
     "overview" | "racks" | "pathways" | "journal" | "history"
   >("overview")
   const { canDo } = useMe()
+  const pathways = usePathwayCount({ rackTypeId: rt.id })
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<RackType | null>(null)
 
@@ -179,7 +183,7 @@ function Body({ rackType: rt }: { rackType: RackType }) {
       tabs={[
         { value: "overview", label: "Overview", count: rt.accessories.length },
         { value: "racks", label: "Racks", count: rt.rack_count },
-        { value: "pathways", label: "Pathways" },
+        { value: "pathways", label: "Pathways", count: pathways },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

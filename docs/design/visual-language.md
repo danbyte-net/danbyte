@@ -135,6 +135,8 @@ browser's own widget, ignores the theme, and drifts the moment tokens change.
 | A long read-only text: a rendered config, JSON, a log, a diff | `FileViewer` (`components/file-viewer/`): read-only CodeMirror on the semantic tokens, line numbers, search (`hotkey` for ++slash++), wrap, copy, download, syntax colours on the `--syntax-*` tokens (`language`: `json`, `xml`, `yaml`, `ini`, `netconf`, `log`, `text`; the default `config`, or `auto`, picks from the file name then the first lines), outline and folding for config and JSON, a diff view (unified or side by side), resizable with the height kept per user (`storageKey`), full screen | a `<pre className="max-h-96 overflow-auto">` |
 | PRTG sensor kind | `SensorKindPicker` (button + dialog) or `SensorKindBrowser` (inline) from `components/prtg/sensor-kind-picker.tsx`: search, category rail, sortable columns, Standard kinds pinned | a `FormSelect` of kinds, or another kind list |
 
+A field that must be filled in gets `required`. Its label then shows a `*`, the same for every field, so don't write it in the label yourself. A field that is only sometimes needed gets `required={…}`.
+
 **Dates and times.** The browser's own fields follow the browser's language,
 not the person's *Date & time* settings, so Danbyte has three of its own, made
 from the same parts (`ui/picker-field.tsx`):

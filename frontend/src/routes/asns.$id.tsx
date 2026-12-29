@@ -16,6 +16,7 @@ import { AsnDeleteDialog } from "@/components/asn-delete-dialog"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { EmbeddedBGPSessionTable } from "@/components/embedded-tables"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/asns/$id")({ component: AsnDetail })
@@ -46,6 +47,11 @@ function Body({ asn: a }: { asn: ASN }) {
   const [deleting, setDeleting] = useState<ASN | null>(null)
   const goBack = useCallback(() => nav({ to: "/asns" }), [nav])
   const { canDo } = useMe()
+  const sessions = useListCount(
+    ["embedded-bgp-sessions", "asn", a.id],
+    `/api/routing/bgp-sessions/?asn=${a.id}`,
+    canDo("bgpsession", "view")
+  )
 
   return (
     <DetailShell
@@ -73,7 +79,7 @@ function Body({ asn: a }: { asn: ASN }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "sessions", label: "BGP sessions" },
+        { value: "sessions", label: "BGP sessions", count: sessions },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

@@ -23,7 +23,7 @@ imports a system's package.
 | `queue.py` | `ChangeQueueMixin`: the review queue's `apply`, `dismiss`, `restore` and `apply-all` actions, and its default `?connection=` / `?ignored=1` filtering. |
 | `adoption.py` | Turning an unknown remote object into a device proposal. Covers the tenant-wide `device_index`, the rule → object → connection-defaults placement chain, the "missing" sentence, re-applying changed defaults to waiting proposals, and `make_device`, which re-reads every catalog id inside the tenant and records an address only inside an existing prefix. |
 | `maintenance.py` | `desired_windows(tenant)`, the open windows that own a silence, with their devices. `desired_for_links(tenant, links)` narrows them to the devices a connection has linked. |
-| `hooks.py` | Registries: `register_ack_writer(check_kind, fn, system=…)` and `register_window_listener(name, fn)`. Monitoring connects the one signal handler for each. |
+| `hooks.py` | Registries: `register_ack_writer(check_kind, fn, system=…)`, with `ANY` for the alerts of every check, and `register_window_listener(name, fn)`. Monitoring connects the one signal handler for each. |
 | `beat.py` | `register_beat(name, label, enqueue_due, own_timer=…)`, `enqueue_due()` over a system's connections (a `BeatTask` with its own `enqueue` queues the job itself, to de-duplicate it), and `skip_reason()`: the run-time check (row exists, tenant active, integration on) that every job starts with. |
 | `policy.py` | `device_matches(rule, device)` for rules that pick devices. These are the global, region, site, platform, device type, device role and device scopes, plus the tag, name and hardware filters from `monitoring/policy_scopes.py`. |
 
@@ -44,11 +44,11 @@ creates no migration as long as the field's definition does not change.
 source=…)` is the only place an acknowledgement is written. The alert API
 calls it for an operator, with no `source`. An integration that reads an
 acknowledgement made on its own side calls it with `source="<system>"` and,
-usually, no actor.
+usually, no actor. `other=` is the name of who did it there.
 
 The `alert_acknowledged` signal carries `source`. The shared handler calls
-every writer registered for the alert's check kind, except the writer whose
-`system` is the `source`. An acknowledgement read from a system is never
+every writer registered for the alert's check kind or for `ANY`, except the
+writer whose `system` is the `source`. An acknowledgement read from a system is never
 written back to that system.
 
 ## Plugging a system in

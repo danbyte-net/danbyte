@@ -19,6 +19,7 @@ import {
   CatalystLinksPanel,
   CatalystModelsPanel,
   CatalystRunsPanel,
+  catalystRunsQuery,
   useCatalystLinkCount,
   useCatalystModels,
 } from "@/components/catalyst/panels"
@@ -102,6 +103,10 @@ export function CatalystConnectionDetail({
   const counts = useCatalystChangeCounts(conn.id, canReview)
   const linked = useCatalystLinkCount(conn.id, canLinks)
   const models = useCatalystModels(conn.id, !!conn.setup_at)
+  const runs = useQuery({
+    ...catalystRunsQuery(conn.id, conn.last_sync_at),
+    enabled: !!conn.setup_at,
+  })
   const accepting = useConnectionAccepting("catalyst", conn.id, {
     enabled: canReview,
     onReview: tab === "review",
@@ -258,7 +263,11 @@ export function CatalystConnectionDetail({
               },
             ]
           : []),
-        { value: "runs", label: "Runs" },
+        {
+          value: "runs",
+          label: "Runs",
+          count: runs.data?.results.length || undefined,
+        },
         {
           value: "models",
           label: "Unmatched models",

@@ -863,6 +863,7 @@ function ScheduleDialog({
           </Field>
           <FormCombobox
             label="Target"
+            required
             value={target}
             onChange={setTarget}
             options={targetOptions}

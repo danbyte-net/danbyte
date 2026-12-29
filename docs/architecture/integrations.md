@@ -13,6 +13,7 @@ The code behind [integrations](../features/external-sync.md) is in `integrations
 | `virt_sdn.py`, `network_plan.py` | SDN of Proxmox VE, and the network plan |
 | `vsphere_soap.py` | Hardware and cards of ESXi hosts |
 | `vcloud_client.py`, `datalix_client.py` | The two others |
+| `azure_client.py`, `azure_sync.py`, `azure_diagnostics.py` | Azure: read, compare and accept, the report without values |
 | `placement.py` | Which site a machine gets |
 | `dhcp_sync.py`, `dns_sync.py`, `winrm_client.py` | Windows |
 | `servicenow_*.py`, `catalyst_*.py` | Read, plan, apply, each in its own file |
@@ -21,7 +22,7 @@ The code behind [integrations](../features/external-sync.md) is in `integrations
 
 - **Read first, then write.** All of it is read before a transaction begins. An answer that is wrong or incomplete fails the run and changes nothing. It never counts as an empty system, since that would delete everything.
 - **Only fill what is empty**, in things that a person made. A row that the sync made is marked, and only such a row can be changed or deleted by it.
-- **An address needs a prefix.** A sync that made up address space would put one mistake of a guest in the IPAM of everybody.
+- **An address needs a prefix.** Only Azure's own networks bring theirs. A sync that made up address space would put one mistake of a guest in the IPAM of everybody.
 - **Skipped is not absent.** A VM that is off, or one the sync couldn't read, still counts as seen.
 - **Gone needs time.** `missing_since` is set when something isn't in a run and emptied when it is back. The days in between protect against one bad answer.
 - **Differences are compared after normalizing.** `AA-BB-CC` and `aa:bb:cc` are the same MAC. A field the other system doesn't have isn't a difference.
@@ -64,6 +65,74 @@ The list of VMs has only the first network card. The cards are read per vApp, on
 ### Datalix {#datalix}
 
 The client can only send `GET`, to five addresses. The answer about a server has its root password, so every field that looks like a login, key or console link is dropped while it is read. It keeps to 30 calls a minute for each kind and 240 in all.
+
+### Azure {#azure}
+
+For users: [Microsoft Azure](../features/virt-azure.md). Written from Microsoft's documentation, read on 2026-12-26, and tried on a real subscription on 2026-12-28 with virtual machines, networks, addresses, tags and private DNS zones. The rest, such as scale sets, more than one subscription and a very large one, is only tried against the stand-in in `tests_azure_fake.py`.
+
+**Only reading.** `CALLS` lists the calls: a query to Resource Graph, the list of subscriptions, Resource SKUs for the CPUs and memory of a size, kept for a day, and two for [public DNS zones](#azure-dns). `allowed()` refuses any other method, path or body, and a query that isn't one of `QUERIES` or `zone_query()`. The sign-in is `core/entra.py` with the scope `https://management.azure.com/.default`. The address is fixed, so only the directory and the application can change, and then the secret must be typed again.
+
+**A part never looks like the whole.**
+
+- Resource Graph leaves out a subscription that the application can't read, without an error. So each run asks for the subscriptions themselves, before and after the rest. If one is missing, the run fails.
+- A page has up to 1,000 rows, ordered by `id`. The total must be the same on every page, and no row may come twice. Otherwise the list is read again, up to three times.
+- On a 429 it waits as long as `Retry-After` or `x-ms-user-quota-resets-after` says, at most five times and five minutes each.
+- An answer is limited to 32 MB and a kind to 100,000 rows.
+
+**Overlapping ranges.** A range is linked to its prefix by a `VirtPrefixLink`, with the subnet's name and the range as its key. An address is put in the prefix linked to its subnet, not in the one that contains it. A network goes in the VRF of its linked prefixes. Before a new range is added:
+
+| In the VRF there is | Then |
+|---|---|
+| A prefix linked to another virtual network that is equal, larger or smaller | A VRF of its own. If the network is in this VRF already, a question |
+| An unlinked prefix that is equal or smaller, or an address in the range | A question, in every mode |
+| An unlinked prefix that is larger | Nothing. It is a summary |
+
+The check is done again when somebody accepts. A new VRF never takes the name of one that is there.
+
+**Keys.** A VM is known by its `vmId`. A network or public address has a UUID made from its lowercase resource id, since that id can be longer than the column. A resource that is moved to another group therefore looks like a new one.
+
+**Public addresses** are linked to a `VirtNetwork` with the key `public`. One that no prefix contains gets a prefix of its own, `/32` or `/128`: Azure gave the address, so it is no mistake of a guest.
+
+**DNS names of public addresses.** `VirtNetwork.dns_names` on the row `public` keeps the name that the sync set last on each address, by the id of the address. It isn't on the link, because an address that somebody had already has no link: a link would let *No longer in Azure* mark it deprecated.
+
+| The name in Danbyte | Then |
+|---|---|
+| Empty, and Azure has a name that the sync hasn't set yet | It is filled in |
+| The one the sync set last | It follows Azure, also to empty |
+| Emptied since the sync set it | It stays empty until Azure has another name. A DNS check can clear names, and the two would undo each other at every run |
+| Any other | It stays, and the sync forgets its own |
+
+An address that 0.23.0-dev1 synced has nothing kept, so only an empty name is filled in. The kept name goes when the address is deleted.
+
+**Regions.** Azure's answers only have the code, such as `denmarkeast`. It is the key in `facts`, in the questions and in placement rules. The names come from a fixed list, `azure_regions.py`. Azure's own list would be one more call in `CALLS`, once for each subscription, for names that hardly ever change. A region that isn't in the list is shown by its code.
+
+A cluster is found by its name. The first version used the code in it. So `_clusters` looks for that name first and only makes a cluster with the region's name if there is none. The same holds for a region that is added to the list later. A placement rule may have either name, and so may a site.
+
+**Operating system.** `instanceView.osName` and `osVersion` are only there while a VM runs. Without both, the last ones are kept as long as the image, the type of the system and the name of the system disk are the same. Otherwise the VM was rebuilt.
+
+**Scale sets.** VMs in flexible mode are in the list of VMs and left out by their `virtualMachineScaleSet`. Those in uniform mode aren't in it at all, so only the scale sets are counted.
+
+**Power** comes from `properties.extended.instanceView`, which Microsoft calls a preview. When it is missing, the power is unknown.
+
+The documentation doesn't say whether pages are one snapshot, whether a role on a resource group shows the subscription, and whether `vmId` survives a move. The checks above don't rely on it.
+
+### Azure DNS {#azure-dns}
+
+`azure_dns.py` reads the zones and says which address a record means. The comparing itself is `dns_compare.py`, the same as for Windows. Written from Microsoft's documentation, read on 2026-12-27, and tried with private zones on a real subscription.
+
+**Two ways of reading.** Private zones, their links and their records are in Resource Graph, the records in the table `dnsresources`. Records of public zones are not there, so each public zone is asked by itself, 500 record sets a page. The names of a group and a zone in the address are checked and encoded: a reverse zone for part of a /24 has a `/` in its name. Records are only read for zones with **Reconcile** on. The page of a zone asks Azure directly for all types.
+
+**A zone** is known by its Azure id, since two private zones can have one name. It has a `source` and its tenant, and no `connection`. `is_local` is only true for a zone with neither, and `azure_state` says whether it is still read. The record sets that Azure counts are of every type.
+
+**The VRF.** A record that a virtual network registered by itself means an address in that network. The record has the network's `resourceGuid`, not its resource ID as Microsoft's documentation shows, so the sync keeps a key of both. For another record, the linked networks whose ranges hold the address decide. An address in none of them, such as one at the other end of a VPN, is matched when exactly one VRF of the linked networks has a prefix for it, and not when a linked network isn't known here. In a public zone only a public address counts, in the VRF of the source, and not when a virtual network there has it in its range. More than one VRF means that nothing is matched.
+
+**Not read is not gone.** A zone is marked as gone only when the whole list was read and the application can still see each subscription. A zone that says it has record sets but gives none is left as it is. DNS has ten minutes, gives up after three zones in a row that fail, and an error in it never stops the networks and VMs.
+
+**Two sources for one name.** The label of a public address is set first and follows Azure. The zones are compared after that and only fill in an empty name, so the two never undo each other. A name taken with **Accept** is no longer the one the sync set, so the label leaves it alone.
+
+### What a sync changed {#sync-changes}
+
+`sync_changes.py` puts each change of a run in the sync log of a virtualization source, for all kinds. It listens to the change log (`audit.context.listening`), so a new write is covered by itself, secrets are masked, and what was rolled back isn't told. What isn't in the change log, the power of a VM and DNS records, is told with `say()`. The log gets 50 lines for a run, and `last_sync_counts["changes"]` the full number.
 
 ## Windows {#windows}
 

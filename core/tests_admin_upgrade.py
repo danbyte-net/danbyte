@@ -251,6 +251,20 @@ class RedisProbeTests(SimpleTestCase):
     def test_no_password_signs_in_nowhere(self):
         self.assertEqual(self.ask("redis://127.0.0.1:{port}/0"), ["SELECT", "0"])
 
+    def test_a_file_only_the_service_account_reads_comes_through_sudo(self):
+        answer = mock.Mock(ok=True, out="# note\nREDIS_PASSWORD='s3cret'\n")
+        with mock.patch.object(ADMIN.Path, "read_text", side_effect=PermissionError), \
+                mock.patch.object(ADMIN, "sh", return_value=answer) as sh:
+            self.assertEqual(ADMIN._read_env(Path("/app")), {"REDIS_PASSWORD": "s3cret"})
+        self.assertEqual(sh.call_args.args[0], ["sudo", "-n", "cat", "/app/.env"])
+
+    def test_it_is_read_again_once_sudo_has_its_password(self):
+        facts = mock.Mock(env={}, rq_db=0)
+        with mock.patch.object(ADMIN, "_read_env", return_value={"REDIS_PASSWORD": "s3cret"}), \
+                mock.patch.object(ADMIN, "redis_probe") as probe:
+            ADMIN.Facts._redis(facts)
+        self.assertEqual(probe.call_args.args[-1], "s3cret")
+
 
 class AdminStaticTests(SimpleTestCase):
     """rebuild and maintenance collectstatic open what collectstatic left, as

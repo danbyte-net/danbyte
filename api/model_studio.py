@@ -115,6 +115,8 @@ def token(dt, rows: list[dict] | None = None) -> str:
             parts.append(f"{r['name']}={r['position']}={mt.id}={version_of(mt.model_3d)}")
         elif mt is not None and generated_model:
             parts.append(f"{r['name']}={r['position']}={mt.id}=generated")
+        if mt is not None and mt.bay_width > 1:
+            parts.append(f"{r['name']}=width={mt.bay_width}")
     return hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16]
 
 
@@ -366,6 +368,7 @@ def type_payload(dt, user=None, tenant=None) -> dict:
     from auth_api import rbac
 
     from . import model_generated as gen
+    from .bay_cover import covers_in
     from .model_3d import far_type_url, options_of, type_url
     from .models import ModuleType, render_module_name
 
@@ -381,6 +384,7 @@ def type_payload(dt, user=None, tenant=None) -> dict:
         visible = set(qs.values_list("id", flat=True))
     owners = [(kind, getattr(dt, rel).all(), str) for kind, rel in _TEMPLATE_RELS]
     bays = []
+    over = covers_in(rows)
     for r in rows:
         mt = r["type"] if r["type"] is not None and r["type"].id in visible else None
         part = None
@@ -403,6 +407,7 @@ def type_payload(dt, user=None, tenant=None) -> dict:
             "part": part,
             "module_type": {"id": str(mt.id), "name": mt.name} if mt is not None else None,
             "leds": _leds_of(mt) if mt is not None else {},
+            **({"covered_by": over[r["name"]]} if r["name"] in over else {}),
         })
     mode = (dt.model_anchors or {}).get("empty_mode")
     current = token(dt, rows)

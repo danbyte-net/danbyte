@@ -306,6 +306,18 @@ describe("sidebar active entry (#418)", () => {
       expect(urlsOf("Governance")).not.toContain(url)
   })
 
+  it("has Problems right after On-call, for everybody", () => {
+    const work = sections
+      .find((s) => s.id === "organization")!
+      .clusters.find((c) => c.label === "Work")!
+    const at = work.items.findIndex((i) => i.url === "/on-call")
+    const problems = work.items[at + 1]
+    expect(problems.url).toBe("/problems")
+    expect(problems.objectType ?? problems.anyOf ?? problems.perm).toBe(
+      undefined
+    )
+  })
+
   it("keeps the gate each Monitoring tab had", () => {
     const item = (url: string) =>
       sections

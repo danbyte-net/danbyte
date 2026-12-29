@@ -4,13 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import {
-  ApiError,
-  api,
-  type ModuleBayRow,
-  type ModuleTypeOption,
-  type ModuleWritePayload,
-  type Status,
+import { ApiError, api } from "@/lib/api"
+import type {
+  ModelBay,
+  ModuleBayRow,
+  ModuleTypeOption,
+  ModuleWritePayload,
+  Status,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
@@ -129,10 +129,27 @@ function ModuleStatusCell({
   )
 }
 
+/** Instead of a module, in a bay that a wide one in another bay fills. */
+function CoveredBy({ by }: { by: NonNullable<ModuleBayRow["covered_by"]> }) {
+  return (
+    <span className="text-muted-foreground">
+      Covered by {by.module_type} in {by.bay}
+    </span>
+  )
+}
+
 /** The device's module bays and what's installed in them. Installing a
  * module stamps its interfaces onto the device ({module} → bay position);
  * removing it takes them away again. */
-export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
+export function DeviceModulesPane({
+  deviceId,
+  modelBays,
+}: {
+  deviceId: string
+  /** The bays of the device's 3D model: which view opens each. */
+  modelBays?: readonly ModelBay[]
+}) {
+  const viewOf = new Map(modelBays?.map((b) => [b.name, b.view]))
   const qc = useQueryClient()
   const { canDo } = useMe()
   const canWrite = canDo("device", "change")
@@ -205,6 +222,8 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                       >
                         {b.module.module_type.name}
                       </Link>
+                    ) : b.covered_by ? (
+                      <CoveredBy by={b.covered_by} />
                     ) : (
                       <span className="flex items-center gap-2 text-muted-foreground">
                         {b.suggested_type ? (
@@ -233,12 +252,34 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                     {b.module?.serial_number || "-"}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    {b.description || "-"}
+                    {b.module && b.covered_by ? (
+                      <Badge variant="warning">
+                        Overlaps {b.covered_by.module_type} in{" "}
+                        {b.covered_by.bay}
+                      </Badge>
+                    ) : (
+                      b.description || "-"
+                    )}
                   </TableCell>
                   <TableCell>
-                    {canWrite && (
-                      <div className="flex justify-end">
-                        {b.module ? (
+                    <div className="flex items-center justify-end gap-2">
+                      {viewOf.get(b.name) && (
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link
+                            to="/devices/$id"
+                            params={{ id: deviceId }}
+                            search={{
+                              tab: "overview",
+                              view3d: viewOf.get(b.name),
+                              bay3d: b.name,
+                            }}
+                          >
+                            Show in 3D
+                          </Link>
+                        </Button>
+                      )}
+                      {canWrite &&
+                        (b.module ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -247,7 +288,7 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                           >
                             Remove
                           </Button>
-                        ) : (
+                        ) : b.covered_by ? null : (
                           <span className="flex items-center gap-2">
                             {b.suggested_type && (
                               <Button
@@ -269,9 +310,8 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
                               {b.suggested_type ? "Other…" : "Install…"}
                             </Button>
                           </span>
-                        )}
-                      </div>
-                    )}
+                        ))}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -634,6 +674,7 @@ export function InstallModuleDialog({
           {mode !== "edit" && !fromStock && (
             <FormCombobox
               label="Module type"
+              required
               value={moduleTypeId}
               onChange={(v) => {
                 setModuleTypeId(v)

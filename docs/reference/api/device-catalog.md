@@ -40,7 +40,8 @@ the name adds several. `{1-24}` with curly brackets is refused.
 
 | Call | What it does |
 |---|---|
-| `GET /api/module-bays/?device=<id>` | Bays with their module, `suggested_modules` and `suggested_type` |
+| `GET /api/device-types/<id>/` | `model_3d_views` has the [views](../../dcim/model-packs/format.md#views) of the 3D model. A device has them in `model_3d_effective.views`, and `bays[].view` is the one that opens a bay |
+| `GET /api/module-bays/?device=<id>` | Bays with their module, `suggested_modules`, `suggested_type`, and `covered_by` when a wide module in another bay fills it |
 | `POST /api/modules/` | Installs a module |
 | `PATCH /api/modules/<id>/` | `module_bay_id` moves it, `module_type_id` replaces it |
 | `POST /api/modules/<id>/remove/` | Takes it out to stock or onto the device, see [Inventory & stock](../../dcim/stock.md) |
@@ -121,6 +122,7 @@ aux-ports:
 - `{vc_position:1}` in a name is read as `{position}`.
 - A front port names its rear port itself (`rear_port`, `rear_port_position`), or in `port-mappings`, which wins.
 - Rear and front ports also work in a module type's file.
+- `bay_width: 2` in a module type's file says how many bays the module fills, counting its own.
 - Aliases and merge keys are refused, and a number or date can have 100 characters.
 - A height that is more than the type's rack units is skipped and reported.
 

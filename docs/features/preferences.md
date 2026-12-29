@@ -38,7 +38,7 @@ A line from another tenant has the name of that tenant. Danbyte then asks before
 | Tab | What you can change |
 |---|---|
 | **Display** | Theme, tables, dates and times, maps, your table layouts |
-| **Profile** | Picture, working hours, which emails you get |
+| **Profile** | Picture, working hours, which emails you get, your Microsoft account for Teams |
 | **Menu** | The page that opens first, and the menu |
 | **Sign-in & keys** | Password, two-factor authentication, logins for devices, API tokens |
 

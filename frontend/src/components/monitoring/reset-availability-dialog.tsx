@@ -193,8 +193,6 @@ export function ResetAvailabilityDialog({
               </RadioGroup>
             </Field>
           )}
-          {/* Field + Input rather than FormText, which leaves the label's
-              required mark off. */}
           <Field label="Reason" required error={fieldErrors.reason}>
             <Input
               type="text"

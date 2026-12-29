@@ -19,6 +19,8 @@ vi.mock("@tanstack/react-router", async (orig) => ({
 }))
 vi.mock("@/lib/use-me", () => ({ useMe: () => ({ me: {} }) }))
 
+vi.mock("@/components/problems/badges", () => ({ ProblemMarker: () => null }))
+
 afterEach(cleanup)
 
 const app = {

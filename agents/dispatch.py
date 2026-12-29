@@ -23,13 +23,23 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from auth_api import rbac
 from auth_api.object_types import model_for
+from core.public_url import own_host
 from core.secret_fields import is_secret_field
 
 from . import write_types
 
 logger = logging.getLogger(__name__)
 
-_factory = APIRequestFactory()
+
+class _Factory(APIRequestFactory):
+    """Requests under a host of this installation. A list with a next page puts
+    the host in a link, and Django refuses the test client's made-up one."""
+
+    def _base_environ(self, **request):
+        return super()._base_environ(**{"HTTP_HOST": own_host(), **request})
+
+
+_factory = _Factory()
 
 # Keys never returned, whatever a serializer says. Credentials are already
 # write-only in the serializers; this is the belt to those braces, and it
@@ -45,6 +55,16 @@ class ToolError(Exception):
     """A refusal the assistant should read and act on."""
 
 
+class MissingTags(ToolError):
+    """A write names tags that aren't there."""
+
+    def __init__(self, names: list[str]):
+        self.names = names
+        super().__init__(
+            f"Nothing was saved. There is no tag called {', '.join(map(repr, names))}. "
+            "Make it with `create(type=\"tag\", payload={\"name\": ...})`, then do this again.")
+
+
 # ─── routing ────────────────────────────────────────────────────────────────
 
 # Every DRF router in the tree, with the path it is mounted under. The main
@@ -57,6 +77,8 @@ _ROUTER_MODULES = (
     ("backups/", "backups.api_urls"),
     ("scripts/", "scripting.api_urls"),
     ("", "blueprints.api_urls"),
+    ("oncall/", "oncall.urls"),
+    ("problems/", "problems.urls"),
 )
 
 
@@ -313,16 +335,11 @@ def _resolve_names(principal, filters: dict, settings_row) -> dict:
     return out
 
 
-# How many rows to pull before filtering in Python. Most list endpoints do
-# not filter server-side at all - the web app filters in the browser - so a
-# filter that is quietly ignored would hand the model the whole table and
-# invite it to invent the grouping. Fetch, match here, then cap.
-FETCH_CAP = 2000
-
-# The rows a by-name lookup reads. Many list endpoints ignore a `name=` filter,
-# so the lookup matches in Python over the rows it reads; it always read
-# 10,000, the API's page ceiling until #452 cut that to 2,000. The rows come in
-# pages of at most the API's cap now, so a lower cap never shortens a scan.
+# The rows a filter, a grouping or a by-name lookup reads. Many list endpoints
+# do not filter server-side, and one that is quietly ignored would hand the
+# model the whole table, so these match in Python over the rows they read. The
+# rows come in pages of at most the API's cap (#452), so a lower cap never
+# shortens a scan.
 SCAN_PAGE = 10000
 
 
@@ -352,20 +369,53 @@ def _list_rows(principal, viewset, prefix: str, params: dict, want: int):
     return 200, {**head, "results": rows[:want]}
 
 
+def _probes(key: str) -> tuple[str, ...]:
+    """The names a row may carry ``key`` under."""
+    return key, f"{key}_name", f"{key}_id", key.removesuffix("_id")
+
+
+def _bound(row: dict, key: str) -> tuple[str, bool] | None:
+    """``(field, is_least)`` for a key such as ``utilisation_pct_min``."""
+    for end, least in (("_min", True), ("__gte", True), ("_max", False), ("__lte", False)):
+        if key.endswith(end) and key not in row and key.removesuffix(end) in row:
+            return key.removesuffix(end), least
+    return None
+
+
+def _check_filters(rows: list, wanted: dict) -> None:
+    """Refuse a filter on what no row carries: left out, every row would read
+    as a match."""
+    if not rows:
+        return
+    unknown = [k for k in wanted
+               if not any(_bound(r, k) or any(p in r for p in _probes(k)) for r in rows)]
+    if unknown:
+        raise ToolError(
+            f"There is no {', '.join(unknown)} to filter on. "
+            f"There is: {', '.join(sorted(rows[0]))}. "
+            "For a number, add _min or _max to the name.")
+
+
 def _matches(row: dict, key: str, wanted) -> bool:
-    """Does this row satisfy ``key == wanted``, by id or by name?
+    """Does this row satisfy ``key == wanted``, by id or by name? Or reach
+    a ``_min`` and stay under a ``_max``.
 
     A row where the field exists but is empty does *not* match: asking for
     devices at Aalborg must not return the ones with no site at all.
     """
+    bound = _bound(row, key)
+    if bound:
+        field, least = bound
+        try:
+            value, limit = float(row[field]), float(wanted)
+        except (TypeError, ValueError):
+            return False
+        return value >= limit if least else value <= limit
     text = str(wanted).strip().lower()
-    probes = (key, f"{key}_name", f"{key}_id", key.removesuffix("_id"))
-    present = False
     candidates: list = []
-    for probe in probes:
+    for probe in _probes(key):
         if probe not in row:
             continue
-        present = True
         value = row[probe]
         if isinstance(value, dict):
             candidates += [value.get(k) for k in ("id", "name", "display", "address", "slug")]
@@ -377,10 +427,6 @@ def _matches(row: dict, key: str, wanted) -> bool:
                 )
         elif value is not None:
             candidates.append(value)
-    if not present:
-        # The serializer does not carry this field, so there is nothing to
-        # judge - leave the row and let the caller see it.
-        return True
     return any(str(c).strip().lower() == text for c in candidates if c is not None)
 
 
@@ -393,20 +439,27 @@ def list_objects(principal, slug: str, filters: dict, *, limit: int, cursor: int
     # Filters are matched here, not passed on. Most list endpoints ignore an
     # unknown parameter, and the ones that do read it raise on a value that
     # is not a UUID - so a filter by name used to surface as a crash.
-    fetch = min(max(limit + 1, 200), FETCH_CAP) if wanted else limit + 1
+    # Every row counts then: one past the rows read would be missing unnoticed.
+    want = SCAN_PAGE if wanted else min(cursor + limit + 1, SCAN_PAGE)
     # The list endpoints page by number, so ask for the rows up to the cursor
     # plus this batch and skip to the cursor here (#447), in pages the API's
     # cap allows (#452).
-    status, payload = _list_rows(principal, viewset, prefix, {}, min(cursor + fetch, SCAN_PAGE))
+    status, payload = _list_rows(principal, viewset, prefix, {}, want)
     _refuse(status, payload, slug=resolved, what="those filters")
-    rows = rows_of(payload)[cursor:]
+    rows = rows_of(payload)
+    every = count_of(payload, rows)
     note = ""
     if wanted:
         before = rows
+        _check_filters(rows, wanted)
         rows = [r for r in rows if all(_matches(r, k, v) for k, v in wanted.items())]
         if not rows and before:
             note = _emptied_by(before, filters or {}, wanted)
+        if every > want:
+            note = " ".join(filter(None, [note, (
+                f"Only {want} of {every} rows were read, so there can be more.")]))
     matched = len(rows)
+    rows = rows[cursor:]
     truncated = len(rows) > limit
     rows = rows[:limit]
     model = viewset.queryset.model
@@ -414,7 +467,7 @@ def list_objects(principal, slug: str, filters: dict, *, limit: int, cursor: int
         "type": resolved,
         "rows": [_with_url(clean(r, model), resolved) for r in rows],
         "returned": len(rows),
-        "total": matched if wanted else count_of(payload, rows),
+        "total": matched if wanted else every,
         "truncated": truncated,
         "next_cursor": (cursor + limit) if truncated else None,
     }
@@ -591,9 +644,71 @@ def _done(body, viewset, slug: str, what: str) -> dict:
             **proposal}
 
 
+# Types whose endpoint reads more from a write than its serializer names.
+_READS_MORE = frozenset({
+    "applicationflowrequirement", "certificate"})
+
+
+def _refuse_unsaved(principal, viewset, slug: str, action: str, payload) -> None:
+    """The API leaves out a field it does not take and answers with success,
+    and an assistant then says it was done. So it is told before the write."""
+    from rest_framework.request import Request
+
+    if not isinstance(payload, dict) or not payload:
+        return
+    view = viewset()
+    view.action, view.kwargs, view.format_kwarg = action, {}, None
+    view.request = Request(_factory.get("/"))
+    view.request.user, view.request.auth = principal.user, principal.token
+    try:
+        fields = view.get_serializer_class()().fields
+    except Exception:  # noqa: BLE001 - the write itself still checks the values
+        logger.warning("the fields of %s could not be read", slug, exc_info=True)
+        return
+    takes = {name for name, f in fields.items() if not f.read_only}
+    # A list the serializer reads from what was sent, though the field is for reading.
+    # And a slug is made from the name: sending one says nothing else.
+    takes |= {"rules", "redistributions", "slug"} & set(fields)
+    wrong = [k for k in payload if k not in takes
+             and (k in fields or slug not in _READS_MORE)]
+    if not wrong:
+        return
+    said = []
+    for key in wrong:
+        by_id = next((n for n in (f"{key}_id", f"{key}_ids", f"{key.removesuffix('s')}_ids")
+                      if n in takes), None)
+        said.append(f"{key} (use {by_id}, with the id)" if by_id else key)
+    raise ToolError(f"Nothing was saved. {slug} does not take: {', '.join(said)}. "
+                    "Call `explain` for the fields it takes.")
+
+
+def _tag_ids(principal, names, settings_row) -> list[str]:
+    """The ids of tags given by name or id."""
+    names = [names] if isinstance(names, str) else list(names or [])
+    names = [str(n.get("name") or n.get("id") or "") if isinstance(n, dict) else str(n)
+             for n in names]
+    if not names:
+        return []
+    _slug, prefix, viewset = resolve("tag", settings_row)
+    status, payload = _list_rows(principal, viewset, prefix, {}, SCAN_PAGE)
+    _refuse(status, payload, slug="tag", what="those names")
+    known: dict[str, str] = {}
+    for row in rows_of(payload):
+        for key in (row.get("slug"), row.get("name"), row.get("id")):
+            known[str(key).strip().lower()] = str(row["id"])
+    missing = [n for n in names if n.strip().lower() not in known]
+    if missing:
+        raise MissingTags(missing)
+    return list(dict.fromkeys(known[n.strip().lower()] for n in names))
+
+
 def create_object(principal, slug: str, payload: dict, *, settings_row=None) -> dict:
     resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
     _refuse_masked(payload, resolved)
+    if isinstance(payload, dict) and payload.get("tags") and "tag_ids" not in payload:
+        payload = {**payload, "tag_ids": _tag_ids(principal, payload["tags"], settings_row)}
+        del payload["tags"]
+    _refuse_unsaved(principal, viewset, resolved, "create", payload)
     request = _factory.post(f"/api/{prefix}/", payload or {}, format="json")
     status, body = _dispatch(principal, viewset, {"post": "create"}, request)
     _refuse(status, body, slug=resolved, what="that payload")
@@ -614,10 +729,31 @@ def post_action(principal, slug: str, action: str, payload: dict, *,
     return body
 
 
-def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None) -> dict:
+def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None,
+                  add_tags=None, remove_tags=None) -> dict:
+    """``add_tags`` and ``remove_tags`` are names; the other tags stay."""
     resolved, prefix, viewset = resolve_for_write(slug, settings_row, payload)
     _refuse_masked(payload, resolved)
+    if isinstance(payload, dict):
+        payload = dict(payload)
+        add_tags = payload.pop("add_tags", None) or add_tags
+        remove_tags = payload.pop("remove_tags", None) or remove_tags
+        if "tags" in payload:
+            raise ToolError("Nothing was saved. Tags are changed with `add_tags` and "
+                            "`remove_tags`, which take names and leave the other tags.")
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
+    if add_tags or remove_tags:
+        try:
+            remove = _tag_ids(principal, remove_tags, settings_row)
+        except MissingTags as exc:
+            raise ToolError("Nothing was saved. There is no tag called "
+                            f"{', '.join(map(repr, exc.names))} to remove.") from None
+        add = _tag_ids(principal, add_tags, settings_row)
+        now = get_object(principal, resolved, pk, settings_row=settings_row)["object"]
+        has = [str(t["id"]) for t in now.get("tags") or [] if isinstance(t, dict)]
+        payload = {**(payload or {}), "tag_ids": [
+            i for i in dict.fromkeys([*has, *add]) if i not in remove]}
+    _refuse_unsaved(principal, viewset, resolved, "partial_update", payload)
     request = _factory.patch(f"/api/{prefix}/{pk}/", payload or {}, format="json")
     status, body = _dispatch(
         principal, viewset, {"patch": "partial_update"}, request, pk=pk

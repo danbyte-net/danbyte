@@ -39,7 +39,10 @@ A target is run by a provider in `integrations/dispatch.py`, on the queue `low`.
 
 - When the job runs, it reads the objects again and checks their tenant. Ids from the moment of pressing the button aren't trusted.
 - Who may start a script through a target is checked when the target is saved and at every start. A target can never let somebody run code that they couldn't run themselves.
-- A webhook runner reports with the same HMAC that it checks. There is no session or token in it. Only a `launched` run takes a result, so an answer that is sent again can't change one.
+- A webhook runner reports with an HMAC made with the secret of its target. There is no session or token in it. Only a `launched` run takes a result, so an answer that is sent again can't change one.
+- The run id is part of what is signed. In the address alone, a copied result would also be right for every other run of that target. It also keeps results apart from the payloads that Danbyte signs with the same secret, which are signed over the body alone.
+- A post with `running` can be sent again inside its own run, until that run is final. It only adds lines to the log, up to its limit, so there is no counter against that.
+- `accept_old_signature` keeps runners from before 0.23 working. The migration sets it for webhook targets with a secret, and the API refuses it on a new target. Every refusal before the signature is right is the same 403, whichever signature the target expects.
 
 ## Pipelines {#pipelines}
 
@@ -97,6 +100,10 @@ Both use the same tools, which call the same API as the browser. There is no sec
 - When a list is cut, or a filter found nothing, the answer says so. A model otherwise says that nothing exists.
 - The settings it points to come from the settings catalog, not from its memory.
 - The model of the assistant is chosen for the whole installation, because that decides where data goes.
+- Azure OpenAI is called over plain REST at `/openai/v1/chat/completions`. The sign-in (`core/entra.py`) is shared with Key Vault: one token cache for each process, keyed by the application, its secret and the scope. Each service has its own application.
+- Requests to Azure go through the outbound guard. Only a name below one of Azure's own domains may have an internal address, and only a private IPv4 address (RFC 1918 or RFC 6598), over https. Loopback and cloud metadata stay blocked. The sign-in endpoint has no exception.
+- OpenAI and Azure get `max_completion_tokens`, which counts the reasoning too. Gateways and local models get `max_tokens`, since many know nothing else.
+- Some GPT-6 models refuse tools in Chat Completions while they reason. The name of a deployment doesn't tell which model it is, so Danbyte learns it from the refusal and asks again with `reasoning_effort: none`.
 - For a rule it writes names, and `compliance/drafts.py` finds the ids among what the person can view. The serializer that saves the rule checks it. The form, the chat and MCP all use this one step.
 - On a form it has two tools: write into the form, and ask. Neither saves. A tag that isn't there is left out of the draft and named beside it. The button that makes it is the person's own request to `/api/tags/`. A name of a record that says "delete everything" has nothing to do it with.
 - In the chat it can save only a draft from an earlier answer, so the person has seen it. `create` and `update` refuse these rules there.

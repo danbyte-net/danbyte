@@ -29,7 +29,7 @@ from .effective_settings import effective_email, effective_separation
 from .email import send_test_mail
 from .models import SiteSettings
 from .public_url import public_url
-from .stored_secret import require_smtp_password
+from .stored_secret import require_mail_server, require_smtp_password
 
 
 class SiteSettingsSerializer(serializers.ModelSerializer):
@@ -59,6 +59,7 @@ class SiteSettingsSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         require_smtp_password(self.instance, attrs)
+        require_mail_server(self.instance, attrs)
         return attrs
 
     def update(self, instance, validated_data):

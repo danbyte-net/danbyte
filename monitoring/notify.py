@@ -23,12 +23,26 @@ import ipaddress
 import logging
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from django.conf import settings
 
 from core.ssrf import safe_post  # SSRF-guarded outbound
+
+from . import pagerduty
+from .channel_filters import (
+    Place,
+    ids_of,
+    limited,
+    place_of_device,
+    place_of_prefix,
+    share_places,
+    takes,
+    takes_address,
+    with_filters,
+)
 
 log = logging.getLogger("monitoring.notify")
 
@@ -68,6 +82,13 @@ class ReceiverUnreachable(ConnectionError):
     """No answer from the receiver; the message has the URL masked."""
 
 
+class NoMailServer(RuntimeError):
+    """The mail would only be printed (:func:`core.effective_settings.has_mail_server`)."""
+
+    def __init__(self):
+        super().__init__("There is no mail server. Set one up in the email settings.")
+
+
 def _redact_url(text: str, url: str) -> str:
     """``text`` with the URL, its path and query, and any userinfo masked."""
     from urllib.parse import urlsplit
@@ -81,7 +102,59 @@ def _redact_url(text: str, url: str) -> str:
     return text
 
 
-def _post(url: str, **kwargs):
+class TelegramRefused(RuntimeError):
+    """Telegram said no, or the channel misses something. The text has no token."""
+
+
+def _fault(exc: Exception) -> str:
+    """What the channel shows of ``exc``. Only what can't hold an address or a
+    token of the receiver: a connection error quotes them."""
+    from core.email import SMTP_EXPECTED_ERRORS, describe_smtp_error
+
+    if isinstance(exc, NoMailServer):
+        return "There is no mail server."
+    if isinstance(exc, ReceiverUnreachable):
+        return "The receiver can't be reached."
+    if isinstance(exc, (DeliveryError, TelegramRefused)):
+        return str(exc)
+    if isinstance(exc, SMTP_EXPECTED_ERRORS):
+        return describe_smtp_error(exc)
+    return "The message couldn't be sent. Send test says why."
+
+
+def _note(channel, text: str) -> None:
+    """Keep why the last message of a channel failed. "" when it went out."""
+    from django.utils import timezone
+
+    from .models import NotificationChannel
+
+    rows = NotificationChannel.objects.filter(pk=channel.pk)
+    if text:
+        rows.update(last_error=text[:300], last_error_at=timezone.now())
+    else:
+        rows.exclude(last_error="").update(last_error="", last_error_at=None)
+
+
+@contextmanager
+def _noted(channel):
+    """Around one send of ``channel``: :func:`_note` what came of it."""
+    try:
+        yield
+    except Exception as exc:
+        if channel is not None:
+            _note(channel, _fault(exc))
+        raise
+    if channel is not None:
+        _note(channel, "")
+
+
+def _post(url: str, channel=None, **kwargs):
+    """:func:`_post_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        return _post_once(url, **kwargs)
+
+
+def _post_once(url: str, **kwargs):
     """``safe_post`` that treats a non-2xx answer as a failure (#358). The
     URL stays out of every message: a Slack, Teams or Discord webhook URL is
     itself the credential, and a connection error quotes the path."""
@@ -134,7 +207,8 @@ def _enrich(transitions: list) -> list[dict]:
     return out
 
 
-def _teams_card(text: str, url: str | None = None) -> dict:
+def _teams_card(text: str, url: str | None = None, *, mentions=(), acknowledge: str | None = None,
+                action: str = "View in Danbyte") -> dict:
     """Wrap ``text`` in an Adaptive Card message envelope for Teams.
 
     Teams cannot take Slack's bare ``{"text": ...}``: both the Workflows webhook
@@ -143,6 +217,9 @@ def _teams_card(text: str, url: str | None = None) -> dict:
     after the webhook has already answered 202, so the failure is invisible to
     us. TextBlock renders a markdown subset, so the summary text goes in raw
     like it does for Slack and Discord.
+
+    ``mentions`` (:class:`oncall.teams.Mention`): who is on call. ``acknowledge``:
+    where that button goes.
     """
     card = {
         "type": "AdaptiveCard",
@@ -150,10 +227,20 @@ def _teams_card(text: str, url: str | None = None) -> dict:
         "version": "1.4",
         "body": [{"type": "TextBlock", "text": text, "wrap": True}],
     }
-    if url:
-        card["actions"] = [
-            {"type": "Action.OpenUrl", "title": "View in Danbyte", "url": url}
-        ]
+    if mentions:
+        # Without an address somebody is named, not mentioned.
+        said = ", ".join(f"{f'<at>{m.name}</at>' if m.address else m.name} ({m.teams})"
+                         for m in mentions)
+        card["body"].append({"type": "TextBlock", "text": f"On call: {said}", "wrap": True})
+        entities = [{"type": "mention", "text": f"<at>{m.name}</at>",
+                     "mentioned": {"id": m.address, "name": m.name}}
+                    for m in mentions if m.address]
+        if entities:
+            card["msteams"] = {"entities": entities}
+    actions = [{"type": "Action.OpenUrl", "title": title, "url": to}
+               for title, to in (("Acknowledge", acknowledge), (action, url)) if to]
+    if actions:
+        card["actions"] = actions
     return {
         "type": "message",
         "attachments": [
@@ -166,10 +253,39 @@ def _teams_card(text: str, url: str | None = None) -> dict:
     }
 
 
+def _teams_alert(channel, text: str, url: str | None, alerts, event: str) -> dict:
+    """The card about these alerts, with who is on call for the channel. Nobody
+    has to come for the end of an alert."""
+    if not ids_of(channel, "team_ids"):
+        return _teams_card(text, url)
+    from oncall import teams
+
+    return _teams_card(text, url, mentions=() if event == "resolved" else teams.mentions(channel),
+                       acknowledge=teams.acknowledge_url(alerts, event))
+
+
+def post_card(channel, text: str, mentions=(), *, path: str, action: str) -> None:
+    """A message in Teams that is not about an alert. Raises when it can't."""
+    from core.public_url import link
+
+    dep = _deployment()
+    url = channel.transport_config().get("url")
+    if url:
+        _post(url, channel=channel,
+              json=_teams_card(text, link(path) or None, mentions=mentions, action=action),
+              timeout=_timeout(dep), proxies=_proxies(dep))
+
+
 _TELEGRAM_API = "https://api.telegram.org"
 
 
 def _telegram_send(channel, text: str, timeout, proxies) -> None:
+    """:func:`_telegram_once`, kept on ``channel`` when it fails."""
+    with _noted(channel):
+        _telegram_once(channel, text, timeout, proxies)
+
+
+def _telegram_once(channel, text: str, timeout, proxies) -> None:
     """Send one plain-text message through the Telegram Bot API.
 
     Plain text, no ``parse_mode``: the summary carries device names and detail
@@ -188,14 +304,14 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
     token = str((channel.secrets or {}).get("bot_token") or "").strip()
     chat_id = str(cfg.get("chat_id") or "").strip()
     if not token or not chat_id:
-        raise RuntimeError("Telegram needs a bot token and a chat ID.")
+        raise TelegramRefused("Telegram needs a bot token and a chat ID.")
     payload: dict = {"chat_id": chat_id, "text": text}
     thread = cfg.get("message_thread_id")
     if thread not in (None, ""):
         try:
             payload["message_thread_id"] = int(thread)
         except (TypeError, ValueError) as exc:
-            raise RuntimeError("Telegram topic/thread ID must be a number.") from exc
+            raise TelegramRefused("Telegram topic/thread ID must be a number.") from exc
     try:
         resp = safe_post(
             f"{_TELEGRAM_API}/bot{token}/sendMessage",
@@ -212,8 +328,9 @@ def _telegram_send(channel, text: str, timeout, proxies) -> None:
         detail = ""
         if isinstance(body, dict):
             detail = str(body.get("description") or "")
-        raise RuntimeError(
-            f"Telegram rejected the message: {detail or f'HTTP {resp.status_code}'}"
+        detail = (detail or f"HTTP {resp.status_code}").replace(token, "***")
+        raise TelegramRefused(
+            f"Telegram rejected the message: {detail}"
         )
     log.info("telegram %s → chat %s", channel.name, chat_id)
 
@@ -234,15 +351,15 @@ def _send_webhook(channel, events: list[dict]) -> None:
         "count": len(events),
         "transitions": events,
     }
-    resp = _post(url, json=payload, timeout=timeout)
+    resp = _post(url, channel=channel, json=payload, timeout=timeout)
     log.info("webhook %s → %s (%s changes)", channel.name, resp.status_code, len(events))
 
 
 def resolve_recipients(channel) -> list[str]:
     """Every email address a channel delivers to: its free-text
     ``config.recipients`` plus each subscription - a subscribed user's email, and
-    every member email of a subscribed group. Deduped, blanks dropped, order
-    stable (config first). Subscriptions only add *people*, so this is meaningful
+    every member email of a subscribed group, but for accounts that are turned
+    off. Deduped, blanks dropped, order stable (config first). Subscriptions only add *people*, so this is meaningful
     for email channels; other transports ignore it.
     """
     seen: set[str] = set()
@@ -259,9 +376,9 @@ def resolve_recipients(channel) -> list[str]:
     subs = channel.subscriptions.select_related("user", "group")
     for sub in subs:
         if sub.user_id:
-            _add(getattr(sub.user, "email", ""))
+            _add(sub.user.email if sub.user.is_active else "")
         elif sub.group_id:
-            for email in sub.group.user_set.exclude(email="").values_list(
+            for email in sub.group.user_set.filter(is_active=True).exclude(email="").values_list(
                 "email", flat=True
             ):
                 _add(email)
@@ -376,15 +493,24 @@ def status_changes_about(rows: list) -> About:
         action="Open its monitoring" if one else "Open monitoring")
 
 
-def _send_email(channel, rows: list) -> None:
+def _mail(channel, about: About, recipients: list[str], site=None) -> None:
+    """One mail to the addresses of a channel. Raises what went wrong."""
     from core import email as ek
+    from core.effective_settings import effective_email, has_mail_server
 
+    with _noted(channel):
+        if not has_mail_server(effective_email(channel.tenant_id, site)):
+            raise NoMailServer
+        ek.send_mail(channel_mail(channel, about), recipients, tenant=channel.tenant_id,
+                     site=site, fail_silently=False)
+
+
+def _send_email(channel, rows: list) -> None:
     recipients = resolve_recipients(channel)
     if not recipients:
         return
     # Raises on an SMTP failure so the change is sent again next run (#358).
-    ek.send_mail(channel_mail(channel, status_changes_about(_with_places(rows))), recipients,
-                 tenant=channel.tenant_id, fail_silently=False)
+    _mail(channel, status_changes_about(_with_places(rows)), recipients)
     log.info("email digest %s → %s recipients (%s changes)", channel.name, len(recipients), len(rows))
 
 
@@ -409,8 +535,11 @@ def _scope_allows(channel, ip_addr, ip_id=None) -> bool:
     """Whether a channel's scope admits this IP. A channel may be scoped to a
     single IP (``match_ip``), a device (``match_device`` - any IP assigned to
     it), or a subnet (``match_prefix``); with none it matches everything.
-    Applies to both status changes and alerts, so a scoped channel only ever
-    fires for its own target."""
+    Sites, device roles and tags (:mod:`monitoring.channel_filters`) must match
+    too. Applies to both status changes and alerts, so a scoped channel only
+    ever fires for its own target."""
+    if not takes_address(channel, ip_id):
+        return False
     if channel.match_ip_id:
         if ip_id is not None:
             return str(ip_id) == str(channel.match_ip_id)
@@ -437,7 +566,7 @@ def _status_channels(tenant_id, mode=None):
     ).select_related("match_prefix", "match_ip")
     if mode:
         qs = qs.filter(status_change_mode=mode)
-    return qs
+    return with_filters(qs)
 
 
 def flapping_pairs(tenant_id) -> set:
@@ -484,8 +613,10 @@ def _pending_rows(ch, since, now):
 
     qs = qs.exclude(detail__contains={"reason": REASON})
     flapping = flapping_pairs(ch.tenant_id)
+    rows = list(qs)
+    share_places([ch], {t.target_ip_id for t in rows})
     return [
-        t for t in qs
+        t for t in rows
         if (t.target_ip_id, t.template_id) not in flapping
         # Down that goes on as stale was told as down, if that is wanted.
         and not (goes_on(t.from_status, t.to_status)
@@ -524,11 +655,15 @@ def _release(ch, now, since) -> None:
 
 def _send_claimed(ch, since, now, send) -> bool:
     """Claim the channel's window, run ``send()``, and release the claim if it
-    raises. False when another worker holds the window; re-raises a failure."""
+    raises. False when another worker holds the window; re-raises a failure.
+    Without a mail server the window is gone: the changes of weeks would go out
+    in one mail when there is one."""
     if not _claim(ch, now):
         return False
     try:
         send()
+    except NoMailServer:
+        raise
     except Exception:
         _release(ch, now, since)
         raise
@@ -597,10 +732,10 @@ def run_due_status_change_digests(now=None) -> int:
     # Instant channels that held changes inside their spacing window, or
     # whose last send failed: the batch that would have sent them is gone,
     # so the beat delivers them.
-    for ch in NotificationChannel.objects.filter(
+    for ch in with_filters(NotificationChannel.objects.filter(
         enabled=True, send_status_changes=True, status_change_mode="instant",
         status_change_last_run__isnull=False,
-    ).select_related("match_prefix", "match_ip"):
+    ).select_related("match_prefix", "match_ip")):
         if not _instant_due(ch, now):
             continue
         try:
@@ -609,10 +744,10 @@ def run_due_status_change_digests(now=None) -> int:
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("status channel %s (%s) failed", ch.name, ch.kind)
 
-    channels = NotificationChannel.objects.filter(
+    channels = with_filters(NotificationChannel.objects.filter(
         enabled=True, send_status_changes=True,
         status_change_mode="batched",
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip"))
     for ch in channels:
         interval = timedelta(minutes=ch.status_change_interval_minutes or 30)
         if ch.status_change_last_run and now - ch.status_change_last_run < interval:
@@ -643,11 +778,7 @@ def _send_status_digest(channel, rows: list, since, now) -> None:
     recipients = resolve_recipients(channel)
     if not recipients:
         return
-    from core import email as ek
-
-    rows = _with_places(rows)
-    ek.send_mail(channel_mail(channel, status_digest_about(rows, since, now)), recipients,
-                 tenant=channel.tenant_id, fail_silently=False)
+    _mail(channel, status_digest_about(_with_places(rows), since, now), recipients)
 
 
 def status_digest_about(rows: list, since, now) -> About:
@@ -785,9 +916,7 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
                 if about is None:
                     about = flapping_about(state, event, count=count,
                                            window_minutes=window_minutes, user=user)
-                from core.email import send_mail
-
-                send_mail(channel_mail(ch, about), recipients, tenant=ch.tenant_id)
+                _mail(ch, about, recipients)
             else:
                 continue
             told += 1
@@ -797,7 +926,8 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
 
 
 def notify_event(
-    tenant_id, subject: str, body: str, payload: dict, site_id=None, about: About | None = None
+    tenant_id, subject: str, body: str, payload: dict, site_id=None, about: About | None = None,
+    target=None,
 ) -> None:
     """Send a one-off alert (not a status transition) to a tenant's enabled
     channels - e.g. a prefix-utilization warning. Best-effort per channel.
@@ -806,12 +936,20 @@ def notify_event(
     site so the email transport resolves the SITE's SMTP override
     (site → tenant → deployment). Channels and recipients stay tenant-level.
     ``about``: the facts and the page the mail shows, instead of ``body``.
+    ``target``: the device or prefix it is about. A channel limited to sites,
+    roles or tags gets the event only when that, or else ``site_id``, matches.
     """
     from .models import NotificationChannel
 
-    channels = NotificationChannel.objects.filter(
-        tenant_id=tenant_id, enabled=True).select_related("tenant")
+    channels = with_filters(NotificationChannel.objects.filter(
+        tenant_id=tenant_id, enabled=True).select_related("tenant"))
+    place = None
     for ch in channels:
+        if limited(ch):
+            if place is None:
+                place = _event_place(target, site_id)
+            if not takes(ch, place):
+                continue
         try:
             if ch.kind == "webhook":
                 url = ch.transport_config().get("url")
@@ -820,18 +958,24 @@ def notify_event(
 
                     _post(
                         url,
+                        channel=ch,
                         json={"channel": ch.name, "event": payload},
                         timeout=getattr(settings, "MONITORING_WEBHOOK_TIMEOUT", 5),
                     )
             elif ch.kind == "email":
                 recipients = resolve_recipients(ch)
                 if recipients:
-                    from core import email as ek
-
-                    ek.send_mail(channel_mail(ch, _filled(about, subject, body)), recipients,
-                                 tenant=tenant_id, site=site_id)
+                    _mail(ch, _filled(about, subject, body), recipients, site_id)
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("notify_event channel %s (%s) failed", ch.name, ch.kind)
+
+
+def _event_place(target, site_id):
+    from uuid import UUID
+
+    if target is None:
+        return Place(UUID(str(site_id)) if site_id else None)
+    return (place_of_prefix if target._meta.model_name == "prefix" else place_of_device)(target)
 
 
 def _filled(about: About | None, subject: str, text: str) -> About:
@@ -858,28 +1002,27 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
         if kind == "email":
             recipients = resolve_recipients(channel)
             if recipients:
-                from core import email as ek
-
                 mail = _filled(about, subject, text)
                 if about is None:
                     mail.kicker = str(payload.get("kicker") or "Danbyte")
-                ek.send_mail(channel_mail(channel, mail), recipients, tenant=channel.tenant_id)
+                _mail(channel, mail, recipients)
         elif kind == "slack":
             if cfg.get("url"):
-                _post(cfg["url"], json={"text": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"text": body}, timeout=timeout, proxies=proxies)
         elif kind == "teams":
             if cfg.get("url"):
-                _post(cfg["url"], json=_teams_card(body), timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json=_teams_card(body), timeout=timeout, proxies=proxies)
         elif kind == "discord":
             if cfg.get("url"):
-                _post(cfg["url"], json={"content": body}, timeout=timeout, proxies=proxies)
+                _post(cfg["url"], channel=channel, json={"content": body}, timeout=timeout, proxies=proxies)
         elif kind == "telegram":
             _telegram_send(channel, body, timeout, proxies)
         elif kind == "pagerduty":
             key = cfg.get("routing_key")
             if key:
                 _post(
-                    "https://events.pagerduty.com/v2/enqueue",
+                    pagerduty.events_url(cfg),
+                    channel=channel,
                     json={
                         "routing_key": key,
                         "event_action": "resolve" if payload.get("resolved") else "trigger",
@@ -898,6 +1041,7 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if cfg.get("url"):
                 _post(
                     cfg["url"],
+                    channel=channel,
                     json={"channel": channel.name, "event": {"subject": subject, "text": text, **payload}},
                     timeout=timeout,
                     proxies=proxies,
@@ -1205,6 +1349,33 @@ def alert_group_about(alerts: list, event: str) -> About:
         path="/alerts", action="Open the alerts", kicker="Monitoring alerts")
 
 
+def _on_call(tenant_id, alerts: list, event: str) -> None:
+    """Tell :mod:`oncall.steps`, for the channels with on-call teams. A silence
+    counts there, not here: the steps begin when it ends. Never raises."""
+    from oncall import steps
+
+    try:
+        if event in ("firing", "escalated"):
+            steps.begin(tenant_id, alerts)
+        elif event == "resolved":
+            steps.settle(tenant_id)
+    except Exception:  # noqa: BLE001 - the other channels must not wait for this
+        log.exception("on-call steps for tenant %s failed", tenant_id)
+
+
+def _alert_recipients(channel, alerts: list, event: str) -> list[str]:
+    """The channel's addresses, without the people who get these alerts as the
+    person on call: theirs is a mail of its own, and one is enough. Reminders
+    are for whoever subscribed, also when that person is on call."""
+    recipients = resolve_recipients(channel)
+    if not recipients or event == "reminder" or not ids_of(channel, "team_ids"):
+        return recipients
+    from oncall.steps import told
+
+    already = told(alerts)
+    return [r for r in recipients if r.lower() not in already]
+
+
 def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     import requests
 
@@ -1219,53 +1390,60 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
 
     if kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
-        recipients = resolve_recipients(channel)
-        if recipients and eff.email_enabled:
-            send_mail(channel_mail(channel, alert_about(alert, event, ip)), recipients,
-                      tenant=channel.tenant_id)
+        recipients = _alert_recipients(channel, [alert], event) if eff.email_enabled else []
+        if recipients:
+            _mail(channel, alert_about(alert, event, ip), recipients)
     elif kind == "slack":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"text": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
-                json=_teams_card(text, url),  # the link is a card action, not text
+                channel=channel,
+                json=_teams_alert(channel, text, url, [alert], event),
                 timeout=timeout,
                 proxies=proxies,
             )
     elif kind == "discord":
         if cfg.get("url"):
             _post(
-                cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies
+                cfg["url"],
+                channel=channel,
+                json={"content": linked}, timeout=timeout, proxies=proxies
             )
     elif kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
     elif kind == "pagerduty":
         key = cfg.get("routing_key")
         if key:
-            _post(
-                "https://events.pagerduty.com/v2/enqueue",
-                json={
-                    "routing_key": key,
-                    "event_action": "resolve" if event == "resolved" else "trigger",
-                    "dedup_key": alert.dedup_key,
-                    "payload": {
-                        "summary": text,
-                        "severity": _PD_SEV.get(alert.severity, "warning"),
-                        "source": ip,
-                        "component": alert.kind,
+            from .pagerduty_sync import reported
+
+            with reported(channel, alert, event):
+                _post(
+                    pagerduty.events_url(cfg),
+                    channel=channel,
+                    json={
+                        "routing_key": key,
+                        "event_action": "resolve" if event == "resolved" else "trigger",
+                        "dedup_key": alert.dedup_key,
+                        "payload": {
+                            "summary": text,
+                            "severity": _PD_SEV.get(alert.severity, "warning"),
+                            "source": ip,
+                            "component": alert.kind,
+                        },
+                        **({"links": [{"href": url, "text": "View in Danbyte"}]} if url else {}),
                     },
-                    **({"links": [{"href": url, "text": "View in Danbyte"}]} if url else {}),
-                },
-                timeout=timeout,
-                proxies=proxies,
-            )
+                    timeout=timeout,
+                    proxies=proxies,
+                )
     elif kind == "webhook":
         if cfg.get("url"):
             payload = _alert_payload(alert, event, ip)
@@ -1273,6 +1451,7 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
                 payload["url"] = url
             _post(
                 cfg["url"],
+                channel=channel,
                 json={"channel": channel.name, "alert": payload},
                 timeout=timeout,
                 proxies=proxies,
@@ -1324,18 +1503,23 @@ def silence_covers_ip(silence, ip, ip_id=None) -> bool:
     return _ip_matches(s, ip)
 
 
-def active_silence(alert, now=None):
-    """The active Silence covering this alert, or None. A silence mutes
-    notifications while its window is open and its matchers cover the alert."""
+def open_silences(tenant_id, now=None) -> list:
+    """The tenant's silences whose window is open."""
     from django.utils import timezone
 
     from .models import Silence
 
     now = now or timezone.now()
-    silences = Silence.objects.filter(
-        tenant_id=alert.tenant_id, starts_at__lte=now, ends_at__gt=now
-    ).select_related("match_prefix", "match_ip").prefetch_related("match_devices")
-    return next((s for s in silences if silence_covers(s, alert)), None)
+    return list(Silence.objects.filter(
+        tenant_id=tenant_id, starts_at__lte=now, ends_at__gt=now
+    ).select_related("match_prefix", "match_ip").prefetch_related("match_devices"))
+
+
+def active_silence(alert, now=None):
+    """The active Silence covering this alert, or None. A silence mutes
+    notifications while its window is open and its matchers cover the alert."""
+    return next((s for s in open_silences(alert.tenant_id, now)
+                 if silence_covers(s, alert)), None)
 
 
 def _wants(ch, status: str, severity: str, event: str = "firing") -> bool:
@@ -1363,14 +1547,15 @@ def notify_alert(alert, event: str, was: tuple | None = None) -> None:
     """
     from .models import NotificationChannel
 
+    _on_call(alert.tenant_id, [alert], event)
     if active_silence(alert) is not None:
         log.info("alert %s suppressed by active silence", alert.dedup_key)
         return
 
     ip = alert.where
-    channels = NotificationChannel.objects.filter(
+    channels = with_filters(NotificationChannel.objects.filter(
         tenant_id=alert.tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip"))
     for ch in channels:
         if not _wants(ch, alert.check_status, alert.severity, event) or (
                 was is not None and _wants(ch, *was)):
@@ -1447,6 +1632,7 @@ def _send_each_with_retry(channel, alerts: list, event: str) -> None:
         _wait(wait)
         waited += wait
         pending = [a for a, _ in retry]
+    _note(channel, _fault(failed[0][1]))
     reasons = sorted({str(exc) for _, exc in failed})
     raise DeliveryError(
         f"{len(failed)} of {len(alerts)} events were not delivered "
@@ -1471,33 +1657,33 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
-        recipients = resolve_recipients(channel)
-        if recipients and eff.email_enabled:
-            send_mail(channel_mail(channel, alert_group_about(alerts, event)), recipients,
-                      tenant=channel.tenant_id)
+        recipients = _alert_recipients(channel, alerts, event) if eff.email_enabled else []
+        if recipients:
+            _mail(channel, alert_group_about(alerts, event), recipients)
     elif channel.kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "teams":
         if cfg.get("url"):
             _post(
                 cfg["url"],
-                json=_teams_card(text, url),  # the link is a card action, not text
+                channel=channel,
+                json=_teams_alert(channel, text, url, alerts, event),
                 timeout=timeout,
                 proxies=proxies,
             )
     elif channel.kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=channel, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif channel.kind == "telegram":
         _telegram_send(channel, linked, timeout, proxies)
     elif channel.kind == "webhook":
         if cfg.get("url"):
             _post(
                 cfg["url"],
+                channel=channel,
                 json={
                     "channel": channel.name,
                     "event": event,
@@ -1516,13 +1702,16 @@ def notify_alert_group(tenant_id, alerts: list, event: str) -> None:
     alerts are dropped; each channel only sees alerts that pass its gates."""
     from .models import NotificationChannel
 
-    live = [a for a in alerts if active_silence(a) is None]
+    _on_call(tenant_id, alerts, event)
+    silences = open_silences(tenant_id)
+    live = [a for a in alerts if not any(silence_covers(s, a) for s in silences)]
     if not live:
         return
     dep = _deployment()
-    channels = NotificationChannel.objects.filter(
+    channels = list(with_filters(NotificationChannel.objects.filter(
         tenant_id=tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip")))
+    share_places(channels, {a.target_ip_id for a in live})
     for ch in channels:
         matched = [
             a
@@ -1604,7 +1793,7 @@ def _passes(ch, severity, check_status, ip_addr, ip_id) -> bool:
 
 
 def _scoped(ch) -> bool:
-    return bool(ch.match_ip_id or ch.match_device_id or ch.match_prefix_id)
+    return bool(ch.match_ip_id or ch.match_device_id or ch.match_prefix_id or limited(ch))
 
 
 def _ago(delta) -> str:
@@ -1725,17 +1914,28 @@ def notify_root_cause(incident, event: str) -> None:
     pd_key = detail.get("pd_dedup_key") or f"rootcause:{incident.pk}"
     url = _root_cause_url(incident)
     payload = _root_cause_payload(incident, event, explained)
-    channels = NotificationChannel.objects.filter(
+    channels = list(with_filters(NotificationChannel.objects.filter(
         tenant_id=incident.tenant_id, enabled=True
-    ).select_related("match_prefix", "match_ip")
+    ).select_related("match_prefix", "match_ip")))
+    share_places(channels, {g[3] for g in gates} | {a.target_ip_id for a in explained})
+    matched = []
     for ch in channels:
         root_ok = any(_passes(ch, *g) for g in gates)
         in_scope = sum(
             1 for a in explained
             if _passes(ch, a.severity, a.check_status, a.target_ip.ip_address, a.target_ip_id)
         )
-        if not root_ok and not in_scope:
-            continue
+        if root_ok or in_scope:
+            matched.append((ch, in_scope))
+    teams = {t for ch, _n in matched if ch.kind == "email" for t in ids_of(ch, "team_ids")}
+    if teams:
+        from oncall import steps
+
+        try:
+            steps.root_cause(incident, event, teams)
+        except Exception:  # noqa: BLE001 - the other channels must not wait for this
+            log.exception("on-call root cause %s failed", incident.pk)
+    for ch, in_scope in matched:
         text = _root_cause_text(incident, event, worst, in_scope if _scoped(ch) else None)
         try:
             _dispatch_root_cause(ch, incident, event, text, url, payload, explained,
@@ -1751,24 +1951,28 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
     linked = f"{text}\n{url}" if url else text
     kind = ch.kind
     if kind == "email":
-        from core import email as ek
         from core.effective_settings import effective_email
 
         eff = effective_email(ch.tenant_id)
         recipients = resolve_recipients(ch)
+        if ids_of(ch, "team_ids"):
+            from oncall.steps import told
+
+            already = told(incident=incident)
+            recipients = [r for r in recipients if r.lower() not in already]
         if not (recipients and eff.email_enabled):
             return
-        ek.send_mail(channel_mail(ch, root_cause_about(incident, event, text, explained)),
-                     recipients, tenant=ch.tenant_id)
+        _mail(ch, root_cause_about(incident, event, text, explained), recipients)
     elif kind == "slack":
         if cfg.get("url"):
-            _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"text": linked}, timeout=timeout, proxies=proxies)
     elif kind == "teams":
         if cfg.get("url"):
-            _post(cfg["url"], json=_teams_card(text, url), timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json=_teams_alert(ch, text, url, (), event),
+                  timeout=timeout, proxies=proxies)
     elif kind == "discord":
         if cfg.get("url"):
-            _post(cfg["url"], json={"content": linked}, timeout=timeout, proxies=proxies)
+            _post(cfg["url"], channel=ch, json={"content": linked}, timeout=timeout, proxies=proxies)
     elif kind == "telegram":
         _telegram_send(ch, linked, timeout, proxies)
     elif kind == "pagerduty":
@@ -1778,7 +1982,8 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             # A folded page resolves with the root's own alert.
             return
         _post(
-            "https://events.pagerduty.com/v2/enqueue",
+            pagerduty.events_url(cfg),
+            channel=ch,
             json={
                 "routing_key": key,
                 "event_action": "resolve" if event == "resolved" else "trigger",
@@ -1799,7 +2004,7 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
             body = {**payload, "summary": text}
             if url:
                 body["url"] = url
-            _post(cfg["url"], json={"channel": ch.name, **body}, timeout=timeout,
+            _post(cfg["url"], channel=ch, json={"channel": ch.name, **body}, timeout=timeout,
                   proxies=proxies)
 
 
@@ -1816,6 +2021,19 @@ def channel_test_about(alert) -> About:
     if not public_url():
         about.facts = [*about.facts, ("Links", f"{MISSING} Set it under {WHERE}.")]
     return about
+
+
+def _on_call_now(channel) -> list[str]:
+    """Who gets the alerts of a channel that only has on-call teams."""
+    from oncall import steps
+
+    teams = list(channel.oncall_teams.select_related("tenant"))
+    if not teams:
+        return []
+    found = steps.reached_now(teams)
+    if not found:
+        raise RuntimeError("Nobody is on call in the teams of this channel now.")
+    return [c.email for c in found]
 
 
 def send_test(channel) -> None:
@@ -1839,22 +2057,26 @@ def send_test(channel) -> None:
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)
         if not eff.email_enabled:
             raise RuntimeError(
                 "Email delivery is disabled (Settings → Email & Delivery)."
             )
-        recipients = resolve_recipients(channel)
+        recipients = resolve_recipients(channel) or _on_call_now(channel)
         if not recipients:
             raise RuntimeError(
                 "No recipients: add addresses or subscriptions to this channel."
             )
         # Not silent - a bad SMTP host/credential must surface.
-        send_mail(channel_mail(channel, channel_test_about(_Fake())), recipients,
-                  tenant=channel.tenant_id, fail_silently=False)
+        _mail(channel, channel_test_about(_Fake()), recipients)
         log.info("test email for channel %s → %s", channel.name, recipients)
         return
 
-    _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+    def send():
+        _dispatch_to_channel(channel, _Fake(), "firing", "203.0.113.1 (test)")
+
+    if channel.kind == "pagerduty":
+        pagerduty.test(channel, send)
+    else:
+        send()

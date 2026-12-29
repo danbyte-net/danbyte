@@ -806,6 +806,20 @@ When a check that goes up and down counts as flapping.
 
 More: [Flapping](../monitoring/alerts.md#flapping).
 
+### On-call {#monitoring-oncall}
+
+**Settings → Monitoring → Alerts → On-call**  
+Level: tenant. Who: administrators of the tenant.
+
+The badge appears when the tenant has an on-call team, for people who may view teams.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Show On-call in the top bar** |  | On |
+| **Hide it when nobody is on call** |  | Off |
+
+More: [The badge in the top bar](../monitoring/on-call.md#the-badge-in-the-top-bar).
+
 ### Certificates {#monitoring-certificates}
 
 **Settings → Monitoring → Alerts → Certificates**  
@@ -1063,6 +1077,17 @@ Level: tenant. Who: administrators of the tenant.
 
 More: [Datalix sync](../features/virt-datalix.md).
 
+### Azure sync {#integrations-azure}
+
+**Settings → Integrations → Integrations → Azure sync**  
+Level: tenant. Who: administrators of the tenant.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **On** | Import virtual networks as prefixes, and virtual machines with their addresses. | Off |
+
+More: [Microsoft Azure](../features/virt-azure.md).
+
 ### DHCP sync {#integrations-dhcp}
 
 **Settings → Integrations → Integrations → DHCP sync**  
@@ -1193,13 +1218,24 @@ The model behind the chat. It decides where your data goes, so it is set for all
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Provider** | Anthropic, OpenAI-compatible or a local model. | None |
+| **Provider** | Anthropic, OpenAI-compatible, Azure OpenAI or a local model. | None |
 | **Model** |  | Empty |
-| **Server address** | For a gateway or a local model. **Endpoint** with some providers. | Empty |
+| **Server address** | For a gateway, a local model or Azure. | Empty |
 | **API key** | Stored encrypted, never shown again. | Empty |
-| **Check the TLS certificate** |  | On |
+| **Check the TLS certificate** | Azure is always checked, so the switch isn't there. | On |
 
-More: [Turning it on](../features/assistant.md#turning-it-on).
+Only for **Azure OpenAI**:
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Deployment name** | The name you gave the model in Azure. | Empty |
+| **Sign-in** | **Entra ID** signs in as an application. **API key** uses a key of the resource. | Entra ID |
+| **Directory (tenant) ID** | The directory of the application. | Empty |
+| **Application (client) ID** | The application Danbyte signs in as. | Empty |
+| **Client secret** | Its value, not its ID. Stored encrypted, never shown again. | Empty |
+| **Sign-in endpoint** | Empty uses the public Azure cloud. | Empty |
+
+More: [Turning it on](../features/assistant.md#turning-it-on) and [Azure OpenAI](../features/assistant.md#azure).
 
 ### Plugins {#integrations-plugins}
 
@@ -1624,8 +1660,31 @@ Which emails you get about tasks.
 | **Change sets** | One waits for your approval, or yours is approved or sent back. | On |
 | **Site changes** | Sites you look after, all sites you can change, or never. | Sites you look after |
 | **Deliveries** | To or from a site you look after, also when late. | On |
+| **Problems** | The team answers your report, or a note mentions you. | On |
 
 More: [Personal emails, the bell & @mentions](../features/planning/boards.md#personal-emails-the-bell-mentions).
+
+### Microsoft Teams {#prefs-teams}
+
+**Preferences → Profile → Microsoft Teams**  
+Level: you. Who: every user.
+
+Whom Teams mentions when you are on call.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Microsoft account** | The address you sign in to Teams with. Only needed when it is not your email address. | Empty |
+
+More: [Microsoft Teams](../monitoring/notifications.md#microsoft-teams).
+
+### On-call calendar {#prefs-oncall-calendar}
+
+**Preferences → Profile → On-call calendar**  
+Level: you. Who: everybody who may see on-call teams.
+
+Make a link that shows your turns in Outlook, Google Calendar or Apple Calendar, make a new one, or remove it.
+
+More: [In your own calendar](../monitoring/on-call.md#calendar).
 
 ### Navigation {#prefs-navigation}
 

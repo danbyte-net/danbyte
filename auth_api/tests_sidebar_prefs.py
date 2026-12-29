@@ -165,6 +165,14 @@ class SidebarPrefEndpointTests(APITestCase):
         r = self.client.put("/api/me/prefs/", {"menu_spacing": "comfortable"}, format="json")
         self.assertEqual(spacing(r), "comfortable")
 
+    def test_on_call_view(self):
+        self._login(self._member("m"))
+        self.assertIsNone(self.client.get("/api/me/prefs/").json()["values"]["on_call_view"])
+        for value, status in (("cards", 400), (["grid"], 400), ("list", 200), (None, 200)):
+            with self.subTest(value=value):
+                r = self.client.put("/api/me/prefs/", {"on_call_view": value}, format="json")
+                self.assertEqual(r.status_code, status)
+
     def test_menu_style_and_floating_filters(self):
         self._login(self._member("m"))
         values = self.client.get("/api/me/prefs/").json()["values"]

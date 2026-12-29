@@ -281,4 +281,8 @@ class Command(BaseCommand):
             for v in vrf_map.values():
                 s.vrfs.add(v)
 
+        from oncall.demo import seed as seed_oncall
+
+        self.stdout.write(f"On-call teams: {seed_oncall(tenant)} added")
+
         self.stdout.write(self.style.SUCCESS("Seed complete. Visit /prefixes/"))

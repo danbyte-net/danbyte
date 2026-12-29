@@ -79,6 +79,7 @@ function Body({ cert }: { cert: Certificate }) {
     "overview" | "chain" | "bindings" | "assignments" | "journal" | "history"
   >("overview")
   const { canDo } = useMe()
+  const chain = useQuery(chainQuery(cert.id))
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -137,7 +138,7 @@ function Body({ cert }: { cert: Certificate }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "chain", label: "Chain" },
+        { value: "chain", label: "Chain", count: chain.data?.chain.length },
         { value: "bindings", label: "Bindings", count: cert.binding_count },
         {
           value: "assignments",
@@ -663,14 +664,14 @@ function certLabel(c: Certificate): string {
   return c.subject_cn || c.subject || `${c.fingerprint_sha256.slice(0, 16)}…`
 }
 
+const chainQuery = (id: string) => ({
+  queryKey: ["certificate-chain", id],
+  queryFn: () =>
+    api<{ chain: Certificate[] }>(`/api/monitoring/certificates/${id}/chain/`),
+})
+
 function ChainTab({ cert }: { cert: Certificate }) {
-  const q = useQuery({
-    queryKey: ["certificate-chain", cert.id],
-    queryFn: () =>
-      api<{ chain: Certificate[] }>(
-        `/api/monitoring/certificates/${cert.id}/chain/`
-      ),
-  })
+  const q = useQuery(chainQuery(cert.id))
 
   if (q.isError) return <QueryError error={q.error} />
   if (q.isLoading)

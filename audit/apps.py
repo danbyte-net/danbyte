@@ -248,6 +248,13 @@ AUDITED_MODELS = [
     "planning.ChangeSet",
     "planning.ApprovalRule",
     "deliveries.Delivery",
+    # Rotations, shifts and hand-overs are logged on their team (oncall.api).
+    "oncall.OnCallTeam",
+    "oncall.OnCallAbsence",
+    # What people wrote in a report isn't logged (problems.models).
+    "problems.Problem",
+    "problems.ProblemRule",
+    "problems.ProblemSettings",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",
     "blueprints.BlueprintDeploymentRevision",
@@ -281,6 +288,7 @@ AUDITED_MODELS = [
     "integrations.NetBoxImportRun",
     "integrations.WindowsServerConnection",
     "integrations.VirtualizationSource",
+    "integrations.VirtPrefixLink",
     "integrations.ServiceNowConnection",
     "integrations.ServiceNowLocationMap",
     "integrations.ServiceNowFieldMap",

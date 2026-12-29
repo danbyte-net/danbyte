@@ -22,7 +22,17 @@ from .model_ports import (
     similar_bounds,
     validate_model_ports_doc,
 )
-from .models import VLAN, Device, DeviceType, FloorPlan, FloorPlanTile, Interface, Site
+from .models import (
+    VLAN,
+    Cable,
+    CableTermination,
+    Device,
+    DeviceType,
+    FloorPlan,
+    FloorPlanTile,
+    Interface,
+    Site,
+)
 from .tests_model_3d import _Base
 
 
@@ -239,6 +249,17 @@ class DeviceFallbackTests(_Ports):
         self.assertIsNone(model["Gi1/0/2"]["id"])
         bulk = self.client.get(f"/api/devices/face-ports/?ids={self.device.id}").json()
         self.assertEqual(len(bulk[str(self.device.id)]["model"]), 2)
+
+    def test_face_ports_take_the_spelling_in_use(self):
+        def port():
+            fp = self.client.get(f"/api/devices/{self.device.id}/face-ports/").json()
+            return {e["marker"]: e for e in fp["model"]}["Gi1/0/1"]["id"]
+
+        long = Interface.objects.create(device=self.device, name="GigabitEthernet1/0/1")
+        self.assertEqual(port(), str(self.gi1.id))
+        cable = Cable.objects.create(tenant=self.tenant)
+        CableTermination.objects.create(cable=cable, end="A", interface=long)
+        self.assertEqual(port(), str(long.id))
 
     def test_override_replaces_and_null_inherits(self):
         res = self._put(self.dev_url, _doc(_port("eth0")))

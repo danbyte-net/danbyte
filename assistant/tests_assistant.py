@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import uuid
 from unittest import mock
 
 from django.apps import apps
@@ -605,7 +606,7 @@ class ApiTests(_Base):
         self.assertEqual(body["ai_provider"], "local")
         self.assertFalse(body["ai_api_key_set"])
         self.assertEqual({p["kind"] for p in body["providers"]},
-                         {"anthropic", "openai", "local"})
+                         {"anthropic", "openai", "azure", "local"})
 
         r = self.client.put("/api/assistant/connection/",
                             {"ai_provider": "anthropic", "ai_api_key": "sk-secret"},
@@ -631,3 +632,49 @@ class ApiTests(_Base):
             r = self.client.post("/api/assistant/connection/test/")
         self.assertEqual(r.status_code, 400)
         self.assertIn("refused the API key", r.json()["detail"])
+
+
+class FoundOneTests(_Base):
+    """A lookup that finds one object shows it as a card."""
+
+    def card(self, name, arguments):
+        return loop.run_tool(self.ctx(), name, arguments)[3]
+
+    def test_a_list_of_one_has_a_card(self):
+        card = self.card("list", {"type": "device"})
+        self.assertEqual(card["title"], "aarhus-core-1")
+        self.assertIn("Site", [f["label"] for f in card["facts"]])
+
+    def test_a_lookup_about_one_object_has_its_card(self):
+        for name in ("where_is", "monitoring_status", "changes"):
+            card = self.card(name, {"type": "device", "id": "aarhus-core-1"})
+            self.assertEqual((card["type"], card["title"]), ("device", "aarhus-core-1"), name)
+
+    def test_several_have_none(self):
+        Device.objects.create(tenant=self.tenant, name="aarhus-core-2", site=self.site,
+                              device_type=self.device.device_type, role=self.device.role)
+        self.assertIsNone(self.card("list", {"type": "device"}))
+        # One shown of two is no single find.
+        self.assertIsNone(self.card("list", {"type": "device", "limit": 1}))
+
+    def _found(self, arguments, hits, total):
+        with mock.patch("agents.tools._run_search", return_value=(hits, total)):
+            return self.card("search", arguments)
+
+    def test_a_search_that_finds_one_has_a_card(self):
+        hit = {"type": "device", "id": str(self.device.pk), "title": "aarhus-core-1"}
+        self.assertEqual(self._found({"q": "core"}, [hit], 1)["title"], "aarhus-core-1")
+        self.assertIsNone(self._found({"q": "core", "limit": 1}, [hit], 4))
+
+    def test_the_one_with_the_name_asked_for_has_the_card(self):
+        hits = [{"type": "device", "id": str(self.device.pk), "title": "aarhus-core-1"},
+                {"type": "device", "id": str(uuid.uuid4()), "title": "aarhus-core-10"}]
+        self.assertEqual(self._found({"q": "Aarhus-Core-1"}, hits, 2)["title"],
+                         "aarhus-core-1")
+
+    def test_one_that_can_not_be_read_leaves_the_answer(self):
+        hit = {"type": "device", "id": str(uuid.uuid4()), "title": "gone"}
+        with mock.patch("agents.tools._run_search", return_value=([hit], 1)):
+            text, rows, error, card = loop.run_tool(self.ctx(), "search", {"q": "gone"})
+        self.assertEqual((error, card), ("", None))
+        self.assertIn("gone", text)

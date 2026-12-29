@@ -71,7 +71,7 @@ export function Field({
       {required && (
         // Not `text-destructive`: an untouched required field isn't an
         // error, and colouring it red on load reads as one.
-        <span aria-hidden className="ml-0.5 font-semibold text-primary">
+        <span aria-hidden className="ml-0.5 font-semibold text-foreground">
           *
         </span>
       )}

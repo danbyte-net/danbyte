@@ -44,6 +44,7 @@ from django.utils.text import slugify
 
 from core import safe_yaml
 
+from .bay_cover import apply_yaml as apply_bay_width
 from .dcim_choices import (
     AIRFLOW_CHOICES,
     AUX_PORT_TYPE_CHOICES,
@@ -1014,6 +1015,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
     ]
     skipped += port_notes
     skipped += comment_notes
+    skipped += [n for n in apply_bay_width(mt, data) if not n.endswith(" set.")]
     skipped += _model3d(mt, data, files)
     return {
         "ok": True,

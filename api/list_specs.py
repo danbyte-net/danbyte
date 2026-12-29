@@ -11,6 +11,8 @@ taken from the default response, which stays the full serializer.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import (
     Case,
@@ -240,6 +242,32 @@ def _address_sort(kind: str) -> Sort:
     return Sort(("_sort_ips",), prepare)
 
 
+def _problem_facet(kind: str) -> Facet:
+    """Reported or taken: the open problem of a row, as far as the reader may
+    know of it (``problems.known``), so the counts say no more than the badge."""
+    def states(request, qs=None) -> dict:
+        from problems import known
+
+        from .views import _get_active_tenant
+
+        tenant = _get_active_tenant(request)
+        if tenant is None:
+            return {}
+        ids = None if qs is None else qs.order_by().values("pk")
+        return {pk: rows[0].state
+                for pk, rows in known.open_problems(request, tenant, kind, ids).items()}
+
+    def filter_fn(qs, request, wanted):
+        return qs.filter(pk__in=[pk for pk, state in states(request).items() if state in wanted])
+
+    def count_fn(qs, request, selected):
+        n = Counter(states(request, qs).values())
+        return [{"value": v, "label": None, "count": n[v]}
+                for v in ("reported", "taken") if n[v] or v in selected]
+
+    return Facet(kind="custom", filter_fn=filter_fn, count_fn=count_fn)
+
+
 def _ports_prepare(qs, request):
     """The stored port counts (api.port_stats), built first where a tenant
     has none yet."""
@@ -369,6 +397,7 @@ def _device_count(name, model_name):
 
 DEVICE_TABLE = TableSpec(
     facets={
+        "problem": _problem_facet("device"),
         "status": fk("status", color="color", none_label="No status", text=True),
         "role": fk("role", color="color", none_label="No role"),
         "platform": fk("platform", none_label="No platform"),
@@ -554,6 +583,7 @@ CABLE_TABLE = TableSpec(
 
 VM_TABLE = TableSpec(
     facets={
+        "problem": _problem_facet("virtualmachine"),
         "cluster": value("cluster__name"),
         "group": value("group__name"),
         "status": fk("status", color="color", none_label="No status", text=True),
@@ -596,7 +626,7 @@ VM_TABLE = TableSpec(
     },
     fields=(
         "id", "numid", "name", "cluster", "group", "status",
-        "power_state", "power_state_at", "synced_from", "synced_from_id", "vcpus",
+        "power_state", "power_state_at", "missing_since", "synced_from", "synced_from_id", "vcpus",
         "memory_mb", "disk_gb", "primary_ip", "site", "role", "platform",
         "lifecycle_next", "software_version", "device_profiles", "tags",
         "description", "custom_fields", "created_at", "updated_at", "vulnerabilities",
@@ -605,7 +635,7 @@ VM_TABLE = TableSpec(
     cheap={
         "device": None, "represents_device": None, "intended": None, "vmid": None,
         "cpu_type": None, "sockets": None, "image": None, "storage": None,
-        "missing_since": None, "software_version_seen_at": None,
+        "software_version_seen_at": None,
         "software_version_source": None, "hypervisor_options": None,
     },
 )
@@ -780,6 +810,7 @@ VLAN_TABLE = TableSpec(
 
 CIRCUIT_TABLE = TableSpec(
     facets={
+        "problem": _problem_facet("circuit"),
         "provider": fk("provider", color="color", none_label="None"),
         "type": fk("type", color="color", none_label="None"),
         "status": fk("status", color="color", none_label="No status", text=True),

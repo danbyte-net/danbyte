@@ -1275,6 +1275,11 @@ class ModuleType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         default="", db_default="",
         help_text="How this module is cooled.",
     )
+    # Beside its own bay it covers the next ones of the series (api.bay_cover).
+    bay_width = models.PositiveSmallIntegerField(
+        default=1, db_default=1, validators=[MinValueValidator(1), MaxValueValidator(16)],
+        help_text="How many bays the module fills, counting its own.",
+    )
     # As DeviceType.pack_state (api.model_pack_update).
     pack_state = models.JSONField(
         null=True, blank=True, default=None, editable=False,
@@ -2480,6 +2485,22 @@ class ModuleInstallConflict(Exception):
         super().__init__(msg)
 
 
+class ModuleBayCovered(ModuleInstallConflict):
+    """The bay is covered by a wide module, or this one needs a bay that isn't
+    free (api.bay_cover). The text says which."""
+
+    def __init__(self, text):
+        Exception.__init__(self, text)
+        self.names, self.adoptable = [text], []
+
+
+def _check_cover(module) -> None:
+    from .bay_cover import refusal
+
+    if why := refusal(module):
+        raise ModuleBayCovered(why)
+
+
 def _install_clashes(module, kind) -> list:
     """``(component, template)`` for each name ``kind``'s templates render to
     that the device already uses for a component the module does not own."""
@@ -2516,6 +2537,7 @@ def install_module_report(module, *, adopt=False) -> dict:
     :class:`ModuleInstallConflict` (#333) - unless ``adopt`` and every such
     component is adoptable (:func:`_adoptable`): those are taken over
     instead. Returns ``{"created": {kind: count}, "adopted": [names]}``."""
+    _check_cover(module)
     kinds = _module_kinds()
     clashes = {k.key: _install_clashes(module, k) for k in kinds}
     found = [(k, c, t) for k in kinds for c, t in clashes[k.key]]
@@ -2734,6 +2756,8 @@ def reinstall_module(module, before=None, *, confirm_remove=False, adopt=False) 
             "module_bay_id": module.module_bay_id,
             "device_id": module.device_id,
         }
+    elif any(str(before[k]) != str(getattr(module, k)) for k in before):
+        _check_cover(module)
     plans = [_restamp_plan(module, before, k, adopt) for k in _module_kinds()]
     by_key = {p["kind"].key: p for p in plans}
     _front_ports_follow_rear(by_key["rear_ports"], by_key["front_ports"], module)
@@ -2858,6 +2882,7 @@ def _seat_default_modules(device, pos) -> int:
         return 0
     # A default the device's rack cannot cool is left out (#469), as an
     # operator's install of it would be refused.
+    from .bay_cover import refusal
     from .cooling import cooling_rack, refused
 
     rack = cooling_rack(device)
@@ -2880,6 +2905,9 @@ def _seat_default_modules(device, pos) -> int:
         # A default whose ports would collide with interfaces the device
         # already has is left out rather than adopting them (#333).
         if module_install_conflicts(module):
+            continue
+        # Nor one that a wide module leaves no room for.
+        if refusal(module):
             continue
         module.save()
         install_module(module)
@@ -9806,6 +9834,11 @@ class Contact(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
 
     #: Columns the round-trip export/import leaves out (api.bulk_import).
     IO_SKIP_FIELDS = ("user", "account_was")
+
+    @property
+    def account_off(self) -> bool:
+        """Was an account that is turned off or deleted."""
+        return self.user_id is None and self.account_was is not None
 
     class Meta:
         ordering = ["name"]

@@ -148,6 +148,7 @@ export function SetLoginDialog({
         >
           <FormCombobox
             label="Shared login"
+            required
             value={picked}
             onChange={setPicked}
             options={(q.data?.results ?? [])

@@ -240,23 +240,53 @@ def sign(secret: str, body: bytes) -> str:
     return "sha512=" + hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
 
 
-def verify(secret: str, body: bytes, header: str) -> bool:
+def sign_result(secret: str, run_id, body: bytes) -> str:
+    """The signature of a result: over ``<run id>.`` and the raw body, so it
+    holds for one run, and never equals one of an outbound payload."""
+    return sign(secret, f"{run_id}.".encode() + body)
+
+
+def verify(target, run, body: bytes, header: str) -> str | None:
+    """Which signature of ``body`` as the result of ``run`` is right: ``new``,
+    ``old`` (the body alone, where the target still takes that) or None."""
+    secret = target.token
     if not secret or not header:
-        return False
-    return hmac.compare_digest(sign(secret, body), header.strip())
+        return None
+    # As bytes: compare_digest refuses text that isn't ASCII.
+    given = header.strip().encode("utf-8", "replace")
+    new = hmac.compare_digest(sign_result(secret, run.pk, body).encode(), given)
+    old = hmac.compare_digest(sign(secret, body).encode(), given)
+    if new:
+        return "new"
+    if old and target.accept_old_signature and not _names_another_run(body, run):
+        return "old"
+    return None
+
+
+def _names_another_run(body: bytes, run) -> bool:
+    """Whether ``body`` has a ``run_id`` that isn't this run's."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return False  # answered as "not JSON" further on
+    named = data.get("run_id") if isinstance(data, dict) else None
+    return named is not None and str(named).strip().lower() != str(run.pk)
 
 
 class DeployResultView(APIView):
     """POST ``/api/deploy-runs/<id>/result/`` - a webhook runner reports how
     the deploy went. Unauthenticated by session or token on purpose: the
-    ``X-Danbyte-Signature`` header (HMAC-SHA512 of the raw body with the
-    target's secret, the same scheme Danbyte signs its own deliveries with)
-    is the credential. Body ``{"status": "succeeded"|"failed", "detail": "",
-    "log": ["line", ...]}``; ``log`` is optional.
+    ``X-Danbyte-Signature`` header is the credential. It is ``sha512=`` and the
+    HMAC-SHA512, with the target's secret, of the run id as it is in the URL, a
+    dot, and the raw body. A target with ``accept_old_signature`` also takes the
+    HMAC of the body alone, unless the body has the ``run_id`` of another run.
+
+    Body ``{"status": "succeeded"|"failed", "detail": "", "log": ["line", ...]}``;
+    ``log`` is optional.
 
     ``{"status": "running", "log": [...]}`` is a progress post: the lines are
     appended and the run stays ``launched``. Lines are append-only and capped
-    at :data:`LOG_LIMIT` per run.
+    at 256 KB per run. The same post twice adds its lines twice.
 
     Only a run in ``launched`` can be finalised or take lines; once final it
     never changes, so a replayed callback cannot rewrite it. Every refusal
@@ -275,14 +305,19 @@ class DeployResultView(APIView):
             return Response({"detail": "Body too large."}, status=413)
         run = DeployRun.objects.select_related("target", "tenant").filter(pk=run_id).first()
         target = run.target if run is not None else None
+        signed = None
         if (
-            target is None
-            or target.tenant_id != run.tenant_id
-            or not run.tenant.is_active
-            or target.kind not in CALLBACK_KINDS
-            or not verify(target.token or "", body, request.META.get(SIGNATURE_HEADER, ""))
+            target is not None
+            and target.tenant_id == run.tenant_id
+            and run.tenant.is_active
+            and target.kind in CALLBACK_KINDS
         ):
+            signed = verify(target, run, body, request.META.get(SIGNATURE_HEADER, ""))
+        if signed is None:
             return Response({"detail": "Invalid signature."}, status=403)
+        if signed == "old":
+            # Past save(): no change log entry and no new version of the target.
+            type(target).objects.filter(pk=target.pk).update(old_signature_at=timezone.now())
         try:
             data = json.loads(body.decode() or "{}")
         except (UnicodeDecodeError, ValueError):

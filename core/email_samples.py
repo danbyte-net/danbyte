@@ -585,6 +585,124 @@ def _channel_test():
                                               target_ip_id=None, opened_at=None)))
 
 
+def _oncall(*rows, minutes=None):
+    """An on-call mail to Anna. ``rows``: ``(reason, step, alert, incident)``."""
+    from oncall.mail import compose
+    from oncall.steps import Mail
+
+    team = SimpleNamespace(name="Network", tenant=None)
+    then = timezone.now() + timedelta(days=7)
+    turn = {"start": timezone.now() + timedelta(days=1), "end": then, "waiting": 0, "rotation": "Night",
+            "next": {"contact": {"name": "Carla Rossi"}, "start": then}}
+    over = {**turn, "end": timezone.now(), "next": {**turn["next"], "start": timezone.now()}}
+    return compose(Mail(
+        contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
+        rows=[SimpleNamespace(
+            reason=reason, step=step, alert=alert, alert_id=n if alert else None,
+            incident=incident, incident_id=EXAMPLE_ID if incident else None, team=team,
+            team_id=EXAMPLE_ID) for n, (reason, step, alert, incident) in enumerate(rows, 1)],
+        token="example", link_hash="", next_minutes=minutes, turns={
+            (EXAMPLE_ID, "before"): turn, (EXAMPLE_ID, "handover"): turn,
+            (EXAMPLE_ID, "ended"): over,
+            (EXAMPLE_ID, "changed"): {**turn, "state": "on", "mine": False,
+                                      "contact": {"name": "Carla Rossi"}}}))
+
+
+def _problem(**kw):
+    first = SimpleNamespace(reporter_name="Uma Larsen", text="Nobody can log in since lunch.")
+    return SimpleNamespace(**{
+        "pk": EXAMPLE_ID, "code": "P-123", "object_name": "kbh-srv4", "affected": "several",
+        "site": SimpleNamespace(name="Copenhagen"), "site_id": EXAMPLE_ID, "team_name": "Servers",
+        "created_at": timezone.now() - timedelta(minutes=2), "first_report": lambda: first, **kw})
+
+
+def _oncall_hand_over(reason, state="open"):
+    def make():
+        from oncall.mail import compose
+        from oncall.steps import Mail
+
+        now = timezone.now()
+        asker, asked = (SimpleNamespace(pk=1, user=None, name=name, email=f"{name.split()[0].lower()}@example.com")
+                        for name in ("Anna Berg", "Carla Rossi"))
+        row = SimpleNamespace(
+            pk=EXAMPLE_ID, asker=asker, contact=asked, state=state, ACCEPTED="accepted", note="I am at the dentist.",
+            start=now + timedelta(days=1), end=now + timedelta(days=8))
+        return compose(Mail(
+            contact=asker if reason == "answered" else asked,
+            rows=[SimpleNamespace(
+                reason=reason, step=None, alert=None, alert_id=None, incident=None, incident_id=None,
+                hand_over=row, hand_over_id=EXAMPLE_ID, team_id=EXAMPLE_ID, team=SimpleNamespace(name="Network", tenant=None))],
+            token="example", link_hash="", turns={
+                (EXAMPLE_ID, "away"): {"start": row.start, "end": row.end, "instead": [{
+                    "contact": "1" if state == "taker" else "2", "name": "Carla Rossi",
+                    "problem": "", "start": row.start, "end": row.end}]},
+                (EXAMPLE_ID, "changed"): {
+                    "state": "on", "contact": {"name": "Anna Berg"}, "end": row.end}}))
+    return make
+
+
+def _oncall_problem():
+    from oncall.mail import compose
+    from oncall.steps import Mail
+
+    return compose(Mail(
+        contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
+        rows=[SimpleNamespace(
+            reason="on_call", step=1, alert=None, alert_id=None, incident=None, incident_id=None,
+            problem=_problem(), problem_id=EXAMPLE_ID, team_id=EXAMPLE_ID,
+            team=SimpleNamespace(name="Servers", tenant=None))],
+        token="example", link_hash="", next_minutes=15))
+
+
+def _problem_news(kind, text=""):
+    def make():
+        from problems.tell import reporter_mail, reporter_words
+
+        report = SimpleNamespace(code="P-123", object_name="kbh-srv4", team_name="Servers")
+        words = reporter_words(SimpleNamespace(kind=kind, text=text, problem=_problem()), report)
+        return reporter_mail(words, report, "/problems?tab=mine")
+    return make
+
+
+def _problem_named():
+    from problems.tell import named_mail
+
+    return named_mail(_problem(), "Anna Berg", "@bo can you look at kbh-sw1 Gi1/0/24?")
+
+
+def _oncall_ask(reason, step):
+    return lambda: _oncall(
+        (reason, step, _alert(kind="http"), None), minutes=15 if step < 3 else None)
+
+
+def _oncall_many():
+    return _oncall(("on_call", 1, _alert(kind="http"), None),
+                   ("on_call", 1, _alert(target_ip=_ip("203.0.113.22", device="kbh-sw2"),
+                                         kind="icmp", severity="warning"), None),
+                   ("resolved", None, _alert(target_ip=_ip("203.0.113.31", device="kbh-ap7"),
+                                             kind="icmp", resolved_at=timezone.now()), None),
+                   minutes=15)
+
+
+def _oncall_over():
+    return _oncall(("resolved", None, _alert(kind="http", resolved_at=timezone.now()), None))
+
+
+def _oncall_cause():
+    incident = SimpleNamespace(
+        pk=EXAMPLE_ID, device=_device("kbh-core1"), explained_count=3, already_alerted_count=0,
+        reduced_count=1, detail={}, opened_at=timezone.now() - timedelta(minutes=2),
+        resolved_at=None, recovering_since=None)
+    return _oncall(("root_cause", None, None, incident))
+
+
+def _oncall_test():
+    from oncall.mail import compose_test
+
+    return compose_test(SimpleNamespace(name="Network", tenant=None),
+                        SimpleNamespace(user=None), "Carla Rossi")
+
+
 _IN, _PL, _CS, _DE = "Sign-in", "Planning", "Change sets", "Deliveries"
 _MO, _SL, _EQ, _SY = "Monitoring", "SLA", "Equipment", "Installation"
 
@@ -649,6 +767,41 @@ SAMPLES = [
            _alert_mail("resolved", kind="http", check_status="up")),
     Sample("alert_group", "Grouped alerts", _MO, _alert_group),
     Sample("root_cause", "Root cause", _MO, _root_cause),
+    Sample("oncall_alert", "On call: alert", _MO, _oncall_ask("on_call", 1)),
+    Sample("oncall_second", "On call: alert to the second", _MO, _oncall_ask("second", 2)),
+    Sample("oncall_gap", "On call: alert to the fallback", _MO, _oncall_ask("gap", 3)),
+    Sample("oncall_many", "On call: several alerts", _MO, _oncall_many),
+    Sample("oncall_resolved", "On call: alert resolved", _MO, _oncall_over),
+    Sample("oncall_root_cause", "On call: root cause", _MO, _oncall_cause),
+    Sample("oncall_before", "On call: your turn is coming", _MO,
+           lambda: _oncall(("before", None, None, None))),
+    Sample("oncall_handover", "On call: your turn begins", _MO,
+           lambda: _oncall(("handover", None, None, None))),
+    Sample("oncall_ended", "On call: your turn is over", _MO,
+           lambda: _oncall(("ended", None, None, None))),
+    Sample("oncall_changed", "On call: somebody took over", _MO,
+           lambda: _oncall(("changed", None, None, None))),
+    Sample("oncall_asked", "On call: somebody asks you to take a turn", _MO,
+           _oncall_hand_over("asked")),
+    Sample("oncall_accepted", "On call: your turn was taken", _MO,
+           _oncall_hand_over("answered", "accepted")),
+    Sample("oncall_declined", "On call: your turn was not taken", _MO,
+           _oncall_hand_over("answered", "declined")),
+    Sample("oncall_given", "On call: you were given a turn", _MO, _oncall_hand_over("given")),
+    Sample("oncall_instead", "On call: you get the alerts of somebody who is away", _MO,
+           _oncall_hand_over("away", "taker")),
+    Sample("oncall_away", "On call: somebody is away", _MO, _oncall_hand_over("away")),
+    Sample("oncall_back", "On call: somebody is back", _MO, _oncall_hand_over("back")),
+    Sample("oncall_test", "On call: test", _MO, _oncall_test),
+    Sample("oncall_problem", "On call: a reported problem", _MO, _oncall_problem),
+    Sample("problem_taken", "Your problem is taken", _MO, _problem_news("taken")),
+    Sample("problem_asked", "A message about your problem", _MO,
+           _problem_news("asked", "Does it happen to everybody in the office?")),
+    Sample("problem_solved", "Your problem is solved", _MO,
+           _problem_news("solved", "The disk was full.")),
+    Sample("problem_none", "Not a problem", _MO,
+           _problem_news("not_a_problem", "The server moves to new hardware today.")),
+    Sample("problem_named", "Mentioned on a problem", _MO, _problem_named),
     Sample("status_change", "Status changes", _MO, _status_change),
     Sample("status_digest", "Status changes, collected", _MO, _status_digest),
     Sample("flapping", "Flapping", _MO, _flapping),

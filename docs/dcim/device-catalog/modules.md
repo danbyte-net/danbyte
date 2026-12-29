@@ -23,6 +23,14 @@ when you remove it they go again.
 A module type can also have [a panel](panel.md#faceplate-builder), a [3D model](3d.md) and documents.
 { #module-3d-model }
 
+### A module that takes two bays {#wide-modules}
+
+Set **Bays it fills** on the module type, for example `2`. The number counts its own bay. The module then also covers the next bay of the same series: in `SM 1` it covers `SM 2`.
+
+- The covered bay says *Covered by* and the module, and nothing can be installed there.
+- The wide module can't be installed when the next bay holds something, or doesn't exist.
+- Modules that already overlap stay as they are. The bay then says **Overlaps**.
+
 ## Install and remove a module
 
 1. Open the device and **Components → Hardware**.

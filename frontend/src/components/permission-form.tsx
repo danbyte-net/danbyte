@@ -63,6 +63,7 @@ const ACTION_ORDER: RBACAction[] = [
   "merge",
   "merge_unapproved",
   "override_block",
+  "hand_over_unasked",
 ]
 const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   view_credits: "See the service credits an agreement owes",
@@ -79,6 +80,8 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   merge: "Put a change set live",
   merge_unapproved:
     "Put a change set live without the approval the tenant asks for",
+  hand_over_unasked:
+    "Hand over without asking: the other person has the turn at once",
   override_block: "Put a change live past a rule that blocks merging",
   reveal: "Read the referenced secret value",
   use: "Sign in with it in the SSH terminal, without reading it",

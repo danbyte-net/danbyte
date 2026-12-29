@@ -63,6 +63,14 @@ DEFAULTS: dict[str, Any] = {
     # A square per address over the table on a prefix's Monitoring tab.
     "monitoring_board": True,
 
+    # ─── On-call ─────────────────────────────────────────────────────────
+    # "On call now" as cards or as rows: grid | list. None = by how many
+    # teams there are.
+    "on_call_view": None,
+    # The address you sign in to Microsoft with, for a mention in Teams. None =
+    # your email address.
+    "teams_address": None,
+
     # ─── Prefix list ─────────────────────────────────────────────────────
     # What the list is grouped by while it shows all sites: vrf | site.
     "prefix_group": "vrf",
@@ -103,6 +111,7 @@ DEFAULTS: dict[str, Any] = {
                                    # called off. None = for the sites you look
                                    # after, not for who looks after all of them.
     "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
+    "notify_problems":      True,  # What became of a problem you reported.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──
     "default_ip_status_id": None,   # Status.id or None - picks tenant's is_default

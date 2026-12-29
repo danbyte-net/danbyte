@@ -56,7 +56,7 @@ import {
 import { resolveAreaNameLook } from "./area-name-style"
 import { AreaNameStyleFields } from "./area-name-style-fields"
 import { ColorBySelect } from "./color-by-select"
-import type { CalloutMode, ObjectSize } from "./readable"
+import type { CalloutMode, DirectionLines, ObjectSize } from "./readable"
 import type { DetailMode } from "./plan-detail"
 import type { PlanViewPrefs, ShellMode3D } from "./use-plan-view-prefs"
 
@@ -85,6 +85,7 @@ export function DisplayMenu({
     iconTiles,
     tileIcons,
     callouts,
+    directionLines,
     detail,
     muteBackground,
     showPhotos,
@@ -171,6 +172,24 @@ export function DisplayMenu({
             onChange={(v) => setViewPref("icon_tiles", v)}
             className="items-center rounded px-2 py-1.5 text-[13px] hover:bg-muted/60"
           />
+          <div className="px-2 pt-1 pb-1.5">
+            <span className="mb-1 flex items-center gap-1 text-[10px] font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase">
+              Direction line
+              <InfoTip>
+                The line along the front of a tile. Racks counts cabinets too. A
+                selected tile always shows its line.
+              </InfoTip>
+            </span>
+            <SegmentedTabs<DirectionLines>
+              value={directionLines}
+              onValueChange={(v) => setViewPref("direction_lines", v)}
+              items={[
+                { value: "all", label: "All" },
+                { value: "racks", label: "Racks" },
+                { value: "off", label: "Off" },
+              ]}
+            />
+          </div>
           <div className="px-2 pt-1 pb-1.5">
             <span className="mb-1 flex items-center gap-1 text-[10px] font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase">
               Callouts

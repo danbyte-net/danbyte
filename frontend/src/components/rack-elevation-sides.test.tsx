@@ -386,6 +386,19 @@ describe("a full-depth device's other side", () => {
     )
   })
 
+  it("fills a block with a role color saved without its #", async () => {
+    const box = BOX as { role: unknown }
+    box.role = { id: "r", name: "Access", color: "7e57c2" }
+    try {
+      draw("front", "names")
+      await waitFor(() => expect(block("box-1")).not.toBeNull())
+      const el = document.querySelector<HTMLElement>('a[href="/devices/d2"]')!
+      expect(el.style.backgroundColor).toBe("rgb(126, 87, 194)")
+    } finally {
+      box.role = null
+    }
+  })
+
   it("keeps the bare rear photo and the hatching with the Ports off", async () => {
     draw("rear", "images", { ports: null })
     const img = await found('a[href="/devices/d1"] img')

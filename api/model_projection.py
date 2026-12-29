@@ -306,6 +306,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
     ``{image_ports, image_leds, notes}``; either doc is None when it can't be
     placed (no anchors, no box, LEDs scanned before boxes were recorded).
     Raises ProjectionUnavailable without the shared table."""
+    from .bay_cover import covers_in
     from .model_anchors import apply_dir, apply_point, unflat
     from .model_studio import _reference_rows, frame_mm, port_index
 
@@ -328,6 +329,8 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
             continue
         parts.append((r["name"], r["position"], mt, unflat(bays[r["name"]].get("m"))))
     drawn = {p[0] for p in parts}
+    # A wide module stands in the bays it covers too.
+    drawn |= {bay for bay, by in covers_in(rows).items() if by in drawn}
     fit = Fit((_v3(box[0]), _v3(box[1])), dt.model_3d_up or "y", dt.model_3d_front or "+z",
               dt.model_3d_fit or "auto",
               target_m({f: getattr(dt, f) for f in ("width_mm", "height_mm", "depth_mm")}))
@@ -362,14 +365,17 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
         ew, eh = opening_extent(fit.direction(u), fit.direction(n), w, h)
         return {"w": ew * fit.scale, "h": eh * fit.scale}
 
+    # A photo shows the closed model: what sits in a part that moves
+    # (api.model_views) is behind it, its modules' lights and ports too.
+    away = {b for b, a in bays.items() if isinstance(a, dict) and a.get("part")}
     ports = []
     for name, a in own(anchors, "ports"):
-        if isinstance(a, dict) and _cover_visible(a.get("cover"), known, drawn, mode):
+        if isinstance(a, dict) and not a.get("part") and _cover_visible(a.get("cover"), known, drawn, mode):
             ports.append({"name": str(name), "p": fit.point(_v3(a.get("p"))),
                           "n": fit.direction(_v3(a.get("n"), (0.0, 0.0, 1.0))), **size(a)})
-    for _bay, pos, mt, m in parts:
+    for bay, pos, mt, m in parts:
         for name, a in own(mt.model_anchors, "ports"):
-            if isinstance(a, dict):
+            if isinstance(a, dict) and bay not in away:
                 ports.append({
                     "name": substitute_module(str(name), pos),
                     "p": fit.point(apply_point(m, _v3(a.get("p")))),
@@ -387,7 +393,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
 
     boxes, sources, missing = [], {}, 0
     for led_id, a in own(anchors, "leds"):
-        if not isinstance(a, dict):
+        if not isinstance(a, dict) or a.get("part"):
             continue
         if not isinstance(a.get("box"), list):
             missing += 1
@@ -399,7 +405,7 @@ def project_type(dt, rows: list[dict] | None = None) -> dict:
         sources[f"\u0000{led_id}"] = led_source(str(led_id), dt.model_leds)
     for bay, pos, mt, m in parts:
         for led_id, a in own(mt.model_anchors, "leds"):
-            if not isinstance(a, dict):
+            if not isinstance(a, dict) or bay in away:
                 continue
             if not isinstance(a.get("box"), list):
                 missing += 1

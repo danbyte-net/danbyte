@@ -349,6 +349,7 @@ export function ReportDialog({
           {scope === "area" && (
             <FormCombobox
               label="Room or area"
+              required
               value={areaId}
               onChange={setArea}
               options={areas.map((a) => ({

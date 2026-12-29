@@ -6,6 +6,7 @@ import { api } from "@/lib/api"
 import type { CircuitType } from "@/lib/api"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
+import { cssColor } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { TimeCell } from "@/components/cells/time-ago"
 import { KvCard, dash } from "@/components/kv-card"
@@ -131,7 +132,7 @@ function CircuitTypeOverview({ type: t }: { type: CircuitType }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: t.color }}
+            style={{ backgroundColor: cssColor(t.color) }}
           />
           <span className="font-mono">{t.color}</span>
         </span>

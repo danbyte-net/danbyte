@@ -74,6 +74,7 @@ import {
   Plus,
   Printer,
   Puzzle,
+  PhoneCall,
   Radio,
   RefreshCw,
   Rocket,
@@ -117,6 +118,7 @@ import {
   Shapes,
   Cable,
   Library,
+  Megaphone,
   MonitorDown,
   Spline,
 } from "lucide-react"
@@ -499,6 +501,18 @@ export const sections: NavSection[] = [
             icon: CalendarDays,
             // Also the changes at the sites one looks after.
             anyOf: ["task", "changeset", "plannedchange"],
+          },
+          {
+            title: "On-call",
+            url: "/on-call",
+            icon: PhoneCall,
+            objectType: "oncallteam",
+          },
+          {
+            // For everybody: a user finds their own reports here.
+            title: "Problems",
+            url: "/problems",
+            icon: Megaphone,
           },
           {
             title: "Maintenance",

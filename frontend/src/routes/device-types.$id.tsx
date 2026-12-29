@@ -52,6 +52,8 @@ import { objCan, useMe } from "@/lib/use-me"
 import { VulnerabilityMappingCard } from "@/components/vulnerabilities/mapping-card"
 import { Model3DCard } from "@/components/model-3d-card"
 import { ModelViewerCard } from "@/components/model-viewer-card"
+import { useView3d, view3dSearch } from "@/lib/use-view-3d"
+import type { View3dSearch } from "@/lib/use-view-3d"
 import {
   CopyChangesCard,
   CopyOfBadge,
@@ -67,6 +69,7 @@ const DEVICE_TYPE_TABS = [
   "photo-ports",
   "sensors",
   "devices",
+  "documents",
   "journal",
   "history",
 ] as const
@@ -80,7 +83,9 @@ export const Route = createFileRoute("/device-types/$id")({
   // elsewhere can deep-link a section.
   validateSearch: (
     s: Record<string, unknown>
-  ): { tab?: DeviceTypeTab; sub?: SectionKind } => ({
+  ): { tab?: DeviceTypeTab; sub?: SectionKind } & View3dSearch => ({
+    // The open view of the 3D model.
+    ...view3dSearch(s),
     ...(typeof s.tab === "string" &&
     DEVICE_TYPE_TABS.includes(s.tab as DeviceTypeTab)
       ? { tab: s.tab as DeviceTypeTab }
@@ -322,6 +327,7 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
 function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
   const { humanIds, canDo } = useMe()
   const choices = useDcimChoices()
+  const view3d = useView3d()
 
   const hardware: KvRow[] = [
     ...(humanIds && d.numid != null
@@ -504,10 +510,12 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
                 fit: d.model_3d_fit ?? "auto",
                 up: d.model_3d_up ?? "y",
                 front: d.model_3d_front ?? "+z",
+                views: d.model_3d_views,
               },
               sizeMm: d,
               templatePorts: d.model_ports ?? null,
             }}
+            {...view3d}
           />
         ) : (
           d.model_3d_generated && (

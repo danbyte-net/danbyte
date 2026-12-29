@@ -33,6 +33,36 @@ Runs have a queue of their own, so that a long one doesn't hold up the vulnerabi
 15 minutes: it queues what is due, gives up runs after 6 hours and work that no Outpost took in 30 minutes, and deletes
 packages 30 days after they were removed.
 
+## A public address {#public-address}
+
+With `use_public_address` a profile reads a host at the outside of a static 1:1 NAT rule for its primary address.
+`connect_addresses.rules_in_force` says which rules count, for Connect and Discovery alike, and
+`connect_addresses.outside_of` finds them for the whole scope with one query.
+
+A NAT rule needs no right on the host, so it is [weaker ground](logins.md#other-addresses) than the primary address. Someone
+who can write rules could lead a login to a computer of their own. That is why:
+
+- `scope.Limits` judges both addresses: exempt, deny subnets, link-local and the server's target policy.
+- The host key must be accepted for that address and port. First use is refused in `inventory_work`, in `_read_all` and in
+  `inventory_row`, so that no single mistake opens it.
+- WinRM is left out. The name on its certificate would be checked against the DNS name of the outside address, which isn't
+  the host's either.
+- `_still_there` works everything out again just before each login: run, profile, rights, rule, limits and accepted keys.
+  Otherwise a rule changed during a long run would still be followed. It has a database connection of its own, since the
+  event loop may not use Django's.
+- With *Run now* the rule and both its addresses are looked up with the rights of the user. Without a user, on a
+  schedule, the [authorisation](../features/discovery-safety.md#authorisation) covers it. Turning the switch on clears it.
+- Two public addresses for one host are no choice that Danbyte can make, so it is left alone.
+
+A result keeps both, `address` and `inside_address`, as text. The API leaves the public address out for a user who may not
+view the rule or the addresses.
+
+A scan sends no login, so it isn't checked again before each address. What it finds belongs to the outside address, never
+to the host: no key proves who answered. Open ports are kept for each address, so turning the switch on or off closes no
+port of the other one.
+
+An older worker that doesn't know the field reads the primary address.
+
 ## Signing in {#sign-in}
 
 - The commands are constants. Nothing a user types is ever put in one, and a command that isn't in the list is refused.
@@ -217,6 +247,8 @@ An ordinary TCP connection from an ordinary process: no raw packets, no SYN scan
 | Web page | 5 s, 64 KB |
 | Kept of a banner | 512 characters |
 
+- A port that refuses is an answer: the host is there. If no port was open and none refused, the result is
+  `unreachable`, and ports known from before count as gone. A run in which no address answered is `nothing_read`.
 - A redirect is written down and never followed.
 - A page with the title *Danbyte* gets one more request, for `/api/health/`. That address is open to everybody and says
   the version. So Danbyte is found behind nginx, whose name is the one in the `Server` header. nmap doesn't do this.

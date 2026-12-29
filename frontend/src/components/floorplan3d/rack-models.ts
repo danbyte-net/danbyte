@@ -391,14 +391,20 @@ export function parseLevels(key: string): Map<string, RackModelLevel> {
 export function instanceGroupKey(
   chassisUrl: string,
   parts: readonly { bay: string; url: string }[],
-  bays: readonly { name: string; installed: boolean }[] | null,
+  bays:
+    readonly { name: string; installed: boolean; covered_by?: string }[] | null,
   emptyMode: string
 ): string {
   return [
     chassisUrl,
     parts.map((p) => `${p.bay}\u0001${p.url}`).join("\u0002"),
     bays
-      ? bays.map((b) => `${b.name}\u0001${b.installed ? 1 : 0}`).join("\u0002")
+      ? bays
+          .map(
+            (b) =>
+              `${b.name}\u0001${b.installed ? 1 : 0}\u0001${b.covered_by ?? ""}`
+          )
+          .join("\u0002")
       : "-",
     emptyMode,
   ].join("\u0000")

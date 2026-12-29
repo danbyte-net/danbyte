@@ -142,6 +142,7 @@ function CaptureBody({
         {!siteId && (
           <FormCombobox
             label="Site"
+            required
             value={site}
             onChange={(v) => {
               setSite(v)

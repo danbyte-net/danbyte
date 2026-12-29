@@ -1516,7 +1516,7 @@ class NotificationChannel(TimestampedModel):
     Credentials never stay in ``config`` - that column is returned by the API.
     They live in ``secrets`` (Fernet-encrypted, write-only in the serializer):
     the webhook URL of a Slack, Teams, Discord or webhook channel, the
-    PagerDuty routing key and the Telegram bot token. ``save()`` moves a
+    PagerDuty routing key and API key, and the Telegram bot token. ``save()`` moves a
     credential key found in ``config`` into ``secrets``, so no write path can
     leave one in the clear; senders read through :meth:`transport_config`.
     """
@@ -1527,11 +1527,11 @@ class NotificationChannel(TimestampedModel):
         "slack": ("url",),
         "teams": ("url",),
         "discord": ("url",),
-        "pagerduty": ("routing_key",),
+        "pagerduty": ("routing_key", "api_key"),
         "telegram": ("bot_token",),
     }
     #: Keys that are never kept in (or returned from) ``config``, whatever the kind.
-    CONFIG_SECRET_KEYS = ("url", "routing_key")
+    CONFIG_SECRET_KEYS = ("url", "routing_key", "api_key")
 
     class Kind(models.TextChoices):
         WEBHOOK = "webhook", "Webhook"
@@ -1550,8 +1550,8 @@ class NotificationChannel(TimestampedModel):
     kind = models.CharField(max_length=12, choices=Kind.choices)
     config = models.JSONField(default=dict, blank=True)
     # Transport credentials - Fernet-encrypted, never serialised back out.
-    # {"url": …} (webhook/Slack/Teams/Discord), {"routing_key": …} (PagerDuty),
-    # {"bot_token": …} (Telegram).
+    # {"url": …} (webhook/Slack/Teams/Discord), {"routing_key": …, "api_key": …}
+    # (PagerDuty), {"bot_token": …} (Telegram).
     secrets = EncryptedJSONField(default=dict, blank=True)
     on_statuses = models.JSONField(
         default=list,
@@ -1610,6 +1610,44 @@ class NotificationChannel(TimestampedModel):
         related_name="notification_channels",
         help_text="Only notify for IPs assigned to this device; blank = all.",
     )
+    # On-call (#245). Different kinds must all match, of one kind any; empty = no
+    # limit. They count for every message of the channel.
+    match_sites = models.ManyToManyField(
+        "api.Site", blank=True, related_name="+",
+        help_text="Only what is at one of these sites; empty = all.",
+    )
+    match_roles = models.ManyToManyField(
+        "api.DeviceRole", blank=True, related_name="+",
+        help_text="Only devices and virtual machines with one of these roles; empty = all.",
+    )
+    match_tags = models.ManyToManyField(
+        "core.Tag", blank=True, related_name="+",
+        help_text="Only addresses, devices and virtual machines with one of these tags; "
+        "empty = all.",
+    )
+    oncall_teams = models.ManyToManyField(
+        "oncall.OnCallTeam", blank=True, related_name="channels",
+        help_text="Alerts also go to the person on call in these teams. Email: a mail to them. "
+        "Microsoft Teams: they are mentioned. PagerDuty: gets the problems reported to them.",
+    )
+    oncall_turns = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Microsoft Teams: also say when somebody else comes on call.",
+    )
+    oncall_problems = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Microsoft Teams and PagerDuty: also send the problems reported to the "
+        "on-call teams.",
+    )
+    sync_error = models.CharField(
+        max_length=255, blank=True, default="", db_default="", editable=False,
+        help_text="PagerDuty: why acknowledgements can't be read from there now.",
+    )
+    last_error = models.CharField(
+        max_length=300, blank=True, default="", db_default="", editable=False,
+        help_text="Why the last message of this channel wasn't sent; empty when it was.",
+    )
+    last_error_at = models.DateTimeField(null=True, blank=True, editable=False)
     # Auto-created by the per-prefix/IP "Notify me" shortcut - one shared channel
     # per scope, hidden from the manual channel list and cleaned up when its last
     # subscriber leaves. Distinguishes managed watches from admin-built channels.
@@ -1672,6 +1710,48 @@ class NotificationChannel(TimestampedModel):
             if value:
                 cfg[key] = value
         return cfg
+
+
+class PagerDutyIncident(models.Model):
+    """An alert or a reported problem that a PagerDuty channel sent and that is
+    still open there. It is deleted when it is resolved. Only what has a row here
+    is acknowledged or resolved in PagerDuty, or acknowledged from there
+    (:mod:`monitoring.pagerduty_sync`)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    channel = models.ForeignKey(
+        NotificationChannel, on_delete=models.CASCADE, related_name="pagerduty_incidents")
+    alert = models.ForeignKey(
+        "monitoring.Alert", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    problem = models.ForeignKey(
+        "problems.Problem", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    dedup_key = models.CharField(max_length=255)
+    #: When it was sent. Empty for a problem that PagerDuty has not taken yet.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    #: Both sides have the acknowledgement.
+    acked_at = models.DateTimeField(null=True, blank=True)
+    #: When the acknowledgement was taken back in Danbyte.
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    #: The last acknowledgement read from PagerDuty, on its clock.
+    seen_at = models.DateTimeField(null=True, blank=True)
+    #: It is over here, and PagerDuty has not been told.
+    over_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "PagerDuty incident"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "alert", "problem"], name="uniq_pagerdutyincident",
+                nulls_distinct=False),
+            models.CheckConstraint(
+                condition=models.Q(alert__isnull=False, problem__isnull=True)
+                | models.Q(alert__isnull=True, problem__isnull=False),
+                name="pagerdutyincident_one_subject"),
+        ]
+
+    def __str__(self) -> str:
+        return self.dedup_key
 
 
 class NotificationSubscription(TimestampedModel):
@@ -1964,6 +2044,13 @@ class Alert(TimestampedModel):
         blank=True,
         related_name="acknowledged_alerts",
     )
+    #: Set instead when it was done from an on-call mail (:mod:`oncall.links`).
+    acknowledged_by_contact = models.ForeignKey(
+        "api.Contact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    #: Set instead when it was done in another system: "Ann Holm (PagerDuty)".
+    acknowledged_by_other = models.CharField(
+        max_length=160, blank=True, default="", db_default="")
     ack_note = models.CharField(max_length=255, blank=True, default="")
 
     # ─── notification lifecycle (A5) ─────────────────────────────────────
@@ -3899,7 +3986,8 @@ class PersonalLogin(TimestampedModel):
 
 class TrustedHost(models.Model):
     """A person let a login of their own go to one machine: this address with
-    this host key. Asked once; asked again when either is another one.
+    this host key. Asked once for each address the machine is reached at; asked
+    again when the key there is another one.
 
     ``login`` is None for a login typed into the dialog and not kept."""
 
@@ -3919,8 +4007,8 @@ class TrustedHost(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["owner", "login", "device", "virtual_machine"], nulls_distinct=False,
-                name="uniq_trusted_host_owner_login_host"),
+                fields=["owner", "login", "device", "virtual_machine", "address"],
+                nulls_distinct=False, name="uniq_trusted_host_owner_login_addr"),
         ]
 
     def __str__(self) -> str:

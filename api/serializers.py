@@ -3267,7 +3267,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
-                            "model_3d_generated")
+                            "model_3d_generated", "model_3d_views")
     manufacturer = ManufacturerMiniSerializer(read_only=True)
     manufacturer_id = TenantScopedPrimaryKeyRelatedField(
         source="manufacturer", queryset=Manufacturer.objects.all(),
@@ -3301,6 +3301,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     model_3d_far = serializers.SerializerMethodField()
     model_3d_scan = serializers.SerializerMethodField()
     model_3d_generated = serializers.SerializerMethodField()
+    model_3d_views = serializers.SerializerMethodField()
 
     def get_model_3d(self, obj) -> str | None:
         from .model_3d import type_url
@@ -3318,6 +3319,14 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         from .model_anchors import report_for
 
         return report_for(obj)
+
+    @extend_schema_field(serializers.ListField(child=serializers.DictField()))
+    @detail_only([])
+    def get_model_3d_views(self, obj):
+        """The model's views with moving parts (api.model_views)."""
+        from .model_views import offered
+
+        return offered(obj.model_anchors) if obj.model_3d else []
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     @detail_only(None)
@@ -3677,7 +3686,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
                   "rack_mount", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
-                  "model_3d_generate",
+                  "model_3d_generate", "model_3d_views",
                   "custom_fields",
                   *LIFECYCLE_FIELDS,
                   "tags", "tag_ids", "device_count", "component_count", "component_counts",
@@ -3686,7 +3695,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         read_only_fields = ["id", "device_count", "component_count",
                   "sensor_count", "document_count",
                   "front_image", "rear_image", "model_3d", "model_3d_far", "model_3d_scan",
-                  "model_3d_generated",
+                  "model_3d_generated", "model_3d_views",
                   "iso_image", "image_leds", "images_pending", "images_source",
                             "lifecycle_state", "created_at", "updated_at"]
 
@@ -6639,7 +6648,7 @@ class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     class Meta:
         model = ModuleType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
-                  "part_number", "description", "faceplate", "cooling_method",
+                  "part_number", "description", "faceplate", "cooling_method", "bay_width",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
@@ -7070,6 +7079,25 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
             "serial_number": m.serial_number,
         }
 
+    # The wide module in another bay that fills this one too (api.bay_cover).
+    covered_by = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_covered_by(self, obj):
+        from .bay_cover import covered
+
+        cache = self.context.setdefault("_bay_covers", {})
+        if obj.device_id not in cache:
+            page = getattr(getattr(self, "parent", None), "instance", None)
+            ids = {b.device_id for b in page} if isinstance(
+                page, (list, tuple, QuerySet)) else set()
+            ids |= {obj.device_id}
+            cache.update({i: {} for i in ids})
+            for (device, name), hit in covered(ids).items():
+                cache[device][name] = hit
+        hit = cache[obj.device_id].get(obj.name)
+        return hit and {"module_id": str(hit[0]), "bay": hit[1], "module_type": hit[2]}
+
     # Part numbers of the module types that fit, read through the device
     # type's bay template (api.module_suggestions): the install picker
     # offers them first.
@@ -7121,7 +7149,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
     class Meta:
         model = ModuleBay
         fields = ["id", "device", "device_id", "name", "label", "position",
-                  "description", "module", "suggested_modules", "suggested_type",
+                  "description", "module", "covered_by", "suggested_modules", "suggested_type",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",
                   "created_at", "updated_at"]
@@ -10700,6 +10728,8 @@ class ContactUserSerializer(serializers.Serializer):
 
 class ContactMiniSerializer(NumIdModelSerializer):
     user = ContactUserSerializer(read_only=True, allow_null=True)
+    #: Its account was turned off or deleted (on-call says so in its pickers).
+    account_off = serializers.BooleanField(read_only=True)
 
     def to_representation(self, obj):
         """The contact of an account the reader may not see: that there is one,
@@ -10711,7 +10741,7 @@ class ContactMiniSerializer(NumIdModelSerializer):
 
     class Meta:
         model = Contact
-        fields = ["id", "name", "title", "email", "phone", "user"]
+        fields = ["id", "name", "title", "email", "phone", "user", "account_off"]
 
 
 class BusinessHoursSerializerMixin(serializers.Serializer):

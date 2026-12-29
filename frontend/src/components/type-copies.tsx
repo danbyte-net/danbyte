@@ -193,6 +193,7 @@ export function CopyToSiteDialog({
           >
             <FormCombobox
               label="Site"
+              required
               value={siteId}
               onChange={(v) => {
                 setPicked(v)
@@ -205,6 +206,7 @@ export function CopyToSiteDialog({
             />
             <FormText
               label="Name"
+              required
               value={shownName}
               onChange={setName}
               error={fieldErrors.name}
@@ -701,6 +703,7 @@ export function MoveMembersDialog({
         >
           <FormCombobox
             label="To"
+            required
             value={to}
             onChange={(v) => {
               setTo(v)

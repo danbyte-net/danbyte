@@ -3,12 +3,13 @@ import { PORT_BOX_MM, portBoxKind } from "@/lib/model-studio"
 
 /**
  * How a port marker on a 3D model draws: a thin rim round the port's
- * opening and, where the port carries something, a faint wash - never a
- * solid block over the port's own geometry. The model's own geometry and
+ * opening and, where the port carries something, a wash - never a solid
+ * block over the port's own geometry. The model's own geometry and
  * its port LEDs show the ports, so the default is quiet: a free port draws
  * nothing until it is hovered or selected. A cabled or marked port gets a
- * light wash of its state colour, a held one an amber rim (the 2D
- * faceplate's colours, components/device-faceplate). "Outline all" (the
+ * wash and a rim in its state colour: on the black opening of an SFP or
+ * QSFP port a wash alone doesn't show. A held one gets an amber rim (the
+ * 2D faceplate's colours, components/device-faceplate). "Outline all" (the
  * viewers' Ports toggle) rims every port for mapping and inspection.
  *
  * Each marker is the opening's own shape: the exact size the model's
@@ -18,8 +19,9 @@ import { PORT_BOX_MM, portBoxKind } from "@/lib/model-studio"
 
 /** A directly held port, as the faceplate draws it. */
 export const MODEL_PORT_RESERVED = "#f59e0b"
-/** The fill's opacity: a wash, the port stays readable through it. */
-export const MARKER_FILL_OPACITY = 0.2
+/** The fill's opacity: a wash, the port stays readable through it, and the
+ * darker speed colours still show on black. */
+export const MARKER_FILL_OPACITY = 0.45
 /** The fill while pluggables are ghosted: it lies over a pale see-through
  * part, not a dark cage, so a light wash would wash out. */
 export const MARKER_FILL_OPACITY_OVER_PART = 0.55
@@ -56,7 +58,7 @@ export function lighten(hex: string, t: number): string {
 /**
  * A marker's rim and wash for `port` in `mode`; `hex` is its state colour.
  * Quiet (the default) draws a free or unresolved port not at all, a cabled
- * or marked one as a wash, a held one as an amber rim; `outlineAll` adds a
+ * or marked one as a wash with a rim, a held one as an amber rim; `outlineAll` adds a
  * rim to every port. Hover and selection always show.
  */
 export function markerLook(
@@ -77,6 +79,7 @@ export function markerLook(
   } else if (port.connected || port.cable_state === "marked") {
     state = hex
     fill = hex
+    quietRim = hex
   } else state = hex
   if (mode === "hover")
     return { rim: lighten(state, 0.45), fill: fill ?? state }

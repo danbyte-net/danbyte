@@ -122,6 +122,41 @@ class SendTestTests(_Base):
         self.assertNotIn("secret-token", r.content.decode())
 
 
+class LastErrorTests(_Base):
+    """The channel says why its last message didn't go out."""
+
+    def said(self, ch):
+        ch.refresh_from_db()
+        self.assertEqual(bool(ch.last_error), ch.last_error_at is not None)
+        self.assertNotIn("secret", ch.last_error)
+        self.assertNotIn("hooks", ch.last_error)
+        return ch.last_error
+
+    def test_kept_until_the_next_one_goes_out(self):
+        import requests
+
+        self.post(500, requests.ConnectionError(f"no route to {HOOK}"), ValueError(HOOK), 200)
+        ch = self.channel(send_status_changes=False)
+        said = []
+        for _ in range(4):
+            with self.assertNoLogs("monitoring", "CRITICAL"):
+                notify.notify_event(self.tenant.pk, "Something", "", {})
+            said.append(self.said(ch))
+        self.assertEqual(said, [
+            "The receiver answered HTTP 500.", "The receiver can't be reached.",
+            "The receiver can't be reached.", ""])
+
+    def test_it_is_in_no_change_log(self):
+        from audit.models import ChangeLogEntry
+
+        ch = self.channel(send_status_changes=False)
+        before = ChangeLogEntry.objects.count()
+        self.post(500)
+        notify.notify_event(self.tenant.pk, "Something", "", {})
+        self.assertTrue(self.said(ch))
+        self.assertEqual(ChangeLogEntry.objects.count(), before)
+
+
 class InstantRetryTests(_Base):
     def test_failed_delivery_is_sent_again_after_recovery(self):
         ch = self.channel()

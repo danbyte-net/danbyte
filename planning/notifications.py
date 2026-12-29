@@ -562,8 +562,8 @@ def send_due_reminders(today=None) -> int:
     return sent
 
 
-def enqueue(func, *args) -> None:
-    """Run ``func`` on the low RQ queue; inline when Redis is unreachable.
+def enqueue(func, *args, queue: str = "low") -> None:
+    """Run ``func`` on an RQ queue; inline when Redis is unreachable.
 
     Notification delivery must never fail the write that caused it, so the
     inline fallback is also wrapped. Under the test runner everything runs
@@ -579,7 +579,7 @@ def enqueue(func, *args) -> None:
     try:
         import django_rq
 
-        django_rq.get_queue("low").enqueue(func, *args)
+        django_rq.get_queue(queue).enqueue(func, *args)
     except Exception:  # noqa: BLE001 - queue down ≠ task save fails
         try:
             func(*args)

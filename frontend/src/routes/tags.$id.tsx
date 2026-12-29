@@ -22,6 +22,7 @@ import { TagDeleteDialog } from "@/components/tag-delete-dialog"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { useMe } from "@/lib/use-me"
+import { cssColor } from "@/lib/utils"
 
 export const Route = createFileRoute("/tags/$id")({ component: TagDetail })
 
@@ -143,7 +144,7 @@ function TagOverview({ tag: t }: { tag: Tag }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: t.color }}
+            style={{ backgroundColor: cssColor(t.color) }}
           />
           <span className="font-mono">{t.color}</span>
         </span>

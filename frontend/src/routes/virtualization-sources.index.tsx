@@ -225,9 +225,10 @@ function VirtualizationSourcesPage() {
     >
       {rows.length === 0 && query.data && !q ? (
         <EmptyState title="No virtualization sources.">
-          Connect a Proxmox VE cluster, a VMware vCenter or a hosting provider
-          and Danbyte imports its virtual machines, their interfaces and IPs
-          into the cluster/VM inventory - and keeps them fresh.
+          Connect a Proxmox VE cluster, a VMware vCenter, Microsoft Azure or a
+          hosting provider and Danbyte imports its virtual machines, their
+          interfaces and IPs into the cluster/VM inventory - and keeps them
+          fresh.
         </EmptyState>
       ) : (
         <DataTable
@@ -399,6 +400,28 @@ const KIND_SPEC = {
     groups: "",
     templates: false,
   },
+  // A cloud: its address is fixed, and an app registration signs in.
+  azure: {
+    label: "Microsoft Azure",
+    short: "Azure",
+    port: 443,
+    namePlaceholder: "Azure",
+    hostPlaceholder: "",
+    hostInfo: "",
+    auth: "app",
+    idLabel: "",
+    idPlaceholder: "",
+    idInfo: "",
+    secretLabel: "Client secret",
+    mtu: false,
+    hostHardware: false,
+    disks: false,
+    hosts: false,
+    apiVersion: false,
+    nat: true,
+    groups: "",
+    templates: false,
+  },
 } as const
 
 type KindKey = keyof typeof KIND_SPEC
@@ -440,7 +463,8 @@ export function SourceDialog({
   const firstKind = kinds.length > 0 ? kinds[0].value : "proxmox"
   const [kind, setKind] = useState<string>(source?.kind ?? firstKind)
   const spec = specFor(kind)
-  const provider = spec.auth === "key"
+  const azure = spec.auth === "app"
+  const provider = spec.auth === "key" || azure
   const [siteId, setSiteId] = useState<string | null>(source?.site_id ?? null)
   const [oneSite, setOneSite] = useState(!!source?.site_id)
   const sites = useQuery({
@@ -449,6 +473,15 @@ export function SourceDialog({
     staleTime: 5 * 60_000,
     enabled: provider,
   })
+  const [directoryId, setDirectoryId] = useState(source?.directory_id ?? "")
+  const [clientId, setClientId] = useState(source?.client_id ?? "")
+  const [vrfEach, setVrfEach] = useState(source?.vrf_per_network ?? false)
+  // The stored secret belongs to this application in this directory.
+  const appMoved =
+    azure &&
+    isEdit &&
+    (directoryId.trim() !== source.directory_id ||
+      clientId.trim() !== source.client_id)
   const [name, setName] = useState(source?.name ?? "")
   const [host, setHost] = useState(source?.host ?? "")
   const [port, setPort] = useState(String(source?.port ?? spec.port))
@@ -502,6 +535,9 @@ export function SourceDialog({
   )
   const [apiVersion, setApiVersion] = useState(source?.api_version ?? "")
   const [syncNat, setSyncNat] = useState(source?.sync_nat ?? false)
+  // Azure has it on from the start: there a public address is always NAT.
+  const [syncDns, setSyncDns] = useState(source?.sync_dns ?? false)
+  const [azureNat, setAzureNat] = useState(source?.sync_nat ?? true)
   const [syncGroups, setSyncGroups] = useState(source?.sync_vm_groups ?? true)
   const [syncTemplates, setSyncTemplates] = useState(
     source?.sync_templates ?? false
@@ -541,7 +577,15 @@ export function SourceDialog({
             sync_mode: syncMode,
             poll_interval_minutes: Number(interval) || 10,
             vrf_id: vrfId || null,
-            vrf_mode: vrfMode,
+            ...(azure
+              ? {
+                  directory_id: directoryId.trim(),
+                  client_id: clientId.trim(),
+                  vrf_per_network: vrfEach,
+                  sync_nat: azureNat,
+                  sync_dns: syncDns,
+                }
+              : { vrf_mode: vrfMode }),
             enabled,
           }),
         })
@@ -598,8 +642,9 @@ export function SourceDialog({
     onSuccess: (saved) => {
       toast.success(isEdit ? "Source saved" : "Source added")
       qc.invalidateQueries({ queryKey: ["virtualization-sources"] })
+      qc.invalidateQueries({ queryKey: ["integrations-enabled"] })
       onOpenChange(false)
-      // Nothing is read until somebody chose the servers, so go there.
+      // Nothing is read until somebody chose what to read, so go there.
       if (provider && !isEdit)
         void navigate({
           to: "/virtualization-sources/$id",
@@ -625,7 +670,10 @@ export function SourceDialog({
         }
       : { id: tokenId, setId: setTokenId, secret, setSecret }
   const valid = provider
-    ? name.trim() && (isEdit || secret.trim()) && (!oneSite || siteId)
+    ? name.trim() &&
+      (secret.trim() || (isEdit && !appMoved)) &&
+      (!oneSite || siteId) &&
+      (!azure || (directoryId.trim() && clientId.trim()))
     : name.trim() && host.trim() && (isEdit || (cred.id.trim() && cred.secret))
 
   const vrfPicker = (info?: string, hint?: string) => (
@@ -651,7 +699,7 @@ export function SourceDialog({
       <DialogContent size="3xl">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? `Edit ${spec.short} source` : `Add ${spec.short} source`}
+            {isEdit ? "Edit" : "Add"} {spec.short} source
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -685,30 +733,66 @@ export function SourceDialog({
           {!provider && (
             <FormText label="API port" value={port} onChange={setPort} />
           )}
+          {azure && (
+            <>
+              <FormText
+                label="Directory ID"
+                error={fieldErrors.directory_id}
+                value={directoryId}
+                onChange={setDirectoryId}
+                mono
+                info="In the Entra admin center: App registrations, your application, Overview, Directory (tenant) ID."
+                required
+              />
+              <FormText
+                label="Application ID"
+                error={fieldErrors.client_id}
+                value={clientId}
+                onChange={setClientId}
+                mono
+                info="On the same page as the directory ID: Application (client) ID."
+                required
+              />
+            </>
+          )}
           {provider && (
             <>
               <FormText
-                label="API key"
+                label={spec.secretLabel}
                 error={fieldErrors.secret}
                 value={secret}
                 onChange={setSecret}
                 type="password"
-                placeholder={isEdit ? "(unchanged)" : ""}
-                info="Make a read-only key in the Datalix customer area. Danbyte only reads."
-                required={!isEdit}
+                placeholder={isEdit && !appMoved ? "(unchanged)" : ""}
+                hint={
+                  appMoved ? "Enter the secret of this application." : undefined
+                }
+                info={
+                  azure
+                    ? "Under Certificates & secrets in the application. Copy the value, not the secret ID. Danbyte only reads from Azure."
+                    : "Make a read-only key in the Datalix customer area. Danbyte only reads."
+                }
+                required={!isEdit || appMoved}
               />
               <FormSelect
-                label="Where the servers are"
+                label={azure ? "Site" : "Where the servers are"}
                 value={oneSite ? "one" : "ask"}
                 onChange={(v) => setOneSite(v === "one")}
-                options={[
-                  { value: "ask", label: "Ask per data center" },
-                  { value: "one", label: "All servers at one site" },
-                ]}
+                options={
+                  azure
+                    ? [
+                        { value: "ask", label: "Ask for each region" },
+                        { value: "one", label: "One site for everything" },
+                      ]
+                    : [
+                        { value: "ask", label: "Ask per data center" },
+                        { value: "one", label: "All servers at one site" },
+                      ]
+                }
               />
               {oneSite && (
                 <FormCombobox
-                  label="Site"
+                  label={azure ? "Which site" : "Site"}
                   value={siteId}
                   onChange={setSiteId}
                   placeholder="Pick a site"
@@ -736,9 +820,11 @@ export function SourceDialog({
             value={syncMode}
             onChange={(v) => setSyncMode(v ?? "review")}
             info={
-              provider
-                ? "Automatic adds and updates the servers you chose. Review only shows what it found until you accept it. Manual does the same, but only when you sync by hand. Nothing is ever deleted."
-                : "Automatic mirrors the hypervisor (it becomes the source of truth). Review polls on a schedule but only applies changes you accept. Manual detects only when you sync by hand - both keep Danbyte the source of truth."
+              azure
+                ? "Automatic adds and updates by itself. Review waits until you accept each change. Manual does the same, but only when you press Sync now. Nothing is deleted in Danbyte."
+                : provider
+                  ? "Automatic adds and updates the servers you chose. Review only shows what it found until you accept it. Manual does the same, but only when you sync by hand. Nothing is ever deleted."
+                  : "Automatic mirrors the hypervisor (it becomes the source of truth). Review polls on a schedule but only applies changes you accept. Manual detects only when you sync by hand - both keep Danbyte the source of truth."
             }
             options={[
               { value: "review", label: "Review - apply on accept" },
@@ -937,7 +1023,41 @@ export function SourceDialog({
           )}
           {provider ? (
             <>
-              {vrfPicker("Routing context for the addresses and networks.")}
+              {azure && (
+                <FormSelect
+                  label="Virtual networks"
+                  value={vrfEach ? "each" : "one"}
+                  onChange={(v) => setVrfEach(v === "each")}
+                  info="With one VRF for all, a virtual network still gets its own VRF when its range is used by another one."
+                  options={[
+                    { value: "one", label: "One VRF for all" },
+                    { value: "each", label: "A VRF for each" },
+                  ]}
+                />
+              )}
+              {vrfPicker(
+                azure
+                  ? vrfEach
+                    ? "The VRF for the public addresses."
+                    : "The VRF for the virtual networks and the public addresses."
+                  : "Routing context for the addresses and networks."
+              )}
+              {azure && (
+                <FormCheckbox
+                  label="Add NAT rules for public addresses"
+                  hint="A rule from each public address to the private address of its VM."
+                  checked={azureNat}
+                  onChange={setAzureNat}
+                />
+              )}
+              {azure && (
+                <FormCheckbox
+                  label="Read DNS zones"
+                  hint="Lists the private and public DNS zones. Records are compared in the zones you choose."
+                  checked={syncDns}
+                  onChange={setSyncDns}
+                />
+              )}
               {isEdit && (
                 <FormCheckbox
                   label="Enabled"

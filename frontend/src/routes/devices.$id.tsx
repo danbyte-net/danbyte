@@ -163,6 +163,8 @@ import {
   useDeviceAntennas,
 } from "@/components/device-antennas-pane"
 import { DeviceModulesPane } from "@/components/device-modules-pane"
+import { useView3d, view3dSearch } from "@/lib/use-view-3d"
+import type { View3dSearch } from "@/lib/use-view-3d"
 import {
   DeviceFrontPortsPane,
   DeviceRearPortsPane,
@@ -224,7 +226,10 @@ import {
 } from "@/components/discovery/host-findings"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
-import { ApplicationFlowPane } from "@/components/application-flow-pane"
+import {
+  ApplicationFlowPane,
+  useFlowCount,
+} from "@/components/application-flow-pane"
 import { RoutingPanel } from "@/components/routing/device-routing-panel"
 import { DeviceChecksPanel } from "@/components/monitoring/device-checks-panel"
 import { ExplainedBy } from "@/components/monitoring/explained-by"
@@ -235,6 +240,7 @@ import {
 import { AssignIpDialog } from "@/components/assign-ip-dialog"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import type { AssignIpTarget } from "@/components/assign-ip-dialog"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe, objCan } from "@/lib/use-me"
 import { ioDeviceText } from "@/lib/io-systems"
 import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
@@ -244,6 +250,8 @@ import { Switch } from "@/components/ui/switch"
 import { ProviderFactsCard } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { deviceConnectHost } from "@/lib/connect-host"
+import { useHostAddresses } from "@/lib/host-addresses"
+import { natAddressRows } from "@/components/nat-addresses"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
 import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
 import {
@@ -327,7 +335,10 @@ export const Route = createFileRoute("/devices/$id")({
     sensor?: string
     state?: string
     send?: boolean
-  } & ReturnType<typeof vulnTabSearch> => ({
+  } & View3dSearch &
+    ReturnType<typeof vulnTabSearch> => ({
+    // The open view of the 3D model.
+    ...view3dSearch(s),
     // The Vulnerabilities tab's filters.
     ...vulnTabSearch(s),
     ...(typeof s.tab === "string" && DEVICE_TABS.includes(s.tab as DeviceTab)
@@ -427,6 +438,13 @@ function Body({ device: d }: { device: Device }) {
   const dependencyIds = useDeviceDependencyIds(
     d.id,
     tab === "history" && canDo("devicedependency", "view")
+  )
+  const flows = useFlowCount({ kind: "device", id: d.id })
+  // The links of its own; those further up and down open from the tree.
+  const dependencies = useListCount(
+    ["device-dependencies", "device", d.id],
+    `/api/device-dependencies/?device=${d.id}`,
+    canDo("devicedependency", "view")
   )
   const vuln = useVulnSettings()
   const pkgs = usePackagesTab("device", d.id)
@@ -692,12 +710,20 @@ function Body({ device: d }: { device: Device }) {
               {
                 value: "dependencies",
                 label: "Dependencies",
+                count: dependencies || undefined,
                 group: "Connections",
               },
             ]
           : []),
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          ? [
+              {
+                value: "flows",
+                label: "Flows",
+                group: "Connections",
+                count: flows || undefined,
+              },
+            ]
           : []),
         ...(canViewIo && (ioCount > 0 || tab === "io-systems")
           ? [
@@ -1160,7 +1186,10 @@ function DeviceComponents({
             {sub === "hardware" && (
               <div className="space-y-8">
                 <DeviceBaysPane deviceId={d.id} />
-                <DeviceModulesPane deviceId={d.id} />
+                <DeviceModulesPane
+                  deviceId={d.id}
+                  modelBays={d.model_3d_effective?.bays}
+                />
                 <DeviceAntennasPane deviceId={d.id} />
                 <DeviceInventoryPane deviceId={d.id} />
               </div>
@@ -1181,6 +1210,7 @@ function DeviceOverview({
 }) {
   const { humanIds, canDo } = useMe()
   const { overview: found } = useHostFindings({ kind: "device", id: d.id })
+  const reached = useHostAddresses({ kind: "device", id: d.id })
   const nav = useNavigate({ from: "/devices/$id" })
   const ioMemberships = useQuery({
     queryKey: ["io-devices", "device", d.id],
@@ -1729,6 +1759,7 @@ function DeviceOverview({
       ),
       copy: d.primary_ip?.ip_address || undefined,
     },
+    ...natAddressRows(reached.data),
     {
       label: "DNS name",
       value: (
@@ -2102,7 +2133,11 @@ function DeviceFrontPanel({
     // The Rendered schematic is a view beside the model too.
     other: device.interface_count > 0,
   })
+  // A link to a view of the model leads with the model.
+  const view3d = useView3d()
+  const linked = !!model?.views?.some((v) => v.id === view3d.openView)
   const setView = (v: PanelView) => {
+    if (v !== "model" && linked) view3d.onOpenView(null)
     setLead(v === "model" ? "model" : "photo")
     if (v !== "model") setFaceView(v)
   }
@@ -2150,7 +2185,7 @@ function DeviceFrontPanel({
     ...(model ? [{ value: "model" as const, label: "3D" }] : []),
   ]
   const effView: PanelView =
-    model && lead === "model"
+    model && (linked || lead === "model")
       ? "model"
       : (views.find((v) => v.value === view && v.value !== "model")?.value ??
         views[0]?.value ??
@@ -2211,6 +2246,7 @@ function DeviceFrontPanel({
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
             }}
+            {...view3d}
             note={
               model.generated
                 ? "Generated"

@@ -12,7 +12,8 @@ import catalog from "./settings-catalog.json"
  * have no good use there, so a failure is always a real one.
  */
 const NOT: [RegExp, string][] = [
-  [/\bdeployments?\b/i, "installation, or All tenants"],
+  // "Deployment name" is a field of Azure's own.
+  [/\bdeployments?\b(?! name\b)/i, "installation, or All tenants"],
   [/\boverrid(e|es|ing|den)\b/i, "own settings"],
   [/\binherit(s|ed|ing)?\b/i, "default"],
   [/\bblank\b/i, "empty"],

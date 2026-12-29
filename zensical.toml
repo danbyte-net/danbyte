@@ -49,6 +49,8 @@ nav = [
       { "Undo a merge" = "features/change-sets/undo.md" },
       { "Propose only" = "features/change-sets/propose.md" },
     ] },
+    { "On-call" = "monitoring/on-call.md" },
+    { "Problems" = "monitoring/problems.md" },
     { "Maintenance" = "features/maintenance.md" },
     { "Deliveries" = "features/deliveries.md" },
     { "Blueprints" = [
@@ -295,6 +297,7 @@ nav = [
       { "VMware vCenter" = "features/virt-vcenter.md" },
       { "VMware Cloud Director" = "features/virt-vcloud.md" },
       { "Datalix" = "features/virt-datalix.md" },
+      { "Microsoft Azure" = "features/virt-azure.md" },
     ] },
   ] },
   { "Everyday tools" = [
@@ -356,6 +359,7 @@ nav = [
       { "MAC addresses and search" = "reference/api/macs.md" },
       { "Maintenance" = "reference/api/maintenance.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
+      { "On-call" = "reference/api/on-call.md" },
       { "Planning" = "reference/api/planning.md" },
       { "Power and cooling" = "reference/api/facilities.md" },
       { "Prefixes and addresses" = "reference/api/prefixes.md" },
@@ -412,6 +416,8 @@ nav = [
       { "Model packs" = "architecture/model-packs.md" },
       { "Monitoring a service" = "architecture/service-monitoring.md" },
       { "Monitoring" = "architecture/monitoring.md" },
+      { "On-call" = "architecture/on-call.md" },
+      { "Problems" = "architecture/problems.md" },
       { "Outposts" = "architecture/outposts.md" },
       { "Planning and change sets" = "architecture/planning.md" },
       { "Power and cooling" = "architecture/facilities.md" },

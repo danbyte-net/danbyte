@@ -26,7 +26,7 @@ from auth_api.permissions import can_manage_deployment
 from .email import send_test_mail
 from .models import DeploymentSettings
 from .public_url import public_url
-from .stored_secret import require_again, require_smtp_password
+from .stored_secret import require_again, require_mail_server, require_smtp_password
 
 
 def ask_one_timezone(attrs: dict) -> dict:
@@ -363,6 +363,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         attrs = ask_one_timezone(super().validate(attrs))
         require_smtp_password(self.instance, attrs)
+        require_mail_server(self.instance, attrs)
         self._whole_window(attrs)
         stored = (self.instance.secrets or {}) if self.instance else {}
         # The release token only ever goes to api.github.com, whatever the
@@ -393,7 +394,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     def validate_azure_vault_url(self, value):
         """Blank = not configured. Otherwise https only: the bearer token and
         the secret values travel to it (#512)."""
-        from monitoring.secret_store_azure import https_url_problem
+        from .entra import https_url_problem
 
         value = (value or "").strip()
         if value:
@@ -405,7 +406,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     def validate_azure_authority(self, value):
         """Blank = the public cloud. Otherwise https only: the client secret
         is posted to it (#512)."""
-        from monitoring.secret_store_azure import https_url_problem
+        from .entra import https_url_problem
 
         value = (value or "").strip()
         if value:

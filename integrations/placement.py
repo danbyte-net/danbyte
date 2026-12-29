@@ -79,6 +79,8 @@ class PlacementPath:
     more: dict = field(default_factory=dict)
     #: The same, but only so that older rules keep working.
     also: dict = field(default_factory=dict)
+    #: Other names of the datacenter that a site may have.
+    site_names: list = field(default_factory=list)
 
     @property
     def asked(self) -> tuple[str, str]:
@@ -211,8 +213,10 @@ def resolve(path: PlacementPath, rules, *, site_by_name=None) -> Placement:
     # The hierarchy, as the implicit last rule: a Site already named after the
     # datacenter (vCenter) or the cluster (Proxmox).
     if site_by_name:
-        for scope in ("datacenter", "cluster"):
-            name = (getattr(path, scope, "") or "").strip().lower()
+        for scope, name in (("datacenter", path.datacenter),
+                            *(("datacenter", n) for n in path.site_names),
+                            ("cluster", path.cluster)):
+            name = (name or "").strip().lower()
             site = site_by_name.get(name) if name else None
             if site is not None:
                 return Placement(site, None, f"site named after the {scope}")

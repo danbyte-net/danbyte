@@ -9,6 +9,7 @@ export interface FormTextareaProps extends Base {
   placeholder?: string
   rows?: number
   disabled?: boolean
+  autoFocus?: boolean
 }
 
 export function FormTextarea({
@@ -17,6 +18,7 @@ export function FormTextarea({
   placeholder,
   rows = 2,
   disabled,
+  autoFocus,
   ...field
 }: FormTextareaProps) {
   return (
@@ -27,6 +29,7 @@ export function FormTextarea({
         placeholder={placeholder}
         rows={rows}
         disabled={disabled}
+        autoFocus={autoFocus}
       />
     </Field>
   )

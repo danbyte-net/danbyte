@@ -100,7 +100,8 @@ def root_cause_detail_view(request, incident_id):
     inc = _incidents(request, tenant).filter(pk=incident_id).first()
     if inc is None:
         return Response({"detail": "Not found."}, status=404)
-    related = ("target_ip", "template", "acknowledged_by", "root_cause__device")
+    related = ("target_ip", "template", "acknowledged_by", "acknowledged_by_contact",
+               "root_cause__device")
     alerts = list(
         _alert_base(request, tenant).filter(root_cause=inc)
         .exclude(target_ip__assigned_device_id=inc.device_id)
@@ -115,8 +116,9 @@ def root_cause_detail_view(request, incident_id):
     _annotate_silenced(tenant, alerts + root_alerts)
     return Response({
         "incident": RootCauseIncidentSerializer(inc).data,
-        "alerts": AlertSerializer(alerts, many=True).data,
-        "root_alerts": AlertSerializer(root_alerts, many=True).data,
+        "alerts": AlertSerializer(alerts, many=True, context={"request": request}).data,
+        "root_alerts": AlertSerializer(
+            root_alerts, many=True, context={"request": request}).data,
     })
 
 

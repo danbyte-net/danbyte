@@ -66,6 +66,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "core.tenantsettings": ("digest_last_run", "cert_digest_last_run"),
     "discovery.inventoryprofile": ("last_run_at",),
     "discovery.inventoryrun": ("counts",),
+    "integrations.automationtarget": ("old_signature_at",),
     "integrations.catalystconnection": (
         *_SYNC, *_TEST, "last_test_checks", "last_sync_skipped", "last_sync_counts",
         "last_full_at", "queued_at", "retry_at", "progress", "diagnostics", "unmatched_models"),
@@ -87,7 +88,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "monitoring.monitoringengine": ("last_seen_at", "sweep_polled_at", "sweep_requested_at",
                                     "snmp_requested_at"),
     "monitoring.monitoringgap": ("answered", "rolled", "rolled_to"),
-    "monitoring.notificationchannel": ("status_change_last_run",),
+    "monitoring.notificationchannel": (
+        "status_change_last_run", "sync_error", "last_error", "last_error_at"),
     "monitoring.redfishendpoint": ("data", "reachable", "error", "polled_at"),
     "monitoring.sshhostkey": ("last_seen",),
     "monitoring.slaagreement": ("burn_state",),
@@ -98,6 +100,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
         "last_checked_at", "last_error", "node_count", "node_memory_complete", "last_sync_at",
         "last_sync_attempt_at", "last_sync_summary"),
     "planning.changeset": ("reminded_at",),
+    "problems.problem": ("looked_at",),
     "profiles.deviceprofileassignment": ("missing_count", "edited_count", "reconciled_at"),
     "prtg.prtgconnection": (
         "last_status_at", "last_status_summary", "last_plan_at", "last_plan_summary",
@@ -151,6 +154,7 @@ CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "planning.changeset": ("approved_at", "closed_at", "merged_at", "reviewed_at",
                            "submitted_at", "undone_at"),
     "planning.plannedchange": ("applied_at",),
+    "problems.problem": ("message_at", "solved_at", "taken_at"),
     "routing.eigrpinterface": ("summary_addresses",),
     "vulnerabilities.vulnerabilityexception": ("analysis_state",),
 }.items()}

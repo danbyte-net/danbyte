@@ -19,12 +19,17 @@ export interface SimpleColumn<T> {
   id: string
   header: React.ReactNode
   cell: (row: T, index: number) => React.ReactNode
-  /** Absorb the extra horizontal space (CLAUDE.md elastic-column pattern). */
+  /** Absorb the extra horizontal space, shared when several columns do. */
   flex?: boolean
   /** Right-align the column (numbers, actions). */
   align?: "right"
   /** Extra classes for both the header cell and body cells. */
   className?: string
+  /** For the cells only, not the header. */
+  cellClassName?: string
+  /** Stays at the right edge while the table scrolls sideways: the row's
+   * buttons, as in DataTable. */
+  stuck?: boolean
 }
 
 /**
@@ -43,6 +48,9 @@ export function SimpleTable<T>({
   renderExpanded,
   canExpand,
   rowProps,
+  bare = false,
+  initialOpen = null,
+  Row = TableRow,
 }: {
   columns: SimpleColumn<T>[]
   data: T[]
@@ -55,12 +63,23 @@ export function SimpleTable<T>({
   canExpand?: (row: T) => boolean
   /** Extra attributes of a row, e.g. a `data-` key. */
   rowProps?: (row: T) => Record<`data-${string}`, string>
+  /** No frame of its own: for a table under an opened row. */
+  bare?: boolean
+  /** The key of the row that starts open, e.g. the one a link named. */
+  initialOpen?: React.Key | null
+  /** Draws the rows, for ones that can be dragged. Its `data-key` is the
+   * row's key. */
+  Row?: React.ComponentType<React.ComponentProps<typeof TableRow>>
 }) {
-  const [open, setOpen] = React.useState<React.Key | null>(null)
+  const [open, setOpen] = React.useState<React.Key | null>(initialOpen)
   const setMark = useSetMarks()
+  // Several elastic columns share the width: at 100% each, the first would
+  // take it all and push the others out of the table.
+  const elastic = columns.filter((c) => c.flex).length
+  const share = elastic > 1 ? { width: `${100 / elastic}%` } : undefined
   const span = columns.length + (renderExpanded ? 1 : 0)
   return (
-    <ScrollFrame className="rounded-lg border border-border">
+    <ScrollFrame className={bare ? "" : "rounded-lg border border-border"}>
       <Table>
         <TableHeader>
           <TableRow>
@@ -68,10 +87,13 @@ export function SimpleTable<T>({
             {columns.map((c) => (
               <TableHead
                 key={c.id}
+                style={c.flex ? share : undefined}
                 className={cn(
                   "text-xs",
                   c.flex ? "w-full" : "whitespace-nowrap",
                   c.align === "right" && "text-right",
+                  c.stuck &&
+                    "sticky right-0 z-20 bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] shadow-[inset_1px_0_0_var(--border)]",
                   c.className
                 )}
               >
@@ -88,7 +110,8 @@ export function SimpleTable<T>({
               const isOpen = opens && open === key
               return (
                 <React.Fragment key={key}>
-                  <TableRow
+                  <Row
+                    data-key={Row === TableRow ? undefined : key}
                     data-set-mark={setMark(
                       (row as { id?: unknown } | null)?.id
                     )}
@@ -117,19 +140,23 @@ export function SimpleTable<T>({
                     {columns.map((c) => (
                       <TableCell
                         key={c.id}
+                        style={c.flex ? share : undefined}
                         className={cn(
                           "py-2 text-sm",
                           c.flex
                             ? "w-full max-w-0 truncate"
                             : "whitespace-nowrap",
                           c.align === "right" && "text-right",
-                          c.className
+                          c.stuck &&
+                            "stuck-cell sticky right-0 z-[1] shadow-[inset_1px_0_0_var(--border)]",
+                          c.className,
+                          c.cellClassName
                         )}
                       >
                         {c.cell(row, i)}
                       </TableCell>
                     ))}
-                  </TableRow>
+                  </Row>
                   {isOpen && (
                     <TableRow className="hover:bg-transparent">
                       <TableCell colSpan={span} className="bg-muted/30 py-3">

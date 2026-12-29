@@ -7,6 +7,7 @@ import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 import { api } from "@/lib/api"
 import type { Paginated, VulnComparison, VulnMatch } from "@/lib/api"
+import { useListCount } from "@/lib/use-list-count"
 import { useUrlSet } from "@/lib/url-filters"
 import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable, selectionColumn } from "@/components/data-table"
@@ -51,6 +52,20 @@ export function matchesUrl(kind: VulnSubject, id: string): string {
   if (kind === "record")
     return `/api/vulnerabilities/matches/?cve=${encodeURIComponent(id)}&status=all&excepted=all&confidence=${EVERY}&page_size=1000`
   return `/api/${PATH[kind]}/${id}/vulnerabilities/?status=all&excepted=all&confidence=${EVERY}&page_size=500`
+}
+
+/** The rows the tab opens on: the open matches, less those that a banner's
+ * version alone gives (`statusOf`). */
+export function useOpenMatchCount(
+  kind: Exclude<VulnSubject, "record">,
+  id: string,
+  enabled: boolean
+) {
+  return useListCount(
+    ["vulnerabilities", kind, id],
+    `/api/${PATH[kind]}/${id}/vulnerabilities/?status=open&excepted=all&confidence=exact,range,partial`,
+    enabled
+  )
 }
 
 const OMIT: Record<VulnSubject, VulnMatchColumnId[]> = {

@@ -134,7 +134,7 @@ from .models import (
     ModuleFrontPortTemplate, ModuleRearPortTemplate,
     ModuleType,
     NATRule,
-    ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
+    ModuleBayCovered, ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
     reinstall_module, uninstall_module,
     CableTermination, PortReservation,
     CoolingFeed, CoolingIntake, CoolingIntakeTemplate, CoolingOutflow,
@@ -342,6 +342,7 @@ from .serializers import (
     VRFPickerSerializer,
     VRFSerializer,
 )
+from .address_actions import AddressActionsMixin
 from .dependency_actions import DeviceDependencyActionsMixin
 from .visible_ips import assigned_ips_prefetch, forget_visible, outside_ip_prefetch
 from .vlan_bulk import check_vlan_moves, resolve_fenced, resolve_group
@@ -3509,18 +3510,23 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         return Response({"run": run_json(run, request)}, status=drf_status.HTTP_202_ACCEPTED)
 
     def _delete(self, request, tenant, now=True):
-        """Delete a small tenant (None), or start the run that does it. Asked
-        again meanwhile: the run that is going on."""
+        """Delete a small tenant (None), or start the run that does it, also when
+        something wrote in a small one meanwhile: the run closes it first. Asked
+        again: the run that is going on."""
         from core import tenant_delete_run as big
         from core.tenant_delete import force_delete_tenant, rows_of
         from jobs.runs_api import visible
 
         if not tenant.deleting_at:
             if now and rows_of(tenant, big.LARGE + 1) <= big.LARGE:
-                with transaction.atomic():
-                    log_bulk_delete([tenant])
-                    force_delete_tenant(tenant)
-                return None
+                try:
+                    with transaction.atomic():
+                        log_bulk_delete([tenant])
+                        force_delete_tenant(tenant)
+                    return None
+                except DatabaseError as exc:
+                    if not big.disturbed(exc):
+                        raise
             return big.start(request, tenant)
         run = big.run_of(tenant)
         if run is None or not visible(request).filter(pk=run.pk).exists():
@@ -4764,7 +4770,8 @@ def _device_rows(*, one: bool = False, counts: bool = False):
 )
 class DeviceViewSet(
     TableListMixin, PrtgCleanupDeleteMixin, FieldWriteAllowList, CloneableMixin,
-    ImageAttachmentMixin, DeviceDependencyActionsMixin, TenantScopedViewSet,
+    ImageAttachmentMixin, DeviceDependencyActionsMixin, AddressActionsMixin,
+    TenantScopedViewSet,
 ):
     # Reads of the collection beside the list (auth_api.working_site).
     working_site_actions = ("coverage_summary", "port_utilization_rollup")
@@ -5647,22 +5654,26 @@ class DeviceViewSet(
         from .views import _get_active_tenant
 
         device = self.get_object()
-        if request.method == "GET":
+
+        def shown(state) -> dict:
+            """The config text (a runner's report or a stored config) can hold
+            secrets: it takes view_config, as stored configs and Oxidized
+            backups do. The drift status stays readable with device view."""
             from auth_api import rbac
 
-            state = DeviceConfigState.objects.filter(device=device).first()
-            if state is None:
-                return Response({"detail": "No config state reported yet."},
-                                status=drf_status.HTTP_404_NOT_FOUND)
             data = DeviceConfigStateSerializer(state).data
-            # The config text (a runner's report or a stored config) can hold
-            # secrets: it takes view_config, as stored configs and Oxidized
-            # backups do. The drift status stays readable with device view.
             if not rbac.can_act_on(request.user, _get_active_tenant(request), "device",
                                    "view_config", device):
                 data.update(intended_config="", actual_config="", diff="",
                             config_hidden=True)
-            return Response(data)
+            return data
+
+        if request.method == "GET":
+            state = DeviceConfigState.objects.filter(device=device).first()
+            if state is None:
+                return Response({"detail": "No config state reported yet."},
+                                status=drf_status.HTTP_404_NOT_FOUND)
+            return Response(shown(state))
 
         tenant = _get_active_tenant(request)
         data = request.data or {}
@@ -5704,8 +5715,7 @@ class DeviceViewSet(
                 "reported_at": timezone.now(),
             },
         )
-        return Response(DeviceConfigStateSerializer(state).data,
-                        status=drf_status.HTTP_200_OK)
+        return Response(shown(state), status=drf_status.HTTP_200_OK)
 
     def _palette(self) -> bool:
         """``?picker=palette`` on the list: the diagram builder's palette."""
@@ -8098,7 +8108,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         try:
             return fn(module)
         except ModuleInstallConflict as exc:
-            detail = {"module_type_id": str(exc)}
+            covered = isinstance(exc, ModuleBayCovered)
+            detail = {"module_bay_id" if covered else "module_type_id": str(exc)}
             # What an install with adopt_components would take over - the
             # dialog offers the option when this is present.
             if exc.adoptable:
@@ -8476,7 +8487,8 @@ class VirtualMachineGroupViewSet(TenantScopedViewSet):
     parameters=[SOFTWARE_TARGET_PARAMETER, *SOFTWARE_VERSION_PARAMETERS]
 ))
 class VirtualMachineViewSet(
-    TableListMixin, PrtgCleanupDeleteMixin, BulkEditMixin, CloneableMixin, TenantScopedViewSet,
+    TableListMixin, PrtgCleanupDeleteMixin, BulkEditMixin, CloneableMixin, AddressActionsMixin,
+    TenantScopedViewSet,
 ):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device"}
@@ -10690,28 +10702,10 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         uid = serializer.validated_data.pop("user_id", None)
         if uid is None:
             return
-        from auth_api import rbac
-        from auth_api.people_api import may_pick_people, named_members
+        from .contact_people import picked_contact
 
-        from .contact_people import contact_for_user
-
-        tenant = self._tenant_or_403()
-        if not may_pick_people(self.request.user, tenant):
-            raise PermissionDenied("You can't pick people in this tenant.")
-        # Members only, whoever asks: a superuser's people picker lists every
-        # account, but a contact belongs to this tenant.
-        person = named_members(tenant, self.request.user).filter(pk=uid).first()
-        if person is None:
-            raise ValidationError({"user_id": "Not a member of this tenant."})
-        from .models import Contact
-
-        if not Contact.objects.filter(tenant=tenant, user=person).exists() and \
-                not rbac.has_action(self.request.user, tenant, "contact", "add"):
-            raise PermissionDenied(
-                "This person has no contact yet, and you can't add contacts."
-            )
-        contact, _ = contact_for_user(tenant, person)
-        serializer.validated_data["contact"] = contact
+        serializer.validated_data["contact"] = picked_contact(
+            self.request.user, self._tenant_or_403(), uid)
 
     def perform_create(self, serializer):
         self._check_target(serializer)

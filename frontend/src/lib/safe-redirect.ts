@@ -13,3 +13,20 @@ export function safeRedirect(redirect: string | undefined): string {
 export function isServerPath(path: string): boolean {
   return SERVER_PATHS.some((p) => path.startsWith(p))
 }
+
+const PLACE = "danbyte-after-sign-in"
+
+/** Keeps where somebody was going while they sign in with a provider: that
+ * leaves Danbyte and comes back to the start page. */
+export function rememberPlace(redirect: string | undefined) {
+  const to = safeRedirect(redirect)
+  if (to === "/") sessionStorage.removeItem(PLACE)
+  else sessionStorage.setItem(PLACE, to)
+}
+
+/** The place kept, once. */
+export function takePlace(): string | null {
+  const to = sessionStorage.getItem(PLACE)
+  sessionStorage.removeItem(PLACE)
+  return to && safeRedirect(to)
+}

@@ -250,6 +250,7 @@ SPECS: dict[str, IndexSpec] = {
                          body=("title", "email", "phone")),
     "contactgroup": IndexSpec("api.ContactGroup", "/contact-groups/{id}", weight=4, site=None),
     "contactrole": IndexSpec("api.ContactRole", "/contact-roles/{id}", weight=3, site=None),
+    "oncallteam": IndexSpec("oncall.OnCallTeam", "/on-call/{id}", weight=4, site=None),
     "certificaterequest": IndexSpec("monitoring.CertificateRequest", "/certificate-requests/{id}",
                                     weight=5, site=None, title="common_name"),
     "compliancerule": IndexSpec("compliance.ComplianceRule", "/compliance-rules/{id}", weight=4, site=None),

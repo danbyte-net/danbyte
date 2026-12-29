@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { Plus, Send } from "lucide-react"
+import { Send } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -14,6 +14,8 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { ColorBadge } from "@/components/cells/color-badge"
+import { TimeCell } from "@/components/cells/time-ago"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
@@ -27,6 +29,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { EmptyState } from "@/components/empty-state"
+import { IconTip } from "@/components/icon-tip"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
 
@@ -40,7 +49,7 @@ export const CHANNEL_KINDS: { value: ChannelKind; label: string }[] = [
   { value: "email", label: "Email" },
 ]
 
-const KIND_LABEL: Record<ChannelKind, string> = Object.fromEntries(
+export const KIND_LABEL: Record<ChannelKind, string> = Object.fromEntries(
   CHANNEL_KINDS.map((k) => [k.value, k.label])
 ) as Record<ChannelKind, string>
 
@@ -69,6 +78,7 @@ export function ChannelsList() {
     onError: (err) => apiErrorToast(err),
   })
 
+  const withTeams = rows.some((c) => c.oncall_teams?.length)
   const columns: ColumnDef<NotificationChannel>[] = [
     {
       id: "channel",
@@ -88,19 +98,70 @@ export function ChannelsList() {
               off
             </Badge>
           )}
+          {row.original.last_error && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge
+                  variant="destructive"
+                  className="ml-2 h-4 px-1.5 text-[10px]"
+                >
+                  not sent
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent variant="panel">
+                <div>{row.original.last_error}</div>
+                {row.original.last_error_at && (
+                  <TimeCell iso={row.original.last_error_at} />
+                )}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {row.original.sync_error && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge
+                  variant="warning"
+                  className="ml-2 h-4 px-1.5 text-[10px]"
+                >
+                  sync failed
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent variant="panel">
+                Acknowledgements are not read from PagerDuty.{" "}
+                {row.original.sync_error}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </>
       ),
     },
     {
       id: "transport",
       accessorFn: (c) => KIND_LABEL[c.kind] ?? c.kind,
-      header: ({ column }) => <SortHeader column={column} label="Transport" />,
+      header: ({ column }) => <SortHeader column={column} label="Type" />,
       cell: ({ row }) => (
         <span className="text-muted-foreground">
           {KIND_LABEL[row.original.kind] ?? row.original.kind}
         </span>
       ),
     },
+    // Only where a channel has one.
+    ...(withTeams
+      ? [
+          {
+            id: "oncall_teams",
+            enableSorting: false,
+            header: "On-call teams",
+            cell: ({ row }) => (
+              <span className="flex items-center gap-1">
+                {row.original.oncall_teams?.map((t) => (
+                  <ColorBadge key={t.id} name={t.name} color={t.color} />
+                ))}
+              </span>
+            ),
+          } satisfies ColumnDef<NotificationChannel>,
+        ]
+      : []),
     {
       id: "min_severity",
       accessorFn: (c) => c.min_severity,
@@ -124,7 +185,7 @@ export function ChannelsList() {
         <span className="text-[12px] text-muted-foreground">
           {row.original.on_statuses.length
             ? row.original.on_statuses.join("/")
-            : "any bad status"}
+            : "All"}
         </span>
       ),
     },
@@ -139,46 +200,44 @@ export function ChannelsList() {
           editParams={{ id: row.original.id }}
           onDelete={canDelete ? () => setDeleting(row.original) : undefined}
           extra={
-            <Button
-              writes="POST /api/monitoring/channels/{}/test/"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-foreground"
-              title="Send test alert"
-              disabled={testM.isPending}
-              onClick={() => testM.mutate(row.original.id)}
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span className="sr-only">Send test alert</span>
-            </Button>
+            <IconTip label="Send test">
+              <Button
+                writes="POST /api/monitoring/channels/{}/test/"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                disabled={testM.isPending}
+                onClick={() => testM.mutate(row.original.id)}
+              >
+                <Send className="h-3.5 w-3.5" />
+              </Button>
+            </IconTip>
           }
         />
       ),
     },
   ]
 
+  const none = q.isSuccess && rows.length === 0
+  const addChannel = canAdd && (
+    <Button size="sm" asChild>
+      <Link to="/channels/new">Add channel</Link>
+    </Button>
+  )
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <p className="text-sm text-muted-foreground">
-          Where alerts are delivered. Each firing or resolved alert is routed to
-          every enabled channel that passes its minimum-severity gate.
-        </p>
-        {canAdd && (
-          <Button size="sm" className="ml-auto" asChild>
-            <Link to="/channels/new">
-              <Plus className="h-3.5 w-3.5" /> New channel
-            </Link>
-          </Button>
-        )}
-      </div>
+      {!none && addChannel && (
+        <div className="flex justify-end">{addChannel}</div>
+      )}
 
       {q.isError && <QueryError error={q.error} />}
 
-      {q.data && rows.length === 0 ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-card px-3 py-10 text-center text-sm text-muted-foreground">
-          No channels yet - alerts are recorded but not delivered anywhere.
-        </div>
+      {none ? (
+        <EmptyState title="No channels yet.">
+          Alerts are recorded, but sent nowhere.
+          {addChannel && <div className="mt-3">{addChannel}</div>}
+        </EmptyState>
       ) : (
         <DataTable
           tableId="channels"

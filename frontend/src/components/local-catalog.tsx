@@ -542,6 +542,7 @@ export function LocalCopyDialog({
           >
             <FormCombobox
               label="Site"
+              required
               value={siteId}
               onChange={(v) => {
                 setPicked(v)
@@ -553,6 +554,7 @@ export function LocalCopyDialog({
             />
             <FormText
               label="Name"
+              required
               value={shownName}
               onChange={setName}
               error={fieldErrors.name}

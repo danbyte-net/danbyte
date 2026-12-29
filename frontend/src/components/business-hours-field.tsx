@@ -57,9 +57,11 @@ export function BusinessHoursField({
   label: string
   hint?: string
   value: BusinessHours
-  tz: string
+  /** The zone the hours are in, where the form has no field of its own for
+   * it. */
+  tz?: string
   onChange: (next: BusinessHours) => void
-  onTzChange: (next: string) => void
+  onTzChange?: (next: string) => void
   error?: string
 }) {
   const timezones = useTimezoneOptions()
@@ -200,17 +202,19 @@ export function BusinessHoursField({
           })}
         </div>
 
-        <FormCombobox
-          label="Time zone"
-          hint="required once hours are set"
-          value={tz || null}
-          onChange={(v) => onTzChange(v ?? "")}
-          options={timezones}
-          noneLabel="Not set"
-          placeholder="Select a time zone…"
-          searchPlaceholder="Search zones…"
-          emptyText="No zones."
-        />
+        {onTzChange && (
+          <FormCombobox
+            label="Time zone"
+            hint="required once hours are set"
+            value={tz || null}
+            onChange={(v) => onTzChange(v ?? "")}
+            options={timezones}
+            noneLabel="Not set"
+            placeholder="Select a time zone…"
+            searchPlaceholder="Search zones…"
+            emptyText="No zones."
+          />
+        )}
       </div>
     </Field>
   )

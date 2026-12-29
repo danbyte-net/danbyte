@@ -223,6 +223,7 @@ function ImportDialog({
         </DialogHeader>
         <FormTextarea
           label="YAML"
+          required
           rows={12}
           value={text}
           onChange={(v) => {

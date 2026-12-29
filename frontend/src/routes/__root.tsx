@@ -172,6 +172,9 @@ const PUBLIC_ROUTES = new Set([
   "/reset-password",
   // The identity provider's window after "Sign in again".
   "/confirmed",
+  // The button in an on-call mail.
+  "/acknowledge",
+  "/hand-over",
 ])
 
 // AppLayout - every page hangs off this. Sidebar + header + outlet.
@@ -192,6 +195,7 @@ function AppLayout() {
   const side = useMenuLook().style === "side" && !isMobile
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const address = useRouterState({ select: (s) => s.location.href })
   // Routes reachable without a session - rendered bare, no sidebar, and the
   // auth guard never bounces them to /login. (Public share links were removed;
   // no /share/* exemption remains - every data route requires a session.)
@@ -221,26 +225,20 @@ function AppLayout() {
   }, [])
 
   // Swap the browser-tab icon to the admin's custom favicon when one is set
-  // (Admin → Identity), else restore the shipped Danbyte defaults. Mirrors the
-  // deployment-name → tab-title branding above. Only the `rel="icon"` links are
-  // managed here; `apple-touch-icon` / `manifest` are left as declared.
+  // (Admin → Identity). The default links belong to React: they are put aside
+  // and back, never removed. `apple-touch-icon` / `manifest` stay as declared.
   useEffect(() => {
-    if (typeof document === "undefined") return
-    const head = document.head
-    head
-      .querySelectorAll<HTMLLinkElement>('link[rel="icon"]')
-      .forEach((l) => l.remove())
-    const add = (attrs: Record<string, string>) => {
-      const link = document.createElement("link")
-      link.rel = "icon"
-      Object.entries(attrs).forEach(([k, v]) => link.setAttribute(k, v))
-      head.appendChild(link)
-    }
-    if (me.favicon_url) {
-      add({ href: me.favicon_url })
-    } else {
-      add({ href: "/favicon.ico", sizes: "any" })
-      add({ href: "/favicon-32.png", type: "image/png", sizes: "32x32" })
+    if (!me.favicon_url) return
+    const defaults =
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')
+    defaults.forEach((l) => (l.rel = "default-icon"))
+    const own = document.createElement("link")
+    own.rel = "icon"
+    own.href = me.favicon_url
+    document.head.appendChild(own)
+    return () => {
+      own.remove()
+      defaults.forEach((l) => (l.rel = "icon"))
     }
   }, [me.favicon_url])
 
@@ -253,11 +251,11 @@ function AppLayout() {
     if (!isLoading && !me.is_authenticated && !isPublic) {
       navigate({
         to: "/login",
-        search: { redirect: pathname },
+        search: { redirect: address },
         replace: true,
       })
     }
-  }, [isLoading, me.is_authenticated, isPublic, pathname, navigate])
+  }, [isLoading, me.is_authenticated, isPublic, address, navigate])
 
   // Public routes (sign-in and password pages) render bare (no sidebar chrome).
   if (isPublic) return <Outlet />

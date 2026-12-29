@@ -10,12 +10,13 @@ from rest_framework.response import Response
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
+from auth_api.object_types import PERSONAL_TYPES
 from core.hidden_fields import PermissionHiddenFieldsMixin
 from core.stored_secret import require_again
 from scripting.models import Script
 
 from .models import DeviceConfigSnapshot, DeviceConfigState, Webhook
-from .script_targets import declares_device_ids, may_start
+from .script_targets import CALLBACK_KINDS, declares_device_ids, may_start
 from .webhooks import deliver_webhook
 
 
@@ -61,6 +62,8 @@ class WebhookSerializer(serializers.ModelSerializer):
     def validate_object_types(self, value):
         if not isinstance(value, list) or not value:
             raise serializers.ValidationError("Pick at least one object type.")
+        if set(map(str, value)) & set(PERSONAL_TYPES):
+            raise serializers.ValidationError("Reported problems are not sent to webhooks.")
         return value
 
     def validate(self, attrs):
@@ -200,7 +203,21 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
                     stored=inst and inst.token,
                     urls=("base_url",), address=("kind",), checks=("ssl_verify",),
                 )
+        self._check_old_signature(kind, attrs)
         return attrs
+
+    def _check_old_signature(self, kind, attrs):
+        """Only for a runner that was there before the new signature."""
+        inst = self.instance
+        if kind not in CALLBACK_KINDS:
+            if attrs.get("accept_old_signature"):
+                raise serializers.ValidationError({"accept_old_signature": [
+                    "Only a webhook target takes signed results."]})
+            if inst is not None and inst.accept_old_signature:
+                attrs["accept_old_signature"] = False
+        elif inst is None and attrs.get("accept_old_signature"):
+            raise serializers.ValidationError({"accept_old_signature": [
+                "A new target takes only the new signature."]})
 
     def _tenant(self):
         if self.instance is not None:
@@ -221,11 +238,12 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
         model = AutomationTarget
         fields = ["id", "name", "kind", "kind_display", "enabled", "base_url",
                   "script", "script_name",
-                  "job_template_id", "token", "token_set", "ssl_verify",
+                  "job_template_id", "token", "token_set",
+                  "accept_old_signature", "old_signature_at", "ssl_verify",
                   "extra_vars", "auto_on_change", "drift_check", "object_types",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "kind_display", "token_set", "script_name",
-                            "created_at", "updated_at"]
+                            "old_signature_at", "created_at", "updated_at"]
 
 
 class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):

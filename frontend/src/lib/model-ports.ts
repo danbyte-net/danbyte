@@ -32,6 +32,8 @@ export interface ModelPort {
   /** The opening's corners when it is no rectangle (an RJ45's latch notch):
    * x, y, x, y, … in shares of its width and height. */
   o?: number[]
+  /** The part of the model it sits in, when that part can move. */
+  part?: string
 }
 
 export interface ModelPortsDoc {
@@ -307,6 +309,7 @@ export function modelPortHex(
     id: string | null
     enabled: boolean
     connected: boolean
+    cable_state?: string
     speed: string
     type: string
   } | null,
@@ -316,7 +319,8 @@ export function modelPortHex(
   if (observed) return liveHex(observed)
   return portHex({
     enabled: fp.enabled,
-    cable: fp.connected,
+    // Marked as connected: in use, only its cable isn't recorded.
+    cable: fp.connected || fp.cable_state === "marked",
     speed: fp.speed,
     type: fp.type,
   })

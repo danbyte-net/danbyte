@@ -268,11 +268,11 @@ Run frontend build before typecheck because the build regenerates the TanStack
 route tree. npm is the only package manager: CI, Docker and `install.sh` use
 `npm ci` and `frontend/package-lock.json`. Do not add another lockfile.
 
-CI does not necessarily run the full Django test suite: it is gated by the
-`RUN_TESTS` repository variable. Run relevant backend tests locally. Frontend
-build and typecheck, plus backend migration application and
-`makemigrations --check`, are current CI gates; lint/format checks are still
-advisory but should not gain new violations.
+CI runs the full Django test suite on pull requests, on pushes to `main` and
+`dev/**`, and before a release. Run the relevant backend tests locally first.
+Frontend build, typecheck and unit tests, migrations and
+`makemigrations --check` are gates too; lint/format checks are still advisory
+but should not gain new violations.
 
 ## Do Not Touch Casually
 

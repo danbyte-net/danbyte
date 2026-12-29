@@ -159,6 +159,7 @@ function FollowForm({
         )}
         <FormCombobox
           label="Discovery profile"
+          required
           info="Only addresses in the ranges this profile names are contacted: its prefixes, and those of its sites, regions and VRFs. Its authorisation and window apply."
           value={profile}
           onChange={setProfile}

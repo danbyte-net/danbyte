@@ -1,14 +1,17 @@
-"""Windows DNS sync API: zones (read + per-zone sync opt-in), drift review,
-and a live zone-record viewer (fetched from the server on demand, not stored)."""
+"""DNS API for the zones of Windows servers, of Azure and of Danbyte itself:
+zones (read + per-zone sync opt-in), drift review, and a live zone-record viewer
+(fetched from the server or Azure on demand, not stored). Azure is only read."""
 from __future__ import annotations
 
 import re
 
+from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
@@ -21,8 +24,15 @@ from api.serializers import (
 from api.viewsets import TenantScopedViewSet
 
 from .models import DnsDrift, DnsRecord, DnsZone
-from .toggles import IntegrationToggleMixin
+from .toggles import IntegrationToggleMixin, integration_enabled
+from .virt_client import VirtAPIError
 from .winrm_client import WinRMError, ps_str, rows_of, run_json
+
+
+def _slim(*prefix: str) -> list[str]:
+    """What no list needs of the Azure source it joins, the login first."""
+    return ["__".join((*prefix, "source", f)) for f in (
+        "credentials", "diagnostics", "last_sync_log", "last_sync_error", "last_sync_skipped")]
 
 
 class DnsZoneSerializer(serializers.ModelSerializer):
@@ -32,12 +42,41 @@ class DnsZoneSerializer(serializers.ModelSerializer):
         # "" = a local (Danbyte-authored) zone with no server behind it.
         return obj.connection.name if obj.connection_id else ""
     drift_count = serializers.IntegerField(read_only=True)
+    #: The Azure source, "" for any other zone.
+    source_name = serializers.SerializerMethodField()
+    state = serializers.SerializerMethodField(
+        help_text='Of an Azure zone: "read", "gone" from Azure, or "off", no longer read.')
+    resource_group = serializers.SerializerMethodField(
+        help_text='Of an Azure zone, in lowercase. "" for any other.')
+    networks = serializers.SerializerMethodField(
+        help_text="The virtual networks an Azure private zone is linked to. Only for one zone.")
+
+    def get_source_name(self, obj) -> str:
+        return obj.source.name if obj.source_id else ""
+
+    def get_state(self, obj) -> str:
+        return obj.azure_state
+
+    def get_resource_group(self, obj) -> str:
+        # Two groups can each have a zone of the same name.
+        parts = obj.ext_id.split("/")
+        return parts[4] if obj.source_id and len(parts) > 4 else ""
+
+    def get_networks(self, obj) -> list[dict]:
+        request = self.context.get("request")
+        if request is None or not isinstance(self.instance, DnsZone):
+            return []
+        from .azure_dns import linked_networks
+
+        return linked_networks(obj, request.user) if obj.source_id else []
 
     class Meta:
         model = DnsZone
         fields = ["id", "connection", "connection_name", "name", "zone_type",
                   "is_reverse", "sync", "auto_create", "managed", "record_count",
-                  "drift_count", "last_seen_at", "updated_at"]
+                  "drift_count", "last_seen_at", "updated_at",
+                  "source", "source_name", "state", "resource_group", "networks",
+                  "missing_since"]
         read_only_fields = [f for f in fields
                             if f not in ("sync", "auto_create")]
 
@@ -65,6 +104,15 @@ class DnsZoneWriteSerializer(TenantScopedModelSerializer):
 #: Why a synced zone stays, for the single and the bulk delete alike.
 MIRRORED_ZONE = ("Only zones authored in Danbyte can be deleted; this one is "
                  "mirrored from the server.")
+READ_ZONE = "This zone is still read from Azure. It would come back with the next sync."
+
+
+def _why_kept(zone) -> str | None:
+    """Why ``zone`` can't be deleted, or None. One that Azure no longer has, or
+    that is no longer read, is for a person to clear away."""
+    if zone.source_id:
+        return READ_ZONE if zone.azure_state == "read" else None
+    return None if zone.managed else MIRRORED_ZONE
 
 
 class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet):
@@ -80,7 +128,8 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
     # toggle only governs the Windows-sync machinery (connections, drift).
     tenant_field = "connection__tenant"
     http_method_names = ["get", "post", "patch", "delete"]
-    queryset = DnsZone.objects.select_related("connection").order_by("name")
+    queryset = DnsZone.objects.select_related("connection", "source").defer(
+        *_slim()).order_by("name")
     serializer_class = DnsZoneSerializer
     rbac_action_map = {**BulkEditMixin.rbac_action_map, "records": "view"}
 
@@ -105,7 +154,7 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
             DnsZone.objects.filter(connection=conn, name=name)
             if conn is not None
             else DnsZone.objects.filter(
-                connection__isnull=True, tenant=tenant, name=name
+                connection__isnull=True, source__isnull=True, tenant=tenant, name=name
             )
         )
         if clash.exists():
@@ -118,21 +167,21 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
         serializer.save(managed=True, tenant=None if conn else tenant)
 
     def perform_destroy(self, instance):
-        if not instance.managed:
-            raise ValidationError({"detail": MIRRORED_ZONE})
+        if why := _why_kept(instance):
+            raise ValidationError({"detail": why})
         instance.delete()
 
     def bulk_blocker(self, obj) -> str | None:
-        return None if obj.managed else MIRRORED_ZONE
+        return _why_kept(obj)
 
     def get_queryset(self):
-        from django.db.models import Count, Q
+        from django.db.models import Count
 
         from api.views import _get_active_tenant
         from auth_api.drf import restrict_for_view
 
         # Bimodal tenant scope (like DhcpScope): synced zones ride their
-        # connection's tenant, local zones carry tenant directly.
+        # connection's tenant, local and Azure zones carry tenant directly.
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return self.queryset.none()
@@ -146,6 +195,9 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
         conn = self.request.query_params.get("connection")
         if conn:
             qs = qs.filter(connection_id=conn)
+        source = self.request.query_params.get("source")
+        if source:
+            qs = qs.filter(source_id=source)
         s = (self.request.query_params.get("search") or "").strip()
         if s:
             qs = qs.filter(name__icontains=s)
@@ -153,8 +205,16 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
 
     @action(detail=True, methods=["get"])
     def records(self, request, pk=None):
-        """The zone's records, straight off the server (capped at 500)."""
+        """The zone's records, straight off the server or from Azure (capped
+        at 500)."""
         zone = self.get_object()
+        if zone.source_id:
+            from .azure_dns import live
+
+            try:
+                return Response({"ok": True, **live(zone)})
+            except VirtAPIError as exc:
+                return Response({"ok": False, "error": str(exc)}, status=502)
         if zone.connection is None:
             raise ValidationError(
                 {"detail": "This zone is kept in Danbyte and has no server to ask."}
@@ -220,13 +280,18 @@ class DnsRecordSerializer(serializers.ModelSerializer):
     connection_name = serializers.CharField(
         source="zone.connection.name", read_only=True
     )
+    source = serializers.UUIDField(source="zone.source_id", read_only=True, allow_null=True)
+    source_name = serializers.SerializerMethodField()
     ip_detail = DnsRecordIPSerializer(source="ip_address", read_only=True)
+
+    def get_source_name(self, obj) -> str:
+        return obj.zone.source.name if obj.zone.source_id else ""
 
     class Meta:
         model = DnsRecord
         fields = ["id", "zone", "zone_name", "connection", "connection_name",
                   "name", "record_type", "data", "ip", "ip_address", "ip_detail",
-                  "ttl", "managed", "last_seen_at"]
+                  "ttl", "managed", "last_seen_at", "source", "source_name", "unlinked"]
         read_only_fields = fields
 
 
@@ -244,6 +309,9 @@ class DnsRecordWriteSerializer(TenantScopedModelSerializer):
         if tenant is not None and zone.connection_id and \
                 zone.connection.tenant_id != tenant.id:
             raise serializers.ValidationError("Zone is not in your tenant.")
+        if zone.source_id:
+            raise serializers.ValidationError(
+                "This zone is read from Azure. Add the record there.")
         return zone
 
     def validate(self, attrs):
@@ -299,19 +367,20 @@ class DnsRecordWriteSerializer(TenantScopedModelSerializer):
 
 class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     """Read stored A/AAAA/PTR records from reconciled zones. Filter by
-    ``?zone=``, ``?connection=``, ``?ip=``, ``?prefix=<id>``, ``?type=``,
-    ``?search=``. ``import`` / ``import_unmatched`` pull untracked records into
-    IPAM (needs ``ipaddress.add``). No integration gate - records in local
-    zones are authorable with no Windows server at all."""
+    ``?zone=``, ``?connection=``, ``?source=``, ``?ip=``, ``?ip_address=<id>``,
+    ``?prefix=<id>``, ``?type=``, ``?search=``. ``import`` /
+    ``import_unmatched`` pull untracked records into IPAM (needs
+    ``ipaddress.add``). No integration gate - records in local zones are
+    authorable with no Windows server at all."""
 
     tenant_field = "zone__connection__tenant"
     http_method_names = ["get", "post", "patch", "delete"]
     queryset = DnsRecord.objects.select_related(
-        "zone", "zone__connection", "ip_address",
+        "zone", "zone__connection", "zone__source", "ip_address",
         # Everything DnsRecordIPSerializer reads - see its docstring.
         "ip_address__status", "ip_address__prefix",
         "ip_address__assigned_device", "ip_address__assigned_vm",
-    ).order_by("name")
+    ).defer(*_slim("zone")).order_by("name")
     serializer_class = DnsRecordSerializer
     version_serializer_class = DnsRecordWriteSerializer
     # These POST actions gate on ipaddress.add (checked in the handler), not on
@@ -336,8 +405,6 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
     def _guard_managed(self):
         """Only authored records are editable; the synced mirror is read-only."""
-        from rest_framework.exceptions import PermissionDenied
-
         if not self.get_object().managed:
             raise PermissionDenied(
                 "This record is synced from a DNS server and is read-only. "
@@ -360,25 +427,41 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             request.user.is_superuser
             or rbac.has_action(request.user, tenant, "ipaddress", "add")
         ):
-            from rest_framework.exceptions import PermissionDenied
-
             raise PermissionDenied("You can't create IP addresses.")
+
+    def _import(self, request, record):
+        """The address of ``record``. In a network from Azure it may be at a
+        site this person may not write to."""
+        from auth_api import rbac
+
+        from .dns_sync import import_record
+
+        with transaction.atomic():
+            row = import_record(record)
+            if record.zone.source_id and not rbac.can_act_on(
+                    request.user, self._tenant_or_403(), "ipaddress", "add", row):
+                raise PermissionDenied("You can't add this IP address.")
+        return row
 
     @action(detail=True, methods=["post"], url_path="import")
     def import_(self, request, pk=None):
         """Create the IPAddress for this record and link it."""
-        from .dns_sync import DnsImportError, import_record, suggested_prefix_cidr
+        from .dns_sync import DnsImportError, suggested_prefix_cidr
 
         self._require_ip_add(request)
         record = self.get_object()
         try:
-            ip = import_record(record)
+            ip = self._import(request, record)
         except DnsImportError as exc:
+            if exc.reason != "no_prefix":
+                return Response(
+                    {"ok": False, "error": str(exc), "reason": exc.reason}, status=400)
             # A missing containing prefix is recoverable: tell the client so it
             # can offer to create one (with a suggested CIDR) and retry.
             return Response(
                 {"ok": False, "error": str(exc), "reason": "no_prefix",
-                 "suggested_prefix": suggested_prefix_cidr(record.ip)},
+                 "suggested_prefix": suggested_prefix_cidr(record.ip),
+                 **({"vrf_id": exc.vrf_id} if exc.vrf_id else {})},
                 status=400,
             )
         return Response({"ok": True, "ip_address": str(ip.id)})
@@ -389,7 +472,7 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         or the ones listed (``{"ids": [...]}``, at most 5000; ids outside the
         tenant or already linked are left out). Returns how many were created
         and how many were skipped (no prefix)."""
-        from .dns_sync import DnsImportError, import_record
+        from .dns_sync import DnsImportError
 
         self._require_ip_add(request)
         data = request.data or {}
@@ -414,20 +497,18 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         created, skipped = 0, 0
         for record in qs:
             try:
-                import_record(record)
+                self._import(request, record)
                 created += 1
-            except DnsImportError:
+            except (DnsImportError, PermissionDenied):
                 skipped += 1
         return Response({"ok": True, "created": created, "skipped": skipped})
 
     def get_queryset(self):
-        from django.db.models import Q
-
         from api.views import _get_active_tenant
         from auth_api.drf import restrict_for_view
 
-        # Bimodal like the zones: a record in a local zone scopes by the
-        # zone's own tenant.
+        # Bimodal like the zones: a record in a local or Azure zone scopes by
+        # the zone's own tenant.
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return self.queryset.none()
@@ -443,8 +524,17 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             qs = qs.filter(zone_id=p["zone"])
         if p.get("connection"):
             qs = qs.filter(zone__connection_id=p["connection"])
+        if p.get("source"):
+            qs = qs.filter(zone__source_id=p["source"])
         if p.get("ip"):
             qs = qs.filter(ip=p["ip"])
+        if p.get("ip_address"):
+            # What the page of an address shows: the records with the address.
+            # Of Azure's only those that are this row, and not the same address
+            # in another VRF.
+            here = IPAddress.objects.filter(tenant=tenant, pk=p["ip_address"]).values("ip_address")
+            qs = qs.filter(Q(ip_address_id=p["ip_address"])
+                           | Q(ip__in=here, zone__source__isnull=True))
         if p.get("prefix"):
             qs = qs.filter(ip_address__prefix_id=p["prefix"])
         if p.get("type"):
@@ -461,7 +551,12 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
 class DnsDriftSerializer(serializers.ModelSerializer):
     zone_name = serializers.CharField(source="zone.name", read_only=True)
-    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    kind_display = serializers.SerializerMethodField()
+
+    def get_kind_display(self, obj) -> str:
+        if obj.kind == "missing_record" and obj.zone.source_id:
+            return "No record in Azure"
+        return obj.get_kind_display()
 
     class Meta:
         model = DnsDrift
@@ -472,12 +567,15 @@ class DnsDriftSerializer(serializers.ModelSerializer):
 
 
 class DnsDriftViewSet(IntegrationToggleMixin, TenantScopedViewSet):
-    integration_keys = ("dns",)
-    tenant_field = "zone__connection__tenant"
+    """What differs between a zone and the DNS names of addresses. That of a
+    Windows server is here while DNS sync is on, that of Azure while Azure sync
+    is."""
+
+    integration_keys = ("dns", "virt_azure")
     http_method_names = ["get", "post"]
     queryset = DnsDrift.objects.select_related(
-        "zone", "zone__connection", "ip_address"
-    ).order_by("ip")
+        "zone", "zone__connection", "zone__source", "ip_address"
+    ).defer(*_slim("zone")).order_by("ip")
     serializer_class = DnsDriftSerializer
     rbac_action_map = {"resolve": "change"}
 
@@ -487,10 +585,24 @@ class DnsDriftViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         raise MethodNotAllowed("POST")
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        from api.views import _get_active_tenant
+        from auth_api.drf import restrict_for_view
+
+        tenant = _get_active_tenant(self.request)
+        if tenant is None:
+            return self.queryset.none()
+        kept = Q(pk__in=[])
+        if integration_enabled(tenant, "dns"):
+            kept |= Q(zone__connection__tenant=tenant)
+        if integration_enabled(tenant, "virt_azure"):
+            kept |= Q(zone__source__tenant=tenant)
+        qs = restrict_for_view(self, self.queryset.filter(kept))
         conn = self.request.query_params.get("connection")
         if conn:
             qs = qs.filter(zone__connection_id=conn)
+        source = self.request.query_params.get("source")
+        if source:
+            qs = qs.filter(zone__source_id=source)
         zone = self.request.query_params.get("zone")
         if zone:
             qs = qs.filter(zone_id=zone)
@@ -502,17 +614,31 @@ class DnsDriftViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
         accept - the server wins: take its name onto the IP (or clear the
         name when the server has no record). push - Danbyte wins: rewrite
-        the record on the server to match the IP's DNS name.
+        the record on the server to match the IP's DNS name. Azure is only
+        read, so there is no push for its zones.
         """
+        from .azure_dns import accepted_name
         from .dns_sync import push_record
 
         drift = self.get_object()
         strategy = (request.data or {}).get("strategy")
         if strategy == "accept":
             row = drift.ip_address
-            row.dns_name = drift.server_name if drift.kind == "mismatch" else ""
+            if drift.zone.source_id:
+                from auth_api import rbac
+
+                if not rbac.can_act_on(
+                        request.user, self._tenant_or_403(), "ipaddress", "change", row):
+                    raise PermissionDenied("You can't change this IP address.")
+                row.dns_name = accepted_name(drift)
+            else:
+                row.dns_name = drift.server_name if drift.kind == "mismatch" else ""
             row.save(update_fields=["dns_name"])
             drift.delete()
+        elif strategy == "push" and drift.zone.connection is None:
+            return Response(
+                {"detail": "Danbyte only reads from Azure. Change the record there."},
+                status=400)
         elif strategy == "push":
             try:
                 push_record(drift.zone.connection, drift.zone, drift)

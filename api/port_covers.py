@@ -116,6 +116,8 @@ def hidden_covers(devices, owners: dict, user, tenant) -> dict[str, dict]:
     id to its model's owner (api.model_3d.effective_owner); the devices'
     ``_installed_parts`` are loaded (api.model_3d.installed_parts). A
     device with nothing to hide gets empty lists."""
+    from .anchor_names import respelled, spellings
+
     wanted = {str(d.id): _wanted(d, owners.get(d.id)) for d in devices}
     # Power and patch ports are asked about only when a cover names one.
     kinds = {"interface"} | {port[0] for rows in wanted.values() for _b, _n, port in rows
@@ -125,10 +127,12 @@ def hidden_covers(devices, owners: dict, user, tenant) -> dict[str, dict]:
     for d in devices:
         key = str(d.id)
         names = used.get(key, set())
+        forms = spellings(n for kind, n in names if kind == "interface")
         covers: list[str] = []
         bays: dict[str, list[str]] = {}
         for bay, drawn, port in wanted[key]:
-            if port not in names:
+            if port not in names and (
+                    port[0] != "interface" or respelled(port[1], forms) is None):
                 continue
             if bay is None:
                 covers.append(drawn)

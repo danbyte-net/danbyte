@@ -62,6 +62,17 @@ export function affectedQueryOptions(kind: AffectedKind, id: string) {
   }
 }
 
+/** Every row of the panel: the feeds, the racks and the devices. */
+export function affectedCount(
+  a: Pick<Affected, "feeds" | "racks" | "devices"> | undefined
+) {
+  return a && a.feeds.length + a.racks.length + a.devices.length
+}
+
+export function useAffectedCount(kind: AffectedKind, id: string) {
+  return affectedCount(useQuery(affectedQueryOptions(kind, id)).data)
+}
+
 export function AffectedPanel({
   kind,
   id,

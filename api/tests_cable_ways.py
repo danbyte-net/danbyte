@@ -16,6 +16,7 @@ from auth_api.models import ObjectPermission, UserProfile
 from core.models import TenantSettings
 
 from . import cable_way_engine as eng
+from . import cable_ways as cw
 from . import rack_pathways as rp
 from .cable_routing import length_total
 from .models import (
@@ -257,6 +258,13 @@ class _WayBase(_Base):
 
 
 class ProposeAcceptTests(_WayBase):
+    def test_a_cable_ends_at_the_middle_of_its_port(self):
+        self.sw.face = "front"
+        self.sw.save()
+        term = self.cable(self.sw, self.pp).terminations.get(end="A")
+        end = cw.end_of(term, "interface", term.interface, self.sw, self.rack, [], None)
+        self.assertAlmostEqual(end.x_mm, (0.05 - 0.5) * eng.FACEPLATE_MM)
+
     def test_a_proposal_until_accepted(self):
         c = self.cable(self.sw, self.pp)
         doc = self.summary(c)
@@ -713,7 +721,6 @@ class MoveTests(_WayBase):
 
 class OtherWriterTests(SimpleTestCase):
     def test_a_rolled_back_cable_is_refreshed_with_the_next_commit(self):
-        from . import cable_ways as cw
 
         cw._queue().clear()
         cw._queue().add("gone")

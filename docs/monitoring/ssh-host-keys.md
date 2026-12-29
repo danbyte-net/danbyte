@@ -27,6 +27,9 @@ For many hosts at once, see [Discovery](../features/discovery-credentials.md#rev
 For one address and port: the primary address (else the OOB address of a device), on port 22 and the ports of its SSH
 logins. When the host gets another address, the key says **Not where it is now**. Accept it again there.
 
+If you [choose another address](../features/device-access.md#address) in the terminal, the key is accepted for that one when
+you connect.
+
 Until then no saved login goes to it: not from the terminal, from Discovery or from an SSH check.
 
 ## When the key changes {#observation-and-drift}

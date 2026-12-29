@@ -1,6 +1,8 @@
 """Bulk-import tests - coercion, FK resolution, errors, dry-run."""
 from __future__ import annotations
 
+from unittest import mock
+
 from django.test import TestCase
 
 from api.bulk_import import import_rows, parse_rows
@@ -51,3 +53,11 @@ class BulkImportTests(TestCase):
     def test_json_parse(self):
         rows = parse_rows('[{"name": "A"}, {"name": "B"}]', "json")
         self.assertEqual(len(rows), 2)
+
+    def test_an_unexpected_error_keeps_its_text_to_the_log(self):
+        with mock.patch("api.bulk_import._build", side_effect=RuntimeError("/srv/secret/path")):
+            with self.assertLogs("danbyte.errors", "ERROR"):
+                res = import_rows(Site, self.tenant, [{"name": "A"}])
+        self.assertEqual(res["errors"][0]["row"], 1)
+        self.assertNotIn("secret", res["errors"][0]["error"])
+        self.assertIn("server log", res["errors"][0]["error"])

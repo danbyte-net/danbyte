@@ -680,6 +680,7 @@ export function buildInterfaceActionColumns<T extends Interface>(
   if (!canAddIp && !canAssignIp && !canEdit) return []
   const portActions: ColumnDef<T> = {
     id: "port_actions",
+    header: "",
     enableHiding: false,
     cell: ({ row }) => {
       const iface = row.original

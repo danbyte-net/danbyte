@@ -16,6 +16,8 @@ See ``docs/architecture/tenant-settings.md``.
 """
 from __future__ import annotations
 
+from django.conf import settings
+
 
 def _deployment():
     from core.models import DeploymentSettings
@@ -52,6 +54,28 @@ def effective_email(tenant, site=None):
     if ts is not None and ts.override_email:
         return ts
     return _deployment()
+
+
+#: They print or drop a mail. With one of these and no mail server nothing
+#: is sent.
+PRINTING_BACKENDS = frozenset({
+    "django.core.mail.backends.console.EmailBackend",
+    "django.core.mail.backends.dummy.EmailBackend",
+    "django.core.mail.backends.filebased.EmailBackend",
+})
+
+
+def has_mail_server(email) -> bool:
+    """Whether mail with these settings (:func:`effective_email`) leaves the
+    server: a mail server is filled in, or ``EMAIL_BACKEND`` sends."""
+    return bool((email.smtp_host or "").strip()) or (
+        settings.EMAIL_BACKEND not in PRINTING_BACKENDS)
+
+
+def mail_works(tenant, site=None) -> bool:
+    """Email is on, and there is something to send it with."""
+    email = effective_email(tenant, site)
+    return bool(email.email_enabled) and has_mail_server(email)
 
 
 def effective_sharing(tenant):
@@ -188,6 +212,13 @@ def effective_datetime_values(tenant) -> dict:
         "time_style": row.time_style,
         "timezone": row.display_timezone or settings.TIME_ZONE,
     }
+
+
+def oncall_badge(tenant) -> tuple[bool, bool]:
+    """Whether the tenant shows the on-call badge, and hides it while nobody is
+    on call. On its own row only: there is no deployment value."""
+    ts = _tenant_row(tenant)
+    return (True, False) if ts is None else (ts.oncall_badge, ts.oncall_badge_hide_empty)
 
 
 def one_timezone(tenant) -> bool:

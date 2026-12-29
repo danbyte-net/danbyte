@@ -11,8 +11,11 @@ import * as THREE from "three"
 import { faceCamera, faceZoom } from "@/lib/face-camera"
 import type { V3 } from "@/lib/model-ports"
 
+import { reducedMotion } from "./door-state"
 import { StudioLights } from "./model-preview"
 import { STUDIO_LIGHTS } from "./studio"
+import { shotCamera } from "./view-camera"
+import type { ViewShot } from "./view-camera"
 import { AO_INTENSITY, ViewerAo, aoRadiusFor, viewerLook } from "./viewer-look"
 
 /**
@@ -24,6 +27,16 @@ import { AO_INTENSITY, ViewerAo, aoRadiusFor, viewerLook } from "./viewer-look"
  */
 
 export type ViewPreset = "front" | "rear" | "top" | "iso"
+
+/** The camera the stage shows; `n` replays the same one. `shot`: a view with
+ * moving parts, seen by the perspective camera. */
+export interface StageView {
+  preset: ViewPreset
+  n: number
+  shot?: ViewShot | null
+}
+
+const FOV = 35
 
 /** The orthographic presets: a face, straight on. */
 export const isFaceView = (p: ViewPreset): p is "front" | "rear" | "top" =>
@@ -81,13 +94,7 @@ export function useStableSize(size: V3): V3 {
 /** The camera for the preset - orthographic for a face, perspective for
  * 3D - framed on the model. Re-frames on a new preset, a replay, or a
  * resize (fullscreen). */
-function Rig({
-  size,
-  view,
-}: {
-  size: V3
-  view: { preset: ViewPreset; n: number }
-}) {
+function Rig({ size, view }: { size: V3; view: StageView }) {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls) as unknown as OrbitLike | null
   const invalidate = useThree((s) => s.invalidate)
@@ -96,11 +103,19 @@ function Rig({
   // The perspective camera last framed: a re-frame of it (Fit, a resize)
   // flies there; a new camera or a face view is placed at once.
   const framed = useRef<THREE.Camera | null>(null)
+  // The face camera last placed: a view flies off from what it showed.
+  const face = useRef<THREE.OrthographicCamera | null>(null)
+  const { shot } = view
   useEffect(() => {
     let position: V3
     let target: V3
     const radius = Math.max(Math.hypot(...size) / 2, 1e-3)
-    if (isFaceView(view.preset) && camera instanceof THREE.OrthographicCamera) {
+    let from: { position: V3; target: V3 } | null = null
+    if (
+      !shot &&
+      isFaceView(view.preset) &&
+      camera instanceof THREE.OrthographicCamera
+    ) {
       const fc = faceCamera(size, view.preset, width / Math.max(height, 1))
       position = fc.position
       target = fc.target
@@ -112,15 +127,31 @@ function Rig({
       camera.zoom = faceZoom(fc, width, height)
       camera.near = fc.near
       camera.far = fc.far
+      face.current = camera
+    } else if (shot) {
+      ;({ position, target } = shotCamera(
+        shot,
+        FOV,
+        width / Math.max(height, 1)
+      ))
+      camera.near = radius / 100
+      camera.far = radius * 100
+      if (framed.current !== camera && face.current && !reducedMotion())
+        from = sameSight(face.current, size, height)
     } else {
       ;({ position, target } = presetCamera(size))
       camera.near = radius / 100
       camera.far = radius * 100
     }
     const again = framed.current === camera
-    framed.current = isFaceView(view.preset) ? null : camera
+    framed.current = !shot && isFaceView(view.preset) ? null : camera
     camera.updateProjectionMatrix()
-    if (again && controls?.flyTo) {
+    if (from && controls) {
+      camera.position.set(...from.position)
+      controls.target.set(...from.target)
+      controls.update()
+    }
+    if ((again || from) && controls?.flyTo) {
       controls.flyTo(
         new THREE.Vector3(...position),
         new THREE.Vector3(...target)
@@ -136,8 +167,37 @@ function Rig({
       camera.lookAt(...target)
     }
     invalidate()
-  }, [camera, controls, invalidate, size, view.preset, view.n, width, height])
+  }, [
+    camera,
+    controls,
+    invalidate,
+    size,
+    view.preset,
+    view.n,
+    shot,
+    width,
+    height,
+  ])
   return null
+}
+
+/** Where the perspective camera sees about what the face camera `cam` shows:
+ * on the same sight line, as far off as its zoom says. */
+function sameSight(
+  cam: THREE.OrthographicCamera,
+  size: V3,
+  height: number
+): { position: V3; target: V3 } {
+  const ahead = cam.getWorldDirection(new THREE.Vector3())
+  const mid = new THREE.Vector3(0, size[1] / 2, 0).sub(cam.position)
+  const target = cam.position
+    .clone()
+    .addScaledVector(ahead, Math.max(mid.dot(ahead), 1e-3))
+  const half = height / (2 * cam.zoom)
+  const position = target
+    .clone()
+    .addScaledVector(ahead, -half / Math.tan((FOV * Math.PI) / 360))
+  return { position: position.toArray(), target: target.toArray() }
 }
 
 /** The lights, AO, contact shadow and camera around `children`, fitted to
@@ -149,11 +209,14 @@ export function ViewerStage({
   baked,
   view,
   shadowKey,
+  reach,
   children,
 }: {
   size: V3
   baked: boolean
-  view: { preset: ViewPreset; n: number }
+  view: StageView
+  /** The box an open view fills, past the closed model's. */
+  reach?: THREE.Box3 | null
   shadowKey: string
   children: ReactNode
 }) {
@@ -172,9 +235,11 @@ export function ViewerStage({
       new THREE.Box3(
         new THREE.Vector3(-size[0] / 2, 0, -size[2] / 2),
         new THREE.Vector3(size[0] / 2, size[1], size[2] / 2)
-      ),
-    [size]
+      ).union(reach ?? new THREE.Box3()),
+    [size, reach]
   )
+  // A face view is flat; a view with moving parts never is.
+  const flat = !view.shot && isFaceView(view.preset)
   const gl = useThree((s) => s.gl)
   const look = useMemo(() => viewerLook(gl), [gl])
   return (
@@ -188,7 +253,7 @@ export function ViewerStage({
         />
       )}
       {children}
-      {!isFaceView(view.preset) && (
+      {!flat && (
         <ContactShadows
           key={shadowKey}
           position={[0, shadow.y, 0]}
@@ -200,10 +265,10 @@ export function ViewerStage({
           frames={1}
         />
       )}
-      {isFaceView(view.preset) ? (
+      {flat ? (
         <OrthographicCamera makeDefault />
       ) : (
-        <PerspectiveCamera makeDefault fov={35} />
+        <PerspectiveCamera makeDefault fov={FOV} />
       )}
       <Rig size={size} view={view} />
     </>

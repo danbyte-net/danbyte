@@ -177,10 +177,9 @@ def _floorplan(ctx):
 
 
 def _email(ctx):
-    from .effective_settings import effective_email
+    from .effective_settings import mail_works
 
-    row = effective_email(ctx.tenant)
-    return bool(row.email_enabled and (row.smtp_host or "").strip())
+    return mail_works(ctx.tenant)
 
 
 def _address(ctx):
@@ -332,7 +331,7 @@ ITEMS: list[Item] = [
          "/settings/email", "features/email/",
          visible=lambda c: c.tenant_admin, done=_email),
     Item("address", "Set the address of Danbyte", "Without the address, emails and messages have no links.",
-         "/settings/email", "features/email/#address-of-danbyte",
+         "/settings/network", "features/email/#address-of-danbyte",
          visible=lambda c: c.deployment_admin, done=_address),
     Item("backups", "Schedule backups", "Regular archives of the database and media.",
          "/settings/backups", "getting-started/backup-restore/",
@@ -364,6 +363,10 @@ ITEMS: list[Item] = [
          "/virtualization-sources", "features/virt-datalix/",
          visible=lambda c: c.tenant_admin, done=_virt("datalix"),
          integration="virt_datalix"),
+    Item("int-azure", "Connect Azure", "Add a source to read your virtual networks from.",
+         "/virtualization-sources", "features/virt-azure/",
+         visible=lambda c: c.tenant_admin, done=_virt("azure"),
+         integration="virt_azure"),
     Item("int-dhcp", "Connect a DHCP server", "Add a Windows server to sync scopes from.",
          "/windows-servers", "features/external-sync/",
          visible=lambda c: c.tenant_admin, done=_windows("dhcp_enabled"),

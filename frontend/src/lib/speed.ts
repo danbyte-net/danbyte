@@ -127,7 +127,7 @@ export interface SpeedTier {
 
 /**
  * The ramp, slow → fast. Tailwind tints, hue-ordered so speed reads as
- * temperature: amber (legacy and WAN) → emerald/teal (access) → sky/blue/
+ * temperature: amber (legacy and WAN) → emerald/teal/cyan (access) → sky/blue/
  * indigo (aggregation) → violet/purple/fuchsia (core, 100G–1.6T).
  *
  * The 100M tier splits the old single sub-1G tier, so a 50M circuit and a
@@ -139,7 +139,8 @@ export const SPEED_TIERS: readonly SpeedTier[] = [
   { minMbps: 0, label: "<100M", hex: "#b45309" }, // 10M, sub-100M WAN
   { minMbps: 100, label: "100M", hex: "#f59e0b" }, // FE, 100–999M WAN
   { minMbps: 1_000, label: "1G", hex: "#10b981" },
-  { minMbps: 2_500, label: "2.5G", hex: "#14b8a6" }, // 2.5/5G multigig
+  { minMbps: 2_500, label: "2.5G", hex: "#14b8a6" },
+  { minMbps: 5_000, label: "5G", hex: "#06b6d4" },
   { minMbps: 10_000, label: "10G", hex: "#0ea5e9" },
   { minMbps: 25_000, label: "25G", hex: "#3b82f6" },
   { minMbps: 40_000, label: "40G", hex: "#6366f1" }, // 40/50G

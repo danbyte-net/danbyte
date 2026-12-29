@@ -64,6 +64,31 @@ anything.
 
 You need *change* on SSH host keys, and Danbyte asks you to prove it's you.
 
+### At a public address {#public-address}
+
+A cloud VM often has a private address that the server can't reach, and a public one that a
+[static 1:1 NAT rule](../ipam/nat.md#nat-rules) translates to it. To read it there:
+
+1. Add the NAT rule in Danbyte: the public address outside, the VM's primary address inside.
+2. Open the profile, keep **Runs on** at *Server* and turn on **Use the public address**.
+3. Fill in a new [authorisation](discovery-safety.md#authorisation).
+4. Press **Run now**, and accept the key under **Host keys**. If you have already accepted it for the public address, for
+   example in Connect, skip this.
+5. Press **Run now** again.
+
+The results have the mark **NAT** beside a public address. Point at it to see the private one.
+
+- Hosts without such a rule are read at their primary address, as before.
+- A host with several public addresses isn't read, because Danbyte can't know which one you mean.
+- A key is never accepted without checking here, also not with **Accept new host keys**.
+- Only SSH is used, never WinRM.
+- [Do not scan](discovery-safety.md#what-is-left-alone) and the denied prefixes count for both addresses.
+- With **Run now**, only NAT rules and addresses that you may view are used.
+- A scan of open ports goes to the public address too. The ports it finds are saved on that address, not on the VM.
+
+If you don't want to open SSH to the internet, put an [Outpost](discovery-outposts.md) in the cloud network. It reads
+the private address.
+
 ### Accept without checking {#accept-new-host-keys-on-first-use}
 
 !!! danger "Not advised"

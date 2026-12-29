@@ -845,6 +845,8 @@ def plugs(devices, owners: dict, user, tenant, accessories=None) -> dict[str, li
     record's ``{part_id, serial}`` or null. A port with a record is listed
     even when it draws nothing, for its hover card. Devices with nothing to
     seat are left out."""
+    from .anchor_names import respelled, spellings
+
     devices = [d for d in devices if has_ports(d, owners.get(d.id))]
     if not devices:
         return {}
@@ -858,6 +860,12 @@ def plugs(devices, owners: dict, user, tenant, accessories=None) -> dict[str, li
         return {}
     shared = may_view_types(user, tenant)
     by_id, by_part = part_maps(accessories)
+    # A port not in use itself may be, under its other spelling.
+    names: dict = {}
+    for dev_id, kind, name in used:
+        if kind == "interface":
+            names.setdefault(dev_id, []).append(name)
+    forms = {dev_id: spellings(n) for dev_id, n in names.items()}
     picks: dict = {}
     out: dict[str, list] = {}
     for d in devices:
@@ -865,6 +873,10 @@ def plugs(devices, owners: dict, user, tenant, accessories=None) -> dict[str, li
         rows = []
         for bay, drawn, kind, comp in wanted[key]:
             hit = used.get((key, kind, comp))
+            if hit is None and kind == "interface":
+                other = respelled(comp, forms.get(key, {}))
+                if other is not None:
+                    comp, hit = other, used[(key, kind, other)]
             if hit is None:
                 continue
             ptype, ctype, color, cabled, rec, side = hit

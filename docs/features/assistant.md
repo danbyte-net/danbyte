@@ -17,19 +17,51 @@ Press the chat button, or ⌘J or Ctrl+J. Below each answer you see what it look
 | Provider | What you need |
 |---|---|
 | **Anthropic** | An API key |
-| **OpenAI-compatible** | An API key, and the address for a gateway such as Azure or OpenRouter |
+| **OpenAI-compatible** | An API key, and the address for a gateway such as OpenRouter |
+| **Azure OpenAI** | A model in your own Azure subscription. See [Azure OpenAI](#azure) |
 | **Local model** | Ollama or LM Studio on your network, such as `http://127.0.0.1:11434` |
 
 !!! warning "Your data goes to the provider"
     Your question, the conversation and what was looked up for it are sent to the provider you chose. With a local model, nothing leaves your network.
 
+## Azure OpenAI {#azure}
+
+You need an Azure OpenAI or Foundry resource, and a model in it that can call tools.
+
+| Model | Works |
+|---|---|
+| gpt-4.1-mini | Yes. Microsoft stops it in April 2027 |
+| gpt-5.4, gpt-5.5, gpt-5.6 | Yes |
+| gpt-6-sol, gpt-6-luna, gpt-6.1-terra | Yes, but without reasoning |
+| gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra, gpt-6.2-sol, gpt-6.3-astra | No. Azure offers tools for these models only in another API |
+
+This is what Microsoft wrote in December 2026. **Test connection** shows if your model works.
+
+With a free Azure account you can use gpt-4.1-mini, but not the newer models. It is a small model, so check what it answers.
+
+**Sign in with Entra ID** (recommended):
+
+1. In Microsoft Entra ID, make an app registration, and a client secret for it. Copy the *value* of the secret now: Azure shows it only once.
+2. Open the resource in the Azure portal. Under **Access control (IAM)**, give the application the role *Cognitive Services OpenAI User*. It can take 5 minutes before this works.
+3. In Danbyte, choose **Azure OpenAI** and enter the **Server address**, such as `https://name.openai.azure.com`, and the **Deployment name**.
+4. Enter the **Directory (tenant) ID**, the **Application (client) ID** and the **Client secret**.
+5. Save, and press **Test connection**.
+
+Use an application of its own, not the one of [Key Vault](../access/secret-store.md#azure-key-vault). The assistant needs no access to your secrets.
+
+**Sign in with an API key:** set **Sign-in** to **API key**, and enter a key of the resource.
+
+If you change an address or an ID later, enter the secret again.
+
+**Private endpoint:** an internal address works if the name ends in `.openai.azure.com`, `.services.ai.azure.com` or `.cognitiveservices.azure.com`. Danbyte must get the internal address from your DNS.
+
 ## What it can do {#what-it-can-and-cannot-do}
 
 | | |
 |---|---|
-| Look things up | Everything you may see, up to a limit of rows. It says when there was more |
+| Look things up | Everything you may see, up to a limit of rows. It says when there was more. If it finds one object, that is shown as a card under the answer |
 | Show the way | "Where do I change …?" gives a link to the setting |
-| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant* |
+| Change something | Only with **Agent access: allow writes** on, and only what you may change. For more than two changes at once it asks you first. The change log has your name and *Via: Assistant*. Tags are added and removed by name, and the other tags stay. If a tag doesn't exist, press **Create tag "…"** under the answer: that makes the tag and adds it |
 | Delete something | It shows you the names and asks. Nothing goes until you pick **Delete** there: typing *yes* isn't enough |
 | Make a [compliance rule](compliance.md) or a rule for [automatic tags](automatic-tags.md) | It shows the rule and how many hosts it is about, and asks before it saves. **Open in the form** goes on by hand |
 | Write a [blueprint](blueprints.md) | It saves it, or shows it to copy. You deploy it yourself |
@@ -65,9 +97,14 @@ A model can be wrong. Check what matters on the page itself.
 | No chat button | It is off for the tenant |
 | No sparkles icon on a form | It is off, you may not save the form, or the assistant may not see these rules under [**Agent access**](agent-access.md) |
 | No model is configured | Step 1 is missing |
+| The sign-in at Entra ID failed | The message says what is wrong, such as an expired secret |
+| The application has no access to this resource | The role is missing, or you gave it less than 5 minutes ago |
+| There is no deployment named … | Enter the name of the deployment, not of the model |
+| … didn't call a tool, or can't look anything up | Choose another model |
+| Azure's content filter stopped this answer | Ask in another way, or change the filter in Azure |
 | The provider refused the API key | The key is wrong or has expired |
 | Could not reach … | The address is wrong, or the local model isn't running |
-| … is not a public address | An internal address only works with the local model |
+| … is not a public address | An internal address only works with the local model and a private endpoint of Azure |
 | … answered with a redirect | Use the address it leads to |
 | You have 4 answers running already | Wait until one is done. Other tabs and forms count too |
 | Not connected | `danbyte-ws` isn't running, or your proxy doesn't pass on `/ws/` |

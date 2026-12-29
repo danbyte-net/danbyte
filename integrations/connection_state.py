@@ -71,7 +71,7 @@ def connection_states(tenant) -> dict[str, dict]:
                 "last_checked_at", "last_sync_attempt_at")),
     }
     sources = VirtualizationSource.objects.filter(tenant=tenant)
-    for kind in ("proxmox", "vcenter", "vcloud", "datalix"):
+    for kind in ("proxmox", "vcenter", "vcloud", "datalix", "azure"):
         out[f"virt_{kind}_enabled"] = _summary(_synced(sources.filter(kind=kind)))
     return out
 

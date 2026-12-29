@@ -1,9 +1,14 @@
 """Deployment Email & Delivery settings - endpoint + secret handling."""
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 import time
 import unittest
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APITestCase
@@ -1716,3 +1721,35 @@ class StaticFileModesTests(SimpleTestCase):
             text = (Path(settings.BASE_DIR) / rel).read_text()
             collect = text.index("manage.py collectstatic")
             self.assertGreater(text.find("chmod -R u=rwX,go=rX", collect), collect, rel)
+
+
+class InstallerDatabasePassword(TestCase):
+    """The installer gives PostgreSQL the password on stdin: sudo writes the
+    arguments of a command to the system log."""
+
+    text = (Path(settings.BASE_DIR) / "scripts" / "install.sh").read_text()
+
+    def test_no_password_on_a_command_line(self):
+        for line in self.text.replace("\\\n", " ").splitlines():
+            for part in line.split("|"):
+                if re.search(r"\b(sudo|as_user)\b", part):
+                    self.assertNotRegex(part, r"\$\{?\w*(PASSWORD|SECRET)", line)
+
+    def test_any_password_arrives_as_it_is(self):
+        from django.db import connection
+
+        func = re.search(r"^pg_role_sql\(\) \{.*?^\}", self.text, re.M | re.S).group()
+        conn = connection.settings_dict
+        env = {**os.environ, "PGPASSWORD": conn["PASSWORD"], "PGCLIENTENCODING": "UTF8"}
+        for value in ("Ab3", "it's", "a\\b\\'c", "x'; SELECT 1; --", ":pw $HOME `id` \"q\""):
+            sql = subprocess.run(
+                ["bash", "-c", func + "\npg_role_sql"], check=True, capture_output=True,
+                text=True, env={**os.environ, "DB_PASSWORD": value}).stdout
+            head, create = sql.splitlines()
+            self.assertEqual(create, "CREATE ROLE danbyte LOGIN PASSWORD :'pw';")
+            out = subprocess.run(
+                ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-h", conn["HOST"] or "localhost",
+                 "-p", str(conn["PORT"] or 5432), "-U", conn["USER"], conn["NAME"]],
+                input=f"{head}\nSELECT :'pw';\n", check=True, capture_output=True, text=True,
+                env=env).stdout
+            self.assertEqual(out.rstrip("\n"), value)

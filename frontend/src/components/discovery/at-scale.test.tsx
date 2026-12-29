@@ -175,7 +175,12 @@ describe("host keys to review", () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         "/api/discovery/host-keys/accept/",
-        expect.objectContaining({ body: JSON.stringify({ ids: ["k1"] }) })
+        expect.objectContaining({
+          body: JSON.stringify({
+            ids: ["k1"],
+            addresses: { k1: "10.0.0.1" },
+          }),
+        })
       )
     )
   })

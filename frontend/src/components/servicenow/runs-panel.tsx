@@ -9,6 +9,14 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { buildServiceNowRunColumns } from "@/components/columns/servicenow-run-columns"
 
+export const serviceNowRunsQuery = (id: string, lastSync: string | null) => ({
+  queryKey: ["servicenow-runs", id, lastSync],
+  queryFn: () =>
+    api<{ results: ServiceNowRun[] }>(
+      `/api/servicenow-connections/${id}/runs/`
+    ),
+})
+
 /** The connection's recent runs, newest first. */
 export function ServiceNowRunsPanel({
   id,
@@ -18,13 +26,7 @@ export function ServiceNowRunsPanel({
   /** Refetches when a run ends. */
   lastSync: string | null
 }) {
-  const q = useQuery({
-    queryKey: ["servicenow-runs", id, lastSync],
-    queryFn: () =>
-      api<{ results: ServiceNowRun[] }>(
-        `/api/servicenow-connections/${id}/runs/`
-      ),
-  })
+  const q = useQuery(serviceNowRunsQuery(id, lastSync))
   const columns = useMemo(() => buildServiceNowRunColumns(), [])
   if (q.isPending) return <Loading />
   if (q.isError) return <QueryError error={q.error} />

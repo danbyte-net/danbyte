@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 
 import type { IPRoleMini } from "@/lib/api"
+import { cssColor } from "@/lib/utils"
 import { readableText } from "@/components/cells/color-badge"
 
 // Closed registry - mirrors api/templatetags/api_extras.py:ROLE_ICONS.
@@ -58,7 +59,7 @@ export function RoleChip({ role, showVirtualTag, isVirtual }: RoleChipProps) {
   const Icon = ICONS[(role.icon || "").trim().toLowerCase()]
   const style = role.color
     ? {
-        backgroundColor: role.color,
+        backgroundColor: cssColor(role.color),
         color: role.text_color || readableText(role.color),
       }
     : undefined

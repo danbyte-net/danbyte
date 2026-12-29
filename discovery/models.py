@@ -239,6 +239,10 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
     #: (``discovery.follow``). Part of what the authorisation covers:
     #: switching it on asks for a new one.
     follow_neighbours = models.BooleanField(default=False, db_default=False)
+    #: Whether a host whose primary address has one outside address, by a static
+    #: 1:1 NAT rule, is read there (``discovery.scope``). From the server only.
+    #: Part of what the authorisation covers, like following neighbours.
+    use_public_address = models.BooleanField(default=False, db_default=False)
     #: Which findings it accepts by itself; blank = the tenant's setting.
     auto_accept = models.CharField(max_length=8, choices=AUTO_ACCEPT, blank=True, default="",
                                    db_default="")
@@ -356,6 +360,9 @@ class InventoryHostResult(models.Model):
     name = models.CharField(max_length=255, blank=True, default="", db_default="")
     step = models.PositiveSmallIntegerField(null=True, blank=True)
     address = models.CharField(max_length=64, blank=True, default="", db_default="")
+    #: The host's own address, when ``address`` is the one outside that a NAT
+    #: rule translates to it.
+    inside_address = models.CharField(max_length=64, blank=True, default="", db_default="")
     status = models.CharField(max_length=20, choices=HOST_STATUSES)
     #: Which transport read it; blank when nothing was contacted.
     transport = models.CharField(max_length=16, choices=TRANSPORTS, blank=True, default="",

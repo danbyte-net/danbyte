@@ -18,7 +18,10 @@ import { QueryError } from "@/components/query-error"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { TimeCell } from "@/components/cells/time-ago"
 import { CodeEditor } from "@/components/code-editor"
-import { TextVersionsPanel } from "@/components/text-versions-panel"
+import {
+  TextVersionsPanel,
+  useTextVersionCount,
+} from "@/components/text-versions-panel"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { RunStatusBadge } from "@/components/script-run-status"
@@ -66,6 +69,8 @@ function ScriptDetailPage() {
         : false,
   })
 
+  const versions = useTextVersionCount(`/api/scripts/${id}`)
+
   const script = query.data
   const [source, setSource] = useState("")
   useEffect(() => {
@@ -83,6 +88,9 @@ function ScriptDetailPage() {
         script?.trusted && !saved.trusted ? "Saved; trusted cleared" : "Saved"
       )
       void qc.invalidateQueries({ queryKey: ["script", id] })
+      void qc.invalidateQueries({
+        queryKey: ["text-versions", `/api/scripts/${id}`],
+      })
       void qc.invalidateQueries({ queryKey: ["scripts"] })
     },
     onError: (e) => apiErrorToast(e),
@@ -112,7 +120,7 @@ function ScriptDetailPage() {
         { value: "runs", label: "Runs", count: script.run_count },
         { value: "schedule", label: "Schedule" },
         { value: "sharing", label: "Sharing" },
-        { value: "versions", label: "Versions" },
+        { value: "versions", label: "Versions", count: versions },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

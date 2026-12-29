@@ -21,7 +21,10 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { FileViewer } from "@/components/file-viewer"
-import { TextVersionsPanel } from "@/components/text-versions-panel"
+import {
+  TextVersionsPanel,
+  useTextVersionCount,
+} from "@/components/text-versions-panel"
 import { Loading } from "@/components/loading"
 
 const OBJECT_TYPE = "api.exporttemplate"
@@ -104,6 +107,7 @@ function Body({ template: t }: { template: ExportTemplate }) {
   const nav = useNavigate()
   const { canDo } = useMe()
   const [deleting, setDeleting] = useState<ExportTemplate | null>(null)
+  const versions = useTextVersionCount(`/api/export-templates/${t.id}`)
   const goBack = useCallback(() => nav({ to: "/export-templates" }), [nav])
 
   return (
@@ -145,7 +149,7 @@ function Body({ template: t }: { template: ExportTemplate }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "versions", label: "Versions" },
+        { value: "versions", label: "Versions", count: versions },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}

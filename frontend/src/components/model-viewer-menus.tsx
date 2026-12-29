@@ -168,12 +168,12 @@ export interface BayPerms {
 /** What a right-click on a bay offers: an installed module's actions, or
  * Install on an empty bay. */
 export function bayMenuItems(
-  bay: Pick<ModuleBayRow, "module"> | null,
+  bay: Pick<ModuleBayRow, "module" | "covered_by"> | null,
   perms: BayPerms
 ): MenuItem<BayAction>[] {
   if (!bay) return []
   if (!bay.module)
-    return perms.install
+    return perms.install && !bay.covered_by
       ? [{ action: "install", label: "Install module…" }]
       : []
   const items: MenuItem<BayAction>[] = [

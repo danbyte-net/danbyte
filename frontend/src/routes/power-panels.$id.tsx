@@ -20,7 +20,10 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
-import { AffectedPanel } from "@/components/feed-affected-panel"
+import {
+  AffectedPanel,
+  useAffectedCount,
+} from "@/components/feed-affected-panel"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EmbeddedPowerFeedTable } from "@/components/embedded-tables"
@@ -53,6 +56,7 @@ function Body({ panel: p }: { panel: PowerPanel }) {
   const nav = useNavigate()
   const { canDo } = useMe()
   const [deleting, setDeleting] = useState<PowerPanel | null>(null)
+  const affected = useAffectedCount("powerpanel", p.id)
   const goBack = useCallback(() => nav({ to: "/power-panels" }), [nav])
 
   return (
@@ -85,7 +89,7 @@ function Body({ panel: p }: { panel: PowerPanel }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "feeds", label: "Feeds", count: p.feed_count },
-        { value: "affected", label: "Affected" },
+        { value: "affected", label: "Affected", count: affected },
         { value: "documents", label: "Documents", count: p.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },

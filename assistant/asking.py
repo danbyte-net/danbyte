@@ -10,12 +10,16 @@ a write would be live:
 * **More than a few changes in one answer** need the person to have answered a
   question of the assistant just before.
 
+And one is there to save a round: **a write with a tag that doesn't exist** ends
+in a button that makes the tag and then does that write.
+
 A write that goes into a change set is reviewed there, so it needs neither.
 The question waits in the cache, one for each conversation, and the next
 message of the conversation takes it away. If it is lost, it is asked again.
 """
 from __future__ import annotations
 
+import json
 import uuid
 
 from django.core.cache import cache
@@ -25,7 +29,7 @@ from auth_api.write_modes import FULL
 
 #: Live changes in one answer that nobody was asked about.
 FREE_CHANGES = 2
-#: Deletes in one question.
+#: Deletes, or writes that wait for a tag, in one question.
 MAX_DELETES = 20
 WAITS = 60 * 60
 
@@ -41,10 +45,11 @@ def _key(conversation) -> str:
     return f"chat-asked:{conversation.pk}"
 
 
-def keep(conversation, deletes: list[dict]) -> str:
+def keep(conversation, deletes: list[dict], for_tags: list[dict] | None = None) -> str:
     """Remember that this answer ended in a question. Returns its id."""
     pk = str(uuid.uuid4())
-    cache.set(_key(conversation), {"id": pk, "deletes": deletes}, WAITS)
+    cache.set(_key(conversation), {"id": pk, "deletes": deletes,
+                                   "for_tags": for_tags or []}, WAITS)
     return pk
 
 
@@ -84,6 +89,56 @@ def question(deletes: list[dict]) -> dict:
                         {"label": KEEP, "hint": ""}],
         }],
         "deletes": deletes, "press": True,
+    }
+
+
+def for_tags(ctx, name: str, arguments: dict, missing: list[str]) -> str | None:
+    """The result of a write that waits for its tags to be made, or None when
+    the person can't make them here."""
+    if ctx.mode != FULL or name not in ("create", "update"):
+        return None
+    try:
+        dispatch.resolve_for_write("tag", ctx.settings)
+    except dispatch.ToolError:
+        return None
+    if not dispatch.can(ctx.user, ctx.tenant, "tag", "add"):
+        return None
+    payload = arguments.get("payload") if isinstance(arguments.get("payload"), dict) else {}
+    if name == "create":
+        shown = dispatch.label_of(payload)
+    else:
+        shown = dispatch.label_of(dispatch.get_object(
+            ctx.principal, arguments["type"], arguments["id"], settings_row=ctx.settings)["object"])
+    if name == "create" or set(payload) - {"add_tags", "remove_tags"}:
+        ctx.changed += 1  # It changes more than tags: must_ask counts it.
+    return json.dumps({"for_tags": {
+        "name": name, "arguments": arguments, "missing": missing,
+        "shown": str(shown or arguments.get("type"))[:120]}})
+
+
+def waiting(name: str, result: str) -> dict | None:
+    """What :func:`for_tags` put in a result."""
+    if name not in ("create", "update") or not result.startswith('{"for_tags"'):
+        return None
+    return json.loads(result)["for_tags"]
+
+
+def to_make(waits: list[dict]) -> list[str]:
+    return list({t.strip().lower(): t.strip() for w in waits for t in w["missing"]}.values())
+
+
+def tag_question(waits: list[dict]) -> dict:
+    """The ``ask`` frame for these writes: a line and one button."""
+    tags = to_make(waits)
+    quoted = ", ".join(f'"{t}"' for t in tags)
+    to = ", ".join(dict.fromkeys(w["shown"] for w in waits))
+    one = len(tags) == 1
+    return {
+        "asked": (f"There is no tag called {quoted} yet. This makes it and adds it to {to}."
+                  if one else
+                  f"These tags don't exist yet: {quoted}. This makes them and adds them to {to}."),
+        "steps": [], "for_tags": waits,
+        "press": f"Create tag {quoted}" if one else f"Create {len(tags)} tags",
     }
 
 

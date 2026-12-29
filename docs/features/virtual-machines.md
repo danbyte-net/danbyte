@@ -47,6 +47,8 @@ A VM from a sync shows **Powered on**, **Powered off** or **Suspended**, as the 
 This isn't its **Status**, which is yours and says where it is in its life. When the two don't fit, such as *Active* but powered off, the mark turns
 amber.
 
+A VM that its source no longer lists shows **Not present** instead. It stays in Danbyte until you decide.
+
 ## Interfaces and addresses {#interfaces-and-ip-addresses}
 
 On the **Components** tab:
@@ -56,6 +58,9 @@ On the **Components** tab:
 
 A VM without a primary address gets its first private IPv4 address as the primary one. To change it, tick **Make this the VM's primary IP** on another
 address.
+
+If a VM has a public address that a cloud or firewall translates, the page shows it as **Public IP**. See
+[NAT rules](../ipam/nat.md#one-to-one).
 
 !!! note "Addresses from a hypervisor"
     An address from a sync is added only when a prefix in Danbyte holds it. Add the prefix and run the sync again. The result of the sync says how

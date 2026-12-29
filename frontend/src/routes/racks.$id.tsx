@@ -47,7 +47,10 @@ import { QueryError } from "@/components/query-error"
 import { RackDeleteDialog } from "@/components/rack-delete-dialog"
 import { RackElevation } from "@/components/rack-elevation"
 import { cn } from "@/lib/utils"
-import { RackPathwaysPane } from "@/components/rack-pathways-pane"
+import {
+  RackPathwaysPane,
+  usePathwayCount,
+} from "@/components/rack-pathways-pane"
 import type { RackDisplayMode, RackShow } from "@/components/rack-elevation"
 import { StatusBadge } from "@/components/status-badge"
 import { KvCard, dash, mono, type KvRow } from "@/components/kv-card"
@@ -70,6 +73,7 @@ import { PathwayPanel } from "@/components/rack-pathway-layer"
 import type { PathwayTarget } from "@/components/rack-pathway-layer"
 import { RackExportMenu } from "@/components/rack-export-menu"
 import { Loading } from "@/components/loading"
+import { useListCount } from "@/lib/use-list-count"
 import { useMe } from "@/lib/use-me"
 import { lazyChunk } from "@/lib/lazy-chunk"
 
@@ -109,6 +113,17 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Rack | null>(null)
   const openDelete = useCallback(() => setDeleting(r), [r])
+  const powerFeeds = useListCount(
+    ["embedded-power-feeds", "rack", r.id],
+    `/api/power-feeds/?rack=${r.id}`,
+    canDo("powerfeed", "view")
+  )
+  const coolingFeeds = useListCount(
+    ["embedded-cooling-feeds", "rack", r.id],
+    `/api/cooling-feeds/?rack=${r.id}`,
+    canDo("coolingfeed", "view")
+  )
+  const pathways = usePathwayCount({ rackId: r.id })
   const syncType = useRackSyncType(r)
   const move = useRackMove(r)
   const goBack = useCallback(() => nav({ to: "/racks" }), [nav])
@@ -151,9 +166,9 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "devices", label: "Devices", count: r.device_count },
-        { value: "power", label: "Power feeds" },
-        { value: "cooling", label: "Cooling feeds" },
-        { value: "pathways", label: "Pathways" },
+        { value: "power", label: "Power feeds", count: powerFeeds },
+        { value: "cooling", label: "Cooling feeds", count: coolingFeeds },
+        { value: "pathways", label: "Pathways", count: pathways },
         {
           value: "documents",
           label: "Documents",

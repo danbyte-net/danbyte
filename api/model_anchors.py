@@ -35,6 +35,11 @@ its own plus its descendants'.
      "port_covers": {"StackPort1/1": {"node": 160}},
      "empty_mode": "filler"}          # from a pack's YAML, kept on rescans
 
+A model with parts that move (``part:<name>``, api.model_views) also has
+``parts``, ``view_points``, ``clips`` and the pack's ``views``, and each bay,
+port and LED in a part names it as ``"part"``. Everything is stored in the
+closed pose.
+
 A port empty may carry its opening's exact size as glTF node ``extras``
 (export spec v1.4): ``danbyte_w`` and ``danbyte_h``, the opening's width
 and height in metres along the empty's local X and Y as seen from the
@@ -66,6 +71,7 @@ from __future__ import annotations
 
 import math
 
+from . import model_views
 from .anchor_names import NameMatcher, lane_base
 
 ANCHORS_VERSION = 1
@@ -457,6 +463,7 @@ def scan(doc: dict) -> tuple[dict, list[str]]:
                 out["leds"][rest]["cover"] = covers[i]
             if not ok:
                 warnings.append(f"“{name}” does not use the material “{LED_MATERIAL}”.")
+    warnings += model_views.add_to(out, doc, world)
     return out, warnings
 
 
@@ -681,6 +688,11 @@ def scan_result(obj, doc: dict, *, far: bool = False) -> tuple[dict, dict]:
         mode = (obj.model_anchors or {}).get("empty_mode")
         if mode in EMPTY_MODES:
             anchors["empty_mode"] = mode
+        # The views of the pack stay with a model uploaded in its place; the
+        # viewer offers those it can show (model_views.offered).
+        for key in ("views", "inside"):
+            if (obj.model_anchors or {}).get(key):
+                anchors[key] = obj.model_anchors[key]
     report = {"summary": summary(anchors), "counts": counts(anchors),
               "warnings": capped(warnings)}
     return anchors, report
@@ -708,11 +720,13 @@ def _upright(up: str, front: str):
 
 
 def _port_points(anchors):
+    """``(name, place, normal, opening, outline, part)`` of each port."""
     ports = (anchors or {}).get("ports")
     for name, a in (ports.items() if isinstance(ports, dict) else ()):
         if isinstance(a, dict):
             yield (str(name), _vec(a.get("p"), 3, (0.0, 0.0, 0.0)),
-                   _vec(a.get("n"), 3, (0.0, 0.0, 1.0)), opening(a), a.get("o"))
+                   _vec(a.get("n"), 3, (0.0, 0.0, 1.0)), opening(a), a.get("o"),
+                   a.get("part"))
 
 
 def posed_opening(m, op):
@@ -738,9 +752,9 @@ def port_doc(owner, parts, rename=None) -> dict | None:
     box = anchors.get("box")
     if not (isinstance(box, list) and len(box) == 2):
         return None
-    points: list[tuple[str, list, list, tuple | None, list | None]] = []
-    for name, p, n, op, o in _port_points(anchors):
-        points.append((rename(name) if rename is not None else name, p, n, op, o))
+    points: list[tuple[str, list, list, tuple | None, list | None, str | None]] = []
+    for name, p, n, op, o, part in _port_points(anchors):
+        points.append((rename(name) if rename is not None else name, p, n, op, o, part))
     # A renamer may answer (kind, name); a bare name is an interface.
     bays = anchors.get("bays") or {}
     for bay_name, render, mod in parts:
@@ -748,9 +762,10 @@ def port_doc(owner, parts, rename=None) -> dict | None:
         if not isinstance(bay, dict):
             continue
         m = unflat(bay.get("m"))
-        for name, p, n, op, o in _port_points(mod):
+        for name, p, n, op, o, _part in _port_points(mod):
+            # A module moves with the part its bay is in.
             points.append((render(name), apply_point(m, p), apply_dir(m, n),
-                           posed_opening(m, op), o))
+                           posed_opening(m, op), o, bay.get("part")))
     if not points:
         return None
     r = _upright(owner.model_3d_up or "y", owner.model_3d_front or "+z")
@@ -763,7 +778,7 @@ def port_doc(owner, parts, rename=None) -> dict | None:
         return None
     longest = max(size)
     ports, seen = [], set()
-    for named, p, n, op, o in points:
+    for named, p, n, op, o, part in points:
         kind, name = named if isinstance(named, tuple) else ("interface", named)
         if not name or len(name) > 64 or name in seen:
             continue
@@ -785,5 +800,7 @@ def port_doc(owner, parts, rename=None) -> dict | None:
                 entry["r"] = round(rad / longest, 6)
             if o:
                 entry["o"] = o
+        if part:
+            entry["part"] = part
         ports.append(entry)
     return {"bounds": [round(s, 6) for s in size], "ports": ports}

@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from auth_api.people_scope import current as people_now
 from auth_api.write_modes import FULL, PROPOSE
+from core.public_url import own_host
 
 from . import dispatch, rule_tools, write_types
 from .dispatch import ToolError
@@ -180,7 +181,7 @@ def _run_search(ctx, q: str, type: str, cap: int, allowed: set, asked: list):
         params["type"] = dispatch._normalise(type)
     elif allowed and not asked:
         params["q"] = " ".join([q, *(f"type:{t}" for t in sorted(allowed))])
-    request = APIRequestFactory().get("/api/search/", params)
+    request = APIRequestFactory().get("/api/search/", params, HTTP_HOST=own_host())
     force_authenticate(request, user=ctx.user, token=ctx.token)
     response = search_view(request)
     if hasattr(response, "render") and not getattr(response, "is_rendered", True):
@@ -189,7 +190,8 @@ def _run_search(ctx, q: str, type: str, cap: int, allowed: set, asked: list):
         raise ToolError(str((response.data or {}).get("detail") or "Search failed."))
     data = response.data or {}
     hits = [
-        {k: h.get(k) for k in ("type", "type_label", "id", "title", "subtitle", "context")}
+        dispatch._with_url({k: h.get(k) for k in ("type", "type_label", "id", "title",
+                                                  "subtitle", "context")}, str(h.get("type")))
         for h in data.get("hits", [])
         if not allowed or h.get("type") in allowed
     ]
@@ -266,13 +268,15 @@ def _count(ctx, type: str = "", group_by: str = "", filters=None, **_kw) -> dict
     costs a list per site and burns the whole conversation.
     """
     result = dispatch.list_objects(
-        ctx.principal, type, _as_filters(filters), limit=dispatch.FETCH_CAP,
-        settings_row=ctx.settings,
+        ctx.principal, type, _as_filters(filters),
+        limit=dispatch.SCAN_PAGE if group_by else 1, settings_row=ctx.settings,
     )
     rows = result["rows"]
     note = {"note": result["note"]} if result.get("note") else {}
     if not group_by:
         return {"type": result["type"], "count": result["total"], **note}
+    if result["total"] > len(rows):
+        note = {"note": f"The groups are of the first {len(rows)} rows only."}
 
     buckets: dict[str, int] = {}
     for row in rows:
@@ -287,7 +291,7 @@ def _count(ctx, type: str = "", group_by: str = "", filters=None, **_kw) -> dict
     ordered = sorted(buckets.items(), key=lambda kv: (-kv[1], kv[0]))
     return {
         "type": result["type"],
-        "count": len(rows),
+        "count": result["total"],
         "group_by": group_by,
         "groups": [{"value": k, "count": v} for k, v in ordered[:60]],
         **note,
@@ -447,7 +451,7 @@ def _lifecycle(ctx, before: str = "", limit: int | None = None, **_kw) -> dict:
     cutoff = _since(before) if before else None
     horizon = (cutoff or (timezone.now() + timedelta(days=365))).date()
     result = dispatch.list_objects(
-        ctx.principal, "devicetype", {"limit": cap * 4}, limit=cap * 4,
+        ctx.principal, "devicetype", {}, limit=dispatch.SCAN_PAGE,
         settings_row=ctx.settings,
     )
     out = []
@@ -791,7 +795,8 @@ def _find_setting(ctx, query: str = "", **_kw) -> dict:
         "query": query,
         "matches": matches,
         "note": (
-            "`url` is a path in this Danbyte, so link it as-is. `scopes` says "
+            "`url` is a path in this Danbyte: link the setting's name to it, "
+            "and do not write the path out. `scopes` says "
             "which tiers the page serves; the page opens on a scope switch "
             "when there is more than one."
         ),
@@ -1018,10 +1023,14 @@ def _terminate(ctx, circuit: str = "", side: str = "", site: str = "",
     )
 
 
-def _update(ctx, type: str = "", id: str = "", payload: dict | None = None, **_kw) -> dict:
+def _update(ctx, type: str = "", id: str = "", payload: dict | None = None,
+            add_tags=None, remove_tags=None, **_kw) -> dict:
     rule_tools.shown_first(ctx, type)
+    if not (payload or add_tags or remove_tags):
+        raise ToolError("Nothing was saved: pass the fields to change.")
     return dispatch.update_object(
-        ctx.principal, type, id, payload or {}, settings_row=ctx.settings
+        ctx.principal, type, id, payload or {}, settings_row=ctx.settings,
+        add_tags=add_tags, remove_tags=remove_tags,
     )
 
 
@@ -1052,7 +1061,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "list", "List objects",
         "Rows of one type, with the same filters the web app uses (for example "
-        "{'site': 'aarhus', 'status': 'active'}). Results are capped; when "
+        "{'site': 'aarhus', 'status': 'active'}). For a number, `_min` and `_max`: "
+        "prefixes 80 % full or more are {'utilisation_pct_min': 80}. Results are capped; when "
         "`truncated` is true, call again with `cursor` set to `next_cursor`.",
         {"type": STR, "filters": {"type": "object"}, "limit": INT, "cursor": INT},
         _list, required=("type",),
@@ -1173,8 +1183,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "create", "Create an object",
         "Create one object. The payload is what the API expects - call `explain` "
-        "first if you are unsure. The change is recorded under this token's "
-        "account.",
+        "first if you are unsure. Tags go by name in `tags`. The change is "
+        "recorded under this token's account.",
         {"type": STR, "payload": {"type": "object"}}, _create,
         writes=True, required=("type", "payload"),
     ),
@@ -1211,9 +1221,12 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         "update", "Update an object",
-        "Change fields on one object. Send only the fields that change.",
-        {"type": STR, "id": STR, "payload": {"type": "object"}}, _update,
-        writes=True, required=("type", "id", "payload"),
+        "Change fields on one object. Send only the fields that change. Tags go "
+        "by name in `add_tags` and `remove_tags`; the other tags stay.",
+        {"type": STR, "id": STR, "payload": {"type": "object"},
+         "add_tags": {"type": "array", "items": {"type": "string"}},
+         "remove_tags": {"type": "array", "items": {"type": "string"}}}, _update,
+        writes=True, required=("type", "id"),
     ),
     Tool(
         "delete", "Delete an object",

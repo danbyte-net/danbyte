@@ -457,6 +457,7 @@ def _release_tenant(tid, now) -> dict:
         return inc
 
     released: list = []
+    quiet: list = []  # flapping: only the on-call steps need to know
 
     def release(a, **detail):
         """Send ``a`` as an ordinary alert, if this sweep claims it."""
@@ -469,8 +470,7 @@ def _release_tenant(tid, now) -> dict:
         if claimed:
             a.notify_state = SENT
             out["released"] += 1
-            if not a.flapping:
-                released.append(a)
+            (quiet if a.flapping else released).append(a)
 
     def explain(a, root):
         inc = live_incident(root)
@@ -557,6 +557,10 @@ def _release_tenant(tid, now) -> dict:
         from .alerts import _dispatch_notifications
 
         _dispatch_notifications({tid: released}, [])
+    if quiet:
+        from .notify import _on_call
+
+        _on_call(tid, quiet, "firing")
     return out
 
 

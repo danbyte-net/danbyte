@@ -776,6 +776,7 @@ function AddChildDialog({
           </Field>
           <FormText
             label="Prefix"
+            required
             mono
             value={value}
             onChange={setCidr}

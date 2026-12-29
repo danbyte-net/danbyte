@@ -108,9 +108,32 @@ def _blocked(ip: str) -> bool:
     return netguard.is_non_public(addr)
 
 
-def _resolve_public(host: str, port: int) -> list[str]:
+#: The internal ranges a cloud's private endpoint can have: RFC 1918, and
+#: RFC 6598, which Azure treats as private too. Never loopback, link-local
+#: (cloud metadata) or an IPv6 form that carries one of these.
+_PRIVATE_ENDPOINT_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+)
+
+
+def host_under(host: str, domains) -> bool:
+    """Whether ``host`` is a name below one of ``domains``, by whole labels:
+    ``a.example.com`` is below ``example.com``; ``a-example.com`` and
+    ``example.com.evil.net`` are not."""
+    host = (host or "").lower().rstrip(".")
+    return any(host.endswith("." + d) and host != "." + d for d in domains)
+
+
+def _private_endpoint(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip)
+    return addr.version == 4 and any(addr in net for net in _PRIVATE_ENDPOINT_NETS)
+
+
+def _resolve_public(host: str, port: int, private_under=()) -> list[str]:
     """Resolve ``host`` and return its addresses, or raise :class:`SSRFError`
-    if it doesn't resolve or ANY resolved address is non-public."""
+    if it doesn't resolve or ANY resolved address is non-public. A name below
+    one of ``private_under`` may have a private endpoint's address."""
     leaving("another system")
     if not host:
         raise SSRFError("No host to resolve.")
@@ -121,7 +144,7 @@ def _resolve_public(host: str, port: int) -> list[str]:
     ips = []
     for info in infos:
         ip = info[4][0]
-        if _blocked(ip):
+        if _blocked(ip) and not (host_under(host, private_under) and _private_endpoint(ip)):
             raise SSRFError(
                 f"Host '{host}' resolves to a non-public address ({ip}). A "
                 "deployment admin can permit it under Settings → Security → "
@@ -279,11 +302,19 @@ class SafeSession(requests.Session):
     Use it where a client logs in once and reuses the session's headers,
     cookies or ``verify`` for a whole pass (vCenter, Cloud Director); one-shot
     callers use :func:`safe_request` / :func:`safe_get` / :func:`safe_post`.
+
+    ``private_under`` names a cloud's own domains (``openai.azure.com``). A host
+    below one may also have an internal address, over https only: that is how a
+    private endpoint of that service looks from inside.
     """
 
+    def __init__(self, *, private_under=()):
+        super().__init__()
+        self._private_under = tuple(private_under)
+
     def request(self, method, url, **kwargs):
-        _, host, port = _split(url)
-        ip = _resolve_public(host, port)[0]
+        scheme, host, port = _split(url)
+        ip = _resolve_public(host, port, self._private_under if scheme == "https" else ())[0]
         kwargs["allow_redirects"] = False
 
         pinned, host_header = pinned_url(url, ip)
@@ -301,12 +332,13 @@ class SafeSession(requests.Session):
         return super().request(method, pinned, headers=headers, **kwargs)
 
 
-def safe_request(method: str, url: str, **kwargs):
+def safe_request(method: str, url: str, *, private_under=(), **kwargs):
     """``requests.request`` hardened against SSRF: validates the host resolves
     to a public IP, forces ``allow_redirects=False``, and **pins the connection
     to the validated IP** (closing the DNS-rebinding TOCTOU) while preserving
-    the Host header and TLS SNI/cert verification against the original host."""
-    with SafeSession() as sess:
+    the Host header and TLS SNI/cert verification against the original host.
+    ``private_under``: see :class:`SafeSession`."""
+    with SafeSession(private_under=private_under) as sess:
         return sess.request(method, url, **kwargs)
 
 

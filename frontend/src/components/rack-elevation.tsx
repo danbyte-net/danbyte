@@ -52,7 +52,7 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { useMe } from "@/lib/use-me"
 import { useSetMarks } from "@/lib/change-set"
-import { cn } from "@/lib/utils"
+import { cn, cssColor } from "@/lib/utils"
 import { apiErrorToast } from "@/lib/api-toast"
 import { usePathwayRights } from "@/components/rack-pathways-pane"
 import {
@@ -1122,7 +1122,7 @@ function DeviceBlock({
   // the DEVICE ROLE's color as the block background in names mode.
   const roleColor =
     !hatched && !image && !renderPanel && !overlaid
-      ? device.role?.color || null
+      ? (cssColor(device.role?.color) ?? null)
       : null
   const roleFg = roleColor ? readableText(roleColor) : undefined
 

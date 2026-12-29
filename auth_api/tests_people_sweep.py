@@ -45,6 +45,11 @@ OWN = frozenset({
     "core.notification", "sessions.session",
 })
 
+#: Who is on call reads with name and phone for everybody who may view the
+#: team: that is what the right is for (docs/architecture/on-call.md). Exports,
+#: search and the change log still hide him.
+SHOWN = re.compile(r"^/api/oncall/(?!people/)")
+
 
 class Factory:
     """One row of any model, at site A, by Zubo."""
@@ -278,7 +283,7 @@ class SweepTests(APITestCase):
         self.assertGreater(len(hits), 80)
 
     def test_nothing_names_him(self):
-        found = self.sweep()
+        found = {k: v for k, v in self.sweep().items() if not SHOWN.match(k)}
         self.assertEqual(found, {}, "\n" + "\n".join(f"{k}: {v}" for k, v in found.items()))
 
     def extra(self) -> list[str]:

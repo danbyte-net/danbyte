@@ -23,6 +23,16 @@ import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
 import { ChangeSetMark } from "@/components/change-sets/change-set-mark"
 import { ObjectSiteNote } from "@/components/object-site-note"
+import {
+  ProblemHeroBadge,
+  ReportedProvider,
+  useObjectProblems,
+} from "@/components/problems/object-problems"
+import {
+  BEFORE_TAB,
+  ProblemsBefore,
+  useProblemsBefore,
+} from "@/components/problems/problems-before"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
 import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
 import { PartOfDeployment } from "@/components/blueprints/deployment-state"
@@ -105,19 +115,28 @@ export const PLANNING_TAB = "planning"
 /** The tab's earlier name: `?tab=tasks` links keep working. */
 export const TASKS_TAB = "tasks"
 
-/** Insert the Planning tab before Journal / Change log, which always stay
- * last, or at the end on a page that has neither. */
 export function withPlanningTab(
   tabs: DetailTabItem[],
   count: number | undefined
 ): DetailTabItem[] {
-  if (tabs.some((t) => t.value === PLANNING_TAB)) return tabs
+  return withTab(tabs, PLANNING_TAB, "Planning", count)
+}
+
+/** Insert a tab of the shell before Journal / Change log, which always stay
+ * last, or at the end on a page that has neither. */
+function withTab(
+  tabs: DetailTabItem[],
+  value: string,
+  label: string,
+  count: number | undefined
+): DetailTabItem[] {
+  if (tabs.some((t) => t.value === value)) return tabs
   const at = tabs.findIndex(
     (t) => t.value === "journal" || t.value === "history"
   )
   const item: DetailTabItem = {
-    value: PLANNING_TAB,
-    label: "Planning",
+    value,
+    label,
     count,
     ...(tabs[at]?.group ? { group: tabs[at].group } : {}),
   }
@@ -228,8 +247,16 @@ export function DetailShell({
 }) {
   usePageTitle(nodeText(title))
   const io = useDetailIO()
+  const problems = useObjectProblems(nodeText(title))
   const plan = usePlanFromObject()
-  const planning = useObjectPlanning(tabs, tab, onTabChange)
+  const before = useProblemsBefore(tab, onTabChange)
+  const planning = useObjectPlanning(
+    before.target
+      ? withTab(tabs, BEFORE_TAB, "Problems before", before.count)
+      : tabs,
+    before.tab,
+    before.onTabChange
+  )
   const grouped = planning.tabs.some((t) => t.group)
   // The route says what the page is about, the same way its edit page does;
   // `presence` is for a page the route table doesn't know.
@@ -267,6 +294,8 @@ export function DetailShell({
           <PartOfDeployment />
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
+          {/* First: it comes after the page, and moves nothing beside it. */}
+          {problems.button}
           <PlannedForRoute />
           <ChangeSetMark />
           {actions}
@@ -294,10 +323,13 @@ export function DetailShell({
           {edit}
           {remove}
           {io.dialog}
+          {problems.dialog}
         </div>
       </header>
 
-      {hero}
+      <ReportedProvider reported={problems.reported}>{hero}</ReportedProvider>
+      {problems.line}
+      {before.line}
 
       {planning.target && (
         <ObjectOverdueWarning
@@ -332,13 +364,18 @@ export function DetailShell({
               wrap
             />
           )}
-          {/* Planning is the shell's tab, outside a page's own allow-list,
-              so it can't be a page's pinned default. */}
-          {planning.tab !== PLANNING_TAB && (
+          {/* The shell's tabs are outside a page's own allow-list, so they
+              can't be a page's pinned default. */}
+          {planning.tab !== PLANNING_TAB && planning.tab !== BEFORE_TAB && (
             <DefaultTabButton current={planning.tab} />
           )}
         </div>
         {children}
+        {before.target && (
+          <DetailTab value={BEFORE_TAB}>
+            <ProblemsBefore key={before.target.id} target={before.target} />
+          </DetailTab>
+        )}
         {planning.target && (
           <DetailTab value={PLANNING_TAB}>
             <ObjectPlanningPanel
@@ -474,6 +511,7 @@ export function DetailHero({
             {title}
           </h1>
           {badges}
+          <ProblemHeroBadge />
         </div>
         {/* Subtitle chips and tags share one row (a hairline between them
             when both are present) - stacking them one per line made a device

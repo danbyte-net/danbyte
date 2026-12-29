@@ -31,6 +31,7 @@ from .models import (
 )
 from .toggles import KEYS as TOGGLE_KEYS
 from .toggles import IntegrationToggleMixin
+from .virt_sync import PROVIDERS
 
 
 class AddressPlacementSerializerMixin(serializers.Serializer):
@@ -87,7 +88,13 @@ def integrations_enabled(request):
     # hypervisor sync is on - the sidebar - did not have to learn about the
     # split.
     keys = [*KEYS, *ANY_OF]
-    return Response({k: integration_enabled(tenant, k) for k in keys})
+    return Response({
+        **{k: integration_enabled(tenant, k) for k in keys},
+        # Whether an Azure source reads DNS zones: the pages of prefixes and
+        # addresses show their records then, also without a Windows server.
+        "azure_dns": integration_enabled(tenant, "virt_azure")
+        and VirtualizationSource.objects.filter(
+            tenant=tenant, kind="azure", sync_dns=True).exists()})
 
 
 @api_view(["GET", "PUT"])
@@ -257,6 +264,9 @@ class VirtualizationSourceSerializer(
     password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
+    # Azure: the app registration. Its two ids are no secret and are shown.
+    directory_id = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    client_id = serializers.CharField(required=False, allow_blank=True, write_only=True)
     credentials_set = serializers.SerializerMethodField()
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
     pending_count = serializers.SerializerMethodField()
@@ -303,6 +313,11 @@ class VirtualizationSourceSerializer(
     def get_unplaced(self, obj) -> list[dict]:
         return [u for u in obj.unplaced if u.get("name")]
 
+    def to_representation(self, obj):
+        shown = (obj.credentials or {}) if obj.kind == "azure" else {}
+        return {**super().to_representation(obj),
+                **{k: shown.get(k, "") for k in ("directory_id", "client_id")}}
+
     def get_credentials_set(self, obj) -> bool:
         creds = obj.credentials or {}
         return bool(creds.get("secret") or creds.get("password"))
@@ -315,6 +330,7 @@ class VirtualizationSourceSerializer(
         secret = attrs.pop("secret", None)
         username = attrs.pop("username", None)
         password = attrs.pop("password", None)
+        app = {k: attrs.pop(k) for k in ("directory_id", "client_id") if k in attrs}
         # Kind may be omitted on update - fall back to the stored one.
         kind = attrs.get("kind") or (self.instance.kind if self.instance else "proxmox")
 
@@ -333,11 +349,13 @@ class VirtualizationSourceSerializer(
                          f"Settings \u2192 Integrations first."}
             )
 
-        if self.instance is not None and kind != self.instance.kind and "datalix" in (
-                kind, self.instance.kind):
+        if self.instance is not None and kind != self.instance.kind and {
+                kind, self.instance.kind} & set(PROVIDERS):
             raise serializers.ValidationError({"kind": "Add a new source instead."})
         if kind == "datalix":
             return self._datalix(attrs, secret)
+        if kind == "azure":
+            return self._azure(attrs, app, secret)
         if not (attrs.get("host") or self.instance):
             raise serializers.ValidationError({"host": "This field is required."})
 
@@ -399,6 +417,36 @@ class VirtualizationSourceSerializer(
             raise serializers.ValidationError({"secret": "An API key is required."})
         return {**attrs, "host": HOST, "port": PORT, "verify_ssl": True, "auto_prune": False,
                 "skip_offline_vms": False, "sync_networks": False}
+
+    def _azure(self, attrs, app, secret):
+        """An app registration. The address is Azure's own, always verified,
+        and nothing that is gone there is deleted here."""
+        from .azure_client import HOST, PORT, guid, valid_secret
+
+        if attrs.get("host", HOST) not in ("", HOST) or attrs.get("port", PORT) != PORT:
+            raise serializers.ValidationError({"host": "The address of Azure can't be changed."})
+        old = (self.instance.credentials or {}) if self.instance else {}
+        new, errors = {}, {}
+        for key, label in (("directory_id", "directory"), ("client_id", "application")):
+            new[key] = guid(app.get(key, old.get(key, "")))
+            if not new[key]:
+                errors[key] = (f"This is not the ID of the {label}. It looks like "
+                               "00000000-0000-0000-0000-000000000000.")
+        secret = (secret or "").strip()
+        if secret and not valid_secret(secret):
+            errors["secret"] = "This is not a client secret. Copy its value again."
+        elif not secret and not old.get("secret"):
+            errors["secret"] = "A client secret is required."
+        elif not secret and any(new[k] != old.get(k) for k in new):
+            # The stored one was typed for that application in that directory.
+            errors["secret"] = "Enter it again: the application or directory changed."
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs["credentials"] = {**new, "secret": secret or old["secret"]}
+        if self.instance is None:
+            attrs.setdefault("sync_nat", True)
+        return {**attrs, "host": HOST, "port": PORT, "verify_ssl": True, "auto_prune": False,
+                "skip_offline_vms": False, "sync_networks": False, "sync_allowed_networks": []}
 
     def validate_auto_prune_after_days(self, value):
         # A year of grace is not a grace period, it is "off" written the long
@@ -475,6 +523,7 @@ class VirtualizationSourceSerializer(
         model = VirtualizationSource
         fields = ["id", "name", "kind", "kind_display", "host", "port",
                   "verify_ssl", "token_id", "secret", "username", "password",
+                  "directory_id", "client_id", "vrf_per_network", "sync_dns",
                   "credentials_set", "sync_mode", "poll_interval_minutes",
                   "sync_disks", "sync_networks", "match_existing_vlans", "sync_hosts",
                   "sync_host_hardware", "sync_platforms",
@@ -498,7 +547,7 @@ class VirtualizationSourceSerializer(
                             "last_sync_error", "last_sync_counts",
                             "created_at", "updated_at",
                             *AddressPlacementSerializerMixin.PLACEMENT_READ_ONLY]
-        # Fixed for Datalix; :meth:`validate` asks for it on the others.
+        # Fixed for Datalix and Azure; :meth:`validate` asks for it on the others.
         extra_kwargs = {"host": {"required": False}}
 
 
@@ -548,6 +597,8 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
             return self._test_vcloud(source)
         if source.kind == "datalix":
             return self._test_datalix(source)
+        if source.kind == "azure":
+            return self._test_azure(source)
         if source.kind == "vcenter":
             client = VCenterClient(source)
             try:
@@ -608,16 +659,50 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
                          "online_nodes": 0, "vms": kinds.count("kvm"),
                          "detail": ", ".join(said)})
 
+    def _test_azure(self, source):
+        """Sign in, list the subscriptions, then read from them: an error says
+        how far it came."""
+        from .azure_client import ROLE_HINT, AzureClient
+        from .azure_diagnostics import keep_log
+        from .azure_sync import remember_subscriptions
+        from .virt_client import VirtAPIError
+
+        so_far = ""
+        with AzureClient(source) as client:
+            try:
+                client.sign_in(renew=True)
+                so_far = "The sign-in works, but the subscriptions can't be listed. "
+                rows = client.subscriptions()
+                remember_subscriptions(source.pk, rows)
+                if not rows:
+                    raise VirtAPIError(f"There are none for this application. {ROLE_HINT}")
+                so_far = "The sign-in works, but the subscriptions can't be read. "
+                can = client.readable([r["id"] for r in rows])
+                if not can:
+                    raise VirtAPIError(ROLE_HINT)
+            except VirtAPIError as exc:
+                return Response({"ok": False, "error": f"{so_far}{exc}"}, status=502)
+            finally:
+                keep_log(source, "test", client.log)
+        said = f"{len(can)} subscription{'' if len(can) == 1 else 's'}"
+        not_read = [r["name"] for r in rows if r["id"] not in can]
+        if not_read:
+            said += f". Can't be read: {', '.join(not_read[:3])}. {ROLE_HINT}"
+        return Response({"ok": True, "product": "Microsoft Azure", "version": "", "nodes": 0,
+                         "online_nodes": 0, "detail": said})
+
     @action(detail=True, methods=["get", "post"])
     def services(self, request, pk=None):
-        """The services of a Datalix account as last listed. Nothing is read
+        """The services of a Datalix account, or the subscriptions of an Azure
+        source, as last listed. Nothing is read
         about one until it is chosen: POST ``{"chosen": [ids], "seen": [ids]}``, where
         ``seen`` are the ones the person had in front of them."""
-        from . import datalix_sync
+        from . import azure_sync, datalix_sync
 
         source = self.get_object()
-        if source.kind != "datalix":
-            raise serializers.ValidationError({"detail": "Only for Datalix sources."})
+        if source.kind not in PROVIDERS:
+            raise serializers.ValidationError({"detail": "Only for Datalix and Azure sources."})
+        azure = source.kind == "azure"
         if request.method == "POST":
             given = {}
             for key in ("chosen", "seen"):
@@ -626,14 +711,18 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
                     given[key] = None
                     continue
                 if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
-                    raise serializers.ValidationError({key: "Give a list of service ids."})
+                    raise serializers.ValidationError({key: "Give a list of ids."})
                 given[key] = set(ids)
             try:
-                datalix_sync.choose_services(source.pk, given["chosen"], given["seen"])
+                if azure:
+                    azure_sync.choose_subscriptions(source, given["chosen"], given["seen"])
+                else:
+                    datalix_sync.choose_services(source.pk, given["chosen"], given["seen"])
             except datalix_sync.Refused as exc:
                 raise serializers.ValidationError({"chosen": str(exc)}) from None
             source.refresh_from_db()
-        rows = datalix_sync.service_rows(source, user=request.user)
+        rows = (azure_sync.subscription_rows if azure else datalix_sync.service_rows)(
+            source, user=request.user)
         return Response({"results": rows, "count": len(rows)})
 
     @action(detail=True, methods=["get", "post"])
@@ -646,6 +735,7 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         from auth_api import rbac
 
         from . import placement
+        from .azure_regions import region_name
         from .models import VirtPlacementRule
         from .sync_tasks import ask_for_virt_sync
         from .virt_api import VirtPlacementRuleSerializer
@@ -677,8 +767,13 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         sites = list(rbac.restrict_queryset(
             Site.objects.filter(tenant=tenant), request.user, tenant, "site", "view",
         ).only("id", "name", "code"))
+
+        def label(place) -> str:
+            region = source.kind == "azure" and place["scope"] == "datacenter"
+            return region_name(place["name"]) if region else place["name"]
+
         return Response({
-            "results": [{**u, "similar": [
+            "results": [{**u, "label": label(u), "similar": [
                 {"id": str(s.pk), "name": s.name}
                 for s in placement.similar_sites(u["name"], sites)[:3]]}
                 for u in source.unplaced if u.get("name")],
@@ -688,14 +783,16 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
 
     @action(detail=True, methods=["get"])
     def diagnostics(self, request, pk=None):
-        """How Datalix answered, by field names and types: no values."""
-        from .datalix_diagnostics import report
+        """How Datalix or Azure answered, by field names and types: no values."""
+        from . import azure_diagnostics, datalix_diagnostics
 
         source = self.get_object()
-        if source.kind != "datalix":
-            raise serializers.ValidationError({"detail": "Only for Datalix sources."})
-        resp = Response(report(source))
-        resp["Content-Disposition"] = 'attachment; filename="danbyte-datalix-diagnostics.json"'
+        if source.kind not in PROVIDERS:
+            raise serializers.ValidationError({"detail": "Only for Datalix and Azure sources."})
+        part = azure_diagnostics if source.kind == "azure" else datalix_diagnostics
+        resp = Response(part.report(source))
+        resp["Content-Disposition"] = (
+            f'attachment; filename="danbyte-{source.kind}-diagnostics.json"')
         return resp
 
     def _test_vcloud(self, source):
@@ -753,7 +850,7 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         try:
             if source.kind == "vcloud":
                 return Response({"ok": True, **self._discovered_vcloud(source)})
-            if source.kind == "datalix":
+            if source.kind in PROVIDERS:
                 # From the last sync: reading the account can take minutes.
                 found = self._found(source)["found"]
                 return Response({"ok": True, **{
@@ -907,13 +1004,13 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
 
     @action(detail=True, methods=["post"])
     def sync(self, request, pk=None):
-        """Sync now, synchronously. A Datalix account is read in the
-        background, since its request limit makes that take minutes: ahead of
+        """Sync now, synchronously. Datalix and Azure are read in the
+        background, since their request limits can make that take minutes: ahead of
         all scheduled work, and once more after a sync that is running."""
         from .sync_tasks import ask_for_virt_sync, run_virt_sync, virt_lane
 
         source = self.get_object()
-        if source.kind == "datalix":
+        if source.kind in PROVIDERS:
             if not source.enabled:
                 return Response({"detail": "This source is off."}, status=400)
             return Response({"ok": True, "queued": True, "state": ask_for_virt_sync(source.pk)},

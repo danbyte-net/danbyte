@@ -208,6 +208,9 @@ export function ExportTemplateForm({
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["export-templates"] })
       qc.invalidateQueries({ queryKey: ["export-template", saved.id] })
+      qc.invalidateQueries({
+        queryKey: ["text-versions", `/api/export-templates/${saved.id}`],
+      })
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       onSaved(saved)
     },

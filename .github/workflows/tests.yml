@@ -145,6 +145,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: test-db
+      - name: Give the test database more locks
+        # The parallel tests each empty every table at the same time; the
+        # default of 64 runs out ("out of shared memory").
+        run: |
+          pg="${{ job.services.postgres.id }}"
+          docker exec "$pg" psql -U danbyte -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+          docker restart "$pg"
+          for _ in $(seq 30); do docker exec "$pg" pg_isready -q -h 127.0.0.1 -U danbyte && break; sleep 1; done
+          docker exec "$pg" psql -U danbyte -tAc "SHOW max_locks_per_transaction" | grep -qx 256
       - name: Restore the test database
         run: |
           docker exec ${{ job.services.postgres.id }} createdb -U danbyte test_danbyte

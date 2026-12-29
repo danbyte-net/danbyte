@@ -47,22 +47,28 @@ const TABS: GroupedTab[] = [
   { value: "history", label: "Change log", group: "Records" },
 ]
 
-function Bar({ start = "overview" }: { start?: string }) {
+function Bar({
+  start = "overview",
+  items = TABS,
+}: {
+  start?: string
+  items?: GroupedTab[]
+}) {
   const [tab, setTab] = useState(start)
   return (
     <>
-      <GroupedTabs items={TABS} value={tab} onValueChange={setTab} />
+      <GroupedTabs items={items} value={tab} onValueChange={setTab} />
       <p data-testid="tab">{tab}</p>
       <input aria-label="Search" />
     </>
   )
 }
 
-async function mount(start?: string) {
+async function mount(start?: string, items?: GroupedTab[]) {
   const qc = new QueryClient()
   render(
     <QueryClientProvider client={qc}>
-      <Bar start={start} />
+      <Bar start={start} items={items} />
     </QueryClientProvider>
   )
   await waitFor(() => expect(qc.getQueryData(["user-prefs"])).toBeTruthy())
@@ -123,6 +129,26 @@ describe("GroupedTabs", () => {
       )
     expect(of(2, undefined, "3", null, 0)).toBe(5)
     expect(of(0, undefined, "-")).toBeUndefined()
+    // Empty, and every tab is counted.
+    expect(of(0, 0)).toBe(0)
+    expect(of(0, "")).toBeUndefined()
+  })
+
+  it("counts every tab of a group with a tab of its own name", async () => {
+    const group = "Equipment"
+    const items: GroupedTab[] = [
+      { value: "overview", label: "Overview" },
+      { value: "equipment", label: "Equipment", group, count: 0 },
+      { value: "vms", label: "Virtual machines", group, count: 1 },
+      { value: "vlans", label: "VLANs", group: "Network", count: 0 },
+      { value: "circuits", label: "Circuits", group: "Network", count: 0 },
+    ]
+    await mount("overview", items)
+    expect(button("Equipment 1")).toBeTruthy()
+    expect(button("Network 0")).toBeTruthy()
+    cleanup()
+    await mount("equipment", items)
+    expect(button("Equipment 0")).toBeTruthy()
   })
 
   it("shows what a scan found beside the count", () => {

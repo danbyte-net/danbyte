@@ -82,6 +82,17 @@ describe("the Rules entry, new beside Compliance", () => {
 })
 
 describe("parseLayout", () => {
+  it("keeps what was set for a page that moved", () => {
+    const old = parseLayout({
+      v: 1,
+      hidden: ["/monitoring/problems"],
+      items: { monitoring: ["/alerts", "/monitoring/problems"] },
+      bottom: ["/monitoring/on-call", "/on-call"],
+    })
+    expect(old?.hidden).toEqual(["/problems"])
+    expect(old?.bottom).toEqual(["/on-call"])
+  })
+
   it("reads a stored layout", () => {
     expect(
       parseLayout({ v: 1, order: ["a"], hidden: ["b"], items: { a: ["/x"] } })

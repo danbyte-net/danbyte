@@ -337,6 +337,8 @@ A port keeps the state you recorded. What SNMP reports differently is an outline
 
 One light throws shadows and the rest comes from a studio environment made in the code, with nothing to download (`studio.ts`).
 
+The quality Flat has no such environment, so bare metal would have nothing to mirror and turn black. It is drawn there as paint of its color (`bare-metal.ts`).
+
 ## Snapshots
 
 A live view has no rows of its own. It reads those of its source inside the rectangle, and a write through it goes to the source (`api/floor_plan_snapshots.py`). There is one copy of

@@ -93,6 +93,7 @@ export function TileShape({
   hideName = false,
   zoneNameGrow = 1,
   icons = false,
+  direction = true,
   theme = "light",
   glyphs = null,
   shortName,
@@ -142,6 +143,8 @@ export function TileShape({
   /** Display > Tile icons: a solid fill and a centred glyph (tile-face.ts)
    * instead of the pale tint. */
   icons?: boolean
+  /** Display > Direction line: the line along the front. */
+  direction?: boolean
   /** The page the solid tile stands on. */
   theme?: TileTheme
   /** The canvas's icon sprite (tile-glyph.tsx). */
@@ -439,17 +442,19 @@ export function TileShape({
           pointerEvents="none"
         />
       )}
-      {/* Facing is the tile's own property (build-in-advance): every
-          non-zone tile shows its front edge, linked or not - otherwise the
-          bulk facing arrows change unlinked tiles invisibly. */}
-      <FacingEdge
-        w={w}
-        h={h}
-        orientation={tile.orientation}
-        withFigure={!!figure}
-        color={ink ?? fill}
-        opacity={(ink ? SOLID_MARK_OPACITY : 0.9) * (quiet ? QUIET_MARK : 1)}
-      />
+      {/* Facing is the tile's own property (build-in-advance), linked or
+          not. A selected tile shows it whatever Display says - otherwise the
+          bulk facing arrows change tiles invisibly. */}
+      {(direction || selected) && (
+        <FacingEdge
+          w={w}
+          h={h}
+          orientation={tile.orientation}
+          withFigure={!!figure}
+          color={ink ?? fill}
+          opacity={(ink ? SOLID_MARK_OPACITY : 0.9) * (quiet ? QUIET_MARK : 1)}
+        />
+      )}
       {face?.glyph && (
         <g opacity={ink ? 1 : 0.55}>
           <TileGlyph

@@ -414,6 +414,20 @@ def listing(headers: list, rows: list, *, heading: str = "", more: int = 0) -> P
     return Part(html, "\n".join(text))
 
 
+def link(path: str, label: str) -> Part:
+    """A link to a page of this install beside the button. Nothing without an
+    address."""
+    from core.public_url import public_url
+
+    base = public_url()
+    if not base:
+        return Part("", "")
+    url = f"{base}{path}"
+    return Part(
+        f'<p style="margin:0 0 18px;font-size:14px;"><a href="{escape(url)}" '
+        f'style="color:{PALETTE["text"]};">{escape(label)}</a></p>', f"{label}: {url}")
+
+
 def _button(path: str, action: str, base: str) -> Part:
     if not (base and path):
         return Part("", "")
@@ -676,6 +690,10 @@ def relay_test(what: str) -> Composed:
 
 def send_test_mail(connection, from_email: str, to: str, what: str) -> None:
     """Send :func:`relay_test` over ``connection``. Raises what went wrong."""
+    from core.effective_settings import PRINTING_BACKENDS
+
+    if f"{type(connection).__module__}.EmailBackend" in PRINTING_BACKENDS:
+        raise RuntimeError("There is no mail server.")
     mail = relay_test(what)
     build_message(mail.subject, [to], html_body=mail.html, text_body=mail.text,
                   from_email=from_email or None, connection=connection).send(fail_silently=False)

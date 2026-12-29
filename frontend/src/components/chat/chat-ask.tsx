@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { HelpCircle } from "lucide-react"
+import { HelpCircle, Plus } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { Paginated } from "@/lib/api"
 import type { ChatAsk, ChatAskStep } from "@/lib/use-chat-socket"
+import { Button } from "@/components/ui/button"
 import { FormCombobox } from "@/components/forms/combobox"
 import {
   Questionnaire,
@@ -43,6 +44,7 @@ export function ChatAskForm({
   // rather than in the questionnaire's own form state.
   const [picked, setPicked] = useState<Record<string, string>>({})
   const locked = disabled || !!sent
+  const { press } = ask
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -56,9 +58,29 @@ export function ChatAskForm({
       .filter(Boolean)
     if (!lines.length) return
     setSent(lines.join("\n"))
-    const { press } = ask
     const chosen = press && String(form.get(steps[0].name)) === press.label
     onAnswer(lines.join("\n"), chosen ? press.id : undefined)
+  }
+
+  if (steps.length === 0 && press) {
+    // Danbyte's own words, with names in them: shown as plain text.
+    return (
+      <Shell asked="">
+        <p className="text-[13px]">{ask.asked}</p>
+        <Button
+          writes="POST /api/tags/"
+          type="button"
+          size="xs"
+          disabled={locked}
+          onClick={() => {
+            setSent(press.label)
+            onAnswer(press.label, press.id)
+          }}
+        >
+          <Plus /> {press.label}
+        </Button>
+      </Shell>
+    )
   }
 
   if (steps.length === 0) {

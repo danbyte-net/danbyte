@@ -5,6 +5,8 @@ import type { Circuit } from "@/lib/api"
 import { fmtKbps } from "@/lib/speed"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
+import { ProblemMarker } from "@/components/problems/badges"
+import { problemColumn } from "@/components/columns/problem-column"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
@@ -28,6 +30,7 @@ export type CircuitColumnId =
   | "provider"
   | "type"
   | "status"
+  | "problem"
   | "endpoints"
   | "commit"
   | "description"
@@ -42,6 +45,7 @@ const CANONICAL_ORDER: CircuitColumnId[] = [
   "provider",
   "type",
   "status",
+  "problem",
   "endpoints",
   "commit",
   "sla",
@@ -83,6 +87,7 @@ export function buildCircuitColumns<T extends Circuit = Circuit>(
   const byId: Record<CircuitColumnId, () => ColumnDef<T, unknown>> = {
     sla: () => slaColumn<T>(opts.sla!, (r) => r.id),
     availability: () => availabilityColumn<T>(opts.sla!, (r) => r.id),
+    problem: () => problemColumn<T>("circuit"),
     numid: () => numidColumn<T>({ get: (r) => r.numid }),
     cid: () => ({
       id: "cid",
@@ -101,6 +106,7 @@ export function buildCircuitColumns<T extends Circuit = Circuit>(
             objectType="api.circuit"
             objectId={row.original.id}
           />
+          <ProblemMarker kind="circuit" id={row.original.id} />
         </span>
       ),
     }),

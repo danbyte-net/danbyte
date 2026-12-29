@@ -5,7 +5,12 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
-import type { InventoryProfile, InventoryRun, Paginated } from "@/lib/api"
+import type {
+  InventoryProfile,
+  InventoryRun,
+  Paginated,
+  PendingHostKey,
+} from "@/lib/api"
 import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { objCan, useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -35,7 +40,10 @@ import {
 import { PROFILE_KINDS } from "@/components/discovery/profile-kinds"
 import { ProfileDialog } from "@/components/discovery/profile-dialog"
 import { ProfileDeleteDialog } from "@/components/discovery/profile-delete-dialog"
-import { ScopeHostsPanel } from "@/components/discovery/scope-hosts-panel"
+import {
+  ScopeHostsPanel,
+  scopeHostsQuery,
+} from "@/components/discovery/scope-hosts-panel"
 import {
   FindingsPanel,
   ObservedServicesPanel,
@@ -105,6 +113,28 @@ function useRuns(id: string) {
   })
 }
 
+const keysUrl = (id: string) => `/api/discovery/profiles/${id}/host-keys/`
+
+const profileKeysQuery = (id: string) => ({
+  queryKey: ["discovery", "profile", id, "host-keys"],
+  queryFn: () => api<{ results: PendingHostKey[]; count: number }>(keysUrl(id)),
+})
+
+function useProfileCount(
+  what: "findings" | "services",
+  id: string,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: ["discovery", what, "profile-count", id],
+    queryFn: () =>
+      api<{ count: number }>(
+        `/api/discovery/${what}/?profile=${id}&page_size=1`
+      ),
+    enabled,
+  }).data?.count
+}
+
 function Body({ profile: p }: { profile: InventoryProfile }) {
   const [tab, setTab] = useUrlTab<Tab>("overview", "tab", TABS)
   const { canDo } = useMe()
@@ -120,6 +150,22 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
   const scan = p.kinds.includes("service_scan")
   const reads = p.kinds.includes("inventory")
   const change = objCan(p, "change", canDo("inventoryprofile", "change"))
+  const addresses = useQuery({
+    ...scopeHostsQuery(p.id, "service_scan"),
+    enabled: scan,
+  })
+  const hosts = useQuery({
+    ...scopeHostsQuery(p.id, "inventory"),
+    enabled: reads,
+  })
+  const seesIps = canDo("ipaddress", "view")
+  const findings = useProfileCount(
+    "findings",
+    p.id,
+    seesIps || canDo("installedsoftware", "view")
+  )
+  const services = useProfileCount("services", p.id, scan && seesIps)
+  const keys = useQuery({ ...profileKeysQuery(p.id), enabled: reads })
 
   const run = useMutation({
     mutationFn: (acceptNewHostKeys: boolean) =>
@@ -188,11 +234,43 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        ...(scan ? [{ value: "addresses" as const, label: "Addresses" }] : []),
-        ...(reads ? [{ value: "hosts" as const, label: "Hosts" }] : []),
-        { value: "findings", label: "Findings" },
-        ...(scan ? [{ value: "services" as const, label: "Open ports" }] : []),
-        ...(reads ? [{ value: "keys" as const, label: "Host keys" }] : []),
+        ...(scan
+          ? [
+              {
+                value: "addresses" as const,
+                label: "Addresses",
+                count: addresses.data?.count,
+              },
+            ]
+          : []),
+        ...(reads
+          ? [
+              {
+                value: "hosts" as const,
+                label: "Hosts",
+                count: hosts.data?.count,
+              },
+            ]
+          : []),
+        { value: "findings", label: "Findings", count: findings },
+        ...(scan
+          ? [
+              {
+                value: "services" as const,
+                label: "Open ports",
+                count: services,
+              },
+            ]
+          : []),
+        ...(reads
+          ? [
+              {
+                value: "keys" as const,
+                label: "Host keys",
+                count: keys.data?.count,
+              },
+            ]
+          : []),
         { value: "runs", label: "Runs", count: runs.data?.count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -222,8 +300,8 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       )}
       <DetailTab value="keys">
         <HostKeysPanel
-          endpoint={`/api/discovery/profiles/${p.id}/host-keys/`}
-          queryKey={["discovery", "profile", p.id, "host-keys"]}
+          endpoint={keysUrl(p.id)}
+          queryKey={profileKeysQuery(p.id).queryKey}
         />
       </DetailTab>
       <DetailTab value="runs">
@@ -306,6 +384,14 @@ function Overview({
   const reads = p.kinds.includes("inventory")
   const schedule: KvRow[] = [
     { label: "Runs on", value: runsOnLabel(p) },
+    ...(p.runs_on === "server"
+      ? [
+          {
+            label: "Use the public address",
+            value: p.use_public_address ? "Yes" : "No",
+          },
+        ]
+      : []),
     { label: "Schedule", value: scheduleLabel(p) },
     {
       label: "Accept automatically",

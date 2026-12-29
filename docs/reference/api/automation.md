@@ -16,7 +16,7 @@ Each host has `ansible_host`, `config_context` and `danbyte`, with its `id`, `ki
 
 | Call | What it does |
 |---|---|
-| `POST /api/devices/<id>/config-state/` | Sends the config a device has: `actual_config`, `source`, and `template` (an id), or `intended_config` if you make it yourself. Answers `status` (`in_sync`, `drift`, `unknown`) and `diff` |
+| `POST /api/devices/<id>/config-state/` | Sends the config a device has: `actual_config`, `source`, and `template` (an id), or `intended_config` if you make it yourself. Answers `status` (`in_sync`, `drift`, `unknown`), and `diff` if you may see the config (`view_config`) |
 | `GET /api/config-states/?status=drift` | The devices with drift |
 | `GET /api/config-snapshots/?device=<id>` | The history |
 | `GET /api/devices/<id>/render/` | The config from its own template |
@@ -77,6 +77,9 @@ What a runner gets:
 - `event` is `manual`, `bulk`, `auto`, `drift` or `provision`. The target's extra vars are added.
 - In a pipeline it also has `pipeline_run_id`, `pipeline`, `step` (from 1) and `steps`: the earlier ones with `status` and the `url` of their files.
 - **Result:** `status` is `running`, `succeeded` or `failed`. `detail` is up to 2,000 characters. `log` is a list of lines, at most 256 KB for a run.
+- **Signature:** `X-Danbyte-Signature: sha512=<hex>`, the HMAC-SHA512 of `<run id>.` and the raw body, with the target's secret. The run id is as in the address, in lower case. Posts with `running` are signed the same way.
+- `accept_old_signature` on a target also allows the HMAC of the body alone, for a [runner from before 0.23](../../features/automation-targets.md#new-signature). It can't be turned on when you create a target. A body with the `run_id` of another run is refused. `old_signature_at` is when it was last used.
+- A post with `running` that is sent twice adds its lines twice.
 - A wrong signature, or a target without a secret, is a 403. A run that is already done is a 409, so an answer that is sent twice changes nothing.
 
 A provision also has `virtual_machines` and `represents_device_ids`:
@@ -124,3 +127,5 @@ A provision also has `virtual_machines` and `represents_device_ids`:
 | `create`, `update`, `delete`, `connect`, `terminate` | Only when writing is allowed. `connect` cables two ports, `terminate` puts a circuit's end at a site |
 
 `create`, `update` and `delete` refuse [some types](../../features/agent-access.md#by-hand), whatever the token may do. `explain` says so under `by_hand`.
+
+`create` and `update` refuse a field the type does not take, and then save nothing. `create` takes tag names in `tags`. `update` takes them in `add_tags` and `remove_tags`, and leaves the other tags.

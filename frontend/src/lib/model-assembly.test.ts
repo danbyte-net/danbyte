@@ -93,6 +93,16 @@ describe("coverVisibility", () => {
       "FAN 9": false, // not one of the device's bays
     })
   })
+  it("hides the cover behind a wide module once that one is drawn", () => {
+    const bays = [
+      bay("PS-0", { url: "/u", far_url: null }),
+      { ...bay("PS-1"), covered_by: "PS-0" },
+    ]
+    const shown = (drawn: string[]) =>
+      coverVisibility(["PS-1"], bays, new Set(drawn)).get("PS-1")
+    expect(shown(["PS-0"])).toBe(false)
+    expect(shown([])).toBe(true)
+  })
   it("shows none with empty mode nothing", () => {
     const v = coverVisibility(covers, [bay("PS-1")], new Set(), "nothing")
     expect([...v.values()].some(Boolean)).toBe(false)

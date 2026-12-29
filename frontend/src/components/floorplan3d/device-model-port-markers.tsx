@@ -42,6 +42,7 @@ import {
 
 import { PORT_MARKERS_KEY } from "./port-pick"
 import { KeepInView } from "./keep-in-view"
+import { useOnParts } from "./part-motion"
 import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
 
 /**
@@ -50,7 +51,7 @@ import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
  * model's `port:` anchor names (export spec size extras) - else the
  * standard box for the port's type - turned with the anchor and standing a
  * hair in front of the opening. Quiet by default: a free port draws
- * nothing until hovered, a cabled one a faint wash, a held one an amber
+ * nothing until hovered, a cabled one a wash and a rim, a held one an amber
  * rim; `outlineAll` rims every port. Coloured by port state - live SNMP
  * where the device was polled, else cable and speed - from the room's
  * batched face-ports request, so the colours land with everything else's.
@@ -64,8 +65,9 @@ import { MARKER_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
  * A port with a part seated in it (port-plugs) draws its wash on the
  * part's front - the transceiver's nose, the cord's mating face - not at
  * the cage mouth behind it, while the parts are ghosted and whenever it
- * is hovered or selected; ghosted or outlining every port, the rims draw
- * thicker. The depth test stays on: a marker never shows through the
+ * is hovered or selected. Its rim always stands on the part's front, so the
+ * colour shows round a plug or transceiver that covers the opening. Round a
+ * part, over ghosted ones and outlining every port, the rims draw thicker. The depth test stays on: a marker never shows through the
  * chassis from behind or the side.
  */
 
@@ -134,10 +136,14 @@ export function ModelPortMarkers({
   plugged,
   transceivers,
   onHoverChange,
+  frame = null,
 }: {
   deviceId: string
   /** The fitted model's upright size (m). */
   size: V3
+  /** The fit (device-model fitMatrix), for the ports in a part that moves;
+   * without it those are left out. */
+  frame?: THREE.Matrix4 | null
   /** The ports (by name) a plug is seated in: their pick reaches over the
    * plug. */
   plugged?: ReadonlySet<string>
@@ -145,7 +151,9 @@ export function ModelPortMarkers({
   transceivers?: ReadonlyMap<string, PortTransceiver>
   /** The mapped port selected in the room (its marker name), if any. */
   selectedPort: string | null
-  onSelect: (pick: MappedPortPick) => void
+  /** Without it the markers only show state and leave the pointer alone
+   * (another member of a stack). */
+  onSelect?: (pick: MappedPortPick) => void
   onFly?: (pick: MappedPortPick) => void
   /** Right-click on a port, at the pointer. */
   onMenu?: (pick: MappedPortPick, at: PointerMenuAt) => void
@@ -171,10 +179,11 @@ export function ModelPortMarkers({
   )
   // Keyed on the names: the set is rebuilt on every render.
   const pluggedKey = plugged ? [...plugged].sort().join("\u0000") : ""
-  const placed = useMemo(
+  const closed = useMemo(
     () =>
       ports.map((fp) => ({
         port: fp,
+        part: fp.part,
         at: portLocal(fp.p!, size),
         normal: fp.n!,
         // A recessed port (a stepped front, a jack under a ledge) reaches
@@ -183,9 +192,10 @@ export function ModelPortMarkers({
           pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
             ? PLUG_REACH_M
             : 0,
-          depthToBox(portLocal(fp.p!, size), fp.n!, size)
+          fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
         ),
         front: plugOverlay?.fronts.get(fp.name) ?? 0,
+        seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
         shape: markerShape(
           {
             n: fp.n!,
@@ -202,6 +212,7 @@ export function ModelPortMarkers({
     // `frontsKey` stands for the overlay's fronts.
     [ports, size, pluggedKey, frontsKey, plugOverlay]
   )
+  const placed = useOnParts(closed, frame, turnShape)
   const hexes = useMemo(
     () =>
       placed.map((pk) =>
@@ -253,6 +264,7 @@ export function ModelPortMarkers({
       lookOf={lookOf}
       forward={ghosting}
       thickRim={outlineAll || ghosting}
+      passive={!onSelect}
       onHoverChange={(pk) => setHovered(pk?.port.name ?? null)}
       selected={selected >= 0 ? selected : null}
       onSelect={onSelect}
@@ -276,15 +288,18 @@ export function TemplatePortMarkers({
   ports,
   size,
   outlineAll = false,
+  frame = null,
 }: {
   ports: readonly ModelPort[]
   size: V3
   outlineAll?: boolean
+  frame?: THREE.Matrix4 | null
 }) {
-  const placed = useMemo(
+  const closed = useMemo(
     () =>
       ports.map((mp) => ({
         port: mp,
+        part: mp.part,
         at: portLocal(mp.p, size),
         normal: mp.n,
         shape: markerShape(
@@ -294,6 +309,7 @@ export function TemplatePortMarkers({
       })),
     [ports, size]
   )
+  const placed = useOnParts(closed, frame, turnShape)
   const lookOf = useCallback(
     (_pk: unknown, mode: MarkerMode) =>
       markerLook({}, MODEL_PORT_TEMPLATE, mode, outlineAll),
@@ -311,6 +327,15 @@ export function TemplatePortMarkers({
       )}
     />
   )
+}
+
+/** A port's shape turned with the part it sits in. */
+function turnShape<T extends { shape: MarkerShape }>(
+  port: T,
+  dir: (v: V3) => V3
+): T {
+  const { u, v, n } = port.shape
+  return { ...port, shape: { ...port.shape, u: dir(u), v: dir(v), n: dir(n) } }
 }
 
 function shapeOf(points: [number, number][]): THREE.Shape {
@@ -371,6 +396,8 @@ interface Shaped {
   /** How far out of the opening the part seated in it ends (m): where
    * its wash moves to (plug-overlay). */
   front?: number
+  /** A part is seated in it: the thicker rim, round the part. */
+  seated?: boolean
 }
 
 /**
@@ -413,6 +440,7 @@ function MarkerMesh<TPick extends Shaped>({
   lookOf,
   forward = false,
   thickRim = false,
+  passive = false,
   onHoverChange,
   selected = null,
   onSelect,
@@ -426,6 +454,8 @@ function MarkerMesh<TPick extends Shaped>({
   forward?: boolean
   /** The thicker rim (rimWidth). */
   thickRim?: boolean
+  /** Colours only: no hover, no pick. */
+  passive?: boolean
   /** The hovered marker, or null, on a change. */
   onHoverChange?: (pick: TPick | null) => void
   /** The selected marker's index, if any. */
@@ -452,7 +482,7 @@ function MarkerMesh<TPick extends Shaped>({
   const groups = useMemo(() => {
     const byKey = new Map<string, number[]>()
     placed.forEach((pk, i) => {
-      const k = shapeKey(pk.shape)
+      const k = `${shapeKey(pk.shape)}${pk.seated ? "|seated" : ""}`
       const list = byKey.get(k)
       if (list) list.push(i)
       else byKey.set(k, [i])
@@ -462,7 +492,7 @@ function MarkerMesh<TPick extends Shaped>({
       members,
       geo: openingGeometries(
         placed[members[0]].shape,
-        thickRim,
+        thickRim || placed[members[0]].seated,
         Math.min(...members.map((i) => rooms[i]))
       ),
     }))
@@ -492,7 +522,10 @@ function MarkerMesh<TPick extends Shaped>({
     const hit = hitRef.current
     if (!hit) return
     placed.forEach((pk, i) => {
-      const rim = Math.min(rimWidth(pk.shape.w, pk.shape.h, thickRim), rooms[i])
+      const rim = Math.min(
+        rimWidth(pk.shape.w, pk.shape.h, thickRim || pk.seated),
+        rooms[i]
+      )
       const box = markerBox(pk.shape)
       hit.setMatrixAt(
         i,
@@ -525,66 +558,68 @@ function MarkerMesh<TPick extends Shaped>({
     e.instanceId != null ? placed[e.instanceId] : null
   return (
     <>
-      <instancedMesh
-        // A new count needs a new buffer.
-        key={`hit-${placed.length}`}
-        ref={hitRef}
-        args={[HIT_BOX, undefined, placed.length]}
-        userData={{ [PORT_MARKERS_KEY]: true }}
-        onPointerMove={(e) => {
-          e.stopPropagation()
-          if (e.instanceId == null) return
-          // Every move, not only a new port's: crossing a quad's diagonal
-          // is a new hit to r3f, which outs the port first.
-          setHover(e.instanceId)
-          if (onSelect) document.body.style.cursor = "pointer"
-        }}
-        onPointerOut={() => {
-          setHover(null)
-          document.body.style.cursor = ""
-        }}
-        onClick={(e) => {
-          const pk = pick(e)
-          if (!pk || !onSelect) return
-          e.stopPropagation()
-          onSelect(pk)
-        }}
-        onDoubleClick={(e) => {
-          const pk = pick(e)
-          if (!pk || !onFly) return
-          e.stopPropagation()
-          onFly(pk)
-        }}
-        onPointerDown={
-          onMenu
-            ? (e) => {
-                if (e.nativeEvent.button !== 2) return
-                rightDown.current = {
-                  x: e.nativeEvent.clientX,
-                  y: e.nativeEvent.clientY,
+      {!passive && (
+        <instancedMesh
+          // A new count needs a new buffer.
+          key={`hit-${placed.length}`}
+          ref={hitRef}
+          args={[HIT_BOX, undefined, placed.length]}
+          userData={{ [PORT_MARKERS_KEY]: true }}
+          onPointerMove={(e) => {
+            e.stopPropagation()
+            if (e.instanceId == null) return
+            // Every move, not only a new port's: crossing a quad's diagonal
+            // is a new hit to r3f, which outs the port first.
+            setHover(e.instanceId)
+            if (onSelect) document.body.style.cursor = "pointer"
+          }}
+          onPointerOut={() => {
+            setHover(null)
+            document.body.style.cursor = ""
+          }}
+          onClick={(e) => {
+            const pk = pick(e)
+            if (!pk || !onSelect) return
+            e.stopPropagation()
+            onSelect(pk)
+          }}
+          onDoubleClick={(e) => {
+            const pk = pick(e)
+            if (!pk || !onFly) return
+            e.stopPropagation()
+            onFly(pk)
+          }}
+          onPointerDown={
+            onMenu
+              ? (e) => {
+                  if (e.nativeEvent.button !== 2) return
+                  rightDown.current = {
+                    x: e.nativeEvent.clientX,
+                    y: e.nativeEvent.clientY,
+                  }
                 }
-              }
-            : undefined
-        }
-        onPointerUp={
-          onMenu
-            ? (e) => {
-                const from = rightDown.current
-                rightDown.current = null
-                if (e.nativeEvent.button !== 2 || !from) return
-                const { clientX: x, clientY: y } = e.nativeEvent
-                if (Math.hypot(x - from.x, y - from.y) > MENU_SLOP_PX) return
-                const pk = pick(e)
-                if (!pk) return
-                e.stopPropagation()
-                onMenu(pk, { x, y })
-              }
-            : undefined
-        }
-      >
-        {/* Takes the pointer, draws nothing. */}
-        <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
-      </instancedMesh>
+              : undefined
+          }
+          onPointerUp={
+            onMenu
+              ? (e) => {
+                  const from = rightDown.current
+                  rightDown.current = null
+                  if (e.nativeEvent.button !== 2 || !from) return
+                  const { clientX: x, clientY: y } = e.nativeEvent
+                  if (Math.hypot(x - from.x, y - from.y) > MENU_SLOP_PX) return
+                  const pk = pick(e)
+                  if (!pk) return
+                  e.stopPropagation()
+                  onMenu(pk, { x, y })
+                }
+              : undefined
+          }
+        >
+          {/* Takes the pointer, draws nothing. */}
+          <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
+        </instancedMesh>
+      )}
       {groups.map((g) => (
         <OpeningGroup
           key={g.key}
@@ -646,7 +681,10 @@ function OpeningGroup({
       fill.setMatrixAt(j, pose(pk, LIFT_M + out, f, f))
       fill.setColorAt(j, _c.set(look.fill ?? "#000000"))
       const r = look.rim ? 1 : 0
-      rim.setMatrixAt(j, pose(pk, RIM_LIFT_M + out, r, r))
+      rim.setMatrixAt(
+        j,
+        pose(pk, RIM_LIFT_M + Math.max(out, pk.front ?? 0), r, r)
+      )
       rim.setColorAt(j, _c.set(look.rim ?? "#000000"))
     })
     for (const im of [fill, rim]) {

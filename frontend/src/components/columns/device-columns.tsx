@@ -26,6 +26,8 @@ import {
   DeviceDriftMarker,
   type DeviceDriftRow,
 } from "@/components/monitoring/device-drift-badge"
+import { ProblemMarker } from "@/components/problems/badges"
+import { problemColumn } from "@/components/columns/problem-column"
 import {
   PlannedChangeMarker,
   type PlannedTargetRow,
@@ -78,6 +80,7 @@ export type DeviceColumnId =
   | "numid"
   | "name"
   | "status"
+  | "problem"
   | "role"
   | "platform"
   | "eol"
@@ -117,6 +120,7 @@ const CANONICAL_ORDER: DeviceColumnId[] = [
   "numid",
   "name",
   "status",
+  "problem",
   "role",
   "platform",
   "eol",
@@ -263,6 +267,7 @@ export function buildDeviceColumns<T extends Device = Device>(
   })
 
   const byId: Record<DeviceColumnId, () => ColumnDef<T, unknown>> = {
+    problem: () => problemColumn<T>("device"),
     numid: () => numidColumn<T>({ get: (r) => r.numid }),
     name: () => ({
       id: "name",
@@ -298,6 +303,7 @@ export function buildDeviceColumns<T extends Device = Device>(
             />
           )}
           <OnTheWayMarker deviceId={row.original.id} />
+          <ProblemMarker kind="device" id={row.original.id} />
         </span>
       ),
     }),

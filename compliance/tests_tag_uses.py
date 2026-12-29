@@ -285,6 +285,8 @@ DOOR = {
 }
 #: Shows, exports, filters, copies or sets them.
 OTHER = {
+    # Which alerts a channel sends, and which team gets a reported problem.
+    "monitoring/channel_filters.py", "oncall/open_work.py", "problems/kinds.py",
     "api/catalog_copies.py", "api/config_context.py", "api/dashboard_views.py",
     "api/edit_version.py", "api/floor_plan_panels.py", "api/forms.py",
     "api/inventory_views.py", "api/io.py", "api/lifecycle_list.py", "api/list_specs.py",

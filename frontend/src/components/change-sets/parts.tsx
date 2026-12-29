@@ -30,7 +30,11 @@ const STATE: Record<
   closed: "secondary",
 }
 
-export function ChangeSetStateBadge({ set }: { set: ChangeSet }) {
+export function ChangeSetStateBadge({
+  set,
+}: {
+  set: Pick<ChangeSet, "state" | "state_label">
+}) {
   return <Badge variant={STATE[set.state]}>{set.state_label}</Badge>
 }
 

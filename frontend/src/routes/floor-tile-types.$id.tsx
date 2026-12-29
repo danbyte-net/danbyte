@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
+import { cssColor } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/data-table"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -160,7 +161,7 @@ function TypeOverview({ type: t }: { type: FloorTileType }) {
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-3 w-3 rounded-sm border border-border"
-            style={{ backgroundColor: t.color }}
+            style={{ backgroundColor: cssColor(t.color) }}
           />
           <span className="font-mono text-[13px]">{t.color}</span>
         </span>

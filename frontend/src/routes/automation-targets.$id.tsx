@@ -23,6 +23,8 @@ import { AutomationTargetTestButton } from "@/components/automation-target-test-
 import { useMe } from "@/lib/use-me"
 import { FileViewer } from "@/components/file-viewer"
 import { Loading } from "@/components/loading"
+import { OldSignatureInfo } from "@/components/old-signature-info"
+import { InfoTip } from "@/components/ui/info-tip"
 
 const OBJECT_TYPE = "integrations.automationtarget"
 
@@ -105,6 +107,11 @@ function Body({ target: t }: { target: AutomationTarget }) {
               {t.drift_check && (
                 <Badge variant="secondary" className="text-[10px]">
                   drift checks
+                </Badge>
+              )}
+              {t.accept_old_signature && (
+                <Badge variant="warning" className="text-[10px]">
+                  old signature
                 </Badge>
               )}
             </>
@@ -243,6 +250,31 @@ function TargetOverview({
               <span className="text-muted-foreground">not set</span>
             ),
           },
+          ...(t.accept_old_signature
+            ? ([
+                {
+                  label: "Old signature",
+                  value: (
+                    <span className="inline-flex items-center gap-1.5">
+                      Accepted. Change your runner, then turn this off.
+                      <InfoTip>
+                        <OldSignatureInfo />
+                      </InfoTip>
+                    </span>
+                  ),
+                },
+                {
+                  label: "Old signature last used",
+                  value: t.old_signature_at ? (
+                    <TimeCell iso={t.old_signature_at} />
+                  ) : (
+                    <span className="text-muted-foreground">
+                      not since the upgrade
+                    </span>
+                  ),
+                },
+              ] satisfies KvRow[])
+            : []),
         ] satisfies KvRow[])),
     { label: "Runs", value: <span className="num">{runCount ?? "-"}</span> },
   ]

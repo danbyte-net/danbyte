@@ -7,6 +7,7 @@ import { TerminalSquare, TriangleAlert } from "lucide-react"
 import type { ProofReason } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
+import { addressLabel, useConnectAddress } from "@/lib/host-addresses"
 import { pickHere, refreshLogins, useLoginChoices, whose } from "@/lib/logins"
 import type { HostKeyQuestion as Question } from "@/lib/logins"
 import { ProofCancelled, askForProof } from "@/lib/prove"
@@ -126,6 +127,10 @@ function TerminalOpener({
 }) {
   const { me } = useMe()
   const choices = useLoginChoices(host, true)
+  const at = useConnectAddress(host, true)
+  const { asked } = at
+  // Where the machine that showed its key was called: a yes is for there.
+  const [questionAt, setQuestionAt] = useState("")
   const [picked, setPicked] = useState<string | null>(as ?? null)
   const [username, setUsername] = useState(me.username ?? "")
   const [password, setPassword] = useState("")
@@ -156,7 +161,12 @@ function TerminalOpener({
   }, [])
 
   const connect = useCallback(
-    async (who: string, accept: string, proved = false): Promise<void> => {
+    async (
+      who: string,
+      accept: string,
+      address: string,
+      proved = false
+    ): Promise<void> => {
       setPhase("connecting")
       const client = new TerminalClient()
       opening.current?.dispose()
@@ -164,7 +174,7 @@ function TerminalOpener({
       const got = await client.start(
         host,
         {
-          query: { login: who },
+          query: { login: who, ...(address ? { address } : {}) },
           ...(who === TYPED
             ? { typed: { username: username.trim(), password } }
             : {}),
@@ -194,12 +204,18 @@ function TerminalOpener({
           setPhase(err instanceof ProofCancelled ? "picking" : "error")
           return
         }
-        if (alive.current) await connect(who, accept, true)
+        if (alive.current) await connect(who, accept, address, true)
         return
       }
+      // No longer an address of this host: ask which ones there are now.
+      if (got.code === "address")
+        void qc.invalidateQueries({
+          queryKey: ["host-addresses", host.kind, host.id],
+        })
       setCode(got.code)
       setMessage(got.message)
       const asks = got.code === "hostkey_confirm"
+      setQuestionAt(address)
       setQuestion(asks ? (got.frame as unknown as Question) : null)
       setPhase(asks ? "question" : "error")
     },
@@ -209,19 +225,20 @@ function TerminalOpener({
   // One press in the menu: straight to the machine.
   const started = useRef(false)
   useEffect(() => {
-    if (!as || started.current) return
+    if (!as || !at.ready || started.current) return
     started.current = true
-    void connect(as, "")
-  }, [as, connect])
+    void connect(as, "", asked)
+  }, [as, asked, at.ready, connect])
 
   if (phase === "question" && question)
     return (
       <HostKeyQuestion
         question={question}
         machine={host.name}
+        chosen={!!questionAt}
         login={login?.name ?? ""}
         busy={false}
-        onAgree={() => void connect(current, question.fingerprint)}
+        onAgree={() => void connect(current, question.fingerprint, questionAt)}
         onBack={() => setPhase("picking")}
       />
     )
@@ -234,7 +251,7 @@ function TerminalOpener({
         </p>
       </div>
     )
-  if (choices.isLoading) return <Loading />
+  if (choices.isLoading || !at.ready) return <Loading />
   if (choices.isError) return <QueryError error={choices.error} />
 
   const connecting = phase === "connecting"
@@ -247,7 +264,7 @@ function TerminalOpener({
       onSubmit={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (ready && !connecting) void connect(current, "")
+        if (ready && !connecting) void connect(current, "", asked)
       }}
     >
       {phase === "error" && (
@@ -262,6 +279,18 @@ function TerminalOpener({
             )}
           </span>
         </div>
+      )}
+      {at.offered.length > 0 && (
+        <FormCombobox
+          label="Address"
+          value={at.current?.id ?? null}
+          onChange={(id) => id && at.choose(id)}
+          options={at.offered.map((a) => ({
+            value: a.id,
+            label: a.address,
+            hint: addressLabel(a),
+          }))}
+        />
       )}
       <FormCombobox
         label="Connect as"
@@ -297,6 +326,7 @@ function TerminalOpener({
           <FormRow>
             <FormText
               label="Username"
+              required
               mono
               value={username}
               onChange={setUsername}

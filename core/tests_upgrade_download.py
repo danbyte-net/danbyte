@@ -432,7 +432,8 @@ LAUNCHER = """\
 #!/bin/sh
 env >"$DANBYTE_DIR/launcher.env"
 printf '%s\\n' "$$" "$@" >"$DANBYTE_DIR/launcher.args"
-printf '{"state":"running","step":"preflight","pct":31}' >"$DANBYTE_DIR/.upgrade-status.json"
+printf '{"state":"running","step":"preflight","pct":31}' >"$DANBYTE_DIR/status.new"
+mv "$DANBYTE_DIR/status.new" "$DANBYTE_DIR/.upgrade-status.json"
 sleep 60
 """
 

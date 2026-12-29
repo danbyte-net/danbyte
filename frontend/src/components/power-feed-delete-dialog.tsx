@@ -30,6 +30,7 @@ export function PowerFeedDeleteDialog({
     onSuccess: () => {
       toast.success(`Deleted ${item!.name}`)
       qc.invalidateQueries({ queryKey: ["power-feeds"] })
+      qc.invalidateQueries({ queryKey: ["embedded-power-feeds"] })
       onOpenChange(false)
       onDeleted?.()
     },

@@ -253,6 +253,8 @@ STATIONS = importlib.import_module("auth_api.migrations.0069_site_roles_stations
 CABLES = importlib.import_module("auth_api.migrations.0071_site_roles_cables")
 PREFIX_ROLES = importlib.import_module("auth_api.migrations.0072_site_roles_prefix_roles")
 IO_SYSTEMS = importlib.import_module("auth_api.migrations.0073_site_roles_io_systems")
+ONCALL = importlib.import_module("auth_api.migrations.0083_site_roles_oncall_teams")
+PROBLEMS = importlib.import_module("auth_api.migrations.0084_site_roles_problem_rules")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -380,7 +382,8 @@ class SiteRoleUpgradeTests(TestCase):
         self.assertEqual(
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
             | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES
-            | BLUEPRINTS.CATALOG_TYPES | PREFIX_ROLES.CATALOG_TYPES,
+            | BLUEPRINTS.CATALOG_TYPES | PREFIX_ROLES.CATALOG_TYPES | ONCALL.CATALOG_TYPES
+            | PROBLEMS.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -1297,6 +1300,47 @@ class SiteRoleIoSystemUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
     def test_known_builds_on_the_newest_chain(self):
         self.assertLessEqual(PREFIX_ROLES.KNOWN, IO_SYSTEMS.KNOWN)
         self.assertIn("iosystem", IO_SYSTEMS.KNOWN)
+
+
+class SiteRoleOnCallUpgradeTests(TestCase):
+    """0083 gives the site roles made while separation was on the on-call teams,
+    0084 the problem rules."""
+
+    #: ``(migration, type)``, newest last.
+    STEPS = ((ONCALL, "oncallteam"), (PROBLEMS, "problemrule"))
+
+    def setUp(self):
+        org = Organization.objects.create(name="O", slug="o")
+        self.tenant = Tenant.objects.create(org=org, name="T", slug="t")
+        self.site = Site.objects.create(tenant=self.tenant, name="A")
+
+    def _made(self, separation, name):
+        """Both roles as a release before this one made them."""
+        from auth_api.api import assemble_site_role
+        from core.models import TenantSettings
+
+        TenantSettings.objects.update_or_create(tenant=self.tenant, defaults={
+            "override_separation": True, "enhanced_site_separation": separation})
+        out = [next(p for p in assemble_site_role(self.tenant, role, [self.site], name=name)
+                    if p.name.endswith((" - site edit", " - site view")))
+               for role in ("editor", "viewer")]
+        for perm in out:
+            for _step, slug in self.STEPS:
+                self.assertEqual(slug in perm.object_types, separation)
+                perm.object_types = [t for t in perm.object_types if t != slug]
+            perm.save()
+        return out
+
+    def test_roles_with_local_catalogs_gain_the_teams(self):
+        kept = self._made(False, "off")
+        gained = self._made(True, "on")
+        for step, _slug in (*self.STEPS, *self.STEPS):
+            step.forwards(django_apps, None)
+        for perm in (*gained, *kept):
+            perm.refresh_from_db()
+        for _step, slug in self.STEPS:
+            self.assertEqual([p.object_types.count(slug) for p in gained], [1, 1])
+            self.assertEqual([p.object_types.count(slug) for p in kept], [0, 0])
 
 
 def _generic_link_models():
