@@ -362,6 +362,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - `cameraEye` in `mount-pose.ts` is the one place that says where a camera's cone starts and where it looks. The angle on the floor still comes from the
   tile's `fov_direction`.
 - A mounted model keeps its own size in metres when the type has none. The tile under it says nothing about it.
+- Without a model or a recorded size it is 150 × 150 × 80 mm, and a camera a dome of 120 mm (`mount-dome.ts`). Rack units don't count as a size for a camera.
 - A change of the plan's ceiling height doesn't mark cable routes out of date, as with trays under the ceiling.
 
 ### Color says one thing
