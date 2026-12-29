@@ -387,6 +387,7 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
         body = resp.json()
         # Only the rack's own view draws the cords between its devices.
         self.assertEqual(len(body.pop("cords")), 1)
+        self.assertEqual(body.pop("managers"), plan["managers"])
         self.assertEqual(body, plan["tiles"][0]["rack"])
         self.assertEqual(_without_ways(self, body), self.expected_rack())
 

@@ -9967,11 +9967,13 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         tenant = _get_active_tenant(request)
         types = scene_geo.prepare_rack_models([loaded], request.user, tenant)
+        look_ctx = scene_geo.look_context(request.user, tenant)
         doc = scene_geo.rack_geo(
             loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded]),
-            types, scene_geo.look_context(request.user, tenant),
+            types, look_ctx,
             scene_geo.ways_geo([loaded], request.user, tenant),
         )
+        doc["managers"] = scene_geo.managers_geo([loaded], look_ctx)
         # The cables between two of its ports: only this view draws them.
         doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
         return Response(doc)
@@ -16359,6 +16361,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "align_rot": plan.align_rot,
             },
             "tiles": tiles,
+            # The racks' horizontal cable managers' parts, each once.
+            "managers": scene_geo.managers_geo(racks.values(), look_ctx),
             "trays": trays,
             "raised_floors": raised_floors,
             "walls": walls,

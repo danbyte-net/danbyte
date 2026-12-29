@@ -92,7 +92,13 @@ def _uuid(params, name):
 def item_doc(it: dict) -> dict:
     """A resolved pathway as the API gives it."""
     out = {k: v for k, v in it.items() if k not in ("accessory_type", "device")}
-    out["accessory_type"] = _ref(it.get("accessory_type"))
+    acc = it.get("accessory_type")
+    out["accessory_type"] = _ref(acc)
+    # The part's faces, for the rack elevation.
+    if it["kind"] == "horizontal":
+        out["images"] = {f: getattr(acc, f"{f}_image").url
+                         if acc is not None and getattr(acc, f"{f}_image") else None
+                         for f in ("front", "rear")}
     out["device"] = _ref(it.get("device"))
     return out
 
