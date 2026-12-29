@@ -91,9 +91,9 @@ def _parse_net(value: str) -> dict:
             out["name"] = v
         elif k == "bridge":
             out["bridge"] = v
-        elif k == "tag" and v.isdigit():
+        elif k == "tag" and v.isdecimal():
             out["tag"] = int(v)
-        elif k == "mtu" and v.isdigit():
+        elif k == "mtu" and v.isdecimal():
             out["mtu"] = int(v)
     return out
 

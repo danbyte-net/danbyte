@@ -26,7 +26,7 @@ def speed_mbps(value) -> int | None:
     text = str(value or "").strip()
     if len(text) > _MAX_SPEED_LEN:
         return None
-    if text.isdigit():
+    if text.isdecimal():
         return int(text) // 1000
     m = _SPEED_RE.fullmatch(text)
     if not m:
@@ -56,7 +56,7 @@ def normalize_speed(value: str) -> str:
     API, the form, bulk edit and imports all land in one shape.
     """
     text = (value or "").strip()
-    if not text.isdigit():
+    if not text.isdecimal():
         return value
     mbps = int(text) / 1000
     if mbps <= 0:

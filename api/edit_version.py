@@ -621,7 +621,7 @@ def person_for(reader, tenant, user_ids) -> dict[str, dict]:
 
     if tenant is None:
         return {}
-    ids = {int(i) for i in user_ids if str(i).isdigit()}
+    ids = {int(i) for i in user_ids if str(i).isdecimal()}
     if not ids:
         return {}
     rows = tenant_members(tenant, reader).filter(pk__in=ids).select_related("profile")

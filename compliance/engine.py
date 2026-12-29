@@ -466,7 +466,7 @@ def valid_pk(model, value) -> bool:
         except ValueError:
             return False
         return True
-    return str(value).isdigit()
+    return str(value).isdecimal()
 
 
 @contextmanager

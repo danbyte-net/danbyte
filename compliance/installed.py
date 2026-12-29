@@ -95,7 +95,7 @@ def _ports(raw) -> tuple[list | None, str | None]:
         return None, f"At most {MAX_PORTS} ports."
     out = []
     for p in raw:
-        if isinstance(p, str) and p.strip().isdigit():
+        if isinstance(p, str) and p.strip().isdecimal():
             p = int(p)
         if isinstance(p, bool) or not isinstance(p, int) or not 1 <= p <= 65535:
             return None, "A port is a number from 1 to 65535."
@@ -115,7 +115,7 @@ def _clean(part: Part, raw) -> tuple[object, str | None]:
         text = raw.strip() if isinstance(raw, str) else ""
         return (text, None) if 0 < len(text) <= MAX_NAME else (None, "Enter a text.")
     if part.kind == "days":
-        if isinstance(raw, str) and raw.strip().isdigit():
+        if isinstance(raw, str) and raw.strip().isdecimal():
             raw = int(raw)
         ok = isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 365
         return (raw, None) if ok else (None, "From 1 to 365 days.")

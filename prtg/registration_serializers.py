@@ -28,7 +28,7 @@ def _active_tenant(serializer):
 
 def _object_id(value: str) -> str:
     value = (value or "").strip()
-    if value and not value.isdigit():
+    if value and not value.isdecimal():
         raise serializers.ValidationError("A PRTG object id is a number.")
     return value
 

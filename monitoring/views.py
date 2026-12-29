@@ -553,7 +553,7 @@ def ip_history_view(request, ip_id):
     # ``before`` pages backwards through a busy check's samples by id - stable
     # while new rows keep arriving, which an offset would not be.
     before = request.query_params.get("before")
-    if before and before.isdigit():
+    if before and before.isdecimal():
         qs = qs.filter(id__lt=int(before))
     try:
         limit = min(int(request.query_params.get("limit", 100)), 1000)
@@ -2397,7 +2397,7 @@ def checks_list_view(request):
     strip_days = params.get("strip")
     segments: dict = {}
     since = until = None
-    if strip_days and strip_days.isdigit():
+    if strip_days and strip_days.isdecimal():
         from datetime import timedelta
 
         from django.utils import timezone

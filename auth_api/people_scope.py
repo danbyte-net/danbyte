@@ -350,7 +350,7 @@ class People:
         if value == "me" and me is not None:
             return Q(**{field: me.pk})
         value = str(value)
-        if not value.isascii() or not value.isdigit() or len(value) > 9 or not self.sees(value):
+        if not value.isascii() or not value.isdecimal() or len(value) > 9 or not self.sees(value):
             return Q(pk__in=[])
         return Q(**{field: int(value)})
 

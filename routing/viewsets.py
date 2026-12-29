@@ -300,7 +300,7 @@ class ROAViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
             q = (Q(prefix__icontains=s) | Q(description__icontains=s)
                  | cf_text_q(qs.model, s))
             digits = s.upper().removeprefix("AS")
-            if digits.isdigit():
+            if digits.isdecimal():
                 q |= Q(origin_asn__asn=int(digits))
             qs = qs.filter(q)
         for key, field in (("aggregate", "aggregate_id"), ("origin_asn", "origin_asn_id")):
@@ -511,7 +511,7 @@ class PolicyRuleViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
             q = (Q(from_prefix__icontains=s) | Q(to_prefix__icontains=s)
                  | Q(description__icontains=s) | Q(device__name__icontains=s)
                  | Q(virtual_machine__name__icontains=s) | cf_text_q(qs.model, s))
-            if s.isdigit():
+            if s.isdecimal():
                 q |= Q(priority=int(s)) | Q(table=int(s))
             qs = qs.filter(q)
         for key, field in (
@@ -782,7 +782,7 @@ class BGPSessionViewSet(BulkEditMixin, CloneableMixin, TenantScopedViewSet):
                 | Q(peer_device__name__icontains=s) | Q(peer_group__name__icontains=s)
                 | cf_text_q(qs.model, s)
             )
-            if s.isdigit():
+            if s.isdecimal():
                 qs = qs | super().get_queryset().filter(
                     Q(remote_asn=int(s)) | Q(instance__asn__asn=int(s))
                 )

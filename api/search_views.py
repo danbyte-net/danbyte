@@ -178,7 +178,7 @@ def _term_params(fq: str) -> dict:
         "prefix": f"{like}%",
         "word": f"% {like}%",
         "sub": f"%{like}%",
-        "numid": int(fq) if fq.isdigit() and len(fq) < 10 else -1,
+        "numid": int(fq) if fq.isdecimal() and len(fq) < 10 else -1,
     }
 
 

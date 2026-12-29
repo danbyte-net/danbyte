@@ -156,13 +156,13 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
 
     def validate_seed_device_objid(self, value):
         value = (value or "").strip()
-        if value and not value.isdigit():
+        if value and not value.isdecimal():
             raise serializers.ValidationError("A PRTG object id is a number.")
         return value
 
     def validate_register_group_id(self, value):
         value = (value or "").strip()
-        if value and not value.isdigit():
+        if value and not value.isdecimal():
             raise serializers.ValidationError("A PRTG object id is a number.")
         return value
 

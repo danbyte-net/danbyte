@@ -67,7 +67,7 @@ def _retry_after(headers) -> int | None:
     raw = str((headers or {}).get("Retry-After") or "").strip()
     if not raw:
         return None
-    if raw.isdigit():
+    if raw.isdecimal():
         return int(raw)
     try:
         when = parsedate_to_datetime(raw)

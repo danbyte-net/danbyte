@@ -262,7 +262,7 @@ def _expand_hosts(req, side: str, application) -> Side:
 
 def _best_first(services, ports: str) -> list:
     """The services with a port of ``ports`` first, then by name."""
-    want = {int(p) for p in str(ports or "").replace(" ", "").split(",") if p.isdigit()}
+    want = {int(p) for p in str(ports or "").replace(" ", "").split(",") if p.isdecimal()}
 
     def has(svc) -> bool:
         return bool(want & {int(p) for ps in svc.port_map().values() for p in ps})

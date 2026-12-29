@@ -353,7 +353,7 @@ ORDERINGS = {
 
 def is_number(raw: str) -> bool:
     """Digits that ``int`` takes: a superscript two is one to ``isdigit``."""
-    return raw.isascii() and raw.isdigit()
+    return raw.isascii() and raw.isdecimal()
 
 
 def _choices(raw: str, allowed, name: str) -> list[str]:

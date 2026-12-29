@@ -344,15 +344,15 @@ class DnsRecordWriteSerializer(TenantScopedModelSerializer):
                 bad(f"A {rtype} value must be a single hostname.")
         elif rtype == "MX":
             parts = data.split()
-            if len(parts) != 2 or not parts[0].isdigit():
+            if len(parts) != 2 or not parts[0].isdecimal():
                 bad('MX must be "<priority> <mail-host>", e.g. "10 mail.x.com".')
         elif rtype == "SRV":
             parts = data.split()
-            if len(parts) != 4 or not all(p.isdigit() for p in parts[:3]):
+            if len(parts) != 4 or not all(p.isdecimal() for p in parts[:3]):
                 bad('SRV must be "<pri> <weight> <port> <target>".')
         elif rtype == "CAA":
             parts = data.split(maxsplit=2)
-            if len(parts) != 3 or not parts[0].isdigit():
+            if len(parts) != 3 or not parts[0].isdecimal():
                 bad('CAA must be "<flags> <tag> <value>", e.g. "0 issue ca.x".')
         # TXT: any non-empty value is fine.
         return attrs

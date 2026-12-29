@@ -659,7 +659,7 @@ class TenantScopedViewSet(EditVersionMixin, RBACViewSetMixin, viewsets.ModelView
         raw = self.request.query_params.get("numid")
         if raw is None or not any(f.name == "numid" for f in qs.model._meta.fields):
             return qs
-        if not raw.strip().isdigit():
+        if not raw.strip().isdecimal():
             raise ValidationError({"numid": "A whole number."})
         return qs.filter(numid=int(raw))
 
@@ -1287,7 +1287,7 @@ def _tag_params_filter(qs, params):
 
     slugs = [t for t in params.getlist("tag") if t]
     ids = [t for t in params.getlist("tag_id") if t]
-    if any(not i.isdigit() for i in ids):
+    if any(not i.isdecimal() for i in ids):
         raise _VE({"tag_id": "A tag id is a number."})
     model = qs.model
     for slug in slugs:
@@ -2827,7 +2827,7 @@ class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantSco
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(name__icontains=search) | qs.filter(description__icontains=search) | qs.filter(cf_text_q(qs.model, search))
-            if search.isdigit():
+            if search.isdecimal():
                 qs = qs | super().get_queryset().filter(vlan_id=int(search))
         site = self.request.query_params.get("site")
         if site:
@@ -8824,7 +8824,7 @@ class VirtualMachineViewSet(
                 qs = qs.filter(represents_device_id=rep)
             vmid = self.request.query_params.get("vmid")
             if vmid:
-                if not vmid.isdigit():
+                if not vmid.isdecimal():
                     raise ValidationError({"vmid": "A whole number."})
                 qs = qs.filter(vmid=int(vmid))
             # VMs whose *cluster* sits at a site - they run there even when the
@@ -10010,7 +10010,7 @@ class NATRuleViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
                 | qs.filter(cf_text_q(qs.model, s))
             )
             # A port is what someone actually searches for on this page.
-            if s.isdigit():
+            if s.isdecimal():
                 qs = qs | super().get_queryset().filter(
                     Q(external_ports__startswith=s)
                     | Q(internal_ports__startswith=s)
@@ -10325,7 +10325,7 @@ class ASNViewSet(TenantScopedViewSet):
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
-                if s.lstrip("asAS").isdigit():
+                if s.lstrip("asAS").isdecimal():
                     qs = qs | super().get_queryset().filter(
                         asn=int(s.lstrip("asAS"))
                     )
@@ -10503,7 +10503,7 @@ class FHRPGroupViewSet(SecretPSKViewSetMixin, TenantScopedViewSet):
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
-                if s.isdigit():
+                if s.isdecimal():
                     qs = qs | super().get_queryset().filter(group_id=int(s))
             proto = self.request.query_params.get("protocol")
             if proto:
@@ -13289,7 +13289,7 @@ def resolve_shortlink(request):
     tslug = (request.query_params.get("tenant") or "").strip()
     model = model_for(otype)
     not_found = Response({"detail": "Not found."}, status=drf_status.HTTP_404_NOT_FOUND)
-    if model is None or not numid.isdigit():
+    if model is None or not numid.isdecimal():
         return not_found
     if not any(f.name == "numid" for f in model._meta.concrete_fields):
         return not_found  # this type has no human number

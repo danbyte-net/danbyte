@@ -243,7 +243,7 @@ def check_bulk(rows, updates: dict, request, *, add_tag_ids=()) -> None:
     column = next((f"{p}_id" for p in uses.paths if p in ("site", "owning_site")), None)
     moving = column is not None and column in updates
     fks = [(f, cat) for f, cat in uses.fks if moving or f"{f}_id" in updates]
-    ids = [i for i in add_tag_ids or () if str(i).isdigit()] if uses.tags else []
+    ids = [i for i in add_tag_ids or () if str(i).isdecimal()] if uses.tags else []
     add_tags = list(Tag.objects.filter(
         pk__in=ids, tenant=tenant, owning_site__isnull=False)) if ids else []
     if not fks and not moving and not add_tags:

@@ -378,7 +378,7 @@ async def fetch_interfaces(
             "vlan": vlan.get("vlan_id", ""),
             "vlan_name": vlan.get("vlan_name", ""),
         })
-    out.sort(key=lambda x: int(x["if_index"]) if x["if_index"].isdigit() else 0)
+    out.sort(key=lambda x: int(x["if_index"]) if x["if_index"].isdecimal() else 0)
     return out
 
 

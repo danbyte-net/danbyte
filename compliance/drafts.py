@@ -96,7 +96,7 @@ class Names:
         for column in {"slug", "model"} & model_fields:
             q |= Q(**{f"{column}__iexact": text})
         number = text.lower().removeprefix("vlan").strip()
-        if ref == "vlan" and number.isdigit() and int(number) < 5000:
+        if ref == "vlan" and number.isdecimal() and int(number) < 5000:
             q |= Q(vlan_id=int(number))
         found = list(qs.filter(q)[:OFFERED + 1])
         if not found and text.endswith(")") and " (" in text:

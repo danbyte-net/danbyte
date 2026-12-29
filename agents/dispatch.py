@@ -595,7 +595,7 @@ def _did_you_mean(principal, slug, prefix, viewset, text, settings_row) -> str:
 def _looks_like_id(text: str) -> bool:
     import uuid
 
-    if text.isdigit():
+    if text.isdecimal():
         return True
     try:
         uuid.UUID(text)

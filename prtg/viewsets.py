@@ -245,7 +245,7 @@ class PrtgConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         if q.get("root") is not None:
             # Previewing an unsaved root; blank is the registration group.
             objid = q["root"].strip()
-            if objid and not objid.isdigit():
+            if objid and not objid.isdecimal():
                 return Response({"detail": "A PRTG object id is a number."}, status=400)
             conn.layout_root_id = objid
             conn.layout_root_path = objid
@@ -282,7 +282,7 @@ class PrtgConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         objid = (request.query_params.get("objid") or "").strip()
         kind = request.query_params.get("kind") or "group"
         sections = [s for s in (request.query_params.get("sections") or "").split(",") if s]
-        if not objid.isdigit() or kind not in ("group", "probe", "device") or not sections:
+        if not objid.isdecimal() or kind not in ("group", "probe", "device") or not sections:
             return Response({"detail": "objid, kind and sections are needed."}, status=400)
         if not conn.api_key_set:
             return Response({"objid": objid, "sections": {}, "error": "No API key is set."})

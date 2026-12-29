@@ -404,7 +404,7 @@ class Beat:
 def _order(slot: str):
     """Slots of one job, by time: numbers for one that runs every few minutes,
     else a date and a time."""
-    return (1, int(slot), "") if slot.isdigit() else (0, 0, slot)
+    return (1, int(slot), "") if slot.isdecimal() else (0, 0, slot)
 
 
 def _late(task: ScheduledTask, now: datetime) -> bool:
