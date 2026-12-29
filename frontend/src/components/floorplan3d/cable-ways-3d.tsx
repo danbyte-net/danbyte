@@ -562,7 +562,9 @@ export function rackLoops(
     if (!a || !b || a.dir[2] > -0.5 || b.dir[2] > -0.5) continue
     if (Math.abs(a.at.p[1] - b.at.p[1]) > LOOP_SPAN_M) continue
     const kind = cordKind(cord.type)
-    const minBendMm = (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
+    // The cable's own or its type's, else its connector's.
+    const minBendMm =
+      cord.min_bend_mm ?? (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
     const profile = wayProfile(
       a.at.cord,
       b.at.cord,

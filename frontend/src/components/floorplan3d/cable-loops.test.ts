@@ -260,6 +260,33 @@ function ends(): CordEndStore {
 const same = (p: Vec3) => p
 
 describe("which cables hang in loops", () => {
+  it("bend as their cable says, else as their connector", () => {
+    const store = ends()
+    const connector = { ...store.get("u10", "1")!, cable: null }
+    store.setDevice(
+      "u10",
+      new Map([
+        [
+          "1",
+          {
+            ...connector,
+            cable: {
+              profile: "round" as const,
+              jacket_mm: 6,
+              pitch_mm: null,
+              min_bend_mm: 32,
+            },
+          },
+        ],
+      ])
+    )
+    const bend = (over = {}) =>
+      rackLoops(rackOf([sceneCord("a", "u10", "u12", over)]), store, same)[0]
+        .bend
+    expect(bend()).toBe(0.032)
+    expect(bend({ min_bend_mm: 18 })).toBe(0.018)
+  })
+
   const ids = (r: SceneRack) => rackLoops(r, ends(), same).map((l) => l.cableId)
 
   it("only between near ports on the front", () => {

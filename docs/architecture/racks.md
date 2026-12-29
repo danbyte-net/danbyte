@@ -118,7 +118,7 @@ With **Cable shape → Natural**, the rack's own 3D view draws near patch cables
 
 - The rack's `scene/` answer has them in `cords`: the cables with one port at each end, both in this rack. The floor plan's answer doesn't have them.
 - Drawn are cables between two ports on the front, at most 3 units apart, without a stored way. Breakout, power and rear cables are left out. A proposed way is hidden while its cable is a loop.
-- A loop is made of arcs and straight pieces from boot to boot, and then hangs. It never bends tighter than the smallest bend of its connector's model. Without one that is 25 mm for copper, 30 for fibre and 35 for a DAC.
+- A loop is made of arcs and straight pieces from boot to boot, and then hangs. It never bends tighter than the smallest bend of the cable, else of its cable type, else of its connector's model. Without one that is 25 mm for copper, 30 for fibre and 35 for a DAC.
 - Between ports closer than a half circle, the loop gets wider than the ports. Between ports side by side it also curls down.
 - The cables of a bundle are placed in the order of their ports, all in one shape. A cable that would run through another one goes one cable width further out, up to nine. The same rack always looks the same. An added cable only moves the ones it would touch.
 - What still touches is settled once (`cable-settle.ts`): 40 steps that part the cables and keep their length, their smallest bend and their ends. The start stays the same, so the result does too. It runs in a web worker (`settle-worker.ts`), and the placed loops show until it answers.

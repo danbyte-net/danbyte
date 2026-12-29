@@ -22,6 +22,7 @@ from .cable_routing import length_total
 from .models import (
     Cable,
     CableTermination,
+    CableType,
     CableWay,
     Device,
     DeviceType,
@@ -789,6 +790,17 @@ class SceneTests(_WayBase):
             {"end": "B", "device": str(self.pp.pk), "port": "eth-l", "kind": "interface"}])
         # A drawing, not a route.
         self.assertFalse(CableWay.objects.exists())
+
+    def test_a_cord_carries_its_own_smallest_bend_or_its_types(self):
+        c = self.cable(self.sw, self.pp)
+        self.assertIsNone(self.cords()[0]["min_bend_mm"])
+        c.cable_type = CableType.objects.create(
+            tenant=self.tenant, name="Thin", medium="cat6", min_bend_mm=18)
+        c.save()
+        self.assertEqual(self.cords()[0]["min_bend_mm"], 18)
+        c.min_bend_mm = 40
+        c.save()
+        self.assertEqual(self.cords()[0]["min_bend_mm"], 40)
 
     def test_cords_only_of_cables_and_devices_the_reader_may_view(self):
         self.cable(self.sw, self.pp)
