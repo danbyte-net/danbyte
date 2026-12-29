@@ -1,3 +1,4 @@
+import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -218,10 +219,6 @@ export function PlatformTargetDialog({
   const [siteId, setSiteId] = useState(item?.site?.id ?? null)
 
   const versions = usePlatformVersions(platformId)
-  const types = usePicker<{ id: string; name: string }>(
-    "device-types-picker",
-    "/api/device-types/?picker=1"
-  )
   const roles = usePicker<DeviceRoleOption>(
     "device-roles-picker",
     "/api/device-roles/?picker=1"
@@ -269,15 +266,11 @@ export function PlatformTargetDialog({
           }}
           className="grid gap-4"
         >
-          <FormCombobox
-            label="Device type"
+          <DeviceTypePicker
             value={typeId}
             onChange={setTypeId}
-            options={types.map((t) => ({ value: t.id, label: t.name }))}
             noneLabel="Any device type"
             placeholder="Any device type"
-            searchPlaceholder="Search device types…"
-            emptyText="No device types."
             error={fieldErrors.device_type_id}
           />
           <FormCombobox
