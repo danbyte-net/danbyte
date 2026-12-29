@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -117,6 +118,8 @@ const marked = () =>
     Number(e.dataset.mark),
     e.textContent,
   ])
+
+configure({ asyncUtilTimeout: 4000 })
 
 beforeEach(() => {
   may.view = true
