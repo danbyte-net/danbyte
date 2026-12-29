@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { mountOnLabel } from "./mount-offer"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { X } from "lucide-react"
 
@@ -171,7 +172,7 @@ export function AfterPlacingCard({
             data-part="mount-offer"
             onClick={mount.onMount}
           >
-            Mount on tray {mount.tray}
+            {mountOnLabel(mount.tray)}
           </Button>
         )}
         {cables > 0 && (

@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 
 import { remountedTileIds, routesTouched } from "./cable-reroute"
 import { FloorCanvas } from "./floor-canvas"
+import { mountOnLabel } from "./mount-offer"
 import { MountingFields } from "./mounting-fields"
 import { traySideDeg, wallFacing } from "./mounting"
 import { linkedTile, placementRects } from "./placement"
@@ -299,6 +300,11 @@ describe("the offer after a drop on a tray", () => {
       result.current.edits.changeTileGuarded("rack", { x: 3, y: 2 })
     )
     expect(result.current.mount.offer).toBeNull()
+  })
+
+  it("does not say tray twice", () => {
+    expect(mountOnLabel("Hall A")).toBe("Mount on tray Hall A")
+    expect(mountOnLabel("Tray 1", 3)).toBe("Mount 3 on Tray 1")
   })
 
   it("skips one that was hung another way in that step", async () => {
