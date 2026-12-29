@@ -261,13 +261,76 @@ def pathways_geo(r) -> list[dict]:
     return out
 
 
+def _cable_ends(cable_ids) -> dict:
+    """``{cable id: [{end, device, port, kind}]}``: each cable's ends on a
+    device, oldest first."""
+    from .models import CableTermination
+
+    fields = [f for f in CableTermination.POINT_FIELDS
+              if f not in ("power_feed", "circuit_termination")]
+    values = ["cable_id", "end"]
+    for f in fields:
+        values += [f"{f}__device_id", f"{f}__name"]
+    terms: dict = {}
+    for t in CableTermination.objects.filter(cable_id__in=cable_ids).values(*values).order_by(
+            "cable_id", "end", "created_at", "pk"):
+        for f in fields:
+            dev = t[f"{f}__device_id"]
+            if dev is not None:
+                terms.setdefault(t["cable_id"], []).append(
+                    {"end": t["end"], "device": str(dev), "port": t[f"{f}__name"] or "",
+                     "kind": f})
+                break
+    return terms
+
+
+def cords_geo(devices, user, tenant) -> list[dict]:
+    """The cables between two ports of ``devices`` (one rack's, already
+    narrowed to what ``user`` may view) that ``user`` may view, with what a 3D
+    view draws a patch cord by. A cable with more than one port at an end is
+    left out. Whether it is drawn, and how, is the view's choice; nothing here
+    is a route."""
+    from django.db.models import Q
+
+    from .cable_scope import viewable_cable_ids
+    from .models import Cable, CableTermination
+
+    ids = {d.pk for d in devices}
+    if not ids:
+        return []
+    here = Q()
+    for f in CableTermination.POINT_FIELDS:
+        if f not in ("power_feed", "circuit_termination"):
+            here |= Q(**{f"{f}__device_id__in": ids})
+    by_cable: dict = {}
+    for cable_id, end in CableTermination.objects.filter(here).values_list("cable_id", "end"):
+        by_cable.setdefault(cable_id, set()).add(end)
+    both = {c for c, ends in by_cable.items() if ends == {"A", "B"}}
+    shown = viewable_cable_ids(user, tenant, both) if both else set()
+    if not shown:
+        return []
+    terms = _cable_ends(shown)
+    names = {str(i) for i in ids}
+    out = []
+    for c in Cable.objects.filter(pk__in=shown).order_by("numid", "pk"):
+        ends = terms.get(c.pk, [])
+        if [e["end"] for e in ends] != ["A", "B"] or any(e["device"] not in names for e in ends):
+            continue
+        out.append({
+            "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
+            "color": c.color or "", "type": c.type or "",
+            "outer_diameter_mm": getattr(c, "outer_diameter_mm", None), "ends": ends,
+        })
+    return out
+
+
 def ways_geo(racks, user, tenant) -> dict:
     """``{rack id: [way]}``: the stored cable ways (recorded and proposed;
     dismissed ones draw nothing) of the cables ``user`` may view, with what
     the 3D views draw them by - the cable's colour, type, label and outer
     diameter, and its ends in that rack (device, port name and kind)."""
     from .cable_scope import viewable_cable_ids
-    from .models import CableTermination, CableWay
+    from .models import CableWay
 
     rack_ids = [r.pk for r in racks]
     if not rack_ids:
@@ -278,27 +341,13 @@ def ways_geo(racks, user, tenant) -> dict:
     rows = [w for w in rows if w.cable_id in shown]
     if not rows:
         return {}
-    fields = [f for f in CableTermination.POINT_FIELDS
-              if f not in ("power_feed", "circuit_termination")]
-    terms: dict = {}
-    values = ["cable_id", "end"]
-    for f in fields:
-        values += [f"{f}__device_id", f"{f}__name"]
-    for t in CableTermination.objects.filter(cable_id__in=shown).values(*values).order_by(
-            "cable_id", "end", "created_at", "pk"):
-        for f in fields:
-            dev = t[f"{f}__device_id"]
-            if dev is not None:
-                terms.setdefault(t["cable_id"], []).append(
-                    {"end": t["end"], "device": str(dev), "port": t[f"{f}__name"] or "",
-                     "kind": f})
-                break
+    terms = _cable_ends(shown)
     out: dict = {}
     for w in rows:
         c = w.cable
         ends = [e for e in terms.get(w.cable_id, []) if e["end"] in w.end]
         out.setdefault(w.rack_id, []).append({
-            "id": str(w.pk), "cable_id": str(c.pk), "label": c.label or "",
+            "id": str(w.pk), "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
             "color": c.color or "", "type": c.type or "",
             "outer_diameter_mm": getattr(c, "outer_diameter_mm", None),
             "end": w.end, "state": w.state, "source": w.source, "exit": w.exit,

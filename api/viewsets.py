@@ -9790,7 +9790,8 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
             response=OpenApiTypes.OBJECT,
             description=(
                 "The rack as a floor-plan scene tile carries it (`tile.rack`): its "
-                "size and the positioned or side-mounted devices the caller may view."
+                "size and the positioned or side-mounted devices the caller may view, "
+                "with `cords`: the cables between two ports of those devices."
             ),
         ),
     )
@@ -9808,11 +9809,14 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         tenant = _get_active_tenant(request)
         types = scene_geo.prepare_rack_models([loaded], request.user, tenant)
-        return Response(scene_geo.rack_geo(
+        doc = scene_geo.rack_geo(
             loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded]),
             types, scene_geo.look_context(request.user, tenant),
             scene_geo.ways_geo([loaded], request.user, tenant),
-        ))
+        )
+        # The cables between two of its ports: only this view draws them.
+        doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
+        return Response(doc)
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="kit-model")

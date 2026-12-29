@@ -771,6 +771,50 @@ class SceneTests(_WayBase):
         self.assertEqual(r.json()["ways"], [])
         self.assertTrue(r.json()["pathways"])
 
+    def cords(self):
+        r = self.client.get(f"/api/racks/{self.rack.pk}/scene/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()["cords"]
+
+    def test_the_cables_between_two_ports_of_the_rack(self):
+        c = self.cable(self.sw, self.pp)
+        self.cable(self.sw, self.far, a_port="eth-r")  # leaves the rack
+        split = self.cable(self.sw, self.pp, a_port="eth-2", b_port="eth-2")
+        CableTermination.objects.create(
+            cable=split, end="B", interface=Interface.objects.create(device=self.pp, name="eth-3"))
+        (cord,) = self.cords()
+        self.assertEqual((cord["cable_id"], cord["numid"]), (str(c.pk), c.numid))
+        self.assertEqual(cord["ends"], [
+            {"end": "A", "device": str(self.sw.pk), "port": "eth-l", "kind": "interface"},
+            {"end": "B", "device": str(self.pp.pk), "port": "eth-l", "kind": "interface"}])
+        # A drawing, not a route.
+        self.assertFalse(CableWay.objects.exists())
+
+    def test_cords_only_of_cables_and_devices_the_reader_may_view(self):
+        self.cable(self.sw, self.pp)
+        user = User.objects.create_user("v2", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+
+        def grant(name, types, **kw):
+            g = ObjectPermission.objects.create(name=name, object_types=types, actions=["view"],
+                                                **kw)
+            g.users.add(user)
+            g.tenants.add(self.tenant)
+            return g
+
+        grant("racks", ["rack"])
+        devices = grant("devices", ["device"])
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.pk)
+        s.save()
+        self.assertEqual(self.cords(), [])
+        grant("cables", ["cable"])
+        self.assertEqual(len(self.cords()), 1)
+        devices.constraints = {"name": "sw"}
+        devices.save()
+        self.assertEqual(self.cords(), [])
+
 
 from .tests_stack_links import _Base as _StackBase  # noqa: E402
 
