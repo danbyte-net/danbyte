@@ -147,6 +147,7 @@ export type CableColumnId =
   | "a"
   | "link"
   | "b"
+  | "cable_type"
   | "type"
   | "strands"
   | "labelled"
@@ -161,6 +162,7 @@ const CANONICAL_ORDER: CableColumnId[] = [
   "a",
   "link",
   "b",
+  "cable_type",
   "type",
   "strands",
   "labelled",
@@ -272,10 +274,40 @@ export function buildCableColumns(
       ),
     }),
     b: () => termColumn("b", "B side", (c) => c.b_terminations),
+    cable_type: () => ({
+      id: "cable_type",
+      accessorFn: (r) => r.cable_type?.name ?? "",
+      header: "Cable type",
+      cell: ({ row }) =>
+        row.original.cable_type ? (
+          <Link
+            to="/cable-types/$id"
+            params={{ id: row.original.cable_type.id }}
+            className="link text-xs"
+          >
+            {row.original.cable_type.name}
+          </Link>
+        ) : (
+          dash
+        ),
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Cable type",
+          get: (r: Cable) => r.cable_type?.id ?? "__none__",
+          formatValue: (v, sample) => ({
+            label:
+              v === "__none__"
+                ? "No cable type"
+                : (sample.cable_type?.name ?? v),
+          }),
+        },
+      },
+    }),
     type: () => ({
       id: "type",
       accessorKey: "type",
-      header: "Type",
+      header: "Medium",
       cell: ({ row }) =>
         row.original.type ? (
           <span className="text-xs">{row.original.type_display}</span>
@@ -285,7 +317,7 @@ export function buildCableColumns(
       meta: {
         facet: {
           kind: "enum",
-          label: "Type",
+          label: "Medium",
           get: (r: Cable) => r.type || "__none__",
           formatValue: (v, sample) => ({
             label: v === "__none__" ? "-" : sample.type_display || v,

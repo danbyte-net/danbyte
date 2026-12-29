@@ -208,7 +208,7 @@ function CableHeader({
       <PanelRow label="Status">
         <StatusBadge status={c.status} />
       </PanelRow>
-      {c.type_display && <PanelRow label="Type">{c.type_display}</PanelRow>}
+      {c.type_display && <PanelRow label="Medium">{c.type_display}</PanelRow>}
       {c.color && (
         <PanelRow label="Color">
           <span className="inline-flex items-center gap-1.5">
@@ -414,7 +414,9 @@ function EndCard({
           <PanelRow label="Port">
             <span className="font-mono">{p.name}</span>
           </PanelRow>
-          {p.type_display && <PanelRow label="Type">{p.type_display}</PanelRow>}
+          {p.type_display && (
+            <PanelRow label="Medium">{p.type_display}</PanelRow>
+          )}
           {p.speed && <PanelRow label="Speed">{p.speed}</PanelRow>}
           {p.enabled != null && (
             <PanelRow label="Enabled">{p.enabled ? "Yes" : "No"}</PanelRow>

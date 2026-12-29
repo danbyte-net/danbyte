@@ -255,6 +255,7 @@ PREFIX_ROLES = importlib.import_module("auth_api.migrations.0072_site_roles_pref
 IO_SYSTEMS = importlib.import_module("auth_api.migrations.0073_site_roles_io_systems")
 ONCALL = importlib.import_module("auth_api.migrations.0083_site_roles_oncall_teams")
 PROBLEMS = importlib.import_module("auth_api.migrations.0084_site_roles_problem_rules")
+CABLE_TYPES = importlib.import_module("auth_api.migrations.0085_site_roles_cable_types")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -383,7 +384,7 @@ class SiteRoleUpgradeTests(TestCase):
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
             | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES
             | BLUEPRINTS.CATALOG_TYPES | PREFIX_ROLES.CATALOG_TYPES | ONCALL.CATALOG_TYPES
-            | PROBLEMS.CATALOG_TYPES,
+            | PROBLEMS.CATALOG_TYPES | CABLE_TYPES.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -1304,10 +1305,10 @@ class SiteRoleIoSystemUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
 
 class SiteRoleOnCallUpgradeTests(TestCase):
     """0083 gives the site roles made while separation was on the on-call teams,
-    0084 the problem rules."""
+    0084 the problem rules, 0085 the cable types."""
 
     #: ``(migration, type)``, newest last.
-    STEPS = ((ONCALL, "oncallteam"), (PROBLEMS, "problemrule"))
+    STEPS = ((ONCALL, "oncallteam"), (PROBLEMS, "problemrule"), (CABLE_TYPES, "cabletype"))
 
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")

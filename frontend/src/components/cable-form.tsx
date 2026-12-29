@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { api, ApiError, itemErrors } from "@/lib/api"
 import type {
   Cable,
+  CableTypeChoice,
   CableWritePayload,
   PlanningPlannedChange,
   Status,
@@ -31,6 +32,7 @@ import {
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { CableEndpointPicker } from "@/components/cable-endpoint-picker"
+import { CableTypePicker } from "@/components/cable-type-picker"
 import { CableBulkPairs } from "@/components/cable-bulk-pairs"
 import type { BulkPair } from "@/components/cable-bulk-pairs"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -41,7 +43,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { isFiberType } from "@/lib/fiber"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
+import { useStrandModelling } from "@/components/fiber/use-fiber-palette"
 import { useSaveObject } from "@/lib/save-object"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -73,6 +77,8 @@ export interface CableFormProps {
   onProposed?: (change: PlanningPlannedChange) => void
   onCancel: () => void
 }
+
+const text = (n: number | null | undefined) => (n == null ? "" : String(n))
 
 const toInputs = (terms: Cable["a_terminations"]): TerminationInput[] =>
   terms.map((t) => ({ kind: t.kind, id: t.id }))
@@ -131,6 +137,7 @@ export function CableForm({
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
   const choices = useDcimChoices()
+  const modelling = useStrandModelling()
 
   const [a, setA] = useState<TerminationInput[]>(
     cable ? toInputs(cable.a_terminations) : (initialA ?? [])
@@ -140,7 +147,15 @@ export function CableForm({
   )
   const [label, setLabel] = useState(cable?.label ?? "")
   const [pveVnet, setPveVnet] = useState(cable?.pve_vnet ?? "")
+  // Named by its id and name: the search answers with "Sold in" rows.
+  const [cableType, setCableType] = useState<{
+    id: string
+    name: string
+  } | null>(cable?.cable_type ?? null)
   const [type, setType] = useState(cable?.type ?? "")
+  const [fibres, setFibres] = useState(text(cable?.fiber_count))
+  const [diameter, setDiameter] = useState(text(cable?.outer_diameter_mm))
+  const [bend, setBend] = useState(text(cable?.min_bend_mm))
   const [statusId, setStatusId] = useState<string | null>(
     cable?.status?.id ?? null
   )
@@ -172,7 +187,11 @@ export function CableForm({
     setB(toInputs(cable.b_terminations))
     setLabel(cable.label)
     setPveVnet(cable.pve_vnet ?? "")
+    setCableType(cable.cable_type ?? null)
     setType(cable.type)
+    setFibres(text(cable.fiber_count))
+    setDiameter(text(cable.outer_diameter_mm))
+    setBend(text(cable.min_bend_mm))
     setStatusId(cable.status?.id ?? null)
     setLength(cable.length ?? "")
     setLengthUnit(cable.length_unit || "m")
@@ -206,9 +225,32 @@ export function CableForm({
     setStatusId((connected ?? opts[0]).id)
   }, [isEdit, statusId, statuses.data])
 
+  const fibre = isFiberType(type) && modelling !== "off"
+
+  // A chosen type fills in what it knows; the rest stays as typed.
+  function pickType(choice: CableTypeChoice | null) {
+    setCableType(choice?.cable_type ?? null)
+    if (!choice) return
+    setType(choice.medium)
+    if (choice.color) setColor(choice.color)
+    if (choice.length) {
+      setLength(choice.length)
+      setLengthUnit(choice.length_unit)
+    }
+    if (choice.fiber_count != null) setFibres(String(choice.fiber_count))
+  }
+
   // What every cable made here carries, whichever way it is made.
   const shared = (): Omit<CableWritePayload, "a" | "b"> => ({
+    cable_type_id: cableType?.id ?? null,
     type: type.trim(),
+    ...(fibre
+      ? { fiber_count: fibres.trim() === "" ? null : Number(fibres) }
+      : cable?.fiber_count != null && !isFiberType(type)
+        ? { fiber_count: null }
+        : {}),
+    outer_diameter_mm: diameter.trim() === "" ? null : Number(diameter),
+    min_bend_mm: bend.trim() === "" ? null : Number(bend),
     status_id: statusId,
     length: length.trim() === "" ? null : length.trim(),
     length_unit: lengthUnit,
@@ -345,7 +387,7 @@ export function CableForm({
   const manyLabel =
     pairs.length === 1 ? "Create 1 cable" : `Create ${pairs.length} cables`
 
-  // Standard cable types; keep any legacy/custom value selectable.
+  // Standard media; keep any legacy/custom value selectable.
   const cableTypeOptions = [...choices.cable_types]
   if (type && !cableTypeOptions.some((o) => o.value === type)) {
     cableTypeOptions.unshift({ value: type, label: type })
@@ -384,7 +426,7 @@ export function CableForm({
 
       {/* The two ends side by side - a cable is two endpoints, and picking
           a port off the panel beats hunting a dropdown. Everything the cable
-          itself carries (label, type, colour, length) sits below, spanning
+          itself carries (cable type, label, color, length) sits below, spanning
           both, because it belongs to neither end. */}
       {bulk ? (
         <CableBulkPairs
@@ -428,6 +470,11 @@ export function CableForm({
       )}
 
       <FormSection title="Cable" card>
+        <CableTypePicker
+          value={cableType}
+          onPick={pickType}
+          error={fieldErrors.cable_type_id}
+        />
         {/* A label names one cable, so it has no place on many. */}
         {!bulk && (
           <FormText
@@ -453,13 +500,15 @@ export function CableForm({
 
         <div className="grid grid-cols-2 gap-3">
           <FormCombobox
-            label="Type"
+            label="Medium"
+            hint={cableType ? "From the cable type" : undefined}
+            disabled={!!cableType}
             value={type || null}
             onChange={(v) => setType(v ?? "")}
-            noneLabel="No type"
-            placeholder="Pick a type"
-            searchPlaceholder="Search types…"
-            emptyText="No types."
+            noneLabel="No medium"
+            placeholder="Pick a medium"
+            searchPlaceholder="Search media…"
+            emptyText="No media."
             options={cableTypeOptions}
             error={fieldErrors.type}
           />
@@ -491,6 +540,15 @@ export function CableForm({
             options={LENGTH_UNITS}
           />
         </div>
+        {fibre && (
+          <FormText
+            label="Fibres"
+            type="number"
+            value={fibres}
+            onChange={setFibres}
+            error={fieldErrors.fiber_count}
+          />
+        )}
         <FormColor
           label="Color"
           hint="The physical cable's color"
@@ -511,6 +569,32 @@ export function CableForm({
             onChange={setTagIds}
           />
         </Field>
+      </FormSection>
+
+      <FormSection
+        title="Size"
+        card
+        collapsible
+        hasValues={!!(diameter || bend)}
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <FormText
+            label="Outer diameter (mm)"
+            hint={cableType ? "Empty: the cable type's" : undefined}
+            type="number"
+            value={diameter}
+            onChange={setDiameter}
+            error={fieldErrors.outer_diameter_mm}
+          />
+          <FormText
+            label="Minimum bend radius (mm)"
+            hint={cableType ? "Empty: the cable type's" : undefined}
+            type="number"
+            value={bend}
+            onChange={setBend}
+            error={fieldErrors.min_bend_mm}
+          />
+        </div>
       </FormSection>
 
       <CustomFieldInputs

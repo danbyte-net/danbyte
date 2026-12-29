@@ -107,7 +107,7 @@ Turn on **Display → Cable links (A↔B)**.
 | With a warning mark | Out of date |
 | Short, with an arrow | The other end isn't on this plan |
 
-**Color cables by** uses the status, the cable's own color or its type. The legend shows what is in use
+**Color cables by** uses the status, the cable's own color or its medium. The legend shows what is in use
 and how many cables aren't placed. Cables that lie close together are drawn as one line with a count.
 Click it to choose one.
 

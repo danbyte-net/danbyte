@@ -4,7 +4,7 @@ icon: lucide/list-tree
 
 # Types of interfaces and cables
 
-The type says what kind of port or cable it is. The lists come from the standards and are the same in every installation. Type to search in them. Leave the type empty if you don't need it.
+The type of a port, and the **Medium** of a cable, say what kind it is. The lists come from the standards and are the same in every installation. Type to search in them. Leave it empty if you don't need it.
 
 ## Which one for a port? {#interface-type-groups}
 
@@ -34,6 +34,8 @@ The type says what kind of port or cable it is. The lists come from the standard
 | Other | `hardwired`, `other` |
 
 ## Cables {#cable-type-groups}
+
+This is the **Medium** of a cable. The cable that you buy, with its maker and part numbers, is a [cable type](cable-types.md).
 
 | Group | Examples |
 |---|---|

@@ -11,7 +11,7 @@ A cable connects two ports. Danbyte can follow a connection from end to end, als
 1. Press **Add cable**. Or press **Connect cable** at a free port, and side A is filled in.
 2. At **A side**, pick the **Device** and the type of port, and tick the port.
 3. Do the same at **B side**.
-4. Pick the **Type** and **Status**. Fill in the **Length** and **Color** if you want.
+4. At **Cable type**, type something like `cat6a blue 2` and press ++enter++. It fills in the medium, color and length. Without [cable types](cable-types.md), pick the **Medium** and fill in the **Length** and **Color** yourself.
 5. Press **Create cable**.
 
 You need *add* on cables. A port can have only one cable. For a cable to a site you may not change, the form asks that site to
@@ -81,11 +81,17 @@ A length that you fill in stays. An empty one is filled in from the [route on th
 ## Other fields {#cable-status-color}
 
 - **Status** is from your own catalog. One that is marked *Planned* reserves the ports.
-- **Type** has copper, coax, fibre, power and USB. Type `om4` or `dac` to find it. See [Types of interfaces and cables](type-taxonomy.md).
+- **Medium** has copper, coax, fibre, power and USB. Type `om4` or `dac` to find it. See [Types of interfaces and cables](type-taxonomy.md).
   { #cable-type }
+- **Size** has the **Outer diameter** and the **Minimum bend radius**, when they aren't those of the [cable type](cable-types.md#what-a-cable-takes).
+  { #size }
 - **Proxmox VNet** is for a cable between two virtual routers on Proxmox: the id of the VNet, at most 8 lowercase letters and digits, beginning with a letter. See
   [Network plan](../features/virt-proxmox.md#network-plan).
   { #proxmox-vnet }
+
+## Change many cables {#change-many}
+
+Tick them in the list and press **Edit**. You can change the cable type, status, color, description, tags and custom fields.
 
 ## Remove a cable
 
@@ -93,7 +99,7 @@ Press **Disconnect cable** at the port, or **Delete** on the cable. When a devic
 
 `manage.py check_dcim_integrity` lists old cables with an empty end or with ends that don't fit. It changes nothing.
 
-Search finds cables by label, type, port and device.
+Search finds cables by label, medium, cable type, port and device.
 { #finding-cables }
 
 Use the API: [Cables and interfaces API](../reference/api/cabling.md). How it works inside: [Cabling: how it works](../architecture/cabling.md).

@@ -30,6 +30,7 @@ const SEGMENT_SLUG: Record<string, string> = {
   "cabinet-roles": "cabinetrole",
   interfaces: "interface",
   cables: "cable",
+  "cable-types": "cabletype",
   "device-types": "devicetype",
   "module-types": "moduletype",
   "device-roles": "devicerole",

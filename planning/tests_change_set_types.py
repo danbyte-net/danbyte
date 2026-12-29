@@ -209,6 +209,8 @@ class _EveryType(_Undo):
                         esi="00:11:22:33:44:55:66:77:88:99")
         return {
             "api.antenna": ("antennas", port, desc),
+            "api.cabletype": ("cable-types", {**named, "medium": "cat6a", "parts": [
+                {"part_number": "A-1", "length": "1"}]}, rename),
             "api.antennatemplate": ("antenna-templates", tpl, rename),
             "api.application": ("applications", named, desc),
             "api.applicationflow": ("application-flows", {

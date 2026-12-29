@@ -365,6 +365,8 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "modulepowerporttemplate": "module_type__owning_site",
     "modulerearporttemplate": "module_type__owning_site",
     "modulefrontporttemplate": "module_type__owning_site",
+    # Cable types (#644); a type's "Sold in" rows are written with it.
+    "cabletype": "owning_site",
     # 0.22: device roles, platforms, device profiles and label templates are
     # local or global too (auth_api 0066). A profile's sections are written
     # with the profile; a label template only renders as its reader.

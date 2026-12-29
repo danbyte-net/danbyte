@@ -79,7 +79,7 @@ With a stored route, the cable's length is counted from port to port: along the 
 
 In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid and a proposed one is see-through. Only stored ones count for how full a manager is.
 
-- **Fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, the usual one for its type is used.
+- **Fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, that of its [cable type](../cable-types.md) is used, or else the usual one for its medium.
 - Click a cable to follow it. It stays visible behind other equipment, its ends are marked **A** and **B**, and patch panels on the way have numbers. **Fit** shows all of it, and ++esc++ lets it go.
 
 ### Cable shape {#cable-shape}
@@ -93,4 +93,5 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 
 - A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
 - Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
+- Select a port to see its cable from end to end. With **Pluggables → Ghost** all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.
 - **Natural** needs the 3D quality **Medium** or **High**. Power cables and cables on the rear are not drawn this way yet.

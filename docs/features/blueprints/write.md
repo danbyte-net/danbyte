@@ -108,6 +108,9 @@ objects:
       type: smf
 ```
 
+On a cable, `type` is the medium. `cable_type: Cat6A patch` names a [cable type](../../dcim/cable-types.md), which gives the medium.
+{ #cable-type }
+
 ## Example: connect to what is there {#access-closet-on-an-existing-core}
 
 This one uses a core switch at the site, and takes the next free VLAN, prefix and address.

@@ -119,6 +119,7 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
 #: Look like bookkeeping, and are changes.
 CHANGES: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "api.cable": ("fiber_count",),
+    "api.cabletype": ("count", "fiber_count"),
     "api.device": ("locate_at",),
     "api.ipaddress": ("availability_reset_at", "monitoring_excluded_at"),
     "api.modelpack": ("installed_at",),

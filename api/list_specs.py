@@ -560,6 +560,7 @@ def _cable_type_labels():
 
 CABLE_TABLE = TableSpec(
     facets={
+        "cable_type": fk("cable_type", none_label="No cable type"),
         "type": Facet(field="type", blank=True, labels=_cable_type_labels),
         "status": fk("status", color="color", none_label="No status", text=True),
         "tags": TAGS_FACET,
@@ -567,17 +568,18 @@ CABLE_TABLE = TableSpec(
     sorts={
         "status": nat("status__name"),
         "label": nat("label"),
+        "cable_type": nat("cable_type__name"),
         "type": nat("type"),
         "tags": _tags_sort(),
         "updated": by("updated_at"),
     },
     fields=(
-        "id", "numid", "label", "type", "type_display", "status", "description",
+        "id", "numid", "label", "cable_type", "type", "type_display", "status", "description",
         "fiber_count", "strands", "is_fiber", "a_terminations", "b_terminations",
         "tags", "custom_fields", "created_at", "updated_at",
     ),
     cheap={"length": None, "length_unit": None, "length_source": None, "color": None,
-           "pve_vnet": None},
+           "outer_diameter_mm": None, "min_bend_mm": None, "pve_vnet": None},
 )
 
 

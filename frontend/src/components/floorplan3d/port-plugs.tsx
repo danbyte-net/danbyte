@@ -1,4 +1,11 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
@@ -16,6 +23,7 @@ import {
 import type { CordCable, PortPlug } from "@/lib/port-plugs"
 
 import { ShortCordsContext, useCordEnds } from "./cord-ends"
+import { CordFadeContext, fadedMaterialOf } from "./cord-fade"
 import { tailCut, trimTail } from "./cord-tail"
 import { useDeviceModels } from "./device-model"
 import type { ModelEntry } from "./device-model"
@@ -50,7 +58,8 @@ import { PLUG_RENDER_ORDER, usePlugOverlay } from "./plug-overlay"
  * Ghosted (the Pluggables choice, or the Ports overlay), the parts draw
  * see-through and grey (ghostMaterialOf) without writing depth, so the
  * markers read through them - except the hovered or selected port's, which
- * stays solid. Each port's part front is published to the markers
+ * stays solid. In a rack's own view a plug also fades with its cord
+ * (cord-fade), its colours kept. Each port's part front is published to the markers
  * (plug-overlay), which then draw their wash on it, not at the cage mouth.
  */
 
@@ -425,22 +434,31 @@ const _m = new THREE.Matrix4()
 const _c = new THREE.Color()
 const IDENTITY = new THREE.Matrix4()
 
-/** One part at many ports, instanced; `ghost` draws them see-through. */
+/** How a port's parts are drawn: `ghost` see-through and grey, `faded` as
+ * see-through as their cord. */
+type PlugLook = "solid" | "ghost" | "faded"
+
+const noSubscribe = () => () => {}
+const noPorts = () => ""
+
+/** One part at many ports, instanced. */
 function PartInstances({
   entry,
   seats,
-  ghost = false,
+  look,
   short = false,
   onPort,
 }: {
   entry: ModelEntry
   seats: readonly Seat[]
-  ghost?: boolean
+  look: PlugLook
   /** End a cord just past its boot (cord-tail). */
   short?: boolean
   onPort?: PortPick
 }) {
   const invalidate = useThree((s) => s.invalidate)
+  const ghost = look === "ghost"
+  const fade = useContext(CordFadeContext)
   const cable = seats[0]?.plug.cord_part?.cable ?? null
   const cord = seats[0]?.role === "cord"
   const meshes = useMemo(
@@ -457,19 +475,30 @@ function PartInstances({
       meshes.map((pm) => {
         const im = new THREE.InstancedMesh(
           pm.geometry,
-          ghost ? ghostOf(pm.material) : pm.material,
+          ghost
+            ? ghostOf(pm.material)
+            : look === "faded"
+              ? Array.isArray(pm.material)
+                ? pm.material.map(fadedMaterialOf)
+                : fadedMaterialOf(pm.material)
+              : pm.material,
           count
         )
         // Pickable only where a port's head picks something (stack cables):
         // the many plugs of a patched switch stay out of the raycast.
         if (!onPort) im.raycast = () => {}
         im.castShadow = false
-        im.receiveShadow = !ghost
+        im.receiveShadow = look === "solid"
         im.renderOrder = PLUG_RENDER_ORDER
         return im
       }),
-    [meshes, count, ghost, !!onPort]
+    [meshes, count, look, !!onPort]
   )
+  useFrame(() => {
+    if (look !== "faded" || !fade) return
+    for (const im of instanced)
+      for (const m of [im.material].flat()) m.opacity = fade.level
+  })
   useLayoutEffect(
     () => () => instanced.forEach((im) => im.dispose()),
     [instanced]
@@ -616,6 +645,15 @@ export function PortPlugs({
     // `readyKey` stands for `entries`.
     [list, anchors, readyKey]
   )
+  // In a rack's own view: the ports whose cord is faded.
+  const fade = useContext(CordFadeContext)
+  const fadedKey = useSyncExternalStore(
+    fade?.subscribe ?? noSubscribe,
+    fade && deviceId && ends === undefined
+      ? () => fade.ports(deviceId)
+      : noPorts,
+    noPorts
+  )
   // Ghosted, the hovered and selected ports' parts stay solid: one
   // instanced draw per part and look.
   const solid = ghost ? overlay?.solid : undefined
@@ -623,19 +661,26 @@ export function PortPlugs({
   const groups = useMemo(() => {
     const out = new Map<
       string,
-      { url: string; ghost: boolean; part: string | null; at: Seat[] }
+      { url: string; look: PlugLook; part: string | null; at: Seat[] }
     >()
+    const faded = new Set(fadedKey ? fadedKey.split("\u0000") : [])
     for (const s of seats) {
-      const g = ghost && !solid?.has(s.plug.name)
+      const look: PlugLook = ghost
+        ? solid?.has(s.plug.name)
+          ? "solid"
+          : "ghost"
+        : faded.has(s.plug.name)
+          ? "faded"
+          : "solid"
       const part = partFor.get(s.plug) ?? null
-      const k = `${g ? 1 : 0}\u0001${s.url}${part ? `\u0001${part}` : ""}`
+      const k = `${look}\u0001${s.url}${part ? `\u0001${part}` : ""}`
       const e = out.get(k)
       if (e) e.at.push(s)
-      else out.set(k, { url: s.url, ghost: g, part, at: [s] })
+      else out.set(k, { url: s.url, look, part, at: [s] })
     }
     return [...out.entries()]
     // `solidKey` stands for `solid`.
-  }, [seats, partFor, ghost, solidKey])
+  }, [seats, partFor, ghost, solidKey, fadedKey])
 
   // Each port's part front, for the markers' washes.
   const fronts = useMemo(() => {
@@ -756,7 +801,7 @@ export function PortPlugs({
             <PartInstances
               entry={e}
               seats={g.at}
-              ghost={g.ghost}
+              look={g.look}
               short={short}
               onPort={onPort}
             />

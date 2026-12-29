@@ -715,13 +715,13 @@ export function ConnectCablesPanel({
               </p>
             )}
             <FormCombobox
-              label="Type"
+              label="Medium"
               value={type}
               onChange={setType}
               noneLabel="Suggested"
               placeholder="Suggested"
-              searchPlaceholder="Search types…"
-              emptyText="No types."
+              searchPlaceholder="Search media…"
+              emptyText="No media."
               options={choices.cable_types}
             />
             <FormColor label="Color" value={color} onChange={setColor} />

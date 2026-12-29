@@ -21,7 +21,7 @@ const KEY = "topology:legend"
 // words are the Display popover's Color by options.
 const COLOR_MODE_NOTE: Record<EdgeColorMode, string> = {
   cable: "Color by cable",
-  type: "Color by type",
+  type: "Color by medium",
   status: "Color by status",
   speed: "Color by speed",
   none: "",
@@ -29,7 +29,7 @@ const COLOR_MODE_NOTE: Record<EdgeColorMode, string> = {
 
 /** The most role fills the Diagram legend lists; the rest are on the map. */
 const MAX_ROLES = 12
-/** The most cable types the legend swatches. */
+/** The most media the legend swatches. */
 const MAX_TYPES = 8
 
 /** The speed tiers to key: those the map's cables fall in, in scale order -
@@ -47,7 +47,7 @@ export interface LegendOptions {
   viewStyle: NodeStyle
   grouped: boolean
   colorMode: EdgeColorMode
-  /** Cable types present on the map - swatched when coloring by type. */
+  /** Cable media present on the map - swatched when coloring by medium. */
   types?: string[]
   /** Cable speeds present on the map - their tiers are keyed when coloring
    * by speed. Absent: the whole scale. */

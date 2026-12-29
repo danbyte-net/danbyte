@@ -28,7 +28,7 @@ const FIELD_META: Record<string, { label: string; hint?: string }> = {
   type: { label: "Type", hint: "Type of the interface or connector" },
   state: {
     label: "State",
-    hint: "Disabled, no cable, or up with speed and cable type",
+    hint: "Disabled, no cable, or up with speed and cable medium",
   },
   peer: {
     label: "Far end",

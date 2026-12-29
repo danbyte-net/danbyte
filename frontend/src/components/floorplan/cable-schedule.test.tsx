@@ -83,7 +83,7 @@ describe("scheduleTable", () => {
     expect(columns.map((c) => c.header)).toEqual([
       "Group",
       "Cable",
-      "Type",
+      "Medium",
       "Color",
       "Status",
       "A end",
@@ -127,7 +127,7 @@ describe("scheduleTable", () => {
     const tail = rows.slice(3).map((r) => r.slice(0, 5))
     expect(tail).toEqual([
       ["", "", "", "", ""],
-      ["Totals", "Type", "Cables", "Metres", "Unmeasured"],
+      ["Totals", "Medium", "Cables", "Metres", "Unmeasured"],
       ["", "CAT6", "1", "10", ""],
       ["", "No type", "1", "10.5", ""],
       ["", "All", "2", "20.5", ""],

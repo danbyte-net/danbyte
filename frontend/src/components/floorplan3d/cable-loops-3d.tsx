@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
@@ -8,11 +16,13 @@ import { prefersReducedMotion } from "./camera-motion"
 import {
   buildLoopMesh,
   loopBoxes,
-  loopDetail,
   loopGroups,
+  loopLevel,
+  loopLook,
   pickLoop,
 } from "./loop-mesh"
-import type { LoopTube } from "./loop-mesh"
+import type { LoopLevel, LoopTube } from "./loop-mesh"
+import { CordFadeContext } from "./cord-fade"
 import type { FadedHit } from "./port-pick"
 import { deviceBoxM, rackFootprintM } from "./world"
 import type { SceneRack } from "./world"
@@ -28,6 +38,11 @@ import type { Vec3 } from "./way-geometry"
 
 /** Faded in front of a device. */
 const FADE_OPACITY = 0.14
+/** The selected port's cord while the ports come first: a little more. */
+export const FOLLOW_OPACITY = 0.42
+
+const noSubscribe = () => () => {}
+const nothing = () => null
 /** How long the pointer rests on another device before the fade (ms). */
 const REST_MS = 140
 /** How fast it fades (per second). */
@@ -37,22 +52,29 @@ export function RackLoops({
   rack,
   tubes,
   all,
+  lit,
+  portsFirst,
+  followed,
   selectedDevice,
   onPick,
 }: {
   rack: SceneRack
   tubes: readonly LoopTube[]
-  /** Every cord see-through at this opacity (Ghost, a picked cable). */
+  /** Every cord see-through at this opacity (Ghost, a lit cable). */
   all: number | null
+  /** The cable the trace draws lit: its plugs stay. */
+  lit: string | null
+  /** The ports come first (Pluggables: Ghost): every cord is faded. */
+  portsFirst: boolean
+  /** Then the selected port's cord, faded less. */
+  followed: string | null
   selectedDevice: string | null
   onPick: (cableId: string) => void
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const ref = useRef<THREE.Mesh>(null)
-  const built = useMemo(
-    () => buildLoopMesh(tubes, loopDetail(tubes.length).radial),
-    [tubes]
-  )
+  const [level, setLevel] = useState<LoopLevel>("fine")
+  const built = useMemo(() => buildLoopMesh(tubes, level), [tubes, level])
   useEffect(() => () => built?.geometry.dispose(), [built])
   const boxes = useMemo(() => loopBoxes(tubes), [tubes])
   const [hover, setHover] = useState<{ index: number; at: Vec3 } | null>(null)
@@ -71,10 +93,23 @@ export function RackLoops({
         transparent: true,
         depthWrite: false,
       }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.6,
+        transparent: true,
+        opacity: FOLLOW_OPACITY,
+        depthWrite: false,
+      }),
     ],
     []
   )
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials])
+  const fade = useContext(CordFadeContext)
+  const atPort = useSyncExternalStore(
+    fade?.subscribe ?? noSubscribe,
+    fade ? () => fade.pointed : nothing,
+    nothing
+  )
 
   // ── the device they fade in front of ─────────────────────────────────
   const devices = useMemo(() => frontBoxes(rack), [rack])
@@ -104,31 +139,75 @@ export function RackLoops({
   }, [devices, front, tubes, boxes])
 
   const hovered = hover ? (tubes[hover.index] as LoopTube | undefined) : null
-  const isFaded = (id: string) =>
-    all != null || (covering.has(id) && id !== hovered?.cableId)
+  const through = all ?? (portsFirst ? FADE_OPACITY : null)
+  const looks = useMemo(() => {
+    const focus = {
+      all: through != null,
+      covering,
+      stay: [hovered?.cableId, atPort],
+      followed,
+    }
+    return new Map(tubes.map((t) => [t.cableId, loopLook(t.cableId, focus)]))
+  }, [tubes, through, covering, hovered?.cableId, atPort, followed])
   useLayoutEffect(() => {
     const g = built?.geometry
     if (!g) return
     g.clearGroups()
-    for (const r of loopGroups(built.ranges, isFaded))
+    for (const r of loopGroups(built.ranges, (id) => looks.get(id) ?? 0))
       g.addGroup(r.start, r.count, r.material)
     invalidate()
-    // `isFaded` stands on these.
-  }, [built, covering, all, hovered?.cableId, invalidate])
+  }, [built, looks, invalidate])
+  // Their plugs fade with them; under Ghost alone the plugs stay.
+  const ghostOnly = all != null && lit == null
+  useEffect(() => {
+    const ends = new Set<string>()
+    if (!ghostOnly)
+      for (const t of tubes)
+        if (looks.get(t.cableId) === 1 && t.cableId !== lit)
+          for (const e of t.cord.ends) ends.add(`${e.device}|${e.port}`)
+    fade?.set("loops", ends)
+    invalidate()
+  }, [fade, tubes, looks, ghostOnly, lit, invalidate])
+  useEffect(() => () => fade?.set("loops", new Set()), [fade])
 
-  const level = useRef(1)
-  useFrame((_, dt) => {
-    const to = all ?? (wanted ? FADE_OPACITY : 1)
-    if (all != null || prefersReducedMotion()) level.current = to
+  const opacity = useRef(1)
+  const near = useMemo(
+    () => ({ inverse: new THREE.Matrix4(), eye: new THREE.Vector3() }),
+    []
+  )
+  useFrame(({ camera, size, gl }, dt) => {
+    const mesh = ref.current
+    if (mesh) {
+      // From the nearest cord, so a close look at one end is fine too.
+      const eye = near.eye
+        .setFromMatrixPosition(camera.matrixWorld)
+        .applyMatrix4(near.inverse.copy(mesh.matrixWorld).invert())
+      const far = boxes.reduce(
+        (m, b) => Math.min(m, b.distanceToPoint(eye)),
+        Infinity
+      )
+      const high = size.height * gl.getPixelRatio()
+      const pxPerM =
+        camera instanceof THREE.PerspectiveCamera
+          ? high /
+            (2 * Math.max(far, 0.01) * Math.tan((camera.fov * Math.PI) / 360))
+          : (high * camera.zoom) / size.height
+      setLevel(loopLevel(pxPerM, level))
+    }
+    const to = through ?? (wanted ? FADE_OPACITY : 1)
+    const was = opacity.current
+    if (through != null || prefersReducedMotion()) opacity.current = to
     else {
       const step = Math.min(dt, 1 / 30) * FADE_RATE
-      level.current +=
-        Math.sign(to - level.current) *
-        Math.min(step, Math.abs(to - level.current))
+      opacity.current +=
+        Math.sign(to - opacity.current) *
+        Math.min(step, Math.abs(to - opacity.current))
     }
-    materials[1].opacity = level.current
-    if (level.current !== to) invalidate()
-    else if (front && !wanted && all == null) setFront(null)
+    materials[1].opacity = opacity.current
+    if (fade) fade.level = opacity.current
+    // One frame more after the last step: the plugs follow it.
+    if (opacity.current !== was) invalidate()
+    else if (front && !wanted && through == null) setFront(null)
   })
 
   const raycast = useMemo(() => {
@@ -148,11 +227,12 @@ export function RackLoops({
         point,
         object: this,
         instanceId: got.index,
-        fadedCord: covering.has(tubes[got.index].cableId),
+        // Also one that stays: it must not take the port it is held by.
+        fadedCord: through != null || covering.has(tubes[got.index].cableId),
       }
       hits.push(hit)
     }
-  }, [tubes, boxes, covering])
+  }, [tubes, boxes, covering, through])
 
   // The cursor is the page's: never leave it a pointer after unmount.
   useEffect(
@@ -169,7 +249,7 @@ export function RackLoops({
         geometry={built.geometry}
         material={materials}
         raycast={raycast}
-        castShadow={all == null}
+        castShadow={through == null}
         receiveShadow
         onClick={(e: ThreeEvent<MouseEvent>) => {
           if (e.instanceId == null) return

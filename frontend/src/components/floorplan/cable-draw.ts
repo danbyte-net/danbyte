@@ -804,7 +804,7 @@ export const CABLE_COLOR_BY: CableColorBy[] = ["status", "jacket", "type"]
 export const CABLE_COLOR_BY_LABEL: Record<CableColorBy, string> = {
   status: "Status",
   jacket: "Cable color",
-  type: "Type",
+  type: "Medium",
 }
 
 export function readCableColorBy(v: unknown): CableColorBy {

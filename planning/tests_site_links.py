@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from django.contrib.auth.models import User
 
-from api.models import Cable, CableTermination, Device, Interface
+from api.models import Cable, CableTermination, CableType, Device, Interface
 from audit.models import ChangeLogEntry, JournalEntry
 from auth_api.api import assemble_site_role
 from auth_api.models import ObjectPermission, UserProfile
@@ -105,6 +105,15 @@ class ProposeTests(_LinkBase):
         self.assertEqual(pc.object_type, "api.cable")
         self.assertIn("a1:xe-0", pc.display[0]["to"])
         self.assertTrue(ChangeLogEntry.objects.filter(object_id=str(pc.id)).exists())
+
+    def test_the_cable_type_and_sizes_go_with_it(self):
+        t = CableType.objects.create(tenant=self.tenant, name="Cat6A patch", medium="cat6a")
+        self._as(self.ed_a)
+        r = self.propose(cable_type_id=str(t.pk), type="cat6a", outer_diameter_mm=5.8)
+        self.assertEqual(r.status_code, 201, r.content)
+        payload = PlannedChange.objects.get().payload
+        self.assertEqual((payload["cable_type_id"], payload["outer_diameter_mm"]),
+                         (str(t.pk), 5.8))
 
     def test_proposing_from_the_b_side_is_near_b(self):
         self._as(self.ed_b)

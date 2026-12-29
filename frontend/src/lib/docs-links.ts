@@ -65,6 +65,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/io-systems": "dcim/stations/#io-systems",
   "/device-types": "dcim/device-catalog/",
   "/module-types": "dcim/device-catalog/",
+  "/cable-types": "dcim/cable-types/",
   "/pluggables": "dcim/pluggables/",
   "/transceivers": "dcim/inventory/",
   "/inventory": "dcim/stock/",
