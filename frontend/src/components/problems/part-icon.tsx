@@ -39,7 +39,7 @@ const ICONS: [LucideIcon, string][] = [
   [Snowflake, "coolingintake coolingoutflow coolingfeed coolingsource"],
   [Network, "vlan vrf l2vpn wirelesslan virtualswitch"],
   [Globe, "ipaddress prefix natrule fhrpgroup"],
-  [Cable, "cable"],
+  [Cable, "cable cabletype"],
   [Waypoints, "circuit provider providernetwork tunnel"],
   [MapPin, "site location room"],
 ]

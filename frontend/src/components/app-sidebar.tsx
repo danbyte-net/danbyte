@@ -850,6 +850,12 @@ export const sections: NavSection[] = [
             objectType: "moduletype",
           },
           {
+            title: "Cable types",
+            url: "/cable-types",
+            icon: ArrowDownUp,
+            objectType: "cabletype",
+          },
+          {
             title: "Pluggables",
             url: "/pluggables",
             icon: Plug,

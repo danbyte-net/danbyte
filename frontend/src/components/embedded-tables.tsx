@@ -30,6 +30,7 @@ import { DataTable, selectionColumn } from "@/components/data-table"
 import { buildCabinetColumns } from "@/components/columns/cabinet-columns"
 import type { CabinetColumnId } from "@/components/columns/cabinet-columns"
 import { buildCableColumns } from "@/components/columns/cable-columns"
+import type { CableColumnId } from "@/components/columns/cable-columns"
 import { buildCircuitColumns } from "@/components/columns/circuit-columns"
 import type { CircuitColumnId } from "@/components/columns/circuit-columns"
 import { buildClusterColumns } from "@/components/columns/cluster-columns"
@@ -572,19 +573,22 @@ export function EmbeddedCableTable({
   filter,
   emptyText = "No cables.",
   searchable = true,
+  omit,
 }: {
   filter: Record<string, string>
   emptyText?: string
   /** The search box above the rows; off for a list that stays short. */
   searchable?: boolean
+  omit?: CableColumnId[]
 }) {
   const q = useEmbed<Cable>("embedded-cables", "/api/cables/", filter)
   const columns = useMemo<ColumnDef<Cable>[]>(
     () =>
       buildCableColumns({
         include: ["label", "a", "link", "b", "type", "status", "description"],
+        omit,
       }),
-    []
+    [omit]
   )
   return (
     <Frame
