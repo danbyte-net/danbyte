@@ -38,10 +38,14 @@ const RUN_COLUMNS: SimpleColumn<DeployRun>[] = [
     header: "Target",
     flex: true,
     cell: (r) => (
-      <span className="text-muted-foreground">
+      <Link
+        to="/deploy-runs/$id"
+        params={{ id: r.id }}
+        className="text-muted-foreground hover:text-foreground hover:underline"
+      >
         {r.target_name}
         {r.detail ? ` · ${r.detail}` : ""}
-      </span>
+      </Link>
     ),
   },
   {

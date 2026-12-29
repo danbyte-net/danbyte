@@ -16,7 +16,8 @@ const VARIANT: Record<
 > = {
   pending: "secondary",
   queued: "secondary",
-  running: "warning",
+  running: "info",
+  unknown: "warning",
   succeeded: "success",
   failed: "destructive",
   skipped: "secondary",
@@ -30,6 +31,7 @@ const LABEL: Record<
   pending: "Pending",
   queued: "Queued",
   running: "Running",
+  unknown: "Unknown",
   succeeded: "Succeeded",
   failed: "Failed",
   skipped: "Skipped",

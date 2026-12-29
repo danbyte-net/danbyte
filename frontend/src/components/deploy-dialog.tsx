@@ -160,8 +160,8 @@ export function DeployDialog({
               nav({ to: "/pipelines/runs/$runId", params: { runId: res.id } }),
           },
         })
-      } else if (res.status === "failed")
-        toast.error(`${verb} failed: ${res.detail || "see run"}`)
+      } else if (res.status === "failed" || res.status === "unknown")
+        toast.error(`${verb} ${res.status}: ${res.detail || "see run"}`)
       else toast.success(`${verb} ${res.status}`)
       qc.invalidateQueries({ queryKey: ["deploy-runs"] })
       onOpenChange(false)

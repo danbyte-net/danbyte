@@ -2,12 +2,13 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 
-import { type DeployRun } from "@/lib/api"
+import type { DeployRun } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
 import { AutomationExplainer } from "@/components/automation-explainer"
+import { DeployRunStatus } from "@/components/deploy-run-status"
 import { buildDeployRunColumns } from "@/components/columns/deploy-run-columns"
 import {
   Select,
@@ -17,11 +18,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-export const Route = createFileRoute("/deploy-runs")({
+export const Route = createFileRoute("/deploy-runs/")({
   component: DeployRunsPage,
 })
 
-const STATUSES = ["queued", "launched", "succeeded", "failed"] as const
+const STATUSES: DeployRun["status"][] = [
+  "queued",
+  "launched",
+  "running",
+  "unknown",
+  "succeeded",
+  "failed",
+  "cancelled",
+]
 
 function DeployRunsPage() {
   const [status, setStatus] = useState<string>("all")
@@ -52,7 +61,7 @@ function DeployRunsPage() {
             <SelectItem value="all">All statuses</SelectItem>
             {STATUSES.map((s) => (
               <SelectItem key={s} value={s}>
-                {s}
+                <DeployRunStatus status={s} />
               </SelectItem>
             ))}
           </SelectContent>

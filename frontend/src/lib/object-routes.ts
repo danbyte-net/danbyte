@@ -106,6 +106,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "customization.customfieldgroup": "/custom-field-groups/$id",
   "integrations.automationtarget": "/automation-targets/$id",
   "integrations.catalystconnection": "/catalyst/$id",
+  "integrations.deployrun": "/deploy-runs/$id",
   "integrations.dnszone": "/dns-zones/$id",
   "integrations.servicenowconnection": "/servicenow/$id",
   "integrations.virtualizationsource": "/virtualization-sources/$id",

@@ -15849,7 +15849,9 @@ export interface AutomationTargetWritePayload {
 
 export interface DeployRun {
   id: string
+  target: string | null
   target_name: string
+  target_kind: AutomationKind | null
   event: string
   /** The dispatched ids; the key keeps its name for compatibility. */
   device_ids: string[]
@@ -15871,9 +15873,28 @@ export interface DeployRun {
   /** Set when this dispatch is one step (1-based) of a pipeline run. */
   pipeline_run?: string | null
   pipeline_step?: number | null
+  /** AWX only: its job, when it was last asked how that is, and its answer.
+   * `next_ask_at` is null once it isn't asked any more. */
+  job_id: string
+  job_url: string
+  asked_at: string | null
+  last_answer: string
+  next_ask_at: string | null
 }
 
-export type DeployRunStatus = "queued" | "launched" | "succeeded" | "failed"
+export interface DeployRunDetail extends DeployRun {
+  objects: { id: string; name: string }[]
+}
+
+/** "unknown": AWX gave no answer to the launch, so the job may be running. */
+export type DeployRunStatus =
+  | "queued"
+  | "launched"
+  | "running"
+  | "unknown"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
 
 export interface DeployPipelineStep {
   id?: string
@@ -15897,6 +15918,7 @@ export type DeployPipelineStepStatus =
   | "pending"
   | "queued"
   | "running"
+  | "unknown"
   | "succeeded"
   | "failed"
   | "skipped"

@@ -90,7 +90,7 @@ function kindNote(t: AutomationTarget | undefined): string | undefined {
     return `Runs ${t.script_name ?? "a script"}; the next step starts when it ends.`
   if (t.kind === "webhook")
     return "Signed POST; done once accepted, or when its result is reported."
-  return "Launched on the runner; done once launched."
+  return "Starts a job in AWX; done once started, or when the job ends."
 }
 
 export interface DeployPipelineEditorProps {
@@ -405,7 +405,7 @@ function StepRow({
     transition,
     isDragging,
   } = useSortable({ id: step.key })
-  const waitable = target?.kind === "webhook"
+  const waitable = target?.kind === "webhook" || target?.kind === "awx"
   return (
     <li
       ref={setNodeRef}
@@ -465,7 +465,9 @@ function StepRow({
           info={
             target?.kind === "script"
               ? "A script step always waits for its run to end."
-              : "The runner posts its result to /api/deploy-runs/<id>/result/."
+              : target?.kind === "awx"
+                ? "The next step starts when the job in AWX has ended."
+                : "The runner posts its result to /api/deploy-runs/<id>/result/."
           }
           onChange={(v) => onChange({ wait_for_result: v })}
         />

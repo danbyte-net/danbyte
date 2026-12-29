@@ -65,9 +65,11 @@ function PipelineRunPage() {
   return <Body run={query.data} />
 }
 
-/** The step to show first: the one running, else the one that failed, else
+/** The step to show first: one that waits for a person, else the one running, else the one that failed, else
  * the last that started. */
 function initialStep(run: DeployPipelineRunDetail): number {
+  const unknown = run.steps.find((s) => s.status === "unknown")
+  if (unknown) return unknown.step
   const running = run.steps.find((s) => s.status === "running")
   if (running) return running.step
   const failed = run.steps.find((s) => s.status === "failed")
@@ -396,6 +398,12 @@ function StepLog({ step: s }: { step: DeployPipelineRunStep }) {
                 Open script run
               </Link>
             </Button>
+          ) : s.kind === "awx" && s.deploy_run ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/deploy-runs/$id" params={{ id: s.deploy_run }}>
+                Open deploy run
+              </Link>
+            </Button>
           ) : (
             s.target && (
               <Button variant="outline" size="sm" asChild>
@@ -421,11 +429,13 @@ function StepLog({ step: s }: { step: DeployPipelineRunStep }) {
         emptyText={
           s.log_source === "hidden"
             ? "You may not see this script's runs."
-            : waiting
-              ? "Waiting for the runner to report…"
-              : s.deploy_run
-                ? "No log lines."
-                : "This step has not started."
+            : s.kind === "awx"
+              ? "The log is in AWX."
+              : waiting
+                ? "Waiting for the runner to report…"
+                : s.deploy_run
+                  ? "No log lines."
+                  : "This step has not started."
         }
       />
     </Section>
@@ -435,6 +445,7 @@ function StepLog({ step: s }: { step: DeployPipelineRunStep }) {
 function stepNote(s: DeployPipelineRunStep): string {
   if (!s.deploy_run) return "Not started"
   if (s.kind === "script") return "Script step"
+  if (s.kind === "awx") return "Job in AWX"
   if (s.wait_for_result)
     return s.status === "running"
       ? "Waiting for the reported result"

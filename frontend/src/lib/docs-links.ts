@@ -167,7 +167,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/rules": "features/rules/",
   "/config-drift": "features/iac-runner/",
   "/automation-targets": "features/iac-runner/",
-  "/deploy-runs": "features/iac-runner/",
+  "/deploy-runs": "features/automation-targets/",
   "/pipelines": "features/deploy-pipelines/",
   "/webhooks": "features/webhooks/",
   "/windows-servers": "features/windows-sync/",
