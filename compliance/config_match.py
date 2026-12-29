@@ -647,6 +647,11 @@ def _of_rule(text: str, path: list[str], regex: bool) -> str:
     return mask_line(text, path) if secret_lines(text, regex=regex, parents=path) else text
 
 
+def shown(text: str) -> str:
+    """A line of a rule, without a secret."""
+    return _of_rule(" ".join(text.split()), [], False)
+
+
 # ─── a rule before it is saved ───────────────────────────────────────────────
 
 #: Seconds all patterns of a rule may take to check.

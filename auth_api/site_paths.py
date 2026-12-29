@@ -444,6 +444,7 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "api.imageattachment": "served only nested under its parent's own detail endpoint",
     "api.searchentry": "search re-checks every hit with rbac.restrict_queryset",
     "compliance.complianceresult": "a rule's results list the objects the caller may view",
+    "compliance.configread": "no API; read with the results of a rule, object by object",
     "compliance.tagcheckdue": "no API; a queue of hosts the tag rules look at next",
     "compliance.compliancetriage": "written by the triage endpoint, which checks each object",
     "monitoring.monitoringenginebinding": "binding endpoint checks the bound object's scope",
