@@ -121,6 +121,7 @@ import { TraceStore } from "./trace-store"
 import { CableWayStore } from "@/lib/cable-way-store"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
+import { shareRoomQuality } from "@/lib/room-quality"
 import { usePluggablesMode } from "@/lib/pluggables-pref"
 import type { StackScene } from "./stack-scene"
 import { CordEndStore } from "@/lib/cord-run"
@@ -519,6 +520,7 @@ export default function FloorScene3D({
     quality,
     scene.data?.tiles.filter((t) => t.rack && !hiddenTileIds?.has(t.id)).length
   )
+  useEffect(() => shareRoomQuality(rq), [rq])
   const natural = useCableShapeChoice(rq).value === "natural"
   const waysScene = useNaturalWays(waysBase, natural && showCables)
   usePortCable({
@@ -699,6 +701,8 @@ export default function FloorScene3D({
       void pickFarEnd(sel)
       return
     }
+    // The plan's panel of a cable goes with it.
+    if (cableSel) onOpenCable?.(null)
     setCableSel(null)
     setStructSel(null)
     // A different cabinet resets the flip - you arrive at its front. (Plain

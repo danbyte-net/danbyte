@@ -12,9 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FloorPlan } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { setBlanksShown } from "@/lib/blanks-pref"
-import { setCableWaysFill, setCableWaysMode } from "@/lib/cable-ways-pref"
+import {
+  CABLE_SHAPE_DEFAULT,
+  setCableShape,
+  setCableWaysFill,
+  setCableWaysMode,
+} from "@/lib/cable-ways-pref"
 import { setPluggablesMode } from "@/lib/pluggables-pref"
 import { setPortLabelsShown } from "@/lib/port-labels-pref"
+import { shareRoomQuality } from "@/lib/room-quality"
 import { setStacksMode } from "@/lib/stacks-pref"
 
 import { DisplayMenu } from "./display-menu"
@@ -47,6 +53,7 @@ beforeEach(() => {
   setPluggablesMode("show")
   setBlanksShown(true)
   setStacksMode("show")
+  setCableShape(CABLE_SHAPE_DEFAULT)
   setCableWaysMode("show")
   setCableWaysFill(false)
   toast.success.mockClear()
@@ -177,6 +184,7 @@ describe("what each view lists", () => {
     go("Cables")
     expect(labels()).toEqual([
       "Cables",
+      "Shape",
       "Thickness",
       "Draw as",
       "Cables in racks",
@@ -315,6 +323,9 @@ describe("each setting saves its own key", () => {
     toggle("Blank panels")
     choose("Pluggables", "Ghost")
     go("Cables")
+    toggle("Cables")
+    save.mockClear()
+    choose("Shape", "Straight")
     choose("Cables in racks", "Hide")
     choose("Stack cables", "Ghost")
     toggle("Cable manager fill")
@@ -325,6 +336,7 @@ describe("each setting saves its own key", () => {
       "danbyte.portLabels.shown": "0",
       "danbyte.blanks.shown": "off",
       "danbyte.pluggables.mode": "ghost",
+      "danbyte.cable-ways.shape": "straight",
       "danbyte.cable-ways.mode": "hide",
       "danbyte.stacks.mode": "ghost",
       "danbyte.cable-ways.fill": "on",
@@ -367,6 +379,28 @@ describe("rows that wait for another", () => {
     toggle("Cables")
     expect(thumb().hasAttribute("data-disabled")).toBe(false)
     expect(isGrey("combobox", "Draw as")).toBe(false)
+  })
+
+  it("Shape, on the cables and on the quality the room is drawn at", async () => {
+    open(true)
+    go("Cables")
+    expect(isGrey("combobox", "Shape")).toBe(true)
+    toggle("Cables")
+    expect(isGrey("combobox", "Shape")).toBe(false)
+    expect(screen.getByRole("combobox", { name: "Shape" }).textContent).toBe(
+      "Natural"
+    )
+    let end = () => {}
+    act(() => {
+      end = shareRoomQuality("low")
+    })
+    expect(isGrey("combobox", "Shape")).toBe(true)
+    act(() => screen.getByRole("group", { name: "Shape" }).focus())
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "Auto draws this room at 3D quality Low"
+    )
+    act(() => end())
+    expect(isGrey("combobox", "Shape")).toBe(false)
   })
 
   it("Names beside the devices, Icons at the names", () => {
@@ -444,16 +478,19 @@ describe("Reset to default", () => {
     const { save } = open(true, { state: { show_3d_u: true, detail: "full" } })
     choose("Pluggables", "Hide")
     act(() => prefs.setCableScale(2))
+    act(() => setCableShape("straight"))
     fireEvent.click(resetButton())
     expect(save.mock.calls).toEqual([[{ show_3d_u: false }]])
     expect(localStorage.getItem("danbyte.pluggables.mode")).toBe("show")
     expect(prefs.cableScale).toBe(1)
+    expect(localStorage.getItem("danbyte.cable-ways.shape")).toBe("natural")
     expect(resetButton().disabled).toBe(true)
 
     act(() => toast.success.mock.calls[0][1].action.onClick())
     expect(save).toHaveBeenLastCalledWith({ show_3d_u: true })
     expect(localStorage.getItem("danbyte.pluggables.mode")).toBe("hide")
     expect(prefs.cableScale).toBe(2)
+    expect(localStorage.getItem("danbyte.cable-ways.shape")).toBe("straight")
   })
 
   it("goes back to the plan as saved for a reader", () => {

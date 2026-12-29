@@ -84,12 +84,12 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 
 ### Cable shape {#cable-shape}
 
-**Cable shape** in the 3D toolbar chooses how short patch cables are drawn. Your browser keeps the choice.
+**Cable shape** in the 3D toolbar chooses how short patch cables are drawn. In the 3D room of a floor plan it is **Display → Cables → Shape**. Your browser keeps the choice, one for both.
 
 | Choice | |
 |---|---|
+| **Natural** | The default. Cables on the front between ports at most 3 units apart hang from plug to plug |
 | **Straight** | Only cables with a route are drawn |
-| **Natural** | Cables on the front between ports at most 3 units apart also hang from plug to plug |
 
 - A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
 - Cables of one bundle hang side by side in the order of their ports and make way for each other. In a rack with many cables you may see them move apart once, just after they appear.

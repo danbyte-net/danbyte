@@ -114,7 +114,7 @@ An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 m
 
 ### Natural cables {#natural-cables}
 
-With **Cable shape → Natural**, the rack's own 3D view and the 3D room of a floor plan draw near patch cables as hanging loops (`floorplan3d/cable-loops.ts`, `loop-mesh.ts` and `cable-loops-3d.tsx`).
+With **Cable shape → Natural**, the default, the rack's own 3D view and the 3D room of a floor plan draw near patch cables as hanging loops (`floorplan3d/cable-loops.ts`, `loop-mesh.ts` and `cable-loops-3d.tsx`).
 
 - The rack's `scene/` answer has them in `cords`: the cables with one port at each end, both in this rack. The floor plan's answer doesn't have them: the room asks `GET /api/racks/{id}/cords/` for each rack near the camera.
 - Drawn are cables between two ports on the front, at most 3 units apart, without a stored way. Breakout, power and rear cables are left out. A proposed way is hidden while its cable is a loop.

@@ -20,11 +20,11 @@ export const CABLE_WAYS_LABEL: Record<CableWaysMode, string> = {
   hide: "Hide",
 }
 
-/** How cables are drawn ("Cable shape"): Natural lets patch cords between
- * near ports of a rack hang in loops, Straight leaves them out. */
+/** How cables are drawn ("Cable shape"): Natural (default) lets patch cords
+ * between near ports of a rack hang in loops, Straight leaves them out. */
 export const CABLE_SHAPES = ["natural", "straight"] as const
 export type CableShape = (typeof CABLE_SHAPES)[number]
-export const CABLE_SHAPE_DEFAULT: CableShape = "straight"
+export const CABLE_SHAPE_DEFAULT: CableShape = "natural"
 
 export const CABLE_SHAPE_LABEL: Record<CableShape, string> = {
   natural: "Natural",
