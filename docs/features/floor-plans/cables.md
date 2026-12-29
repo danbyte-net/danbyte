@@ -114,6 +114,8 @@ Click it to choose one. **Bundle parallel runs** turns that off, and **Cable lab
 Click a cable to trace it and open its panel, with both ends, the trays and the length. To find it on the
 plan from its own page, use **Trace on map**.
 
+**N cables without a route**, in the corner in 2D and 3D, counts the cables between two tiles with nothing stored. **Document routes…** on it opens [the list](#routing-a-cable) for those who may route them.
+
 Cables you may not see aren't drawn. A tray shows how many are hidden.
 
 ## Related

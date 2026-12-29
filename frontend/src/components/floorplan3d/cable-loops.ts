@@ -371,9 +371,23 @@ export interface DrawnLoop {
   radius: number
 }
 
-/** The loops one view draws, by cable. */
+/** One rack's worked out loops, for when it is near again. */
+export interface KeptLoops {
+  /** What they were worked out from, as one text. */
+  key: string
+  /** The same per cord. */
+  signs: ReadonlyMap<string, string>
+  points: ReadonlyMap<string, LoopPoints>
+}
+
+/** How many states of one rack are kept (a filter there and back). */
+const KEEP = 4
+
+/** The loops one view draws, per rack, and the ones it worked out. */
 export class LoopStore {
-  private loops: ReadonlyMap<string, DrawnLoop> = new Map()
+  private racks = new Map<string, ReadonlyMap<string, DrawnLoop>>()
+  private merged: ReadonlyMap<string, DrawnLoop> = new Map()
+  private kept = new Map<string, readonly KeptLoops[]>()
   private listeners = new Set<() => void>()
   private version = 0
 
@@ -386,14 +400,39 @@ export class LoopStore {
 
   getVersion = () => this.version
 
+  /** Every loop drawn, by cable. */
   get all(): ReadonlyMap<string, DrawnLoop> {
-    return this.loops
+    return this.merged
   }
 
-  set(loops: ReadonlyMap<string, DrawnLoop>) {
-    if (loops === this.loops || (!loops.size && !this.loops.size)) return
-    this.loops = loops
+  /** One rack's, by cable. */
+  of(rackId: string): ReadonlyMap<string, DrawnLoop> | undefined {
+    return this.racks.get(rackId)
+  }
+
+  set(rackId: string, loops: ReadonlyMap<string, DrawnLoop>) {
+    const was = this.racks.get(rackId)
+    if (loops === was || (!loops.size && !was)) return
+    if (loops.size) this.racks.set(rackId, loops)
+    else this.racks.delete(rackId)
+    this.merged = new Map([...this.racks.values()].flatMap((m) => [...m]))
     this.version++
     this.listeners.forEach((fn) => fn())
+  }
+
+  recall(rackId: string, key: string): KeptLoops | undefined {
+    return this.kept.get(rackId)?.find((k) => k.key === key)
+  }
+
+  keep(rackId: string, loops: KeptLoops) {
+    const rest = (this.kept.get(rackId) ?? []).filter(
+      (k) => k.key !== loops.key
+    )
+    this.kept.set(rackId, [...rest, loops].slice(-KEEP))
+  }
+
+  /** The camera left this rack far behind. */
+  forget(rackId: string) {
+    this.kept.delete(rackId)
   }
 }

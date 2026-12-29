@@ -25,13 +25,11 @@ import { isEnclosed } from "@/lib/rack-look"
 import type { CableWayStore } from "@/lib/cable-way-store"
 
 import { CableHoverCard } from "./cable-hover-card"
-import { bendLimit, cordKind, LOOP_SPAN_M, placeLoops } from "./cable-loops"
-import type { LoopInput, LoopStore } from "./cable-loops"
+import { bendLimit, cordKind, LOOP_SPAN_M } from "./cable-loops"
+import type { LoopStore } from "./cable-loops"
 import { FOLLOW_OPACITY, RackLoops } from "./cable-loops-3d"
 import { CordFadeContext } from "./cord-fade"
 import { portLocal } from "./cable-trace-3d"
-import { LOOP_SEGMENTS } from "./loop-mesh"
-import type { LoopTube } from "./loop-mesh"
 import { PLUG_REACH_M } from "./device-model-port-markers"
 import { GHOST_OPACITY } from "./port-plugs"
 import { PLUG_RENDER_ORDER } from "./plug-overlay"
@@ -57,6 +55,7 @@ import type {
   EntryGeo,
   ManagerGeo,
   PortAnchor,
+  SceneCord,
   ScenePathway,
   SceneWay,
   Vec3,
@@ -71,8 +70,9 @@ import {
 } from "./world"
 import { CORD_SURFACE, cordMesh } from "./cord-mesh"
 import type { CordMesh } from "./cord-mesh"
-import { useSettledLoops } from "./settled-loops"
-import type { SettleBounds } from "./settled-loops"
+import { useRackCords, useSettledLoops } from "./settled-loops"
+import type { RackCord } from "./settled-loops"
+import type { SettleBounds } from "./loop-solve"
 import type {
   ScenePayload,
   SceneDevice,
@@ -95,8 +95,7 @@ export interface CableWaysScene {
    * are put there, and drawn by it. */
   trace?: TraceStore
   /** Draw near patch cords as hanging loops (Cable shape: Natural), and
-   * keep them here for the picked cable's card and trace. Only the rack
-   * view gives one. */
+   * keep them here for the picked cable's card and trace. */
   loops?: LoopStore | null
 }
 
@@ -359,10 +358,13 @@ export function RackCableWays({
 }) {
   const ctx = useContext(CableWaysContext)
   const cords = ctx?.cords ?? null
+  // This rack's cords only: a room's other racks publish theirs too.
+  const cordRevs = () =>
+    cords ? rack.devices.map((d) => cords.rev(d.id)).join() : ""
   const cordVersion = useSyncExternalStore(
     cords?.subscribe ?? noSubscribe,
-    cords?.getVersion ?? noVersion,
-    noVersion
+    cordRevs,
+    cordRevs
   )
   const selected = useWaySelected()
   const followed = useWayFollowed()
@@ -378,18 +380,26 @@ export function RackCableWays({
   const lod = wayLod(tier)
   const loopStore = ctx?.loops ?? null
   const looped = loopStore != null && lod === "cables" && mode !== "hide"
-  const placed = useMemo(
-    () => (looped && toLocal ? rackLoops(rack, cords, toLocal) : NO_LOOPS),
+  // The rack's own view has the cables between its ports with the rack; a
+  // room asks for them, and draws its runs until the loops are there.
+  const room = !rack.cords
+  const patches = useRackCords(rack, looped)
+  const hanging = useMemo(
+    () =>
+      looped && toLocal ? rackCords(rack, patches, cords, toLocal) : NO_CORDS,
     // `cordVersion` stands for what `cords` holds.
-    [looped, rack, cords, cordVersion, toLocal]
+    [looped, rack, patches, cords, cordVersion, toLocal]
   )
   const bounds = useMemo(() => loopBounds(rack), [rack])
-  const loops = useSettledLoops(placed, bounds)
+  const loops = useSettledLoops(rack.id, hanging, bounds, loopStore, room)
   useEffect(() => {
     if (!loopStore) return
-    loopStore.set(new Map(loops.map((l) => [l.cableId, l])))
-    return () => loopStore.set(new Map())
-  }, [loopStore, loops])
+    loopStore.set(rack.id, new Map(loops.map((l) => [l.cableId, l])))
+    return () => loopStore.set(rack.id, new Map())
+  }, [loopStore, rack.id, loops])
+  useEffect(() => {
+    if (tier === "far") loopStore?.forget(rack.id)
+  }, [tier, loopStore, rack.id])
   const everyWay = useMemo(
     () =>
       drawnWays({
@@ -434,9 +444,12 @@ export function RackCableWays({
         if (d.way.cable_id !== selected)
           for (const e of d.way.ends) ends.add(`${e.device}|${e.port}`)
     }
-    fade.set("ways", ends)
-  }, [fade, lod, selected, mode, drawn])
-  useEffect(() => () => fade?.set("ways", new Set()), [fade])
+    fade.set(`ways:${rack.id}`, ends)
+  }, [fade, lod, selected, mode, drawn, rack.id])
+  useEffect(
+    () => () => fade?.set(`ways:${rack.id}`, new Set()),
+    [fade, rack.id]
+  )
 
   const fills = useMemo(
     () => (fill ? pathwayFills(pathways, ways) : null),
@@ -479,6 +492,7 @@ export function RackCableWays({
         <RackLoops
           rack={rack}
           tubes={loops}
+          appear={room}
           all={
             selected != null
               ? PICK_GHOST
@@ -499,7 +513,7 @@ export function RackCableWays({
 }
 
 const NO_WAYS: SceneWay[] = []
-const NO_LOOPS: LoopTube[] = []
+const NO_CORDS: RackCord[] = []
 
 /** A fibre cord drawn without its plug: its jackets, and how far apart they
  * leave the port (an LC duplex), m. */
@@ -524,13 +538,13 @@ function loopBounds(rack: SceneRack): SettleBounds {
  * front, near enough (`LOOP_SPAN_M`), without a recorded way. Not power
  * cords. A cord whose port is not placed yet waits for its model.
  */
-export function rackLoops(
+export function rackCords(
   rack: SceneRack,
+  list: readonly SceneCord[],
   cords: CordEndStore | null,
   toLocal: (p: Vec3) => Vec3
-): LoopTube[] {
-  const list = rack.cords ?? []
-  if (!list.length) return []
+): RackCord[] {
+  if (!list.length) return NO_CORDS
   const recorded = new Set(
     (rack.ways ?? [])
       .filter((w) => w.state === "recorded")
@@ -538,8 +552,7 @@ export function rackLoops(
   )
   const devices = new Map(rack.devices.map((d) => [d.id, d]))
   const { door } = loopBounds(rack)
-  const inputs: LoopInput[] = []
-  const meta = new Map<string, Omit<LoopTube, "points">>()
+  const out: RackCord[] = []
   for (const cord of list) {
     if (recorded.has(cord.cable_id) || cord.type.includes("power")) continue
     const ends = cord.ends.map((e) => {
@@ -562,7 +575,9 @@ export function rackLoops(
     if (!a || !b || a.dir[2] > -0.5 || b.dir[2] > -0.5) continue
     if (Math.abs(a.at.p[1] - b.at.p[1]) > LOOP_SPAN_M) continue
     const kind = cordKind(cord.type)
-    const minBendMm = (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
+    // The cable's own or its type's, else its connector's.
+    const minBendMm =
+      cord.min_bend_mm ?? (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
     const profile = wayProfile(
       a.at.cord,
       b.at.cord,
@@ -581,38 +596,36 @@ export function rackLoops(
     const radius = jacket.radius + (jacket.pitch * (jacket.count - 1)) / 2
     const apart = (e: WayEndRaw) =>
       e.cord || jacket.count !== 2 ? 0 : FIBRE_APART_M
-    meta.set(cord.cable_id, {
-      cableId: cord.cable_id,
-      cord,
-      color: wayColor(cord, a.at.cord ?? b.at.cord),
-      radius,
-      bend: bendLimit({ kind, minBendMm }),
-      jacket,
-      startUp: profile?.startUp ?? null,
-      endUp: profile?.endUp ?? null,
-      apart: [apart(a.at), apart(b.at)],
-    })
-    inputs.push({
-      id: cord.cable_id,
-      numid: cord.numid,
-      kind,
-      radius,
-      a: { p: a.at.p, dir: a.dir },
-      b: { p: b.at.p, dir: b.dir },
-      minBendMm,
-      roomM:
-        door == null ? null : Math.min(a.at.p[2], b.at.p[2]) - door - radius,
+    out.push({
+      tube: {
+        cableId: cord.cable_id,
+        cord,
+        color: wayColor(cord, a.at.cord ?? b.at.cord),
+        radius,
+        bend: bendLimit({ kind, minBendMm }),
+        jacket,
+        startUp: profile?.startUp ?? null,
+        endUp: profile?.endUp ?? null,
+        apart: [apart(a.at), apart(b.at)],
+      },
+      input: {
+        id: cord.cable_id,
+        numid: cord.numid,
+        kind,
+        radius,
+        a: { p: a.at.p, dir: a.dir },
+        b: { p: b.at.p, dir: b.dir },
+        minBendMm,
+        roomM:
+          door == null ? null : Math.min(a.at.p[2], b.at.p[2]) - door - radius,
+      },
     })
   }
-  const placed = placeLoops(inputs, LOOP_SEGMENTS)
   // Top to bottom, so the cords in front of one device are drawn together.
-  return [...meta.values()]
-    .map((m) => ({ ...m, points: placed.get(m.cableId)! }))
-    .sort((p, q) => middleY(q.points) - middleY(p.points))
+  return out.sort((p, q) => middleY(q) - middleY(p))
 }
 
-const middleY = (points: readonly Vec3[]) =>
-  (points[0][1] + points[points.length - 1][1]) / 2
+const middleY = ({ input: { a, b } }: RackCord) => (a.p[1] + b.p[1]) / 2
 
 /**
  * The traced cables' ways in a view's racks, put in its trace
@@ -646,15 +659,15 @@ export function WayTraceParts({
   const parts = useMemo(() => {
     const out: TracePart[] = []
     if (!traced.size || mode === "hide") return out
-    const loops = loopStore?.all
     for (const tile of tiles) {
       const rack = tile.rack
+      const loops = rack ? loopStore?.of(rack.id) : undefined
       if (
         !rack ||
         ![
-          ...(rack.ways ?? []),
-          ...(loops?.size ? (rack.cords ?? []) : []),
-        ].some((w) => traced.has(w.cable_id))
+          ...(rack.ways ?? []).map((w) => w.cable_id),
+          ...(loops?.keys() ?? []),
+        ].some((id) => traced.has(id))
       )
         continue
       const {

@@ -295,6 +295,8 @@ export interface LayEnd {
 export interface TrayCable {
   id: string
   dia: number
+  /** The smallest radius it may bend in (m), where that is known. */
+  bend?: number
   medium: Medium
   /** Its way through the trays, from the first point on one to the last. */
   way: Pt[]
@@ -685,7 +687,7 @@ export function layTrays(
         sec.height + (sec.bundle ? sec.bundle.radius * 2 : 0)
       )
       const y = trays[l.tray].floor + pile + CLEAR_M + (x.row + 0.5) * x.pitch
-      const arc = 2 * BEND_BY_DIA * c.dia
+      const arc = 2 * (c.bend ?? BEND_BY_DIA * c.dia)
       const side = sides[e]
       const beside =
         Math.max(size.half + CLEAR_M + c.dia / 2, p.u * side + arc) +

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import * as THREE from "three"
 
 import {
+  atRest,
   cableLevel,
   cablePieces,
   pickBoxes,
@@ -25,6 +26,16 @@ const tube = (id: string, z: number, y = 0): CableTube => ({
 })
 const down = (x: number, z: number) =>
   new THREE.Ray(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0))
+
+describe("atRest", () => {
+  it("draws a guess thinner, and leaves the others as they are", () => {
+    const tubes = [tube("a", 0)]
+    expect(atRest(tubes, false)).toBe(tubes)
+    const [t] = atRest(tubes, true)
+    expect(t.jacket.radius).toBeLessThan(tubes[0].jacket.radius)
+    expect(t.points).toBe(tubes[0].points)
+  })
+})
 
 describe("pickCable", () => {
   // A full tray: 20 side by side, 5 layers.

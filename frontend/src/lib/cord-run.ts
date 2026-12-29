@@ -362,6 +362,7 @@ export function cordLead(end: CordEnd): [Vec3, Vec3] {
 export class CordEndStore {
   private byDevice = new Map<string, Map<string, CordEnd>>()
   private sigs = new Map<string, string>()
+  private revs = new Map<string, number>()
   private listeners = new Set<() => void>()
   private version = 0
 
@@ -385,8 +386,14 @@ export class CordEndStore {
       this.byDevice.delete(deviceId)
       this.sigs.delete(deviceId)
     }
+    this.revs.set(deviceId, this.rev(deviceId) + 1)
     this.version++
     this.listeners.forEach((fn) => fn())
+  }
+
+  /** How often one device's cords changed. */
+  rev(deviceId: string): number {
+    return this.revs.get(deviceId) ?? 0
   }
 
   get(deviceId: string, port: string): CordEnd | null {
