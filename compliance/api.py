@@ -914,7 +914,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
             response=OpenApiTypes.OBJECT,
             description="state (failed, unknown or passed), detail, source (oxidized, report "
                         "or stored), config_at, missing and extra: [{in, line, n}] with "
-                        "missing_count and extra_count, absent: [{in, line}] for lines of the "
+                        "missing_count and extra_count (one of missing that has "
+                        "now is there with another value, at line n), absent: [{in, line}] for lines of the "
                         "rule with others under them that aren't there, and blocks: {of, "
                         "failed} or null. Passwords and keys read •••. Needs view config on "
                         "the object."),
@@ -1380,7 +1381,8 @@ def compliance_object_status(request, object_type, pk):
             "a text with the same text_id only. source (oxidized, report or stored) "
             "whose newest text is checked, why there is nothing to say of it, unknown "
             "(how many rules nobody knows), and the failed rules: [{id, name, severity, "
-            "extra: [line], under: [[line, [index in texts]]], top: [index in texts], "
+            "extra: [line], under: [[line, [index in texts]]], "
+            "other: [[line, [index in texts of what it must be]]], top: [index in texts], "
             "texts: [{in, line}], more}]. Passwords and keys read •••. Needs view config "
             "on the object."
         ),

@@ -402,7 +402,8 @@ def _clean(value: str) -> str:
 
 def _shown_line(s) -> dict:
     return {"in": [_clean(above) for above in s.within], "line": _clean(s.line)} | (
-        {"n": s.number} if s.number is not None else {})
+        {"n": s.number} if s.number is not None else {}) | (
+        {"now": _clean(s.now)} if s.now else {})
 
 
 def facts_of(answer) -> dict:
@@ -426,7 +427,8 @@ def facts_of(answer) -> dict:
 def marks_of(answer) -> dict:
     """Where a rule fails, as it is stored. Empty when it doesn't."""
     m = answer.marks
-    out = {"extra": m.extra, "under": [[n, of] for n, of in m.under.items()], "top": m.top,
+    out = {"extra": m.extra, "under": [[n, of] for n, of in m.under.items()],
+           "other": [[n, of] for n, of in m.other.items()], "top": m.top,
            "texts": [_shown_line(s) for s in m.texts], "more": m.more}
     return {k: v for k, v in out.items() if v}
 
@@ -1097,6 +1099,7 @@ def marks_on(tenant, object_type: str, obj, rules) -> dict:
         "why": "" if due or row.text_id or not unknown else unknown[0],
         "rules": [{"id": rule.pk, "name": rule.name, "severity": rule.severity,
                    "extra": m.get("extra", []), "under": m.get("under", []),
+                   "other": m.get("other", []),
                    "top": m.get("top", []), "texts": m.get("texts", []),
                    "more": m.get("more", False)} for rule, m in failed],
         "unknown": len(unknown),

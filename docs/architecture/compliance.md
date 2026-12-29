@@ -145,7 +145,11 @@ are the same. So a wrong mark can't come from a text that changed in between.
 has the database try passwords against it. It is made from the text before anything is masked, and masking keeps the
 number of lines. With another secret key the ids no longer fit, and the night reads everything again.
 
-A missing line is marked at the lowest line above it that is there. A Junos statement in braces has the number of the
+A missing line is marked at the lowest line above it that is there. When the same command is there with another value,
+that line is marked too. The text doesn't tell a command that replaces another (`transport input`) from one that adds to
+it (`ntp server`), so `compliance/config_commands.py` lists the first kind; what isn't on it has no such mark. There must
+be exactly one line of the rule and one of the configuration for a command, right under the same line, and the rule must
+not ask for that one itself. In FortiOS every `set` under `config` or `edit` replaces. A Junos statement in braces has the number of the
 line it ends on, and an empty one that of the line it starts on. Lines end at `\n`, `\r\n` or `\r`, on the server and in
 the browser. At most 1,000 lines of each kind are kept for a rule.
 

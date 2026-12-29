@@ -29,12 +29,13 @@ from __future__ import annotations
 import time
 from bisect import bisect_left
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from core.config_secrets import MASK, key_lines, mask_line, secret_lines
 from danbyte_checks import patterns
 
 from . import config_junos
+from .config_commands import changes, command_of
 
 PASSED, FAILED, UNKNOWN = "passed", "failed", "unknown"
 
@@ -85,6 +86,9 @@ class Shown:
     within: tuple[str, ...] = ()
     #: Its number in the configuration; None for one that isn't there.
     number: int | None = None
+    #: A missing line: what stands in its place, the same command with another value.
+    #: ``number`` is of that one then.
+    now: str = ""
 
 
 @dataclass
@@ -95,6 +99,8 @@ class Marks:
     extra: list[int] = field(default_factory=list)
     #: ``{line: which of texts are missing under it}``.
     under: dict[int, list[int]] = field(default_factory=dict)
+    #: ``{line: which of texts it must be}``: the same command with another value.
+    other: dict[int, list[int]] = field(default_factory=dict)
     #: Which of texts are missing and have no line they belong under.
     top: list[int] = field(default_factory=list)
     #: Missing lines as the rule has them, without secrets. ``within`` starts below the
@@ -511,9 +517,11 @@ def _judge(config: Config, asked: Asked, clock: _Clock) -> Answer:
     if config.wild and not extra and any(
             asked.regex or _may_be_wild(line.text, config.wild) for line in has_not):
         extra = None
-    answer = _answer(config, asked, has, places, extra, blocks, near, clock)
+    others = _others(config, asked, has, places, at, wanted, blocks, clock)
+    answer = _answer(config, asked, has, places, extra, blocks, near, others, clock)
     if answer.state == FAILED:
-        answer.marks = _marks(config, asked, has, places, at, extra or [], blocks, clock)
+        answer.marks = _marks(
+            config, asked, has, places, at, extra or [], blocks, others, clock)
     answer.absent = _absent([*has, *has_not], {**places, **places_not})
     if near is None:
         there = [line for line in has if line.leaf and places[id(line)]]
@@ -614,20 +622,69 @@ def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
     return sorted(out), at
 
 
-def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
+def _others(config: Config, asked: Asked, has: list[_Wanted], places, at, wanted: set[int],
+            blocks: list[int], clock: _Clock) -> dict[tuple[int, int], int]:
+    """``{(block, line of the rule that is missing in it): the line that has the same
+    command with another value}``. Only where there is no doubt: one line of the rule, one
+    line of the configuration, right under the same line, and a command that stands once.
+    A wrong one is worse than none."""
+    if asked.regex:
+        return {}
+    commands: dict[int, tuple[str, str]] = {}
+    count: dict[tuple, int] = defaultdict(int)
+    for line in has:
+        above = line.parent.text if line.parent else " ".join(asked.block.split())
+        start, command = command_of(line.text, above, junos=config.junos)
+        if command:
+            count[id(line.parent), command] += 1
+            if line.leaf and "*" not in line.text and not line.grouped \
+                    and not changes(line.text):
+                commands[id(line)] = start, command
+    out: dict[tuple[int, int], int] = {}
+    for line in has:
+        start, command = commands.get(id(line), ("", ""))
+        if not command or count[id(line.parent), command] != 1:
+            continue
+        there: dict[int, list[int]] = defaultdict(list)   # line above → such lines
+        for t in clock.over(_starting(config, start)):
+            for i in config.where[t]:
+                parent = config.parents[i]
+                above = "" if parent == TOP else config.texts[parent]
+                if command_of(t, above, junos=config.junos)[1] == command:
+                    there[parent].append(i)
+        parents: dict[int, list[int]] = defaultdict(list)   # block → lines above
+        if line.parent is not None:
+            for i, block in at[id(line.parent)].items():
+                parents[block].append(i)
+        for block in clock.over(blocks, 64):
+            above = parents[block] if line.parent is not None else [block]
+            if block in places[id(line)] or len(above) != 1:
+                continue
+            such = there.get(above[0], ())
+            if len(such) == 1 and such[0] not in wanted and not changes(config.texts[such[0]]):
+                out[block, id(line)] = such[0]
+    return out
+
+
+def _answer(config: Config, asked: Asked, has, places, extra, blocks, near, others,
             clock: _Clock) -> Answer:
     """``extra`` None: nobody knows whether there are such lines."""
     known, extra = extra is not None, extra or []
     answer = Answer(PASSED, extra_count=len(extra))
     failed: set[int] = set()
     with_extra: set[int] = set()
+    keys = key_lines(config.source) if extra or others else set()
     for block in clock.over(blocks, 64):
         for line in has:
             if block not in places[id(line)]:
                 failed.add(block)
                 answer.missing_count += 1
                 if len(answer.missing) < SHOWN:
-                    answer.missing.append(_missing(config, asked, line, block))
+                    shown = _missing(config, asked, line, block)
+                    if (other := others.get((block, id(line)))) is not None:
+                        now = _line(config, other, keys)
+                        shown = replace(shown, now=now.line, number=now.number)
+                    answer.missing.append(shown)
     for i in clock.over(extra):
         block = near[i] if near is not None else TOP
         while block not in with_extra:   # a block in another block fails both
@@ -637,7 +694,6 @@ def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
             block = near[block]
     failed |= with_extra
     if extra:
-        keys = key_lines(config.source)
         answer.extra = [_line(config, i, keys) for i in extra[:SHOWN]]
     if near is not None:
         answer.blocks, answer.failed_blocks = len(blocks), len(failed)
@@ -648,9 +704,17 @@ def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
     return answer
 
 
-def _marks(config: Config, asked: Asked, has, places, at, extra, blocks,
+def _marks(config: Config, asked: Asked, has, places, at, extra, blocks, others,
            clock: _Clock) -> Marks:
-    """A missing line is marked at the lowest line above it that is there."""
+    """A missing line is marked at the lowest line above it that is there, and at the line
+    that has its command with another value."""
+    def mark(into: dict[int, list[int]], i: int, text: int) -> None:
+        number = config.numbers[i]
+        if number not in into and len(into) >= MARKED:
+            out.more = True
+        elif text not in (here := into.setdefault(number, [])):
+            here.append(text)
+
     out = Marks()
     numbers = list(dict.fromkeys(config.numbers[i] for i in extra[:MARKED * 2]))
     out.extra, out.more = numbers[:MARKED], len(numbers) > MARKED or len(extra) > MARKED * 2
@@ -670,6 +734,8 @@ def _marks(config: Config, asked: Asked, has, places, at, extra, blocks,
                 # Its last ones are the rule's own; those from the marked line up go.
                 n = len(line.within) - (len(above.within) + 1 if above is not None else 0)
                 out.texts.append(Shown(shown.line, shown.within[len(shown.within) - n:]))
+            if (other := others.get((block, id(line)))) is not None:
+                mark(out.other, other, known[key])
             if above is None:
                 lines = [block]
             else:
@@ -681,14 +747,8 @@ def _marks(config: Config, asked: Asked, has, places, at, extra, blocks,
             for i in lines:
                 if i == TOP:
                     out.top.append(known[key])
-                    continue
-                number = config.numbers[i]
-                if number not in out.under and len(out.under) >= MARKED:
-                    out.more = True
-                    continue
-                here = out.under.setdefault(number, [])
-                if known[key] not in here:
-                    here.append(known[key])
+                else:
+                    mark(out.under, i, known[key])
     return out
 
 
