@@ -22,6 +22,8 @@ import * as THREE from "three"
  * A port with a plug seated in it (port-plugs) has a pick volume reaching
  * out over the plug, which never takes the pointer itself: hovering or
  * right-clicking the plug is the port's pick, ahead of the body behind it.
+ *
+ * A faded cord in front of a port lets the port have the pointer.
  */
 
 /** How far behind the nearest hit (m, along the ray) a port still counts
@@ -30,6 +32,12 @@ export const PORT_PICK_SLACK_M = 0.015
 
 /** The userData flag of a port markers' hit mesh. */
 export const PORT_MARKERS_KEY = "portMarkers"
+
+/** A hit on a cord that is faded because the pointer is on the device
+ * behind it (cable-loops-3d): a port behind it goes first. */
+export interface FadedHit extends THREE.Intersection {
+  fadedCord?: boolean
+}
 
 const _m = new THREE.Matrix4()
 const _n = new THREE.Vector3()
@@ -56,7 +64,13 @@ export function portFirst<T extends THREE.Intersection>(
   dir: THREE.Vector3,
   slack = PORT_PICK_SLACK_M
 ): T[] {
-  const kept = hits.filter((h) => !isPortMarkerHit(h) || facesRay(h, dir))
+  const all = hits.filter((h) => !isPortMarkerHit(h) || facesRay(h, dir))
+  const solid = all.filter((h) => !(h as FadedHit).fadedCord)
+  if (solid.length < all.length) {
+    const first = portFirst(solid, dir, slack)
+    return first.length && isPortMarkerHit(first[0]) ? first : all
+  }
+  const kept = all
   const i = kept.findIndex(isPortMarkerHit)
   if (i <= 0) return kept
   if (kept[i].distance - kept[0].distance > slack) return kept

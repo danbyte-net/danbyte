@@ -13,3 +13,7 @@ export const CordEndsContext = createContext<CordEndStore | null>(null)
 export function useCordEnds(): CordEndStore | null {
   return useContext(CordEndsContext)
 }
+
+/** Cords end just past their boot here, so a hanging loop starts there
+ * (port-plugs, cable-loops-3d): a rack's own view with Natural cables. */
+export const ShortCordsContext = createContext(false)

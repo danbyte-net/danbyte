@@ -107,10 +107,29 @@ An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 m
 
 ### In 3D
 
-- A cable starts at the end of its plug and runs below the row of ports, so that it doesn't cover them. Cables in one manager have fixed lanes one diameter apart.
+- A cable starts at the end of its plug and runs below the row of ports, so that it doesn't cover them. Cables in one manager have a lane each. The lane comes from the cable's id and the oldest cable chooses first, so a new cable moves none of the others.
 - Without a diameter, Cat6 is 6.1 mm, fibre 3 mm, a DAC 4.5 mm and a power cord 8 mm (`floorplan3d/way-geometry.ts`).
 - From far away, the cables of a manager are one bundle.
 - A cable you follow is never thinner than about 6 pixels, and is drawn without shadow. Behind other equipment it shows faintly, so that you see that it is behind.
+
+### Natural cables {#natural-cables}
+
+With **Cable shape → Natural**, the rack's own 3D view draws near patch cables as hanging loops (`floorplan3d/cable-loops.ts`, `loop-mesh.ts` and `cable-loops-3d.tsx`).
+
+- The rack's `scene/` answer has them in `cords`: the cables with one port at each end, both in this rack. The floor plan's answer doesn't have them.
+- Drawn are cables between two ports on the front, at most 3 units apart, without a stored way. Breakout, power and rear cables are left out. A proposed way is hidden while its cable is a loop.
+- A loop is a cubic Bézier curve from boot to boot. How far it stands out comes from the kind of cable and its smallest bend. Small differences come from the cable's id, so a cable looks the same every time.
+- The oldest cable is placed first. A cable that would run through another one steps out or in, up to 20 mm. If nothing is free, it takes the place with the least contact.
+- Behind a closed front door there is less room. The loop then stands out less and hangs lower.
+- Plug models have a straight piece of cable after the boot. It is cut off in this view, so that the loop starts at the boot (`cord-tail.ts`).
+- All loops are one mesh. A faded cable is only another draw group, so nothing is built again. The pointer is tested against the lines of the cables and not their triangles.
+- Up to 600 cables get 24 pieces with 8 sides each, more get 12 pieces with 5 sides.
+
+| Cables | Place | Build the mesh | Pointer test | Triangles |
+|---:|---:|---:|---:|---:|
+| 114 | 2 ms | 3 ms | under 0.1 ms | 53,000 |
+| 500 | 7 ms | 14 ms | under 0.1 ms | 230,000 |
+| 2,000 | 30 ms | 15 ms | under 0.1 ms | 288,000 |
 
 ## Cabinets {#cabinets}
 

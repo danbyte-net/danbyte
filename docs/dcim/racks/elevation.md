@@ -39,6 +39,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
 | See the cables | **Cable routes**: **Show**, **Ghost** or **Hide** |
+| See patch cables hang | **Cable shape → Natural**, see [Cable shape](cables.md#cable-shape) |
 | Hide the transceivers and plugs | **Pluggables** |
 | Save a picture | **PNG** |
 

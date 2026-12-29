@@ -673,6 +673,11 @@ export function RackMesh({
           fill={waysFill}
           kitDrawn={!!look.kit?.model_url}
           toLocal={toLocal}
+          selectedDevice={
+            selection?.kind === "device" || selection?.kind === "port"
+              ? (selection.deviceId ?? null)
+              : null
+          }
         />
       )}
       {!dimmed &&

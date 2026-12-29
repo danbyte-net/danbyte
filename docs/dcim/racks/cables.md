@@ -81,3 +81,16 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 
 - **Fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, the usual one for its type is used.
 - Click a cable to follow it. It stays visible behind other equipment, its ends are marked **A** and **B**, and patch panels on the way have numbers. **Fit** shows all of it, and ++esc++ lets it go.
+
+### Cable shape {#cable-shape}
+
+**Cable shape** in the 3D toolbar chooses how short patch cables are drawn. Your browser keeps the choice.
+
+| Choice | |
+|---|---|
+| **Straight** | Only cables with a route are drawn |
+| **Natural** | Cables on the front between ports at most 3 units apart also hang from plug to plug |
+
+- A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
+- Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
+- **Natural** needs the 3D quality **Medium** or **High**. Power cables and cables on the rear are not drawn this way yet.

@@ -181,6 +181,33 @@ describe("managerLanes", () => {
     expect(lanes.get("c00")!.v).toBeGreaterThan(30)
   })
 
+  it("keeps every cable where it is when one is added", () => {
+    const old = cables.map((c, i) => ({ ...c, numid: i + 1 }))
+    const before = managerLanes(52, 88, "front", old)
+    // A thicker one, whatever its id sorts as.
+    const after = managerLanes(52, 88, "front", [
+      { id: "a-new", dia: 9, numid: 99 },
+      ...old,
+    ])
+    for (const [id, lane] of before) expect(after.get(id)).toEqual(lane)
+  })
+
+  it("moves only what had made way for a cable taken out", () => {
+    const old = cables.map((c, i) => ({ ...c, numid: i + 1 }))
+    const before = managerLanes(52, 88, "front", old)
+    const last = old[old.length - 1]
+    const after = managerLanes(52, 88, "front", old.slice(0, -1))
+    for (const [id, lane] of after) expect(before.get(id)).toEqual(lane)
+    expect(after.has(last.id)).toBe(false)
+  })
+
+  it("starts at the far side when cables come in from a side", () => {
+    const one = [{ id: "x", dia: 6 }]
+    expect(managerLanes(52, 88, "inner", one).get("x")!.u).toBeGreaterThan(20)
+    expect(managerLanes(52, 88, "outer", one).get("x")!.u).toBeLessThan(-20)
+    expect(managerLanes(52, 88, "rear", one).get("x")!.v).toBeLessThan(-40)
+  })
+
   it("repeats lanes in layers past the cross-section", () => {
     const many = Array.from({ length: 200 }, (_, i) => ({
       id: `m${i}`,

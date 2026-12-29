@@ -22,11 +22,17 @@ import {
 } from "@/lib/stacks-pref"
 import { stackOf } from "@/lib/stacks"
 import {
+  CABLE_SHAPE_DEFAULT,
+  CABLE_SHAPE_LABEL,
+  CABLE_SHAPES,
   CABLE_WAYS_LABEL,
   CABLE_WAYS_MODES,
+  readCableShape,
   readCableWaysMode,
+  setCableShape,
   setCableWaysFill,
   setCableWaysMode,
+  useCableShape,
   useCableWaysFill,
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
@@ -41,7 +47,12 @@ import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
-import { BarButton, BarMenuTrigger, BarToggle } from "@/components/map-toolbar"
+import {
+  BarButton,
+  BarMenuTrigger,
+  BarTip,
+  BarToggle,
+} from "@/components/map-toolbar"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,7 +87,8 @@ import { RackMesh } from "./rack-mesh"
 import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
 import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
 import { TraceStore } from "./trace-store"
-import { CordEndsContext } from "./cord-ends"
+import { CordEndsContext, ShortCordsContext } from "./cord-ends"
+import { LoopStore } from "./cable-loops"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
 import {
@@ -174,6 +186,12 @@ export function RackScene({
   )
 }
 
+/** A weak graphics card draws no hanging cords. */
+function lowQuality(): boolean {
+  const q = storedRenderQuality()
+  return q === "low" || q === "flat"
+}
+
 /** The view's cable ways (cable-ways-3d): the picked cable, for the canvas
  * and the card. */
 function WaysRoot({
@@ -185,7 +203,7 @@ function WaysRoot({
 }) {
   // The cords drawn in the rack (port-plugs publish them): a way starts at
   // its plug's tail, and a tail no way continues ends in a taper.
-  const [ways] = useState<CableWaysScene>(() => {
+  const [base] = useState<CableWaysScene>(() => {
     const store = new CableWayStore()
     if (cableId) store.select(cableId)
     return {
@@ -195,11 +213,20 @@ function WaysRoot({
       trace: new TraceStore(),
     }
   })
+  const [loops] = useState(() => new LoopStore())
+  const shape = useCableShape()
+  const natural = shape === "natural" && !lowQuality()
+  const ways = useMemo<CableWaysScene>(
+    () => ({ ...base, loops: natural ? loops : null }),
+    [base, loops, natural]
+  )
   return (
     <CordEndsContext.Provider value={ways.cords ?? null}>
-      <CableWaysContext.Provider value={ways}>
-        {children}
-      </CableWaysContext.Provider>
+      <ShortCordsContext.Provider value={natural}>
+        <CableWaysContext.Provider value={ways}>
+          {children}
+        </CableWaysContext.Provider>
+      </ShortCordsContext.Provider>
     </CordEndsContext.Provider>
   )
 }
@@ -240,6 +267,8 @@ function RackView({
   const stacksMode = useStacksMode()
   const waysMode = useCableWaysMode()
   const waysFill = useCableWaysFill()
+  const shape = useCableShape()
+  const weak = quality === "low" || quality === "flat"
   const ways = useContext(CableWaysContext)!
   const pluggables = usePluggablesMode()
   const blanks = useBlanksShown()
@@ -314,6 +343,15 @@ function RackView({
             modes={CABLE_WAYS_MODES}
             labels={CABLE_WAYS_LABEL}
             onChange={(v) => setCableWaysMode(readCableWaysMode(v))}
+          />
+          <ModeMenu
+            label="Cable shape"
+            value={weak ? "straight" : shape}
+            modes={CABLE_SHAPES}
+            labels={CABLE_SHAPE_LABEL}
+            base={CABLE_SHAPE_DEFAULT}
+            disabled={weak ? "Not with 3D quality Low or Flat" : undefined}
+            onChange={(v) => setCableShape(readCableShape(v))}
           />
           <BarToggle
             pressed={waysFill}
@@ -423,6 +461,7 @@ function RackView({
         <PickedWayCard
           store={ways.store}
           ways={rack.ways ?? []}
+          loops={ways.loops}
           className="right-2 bottom-2"
           trace={
             <>
@@ -443,25 +482,39 @@ function RackView({
   )
 }
 
-/** A Show / Ghost / Hide choice on the toolbar, muted at its default. */
+/** A choice on the toolbar (Show / Ghost / Hide), muted at its default. */
 function ModeMenu<TMode extends string>({
   label,
   value,
   modes,
   labels,
+  base = modes[0],
+  disabled,
   onChange,
 }: {
   label: string
   value: TMode
   modes: readonly TMode[]
   labels: Record<TMode, string>
+  /** The default, drawn muted. */
+  base?: TMode
+  /** Why it cannot be chosen here. */
+  disabled?: string
   onChange: (v: string) => void
 }) {
+  if (disabled)
+    return (
+      <BarTip tip={disabled}>
+        <span className="inline-flex">
+          <BarMenuTrigger disabled>{label}</BarMenuTrigger>
+        </span>
+      </BarTip>
+    )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <BarMenuTrigger
-          className={cn(value === modes[0] && "text-muted-foreground")}
+          className={cn(value === base && "text-muted-foreground")}
         >
           {label}
         </BarMenuTrigger>
