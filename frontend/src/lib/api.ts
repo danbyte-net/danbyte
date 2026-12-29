@@ -24070,6 +24070,16 @@ export interface LibraryType {
 
 export type LibrarySource = "server" | "browser" | "file"
 
+/** What a reset changes on one interface (POST /api/interfaces/reset/). */
+export interface PortResetPlan {
+  id: string
+  name: string
+  device: string
+  /** Why it can't be reset, or "". */
+  error: string
+  changes: { field: string; label: string; old: string; new: string }[]
+}
+
 /** A pack in the copy a browser read: with its zip, for the browser to get. */
 export interface OfferedPack extends LibraryPack {
   url: string

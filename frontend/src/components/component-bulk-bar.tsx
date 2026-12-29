@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
-import { Copy, Pencil, Replace, Trash2, X } from "lucide-react"
+import { Copy, Pencil, Replace, RotateCcw, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -28,6 +28,7 @@ import { Field, FormCheckbox } from "@/components/forms"
 import type { BulkFieldSpec } from "@/components/forms"
 import { Input } from "@/components/ui/input"
 import { BulkEditDialog } from "@/components/bulk-edit-dialog"
+import { PortResetDialog } from "@/components/port-reset-dialog"
 import { PendingLabel } from "@/components/pending-label"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -95,6 +96,8 @@ export interface ComponentBulkBarProps {
   /** Hide rename / clone where the endpoint has no bulk-rename / bulk-clone. */
   rename?: boolean
   clone?: boolean
+  /** Interfaces of a device: back to the values of its type. */
+  reset?: boolean
 }
 
 export function ComponentBulkBar({
@@ -108,10 +111,12 @@ export function ComponentBulkBar({
   canDelete = true,
   rename = true,
   clone = true,
+  reset = false,
 }: ComponentBulkBarProps) {
   const [editOpen, setEditOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const qc = useQueryClient()
   if (selected.length === 0) return null
@@ -158,6 +163,21 @@ export function ComponentBulkBar({
             >
               <Copy className="mr-1 h-3 w-3" /> Clone
             </Button>
+          )}
+          {reset && (
+            <OutsideSet what="Resets">
+              {(blocked) => (
+                <Button
+                  disabled={blocked}
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2"
+                  onClick={() => setResetOpen(true)}
+                >
+                  <RotateCcw className="mr-1 h-3 w-3" /> Reset
+                </Button>
+              )}
+            </OutsideSet>
           )}
           {canDelete && (
             <Button
@@ -223,6 +243,18 @@ export function ComponentBulkBar({
           onClose={() => setCloneOpen(false)}
           onDone={() => {
             setCloneOpen(false)
+            onCleared()
+          }}
+        />
+      )}
+
+      {resetOpen && (
+        <PortResetDialog
+          ports={selected}
+          invalidate={invalidate}
+          onClose={() => setResetOpen(false)}
+          onDone={() => {
+            setResetOpen(false)
             onCleared()
           }}
         />

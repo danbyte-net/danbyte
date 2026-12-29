@@ -2630,6 +2630,7 @@ function DeviceInterfacesPane({
         endpoint="/api/interfaces/"
         kindLabel="interface"
         selected={selIfaces}
+        reset
         onCleared={() => setSelIfaces([])}
         // The Uplink choice reclassifies ports, so the MAC tables reread.
         invalidate={[

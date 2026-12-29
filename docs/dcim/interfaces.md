@@ -49,6 +49,21 @@ example **Never** for a server with a bond. The interface's page says what was d
 
 Tick the rows and press **Edit**. Fields on **Keep current** don't change. See [Ports and parts](components.md#edit-many-at-once).
 
+## Reset an interface {#reset}
+
+**Reset** puts an interface back to the values of the [device type](device-catalog/components.md), like `default interface` on a switch. It is on the interface's page, and in the bar that comes up when you tick rows on the
+device's **Interfaces** tab. You first see what changes.
+
+| | |
+|---|---|
+| **From the device type** | Type, description, enabled, management only, PoE, combo group, stack port |
+| **Cleared** | Speed, duplex, MTU, 802.1Q mode, VLANs, VRF, LAG, bridge, LACP, MACsec |
+| **Stays** | Cable, IP addresses, MAC address, name, label, status, tags, custom fields, uplink |
+
+It only changes Danbyte, not the device. An interface that you added yourself isn't in the device type, so it can't be reset. The change log has the old values.
+
+You need *change* on interfaces.
+
 ## The interface's page {#the-interface-detail-page}
 
 | Tab | What it has |

@@ -6,6 +6,7 @@ import {
   Bookmark,
   Cable as CableIcon,
   Layers,
+  RotateCcw,
   TriangleAlert,
   Workflow,
 } from "lucide-react"
@@ -54,6 +55,8 @@ import {
   traceUrl,
 } from "@/components/cable-trace-path"
 import { PathRow } from "@/components/device-paths-list"
+import { OutsideSet } from "@/components/change-sets/outside-set"
+import { PortResetDialog } from "@/components/port-reset-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -153,6 +156,7 @@ function Body({ iface: i }: { iface: Interface }) {
   const { canDo } = useMe()
   const [deleting, setDeleting] = useState<Interface | null>(null)
   const [reserving, setReserving] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const goBack = useCallback(() => nav({ to: "/interfaces" }), [nav])
 
   return (
@@ -211,6 +215,20 @@ function Body({ iface: i }: { iface: Interface }) {
               canEdit={canDo("interface", "change")}
               labeled
             />
+          )}
+          {!i.virtual && canDo("interface", "change") && (
+            <OutsideSet what="Resets">
+              {(blocked) => (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={blocked}
+                  onClick={() => setResetting(true)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Reset
+                </Button>
+              )}
+            </OutsideSet>
           )}
         </>
       }
@@ -364,6 +382,20 @@ function Body({ iface: i }: { iface: Interface }) {
         onOpenChange={(o) => !o && setDeleting(null)}
         onDeleted={goBack}
       />
+      {resetting && (
+        <PortResetDialog
+          ports={[{ id: i.id, name: i.name }]}
+          invalidate={[
+            ["interface"],
+            ["interfaces"],
+            ["device-interfaces"],
+            ["interface-macs"],
+            ["interface-lag"],
+          ]}
+          onClose={() => setResetting(false)}
+          onDone={() => setResetting(false)}
+        />
+      )}
       <PortReservationDialog
         target={
           reserving
