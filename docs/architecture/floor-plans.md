@@ -339,8 +339,17 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
     - Trays that share cables share one cross-section while it fits, so a cable keeps its place into the next tray. Else each tray has its own.
     - Bends in and out of a tray take the smallest bend of the cable, else of its type, else of the plug's model, else 4 times the thickness. Where a tray turns all cables take 80 mm, so
       that they stay side by side.
-    - Leaving, the cables of a rack go over the side as a fan, one cable width apart and at most 0.4 m wide, then in a second row.
+    - Leaving, the cables of one medium for one rack go over the side in a row, one cable width apart and at most 0.4 m wide, then in a second row.
     - A tray holds what lies under its rim: 330 cables of 6.1 mm. The rest is one round bundle on top, at most 10 cm thick.
+- `tray-drop.ts` gives the way from the tray to what stands under it. Every cable follows one middle line at an offset of its own that turns with the line, so cables of a bundle don't
+  cut into each other in a bend.
+    - Where it ends (`laidEnd` in `cable-trace-3d.tsx`): the exit of the cable's way through the rack; else the rack's open entry nearest to the tray, in the roof or, from an underfloor
+      tray, in the floor; else the rear top edge of a cabinet, or the corner of an open frame. Below the roof the cable goes on to the corner it rises in. Wall boxes are entered in
+      the middle of their top.
+    - A bundle has at most 61 cables, 30 when the way down is under 350 mm. It is round, or as flat as the opening asks for.
+    - From row to bundle the cables first move away from the tray and then together along it. In that order no two meet.
+    - Up to 0.35 m aside for each metre down, the bundle goes over in two soft bends near the tray. Further, it goes down to the roof and lies along it, three cables high.
+    - The distance between two cables' middles may be up to 7 % less than their thickness while they gather on a short way.
 - The cables are cut into pieces of about 1.5 m and drawn in one mesh for each 2.5 m square of the room (`cable-tubes-3d.tsx`): round tubes near by, thinner tubes further off, and
   lines where a cable is thinner than a pixel. The nearest squares get the detail, up to 450,000 triangles for the room. In a mesh the upper layers come first, because they hide
   the ones below. The pointer is tested against the cables' middle lines.
