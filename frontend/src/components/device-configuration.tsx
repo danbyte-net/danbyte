@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { useMe } from "@/lib/use-me"
 import { configMarks } from "@/components/compliance/use-config-marks"
-import { DeviceDriftPanel } from "@/components/device-drift-panel"
+import { configState, DeviceDriftPanel } from "@/components/device-drift-panel"
 import {
   DeviceStoredConfigs,
   storedConfigs,
@@ -21,8 +21,12 @@ type Part = "oxidized" | "report" | "stored"
  * that has a configuration. */
 export function partsInOrder(checked: string, has: Set<Part>): Part[] {
   const usual: Part[] = ["oxidized", "stored", "report"]
-  const rank = (p: Part) =>
-    p === checked ? 0 : p === "report" ? 3 : has.has(p) ? 1 : 2
+  const rank = (p: Part) => {
+    if (p === checked) return 0
+    // The drift comes after the others, unless they have nothing.
+    if (p === "report") return has.has(p) && has.size === 1 ? 1 : 3
+    return has.has(p) ? 1 : 2
+  }
   return usual.sort((a, b) => rank(a) - rank(b))
 }
 
@@ -43,12 +47,18 @@ export function DeviceConfiguration({
     ...configMarks("device", deviceId),
     enabled: mayRead && canDo("compliancerule", "view"),
   })
-  const waiting = oxidized.isLoading || stored.isLoading || marks.isLoading
+  const report = useQuery({ ...configState(deviceId), enabled: mayRead })
+  const waiting =
+    oxidized.isLoading ||
+    stored.isLoading ||
+    marks.isLoading ||
+    report.isLoading
 
   // Something that couldn't be read keeps its place, with the error.
   const has = new Set<Part>()
   if (oxidized.links?.length || oxidized.isError) has.add("oxidized")
   if (stored.data?.results.length || stored.isError) has.add("stored")
+  if (report.data?.actual_config || report.isError) has.add("report")
 
   // As it was when the page opened: nothing moves while somebody reads.
   const [kept, setKept] = useState<{ id: string; checked: string }>()

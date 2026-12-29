@@ -137,6 +137,12 @@ describe("the order", () => {
       "stored",
     ])
     expect(partsInOrder("", new Set(["stored"] as const))[0]).toBe("stored")
+    expect(partsInOrder("", new Set(["report"] as const))[0]).toBe("report")
+    expect(partsInOrder("", new Set(["stored", "report"] as const))).toEqual([
+      "stored",
+      "oxidized",
+      "report",
+    ])
   })
 
   it("is the same on the page", async () => {
