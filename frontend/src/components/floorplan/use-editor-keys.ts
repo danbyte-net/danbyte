@@ -158,6 +158,12 @@ export function useEditorKeys({
         onToggleEdit?.(!canEdit)
         return
       }
+      // K: cables off and on, in both views.
+      if (bare && !e.shiftKey && !e.repeat && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        prefs.toggleCables(view3d)
+        return
+      }
       // P: the Place picker - from View too, for those who may edit.
       if (
         bare &&

@@ -11,7 +11,8 @@ export const WALK_CONTROLS: readonly { keys: string[]; does: string }[] = [
   { keys: ["Scroll"], does: "Zoom" },
   { keys: ["Middle-click"], does: "Zoom back to 1x" },
   { keys: ["Click", "E"], does: "Select" },
-  { keys: ["H"], does: "Hide or show" },
+  { keys: ["K"], does: "Cables on, off" },
+  { keys: ["H"], does: "This list on, off" },
   { keys: ["Esc"], does: "Leave" },
 ]
 
