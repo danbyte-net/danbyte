@@ -428,7 +428,8 @@ export function ComplianceRuleForm({
     setTag("")
   }, [tagsQ.data, check, tag])
 
-  const scopeExpr = fromTreeWithPaths(scope).expr
+  const scopeTree = check === "config" ? withoutEmptyPlatform(scope) : scope
+  const scopeExpr = fromTreeWithPaths(scopeTree).expr
   const conditionExpr = fromTreeWithPaths(condition).expr
 
   const body = {
@@ -817,7 +818,7 @@ export function ComplianceRuleForm({
               value={scope}
               onChange={setScope}
               types={types}
-              errors={errorMap(scope, errors.scope)}
+              errors={errorMap(scopeTree, errors.scope)}
               refs={refs}
               emptyText="Every object of the chosen types."
             />
@@ -1162,6 +1163,21 @@ const ruleOnly = (body: Record<string, unknown>) => ({
 const hasLines = (body: Record<string, unknown>) =>
   !!String(body.config_has).trim() || !!String(body.config_has_not).trim()
 
+/** The platform row that comes with the check asks nothing until it is filled in: the
+ * form says that every device is meant, and the lines can be tried right away. */
+export const withoutEmptyPlatform = (tree: TreeGroup): TreeGroup => ({
+  ...tree,
+  items: tree.items.filter(
+    (i) =>
+      !(
+        i.kind === "rule" &&
+        i.field === "platform" &&
+        (i.cmp === "in" || i.cmp === "not_in") &&
+        !i.values?.length
+      )
+  ),
+})
+
 /** Whether a scope says anything about the platform. */
 export function namesPlatform(e: ComplianceExpr | null): boolean {
   if (!e) return false
@@ -1200,7 +1216,9 @@ function PreviewStrip({
     (body.check_type !== "expression" || body.condition !== null) &&
     (body.check_type !== "uplinks" ||
       (body.uplink_roles as string[]).length > 0) &&
-    (body.check_type !== "config" || hasLines(body))
+    // Also what is asked, which runs half a second behind.
+    (body.check_type !== "config" ||
+      (hasLines(body) && hasLines(JSON.parse(debounced))))
   const q = useQuery({
     queryKey: ["compliance-preview", debounced],
     queryFn: () =>

@@ -37,6 +37,8 @@ export function FormTextarea({
           wrap: "off",
           spellCheck: false,
           autoComplete: "off",
+          // The box grows with its text, so its rows are the least it has.
+          style: { minHeight: `${rows * 1.25 + 1}rem` },
           className:
             "max-h-96 overflow-auto font-mono text-xs leading-5 md:text-xs",
         })}

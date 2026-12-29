@@ -17,7 +17,7 @@ import { RuleResult } from "@/components/columns/compliance-columns"
 import { ruleSummary } from "./compliance-shared"
 import { ConfigCheckFields, TryOnDevice, configFields } from "./config-check"
 import { ConfigState, FoundLines, asConfig } from "./config-lines"
-import { namesPlatform, suits } from "./rule-form"
+import { namesPlatform, suits, withoutEmptyPlatform } from "./rule-form"
 
 const api = vi.hoisted(() => vi.fn())
 const copied = vi.hoisted(() => vi.fn(async () => true))
@@ -172,6 +172,24 @@ describe("the fields", () => {
     expect(namesPlatform({ kind: "group", op: "and", terms: [platform] })).toBe(
       true
     )
+  })
+
+  it("doesn't ask for a platform that nobody picked", () => {
+    const row = (field: string, values: string[]) => ({
+      kind: "rule" as const,
+      id: 1,
+      field,
+      cmp: "in" as const,
+      value: "",
+      values,
+    })
+    const tree = {
+      kind: "group" as const,
+      id: 0,
+      op: "and" as const,
+      items: [row("platform", []), row("platform", ["p"]), row("role", [])],
+    }
+    expect(withoutEmptyPlatform(tree).items).toEqual(tree.items.slice(1))
   })
 
   it("is put in words", () => {
