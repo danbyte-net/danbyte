@@ -1215,13 +1215,14 @@ function laidEnd(
       ...roof,
     }
   if (rack.look?.frame === "4-post" || rack.look?.frame === "2-post")
-    // Nothing over it: straight down the corner it goes up in.
+    // Down the corner it goes up in: straight, or along the frame's side.
     return {
       at,
       key: `${tile.id}|${chanX > 0}|${end.rear}`,
       y,
       axis,
       room: [0.05, 0.1],
+      ...(rack.look.frame === "4-post" ? roof : {}),
     }
   return {
     at: flat(0, depthM / 2 - 0.04),

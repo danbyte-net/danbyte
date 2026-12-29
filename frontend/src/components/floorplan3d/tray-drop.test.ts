@@ -24,7 +24,7 @@ const entry = (key: string, y: number, surface = "top") => ({
   subkind: "brush",
   geo: { x: 0, y, z: surface === "top" ? 1997 : 0, w: 200, d: 80 },
 })
-const rack = (id: string, x: number, pathways: object[]) =>
+const rack = (id: string, x: number, pathways: object[], frame?: string) =>
   ({
     id,
     x,
@@ -40,6 +40,7 @@ const rack = (id: string, x: number, pathways: object[]) =>
       outer_width_mm: 600,
       outer_depth_mm: 1200,
       pathways,
+      look: frame ? { frame } : undefined,
       devices: [
         {
           id: `d-${id}`,
@@ -63,12 +64,13 @@ function room(
     entry("rear", 1020),
     entry("floor", 1020, "bottom"),
   ],
-  type = "cat6"
+  type = "cat6",
+  frame?: string
 ) {
   const under = gap < 0
   const scene = {
     plan: { grid_width: 20, grid_height: 20, cell_mm: 600, ceiling_mm: 5000 },
-    tiles: [rack("a", 3, pathways), rack("b", 12, pathways)],
+    tiles: [rack("a", 3, pathways, frame), rack("b", 12, pathways, frame)],
     walls: [],
     raised_floors: [],
     trays: [
@@ -187,6 +189,18 @@ describe("the way aside", () => {
         expect(p[1]).toBeGreaterThan(ROOF + DIA / 2)
         expect(p[1]).toBeLessThan(ROOF + 0.1)
       }
+    }
+  })
+
+  it("lies along the side of an open frame to the corner it goes down", () => {
+    // The ports are at the back, the tray is over the front.
+    const { drops } = room(1, 0.3, 12, [], "cat6", "4-post")
+    expect(nearest(drops.map((d) => d.slice(1)))).toBeGreaterThan(DIA * 0.93)
+    for (const d of drops) {
+      const mid = d.filter((p) => p[2] > 3.5 && p[2] < 3.9)
+      expect(mid.length).toBeGreaterThan(2)
+      for (const p of mid) expect(p[1]).toBeLessThan(ROOF + 0.12)
+      expect(d[d.length - 1][2]).toBeGreaterThan(3 + 1.1)
     }
   })
 

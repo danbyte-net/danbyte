@@ -344,7 +344,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - `tray-drop.ts` gives the way from the tray to what stands under it. Every cable follows one middle line at an offset of its own that turns with the line, so cables of a bundle don't
   cut into each other in a bend.
     - Where it ends (`laidEnd` in `cable-trace-3d.tsx`): the exit of the cable's way through the rack; else the rack's open entry nearest to the tray, in the roof or, from an underfloor
-      tray, in the floor; else the rear top edge of a cabinet, or the corner of an open frame. Below the roof the cable goes on to the corner it rises in. Wall boxes are entered in
+      tray, in the floor; else the rear top edge of a cabinet, or the corner of an open frame, along its top rail when that is not under the tray. Below the roof the cable goes on to the corner it rises in. Wall boxes are entered in
       the middle of their top.
     - A bundle has at most 61 cables, 30 when the way down is under 350 mm. It is round, or as flat as the opening asks for.
     - From row to bundle the cables first move away from the tray and then together along it. In that order no two meet.
