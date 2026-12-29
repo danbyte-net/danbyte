@@ -69,7 +69,8 @@ const ease = (rate: number, dt: number, reduced: boolean) =>
  *   racks and cabinets (walk-math). Page Up / Down is a ladder. The wheel
  *   zooms as binoculars do, a middle click ends that.
  * - A click or E picks what is under the cross. When that opened a card or panel,
- *   the mouse is let go for its panel; a click in the room walks on.
+ *   the mouse is let go for its panel; a click in the room walks on. A
+ *   right-click lets it go, and takes it back, at any time.
  *
  * It holds everything in refs and draws only while something moves. The
  * scene's own picking runs on a click and once when the view comes to rest,
@@ -200,15 +201,19 @@ export function WalkRig({
         )
       aiming = false
     }
+    /** Give the mouse back without ending the walk. */
+    const letGo = () => {
+      lock = "let-go"
+      m.keys.clear()
+      doc.exitPointerLock()
+    }
     /** Pick what is under the cross. */
     const pick = () => {
       send(["pointerdown", "pointerup", "click"])
       // Its panel or card needs the mouse.
       window.setTimeout(() => {
         if (!view.held || !view.card || !locked()) return
-        lock = "let-go"
-        m.keys.clear()
-        doc.exitPointerLock()
+        letGo()
       }, 60)
     }
 
@@ -256,7 +261,12 @@ export function WalkRig({
         m.zoomTo = 1
         invalidate()
       }
-      // A right-click has no menu here: the hands are on the keys.
+      // A right-click has no menu here: it lets the mouse go, to reach a
+      // panel or a button, and takes it back.
+      if (e.button === 2) {
+        if (locked()) letGo()
+        else if (lock === "let-go") ask()
+      }
       if (e.button !== 0) {
         e.stopPropagation()
         return
@@ -288,6 +298,7 @@ export function WalkRig({
       }
     }
     const onDouble = (e: MouseEvent) => e.stopPropagation()
+    const onContextMenu = (e: MouseEvent) => e.preventDefault()
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       e.stopPropagation()
@@ -330,6 +341,7 @@ export function WalkRig({
     el.addEventListener("pointerup", onUp, true)
     el.addEventListener("click", onClick, true)
     el.addEventListener("dblclick", onDouble, true)
+    el.addEventListener("contextmenu", onContextMenu, true)
     el.addEventListener("wheel", onWheel, { capture: true, passive: false })
     window.addEventListener("keydown", onKeyDown, true)
     window.addEventListener("keyup", onKeyUp, true)
@@ -343,6 +355,7 @@ export function WalkRig({
       el.removeEventListener("pointerup", onUp, true)
       el.removeEventListener("click", onClick, true)
       el.removeEventListener("dblclick", onDouble, true)
+      el.removeEventListener("contextmenu", onContextMenu, true)
       el.removeEventListener("wheel", onWheel, true)
       window.removeEventListener("keydown", onKeyDown, true)
       window.removeEventListener("keyup", onKeyUp, true)

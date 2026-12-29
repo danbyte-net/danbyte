@@ -132915,8 +132915,14 @@ components:
           minimum: 1
         kind:
           $ref: '#/components/schemas/Kind929Enum'
+        location_id:
+          type: string
+          format: uuid
+          nullable: true
+          readOnly: true
       required:
       - id
+      - location_id
       - name
       - numid
       - stack_name

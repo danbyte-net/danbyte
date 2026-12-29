@@ -93,6 +93,9 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 | **Straight** | Only cables with a route are drawn |
 
 - A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
+- A cable with a route through a horizontal cable manager lies in it: from the port into the nearest free opening, along the channel beside the others, and out at the end or through another opening. This needs a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where its openings are.
+- A cable that finds no room in the manager passes in front of it. Click the manager to see how full it is.
+- A route from the front to the rear through a brush panel goes through the brush.
 - Cables of one bundle hang side by side in the order of their ports and make way for each other. In a rack with many cables you may see them move apart once, just after they appear.
 - Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
 - Select a port to see its cable from end to end. With **Pluggables → Ghost** all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.

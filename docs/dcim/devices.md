@@ -62,7 +62,7 @@ Hiding a field keeps what is filled in. For something else, add a
 For what stands in no rack or cabinet, for example an access point or a camera.
 
 1. On the device's form, set **Mounting** to **Room**. It opens there by itself when the role has a **Default mounting**.
-2. Pick a **Floor plan** of the device's site, and **Floor**, **Wall**, **Ceiling** or **Tray**.
+2. Pick a **Floor plan** of the device's site, and **Floor**, **Wall**, **Ceiling** or **Tray**. The plans of the device's **Location** come first.
 3. Press **Save and place on plan**. The floor plan opens.
 4. Click where the device goes, and save the plan.
 
@@ -71,6 +71,12 @@ If you press ++esc++ or leave the plan first, the device is saved but not placed
 When the device is on a floor plan, the same tab shows the plan and how the device
 [is mounted there](../features/floor-plans/equipment.md#mounting). You change it here or on the plan. You need *change* on floor plans,
 otherwise you can only read it.
+
+With **Tray**, the list has the trays in the device's **Room**, or in its **Location** when no room is set. A tray that only passes through counts too.
+
+- When the room isn't drawn on the plan, the list has the trays of the location.
+- For the others, open the list and press **Show all trays on this plan**.
+- When the device is on several plans, each tray shows its plan. Picking one changes the mounting on that plan.
 
 A device is in one place. Picking a floor plan takes it out of its rack or cabinet when you save, and putting it in a rack or cabinet takes
 it off the floor plan.

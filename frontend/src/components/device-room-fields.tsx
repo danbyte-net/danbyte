@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -12,6 +12,7 @@ import type {
   FloorPlanTile,
   FloorPlanTray,
   FloorTileMount,
+  LocationPickerOption,
 } from "@/lib/api"
 import { objCan, useMe } from "@/lib/use-me"
 import { Field, FormCombobox, useFieldErrors } from "@/components/forms"
@@ -26,7 +27,17 @@ import type { Mounting } from "@/components/floorplan/mounting"
 import {
   MountButtons,
   MountingFields,
+  nearestFirst,
 } from "@/components/floorplan/mounting-fields"
+import type { TrayChoice } from "@/components/floorplan/mounting-fields"
+import {
+  lineInArea,
+  locationsAbove,
+  locationsBelow,
+  whereOnPlans,
+} from "@/components/floorplan/tray-scope"
+import type { WhereScope } from "@/components/floorplan/tray-scope"
+import { useSiteRooms } from "@/components/room-field"
 
 /** The mounting was refused: the fields show why, and nothing is saved. */
 export class MountRefused extends Error {}
@@ -37,6 +48,7 @@ interface PlanOption {
   name: string
   stack_name: string | null
   kind?: string
+  location_id: string | null
 }
 
 const planName = (p: { name: string; stack_name?: string | null }) =>
@@ -203,49 +215,158 @@ export function useRoomMounting({
 
 export type RoomMounting = ReturnType<typeof useRoomMounting>
 
+/** The room and location picked on the form, as the plans are matched with
+ * them. */
+function useWhere(
+  siteId: string | null,
+  locationId: string | null,
+  roomId: string | null,
+  locations: readonly LocationPickerOption[]
+): WhereScope {
+  const rooms = useSiteRooms(locationId || roomId ? siteId : null)
+  return useMemo(() => {
+    const all = rooms.data?.results ?? []
+    const locationIds = locationsBelow(locationId, locations)
+    return {
+      room: all.find((r) => r.id === roomId) ?? null,
+      location: locations.find((l) => l.id === locationId) ?? null,
+      locationIds,
+      aboveIds: locationsAbove(locationId, locations),
+      roomIds: new Set(
+        all.filter((r) => locationIds.has(r.location_id)).map((r) => r.id)
+      ),
+    }
+  }, [rooms.data, locations, locationId, roomId])
+}
+
 export function DeviceRoomFields({
   room,
   siteName,
+  locationId,
+  roomId,
+  locations,
   onPickPlan,
 }: {
   room: RoomMounting
   siteName?: string
+  /** What the form says: only trays of there are offered. */
+  locationId: string | null
+  roomId: string | null
+  /** The site's locations. */
+  locations: readonly LocationPickerOption[]
   /** A plan is picked: it is in no rack or cabinet any more. */
   onPickPlan: (id: string | null) => void
 }) {
+  const where = useWhere(room.siteId, locationId, roomId, locations)
   if (!room.canView) return <Line>You may not view floor plans.</Line>
   if (room.device && room.query.isError)
     return <QueryError error={room.query.error} />
   if (room.device && room.query.isLoading) return <Loading />
-  if (room.shown) return <PlacedFields room={room} tile={room.shown} />
-  return <PlaceFields room={room} siteName={siteName} onPickPlan={onPickPlan} />
+  if (room.shown)
+    return <PlacedFields room={room} tile={room.shown} where={where} />
+  return (
+    <PlaceFields
+      room={room}
+      siteName={siteName}
+      where={where}
+      onPickPlan={onPickPlan}
+    />
+  )
+}
+
+/** One plan the device is on: its tile as this form has it, and its trays,
+ * the nearest first. */
+interface PlacedOn {
+  tile: FloorPlanTile
+  plan: FloorPlan
+  contents: FloorPlanContents
+  trays: (FloorPlanTray & TrayChoice)[]
+}
+
+function placedOn(
+  loaded: Omit<PlacedOn, "trays">[],
+  drafts: RoomMounting["drafts"],
+  where: WhereScope
+): PlacedOn[] {
+  const scope = whereOnPlans(
+    where,
+    loaded.map(({ plan, contents }) => ({
+      locationId: plan.location?.id ?? null,
+      areas: contents.areas,
+    }))
+  )
+  return loaded.map(({ tile, plan, contents }, i) => {
+    const saved = contents.tiles.find((t) => t.id === tile.id) ?? tile
+    const now = { ...saved, ...drafts[tile.id] }
+    const part = scope?.parts[i] ?? "all"
+    return {
+      tile: now,
+      plan,
+      contents,
+      trays: nearestFirst(contents.trays, [
+        now.x + now.width / 2,
+        now.y + now.height / 2,
+      ]).map((t) => ({
+        ...t,
+        plan:
+          loaded.length > 1
+            ? planName({ name: plan.name, stack_name: plan.stack?.name })
+            : undefined,
+        outside:
+          part === "all" || part.some((a) => lineInArea(t.points, a))
+            ? undefined
+            : scope?.name,
+      })),
+    }
+  })
 }
 
 /** The plan it is on, and its mounting there. */
 function PlacedFields({
   room,
   tile,
+  where,
 }: {
   room: RoomMounting
   tile: FloorPlanTile
+  where: WhereScope
 }) {
   const planId = tile.floor_plan!.id
-  const plan = useQuery({
-    queryKey: ["floor-plan", planId],
-    queryFn: () => api<FloorPlan>(`/api/floor-plans/${planId}/`),
+  // All its plans: the trays of each are offered.
+  const plans = useQueries({
+    queries: room.tiles.map(({ floor_plan }) => ({
+      queryKey: ["floor-plan", floor_plan!.id],
+      queryFn: () => api<FloorPlan>(`/api/floor-plans/${floor_plan!.id}/`),
+    })),
   })
-  const contents = useQuery({
-    queryKey: floorPlanContentsKey(planId),
-    queryFn: () =>
-      api<FloorPlanContents>(`/api/floor-plans/${planId}/contents/`),
+  const rows = useQueries({
+    queries: room.tiles.map(({ floor_plan }) => ({
+      queryKey: floorPlanContentsKey(floor_plan!.id),
+      queryFn: () =>
+        api<FloorPlanContents>(`/api/floor-plans/${floor_plan!.id}/contents/`),
+    })),
   })
+  const at = room.tiles.findIndex((t) => t.id === tile.id)
+  const plan = plans[at]
+  const contents = rows[at]
   const inSet = useWhyWrite("POST /api/floor-plans/{}/bulk/")
   const err = plan.error ?? contents.error
   if (err) return <QueryError error={err} />
   if (!plan.data || !contents.data) return <Loading />
-  const { trays, walls, raised_floors, tiles } = contents.data
-  const saved = tiles.find((t) => t.id === tile.id) ?? tile
-  const now = { ...saved, ...room.drafts[tile.id] }
+  const { trays, raised_floors } = contents.data
+  const all = placedOn(
+    room.tiles.flatMap((t, i) => {
+      const [p, c] = [plans[i].data, rows[i].data]
+      return p && c ? [{ tile: t, plan: p, contents: c }] : []
+    }),
+    room.drafts,
+    where
+  )
+  const here = all.find((p) => p.tile.id === tile.id)!
+  // On a plan that can't be changed no tray can be picked.
+  const others = all.filter(
+    (p) => p !== here && objCan(p.plan, "change", room.canChange)
+  )
   const why = room.leaves
     ? `Saving puts it in ${room.leaves} and takes it off this plan.`
     : (room.cantPlace ??
@@ -254,11 +375,29 @@ function PlacedFields({
         ? null
         : "You may not change this floor plan."))
   const change = (_ids: string[], c: Mounting) => {
-    const patch = mountChange(now, c, { plan: plan.data, trays, walls, tiles })
+    // A tray of another of its plans: mounted there, on that plan's tile.
+    const other = others.find((o) => o.trays.some((t) => t.id === c.mount_tray))
+    const on = other ?? here
+    if (other) {
+      room.setShownId(other.tile.id)
+      if (other.tile.mount !== "tray") c = { mount: "tray", ...c }
+    }
+    // Tray without saying which: the nearest one of the room.
+    const inside = on.trays.filter((t) => !t.outside)
+    const offered = c.mount === "tray" && !c.mount_tray && inside.length
+    const patch = mountChange(on.tile, c, {
+      plan: on.plan,
+      trays: offered ? inside : on.contents.trays,
+      walls: on.contents.walls,
+      tiles: on.contents.tiles,
+    })
     if (patch === "blocked")
       toast.error("Another tile stands on the floor there.")
     else if (patch)
-      room.setDrafts((d) => ({ ...d, [tile.id]: { ...d[tile.id], ...patch } }))
+      room.setDrafts((d) => ({
+        ...d,
+        [on.tile.id]: { ...d[on.tile.id], ...patch },
+      }))
   }
   return (
     <>
@@ -291,13 +430,14 @@ function PlacedFields({
         </p>
       </Field>
       <MountingFields
-        tiles={[now]}
+        tiles={[here.tile]}
         target={{
           ceilingMm: plan.data.ceiling_mm,
           trays,
           areas: raised_floors,
         }}
         onChange={change}
+        trayChoices={[here, ...others].flatMap((p) => p.trays)}
         errors={room.errors}
         disabled={!!why}
       />
@@ -310,10 +450,12 @@ function PlacedFields({
 function PlaceFields({
   room,
   siteName,
+  where,
   onPickPlan,
 }: {
   room: RoomMounting
   siteName?: string
+  where: WhereScope
   onPickPlan: (id: string | null) => void
 }) {
   const { canDo } = useMe()
@@ -341,6 +483,11 @@ function PlaceFields({
   if (!plans.data) return <Loading />
   // A live view shows another plan: place it on that one.
   const options = plans.data.results.filter((p) => p.kind !== "view")
+  // Plans of the location picked come first.
+  const near = options.filter(
+    (p) => p.location_id && where.locationIds.has(p.location_id)
+  )
+  const far = options.filter((p) => !near.includes(p))
   if (!options.length)
     return (
       <Line>
@@ -364,7 +511,15 @@ function PlaceFields({
         value={planId}
         onChange={onPickPlan}
         noneLabel="Not on a floor plan"
-        options={options.map((p) => ({ value: p.id, label: planName(p) }))}
+        options={[...near, ...far].map((p) => ({
+          value: p.id,
+          label: planName(p),
+          group: !near.length
+            ? undefined
+            : near.includes(p)
+              ? where.location?.name
+              : `Others in ${siteName ?? "the site"}`,
+        }))}
         placeholder="Select a floor plan…"
         searchPlaceholder="Search floor plans…"
         emptyText="No floor plans."
