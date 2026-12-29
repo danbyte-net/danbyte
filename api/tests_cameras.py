@@ -135,7 +135,7 @@ class ModelTests(SimpleTestCase):
     def test_what_a_view_gets(self):
         dt = DeviceType(name="Dome", camera=LENS, model_3d="x.glb")
         self.assertEqual(camera_doc(dt, None), {
-            "bounds": None, "joints": [], "lenses": [{
+            "bounds": None, "fit": "auto", "joints": [], "lenses": [{
                 "name": "1", "h": 130, "v": 72, "h_tele": None, "v_tele": None,
                 "p": None, "n": None, "u": None}]})
         dt.model_anchors = anchors_of(dome())[0]
