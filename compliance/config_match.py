@@ -11,6 +11,9 @@ Text in, answer out: nothing here reads the database.
   :attr:`Asked.block`). As a line that must *not* be there it is looked for at every
   level, so a line that is only found deeper is never missed.
 * What fits a line that must be there is never one that must go.
+* Junos is read as ``set`` lines, whichever form it and the rule are in
+  (:mod:`compliance.config_junos`). There a line also fits when the configuration says
+  more after it: ``set system services ssh`` is there when ssh has options.
 * Comments, empty lines and the text of a banner are no configuration.
 
 ``PASSED`` is only said of a text that was read to its end. Everything else is
@@ -31,6 +34,8 @@ from dataclasses import dataclass, field
 from core.config_secrets import MASK, key_lines, mask_line, secret_lines
 from danbyte_checks import patterns
 
+from . import config_junos
+
 PASSED, FAILED, UNKNOWN = "passed", "failed", "unknown"
 
 #: Why nobody knows.
@@ -42,6 +47,9 @@ NO_BLOCK_WITH = "no_block_with"   # none of them has that line
 SLOW = "slow"
 PATTERN = "pattern"          # not a pattern any more
 NOTHING = "nothing"          # the rule asks nothing
+OTHER_FORM = "other_form"    # one is Junos and the other isn't
+JUNOS_BLOCKS = "junos_blocks"     # blocks can't be looked at there yet
+GROUPS = "groups"            # a Junos group with <*> may say it
 
 #: Bytes of a configuration.
 MAX_SIZE = 2 * 1024 * 1024
@@ -129,7 +137,12 @@ class Config:
         self.texts: list[str] = []
         self.parents: list[int] = []
         self.numbers: list[int] = []
+        #: Numbers of the lines the device itself marked as secret.
         self.marked: set[int] = set()
+        self.junos = False
+        #: What applied groups say, and which line says it; the parts where one has <*>.
+        self.groups: Config | None = None
+        self.wild: set[str] = set()
         self._sorted: list[str] | None = None
 
     def add(self, text: str, parent: int, number: int) -> int:
@@ -165,11 +178,34 @@ def read(text: str) -> Config:
     # Not splitlines(): that also ends a line at a form feed, and the numbers shift.
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     config = Config(text)
-    _indented(config, lines)
+    if form := config_junos.form_of(lines):
+        _junos(config, text if form == "braces" else lines, form)
+    else:
+        _indented(config, lines)
     if not config.texts:
         raise Unread(EMPTY)
     config.index()
     return config
+
+
+def _junos(config: Config, source, form: str) -> None:
+    convert = config_junos.from_braces if form == "braces" else config_junos.from_set
+    try:
+        found, config.marked = convert(source)
+    except config_junos.Broken:
+        raise Unread(BROKEN) from None
+    except config_junos.TooMuch:
+        raise Unread(TOO_LARGE) from None
+    config.junos = True
+    for number, line in found:
+        config.add(line, TOP, number)
+    says, config.wild = config_junos.from_groups(config.texts)
+    if says:
+        config.groups = Config("")
+        config.groups.junos = True
+        for i, line in says.items():
+            config.groups.add(line, TOP, i)
+        config.groups.index()
 
 
 def _is_comment(bare: str) -> bool:
@@ -245,6 +281,9 @@ class _Same:
         self.text = text
 
     def among(self, config: Config, clock: _Clock):
+        if config.junos:
+            n = len(self.text)
+            return [t for t in clock.over(_starting(config, self.text)) if t[n:n + 1] in ("", " ")]
         return [self.text] if self.text in config.where else []
 
 
@@ -253,6 +292,7 @@ class _Star:
     text makes it go back."""
 
     def __init__(self, text: str):
+        self.text = text
         self.head, *middle, self.tail = text.split("*")
         self.middle = [part for part in middle if part]
         self.least = len(self.head) + len(self.tail)
@@ -270,7 +310,9 @@ class _Star:
         return True
 
     def among(self, config: Config, clock: _Clock):
-        return [t for t in clock.over(_starting(config, self.head)) if self.fits(t)]
+        more = _Star(f"{self.text} *") if config.junos and self.tail else None
+        return [t for t in clock.over(_starting(config, self.head))
+                if self.fits(t) or more is not None and more.fits(t)]
 
 
 class _Pattern:
@@ -311,6 +353,8 @@ class _Wanted:
     leaf: bool = True
     #: The lines of the configuration that fit, wherever they are.
     fits: list[int] = field(default_factory=list)
+    #: And those of an applied group that say it.
+    grouped: list[int] = field(default_factory=list)
 
     @property
     def within(self) -> tuple[str, ...]:
@@ -348,6 +392,49 @@ def _split(text: str) -> list[str]:
     return (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
+def _asked_of(config: Config, text: str, asked: Asked) -> list[_Wanted]:
+    """The lines of one box in the form ``config`` has. A rule for another form is
+    :class:`Unread`: its lines are never there, which says nothing."""
+    lines = lines_of(text)
+    if not lines or config.junos and asked.regex:
+        if lines and not all(_for_junos(line.text) for line in lines):
+            raise Unread(OTHER_FORM)
+        return lines
+    raw = _split(text)
+    form = _rule_form(raw)
+    if not config.junos:
+        no_set = next(_starting(config, "set "), None) is None
+        if form == "set" and not asked.block.strip() and no_set \
+                or form == "braces" and not any(t[-1] == ";" for t in config.where):
+            raise Unread(OTHER_FORM)
+        return lines
+    if not form:
+        raise Unread(OTHER_FORM)
+    try:
+        found, _marked = config_junos.from_braces(text) if form == "braces" \
+            else config_junos.from_set(raw, whole=False)
+    except (config_junos.Broken, config_junos.TooMuch):
+        raise Unread(OTHER_FORM) from None
+    return [_Wanted(line, None, n) for line, n in {t: n for n, t in found}.items()]
+
+
+def _rule_form(raw: list[str]) -> str:
+    """:func:`config_junos.form_of` for the few lines of a rule."""
+    bare = [" ".join(line.split()) for line in raw if not _is_comment(line.strip())]
+    if all(line.split(" ")[0] in config_junos.VERBS for line in bare):
+        return "set"
+    return "braces" if any(_ends_statement(line) for line in bare) else ""
+
+
+def _ends_statement(line: str) -> bool:
+    return line.split("##")[0].rstrip().endswith(";") or "; }" in line
+
+
+def _for_junos(pattern: str) -> bool:
+    start = pattern.lstrip("^(?:")
+    return start.startswith((*config_junos.VERBS, ".", "\\", "["))
+
+
 # ─── judging ─────────────────────────────────────────────────────────────────
 
 
@@ -376,18 +463,33 @@ def judge_read(config: Config, asked: Asked, *, limit: float = LIMIT,
 
 
 def _judge(config: Config, asked: Asked, clock: _Clock) -> Answer:
-    has, has_not = lines_of(asked.has), lines_of(asked.has_not)
+    has = _asked_of(config, asked.has, asked)
+    has_not = _asked_of(config, asked.has_not, asked)
     if not has and not has_not:
         return Answer(UNKNOWN, NOTHING)
+    if config.junos and asked.block.strip():
+        return Answer(UNKNOWN, JUNOS_BLOCKS)
     blocks = _blocks(config, asked, clock)
     near = _nearest(config, set(blocks)) if asked.block.strip() else None
     for line in (*has, *has_not):
         # Lines with others under them are never patterns: see problems().
-        for t in _matcher(line.text, asked.regex and line.leaf).among(config, clock):
+        matcher = _matcher(line.text, asked.regex and line.leaf)
+        for t in matcher.among(config, clock):
             line.fits += config.where[t]
+        if groups := config.groups:
+            for t in matcher.among(groups, clock):
+                line.grouped += [groups.numbers[i] for i in groups.where[t]]
     places, wanted = _found(config, has, blocks, clock)
     extra = _extra(config, has_not, near, wanted, clock)
+    if config.wild and not extra and any(
+            asked.regex or _may_be_wild(line.text, config.wild) for line in has_not):
+        extra = None
     return _answer(config, asked, has, places, extra, blocks, near, clock)
+
+
+def _may_be_wild(line: str, wild: set[str]) -> bool:
+    part = (line.split(" ") + [""])[1]
+    return part in wild or "*" in part
 
 
 def _blocks(config: Config, asked: Asked, clock: _Clock) -> list[int]:
@@ -441,6 +543,7 @@ def _found(config: Config, has: list[_Wanted], blocks: list[int], clock: _Clock)
         places[id(line)] = set(here.values())
         # Written without a line above it, it is fine everywhere.
         wanted.update(line.fits if line.parent is None else here)
+        wanted.update(line.grouped)
     return places, wanted
 
 
@@ -452,7 +555,7 @@ def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
     for line in has_not:
         above = at[id(line.parent)] if line.parent else None
         here = {
-            i for i in clock.over(line.fits)
+            i for i in clock.over([*line.fits, *line.grouped])
             if (near is None or near[i] != TOP if above is None else config.parents[i] in above)}
         at[id(line)] = here
         if line.leaf:
@@ -462,6 +565,8 @@ def _extra(config: Config, has_not: list[_Wanted], near, wanted: set[int],
 
 def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
             clock: _Clock) -> Answer:
+    """``extra`` None: nobody knows whether there are such lines."""
+    known, extra = extra is not None, extra or []
     answer = Answer(PASSED, extra_count=len(extra))
     failed: set[int] = set()
     with_extra: set[int] = set()
@@ -487,6 +592,8 @@ def _answer(config: Config, asked: Asked, has, places, extra, blocks, near,
         answer.blocks, answer.failed_blocks = len(blocks), len(failed)
     if answer.missing_count or answer.extra_count:
         answer.state = FAILED
+    elif not known:
+        answer.state, answer.why = UNKNOWN, GROUPS
     return answer
 
 
@@ -555,6 +662,14 @@ def problems(asked: Asked) -> dict[str, list[str]]:
         for n in secret_lines(text, regex=asked.regex, parents=above):
             say(name, (SECRET_PATTERN if asked.regex else SECRET).format(n=n))
         lines = lines_of(text)
+        if not asked.regex and _rule_form(raw) == "braces" and lines:
+            if "inactive:" in text:
+                say(name, "Leave out what is inactive.")
+            try:
+                config_junos.from_braces(text)
+            except (config_junos.Broken, config_junos.TooMuch):
+                say(name, "The braces don't match. Paste from the top level, such as "
+                          "system { … }.")
         any_line = any_line or bool(lines)
         for line in lines:
             if problem := _problem(line, asked, deadline):

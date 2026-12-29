@@ -325,9 +325,8 @@ class TimeTests(SimpleTestCase):
             for rule, asked in self.rules.items():
                 with self.subTest(text=name, rule=rule):
                     started = time.monotonic()
-                    answer = judge(text, asked)
-                    took = time.monotonic() - started
-                    self.assertLess(took, 20, answer.why)
+                    answer = judge(text, asked, limit=0.5)
+                    self.assertLess(time.monotonic() - started, 10, answer.why)
 
 
 class RuleTests(SimpleTestCase):
