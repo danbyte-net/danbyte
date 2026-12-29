@@ -132081,6 +132081,11 @@ components:
           readOnly: true
         custom_fields:
           description: User-defined custom fields
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -132104,6 +132109,7 @@ components:
       - map_visible
       - name
       - numid
+      - permissions
       - site
       - snapshot
       - stack

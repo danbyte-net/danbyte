@@ -10,7 +10,6 @@ import type {
   FloorPlanBulkResult,
   FloorPlanConflict,
   FloorPlanLabelWritePayload,
-  FloorPlanPlaceable,
   FloorPlanTile,
   FloorPlanTileWritePayload,
   FloorTileDisplay,
@@ -31,6 +30,7 @@ import {
   placedOnFloor,
   placementRects,
 } from "./placement"
+import type { PlaceRow } from "./placement"
 import { moveSelection, rotateSelection } from "./selection"
 import { shapesOf, tileAnglePatch } from "./shapes"
 import type { PlanShape, Pt } from "./shapes"
@@ -348,14 +348,14 @@ export function useTileEdits({
    * skipped. Answers the tiles placed or moved. */
   const placeRows = useCallback(
     (
-      rows: FloorPlanPlaceable[],
+      rows: PlaceRow[],
       at: Pt,
       { move = false }: { move?: boolean } = {}
     ): EditTile[] => {
       if (!plan || !rows.length) return []
       const onFloor = placedOnFloor(tiles)
       const seen = new Set<string>()
-      const fresh: FloorPlanPlaceable[] = []
+      const fresh: PlaceRow[] = []
       const there: string[] = []
       for (const row of rows) {
         const key = placeKey(row.kind, row.id)
@@ -392,6 +392,19 @@ export function useTileEdits({
           free ? topZ + 1 + i : 0
         )
       )
+      // One whose mounting was picked on its form goes on the nearest tray,
+      // or turns its front away from the wall.
+      const { trays, walls } = structureLists(draft.structure)
+      placed.forEach((t, i) => {
+        const mount = fresh[i].mount
+        if (mount !== "tray" && mount !== "wall") return
+        const patch = mountChange(t, { mount }, { plan, trays, walls, tiles })
+        if (patch && patch !== "blocked") placed[i] = { ...t, ...patch }
+        else {
+          placed[i] = { ...t, ...mountPatch(t, "floor") }
+          toast.info("No tray to mount it on.")
+        }
+      })
       if (placed.length < fresh.length)
         toast.error("No room left on the plan for all of them.")
       if (!placed.length) return []
@@ -405,7 +418,7 @@ export function useTileEdits({
       setSelectedId(placed.length === 1 ? placed[0].id : null)
       return placed
     },
-    [plan, tiles, free, changeTile]
+    [plan, tiles, free, changeTile, draft.structure]
   )
 
   /** Bring a free tile in front of every other (+1) or behind them (-1). */

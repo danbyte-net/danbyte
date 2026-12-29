@@ -3168,6 +3168,8 @@ export interface DeviceRoleOption {
   name: string
   slug: string
   color: string
+  /** How a device of the role is mounted on a floor plan; "" on the floor. */
+  default_mount?: DefaultMount
   /** Local to this site under enhanced site separation; null = global. */
   owning_site?: { id: string; name: string } | null
 }
@@ -17145,6 +17147,8 @@ export interface FloorPlanTile extends CameraAim {
     id: string
     name: string
     grid_width: number
+    /** The floor plan (stack) this is a floor of. */
+    stack_name?: string | null
     grid_height: number
   }
   x: number
@@ -17577,6 +17581,8 @@ export interface FloorPlan {
   /** The box of the Site map the grid spans, for a plan made from it. */
   geo?: FloorPlanGeo | null
   tags: Tag[]
+  /** What the reader may do to this plan. */
+  permissions?: ObjectPerms
   custom_fields: Record<string, unknown>
   created_at: string
   updated_at: string

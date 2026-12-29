@@ -25,8 +25,9 @@ export function gridLineStep(pxPerCell: number): number {
 
 /** A normalized palette entry - a FloorTileType or a DeviceRole. */
 export interface PaletteEntry {
-  key: string // "tt:<id>" | "role:<id>"
-  kind: "tile_type" | "role"
+  key: string // "tt:<id>" | "role:<id>" | "place:<id>"
+  /** "object": a device in hand (use-place-in-hand.ts), not of the palette. */
+  kind: "tile_type" | "role" | "object"
   id: string
   name: string
   color: string
@@ -36,7 +37,7 @@ export interface PaletteEntry {
   isZone: boolean
   hasFov: boolean
   /** How a new tile of it is mounted; "" on the floor. */
-  defaultMount?: DefaultMount
+  defaultMount?: DefaultMount | "tray"
 }
 
 export function tileName(t: FloorPlanTile): string {

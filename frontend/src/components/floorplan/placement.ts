@@ -4,6 +4,7 @@ import type {
   FloorPlanPlaceable,
   FloorPlanRoomRef,
   FloorPlanTile,
+  FloorTileMount,
 } from "@/lib/api"
 
 import { findCollision, tilesCollide } from "./canvas-geometry"
@@ -204,17 +205,21 @@ export function fitToSizeRect(
   }
 }
 
-/** The mounting a device's role suggests for its new tile; nothing for a
- * device that stands, a rack or a cabinet. */
-function defaultMounting(row: FloorPlanPlaceable) {
-  const mount = row.kind === "device" ? row.role?.default_mount : ""
-  return mount ? mountPatch({}, mount) : {}
+/** A row to place, with the mounting picked for it on the device's form. */
+export type PlaceRow = FloorPlanPlaceable & { mount?: FloorTileMount }
+
+/** The mounting a device's new tile gets: the one picked for it, else what
+ * its role suggests; nothing for a device that stands, a rack or a cabinet. */
+function defaultMounting(row: PlaceRow) {
+  const mount =
+    row.kind === "device" ? (row.mount ?? row.role?.default_mount) : ""
+  return mount && mount !== "floor" ? mountPatch({}, mount) : {}
 }
 
 /** A new tile linked to the row's object - no tile type: it draws in the
  * object's role colour and icon. */
 export function linkedTile(
-  row: FloorPlanPlaceable,
+  row: PlaceRow,
   rect: { x: number; y: number; width: number; height: number },
   id: string,
   display: "icon" | "photo",
@@ -264,7 +269,7 @@ export function linkedTile(
  * on it. Rows with no room left are left out.
  */
 export function placementRects(
-  rows: FloorPlanPlaceable[],
+  rows: PlaceRow[],
   at: Pt,
   plan: Pick<
     FloorPlan,
@@ -272,7 +277,7 @@ export function placementRects(
   >,
   tiles: FloorPlanTile[]
 ): {
-  row: FloorPlanPlaceable
+  row: PlaceRow
   x: number
   y: number
   width: number

@@ -12,6 +12,7 @@ import type {
   FloorPlanCrop,
   FloorPlanPlaceable,
   FloorPlanTile,
+  FloorTileMount,
 } from "@/lib/api"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -105,6 +106,7 @@ import { planPaperScale, planSvg } from "./plan-svg"
 import type { PlanBox } from "./plan-svg"
 import { PlanToolbar } from "./plan-toolbar"
 import { PlacePicker, UnplacedList } from "./place-picker"
+import { usePlaceInHand } from "./use-place-in-hand"
 import { asPhotos, nearScope, placedOnFloor, roomPrompts } from "./placement"
 import type { NearScope } from "./placement"
 import {
@@ -181,6 +183,9 @@ export interface FloorPlanSearch {
   /** A room, location or area opened and zoomed onto on arrival (a room's
    * Floor plan tab, "Open in floor plan"). */
   area?: string
+  /** A device to place on the plan, from its form, and how it is mounted. */
+  place?: string
+  mounting?: FloorTileMount
   /** The plan's filter (plan-filter.ts filterSnapshot): shareable. */
   pf?: Record<string, unknown>
 }
@@ -886,6 +891,21 @@ export function FloorPlanEditor({
   // The objects on this floor as the editor holds it - the unsaved draft
   // included - for the picker's "On this floor" and the Not placed list.
   const onFloor = useMemo(() => placedOnFloor(tiles), [tiles])
+  // A device sent here from its form, in hand until the next click.
+  const inHand = usePlaceInHand({
+    planId: id,
+    place: search.place,
+    mount: search.mounting,
+    ready: canEdit && !view3d && !!plan && !!data.serverTiles,
+    armed: ed.armed,
+    setArmed: ed.setArmed,
+    onFloor,
+    onEdit: () => {
+      selectTool("select")
+      setEdit(true)
+    },
+    onAlready: setSelectedId,
+  })
   const openPlace = useCallback(
     (at: Pt | null = null) => {
       const api = canvasApi.current
@@ -1761,7 +1781,17 @@ export function FloorPlanEditor({
                     : undefined
               }
               ed={ed}
-              edits={edits}
+              edits={
+                inHand.row
+                  ? {
+                      ...edits,
+                      createAt: (r) => {
+                        const row = inHand.take()
+                        if (row) placeAt([row], [r.x + r.w / 2, r.y + r.h / 2])
+                      },
+                    }
+                  : edits
+              }
               structure={structure}
               outline={editing ? outline : undefined}
               onion={onionLayer}
