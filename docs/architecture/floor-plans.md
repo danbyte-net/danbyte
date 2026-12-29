@@ -325,6 +325,15 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 
 - A 19-inch front is 482.6 mm wide and a unit 44.45 mm high. The 2D elevation and the panels use the same numbers.
 - The front of a device's ears is its origin, one plate thickness in front of the rails.
+- `tray-lay.ts` gives each cable in a tray its place. It is a pure function without drawing code: the same cables always get the same places, in any order.
+    - Thickness: the cable's, else its type's, else 4 mm for fibre, 6.1 mm for copper and 8 mm for power. The cord models don't count, because they load one by one.
+    - Alike cables (medium, thickness, side they leave over) form stacks. The lowest pile that fits is used. The shortest ride lies nearest its side, so that no cable crosses another on
+      the way out. Racks have stacks of their own while there is room, so a new cable moves few others.
+    - Trays that share cables share one cross-section while it fits, so a cable keeps its place into the next tray. Else each tray has its own.
+    - Leaving, the cables of a rack go over the side as a fan, one cable width apart and at most 0.4 m wide, then in a second row.
+    - A tray holds what lies under its rim: 330 cables of 6.1 mm. The rest is one round bundle on top, at most 10 cm thick.
+- The cables are drawn in meshes of 64 (`cable-tubes-3d.tsx`): round tubes near by, thinner tubes further off, and lines where a cable is thinner than a pixel. The pointer is
+  tested against the cables' middle lines.
 - A cable without a tray goes over the tallest rack and under the ceiling, so that it doesn't go through racks.
 - A tray is a wire basket of 200 × 80 mm: 6 mm wire, with a cross wire every 100 mm.
 - Markers for ports show within 3.5 m of a device on the floor and go again past 4.5 m (`lib/model-ports.ts`). From 14 m a model on the floor uses its

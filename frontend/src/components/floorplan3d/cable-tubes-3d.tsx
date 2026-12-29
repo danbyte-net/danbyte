@@ -1,0 +1,430 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useFrame, useThree } from "@react-three/fiber"
+import type { ThreeEvent } from "@react-three/fiber"
+import * as THREE from "three"
+
+import { isCameraMoving } from "./camera-motion"
+import type { DrawnLoop } from "./cable-loops"
+import { buildLoopMesh, loopLevel, pickLoop } from "./loop-mesh"
+import type { LoopLevel, LoopTube } from "./loop-mesh"
+import type { RoomLay } from "./tray-lay"
+
+/**
+ * The room's cables as a few meshes instead of one each: every cable a
+ * round tube close by, thinner stuff further off, and a line from across
+ * the hall, where a tray's cables look like one band. The pointer is tested
+ * against the cables' own lines, so it hits the one that is drawn.
+ */
+
+type V3 = [number, number, number]
+
+/** A cable to draw: a cord's tube (loop-mesh) without the cord's record. */
+export type CableTube = Omit<LoopTube, "cord">
+
+/** Leave out the points a straight or nearly straight stretch does not
+ * need: a new one after every 4 degrees of turn. */
+export function thinPoints(points: readonly V3[]): V3[] {
+  if (points.length < 3) return [...points]
+  const out = [points[0]]
+  let from: V3 | null = null
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]]
+    const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const l = Math.hypot(...d)
+    if (l < 1e-6) continue
+    const u: V3 = [d[0] / l, d[1] / l, d[2] / l]
+    if (from && from[0] * u[0] + from[1] * u[1] + from[2] * u[2] < 0.9976) {
+      out.push(a)
+      from = u
+    }
+    from ??= u
+  }
+  out.push(points[points.length - 1])
+  return out
+}
+
+/** Cables in one mesh. */
+const CHUNK = 64
+/** So many cables are drawn fine at the most, the nearest first. */
+const FINE_MAX = 256
+/** Below this many pixels a cable is a line. */
+const LINE_PX = 0.9
+const CORD_M = 0.006
+
+type Level = LoopLevel | "line"
+
+/** What a chunk is drawn as at this many pixels per metre. */
+export function cableLevel(pxPerM: number, now: Level): Level {
+  if (CORD_M * pxPerM < LINE_PX * (now === "line" ? 1.2 : 1)) return "line"
+  return loopLevel(pxPerM, now === "line" ? "coarse" : now)
+}
+
+interface Chunk {
+  tubes: CableTube[]
+  /** Points on its cables no more than a metre apart, one per metre cell. */
+  near: V3[]
+  boxes: THREE.Box3[]
+}
+
+function chunksOf(tubes: readonly CableTube[]): Chunk[] {
+  // Neighbours at their first end together.
+  const cell = (t: CableTube) =>
+    t.points[0].map((v) => String(Math.floor(v / 3) + 5000)).join(":")
+  const list = tubes
+    .map((t) => ({ t, k: cell(t) }))
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
+    .map((x) => x.t)
+  const out: Chunk[] = []
+  for (let i = 0; i < list.length; i += CHUNK) {
+    const part = list.slice(i, i + CHUNK)
+    const cells = new Map<string, THREE.Box3>()
+    const p = new THREE.Vector3()
+    for (const t of part)
+      for (let k = 1; k < t.points.length; k++) {
+        const [a, b] = [t.points[k - 1], t.points[k]]
+        const n = Math.max(
+          1,
+          Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))
+        )
+        for (let j = k === 1 ? 0 : 1; j <= n; j++) {
+          const f = j / n
+          p.set(
+            a[0] + (b[0] - a[0]) * f,
+            a[1] + (b[1] - a[1]) * f,
+            a[2] + (b[2] - a[2]) * f
+          )
+          const key = `${Math.floor(p.x)}:${Math.floor(p.y)}:${Math.floor(p.z)}`
+          const box = cells.get(key)
+          if (box) box.expandByPoint(p)
+          else cells.set(key, new THREE.Box3(p.clone(), p.clone()))
+        }
+      }
+    const boxes = [...cells.values()]
+    out.push({
+      tubes: part,
+      boxes,
+      near: boxes.map((b) => b.getCenter(p).toArray()),
+    })
+  }
+  return out
+}
+
+function lineGeometry(tubes: readonly CableTube[]): THREE.BufferGeometry {
+  const n = tubes.reduce((s, t) => s + 2 * (t.points.length - 1), 0)
+  const pos = new Float32Array(n * 3)
+  const col = new Float32Array(n * 3)
+  const color = new THREE.Color()
+  let v = 0
+  for (const t of tubes) {
+    color.set(t.color)
+    for (let i = 1; i < t.points.length; i++)
+      for (const p of [t.points[i - 1], t.points[i]]) {
+        pos.set(p, v)
+        col.set([color.r, color.g, color.b], v)
+        v += 3
+      }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3))
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3))
+  return g
+}
+
+const asLoops = (tubes: readonly CableTube[]) =>
+  tubes as unknown as readonly LoopTube[]
+
+/** How many pixels off a cable the pointer may be and still take it. */
+const PICK_PX = 2
+
+/** The cable under the ray: the one it goes through, else the nearest a
+ * couple of pixels off (`slack`: metres per metre of distance). */
+export function pickCable(
+  tubes: readonly CableTube[],
+  boxes: readonly THREE.Box3[],
+  ray: THREE.Ray,
+  slack: number
+): { index: number; point: THREE.Vector3; distance: number } | null {
+  const hit = pickLoop(tubes as unknown as DrawnLoop[], boxes, ray)
+  if (hit) return { ...hit, distance: hit.point.distanceTo(ray.origin) }
+  let best: { index: number; at: number; off: number } | null = null
+  const on = new THREE.Vector3()
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const p = new THREE.Vector3()
+  for (let n = 0; n < tubes.length; n++) {
+    if (!ray.intersectBox(boxes[n], p)) continue
+    const { points } = tubes[n]
+    for (let i = 1; i < points.length; i++) {
+      a.fromArray(points[i - 1])
+      b.fromArray(points[i])
+      const d = Math.sqrt(ray.distanceSqToSegment(a, b, on))
+      const at = on.distanceTo(ray.origin)
+      const off = (d - tubes[n].radius) / at
+      if (off < slack && (!best || off < best.off)) best = { index: n, at, off }
+    }
+  }
+  return best
+    ? {
+        index: best.index,
+        distance: best.at,
+        point: ray.at(best.at, new THREE.Vector3()),
+      }
+    : null
+}
+
+/** A cable's box, with room for the slack of the pick. */
+export function pickBoxes(tubes: readonly CableTube[]): THREE.Box3[] {
+  const p = new THREE.Vector3()
+  return tubes.map((t) => {
+    const b = new THREE.Box3()
+    for (const q of t.points) b.expandByPoint(p.fromArray(q))
+    return b.expandByScalar(t.radius + 0.03)
+  })
+}
+
+const BUNDLE_COLOR = "#52525b"
+
+export function MergedCables({
+  tubes,
+  bundles = [],
+  hidden,
+  xray,
+  dim,
+  order,
+  onSelect,
+}: {
+  tubes: readonly CableTube[]
+  bundles?: RoomLay["bundles"]
+  /** Drawn by someone else: the selected and the traced. */
+  hidden: ReadonlySet<string>
+  xray: boolean
+  /** How far they step back, or null. */
+  dim: number | null
+  order: number
+  onSelect: (cableId: string) => void
+}) {
+  const invalidate = useThree((s) => s.invalidate)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const shown = useMemo(
+    () => (hidden.size ? tubes.filter((t) => !hidden.has(t.cableId)) : tubes),
+    [tubes, hidden]
+  )
+  const chunks = useMemo(() => chunksOf(shown), [shown])
+  const drawn = useMemo(() => {
+    const solid = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      metalness: 0,
+    })
+    const line = new THREE.LineBasicMaterial({ vertexColors: true })
+    const group = new THREE.Group()
+    const parts = chunks.map((c) => {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), solid)
+      const lines = new THREE.LineSegments(new THREE.BufferGeometry(), line)
+      mesh.visible = lines.visible = false
+      mesh.userData.boxes = c.boxes
+      mesh.raycast = lines.raycast = () => {}
+      group.add(mesh, lines)
+      return { mesh, lines, level: null as Level | null, hasLines: false }
+    })
+    return { group, parts, solid, line }
+  }, [chunks])
+  useEffect(
+    () => () => {
+      for (const p of drawn.parts) {
+        p.mesh.geometry.dispose()
+        p.lines.geometry.dispose()
+      }
+      drawn.solid.dispose()
+      drawn.line.dispose()
+    },
+    [drawn]
+  )
+  useEffect(() => {
+    for (const m of [drawn.solid, drawn.line]) {
+      m.depthTest = !xray
+      m.transparent = xray || dim !== null
+      m.opacity = dim ?? (xray ? 0.75 : 1)
+      m.depthWrite = dim === null
+      m.needsUpdate = true
+    }
+    for (const o of drawn.group.children) o.renderOrder = order
+    invalidate()
+  }, [drawn, xray, dim, order, invalidate])
+
+  useFrame(({ camera, size }) => {
+    if (drawn.parts.length && drawn.parts[0].level && isCameraMoving()) return
+    const tan =
+      camera instanceof THREE.PerspectiveCamera
+        ? Math.tan((camera.fov * Math.PI) / 360) / camera.zoom
+        : 0
+    const pxPerM = (d: number) =>
+      tan
+        ? size.height / (2 * tan * Math.max(0.1, d))
+        : (camera as THREE.OrthographicCamera).zoom
+    const { x, y, z } = camera.position
+    const dist = chunks.map((c) =>
+      c.near.reduce(
+        (m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - y, p[2] - z)),
+        Infinity
+      )
+    )
+    let fine = FINE_MAX
+    for (const i of dist.map((_, k) => k).sort((a, b) => dist[a] - dist[b])) {
+      const part = drawn.parts[i]
+      const { tubes: own } = chunks[i]
+      let level = cableLevel(pxPerM(dist[i]), part.level ?? "coarse")
+      if (level === "fine") {
+        if (fine <= 0) level = "coarse"
+        else fine -= own.length
+      }
+      if (level === part.level) continue
+      part.level = level
+      part.mesh.visible = level !== "line"
+      part.lines.visible = level === "line"
+      if (level === "line") {
+        if (!part.hasLines) part.lines.geometry = lineGeometry(own)
+        part.hasLines = true
+      } else {
+        part.mesh.geometry.dispose()
+        part.mesh.geometry =
+          buildLoopMesh(asLoops(own), level)?.geometry ??
+          new THREE.BufferGeometry()
+      }
+      invalidate()
+    }
+  }, -1)
+
+  // The pointer's object: nothing to see, and hit where a cable is.
+  const pick = useMemo(() => {
+    const boxes = pickBoxes(shown)
+    const o = new THREE.Mesh()
+    o.visible = false
+    const ends = bundles.map((b) => ({
+      a: new THREE.Vector3(...b.points[0]),
+      b: new THREE.Vector3(...b.points[1]),
+      r: b.radius,
+    }))
+    const on = new THREE.Vector3()
+    o.raycast = (rc, hits) => {
+      const cam = rc.camera
+      const slack =
+        cam instanceof THREE.PerspectiveCamera
+          ? (PICK_PX * 2 * Math.tan((cam.fov * Math.PI) / 360)) / 1000
+          : 0
+      const hit = pickCable(shown, boxes, rc.ray, slack)
+      if (!hit || hit.distance < rc.near || hit.distance > rc.far) return
+      // Inside the round bundle there is no single cable to point at.
+      for (const e of ends)
+        if (
+          rc.ray.distanceSqToSegment(e.a, e.b, on) < e.r ** 2 &&
+          on.distanceTo(rc.ray.origin) - e.r < hit.distance
+        )
+          return
+      hits.push({
+        distance: hit.distance,
+        point: hit.point,
+        object: o,
+        instanceId: hit.index,
+      })
+    }
+    return o
+  }, [shown, bundles])
+  const at = (e: ThreeEvent<PointerEvent | MouseEvent>) =>
+    e.instanceId === undefined ? null : (shown[e.instanceId]?.cableId ?? null)
+  const over = useRef<string | null>(null)
+  const hover = (id: string | null) => {
+    if (over.current === id) return
+    over.current = id
+    setHovered(id)
+    document.body.style.cursor = id ? "pointer" : ""
+  }
+  useEffect(
+    () => () => {
+      if (over.current) document.body.style.cursor = ""
+    },
+    []
+  )
+
+  const lit = useMemo(() => {
+    const t = hovered ? shown.find((x) => x.cableId === hovered) : undefined
+    if (!t) return null
+    // A touch thicker, to lie over the one in the mesh.
+    const thick = {
+      ...t,
+      jacket: { ...t.jacket, radius: t.jacket.radius * 1.06 },
+    }
+    return { mesh: buildLoopMesh(asLoops([thick]), "fine"), color: t.color }
+  }, [shown, hovered])
+  useEffect(() => () => lit?.mesh?.geometry.dispose(), [lit])
+
+  const tied = useMemo(
+    () =>
+      bundles.length
+        ? buildLoopMesh(
+            asLoops(
+              bundles.map((b, i) => ({
+                cableId: String(i),
+                points: b.points,
+                color: BUNDLE_COLOR,
+                radius: b.radius,
+                jacket: { radius: b.radius, pitch: 0, count: 1 },
+                startUp: null,
+                endUp: null,
+                apart: [0, 0],
+              }))
+            ),
+            "fine"
+          )
+        : null,
+    [bundles]
+  )
+  useEffect(() => () => tied?.geometry.dispose(), [tied])
+
+  return (
+    <>
+      <primitive object={drawn.group} />
+      {tied && (
+        <mesh
+          geometry={tied.geometry}
+          material={drawn.solid}
+          renderOrder={order}
+          raycast={() => null}
+        />
+      )}
+      {lit?.mesh && (
+        <mesh
+          geometry={lit.mesh.geometry}
+          raycast={() => null}
+          renderOrder={order + 1}
+        >
+          <meshStandardMaterial
+            color={lit.color}
+            emissive={lit.color}
+            emissiveIntensity={0.5}
+            roughness={0.45}
+            depthTest={!xray}
+          />
+        </mesh>
+      )}
+      <primitive
+        object={pick}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          const id = at(e)
+          if (!id) return
+          e.stopPropagation()
+          onSelect(id)
+        }}
+        onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+          e.stopPropagation()
+          hover(at(e))
+        }}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+          e.stopPropagation()
+          hover(at(e))
+        }}
+        onPointerOut={() => hover(null)}
+      />
+    </>
+  )
+}
