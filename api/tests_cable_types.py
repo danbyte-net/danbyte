@@ -89,6 +89,18 @@ class TypeTests(_Base):
         mine = self.make_type("Mine")
         self.patch(f"/api/cable-types/{mine['id']}/", 400, parts=other["parts"])
 
+    def test_sizes_are_numbers(self):
+        cable = self.make_cable(*self.ports[:2])
+        t = self.make_type()
+        for value in ("nan", "inf", "-inf", "NaN"):
+            for field in ("outer_diameter_mm", "min_bend_mm", "pitch_mm"):
+                r = self.make_type("X", 400, **{field: value})
+                self.assertEqual(list(r), [field], value)
+                self.patch(f"/api/cable-types/{t['id']}/", 400, **{field: value})
+                if field != "pitch_mm":
+                    r = self.patch(f"/api/cables/{cable['id']}/", 400, **{field: value})
+                    self.assertEqual(list(r), [field], value)
+
     def test_medium_is_required_and_known(self):
         self.assertIn("medium", self.make_type(code=400, medium=""))
         self.assertIn("medium", self.make_type(code=400, medium="string"))

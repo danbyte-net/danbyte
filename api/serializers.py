@@ -14,6 +14,7 @@ import re
 from django.core.exceptions import FieldDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import FloatField as ModelFloatField
 from django.db.models import Q, QuerySet
 from django.utils.text import slugify
 from rest_framework.exceptions import APIException
@@ -308,6 +309,21 @@ class LocalEntriesMixin:
                 {names.get(k, k): [v] for k, v in errors.items()})
 
 
+class FiniteFloatField(serializers.FloatField):
+    """A float that is a number: ``float()`` also reads "nan" and "inf", and
+    "nan" passes every minimum and maximum."""
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        if not math.isfinite(value):
+            self.fail("invalid")
+        return value
+
+
+_FIELD_MAPPING = {**serializers.ModelSerializer.serializer_field_mapping,
+                  ModelFloatField: FiniteFloatField}
+
+
 class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
     that carries it (``NumIdMixin``), so every object surfaces its per-tenant
@@ -318,6 +334,8 @@ class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
     for them.
     """
+
+    serializer_field_mapping = _FIELD_MAPPING
 
     def get_field_names(self, declared_fields, info):
         names = super().get_field_names(declared_fields, info)
@@ -578,6 +596,8 @@ class TenantScopedModelSerializer(LocalEntriesMixin, serializers.ModelSerializer
     ``Meta.fields`` resolves only inside the active tenant (and, under site
     separation, the caller's sites). A foreign or unknown id is a 400 on that
     field. Explicitly declared relation fields still pick their own class."""
+
+    serializer_field_mapping = _FIELD_MAPPING
 
     serializer_related_field = TenantScopedPrimaryKeyRelatedField
 
