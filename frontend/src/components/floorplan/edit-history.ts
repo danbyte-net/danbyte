@@ -62,6 +62,7 @@ export type DraftMsg<T, TShape = unknown, TStruct = unknown> =
     }
   /** Close the current step: the next edit is a step of its own. */
   | { kind: "seal" }
+  | { kind: "cancel"; step: string }
   /** Fresh data from the server, or after a save: history forgotten. */
   | { kind: "load"; draft: PlanDraft<T, TShape, TStruct> }
 
@@ -150,6 +151,19 @@ export function draftReducer<T, TShape = unknown, TStruct = unknown>(
         last: "redo",
       }
     }
+    // A drag given up: as it was before it, with nothing to redo.
+    case "cancel": {
+      const prev = h.past.at(-1)
+      if (!prev || h.step !== m.step) return h
+      return {
+        ...h,
+        past: h.past.slice(0, -1),
+        present: prev,
+        step: null,
+        rev: h.rev + 1,
+        last: "undo",
+      }
+    }
     case "seal":
       return h.step === null ? h : { ...h, step: null }
     case "load":
@@ -196,6 +210,8 @@ export interface PlanDraftApi<T, TShape = unknown, TStruct = unknown> {
   /** Edits until `endGesture` are one step (a drag). */
   beginGesture: () => void
   endGesture: () => void
+  /** The drag given up: the draft as it was before it. */
+  cancelGesture: () => void
   /** A drag is under way: its step is not finished. */
   gesturing: boolean
   /** Bumped whenever the draft changes. */
@@ -328,6 +344,12 @@ export function usePlanDraft<
     send({ kind: "seal" })
     setGesturing(false)
   }, [])
+  const cancelGesture = useCallback(() => {
+    const step = tick.current.gesture
+    tick.current.gesture = null
+    if (step) send({ kind: "cancel", step })
+    setGesturing(false)
+  }, [])
   const amend = useCallback(
     (
       apply: (
@@ -370,6 +392,7 @@ export function usePlanDraft<
     apply: edit,
     beginGesture,
     endGesture,
+    cancelGesture,
     gesturing,
     rev: h.rev,
     last: h.last,

@@ -162,6 +162,7 @@ export function PlanInspector({
             areas,
           }}
           onMounting={edits.setMounting}
+          gesture={{ start: ed.draft.beginGesture, end: ed.draft.endGesture }}
           onRotate={() => rotateTile(selected)}
           onSetFacing={(o) => setTileFacing(selected, o)}
           free={plan.layout_mode === "free"}
