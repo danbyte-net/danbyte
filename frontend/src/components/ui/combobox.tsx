@@ -48,6 +48,9 @@ export interface ComboboxOption {
   disabled?: boolean
   /** Muted right-aligned annotation - e.g. the device occupying a unit. */
   hint?: string
+  /** A muted second line under the name, and after it on the trigger - the
+   * floor plan of a tray. */
+  detail?: string
   /** A label chip after the name, here and on the trigger - e.g. `Custom`
    * on a tenant's own end-of-life product among the fetched ones. */
   chip?: string
@@ -253,6 +256,13 @@ export function Combobox({
                 <Badge variant="secondary">{selected.chip}</Badge>
               )}
             </span>
+          ) : selected?.detail ? (
+            <TruncatedText title={`${selected.label} · ${selected.detail}`}>
+              {selected.label}
+              <span className="ml-2 text-muted-foreground">
+                {selected.detail}
+              </span>
+            </TruncatedText>
           ) : selected ? (
             // The field is narrow, so a long value still truncates here -
             // hovering (or focusing) shows it in full.
@@ -346,8 +356,8 @@ export function Combobox({
                     // searches and made "SW07" list its siblings (#49).
                     keywords={
                       UUID_RE.test(o.value)
-                        ? [o.label, o.hint ?? ""]
-                        : [o.label, o.value, o.hint ?? ""]
+                        ? [o.label, o.hint ?? "", o.detail ?? ""]
+                        : [o.label, o.value, o.hint ?? "", o.detail ?? ""]
                     }
                     disabled={o.disabled}
                     onSelect={() => pick(o.value)}
@@ -377,7 +387,14 @@ export function Combobox({
                             {o.leading}
                           </span>
                         )}
-                        <span className="whitespace-normal">{o.label}</span>
+                        <span className="grid whitespace-normal">
+                          {o.label}
+                          {o.detail && (
+                            <span className="text-xs text-muted-foreground">
+                              {o.detail}
+                            </span>
+                          )}
+                        </span>
                       </>
                     )}
                     {(o.chip ?? o.note) && (

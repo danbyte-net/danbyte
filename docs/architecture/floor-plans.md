@@ -397,6 +397,10 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - The mounting is stored on the tile only. The **Room** tab of the device form reads the tile and saves it through the plan's `bulk/`, with the tile's
   `version`, before it saves the device. So the rules, the rights (`change` on the floor plan) and the change log are the plan's. The two share
   `MountingFields` and `mountChange()`.
+- `tray-scope.ts` says which trays the form offers. The room's areas on the plan count, else the location: the whole plan when it is the plan of that
+  location or of one below it, else the areas linked to them. A plan of a location above that shows neither can't tell, and offers all its trays. When
+  the device is on several plans and one of them shows the room or location, the other plans count as outside. This only shortens the list: the server
+  takes any tray of the same plan.
 - A device on no plan is sent to one with `?place=<device>&mounting=<way>` (`use-place-in-hand.ts`). Nothing is written before the plan is saved.
 - When a device goes into a rack or a cabinet, its tiles go (`api/mounting.py`). A tile with a tile type stays, linked to nothing. A device that was
   in a rack already keeps a tile drawn for it.

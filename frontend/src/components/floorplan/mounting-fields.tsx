@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react"
 
 import type { FloorPlanTile, FloorTileMount } from "@/lib/api"
@@ -15,6 +16,7 @@ import {
   deviceHeightMm,
   hasPole,
   isMounted,
+  nearestOn,
   traySideDeg,
 } from "./mounting"
 import type { MountPlan, MountTray, Mounting } from "./mounting"
@@ -55,6 +57,16 @@ export interface MountTarget extends MountPlan {
   trays: readonly (MountTray & { name: string })[]
 }
 
+/** A tray to pick. */
+export interface TrayChoice {
+  id: string
+  name: string
+  /** Its floor plan, said when the list has trays of several. */
+  plan?: string
+  /** The room or location it does not run through. */
+  outside?: string
+}
+
 /**
  * How one tile, or several at once, are mounted: the four ways, then only
  * the fields the chosen way has. A field the tiles differ in is empty and
@@ -64,12 +76,15 @@ export function MountingFields({
   tiles: all,
   target,
   onChange,
+  trayChoices,
   errors = {},
   disabled,
 }: {
   tiles: readonly FloorPlanTile[]
   target: MountTarget
   onChange: (ids: string[], change: Mounting) => void
+  /** The trays offered; without it all of the plan's. */
+  trayChoices?: readonly TrayChoice[]
   errors?: MountErrors
   /** To read only. */
   disabled?: boolean
@@ -81,17 +96,19 @@ export function MountingFields({
   const mount = common(tiles, (t) => t.mount ?? "floor")
   const side = common(tiles, (t) => t.mount_side ?? "under")
   const tray = common(tiles, (t) => t.mount_tray ?? null)
-  const trays = target.trays.filter((t) => t.level !== "underfloor")
+  const first = tiles[0]
+  const centre: [number, number] = [
+    first.x + first.width / 2,
+    first.y + first.height / 2,
+  ]
+  const trays = nearestFirst(target.trays, centre)
   const height = common(tiles, (t) => deviceHeightMm(t, target))
   // The longest pole that still ends above the floor.
   const longest = Math.min(
     ...tiles.map((t) => Math.max(0, anchorHeightMm(t, target) ?? 0))
   )
   const on = trays.find((t) => t.id === tray)
-  const first = tiles[0]
-  const deg = on
-    ? traySideDeg(on, [first.x + first.width / 2, first.y + first.height / 2])
-    : null
+  const deg = on ? traySideDeg(on, centre) : null
 
   return (
     <fieldset
@@ -107,14 +124,12 @@ export function MountingFields({
       />
       {mount === "tray" && (
         <>
-          <FormCombobox
-            label="Tray"
-            value={tray ?? null}
-            onChange={(id) => id && set({ mount_tray: id })}
-            options={trays.map((t) => ({ value: t.id, label: t.name }))}
-            placeholder={tray === undefined ? "Several" : "Pick a tray"}
-            searchPlaceholder="Search trays…"
-            emptyText="No trays."
+          <TrayField
+            // Another room starts its list afresh.
+            key={trayChoices?.find((t) => t.outside)?.outside ?? ""}
+            choices={trayChoices ?? trays}
+            value={tray}
+            onChange={(id) => set({ mount_tray: id })}
             error={errors.mount_tray_id}
           />
           <Field label="Side" error={errors.mount_side}>
@@ -195,6 +210,90 @@ export function MountingFields({
         </div>
       )}
     </fieldset>
+  )
+}
+
+/** The trays a device can hang on, the one nearest the point first. */
+export function nearestFirst<T extends MountTray>(
+  trays: readonly T[],
+  p: [number, number]
+): T[] {
+  return trays
+    .filter((t) => t.level !== "underfloor")
+    .map((t) => ({ t, d: nearestOn(t.points, p)?.d ?? Infinity }))
+    .sort((a, b) => a.d - b.d)
+    .map(({ t }) => t)
+}
+
+/** The tray picker. Trays outside the room or location are left out until
+ * asked for; the one picked always stays. */
+function TrayField({
+  choices,
+  value,
+  onChange,
+  error,
+}: {
+  choices: readonly TrayChoice[]
+  /** Undefined: the tiles differ. */
+  value: string | null | undefined
+  onChange: (id: string) => void
+  error?: string
+}) {
+  const [all, setAll] = useState(false)
+  const picked = choices.find((t) => t.id === value)
+  const outside = choices.filter((t) => t.outside)
+  const inside = choices.filter((t) => !t.outside)
+  const cut = !all && outside.length > 0
+  const offered = cut
+    ? choices.filter((t) => !t.outside || t === picked)
+    : choices
+  const none =
+    outside.length && !inside.length ? `No trays in ${outside[0].outside}.` : ""
+  const plans = new Set(choices.map((t) => t.plan)).size > 1
+  return (
+    <div className="grid gap-1.5">
+      <FormCombobox
+        label="Tray"
+        value={value ?? null}
+        onChange={(id) => id && onChange(id)}
+        options={offered.map((t) => ({
+          value: t.id,
+          label: t.name,
+          detail: t.plan,
+        }))}
+        placeholder={value === undefined ? "Several" : "Pick a tray"}
+        searchPlaceholder="Search trays…"
+        emptyText={none || "No trays."}
+        listFooter={
+          cut && (
+            <>
+              {none && offered.length > 0 && (
+                <p className="px-2 py-1 text-xs text-muted-foreground">
+                  {none}
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-full justify-start px-2 text-xs text-muted-foreground"
+                onClick={() => setAll(true)}
+              >
+                {plans
+                  ? "Show all trays on these plans"
+                  : "Show all trays on this plan"}
+              </Button>
+            </>
+          )
+        }
+        error={error}
+      />
+      {(none || picked?.outside) && (
+        <p className="text-xs text-muted-foreground">
+          {none || `${picked!.name} is not in ${picked!.outside}.`}
+        </p>
+      )}
+    </div>
   )
 }
 

@@ -8184,6 +8184,12 @@ export interface LocationOption {
   slug: string
 }
 
+/** A location in a picker (`?picker=1`). */
+export interface LocationPickerOption extends LocationOption {
+  site_id: string
+  parent_id: string | null
+}
+
 /** A location type - the editable catalog of what kind of place a
  * location is (Building, Floor, Manhole…). Nothing is seeded. */
 export interface LocationType {

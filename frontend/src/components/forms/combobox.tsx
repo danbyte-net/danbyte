@@ -16,6 +16,8 @@ export interface FormComboboxProps extends Base {
   disabled?: boolean
   /** Split the list by kind, as in `Combobox`. */
   tabs?: ComboboxProps["tabs"]
+  /** A row under the list, as in `Combobox`. */
+  listFooter?: ComboboxProps["listFooter"]
   /** Optional trailing control - e.g. a <QuickAddDialog/> "+" button to create
    * the related object inline. Rendered to the right of the combobox. */
   quickAdd?: React.ReactNode
@@ -33,6 +35,7 @@ export function FormCombobox({
   emptyText,
   disabled,
   tabs,
+  listFooter,
   quickAdd,
   ...field
 }: FormComboboxProps) {
@@ -47,6 +50,7 @@ export function FormCombobox({
       emptyText={emptyText}
       disabled={disabled}
       tabs={tabs}
+      listFooter={listFooter}
     />
   )
   return (
