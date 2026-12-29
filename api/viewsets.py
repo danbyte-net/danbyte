@@ -3849,7 +3849,7 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         "cooling_method", "heat_output_w",
         "weight", "weight_unit", "subdevice_role", "exclude_from_utilization",
         "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-        "description",
+        "camera", "description",
         "release_date", "end_of_sale", "end_of_security_updates",
         "end_of_support", "lifecycle_url",
     )
@@ -16226,6 +16226,9 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "mount_tray": str(t.mount_tray_id) if t.mount_tray_id else None,
                 "mount_side": t.mount_side,
                 "mount_tilt": t.mount_tilt,
+                "aim_pan": t.aim_pan,
+                "aim_tilt": t.aim_tilt,
+                "aim_roll": t.aim_roll,
                 "height_above_floor_mm": device_height_mm(t, src),
                 "riser": t.riser,
                 # The risers it reaches on other floors the reader may view

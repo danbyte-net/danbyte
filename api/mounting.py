@@ -168,3 +168,26 @@ def connect_signals() -> None:
     from .models import FloorPlanTray
 
     pre_delete.connect(_tray_going, sender=FloorPlanTray, dispatch_uid="mounting.tray_going")
+
+
+def pose_on_plan(device, user, tenant) -> dict | None:
+    """How ``device`` hangs and where it is aimed on the floor plan it is
+    placed on, for its own page's 3D model; None when it is on none the
+    reader may see. On several: the one saved last. It names neither the plan
+    nor the tray."""
+    from auth_api import rbac
+
+    from .models import FloorPlan, FloorPlanTile
+
+    # A plan's tiles, not a live view's: those are the plan's own.
+    tiles = FloorPlanTile.objects.filter(
+        device=device, floor_plan__tenant=tenant, floor_plan__kind="plan",
+    )
+    if user is not None:
+        tiles = rbac.restrict_queryset(tiles, user, tenant, "floorplantile", "view").filter(
+            floor_plan__in=rbac.restrict_queryset(
+                FloorPlan.objects.filter(tenant=tenant), user, tenant, "floorplan", "view"))
+    return tiles.order_by("-updated_at", "id").values(
+        "mount", "mount_side", "mount_drop_mm", "mount_tilt",
+        "aim_pan", "aim_tilt", "aim_roll",
+    ).first()
