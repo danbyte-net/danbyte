@@ -23,7 +23,7 @@ import {
   zoomedFov,
 } from "./walk-math"
 import type { Spot } from "./walk-math"
-import { showWalk, useWalk } from "./walk-store"
+import { showWalk, toggleWalkLegend, useWalk } from "./walk-store"
 
 /** A pixel of the mouse turns the head this much (rad). */
 const TURN_PER_PX = 0.0022
@@ -302,12 +302,15 @@ export function WalkRig({
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (isEditableTarget(e.target) || layerOpen()) return
       const ladder = e.code === "PageUp" || e.code === "PageDown"
-      if (!WALK_KEYS.has(e.code) && !ladder && e.code !== "KeyE") return
+      const once = e.code === "KeyE" || e.code === "KeyH"
+      if (!WALK_KEYS.has(e.code) && !ladder && !once) return
       // Not the page's shortcuts (nor its scrolling) while one walks.
       e.preventDefault()
       e.stopPropagation()
       if (e.code === "KeyE") {
         if (!e.repeat) pick()
+      } else if (e.code === "KeyH") {
+        if (!e.repeat) toggleWalkLegend()
       } else if (ladder) {
         const next = eyeStep(m.stand, e.code === "PageUp")
         if (canRise(m.at, m.eye, next, solidsRef.current)) m.stand = next

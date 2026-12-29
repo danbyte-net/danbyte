@@ -35,3 +35,35 @@ export const readWalk = get
 export function useWalk(): WalkShown {
   return useSyncExternalStore(subscribe, get, () => OFF)
 }
+
+// Whether the legend with Walk's controls is open. H folds it: the mouse is
+// held while one walks, so its Hide button is out of reach.
+const LEGEND_KEY = "floorplan:3d-walk-legend"
+let legendOpen: boolean | null = null
+
+function readLegendOpen(): boolean {
+  if (legendOpen === null) {
+    try {
+      legendOpen = localStorage.getItem(LEGEND_KEY) !== "closed"
+    } catch {
+      legendOpen = true
+    }
+  }
+  return legendOpen
+}
+
+export function setWalkLegend(open: boolean): void {
+  legendOpen = open
+  try {
+    localStorage.setItem(LEGEND_KEY, open ? "open" : "closed")
+  } catch {
+    /* blocked storage: the choice lasts this visit */
+  }
+  for (const l of listeners) l()
+}
+
+export const toggleWalkLegend = () => setWalkLegend(!readLegendOpen())
+
+export function useWalkLegend(): boolean {
+  return useSyncExternalStore(subscribe, readLegendOpen, () => true)
+}

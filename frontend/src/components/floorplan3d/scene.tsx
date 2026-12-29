@@ -86,7 +86,9 @@ import { edgeSolids, tileSolids, wallSolids } from "./solids"
 import { ViewControl } from "./view-control"
 import type { MenuSpot } from "./view-control"
 import { ViewMenu } from "./view-menu"
+import { WalkControls } from "./walk-legend"
 import { WalkOverlay, WalkRig } from "./walk-rig"
+import { setWalkLegend, useWalkLegend } from "./walk-store"
 import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { Room } from "./room"
@@ -409,6 +411,7 @@ export default function FloorScene3D({
   const panelPlace = useRoomActionsPlace()
   view.canWalk = true
   const walking = useSyncExternalStore(view.subscribe, () => view.walking)
+  const walkLegendOpen = useWalkLegend()
   const [walkButton] = useState(() => ({
     start: () => view.startWalk(),
     stop: () => view.stopWalk(),
@@ -2043,7 +2046,7 @@ export default function FloorScene3D({
       <div className="absolute top-3 right-3 flex flex-col items-end gap-2 group-has-[[data-map-panel]]/plan:right-[21.5rem]">
         <CameraModeToggle
           className="bg-popover/95"
-          tipSide="left"
+          tipSide="bottom"
           walk={walkButton}
         />
         <BarIconButton
@@ -2057,10 +2060,23 @@ export default function FloorScene3D({
         >
           <Scan />
         </BarIconButton>
-        {!legendIsEmpty(legend) && (
-          <LegendFrame storageKey="floorplan:3d-legend" className="w-fit">
-            <FaceplateLegend observed content={legend} />
+        {walking ? (
+          <LegendFrame
+            open={walkLegendOpen}
+            onOpenChange={setWalkLegend}
+            className="w-fit"
+          >
+            <WalkControls />
+            {!legendIsEmpty(legend) && (
+              <FaceplateLegend observed content={legend} />
+            )}
           </LegendFrame>
+        ) : (
+          !legendIsEmpty(legend) && (
+            <LegendFrame storageKey="floorplan:3d-legend" className="w-fit">
+              <FaceplateLegend observed content={legend} />
+            </LegendFrame>
+          )
         )}
       </div>
     </div>
