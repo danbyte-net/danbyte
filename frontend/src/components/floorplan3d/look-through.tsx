@@ -9,6 +9,7 @@ import { cameraPose } from "@/components/floorplan/camera-pose"
 import type { LensPose } from "@/components/floorplan/camera-pose"
 
 import type { RigControls } from "./camera-rig"
+import type { ViewControl } from "./view-control"
 import { sceneTileName } from "./world"
 import type { ScenePayload, SceneTile } from "./world"
 
@@ -106,27 +107,14 @@ function LensCamera({
   return null
 }
 
-/** Escape goes back while a camera is looked through, before anything else
- * takes it. */
-function useBackKey(on: boolean, back: () => void) {
-  useEffect(() => {
-    if (!on) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      back()
-    }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [on, back])
-}
-
 /** The button for the selected tile when it is a camera with a lens, and the
  * view through it: `room` goes in the canvas, `hud` over it. */
 export function useLookThrough(
   data: ScenePayload | undefined,
-  tileId: string | null
+  tileId: string | null,
+  view: ViewControl,
+  /** Somebody walks in the room: that has the view. */
+  walking: boolean
 ): { on: boolean; room: ReactNode; hud: ReactNode } {
   const [through, setThrough] = useState<string | null>(null)
   const [picture, setPicture] = useState<Picture | null>(null)
@@ -135,7 +123,7 @@ export function useLookThrough(
     () => (data && tile ? lensOf(data, tile) : null),
     [data, tile]
   )
-  const on = !!lens && through === tileId
+  const on = !!lens && through === tileId && !walking
   const [back] = useState(() => () => {
     setThrough(null)
     setPicture(null)
@@ -144,8 +132,15 @@ export function useLookThrough(
   useEffect(() => {
     if (through && !on) back()
   }, [through, on, back])
-  useBackKey(on, back)
-  if (!lens || !tile) return { on: false, room: null, hud: null }
+  // Escape goes back, and does nothing else (escape.ts).
+  useEffect(() => {
+    if (!on) return
+    view.letGo = back
+    return () => {
+      if (view.letGo === back) view.letGo = null
+    }
+  }, [on, back, view])
+  if (!lens || !tile || walking) return { on: false, room: null, hud: null }
   if (!on)
     return {
       on,

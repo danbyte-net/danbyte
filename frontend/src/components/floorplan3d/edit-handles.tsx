@@ -39,6 +39,7 @@ import {
 import type { Vec3 } from "@/components/floorplan/vec"
 
 import type { RigControls } from "./camera-rig"
+import type { ViewControl } from "./view-control"
 import { cellM } from "./world"
 import type { ScenePayload } from "./world"
 
@@ -63,6 +64,7 @@ const SPHERE = new THREE.SphereGeometry(1, 20, 14)
 const CONE = new THREE.ConeGeometry(1, 2, 16)
 
 export interface EditHandlesProps {
+  view: ViewControl
   scene: ScenePayload
   /** The selected tile, as the draft has it. */
   tile: FloorPlanTile
@@ -84,7 +86,11 @@ function useHandleDrag({
   onStart,
   onEnd,
   onCancel,
-}: Pick<EditHandlesProps, "onPatch" | "onStart" | "onEnd" | "onCancel">) {
+  view,
+}: Pick<
+  EditHandlesProps,
+  "onPatch" | "onStart" | "onEnd" | "onCancel" | "view"
+>) {
   const get = useThree((s) => s.get)
   const stop = useRef<(() => void) | null>(null)
   const cb = useRef({ onPatch, onStart, onEnd, onCancel })
@@ -135,7 +141,7 @@ function useHandleDrag({
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
       window.removeEventListener("pointercancel", onGiveUp)
-      window.removeEventListener("keydown", onKey, true)
+      if (view.letGo === onGiveUp) view.letGo = null
       if (rig) rig.enabled = true
       stop.current = null
     }
@@ -150,18 +156,12 @@ function useHandleDrag({
       if (moving) cb.current.onCancel()
       finish()
     }
-    // Escape is the drag's while it runs: the page keeps its selection.
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return
-      ev.preventDefault()
-      ev.stopImmediatePropagation()
-      onGiveUp()
-    }
+    // Escape is the drag's while it runs (escape.ts).
+    view.letGo = onGiveUp
     stop.current = onGiveUp
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
     window.addEventListener("pointercancel", onGiveUp)
-    window.addEventListener("keydown", onKey, true)
   }
 }
 
@@ -181,6 +181,19 @@ function useArm(at: Vec3) {
   })
   return ref
 }
+
+const noRaycast = () => null
+
+/** Takes the pointer and is not there otherwise: see-through, so that the
+ * camera zooms to what is behind it (camera-rig `pick`). */
+const HitMaterial = () => (
+  <meshBasicMaterial
+    transparent
+    opacity={0}
+    colorWrite={false}
+    depthWrite={false}
+  />
+)
 
 /** The one look of a handle: a blue ball in a white rim, over everything. */
 function Knob({
@@ -210,7 +223,12 @@ function Knob({
   )
   return (
     <group position={at} quaternion={turn} name={label}>
-      <mesh geometry={geometry} scale={size * 1.3} renderOrder={21}>
+      <mesh
+        geometry={geometry}
+        scale={size * 1.3}
+        renderOrder={21}
+        raycast={noRaycast}
+      >
         <meshBasicMaterial
           color="#ffffff"
           depthTest={false}
@@ -218,7 +236,12 @@ function Knob({
           toneMapped={false}
         />
       </mesh>
-      <mesh geometry={geometry} scale={size} renderOrder={22}>
+      <mesh
+        geometry={geometry}
+        scale={size}
+        renderOrder={22}
+        raycast={noRaycast}
+      >
         <meshBasicMaterial
           color={BLUE}
           depthTest={false}
@@ -240,7 +263,7 @@ function Knob({
           document.body.style.cursor = ""
         }}
       >
-        <meshBasicMaterial colorWrite={false} depthWrite={false} />
+        <HitMaterial />
       </mesh>
     </group>
   )
@@ -440,11 +463,15 @@ export default function EditHandles({
   const at = useMemo(() => frameTile(tile), [tile])
   const spot = useMemo(() => mountFrame(room, at), [room, at])
   const camera = tileHasFov(tile) ? lensesOf(tile) : null
-  const pose = useMemo(
+  const doc = tile.linked?.camera
+  const posed = useMemo(
     () =>
-      camera && cameraPose(room, at, { camera, size_mm: tile.linked?.size_mm }),
-    [room, at, camera, tile.linked?.size_mm]
+      doc?.lenses.length
+        ? cameraPose(room, at, { camera: doc, size_mm: tile.linked?.size_mm })
+        : null,
+    [room, at, doc, tile.linked?.size_mm]
   )
+  const pose = camera ? posed : null
   const lens = pose?.lenses[0]
   const own = views.filter((v) => v.id === tile.id && v.polygon.length)
   const first = own.at(0)
@@ -461,7 +488,8 @@ export default function EditHandles({
   // A cone set by hand turns level, at the camera.
   const byHand = tileHasFov(tile) && !camera && !!first && !first.ring
   const eye: Vec3 | null = byHand
-    ? (spot?.at ?? [first.origin[0] * c, 0.05, first.origin[1] * c])
+    ? (posed?.lenses[0].eye ??
+      spot?.at ?? [first.origin[0] * c, 0.05, first.origin[1] * c])
     : null
 
   return (
@@ -648,7 +676,7 @@ function Body({
         document.body.style.cursor = ""
       }}
     >
-      <meshBasicMaterial colorWrite={false} depthWrite={false} />
+      <HitMaterial />
     </mesh>
   )
   return (

@@ -1278,7 +1278,8 @@ export function CameraRig({
         view.askMenu({ x, y, spot: api.current!.spotAt(x, y) })
         return
       }
-      if (!keyboard) return
+      // Held: a drag on a handle, or a view through a camera.
+      if (!keyboard || !controls.enabled) return
       if (e.key === "0" || e.key === "Home") {
         e.preventDefault()
         api.current?.fitAll()
@@ -1340,7 +1341,7 @@ export function CameraRig({
       window.removeEventListener("keyup", onKeyUp)
       window.removeEventListener("blur", onBlur)
     }
-  }, [keyboard, invalidate, requestRef, camera, gl, view, walks])
+  }, [keyboard, invalidate, requestRef, camera, gl, view, walks, controls])
 
   // The nearest thing to the camera, for the near plane: the distance to
   // every visible mesh's box - floors, zones and walls too, which turn off
