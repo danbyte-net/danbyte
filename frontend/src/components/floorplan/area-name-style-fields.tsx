@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils"
 import { AREA_NAME_POSITIONS, AREA_NAME_SIZES } from "./area-name-style"
 import type { AreaNameLook, AreaNameSize } from "./area-name-style"
 
-const POSITION_NAME: Record<AreaNamePosition, string> = {
+/** The nine places in words. */
+export const POSITION_NAME: Record<AreaNamePosition, string> = {
   "top-left": "Top left",
   top: "Top",
   "top-right": "Top right",
