@@ -7322,6 +7322,9 @@ class AccessoryType(TimestampedModel):
         upload_to=device_model_path, blank=True, null=True, max_length=255,
         help_text="The part's 3D model (binary glTF, .glb).",
     )
+    # A rack part's faces, drawn in the rack elevation (``model3d.renders``).
+    front_image = models.ImageField(upload_to="device-type-images/", blank=True, null=True)
+    rear_image = models.ImageField(upload_to="device-type-images/", blank=True, null=True)
     # The pack that brought it: {name, version}.
     pack_import = models.JSONField(null=True, blank=True, default=None, editable=False)
     # The fields changed by hand since (``fits``, ``parts``, ``standard``,

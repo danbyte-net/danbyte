@@ -679,3 +679,12 @@ describe("layoutPlanLabels reuses its callouts", () => {
     expect(moved.callouts).not.toEqual(a.callouts)
   })
 })
+
+describe("a callout's box", () => {
+  it("has room for a name in capitals", () => {
+    const caps = calloutSize("EXAMPLE-CAM-WALL", []).w
+    expect(caps).toBeGreaterThan(calloutSize("example-cam-wall", []).w)
+    // As drawn at 11 px: about 107 px of text.
+    expect(caps).toBeGreaterThan(118)
+  })
+})

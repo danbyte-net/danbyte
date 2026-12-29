@@ -63,14 +63,18 @@ const MAX_ARC_STEP = (2 * Math.PI) / 180
 /** Nor finer (a vast reach would cast needless rays). */
 const MIN_ARC_STEP = (0.25 * Math.PI) / 180
 
+/** What a camera nobody has set shows, and what its sliders say: the angle
+ * in degrees and the reach in cells. */
+export const FOV_DEG = 90
+export const FOV_REACH = 3
+
 /** The camera's field of view, or null for a tile that has none. */
 export function cameraSpec(tile: FloorPlanTile): CameraSpec | null {
-  if (!tileHasFov(tile) || !tile.fov_distance) return null
-  if (!tile.fov_ptz && !tile.fov_deg) return null
+  if (!tileHasFov(tile)) return null
   const a = tile.fov_anchor
   const ax = a.includes("l") ? 0 : a.includes("r") ? 1 : 0.5
   const ay = a.includes("t") ? 0 : a.includes("b") ? 1 : 0.5
-  const deg = Math.min(360, Math.max(10, tile.fov_deg ?? 90))
+  const deg = Math.min(360, Math.max(10, tile.fov_deg ?? FOV_DEG))
   const ring = tile.fov_ptz || deg >= 360
   return {
     id: tile.id,
@@ -78,7 +82,7 @@ export function cameraSpec(tile: FloorPlanTile): CameraSpec | null {
     // 0° on the plan is up, clockwise.
     dir: (((tile.fov_direction ?? 0) - 90) * Math.PI) / 180,
     span: ring ? TAU : (deg * Math.PI) / 180,
-    range: tile.fov_distance,
+    range: tile.fov_distance ?? FOV_REACH,
     home: [tile.x + tile.width / 2, tile.y + tile.height / 2],
   }
 }

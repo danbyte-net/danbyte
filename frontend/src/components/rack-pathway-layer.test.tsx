@@ -215,15 +215,64 @@ const bar = async (key: string) =>
   })
 
 describe("the Pathways layer", () => {
-  it("draws nothing new when it is off", async () => {
+  it("draws only the horizontal managers when it is off", async () => {
     wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const plate = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-manager="${BRUSH.key}"]`
+      )
+      if (!el) throw new Error("no manager")
+      return el
+    })
+    expect(plate.style.gridRow).toBe("3 / span 1")
+    expect(plate.textContent).toContain("U8 front")
+    expect(document.querySelectorAll("[data-manager]")).toHaveLength(1)
+    expect(document.querySelector("[data-pathway-strip]")).toBeNull()
+    expect(document.querySelector("[data-pathway]")).toBeNull()
+  })
+
+  it("draws a manager's front, and its back through the rack", async () => {
+    const images = { front: "/media/f.webp", rear: "/media/r.webp" }
+    apiMock.mockImplementation((path: string, init?: RequestInit) =>
+      path.startsWith("/api/rack-pathways/resolved/")
+        ? Promise.resolve({ ...DOC, items: [{ ...BRUSH, images }] })
+        : serve(path, init)
+    )
+    const src = () =>
+      waitFor(() => {
+        const img = document.querySelector("[data-manager] img")
+        if (!img) throw new Error("no picture")
+        return img.getAttribute("src")
+      })
+    wrap(
+      <RackElevation
+        rack={RACK}
+        face="front"
+        mode="images"
+        showHeader={false}
+      />
+    )
+    expect(await src()).toBe(images.front)
+    cleanup()
+    wrap(
+      <RackElevation rack={RACK} face="rear" mode="images" showHeader={false} />
+    )
+    expect(await src()).toBe(images.rear)
+    // Its units there stay free to use.
+    expect(
+      document.querySelector("[data-manager]")!.className.split(" ")
+    ).toContain("pointer-events-none")
+  })
+
+  it("asks for no pathways on the elevations wall", async () => {
+    wrap(
+      <RackElevation rack={RACK} face="front" showHeader={false} prefetched />
+    )
     await waitFor(() =>
       expect(
         apiMock.mock.calls.some(([p]) => p.includes("/api/devices/"))
       ).toBe(true)
     )
-    expect(document.querySelector("[data-pathway-strip]")).toBeNull()
-    expect(document.querySelector("[data-pathway]")).toBeNull()
     expect(
       apiMock.mock.calls.some(([p]) => p.includes("/api/rack-pathways/"))
     ).toBe(false)

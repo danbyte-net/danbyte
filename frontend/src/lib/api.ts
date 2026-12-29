@@ -3977,6 +3977,8 @@ export interface ResolvedPathway extends RackPathwayFields {
   fill_limit_pct: number
   accessory_type: { id: string; name: string } | null
   device: { id: string; name: string } | null
+  /** A horizontal manager's part, its faces' pictures (from its pack). */
+  images?: { front: string | null; rear: string | null }
   /** A 0U channel: the side-mounted devices in it. */
   devices?: { id: string; name: string }[]
   /** A rack's: the cables with a recorded way through it. */

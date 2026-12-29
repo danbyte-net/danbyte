@@ -124,15 +124,16 @@ else they last for your visit. **Reset to default** [puts them back](3d.md#displ
 **Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
+Zoomed out, a click on a callout selects its object and zooms in on it.
 
 ## Cameras {#camera-views-and-coverage}
 
 A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
-reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
+reach. A new camera starts with 90° and 3 cells. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
 
 In 3D the cone of a [mounted](#mounting) camera starts at the camera.
 
-**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+**Display → Plan → Camera cones** turns the cones on and off. With **Detail** on **Auto** they are left out while the plan only shows its rooms. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 

@@ -68,6 +68,9 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { PartMarkerAt } from "@/components/part-status"
 
 import type { FlyToRequest } from "./camera-rig"
+import { useEscapeLadder } from "./escape"
+import { ViewControl } from "./view-control"
+import { ViewMenu } from "./view-menu"
 import {
   CARD_PLACE,
   DeviceHud,
@@ -87,6 +90,7 @@ import { RackMesh } from "./rack-mesh"
 import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
 import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
 import { TraceStore } from "./trace-store"
+import { ManagerHud } from "./manager-hud"
 import { CableStores, useNaturalWays, usePortCable } from "./natural-cables"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
@@ -288,6 +292,23 @@ function RackView({
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
 
+  const [view] = useState(() => new ViewControl())
+  const openPartMenu = (at: PartMarkerAt) => {
+    view.claim(true)
+    setPartMenu(at)
+  }
+  const clearMarks = () => {
+    const marked = !!selection || !!ways.store.selected
+    setSelection(null)
+    ways.store.select(null)
+    return marked
+  }
+  useEscapeLadder(
+    { clear: clearMarks },
+    view,
+    !!selection || !!ways.store.selected
+  )
+
   const look = (v: ObjectView) => {
     const vp = viewpoint(v)
     flyToRef.current = {
@@ -375,14 +396,12 @@ function RackView({
             maxDistance: dist * 2,
             requestRef: flyToRef,
             keyboard: false,
+            view,
           }}
           stamp={`${selection?.deviceId ?? ""}|${selection?.portName ?? ""}`}
           invalidateRef={invalidateRef}
           captureRef={captureRef}
-          onPointerMissed={() => {
-            setSelection(null)
-            ways.store.select(null)
-          }}
+          onPointerMissed={clearMarks}
         >
           <RackMesh
             plan={SOLO_PLAN}
@@ -408,14 +427,14 @@ function RackView({
             onLegend={onLegend}
             onDeviceMenu={(dev, target, at) => {
               setPartMenu(null)
-              void deviceMenus.open(dev, target, at)
+              view.claim(deviceMenus.open(dev, target, at))
             }}
             onPortMenu={
               canSetStatus
                 ? (sel, at) =>
                     sel.deviceId &&
                     sel.portName &&
-                    setPartMenu({
+                    openPartMenu({
                       ...at,
                       deviceId: sel.deviceId,
                       marker: sel.portName,
@@ -434,6 +453,14 @@ function RackView({
             tile={tile}
             dev={picked}
             stack={stackOf(leds, picked.id)}
+            className={CARD_PLACE[card.place]}
+          />
+        )}
+        {selection?.kind === "manager" && selection.deviceId && (
+          <ManagerHud
+            rack={rack}
+            id={selection.deviceId}
+            onPickCable={(id) => ways.store.select(id)}
             className={CARD_PLACE[card.place]}
           />
         )}
@@ -459,8 +486,10 @@ function RackView({
             </>
           }
         />
-        <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
-        {deviceMenus.menus}
+        <ViewMenu view={view}>
+          <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+          {deviceMenus.menus}
+        </ViewMenu>
       </div>
       {/* The room's key, to what the faces actually draw - under the view,
           as the 2D plate keeps its own, so it never sits under a card. */}

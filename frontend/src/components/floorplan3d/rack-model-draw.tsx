@@ -59,6 +59,7 @@ import type {
   ScreenLens,
   SlotPose,
 } from "./rack-models"
+import { isManagerId } from "./rack-managers"
 import { deviceBoxM } from "./world"
 import type { SceneDevice, SceneModel, SceneRack } from "./world"
 
@@ -100,7 +101,11 @@ export function useModelBudget(given?: ModelBudget | null): ModelBudget {
  * sorted) - whose LEDs it asks for. */
 export function useDrawnModelDevices(budget: ModelBudget): string[] {
   const key = useSyncExternalStore(budget.subscribe, budget.drawnKey)
-  return useMemo(() => (key ? key.split(",") : []), [key])
+  return useMemo(
+    // A cable manager has no lights to ask for.
+    () => (key ? key.split(",").filter((id) => !isManagerId(id)) : []),
+    [key]
+  )
 }
 
 /** What one racked device draws as its model. */
@@ -181,6 +186,9 @@ export interface ModelSlot {
   /** The width its size on screen is measured across (m) - a rack's frame
    * width for every racked device, whatever its own. */
   face: number
+  /** Drawn in full or not at all: a model without a far copy whose holder
+   * has a cheap stand-in. */
+  fullOnly?: boolean
   /** The box its model is fitted into (m); an axis left out is free. */
   target: { w?: number; h?: number; d?: number }
   /** Where the fitted model (its upright size, m, and its origin) stands
@@ -315,7 +323,8 @@ export function useSlotModels({
       const { sphere, face } = d
       const px = screenSizePx(face, p.distanceTo(sphere.center), lens)
       const cur = levelsRef.current.get(d.id) ?? "box"
-      const next = wantedRackLevel(px, cur)
+      let next = wantedRackLevel(px, cur)
+      if (d.fullOnly && next === "far") next = "box"
       const inView = _frustum.intersectsSphere(sphere)
       // The budget ranks by these: it hears again when a device comes
       // into view or leaves it, or grows or shrinks by a fifth - not on
@@ -404,7 +413,9 @@ export function useSlotModels({
         inView: seen?.inView ?? true,
         level: level === "full" ? "full" : "far",
         full: level === "full" ? cost(chassis.get(m.url), p?.full ?? []) : null,
-        far: cost(chassis.get(farUrlOf(m)), p?.far ?? []),
+        far: byId.get(id)?.fullOnly
+          ? null
+          : cost(chassis.get(farUrlOf(m)), p?.far ?? []),
       })
     }
     return out
@@ -449,6 +460,8 @@ export function useSlotModels({
         parts,
         fit,
         pose: d.pose(fit.size, {
+          x: fit.position[0],
+          y: fit.position[1],
           z: fit.position[2],
           generated: !!m.generated,
         }),

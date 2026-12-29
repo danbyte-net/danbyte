@@ -26,6 +26,9 @@ import {
 import { CabinetMesh } from "@/components/floorplan3d/cabinet-mesh"
 import { CARD_PLACE, useCardPlace } from "@/components/floorplan3d/hud-cards"
 import type { FlyToRequest } from "@/components/floorplan3d/camera-rig"
+import { useEscapeLadder } from "@/components/floorplan3d/escape"
+import { ViewControl } from "@/components/floorplan3d/view-control"
+import { ViewMenu } from "@/components/floorplan3d/view-menu"
 import {
   OBJECT_VIEWS,
   SOLO_PLAN,
@@ -138,6 +141,22 @@ export default function CabinetScene({
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
 
+  const [view] = useState(() => new ViewControl())
+  const openPartMenu = (at: PartMarkerAt) => {
+    view.claim(true)
+    setPartMenu(at)
+  }
+  useEscapeLadder(
+    {
+      clear: () => {
+        setPicked(null)
+        return !!picked
+      },
+    },
+    view,
+    !!picked
+  )
+
   const look = (v: ObjectView) => {
     const vp = viewpoint(v, doorOpen)
     flyToRef.current = {
@@ -202,6 +221,7 @@ export default function CabinetScene({
                 maxDistance: dist * 3,
                 requestRef: flyToRef,
                 keyboard: false,
+                view,
               }}
               stamp={`${doorOpen}|${picked?.deviceId}|${picked?.port?.marker}`}
               invalidateRef={invalidateRef}
@@ -249,12 +269,12 @@ export default function CabinetScene({
                 onLegend={onLegend}
                 onDeviceMenu={(dev, target, at) => {
                   setPartMenu(null)
-                  void deviceMenus.open(dev, target, at)
+                  view.claim(deviceMenus.open(dev, target, at))
                 }}
                 onPortMenu={
                   canSetStatus
                     ? (_, deviceId, marker, at) =>
-                        setPartMenu({
+                        openPartMenu({
                           ...at,
                           deviceId,
                           marker: marker.name,
@@ -298,8 +318,13 @@ export default function CabinetScene({
                   className={CARD_PLACE[card.place]}
                 />
               ))}
-            <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
-            {deviceMenus.menus}
+            <ViewMenu view={view}>
+              <PartMarkerMenu
+                menu={partMenu}
+                onClose={() => setPartMenu(null)}
+              />
+              {deviceMenus.menus}
+            </ViewMenu>
           </>
         ) : (
           <NoWebGL />

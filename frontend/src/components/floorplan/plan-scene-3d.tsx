@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef } from "react"
 import type { ReactNode } from "react"
-import { X } from "lucide-react"
 
 import type {
   FloorPlan,
@@ -20,7 +19,7 @@ import type { PlanShape } from "./shapes"
 import type { PlanCapacity } from "./use-plan-capacity"
 import type { CadDrawingState } from "./use-cad-drawing"
 import type { PlanViewPrefs } from "./use-plan-view-prefs"
-import { CAMERA_HINT } from "@/lib/camera-mode"
+import { ViewHint } from "@/components/floorplan3d/view-hint"
 import { lazyChunk } from "@/lib/lazy-chunk"
 
 // The 3D room view - the only consumer of the three.js stack, lazy-loaded so
@@ -193,18 +192,7 @@ export function PlanScene3D({
         }
       />
       {colorLegend}
-      {showHint && (
-        <div className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md border border-border bg-popover/90 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow backdrop-blur">
-          {CAMERA_HINT}
-          <button
-            onClick={onDismissHint}
-            aria-label="Dismiss"
-            className="hover:text-foreground"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      )}
+      {showHint && <ViewHint onDismiss={onDismissHint} />}
     </>
   )
 }

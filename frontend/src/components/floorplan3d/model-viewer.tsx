@@ -46,6 +46,9 @@ import {
 import type { MappedPortPick } from "./device-model-port-markers"
 import { BayHits } from "./bay-hits"
 import { CameraRig } from "./camera-rig"
+import { useEscapeLadder } from "./escape"
+import { ViewControl } from "./view-control"
+import { ViewMenu } from "./view-menu"
 import { MotionScope, useMotionState } from "./part-motion"
 import { viewShot } from "./part-rig"
 import { PortPickPrecedence } from "./port-pick"
@@ -543,6 +546,18 @@ export default function ModelViewer(props: ModelViewerProps) {
     [deviceId, props.model.url, props.stackView, props.openView, pickBay]
   )
 
+  const [view] = useState(() => new ViewControl())
+  useEscapeLadder(
+    {
+      clear: () => {
+        setSelection(null)
+        return !!selection
+      },
+    },
+    view,
+    !!selection
+  )
+
   const pickers: Pickers = {
     selection,
     onSelectPort: (pk) => {
@@ -553,6 +568,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       ? (pk, at) => {
           // Every port offers Open; the rest is gated in the menu itself.
           if (portMenuItems(pk.port, portPermsIface).length === 0) return
+          view.claim(true)
           setBayMenu(null)
           setPortMenu({ ...at, port: pk.port })
         }
@@ -565,6 +581,7 @@ export default function ModelViewer(props: ModelViewerProps) {
     onBayMenu: (bay, at) => {
       const row = bays.data?.results.find((b) => b.name === bay) ?? null
       if (bayMenuItems(row, bayPerms).length === 0) return
+      view.claim(true)
       setPortMenu(null)
       setBayMenu({ ...at, bay })
     },
@@ -592,6 +609,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           target={[0, 0, 0]}
           keyboard={false}
           floor={false}
+          view={view}
           minDistance={0.005}
           minNear={0.0005}
         />
@@ -603,19 +621,21 @@ export default function ModelViewer(props: ModelViewerProps) {
           onClose={() => setSelection(null)}
         />
       )}
-      {deviceId && (
-        <ModelViewerMenus
-          deviceId={deviceId}
-          deviceName={props.deviceName}
-          manufacturerId={props.manufacturerId}
-          portMenu={portMenu}
-          bayMenu={bayMenu}
-          onClose={() => {
-            setPortMenu(null)
-            setBayMenu(null)
-          }}
-        />
-      )}
+      <ViewMenu view={view}>
+        {deviceId && (
+          <ModelViewerMenus
+            deviceId={deviceId}
+            deviceName={props.deviceName}
+            manufacturerId={props.manufacturerId}
+            portMenu={portMenu}
+            bayMenu={bayMenu}
+            onClose={() => {
+              setPortMenu(null)
+              setBayMenu(null)
+            }}
+          />
+        )}
+      </ViewMenu>
     </div>
   )
 }

@@ -89,8 +89,8 @@ export interface LevelShows {
   rows: boolean
   /** A room's rows folded into a plate on it (else its label says it). */
   hallPlates: boolean
-  /** Camera cones: all, the hovered or selected camera's, none. */
-  cones: "all" | "focus" | "none"
+  /** Camera cones (Display > Camera cones): with the cameras, not from afar. */
+  cones: boolean
   coverage: boolean
   /** An area type's pattern: as drawn, fine and faint, or left out. */
   pattern: "full" | "fine" | "none"
@@ -120,7 +120,7 @@ export const FULL_SHOWS: LevelShows = {
   callouts: "all",
   rows: true,
   hallPlates: true,
-  cones: "all",
+  cones: true,
   coverage: true,
   pattern: "full",
   trays: true,
@@ -134,7 +134,7 @@ export const FULL_SHOWS: LevelShows = {
 
 /** What `level` shows. `capacityColour`: Colour by is a capacity measure
  * (the bars are what the plan is about then); `coverage`: Camera coverage
- * is on (every cone matters). */
+ * is on. */
 export function levelShows(
   level: DetailLevel,
   mode: DetailMode,
@@ -144,7 +144,6 @@ export function levelShows(
   }: { capacityColour?: boolean; coverage?: boolean } = {}
 ): LevelShows {
   if (mode === "full") return FULL_SHOWS
-  const cones = coverage ? "all" : "focus"
   if (level === "overview")
     return {
       level,
@@ -157,7 +156,7 @@ export function levelShows(
       callouts: "none",
       rows: false,
       hallPlates: false,
-      cones: "none",
+      cones: false,
       coverage: false,
       pattern: "none",
       trays: false,
@@ -180,7 +179,7 @@ export function levelShows(
       callouts: "focus",
       rows: true,
       hallPlates: false,
-      cones,
+      cones: true,
       coverage,
       pattern: "none",
       trays: true,
@@ -202,7 +201,7 @@ export function levelShows(
     callouts: "all",
     rows: true,
     hallPlates: false,
-    cones,
+    cones: true,
     coverage,
     pattern: "fine",
     trays: true,

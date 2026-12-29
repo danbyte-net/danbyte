@@ -40,6 +40,7 @@ import { RackPicker } from "@/components/rack-picker"
 import { cn } from "@/lib/utils"
 import { isTemp } from "./use-tile-edits"
 
+import { FOV_DEG, FOV_REACH } from "./camera-view"
 import { CabinetLinkField } from "./cabinet-link-field"
 import { tileFill, tileHasFov, tileIsZone } from "./floor-canvas"
 import { mountPatch } from "./mounting"
@@ -402,7 +403,7 @@ export function TileInspector({
             {!tile.fov_ptz && (
               <FovSlider
                 label="Angle"
-                value={tile.fov_deg ?? 90}
+                value={tile.fov_deg ?? FOV_DEG}
                 min={10}
                 max={360}
                 step={5}
@@ -412,7 +413,7 @@ export function TileInspector({
             )}
             <FovSlider
               label="Reach"
-              value={tile.fov_distance ?? 3}
+              value={tile.fov_distance ?? FOV_REACH}
               min={1}
               max={50}
               limit={FOV_DISTANCE_LIMIT}

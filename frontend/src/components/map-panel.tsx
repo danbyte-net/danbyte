@@ -101,6 +101,7 @@ export function PanelShell({
   return (
     <aside
       aria-label={label}
+      data-map-panel=""
       // Opaque: a panel is read, and a card behind it would tint its rows.
       className="absolute top-3 right-3 z-30 flex max-h-[calc(100%-1.5rem)] w-80 flex-col rounded-lg border border-border bg-background"
     >

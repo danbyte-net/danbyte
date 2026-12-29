@@ -302,14 +302,25 @@ In 3D the level on screen is complete. Levels below are drawn as slab, walls and
 
 ### Camera
 
-The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`).
+The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`). The mode is kept in the browser (`lib/camera-mode.ts`).
 
-- A click sets the point to turn around, so that you turn around what you look at and not around the middle of the room.
-- In a room the camera stays above the floor (at most 85° from straight up). A single model can be seen from below.
+- A press that stays within 4 pixels is a click, else a drag. Only **Look around** and ++alt++ + click set the point to turn around, so that a click to select never changes the view.
+- Without such a point a drag turns around what is under the pointer. While a single model is wholly in view, it turns around its middle.
+- In a room the camera goes down to 10 cm above the floor. From there a drag tilts it up where it stands. A single model can be seen from below.
+- A flight never ends behind a wall. The camera comes nearer, or looks over the wall (`standClear` in `solids.ts`). With the detail panel open, the object is placed in the middle of what is left free.
+- ++esc++ goes through one ladder for all views (`escape.ts`): an open menu or dialog, then everything selected, then **Focus** and isolation.
+- The menu at the mouse opens when the right button is let go. A port, bay or part opens its own menu for the same press, with the view's items below it (`view-menu.tsx`).
 - Each scroll step is the same share of the distance, 0.2, so a far corner is a few steps away. Close to a surface the zoom goes through it, so that it never stops.
 - The near limit of the view follows the nearest surface, down to 5 cm. Otherwise a door beside the camera would be cut open.
 - Flights take 0.3 seconds. With reduced motion everything lands at once.
 - Walking speed follows the distance to the point you look at, 1.5 to 40 m a second. Shift multiplies by 4.
+
+**Walk** (`walk-rig.tsx`, `walk-math.ts`) has the camera for itself, and the rest of the controls wait.
+
+- What stops you is worked out from the plan: walls without their doors, racks, cabinets and devices on the floor, as plain boxes. The drawn meshes are never tested while walking, so a full hall costs the same as an empty one.
+- You are 44 cm wide, walk 1.4 m a second, run 4 and crouch 0.7. What you already stand in doesn't hold you, so there is always a way out.
+- What is under the cross is only looked up on a click, and once when the view comes to rest.
+- Zooming in counts as being nearer (`seenDistance`), so racks and ports show their detail.
 
 ### How much is drawn
 

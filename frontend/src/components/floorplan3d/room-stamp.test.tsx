@@ -81,35 +81,19 @@ describe("a cabinet's body colour", () => {
     expect(
       rackFrameColor({
         tint: CAPACITY_HEX.good,
-        selected: false,
         hovered: false,
       })
     ).toBe(CAPACITY_HEX.good)
     const hover = rackFrameColor({
       tint: CAPACITY_HEX.good,
-      selected: false,
       hovered: true,
     })
     expect(hover).toMatch(/^#[0-9a-f]{6}$/)
     expect(hover).not.toBe(CAPACITY_HEX.good)
   })
 
-  it("is the selection blue while selected or pointed at from the table", () => {
-    expect(
-      rackFrameColor({
-        tint: CAPACITY_HEX.critical,
-        selected: true,
-        hovered: false,
-      })
-    ).toBe("#0ea5e9")
-  })
-
   it("is painted steel with no colouring, as before", () => {
-    expect(
-      rackFrameColor({ tint: null, selected: false, hovered: false })
-    ).toBe("#18181b")
-    expect(rackFrameColor({ tint: null, selected: false, hovered: true })).toBe(
-      "#3f3f46"
-    )
+    expect(rackFrameColor({ tint: null, hovered: false })).toBe("#18181b")
+    expect(rackFrameColor({ tint: null, hovered: true })).toBe("#3f3f46")
   })
 })

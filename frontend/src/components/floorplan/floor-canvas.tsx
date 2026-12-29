@@ -126,7 +126,7 @@ import {
 } from "./plan-detail"
 import type { DetailLevel, DetailMode } from "./plan-detail"
 import { RoomLabelsLayer } from "./room-labels-layer"
-import { clickZoomTarget, rowZoomMinK } from "./plan-zoom"
+import { clickZoomTarget, rowZoomMinK, tileZoomView } from "./plan-zoom"
 import { GlyphSprite, spritePrefix } from "./tile-glyph"
 import type { GlyphSheet } from "./tile-glyph"
 import { clusterMembersOf } from "./cluster-members"
@@ -1052,7 +1052,7 @@ export function FloorCanvas({
   )
   // Detail by zoom: what is in focus - selected, hovered, pointed at,
   // found - draws whole whatever the level: its name in full, its bar,
-  // its camera's cone, and at all from afar.
+  // and at all from afar.
   const focusIds = useMemo(() => {
     const s = new Set<string>([
       ...pinnedNames,
@@ -1144,8 +1144,6 @@ export function FloorCanvas({
       autoDetail && mapImage ? buildingFootprint(walls, areaShapes, plan) : [],
     [autoDetail, mapImage, walls, areaShapes, plan]
   )
-  // The cameras whose cone draws: all, or those in focus.
-  const coneIds = shows.cones === "focus" ? focusIds : null
   const clusterFaces = useMemo(() => {
     const m = new Map<string, ClusterFace>()
     for (const c of iconLayout.clusters) {
@@ -1915,6 +1913,21 @@ export function FloorCanvas({
     }
   }
 
+  /** Zoomed out, a click on a callout also zooms in on its tile. */
+  const zoomToCallout = (tile: FloorPlanTile) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    const view =
+      rect &&
+      tileZoomView(tile, t, rect.width, rect.height, {
+        cell: CELL,
+        cellMm: plan.cell_mm,
+      })
+    if (!rect || !view) return
+    animateTo(view, rect.width, rect.height)
+    // A card the click pins belongs where the tile ends up.
+    onHoverTile?.(tile, { x: rect.width / 2, y: rect.height / 2 })
+  }
+
   /** A press on a tile's callout: what a click on the tile does, but a
    * drag - the callout never moves its tile. */
   const pressCallout = (id: string, e: React.PointerEvent) => {
@@ -1932,6 +1945,7 @@ export function FloorCanvas({
     }
     if (mode === "cable" || mode === "structure" || editing) return
     if (!editable) {
+      zoomToCallout(tile)
       if (onClickTile) onClickTile(tile)
       else onOpenTile?.(tile)
       return
@@ -1940,6 +1954,7 @@ export function FloorCanvas({
       onToggleSelect(tile.id)
       return
     }
+    zoomToCallout(tile)
     onSelect?.(tile.id)
     onSelectShape?.(null)
   }
@@ -3142,10 +3157,9 @@ export function FloorCanvas({
             />
           )}
 
-          {showFov && shows.cones !== "none" && (
+          {showFov && shows.cones && (
             <LiveCameraLayer
               part="cones"
-              only={coneIds}
               tiles={tiles}
               walls={shownWalls}
               cellMm={plan.cell_mm}

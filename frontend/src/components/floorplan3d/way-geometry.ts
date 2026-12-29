@@ -74,6 +74,10 @@ export interface ScenePathway {
   label: string
   addon: boolean
   geo: ManagerGeo | EntryGeo | ChannelGeo
+  /** A horizontal manager: its part (SceneRack.managers), or the device in
+   * the rack it is. */
+  part?: string | null
+  device?: string | null
 }
 
 /** One end of a way in its rack: the device and port it starts or ends at. */
@@ -263,8 +267,10 @@ export function innerSize(p: ScenePathway & { geo: ManagerGeo }): {
 } {
   const g = p.geo
   const wall = g.wall
+  // A horizontal one's width is its height: the cables run along x.
+  const across = p.kind === "horizontal" ? g.z1 - g.z0 : g.x1 - g.x0
   return {
-    w: p.inner_w_mm ?? Math.max(1, g.x1 - g.x0 - 2 * wall),
+    w: p.inner_w_mm ?? Math.max(1, across - 2 * wall),
     d: p.inner_d_mm ?? Math.max(1, g.y1 - g.y0 - 2 * wall),
   }
 }
@@ -838,40 +844,59 @@ export function fillShare(
   return used / usable
 }
 
-/** Each manager's and entry's indicative fill colour (`fillShare`), by
- * key, from the recorded ways through it (a proposed one is not counted). */
-export function pathwayFills(
+/** The recorded ways through a pathway and how full they make it, of its
+ * limit (`fillShare`). */
+export interface PathwayLoad<TWay> {
+  ways: TWay[]
+  share: number
+}
+
+type LoadWay = Pick<SceneWay, "hops" | "state" | "type" | "outer_diameter_mm">
+
+/** Each manager's and entry's load, by key; a proposed way is not
+ * counted. */
+export function pathwayLoads<TWay extends LoadWay>(
   pathways: ReadonlyMap<string, ScenePathway>,
-  ways: readonly Pick<
-    SceneWay,
-    "hops" | "state" | "type" | "outer_diameter_mm"
-  >[]
-): Map<string, string> {
-  const dias = new Map<string, number[]>()
+  ways: readonly TWay[]
+): Map<string, PathwayLoad<TWay>> {
+  const through = new Map<string, TWay[]>()
   for (const w of ways) {
     if (w.state !== "recorded") continue
-    const dia = wayDiameterMm(w.type, w.outer_diameter_mm)
     for (const k of new Set(w.hops.map((h) => h.key))) {
-      const list = dias.get(k) ?? []
-      list.push(dia)
-      dias.set(k, list)
+      const list = through.get(k) ?? []
+      list.push(w)
+      through.set(k, list)
     }
   }
-  const out = new Map<string, string>()
+  const out = new Map<string, PathwayLoad<TWay>>()
   for (const p of pathways.values()) {
-    if (p.kind !== "vertical" && p.kind !== "entry") continue
+    if (p.kind === "channel") continue
     const size =
-      p.kind === "vertical"
-        ? innerSize(p as ScenePathway & { geo: ManagerGeo })
-        : { w: (p.geo as EntryGeo).w, d: (p.geo as EntryGeo).d }
-    out.set(
-      p.key,
-      fillColor(
-        fillShare(size.w, size.d, p.fill_limit_pct, dias.get(p.key) ?? [])
-      )
-    )
+      p.kind === "entry"
+        ? { w: (p.geo as EntryGeo).w, d: (p.geo as EntryGeo).d }
+        : innerSize(p as ScenePathway & { geo: ManagerGeo })
+    const mine = through.get(p.key) ?? []
+    out.set(p.key, {
+      ways: mine,
+      share: fillShare(
+        size.w,
+        size.d,
+        p.fill_limit_pct,
+        mine.map((w) => wayDiameterMm(w.type, w.outer_diameter_mm))
+      ),
+    })
   }
   return out
+}
+
+/** Each manager's and entry's indicative fill colour, by key. */
+export function pathwayFills(
+  pathways: ReadonlyMap<string, ScenePathway>,
+  ways: readonly LoadWay[]
+): Map<string, string> {
+  return new Map(
+    [...pathwayLoads(pathways, ways)].map(([k, l]) => [k, fillColor(l.share)])
+  )
 }
 
 /** The fill overlay's colour for a share of the limit: green under 70 %,

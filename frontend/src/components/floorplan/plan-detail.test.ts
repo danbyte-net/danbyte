@@ -146,7 +146,7 @@ describe("what each level shows", () => {
       tiles: true,
       callouts: "all",
       hallPlates: true,
-      cones: "all",
+      cones: true,
       pattern: "full",
       doors: true,
       areaNames: "plain",
@@ -165,7 +165,7 @@ describe("what each level shows", () => {
       rows: false,
       hallPlates: false,
       zones: "none",
-      cones: "none",
+      cones: false,
       coverage: false,
       pattern: "none",
       trays: false,
@@ -187,7 +187,7 @@ describe("what each level shows", () => {
       rows: true,
       hallPlates: false,
       zones: "light",
-      cones: "focus",
+      cones: true,
       pattern: "none",
       doors: true,
       areaNames: "sorted",
@@ -205,7 +205,7 @@ describe("what each level shows", () => {
       quietMarks: true,
       callouts: "all",
       zones: "light",
-      cones: "focus",
+      cones: true,
       pattern: "fine",
     })
   })
@@ -216,12 +216,10 @@ describe("what each level shows", () => {
     ).toBe("all")
   })
 
-  it("draws every cone with Camera coverage on", () => {
-    const s = levelShows("detail", "auto", { coverage: true })
-    expect(s.cones).toBe("all")
-    expect(s.coverage).toBe(true)
-    expect(levelShows("overview", "auto", { coverage: true }).cones).toBe(
-      "none"
+  it("draws coverage on the room and detail levels", () => {
+    expect(levelShows("detail", "auto", { coverage: true }).coverage).toBe(true)
+    expect(levelShows("overview", "auto", { coverage: true }).coverage).toBe(
+      false
     )
   })
 })

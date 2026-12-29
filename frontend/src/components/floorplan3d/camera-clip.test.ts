@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { faceCamera } from "@/lib/face-camera"
 import type { V3 } from "@/lib/face-camera"
-import { MODEL_MAX_POLAR, orbitLimited } from "./camera-nav"
+import { orbitView } from "./camera-nav"
 import { boxDepthRange, fitOrthoClip, orthoClip } from "./camera-clip"
 
 /** A 1U box as the viewer fits it: standing on the origin, front on -Z. */
@@ -38,13 +38,12 @@ function frontCamera() {
 /** Orbit as the rig's left-drag does, about a pivot clicked on the front. */
 function orbit(cam: THREE.OrthographicCamera, target: V3, yaw: number) {
   const pivot: V3 = [SIZE[0] / 2 - 0.01, SIZE[1] / 2, -SIZE[2] / 2]
-  const r = orbitLimited(
+  const r = orbitView(
     [cam.position.x, cam.position.y, cam.position.z],
     target,
     pivot,
     yaw,
-    0.3,
-    { maxPolar: MODEL_MAX_POLAR }
+    0.3
   )
   cam.position.set(...r.cam)
   cam.lookAt(...r.target)
