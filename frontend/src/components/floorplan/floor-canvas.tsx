@@ -1052,7 +1052,7 @@ export function FloorCanvas({
   )
   // Detail by zoom: what is in focus - selected, hovered, pointed at,
   // found - draws whole whatever the level: its name in full, its bar,
-  // its camera's cone, and at all from afar.
+  // and at all from afar.
   const focusIds = useMemo(() => {
     const s = new Set<string>([
       ...pinnedNames,
@@ -1144,8 +1144,6 @@ export function FloorCanvas({
       autoDetail && mapImage ? buildingFootprint(walls, areaShapes, plan) : [],
     [autoDetail, mapImage, walls, areaShapes, plan]
   )
-  // The cameras whose cone draws: all, or those in focus.
-  const coneIds = shows.cones === "focus" ? focusIds : null
   const clusterFaces = useMemo(() => {
     const m = new Map<string, ClusterFace>()
     for (const c of iconLayout.clusters) {
@@ -3142,10 +3140,9 @@ export function FloorCanvas({
             />
           )}
 
-          {showFov && shows.cones !== "none" && (
+          {showFov && shows.cones && (
             <LiveCameraLayer
               part="cones"
-              only={coneIds}
               tiles={tiles}
               walls={shownWalls}
               cellMm={plan.cell_mm}

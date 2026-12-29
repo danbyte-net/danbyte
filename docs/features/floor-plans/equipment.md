@@ -132,7 +132,7 @@ reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as o
 
 In 3D the cone of a [mounted](#mounting) camera starts at the camera.
 
-**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+**Display → Plan → Camera cones** turns the cones on and off. With **Detail** on **Auto** they are left out while the plan only shows its rooms. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 
