@@ -59,8 +59,8 @@
     }
   },
   "variables": {
-    "danbyteVersion": "0.22.2",
-    "danbyteSha256": "1aaa2e3605bb60f95d08ff382d8b3e2fd35a6f478b012d79578d33df76004b3b",
+    "danbyteVersion": "0.23.0",
+    "danbyteSha256": "661ce73c6817bb3dd452734ce4a6e09efec0f96b256eb5bad2e53c57975e1e86",
     "diskSizeGB": 64,
     "dnsLabel": "[if(empty(parameters('siteNameInAzure')), concat('danbyte-', uniqueString(resourceGroup().id)), toLower(parameters('siteNameInAzure')))]",
     "webRules": [
