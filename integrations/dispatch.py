@@ -15,6 +15,8 @@ from django.db import transaction
 from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
 
+from . import awx
+
 logger = logging.getLogger("danbyte.deploy")
 
 #: The event of the scheduled drift check. A run with it only looks: it is
@@ -32,51 +34,110 @@ def _device_payload(tenant, device_ids):
 
 
 # ── built-in automation providers ────────────────────────────────────────────
-# Each is run(target, payload, event) -> (status, detail). Registered below so a
-# plugin can add more (or override) via integrations.providers.
+# Each is run(target, payload, event) -> (status, detail), with the status
+# "launched", "failed" or "unknown" (it may have started), or None to leave the
+# run as it is. Registered below so a plugin can add more (or override) via
+# integrations.providers.
 
 
-def _awx_asks_for_job_type(url, headers, target) -> bool:
+def _awx_asks_for_job_type(url, headers, target) -> bool | None:
     """Whether the job template lets a launch choose its job type (*Prompt on
     launch*). AWX starts one that doesn't as the template says, and only lists
-    ``job_type`` under ``ignored_fields``, so it is read before."""
+    ``job_type`` under ``ignored_fields``, so it is read before. None when AWX
+    doesn't show the template."""
     resp = safe_get(url, headers=headers, timeout=15, verify=target.ssl_verify)
     if resp.status_code != 200:
-        raise RuntimeError(f"AWX did not show the job template ({resp.status_code}).")
+        return None
     return bool(resp.json().get("ask_job_type_on_launch"))
 
 
+def _claim(run, target) -> bool:
+    """Mark the run as sent, once and only while it waits. A job of ours that
+    runs a second time, or a run cancelled meanwhile, gets False."""
+    if run is None:
+        return True
+    from django.utils import timezone
+
+    return bool(type(run).objects.filter(
+        pk=run.pk, status="queued", sent_at__isnull=True,
+    ).update(sent_at=timezone.now(), sent_to=awx.clean_url(target.base_url)))
+
+
+def _keep_job(run, **fields) -> None:
+    """The job number, and when to ask how it is."""
+    if run is None:
+        return
+    from django.utils import timezone
+
+    type(run).objects.filter(pk=run.pk).update(
+        next_ask_at=timezone.now() + awx.PAUSES[0][1], **fields)
+
+
 def _awx_provider(target, payload, event):
+    from .script_targets import current_dispatch
+
+    ctx = current_dispatch.get()
+    run = ctx.run if ctx is not None else None
     if not target.job_template_id:
         return "failed", "No job_template_id set."
     url = (
         target.base_url.rstrip("/")
         + f"/api/v2/job_templates/{target.job_template_id}/launch/"
     )
-    headers = {"Authorization": f"Bearer {target.token or ''}"}
+    headers = awx.headers(target)
     body = {"extra_vars": payload}
     how = ""
     if event == DRIFT:
-        if _awx_asks_for_job_type(url, headers, target):
+        try:
+            asks = _awx_asks_for_job_type(url, headers, target)
+        except Exception as exc:  # noqa: BLE001 - nothing was started
+            return "failed", awx.why(exc)
+        if asks is None:
+            return "failed", "AWX did not show the job template."
+        if asks:
             body["job_type"] = "check"
             how = " in check mode"
         else:
             how = " with the job type of its template"
-    resp = safe_post(
-        url,
-        json=body,
-        headers=headers,
-        timeout=15,
-        verify=target.ssl_verify,
-    )
-    if resp.status_code in (200, 201, 202):
-        job = ""
-        try:
-            job = f" (job {resp.json().get('id')})"
-        except Exception:  # noqa: BLE001
-            pass
-        return "launched", f"AWX job launched{how}{job}."
-    return "failed", f"AWX returned {resp.status_code}: {resp.text[:300]}"
+    if not _claim(run, target):
+        return None, "This run was sent already."
+    try:
+        resp = safe_post(
+            url,
+            json=body,
+            headers=headers,
+            timeout=15,
+            verify=target.ssl_verify,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("AWX launch (%s): %s", target.name, type(exc).__name__)
+        if awx.never_sent(exc):
+            return "failed", f"{awx.why(exc)} No job was started."
+        _keep_job(run)
+        return "unknown", f"{awx.why(exc)} The job may be running."
+    code = resp.status_code
+    if code >= 500 or code == 408:
+        _keep_job(run)
+        return "unknown", f"AWX returned {code}. The job may be running."
+    if code not in (200, 201, 202):
+        reason = awx.said(resp, target)
+        return "failed", f"AWX returned {code}{': ' + reason if reason else '.'}"
+    try:
+        job = resp.json()
+        number = str(job["id"])[:32] if job.get("id") else ""
+    except (ValueError, AttributeError, KeyError):
+        number = ""
+    if not number:
+        _keep_job(run)
+        return "unknown", "AWX did not return a job number. The job may be running."
+    kind = "workflow_job" if job.get("type") == "workflow_job" else "job"
+    _keep_job(run, job_id=number, job_type=kind)
+    detail = f"AWX job launched{how} (job {number})."
+    ignored = job.get("ignored_fields")
+    if isinstance(ignored, dict) and "extra_vars" in ignored:
+        detail += (" AWX ignored the variables: turn on Prompt on launch for them in the "
+                   "job template.")
+    return "launched", detail
 
 
 def _webhook_provider(target, payload, event):
@@ -168,13 +229,19 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
     run = DeployRun.objects.filter(id=run_id).first() if run_id else None
 
     def finish(status, detail):
-        if run is not None:
+        if run is not None and status is not None:
             from django.utils import timezone
 
             # Conditional: a script started by this dispatch may already have
             # finished (inline, or on another worker) and set the final status.
+            # A job that AWX is asked about has not finished yet.
+            busy = status == "unknown" or (
+                status == "launched"
+                and DeployRun.objects.filter(pk=run.pk).exclude(job_id="").exists()
+            )
             DeployRun.objects.filter(pk=run.pk, status="queued").update(
-                status=status, detail=detail[:2000], finished_at=timezone.now(),
+                status=status, detail=detail[:2000],
+                finished_at=None if busy else timezone.now(),
             )
         return {"ok": status == "launched", "status": status, "detail": detail}
 
@@ -195,11 +262,12 @@ def dispatch_deploy(target_id, device_ids, event="manual", run_id=None,
     else:
         base = _device_payload(target.tenant, device_ids)
     payload = {**base, "event": event}
+    payload.update(target.extra_vars or {})
     if run is not None:
         # So a webhook runner can report the outcome to
-        # /api/deploy-runs/<run_id>/result/.
+        # /api/deploy-runs/<run_id>/result/, and a job in AWX can be found
+        # again. Not the target's extra vars' to change.
         payload["run_id"] = str(run.id)
-    payload.update(target.extra_vars or {})
     if pipeline:
         payload.update(pipeline)
     elif dry_run:

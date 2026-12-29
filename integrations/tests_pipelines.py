@@ -471,12 +471,12 @@ class PipelineApiTests(_Base):
         self.assertEqual(self.client.post(self.URL, self.body(steps=[]),
                                           format="json").status_code, 400)
 
-    def test_awx_cannot_wait_for_result(self):
-        awx = AutomationTarget.objects.create(tenant=self.tenant, name="awx", kind="awx",
-                                              base_url="https://awx.example")
+    def test_a_plugin_runner_cannot_wait_for_result(self):
+        other = AutomationTarget.objects.create(tenant=self.tenant, name="other", kind="noop",
+                                                base_url="https://runner.example")
         self.login()
         r = self.client.post(self.URL, self.body(steps=[
-            {"target": str(awx.id), "wait_for_result": True}]), format="json")
+            {"target": str(other.id), "wait_for_result": True}]), format="json")
         self.assertEqual(r.status_code, 400)
         self.assertIn("wait_for_result", r.json()["steps"][0])
 

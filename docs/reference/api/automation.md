@@ -62,10 +62,14 @@ The versions are also under `/api/label-templates/` and `/api/scripts/`. The che
 | `POST /api/devices/<id>/deploy/` | `target_id` or `pipeline_id`, and `dry_run` |
 | `POST /api/virtual-machines/<id>/provision/` | The same, for an intended VM |
 | `POST /api/deploy-pipelines/<id>/deploy/` | `device_ids`, `dry_run` |
-| `POST /api/deploy-runs/<id>/retry/` | Again |
+| `GET /api/deploy-runs/<id>/` | One run: `status`, and for AWX `job_id`, `job_url`, `asked_at`, `last_answer`, `next_ask_at` |
+| `POST /api/deploy-runs/<id>/retry/` | Again, for a `failed` or `cancelled` one |
+| `POST /api/deploy-runs/<id>/set-result/` | `{"status": "succeeded"}` or `"failed"`, only for an [`unknown`](../../features/automation-targets.md#unknown) one |
 | `POST /api/deploy-runs/<id>/result/` | The runner [reports back](../../features/automation-targets.md#reporting-the-outcome-from-a-webhook-runner). Signed, without a token |
 | `POST /api/deploy-pipeline-runs/<id>/cancel/`, `…/rerun/` | |
 | `GET /api/deploy-pipelines/<id>/export/`, `POST /api/deploy-pipelines/import/` | A pipeline as JSON, with names in place of ids |
+
+`status` is `queued`, `launched`, `running`, `unknown`, `succeeded`, `failed` or `cancelled`. `running`, `unknown` and `cancelled` are new in 0.24. `finished_at` of a job in AWX is empty until it has ended.
 
 What a runner gets:
 

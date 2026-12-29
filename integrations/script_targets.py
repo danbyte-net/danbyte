@@ -149,11 +149,12 @@ def script_provider(target, payload, event):
 
 def finalise(run_id, status: str, detail: str) -> bool:
     """Give a deploy run its outcome. Only a run not yet final changes, and
-    only once: the update is conditional, so a second report is a no-op."""
+    only once: the update is conditional, so a second report is a no-op. A run
+    that was sent to AWX is left alone: AWX says how that ended."""
     from .models import DeployRun
 
     changed = DeployRun.objects.filter(
-        pk=run_id, status__in=("queued", "launched")
+        pk=run_id, status__in=("queued", "launched"), sent_at__isnull=True,
     ).update(status=status, detail=(detail or "")[:DETAIL_LIMIT], finished_at=timezone.now())
     return bool(changed)
 
@@ -325,7 +326,7 @@ class DeployResultView(APIView):
         if not isinstance(data, dict):
             return Response({"detail": "Body must be a JSON object."}, status=400)
         status = data.get("status")
-        if status not in (*DeployRun.FINAL_STATUSES, PROGRESS_STATUS):
+        if status not in ("succeeded", "failed", PROGRESS_STATUS):
             return Response({"status": ["One of succeeded, failed, running."]}, status=400)
         detail = data.get("detail", "")
         if not isinstance(detail, str):

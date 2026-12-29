@@ -51,7 +51,13 @@ export function buildDeployRunColumns(
       accessorKey: "target_name",
       header: "Target",
       cell: ({ row }) => (
-        <span className="font-medium">{row.original.target_name}</span>
+        <Link
+          to="/deploy-runs/$id"
+          params={{ id: row.original.id }}
+          className="font-medium hover:underline"
+        >
+          {row.original.target_name}
+        </Link>
       ),
     }),
     status: () => ({
@@ -103,9 +109,13 @@ export function buildDeployRunColumns(
               Script run
             </Link>
           )}
-          <span className="line-clamp-1 block min-w-0 font-mono text-[11px] text-muted-foreground">
-            {row.original.detail || "-"}
-          </span>
+          <Link
+            to="/deploy-runs/$id"
+            params={{ id: row.original.id }}
+            className="line-clamp-1 block min-w-0 font-mono text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {row.original.detail || "Open run"}
+          </Link>
         </span>
       ),
     }),

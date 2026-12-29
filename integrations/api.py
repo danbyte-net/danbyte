@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import uuid as _uuid_mod
 
+from django.db import transaction
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -15,7 +18,9 @@ from core.hidden_fields import PermissionHiddenFieldsMixin
 from core.stored_secret import require_again
 from scripting.models import Script
 
+from . import awx
 from .models import DeviceConfigSnapshot, DeviceConfigState, Webhook
+from .provision import audit_result
 from .script_targets import CALLBACK_KINDS, declares_device_ids, may_start
 from .webhooks import deliver_webhook
 
@@ -281,8 +286,7 @@ class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):
             if t.kind == "awx":
                 r = safe_get(
                     t.base_url.rstrip("/") + "/api/v2/ping/",
-                    headers={"Authorization": f"Bearer {t.token}"}
-                    if t.token else {},
+                    headers=awx.headers(t) if t.token else {},
                     timeout=10, verify=t.ssl_verify,
                 )
                 ok = r.status_code == 200
@@ -290,6 +294,8 @@ class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):
             r = safe_request("HEAD", t.base_url, timeout=10, verify=t.ssl_verify)
             return Response({"ok": r.status_code < 500, "status_code": r.status_code})
         except Exception as exc:  # noqa: BLE001
+            if t.kind == "awx":  # an error of a header has the token in it
+                return Response({"ok": False, "error": awx.why(exc)}, status=502)
             from core.errors import NETWORK_ERRORS, public_error
 
             return Response({"ok": False, "error": public_error(
@@ -333,17 +339,29 @@ class AutomationTargetViewSet(BulkEditMixin, TenantScopedViewSet):
         return Response(DeployRunSerializer(run).data, status=202)
 
 
+#: Runs that ended without doing their work, so they can go again.
+RETRY_STATUSES = ("failed", "cancelled")
+
+
 class DeployRunSerializer(serializers.ModelSerializer):
     can_retry = serializers.SerializerMethodField()
     duration_ms = serializers.SerializerMethodField()
     script_run_status = serializers.CharField(
         source="script_run.status", read_only=True, default=None
     )
+    target_kind = serializers.CharField(source="target.kind", read_only=True, default=None)
+    job_url = serializers.SerializerMethodField()
+
+    def get_job_url(self, obj) -> str:
+        from .awx import job_url
+
+        return job_url(obj)
 
     def get_can_retry(self, obj) -> bool:
         # A failed run can be re-fired only while its target still exists + is on.
+        # Not one that is unknown: its job may be running.
         return bool(
-            obj.status == "failed" and obj.target_id and obj.target
+            obj.status in RETRY_STATUSES and obj.target_id and obj.target
             and obj.target.enabled and obj.pipeline_run_id is None
         )
 
@@ -354,11 +372,31 @@ class DeployRunSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = DeployRun
-        fields = ["id", "target_name", "event", "device_ids", "object_type", "status",
-                  "detail", "created_at", "finished_at", "attempt", "retry_of",
-                  "can_retry", "duration_ms", "script_run", "script_run_status",
-                  "dry_run", "pipeline_run", "pipeline_step"]
+        fields = ["id", "target", "target_name", "target_kind", "event", "device_ids",
+                  "object_type", "status", "detail", "created_at", "finished_at", "attempt",
+                  "retry_of", "can_retry", "duration_ms", "script_run", "script_run_status",
+                  "dry_run", "pipeline_run", "pipeline_step",
+                  "job_id", "job_url", "asked_at", "last_answer", "next_ask_at"]
         read_only_fields = fields
+
+
+class DeployRunDetailSerializer(DeployRunSerializer):
+    """One run, with the names of its objects that the reader may see."""
+
+    objects = serializers.SerializerMethodField()
+
+    def get_objects(self, obj) -> list[dict]:
+        from .pipelines_api import object_names
+
+        return object_names(obj, obj.device_ids, self.context.get("request"))
+
+    class Meta(DeployRunSerializer.Meta):
+        fields = [*DeployRunSerializer.Meta.fields, "objects"]
+        read_only_fields = fields
+
+
+class SetResultSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=["succeeded", "failed"])
 
 
 class DeployRunViewSet(TenantScopedViewSet):
@@ -366,7 +404,7 @@ class DeployRunViewSet(TenantScopedViewSet):
     query_param_aliases = {"device_id": "device"}
     queryset = DeployRun.objects.select_related("target", "script_run").order_by("-created_at")
     serializer_class = DeployRunSerializer
-    # POST is enabled only for the `retry` detail action - the collection stays
+    # POST is enabled only for the `retry` and `set-result` actions - the collection stays
     # read-only (create() below 405s so the generic ModelViewSet write that
     # enabling "post" would otherwise expose can't mint blank runs).
     http_method_names = ["get", "post"]
@@ -399,6 +437,57 @@ class DeployRunViewSet(TenantScopedViewSet):
             qs = qs.filter(object_type=object_type)
         return qs
 
+    def get_serializer_class(self):
+        if self.action in ("retrieve", "set_result"):
+            return DeployRunDetailSerializer
+        return super().get_serializer_class()
+
+    @extend_schema(
+        summary="Say how an unknown deploy run ended",
+        description="Only for a run whose status is `unknown`. AWX is not asked about it "
+                    "again, and a pipeline that waited for it goes on. Needs *change* on "
+                    "deploy runs and sight of all devices of the run.",
+        request=SetResultSerializer,
+        responses={200: DeployRunDetailSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="set-result")
+    def set_result(self, request, pk=None):
+        run = self.get_object()
+        ser = SetResultSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        if not self._sees_all_objects(request.user, run):
+            return Response(
+                {"detail": "This run has devices that you can't see."}, status=403)
+        status = ser.validated_data["status"]
+        with transaction.atomic():
+            row = DeployRun.objects.select_for_update().get(pk=run.pk)
+            if row.status != "unknown":
+                return Response(
+                    {"detail": f"This run is {row.status}. Only an unknown run can be set."},
+                    status=409)
+            DeployRun.objects.filter(pk=row.pk).update(
+                status=status, finished_at=timezone.now(), next_ask_at=None,
+                detail=f"Set to {status} by hand.\n{row.detail}"[:2000],
+            )
+            audit_result(request, row, status)
+        from .pipelines import on_step_final
+
+        on_step_final([run.pk])
+        return Response(self.get_serializer(self.get_queryset().get(pk=run.pk)).data)
+
+    @staticmethod
+    def _sees_all_objects(user, run) -> bool:
+        from api.models import Device, VirtualMachine
+        from auth_api import rbac
+
+        model, slug = (
+            (VirtualMachine, "virtualmachine") if run.object_type == "virtualmachine"
+            else (Device, "device")
+        )
+        rows = model.objects.filter(tenant_id=run.tenant_id, id__in=run.device_ids)
+        seen = rbac.restrict_queryset(rows, user, run.tenant, slug, "view")
+        return not rows.exclude(pk__in=seen.values("pk")).exists()
+
     @action(detail=True, methods=["post"])
     def retry(self, request, pk=None):
         """Re-fire a failed run against the same target + devices as a new run,
@@ -419,9 +508,9 @@ class DeployRunViewSet(TenantScopedViewSet):
                 {"detail": "You don't have permission to launch deploys."},
                 status=403,
             )
-        if run.status != "failed":
+        if run.status not in RETRY_STATUSES:
             return Response(
-                {"detail": "Only failed runs can be retried."}, status=400
+                {"detail": "Only failed and cancelled runs can be retried."}, status=400
             )
         if run.pipeline_run_id is not None:
             return Response(

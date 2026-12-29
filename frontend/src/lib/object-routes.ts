@@ -106,6 +106,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "customization.customfieldgroup": "/custom-field-groups/$id",
   "integrations.automationtarget": "/automation-targets/$id",
   "integrations.catalystconnection": "/catalyst/$id",
+  "integrations.deployrun": "/deploy-runs/$id",
   "integrations.dnszone": "/dns-zones/$id",
   "integrations.servicenowconnection": "/servicenow/$id",
   "integrations.virtualizationsource": "/virtualization-sources/$id",
@@ -150,8 +151,8 @@ export function changeLogRoute(objectType: string): string | undefined {
 // never one of them (the status page is api.status, #553).
 const LEGACY_LABELS = new Set(["api.ipstatus"])
 
-// Saved right away and never planned: no Planning tab.
-const NOT_PLANNED = new Set(["compliance.tagrule"])
+// Saved right away or by Danbyte itself, and never planned: no Planning tab.
+const NOT_PLANNED = new Set(["compliance.tagrule", "integrations.deployrun"])
 
 /** `/devices/<uuid>` → `{ objectType: "api.device", id }`, by inverting the
  * detail-route table. Null on anything that isn't an object detail page. */

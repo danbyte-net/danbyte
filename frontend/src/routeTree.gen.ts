@@ -43,7 +43,6 @@ import { Route as CustomFieldGroupsRouteImport } from './routes/custom-field-gro
 import { Route as CustomFieldsRouteImport } from './routes/custom-fields'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DependencyMediaRouteImport } from './routes/dependency-media'
-import { Route as DeployRunsRouteImport } from './routes/deploy-runs'
 import { Route as DeviceAccessRouteImport } from './routes/device-access'
 import { Route as DeviceLibraryRouteImport } from './routes/device-library'
 import { Route as DeviceTypesRouteImport } from './routes/device-types'
@@ -250,6 +249,8 @@ import { Route as DeliveriesIdRouteImport } from './routes/deliveries.$id'
 import { Route as DependencyMediaIndexRouteImport } from './routes/dependency-media.index'
 import { Route as DependencyMediaIdRouteImport } from './routes/dependency-media.$id'
 import { Route as DependencyMediaNewRouteImport } from './routes/dependency-media.new'
+import { Route as DeployRunsIndexRouteImport } from './routes/deploy-runs.index'
+import { Route as DeployRunsIdRouteImport } from './routes/deploy-runs.$id'
 import { Route as DeviceAccessIdRouteImport } from './routes/device-access_.$id'
 import { Route as DeviceDependenciesIndexRouteImport } from './routes/device-dependencies.index'
 import { Route as DeviceLibraryBrowseRouteImport } from './routes/device-library_.browse'
@@ -874,11 +875,6 @@ const DeliveriesRoute = DeliveriesRouteImport.update({
 const DependencyMediaRoute = DependencyMediaRouteImport.update({
   id: '/dependency-media',
   path: '/dependency-media',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DeployRunsRoute = DeployRunsRouteImport.update({
-  id: '/deploy-runs',
-  path: '/deploy-runs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceAccessRoute = DeviceAccessRouteImport.update({
@@ -1912,6 +1908,16 @@ const DependencyMediaNewRoute = DependencyMediaNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => DependencyMediaRoute,
+} as any)
+const DeployRunsIndexRoute = DeployRunsIndexRouteImport.update({
+  id: '/deploy-runs/',
+  path: '/deploy-runs/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeployRunsIdRoute = DeployRunsIdRouteImport.update({
+  id: '/deploy-runs/$id',
+  path: '/deploy-runs/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const DeviceAccessIdRoute = DeviceAccessIdRouteImport.update({
   id: '/device-access_/$id',
@@ -4234,7 +4240,6 @@ export interface FileRoutesByFullPath {
   '/custom-fields': typeof CustomFieldsRouteWithChildren
   '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
-  '/deploy-runs': typeof DeployRunsRoute
   '/device-access': typeof DeviceAccessRoute
   '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
@@ -4400,6 +4405,7 @@ export interface FileRoutesByFullPath {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/deploy-runs/$id': typeof DeployRunsIdRoute
   '/device-access/$id': typeof DeviceAccessIdRoute
   '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -4657,6 +4663,7 @@ export interface FileRoutesByFullPath {
   '/dashboards/': typeof DashboardsIndexRoute
   '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
+  '/deploy-runs/': typeof DeployRunsIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
   '/device-roles/': typeof DeviceRolesIndexRoute
@@ -4908,7 +4915,6 @@ export interface FileRoutesByTo {
   '/compliance': typeof ComplianceRoute
   '/config-drift': typeof ConfigDriftRoute
   '/confirmed': typeof ConfirmedRoute
-  '/deploy-runs': typeof DeployRunsRoute
   '/device-access': typeof DeviceAccessRoute
   '/device-library': typeof DeviceLibraryRoute
   '/fiber': typeof FiberRoute
@@ -5011,6 +5017,7 @@ export interface FileRoutesByTo {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/deploy-runs/$id': typeof DeployRunsIdRoute
   '/device-access/$id': typeof DeviceAccessIdRoute
   '/device-library/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -5268,6 +5275,7 @@ export interface FileRoutesByTo {
   '/dashboards': typeof DashboardsIndexRoute
   '/deliveries': typeof DeliveriesIndexRoute
   '/dependency-media': typeof DependencyMediaIndexRoute
+  '/deploy-runs': typeof DeployRunsIndexRoute
   '/device-dependencies': typeof DeviceDependenciesIndexRoute
   '/device-profiles': typeof DeviceProfilesIndexRoute
   '/device-roles': typeof DeviceRolesIndexRoute
@@ -5544,7 +5552,6 @@ export interface FileRoutesById {
   '/custom-fields': typeof CustomFieldsRouteWithChildren
   '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
-  '/deploy-runs': typeof DeployRunsRoute
   '/device-access': typeof DeviceAccessRoute
   '/device-library': typeof DeviceLibraryRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
@@ -5710,6 +5717,7 @@ export interface FileRoutesById {
   '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
+  '/deploy-runs/$id': typeof DeployRunsIdRoute
   '/device-access_/$id': typeof DeviceAccessIdRoute
   '/device-library_/browse': typeof DeviceLibraryBrowseRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -5967,6 +5975,7 @@ export interface FileRoutesById {
   '/dashboards/': typeof DashboardsIndexRoute
   '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
+  '/deploy-runs/': typeof DeployRunsIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
   '/device-roles/': typeof DeviceRolesIndexRoute
@@ -6244,7 +6253,6 @@ export interface FileRouteTypes {
     | '/custom-fields'
     | '/deliveries'
     | '/dependency-media'
-    | '/deploy-runs'
     | '/device-access'
     | '/device-library'
     | '/device-types'
@@ -6410,6 +6418,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/deploy-runs/$id'
     | '/device-access/$id'
     | '/device-library/browse'
     | '/device-profiles/$id'
@@ -6667,6 +6676,7 @@ export interface FileRouteTypes {
     | '/dashboards/'
     | '/deliveries/'
     | '/dependency-media/'
+    | '/deploy-runs/'
     | '/device-dependencies/'
     | '/device-profiles/'
     | '/device-roles/'
@@ -6918,7 +6928,6 @@ export interface FileRouteTypes {
     | '/compliance'
     | '/config-drift'
     | '/confirmed'
-    | '/deploy-runs'
     | '/device-access'
     | '/device-library'
     | '/fiber'
@@ -7021,6 +7030,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/deploy-runs/$id'
     | '/device-access/$id'
     | '/device-library/browse'
     | '/device-profiles/$id'
@@ -7278,6 +7288,7 @@ export interface FileRouteTypes {
     | '/dashboards'
     | '/deliveries'
     | '/dependency-media'
+    | '/deploy-runs'
     | '/device-dependencies'
     | '/device-profiles'
     | '/device-roles'
@@ -7553,7 +7564,6 @@ export interface FileRouteTypes {
     | '/custom-fields'
     | '/deliveries'
     | '/dependency-media'
-    | '/deploy-runs'
     | '/device-access'
     | '/device-library'
     | '/device-types'
@@ -7719,6 +7729,7 @@ export interface FileRouteTypes {
     | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
+    | '/deploy-runs/$id'
     | '/device-access_/$id'
     | '/device-library_/browse'
     | '/device-profiles/$id'
@@ -7976,6 +7987,7 @@ export interface FileRouteTypes {
     | '/dashboards/'
     | '/deliveries/'
     | '/dependency-media/'
+    | '/deploy-runs/'
     | '/device-dependencies/'
     | '/device-profiles/'
     | '/device-roles/'
@@ -8252,7 +8264,6 @@ export interface RootRouteChildren {
   CustomFieldsRoute: typeof CustomFieldsRouteWithChildren
   DeliveriesRoute: typeof DeliveriesRouteWithChildren
   DependencyMediaRoute: typeof DependencyMediaRouteWithChildren
-  DeployRunsRoute: typeof DeployRunsRoute
   DeviceAccessRoute: typeof DeviceAccessRoute
   DeviceLibraryRoute: typeof DeviceLibraryRoute
   DeviceTypesRoute: typeof DeviceTypesRouteWithChildren
@@ -8370,6 +8381,7 @@ export interface RootRouteChildren {
   ComplianceRulesIdRoute: typeof ComplianceRulesIdRoute
   ComplianceRulesNewRoute: typeof ComplianceRulesNewRoute
   DashboardsIdRoute: typeof DashboardsIdRoute
+  DeployRunsIdRoute: typeof DeployRunsIdRoute
   DeviceAccessIdRoute: typeof DeviceAccessIdRoute
   DeviceLibraryBrowseRoute: typeof DeviceLibraryBrowseRoute
   DeviceProfilesIdRoute: typeof DeviceProfilesIdRoute
@@ -8443,6 +8455,7 @@ export interface RootRouteChildren {
   ClusterTypesIndexRoute: typeof ClusterTypesIndexRoute
   ClustersIndexRoute: typeof ClustersIndexRoute
   DashboardsIndexRoute: typeof DashboardsIndexRoute
+  DeployRunsIndexRoute: typeof DeployRunsIndexRoute
   DeviceDependenciesIndexRoute: typeof DeviceDependenciesIndexRoute
   DeviceProfilesIndexRoute: typeof DeviceProfilesIndexRoute
   DeviceRolesIndexRoute: typeof DeviceRolesIndexRoute
@@ -8769,13 +8782,6 @@ declare module '@tanstack/react-router' {
       path: '/dependency-media'
       fullPath: '/dependency-media'
       preLoaderRoute: typeof DependencyMediaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/deploy-runs': {
-      id: '/deploy-runs'
-      path: '/deploy-runs'
-      fullPath: '/deploy-runs'
-      preLoaderRoute: typeof DeployRunsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/device-access': {
@@ -10219,6 +10225,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/dependency-media/new'
       preLoaderRoute: typeof DependencyMediaNewRouteImport
       parentRoute: typeof DependencyMediaRoute
+    }
+    '/deploy-runs/': {
+      id: '/deploy-runs/'
+      path: '/deploy-runs'
+      fullPath: '/deploy-runs/'
+      preLoaderRoute: typeof DeployRunsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deploy-runs/$id': {
+      id: '/deploy-runs/$id'
+      path: '/deploy-runs/$id'
+      fullPath: '/deploy-runs/$id'
+      preLoaderRoute: typeof DeployRunsIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/device-access_/$id': {
       id: '/device-access_/$id'
@@ -15055,7 +15075,6 @@ const rootRouteChildren: RootRouteChildren = {
   CustomFieldsRoute: CustomFieldsRouteWithChildren,
   DeliveriesRoute: DeliveriesRouteWithChildren,
   DependencyMediaRoute: DependencyMediaRouteWithChildren,
-  DeployRunsRoute: DeployRunsRoute,
   DeviceAccessRoute: DeviceAccessRoute,
   DeviceLibraryRoute: DeviceLibraryRoute,
   DeviceTypesRoute: DeviceTypesRouteWithChildren,
@@ -15173,6 +15192,7 @@ const rootRouteChildren: RootRouteChildren = {
   ComplianceRulesIdRoute: ComplianceRulesIdRoute,
   ComplianceRulesNewRoute: ComplianceRulesNewRoute,
   DashboardsIdRoute: DashboardsIdRoute,
+  DeployRunsIdRoute: DeployRunsIdRoute,
   DeviceAccessIdRoute: DeviceAccessIdRoute,
   DeviceLibraryBrowseRoute: DeviceLibraryBrowseRoute,
   DeviceProfilesIdRoute: DeviceProfilesIdRoute,
@@ -15246,6 +15266,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClusterTypesIndexRoute: ClusterTypesIndexRoute,
   ClustersIndexRoute: ClustersIndexRoute,
   DashboardsIndexRoute: DashboardsIndexRoute,
+  DeployRunsIndexRoute: DeployRunsIndexRoute,
   DeviceDependenciesIndexRoute: DeviceDependenciesIndexRoute,
   DeviceProfilesIndexRoute: DeviceProfilesIndexRoute,
   DeviceRolesIndexRoute: DeviceRolesIndexRoute,

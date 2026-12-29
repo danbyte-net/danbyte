@@ -16,11 +16,13 @@ A pipeline runs several [automation targets](automation-targets.md) after each o
 | For a step | At first | |
 |---|---|---|
 | **Stop on failure** | On | Off: the next one still runs. The pipeline fails anyway |
-| **Wait for result** | Off | For webhooks: waits until the runner [reports back](automation-targets.md#reporting-the-outcome-from-a-webhook-runner) |
+| **Wait for result** | Off | For webhooks: waits until the runner [reports back](automation-targets.md#reporting-the-outcome-from-a-webhook-runner). For AWX: waits until the job has ended |
 | **Timeout, minutes** | 30 | How long it waits for that |
 
 !!! note "A webhook or AWX step is done when it has started"
-    With a webhook, turn on **Wait for result** if the next step needs it finished. AWX can't report back.
+    Turn on **Wait for result** if the next step needs it finished. Otherwise the pipeline can succeed while the job still runs, or fails later.
+
+When a job in AWX takes longer than the timeout, the pipeline fails and the job goes on. When a step is [unknown](automation-targets.md#unknown), the pipeline waits until AWX answers or somebody sets the result. The timeout doesn't count then.
 
 **Run on change** starts the pipeline when an object is saved. **Default for roles** makes it the first choice for those devices.
 
@@ -29,7 +31,7 @@ A pipeline runs several [automation targets](automation-targets.md) after each o
 Press **Deploy** on a device's **Config** tab, or **Provision** on a VM, and choose the pipeline. The run's page shows each step. Click one for its log and files.
 { #the-run-page }
 
-**Cancel run** starts no more steps. **Re-run** does it all again.
+**Cancel run** starts no more steps. A job in AWX goes on. **Re-run** does it all again.
 
 ## Files from step to step {#what-each-step-receives}
 

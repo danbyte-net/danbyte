@@ -137,7 +137,7 @@ class DeployPipelineSerializer(serializers.ModelSerializer):
                             and target.kind not in WAITABLE_KINDS):
                         err["wait_for_result"] = [
                             f"A {target.get_kind_display()} target cannot report a result. "
-                            "Only a webhook target can."
+                            "Only webhook and AWX targets can."
                         ]
                 errors.append(err)
             if any(errors):
@@ -394,7 +394,8 @@ def start_for(request, pipeline, ids, *, object_type="device", dry_run=False,
 # ── runs ─────────────────────────────────────────────────────────────────────
 
 
-def _object_names(run, request, cache=None) -> list[dict]:
+def object_names(run, ids, request) -> list[dict]:
+    """The run's objects that the reader may see, with their names."""
     from api.models import Device, VirtualMachine
     from auth_api import rbac
 
@@ -402,7 +403,7 @@ def _object_names(run, request, cache=None) -> list[dict]:
         (VirtualMachine, "virtualmachine") if run.object_type == "virtualmachine"
         else (Device, "device")
     )
-    qs = model.objects.filter(tenant_id=run.tenant_id, id__in=run.object_ids)
+    qs = model.objects.filter(tenant_id=run.tenant_id, id__in=ids)
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
         qs = rbac.restrict_queryset(qs, user, run.tenant, slug, "view")
@@ -434,7 +435,7 @@ class DeployPipelineRunSerializer(serializers.ModelSerializer):
         return None
 
     def get_objects(self, obj):
-        return _object_names(obj, self.context.get("request"))
+        return object_names(obj, obj.object_ids, self.context.get("request"))
 
     def _step_runs(self, obj):
         cache = getattr(obj, "_step_runs_cache", None)
@@ -483,7 +484,7 @@ class DeployPipelineRunSerializer(serializers.ModelSerializer):
         runs = self._step_runs(obj)
         for no, step in enumerate(obj.steps or [], start=1):
             dr = runs.get(no)
-            if dr is not None and dr.status == "failed":
+            if dr is not None and dr.status in ("failed", "cancelled"):
                 return {"step": no, "target_name": step.get("target_name"),
                         "error": _first_line(dr.detail)}
         return {"step": None, "target_name": None, "error": _first_line(obj.detail)}
