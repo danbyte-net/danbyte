@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import { CORD_STUB_M, CordEndStore, tightestBend } from "@/lib/cord-run"
 import type { CordEnd } from "@/lib/cord-run"
+import type { FloorPlanCablePath } from "@/lib/api"
 import { FIBRE_COLOURS } from "@/lib/fibre-colours"
 
 import {
   cableEndsAnchored,
   cableRun,
   cableRunPoints,
+  isGuess,
   runColor,
   runProfile,
 } from "./cable-trace-3d"
@@ -286,5 +288,20 @@ describe("runs from a cord", () => {
     const bare = cableRun(scene, sites, fibre)!
     expect(runProfile(bare)).toBeNull()
     expect(runColor(fibre, bare)).toBe("#64748b")
+  })
+})
+
+describe("a guessed run", () => {
+  const cp = { path: null, a_tiles: ["a"], b_tiles: ["b"] }
+
+  it("goes through the air with no route recorded", () => {
+    expect(isGuess(cp, {})).toBe(true)
+  })
+
+  it("is not one in a tray, inside a rack or with a stored route", () => {
+    expect(isGuess(cp, { laid: 0.006 })).toBe(false)
+    expect(isGuess({ ...cp, b_tiles: ["a"] }, {})).toBe(false)
+    const path = { legs: [] } as unknown as FloorPlanCablePath["path"]
+    expect(isGuess({ ...cp, path }, {})).toBe(false)
   })
 })
