@@ -61,8 +61,13 @@ export function mountedLast(tiles: FloorPlanTile[]): FloorPlanTile[] {
     : tiles
 }
 
+/** A camera: its type or role, or its device's role, has a field of view. */
 export function tileHasFov(t: FloorPlanTile): boolean {
-  return (t.tile_type?.has_fov || t.role_type?.has_fov) ?? false
+  return !!(
+    t.tile_type?.has_fov ||
+    t.role_type?.has_fov ||
+    t.linked?.role?.has_fov
+  )
 }
 
 /** Do two grid rects overlap? Zones never count. */

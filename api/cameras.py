@@ -288,9 +288,11 @@ def camera_doc(dt, owner) -> dict | None:
     """The camera of device type ``dt`` drawn with ``owner``'s model (either
     may be None)::
 
-        {"bounds": [w, h, d] | null, "joints": [...], "lenses": [...]}
+        {"bounds": [w, h, d] | null, "fit": "auto", "joints": [...],
+         "lenses": [...]}
 
-    ``bounds`` is the model's upright box in its own units; places are shares
+    ``bounds`` is the model's upright box in its own units and ``fit`` how it
+    is sized (``model_3d_fit``); places are shares
     of it and directions are in that upright frame, as ``model_ports``. A
     lens has ``name``, ``h`` and ``v`` (the YAML's, else the model's), the
     ``h_tele`` and ``v_tele`` of a zoom, and ``p``, ``n`` and ``u``, null
@@ -346,6 +348,7 @@ def camera_doc(dt, owner) -> dict | None:
         } for row in listed]
     return {
         "bounds": bounds,
+        "fit": (owner.model_3d_fit or "auto") if owner is not None else "auto",
         "joints": [
             {"name": j, "p": share(joints[j]["p"]), "a": turn(joints[j]["a"]),
              **{k: joints[j][k] for k in ("axis", "min", "max", "rest", "endless")}}

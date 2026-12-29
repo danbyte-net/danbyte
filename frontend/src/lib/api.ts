@@ -2355,6 +2355,8 @@ export interface DeviceType extends LifecycleInfo {
   din_rail_mm: number | null
   /** Rack ears and where they fit (api.rack_mount); null = not recorded. */
   rack_mount?: RackMountBlock | null
+  /** A camera's lenses; null = none of its own. */
+  camera?: DeviceTypeCamera | null
   /** A PLC module's channels (#570); null = none of its own. */
   io?: StationIo | null
   /** Its own channels, else its model pack's, with the printed summary. */
@@ -2455,6 +2457,7 @@ export interface DeviceTypeWritePayload {
   din_profiles?: DinProfile[]
   din_rail_mm?: number | null
   rack_mount?: RackMountBlock | null
+  camera?: DeviceTypeCamera | null
   io?: StationIo | null
   release_date?: string | null
   end_of_sale?: string | null
@@ -2781,6 +2784,9 @@ export function deleteModel3D(
 }
 
 export interface Device {
+  /** How it hangs and is aimed on its floor plan; null when it is on none
+   * the reader may view. Detail only. */
+  floor_pose?: DeviceFloorPose | null
   id: string
   numid: number | null
   name: string
@@ -17035,7 +17041,72 @@ export type FloorTileMount = "floor" | "wall" | "ceiling" | "tray"
 /** Where on its tray, as seen along the tray's drawn direction. */
 export type FloorTileMountSide = "under" | "left" | "right"
 
-export interface FloorPlanTile {
+/** One joint of a camera's model: it turns about `a` through `p`, in
+ * degrees from where the model is saved. */
+export interface CameraJoint {
+  name: "pan" | "tilt" | "roll"
+  /** Shares of the model's upright box. */
+  p: [number, number, number]
+  /** In the upright frame (front on -Z, top on +Y). */
+  a: [number, number, number]
+  axis: "x" | "y" | "z"
+  min: number
+  max: number
+  /** Where it is with no aim of its own. */
+  rest: number
+  endless: boolean
+}
+
+/** One lens: its field of view across and up/down in degrees, zoomed in
+ * too when it zooms, and where the model has it. */
+export interface CameraLens {
+  name: string
+  h: number
+  v: number
+  h_tele: number | null
+  v_tele: number | null
+  p: [number, number, number] | null
+  /** The way it looks, and up in its picture. */
+  n: [number, number, number] | null
+  u: [number, number, number] | null
+}
+
+/** A device's lenses and joints (api/cameras.py). */
+export interface CameraDoc {
+  /** The model's upright box in its own units. */
+  bounds: [number, number, number] | null
+  fit?: "auto" | "native"
+  joints: CameraJoint[]
+  lenses: CameraLens[]
+}
+
+/** A device type's lenses, as its YAML lists them. */
+export interface DeviceTypeCamera {
+  lenses: {
+    name: string
+    fov_h: number
+    fov_v: number
+    fov_h_tele?: number
+    fov_v_tele?: number
+  }[]
+}
+
+/** The degrees of a placed device's joints; null is the model's rest. */
+export interface CameraAim {
+  aim_pan?: number | null
+  aim_tilt?: number | null
+  aim_roll?: number | null
+}
+
+/** How a placed device hangs and is aimed (a device's `floor_pose`). */
+export interface DeviceFloorPose extends CameraAim {
+  mount: FloorTileMount
+  mount_side: FloorTileMountSide
+  mount_drop_mm: number | null
+  mount_tilt: number
+}
+
+export interface FloorPlanTile extends CameraAim {
   id: string
   /** The plan this tile belongs to (read-only mini). */
   floor_plan?: {
@@ -17078,7 +17149,15 @@ export interface FloorPlanTile {
     room?: FloorPlanRoomRef | null
     /** A device, rack or cabinet: its role as it is now - a tile with no
      * type of its own draws in its colour and icon. */
-    role?: { id: string; name: string; color: string; icon: string } | null
+    role?: {
+      id: string
+      name: string
+      color: string
+      icon: string
+      has_fov?: boolean
+    } | null
+    /** A device's lenses and joints; null when it has none. */
+    camera?: CameraDoc | null
     /** A device's own icon, else its type's ("" for neither, and for a
      * rack or cabinet) - it wins over the tile's type and the role. */
     icon?: string
@@ -17287,11 +17366,14 @@ export interface FloorPlanPlaceable {
     color: string
     icon?: string
     default_mount?: DefaultMount
+    has_fov?: boolean
   } | null
   photo: FloorTilePhoto | null
   /** A device's measured size; null without one (and for racks and
    * cabinets). Optional for older payloads. */
   size_mm?: FloorObjectSize | null
+  /** A device's lenses and joints; null when it has none. */
+  camera?: CameraDoc | null
   placed_count: number
   placed_on: {
     floor_plan: { id: string; name: string; stack: string }
@@ -17382,6 +17464,9 @@ export interface FloorPlanTileWritePayload {
   mount_tray_id?: string | null
   mount_side?: FloorTileMountSide
   mount_tilt?: number
+  aim_pan?: number | null
+  aim_tilt?: number | null
+  aim_roll?: number | null
 }
 
 /** POST /api/floor-plans/<id>/tiles/bulk/ - one transaction, fresh list back. */

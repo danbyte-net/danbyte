@@ -1,4 +1,5 @@
 import type {
+  CameraDoc,
   ImagePortMarker,
   ImagePorts,
   ModelBay,
@@ -182,6 +183,10 @@ export interface SceneTile {
   mount_tray?: string | null
   mount_side?: Mounting["mount_side"]
   mount_tilt?: number
+  /** The aim of its joints (camera-pose.ts); null is the model's rest. */
+  aim_pan?: number | null
+  aim_tilt?: number | null
+  aim_roll?: number | null
   /** Worked out by the server from the mounting; null on the floor. */
   height_above_floor_mm?: number | null
 }
@@ -227,6 +232,8 @@ export interface SceneFloorDevice extends SceneDevice {
   /** The ports mapped onto that model (lib/model-ports). Optional for
    * older cached payloads. */
   model_ports?: ModelPortsDoc | null
+  /** Its lenses and joints (api.cameras); null when it has none. */
+  camera?: CameraDoc | null
 }
 
 export interface SceneTray {
@@ -377,11 +384,12 @@ export const TRANSPARENT_ORDER = { ghost: 1, glass: 2 } as const
 export const mm = (v: number) => v / 1000
 
 /** One grid cell in metres. */
-export const cellM = (plan: ScenePayload["plan"]) => mm(plan.cell_mm)
+export const cellM = (plan: Pick<ScenePayload["plan"], "cell_mm">) =>
+  mm(plan.cell_mm)
 
 /** Grid cell coords (cells) → world metres. X east, Z south (grid y). */
 export function cellToWorld(
-  plan: ScenePayload["plan"],
+  plan: Pick<ScenePayload["plan"], "cell_mm">,
   x: number,
   y: number
 ): [number, number] {
@@ -401,7 +409,7 @@ export function cellToWorld(
  * Both turn about the tile's centre, as the canvas does.
  */
 export function tileWorldPose(
-  plan: ScenePayload["plan"],
+  plan: Pick<ScenePayload["plan"], "cell_mm">,
   tile: Pick<SceneTile, "x" | "y" | "w" | "h" | "orientation">
 ): {
   centre: [number, number]
@@ -477,8 +485,8 @@ export function underfloorMM(
 /** A tray's resolved elevation (m) from its level when not set explicitly.
  * Omit `areas` and underfloor derives the historical −300. */
 export function trayElevationM(
-  plan: ScenePayload["plan"],
-  tray: SceneTray,
+  plan: Pick<ScenePayload["plan"], "ceiling_mm">,
+  tray: Pick<SceneTray, "elevation_mm" | "level" | "points">,
   areas?: SceneRaisedFloor[]
 ): number {
   if (tray.elevation_mm != null) return mm(tray.elevation_mm)
