@@ -12,6 +12,7 @@ import {
 
 import { UNIT_SCALE, gltfExternalRefs } from "@/lib/model-3d-formats"
 import type { ModelFormat, ModelUnit, ModelUp } from "@/lib/model-3d-formats"
+import { readEmbedded } from "./read-embedded"
 import { glbBudgetError, gltfBudgetError } from "./glb-budget"
 
 /**
@@ -177,7 +178,7 @@ export async function gltfToGroup(
     const why = glbBudgetError(buffer)
     if (why) throw new Error(why)
   }
-  const loader = new GLTFLoader()
+  const loader = readEmbedded(new GLTFLoader())
   // Meshopt's decoder is bundled; no Draco or KTX2 decoder is configured,
   // so a file needing one fails here instead of fetching one.
   loader.setMeshoptDecoder(MeshoptDecoder)

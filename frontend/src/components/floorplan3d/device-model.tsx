@@ -13,6 +13,7 @@ import type { PluggablesMode } from "@/lib/pluggables-pref"
 import { useStacksMode } from "@/lib/stacks-pref"
 
 import { disposeSerials, isBayLabel, upInModel } from "./bay-label"
+import { readEmbedded } from "./read-embedded"
 import { glbBudgetError } from "./glb-budget"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
@@ -189,7 +190,7 @@ export async function parseModel(buf: ArrayBuffer): Promise<THREE.Group> {
   // Refuse before three allocates what the JSON declares (#556).
   const why = glbBudgetError(buf)
   if (why) throw new Error(why)
-  const loader = new GLTFLoader()
+  const loader = readEmbedded(new GLTFLoader())
   loader.setMeshoptDecoder(MeshoptDecoder)
   const gltf = await loader.parseAsync(buf, "")
   keepNodeNames(gltf)

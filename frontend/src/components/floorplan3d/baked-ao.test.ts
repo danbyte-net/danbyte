@@ -6,7 +6,12 @@ import type { DeviceLeds } from "@/lib/led-state"
 import { hasBakedAo, parseModel } from "./device-model"
 import { applyLeds, findLeds } from "./led-binding"
 import { assembleModel } from "./model-assembly"
-import { fitMaterialToUvs, prepare, simplify } from "./model-convert"
+import {
+  fitMaterialToUvs,
+  gltfToGroup,
+  prepare,
+  simplify,
+} from "./model-convert"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { instancedParts, partMeshes } from "./rack-model-draw"
 
@@ -150,31 +155,27 @@ function expectAo(mesh: THREE.Mesh | THREE.InstancedMesh) {
 
 const realBitmap = (globalThis as { createImageBitmap?: unknown })
   .createImageBitmap
-const realCreate = URL.createObjectURL
-const realRevoke = URL.revokeObjectURL
 const hadSelf = "self" in globalThis
 const realFetch = globalThis.fetch
 
 let scene: THREE.Group
 
 beforeAll(async () => {
-  // Node has no image decoder: the loader's ImageBitmapLoader gets a 1×1
-  // stand-in, and the blob URL it fetches answers with an empty body.
+  // Node has no image decoder: a 1×1 stand-in. Every fetch is refused, as the
+  // shipped nginx site's Content-Security-Policy refuses blob: addresses.
   ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap =
     async () => ({ width: 1, height: 1, close() {} })
   // The loader reaches URL through `self`, as in a browser.
   if (!hadSelf) (globalThis as { self?: unknown }).self = globalThis
-  URL.createObjectURL = () => "blob:baked-ao"
-  URL.revokeObjectURL = () => {}
-  globalThis.fetch = async () => new Response(new Blob([]))
+  globalThis.fetch = async (url) => {
+    throw new TypeError(`Refused to connect to ${String(url)}`)
+  }
   scene = await parseModel(bakedAoGlb())
 })
 
 afterAll(() => {
   ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap =
     realBitmap
-  URL.createObjectURL = realCreate
-  URL.revokeObjectURL = realRevoke
   if (!hadSelf) delete (globalThis as { self?: unknown }).self
   globalThis.fetch = realFetch
 })
@@ -258,5 +259,32 @@ describe("baked ambient occlusion", () => {
     const copy = fitMaterialToUvs(mat, bare) as Std
     expect(copy).not.toBe(mat)
     expect(copy.aoMap).toBeNull()
+  })
+})
+
+describe("a self-contained .gltf", () => {
+  it("reads its buffer and textures without a request", async () => {
+    const glb = bakedAoGlb()
+    const jsonLen = new DataView(glb).getUint32(12, true)
+    const json = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(glb, 20, jsonLen))
+    ) as { buffers: object[]; images: object[] }
+    const bin = Buffer.from(glb, 28 + jsonLen).toString("base64")
+    json.buffers = [
+      {
+        byteLength: glb.byteLength - 28 - jsonLen,
+        uri: `data:application/octet-stream;base64,${bin}`,
+      },
+    ]
+    json.images = [{ uri: "data:image/png;base64,iVBORw0KGgo=" }]
+    const group = await gltfToGroup(
+      new TextEncoder().encode(JSON.stringify(json)).buffer,
+      false
+    )
+    const meshes = meshesOf(group)
+    expect(meshes).toHaveLength(3)
+    meshes.forEach(expectAo)
+    const { aoMap } = meshes[0].material as Std
+    expect(aoMap!.userData.mimeType).toBe("image/png")
   })
 })
