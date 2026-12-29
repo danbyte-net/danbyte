@@ -296,6 +296,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.Cabinet", "Cabinets", "DCIM"),
     ("api.CabinetRole", "Cabinet roles", "DCIM"),
     ("api.CabinetType", "Cabinet types", "DCIM"),
+    ("api.CableType", "Cable types", "DCIM"),
     ("api.Interface", "Interfaces", "DCIM"),
     ("api.MACAddress", "MAC addresses", "DCIM"),
     ("api.FrontPort", "Front ports", "DCIM"),

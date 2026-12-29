@@ -132,6 +132,8 @@ for _e in [
                    "/api/manufacturers/", route="/manufacturers/$id"),
     ReferenceModel("moduletype", "Module types", "api.ModuleType",
                    "/api/module-types/", route="/module-types/$id"),
+    ReferenceModel("cabletype", "Cable types", "api.CableType",
+                   "/api/cable-types/", route="/cable-types/$id"),
     ReferenceModel("rack", "Racks", "api.Rack", "/api/racks/",
                    route="/racks/$id"),
     ReferenceModel("cabinet", "Cabinets", "api.Cabinet", "/api/cabinets/",
