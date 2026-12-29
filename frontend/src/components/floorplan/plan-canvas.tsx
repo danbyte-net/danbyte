@@ -35,7 +35,7 @@ import { OutlinePanel, OutlinePreview } from "./outline-tool"
 import type { OutlineDetect } from "./outline-tool"
 import { isLiveView, viewBackgroundFrame, viewMask } from "./snapshot"
 import { SelectionBar } from "./selection-bar"
-import { TilePopover } from "./tile-popover"
+import { TilePopover, shownCard } from "./tile-popover"
 import type { useTilePopover } from "./tile-popover"
 import type { CadDrawingState } from "./use-cad-drawing"
 import type { PlanCapacity } from "./use-plan-capacity"
@@ -90,6 +90,7 @@ export function PlanCanvas({
   roles,
   popover,
   popoverFields,
+  panelTileId,
   capacity,
   racksOpen,
   colorLegend,
@@ -184,6 +185,8 @@ export function PlanCanvas({
   roles: Parameters<typeof SelectionBar>[0]["roles"]
   popover: ReturnType<typeof useTilePopover>
   popoverFields: FloorplanPopoverConfig["fields"]
+  /** The tile whose detail panel is open: a hover shows no card for it. */
+  panelTileId?: string | null
   capacity: PlanCapacity
   racksOpen: boolean
   colorLegend: ReactNode
@@ -305,10 +308,11 @@ export function PlanCanvas({
           // A plain click always collapses the multi-selection - it
           // means "work with THIS one now".
           setMultiSel((prev) => (prev.size ? new Set() : prev))
-          // Clicking a tile pins its popover (the pointer is already over
-          // it, so the hook has the anchor point); clicking the background
-          // dismisses.
-          if (!id || !popover.pinCurrent()) popover.close()
+          // Editing, the inspector is the selected tile's panel: no card
+          // over it. Else a click pins the card (the pointer is already over
+          // the tile, so the hook has the anchor point) and the background
+          // dismisses it.
+          if (canEdit || !id || !popover.pinCurrent()) popover.close()
         }}
         multiSelectedIds={multiSel}
         onToggleSelect={(tid) => {
@@ -595,7 +599,7 @@ export function PlanCanvas({
       {/* Replaces the SVG <title> the browser used to draw: anchored to the
           tile, styled, links out, and pinnable so it can actually be read. */}
       <TilePopover
-        target={popover.target}
+        target={shownCard(popover.target, canEdit, panelTileId)}
         live={
           popover.target ? liveState?.tiles[popover.target.tile.id] : undefined
         }

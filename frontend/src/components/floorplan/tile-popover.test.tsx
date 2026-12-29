@@ -16,6 +16,7 @@ import {
   TilePopover,
   fieldsForTile,
   formatCells,
+  shownCard,
 } from "./tile-popover"
 
 // A cabinet tile's popover: the cabinet it links to, and - where a rack's
@@ -448,5 +449,26 @@ describe("TilePopover on a device tile", () => {
     fireEvent.pointerDown(viewer)
     fireEvent.click(within(viewer).getByText("rear"))
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  })
+})
+
+describe("when the card shows", () => {
+  const hover = {
+    tile: { id: "a" } as FloorPlanTile,
+    x: 1,
+    y: 1,
+    pinned: false,
+  }
+  it("on hover while viewing, not over a tile whose panel is open", () => {
+    expect(shownCard(hover, false)).toBe(hover)
+    expect(shownCard(hover, false, "b")).toBe(hover)
+    expect(shownCard(hover, false, "a")).toBeNull()
+  })
+  it("never on hover while editing", () => {
+    expect(shownCard(hover, true)).toBeNull()
+  })
+  it("always when it was asked for", () => {
+    const pinned = { ...hover, pinned: true }
+    expect(shownCard(pinned, true, "a")).toBe(pinned)
   })
 })

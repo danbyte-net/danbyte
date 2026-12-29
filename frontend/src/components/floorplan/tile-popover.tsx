@@ -857,18 +857,27 @@ export function TilePopover({
               ))}
               {loading && <Loading className="mt-1 min-h-16" />}
             </div>
-            {target?.pinned ? (
+            {target?.pinned && (
               <div className="shrink-0">{renderActions?.(ctx.tile)}</div>
-            ) : (
-              <p className="mt-2 shrink-0 text-[10px] text-muted-foreground">
-                Click to pin
-              </p>
             )}
           </>
         )}
       </PopoverContent>
     </Popover>
   )
+}
+
+/** The card to draw. A hover shows none while editing (the name is on the
+ * plan, a click opens the inspector, and a card would cover what is being
+ * moved), nor for the tile whose detail panel is open. A pinned one was
+ * asked for and always shows. */
+export function shownCard(
+  target: HoverTarget | null,
+  editing: boolean,
+  panelTileId?: string | null
+): HoverTarget | null {
+  if (!target || target.pinned) return target
+  return editing || target.tile.id === panelTileId ? null : target
 }
 
 /**
