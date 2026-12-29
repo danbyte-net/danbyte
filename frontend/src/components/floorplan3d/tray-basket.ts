@@ -431,6 +431,9 @@ export interface TrayRoom {
   racks?: readonly SceneTile[]
   /** The opened tray: one side is left off, to look into the run. */
   openId?: string | null
+  /** Kinds of support left out: a bracket goes with its wall, a hanger with
+   * the ceiling. */
+  hide?: readonly TraySupport["kind"][]
 }
 
 export function trayPieces(room: TrayRoom): {
@@ -463,7 +466,9 @@ export function trayPieces(room: TrayRoom): {
     const n = Math.max(1, Math.round(total / PIECE_M))
     const supports =
       tray.level === "overhead"
-        ? runSupports(run, faces, roofs, mm(plan.ceiling_mm))
+        ? runSupports(run, faces, roofs, mm(plan.ceiling_mm)).filter(
+            (s) => !room.hide?.includes(s.kind)
+          )
         : []
     const p = (t: number, off: number, y: number): V3 => {
       const [x, z] = at(run, t, off)
