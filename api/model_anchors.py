@@ -73,6 +73,7 @@ import math
 
 from . import model_views
 from .anchor_names import NameMatcher, lane_base
+from .model_clips import HUGE, finite
 
 ANCHORS_VERSION = 1
 PREFIXES = ("bay:", "empty:", "port:", "led:", "cover:")
@@ -99,8 +100,8 @@ def _mul(a, b):
 
 
 def _num(v, default=0.0) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and \
-        math.isfinite(v) else default
+    got = finite(v)
+    return default if got is None else got
 
 
 def _vec(v, n, default):
@@ -174,7 +175,7 @@ def _world(doc: dict) -> dict[int, list]:
     idx = doc.get("scene", 0)
     scene = scenes[idx] if isinstance(idx, int) and 0 <= idx < len(scenes) else (
         scenes[0] if scenes else None)
-    roots = scene.get("nodes", []) if isinstance(scene, dict) else list(range(len(nodes)))
+    roots = scene.get("nodes") or [] if isinstance(scene, dict) else list(range(len(nodes)))
     out: dict[int, list] = {}
     stack = [(r, _IDENTITY) for r in roots if isinstance(r, int)]
     while stack:
@@ -182,6 +183,8 @@ def _world(doc: dict) -> dict[int, list]:
         if not (0 <= i < len(nodes)) or i in out or not isinstance(nodes[i], dict):
             continue
         m = _mul(parent, node_matrix(nodes[i]))
+        if not all(abs(x) < HUGE for row in m for x in row):
+            continue
         out[i] = m
         for c in nodes[i].get("children") or []:
             if isinstance(c, int):
@@ -319,10 +322,7 @@ def _materials_under(doc: dict, i: int) -> set[str]:
 
 
 def _extra(extras: dict, key: str):
-    v = extras.get(key)
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        return None
-    return float(v)
+    return finite(extras.get(key))
 
 
 def _outline(extras: dict, w: float, h: float) -> list[float] | None:
@@ -332,7 +332,7 @@ def _outline(extras: dict, w: float, h: float) -> list[float] | None:
     if not isinstance(raw, list) or len(raw) % 2 or not (
             OUTLINE_CORNERS[0] <= len(raw) // 2 <= OUTLINE_CORNERS[1]):
         return None
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+    if any(finite(v) is None
            or abs(v) > MAX_OPENING_M for v in raw):
         return None
     points = [(raw[i] / w, raw[i + 1] / h) for i in range(0, len(raw), 2)]

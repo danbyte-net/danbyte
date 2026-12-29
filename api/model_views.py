@@ -218,16 +218,23 @@ def part_nodes(doc: dict, world: dict) -> dict[int, str]:
     included, with the innermost part's name."""
     nodes = doc.get("nodes") or []
     parent = {c: i for i in world for c in _children(nodes[i])}
-    out: dict[int, str] = {}
+    known: dict[int, str | None] = {}
     for i in world:
+        # Up to a part, or to a node already looked at: each node once.
+        way: list[int] = []
         j: int | None = i
-        while j is not None:
+        name = None
+        while j is not None and j not in known:
+            known[j] = None
+            way.append(j)
             name = named(nodes, j, PART)
             if name is not None:
-                out[i] = name
                 break
             j = parent.get(j)
-    return out
+        if name is None and j is not None:
+            name = known[j]
+        known.update(dict.fromkeys(way, name))
+    return {i: name for i in world if (name := known[i]) is not None}
 
 
 def _line(m) -> dict:

@@ -4,6 +4,7 @@ is offered. The model is api.tests_moving_model."""
 from __future__ import annotations
 
 import copy
+import json
 import math
 import shutil
 import struct
@@ -11,11 +12,12 @@ import tempfile
 from unittest import mock
 
 import yaml
+from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, override_settings
 
 from . import meshopt, model_clips, model_views
 from . import tests_moving_model as sample
-from .model_3d import validate_glb
+from .model_3d import check_budget, validate_glb
 from .model_anchors import apply_point, port_doc, scan
 from .model_pack_check import check_source
 from .models import Device, DeviceType, materialize_device_components
@@ -444,6 +446,86 @@ class MeshoptTests(SimpleTestCase):
             with self.assertRaises(ValueError):
                 model_clips._Unpacked(b"\xa0" * 8).view(0, row)
         decode.assert_not_called()
+
+    def test_a_damaged_animation_is_never_an_error(self):
+        """Each of these is a file that somebody can upload."""
+        data = sample.chassis()
+        for what, damage in {
+            "channels": lambda d: d["animations"][0].update(channels={"a": 1}),
+            "samplers": lambda d: d["animations"][0].update(samplers="ab"),
+            "animations": lambda d: d.update(animations=7),
+            "accessors": lambda d: d.update(accessors={"0": {}}),
+            "a huge time": lambda d: [a.update(min=[-10**400], max=[1.7e308])
+                                      for a in d["accessors"]],
+            "an endless time": lambda d: [a.update(min=[-1.7e308], max=[1.7e308])
+                                          for a in d["accessors"]],
+            "a huge place": lambda d: [v.update(byteOffset=10**400, byteStride=10**400)
+                                       for v in d["bufferViews"]],
+            "a text for a size": lambda d: [
+                v.update(extensions={"EXT_meshopt_compression": {
+                    "count": "aa", "byteStride": 2, "byteLength": 8}})
+                for v in d["bufferViews"]],
+            "too large packed values": lambda d: [
+                v.update(extensions={"EXT_meshopt_compression": {
+                    "count": float("inf"), "byteStride": 4, "byteLength": 8}})
+                for v in d["bufferViews"]],
+        }.items():
+            with self.subTest(what):
+                doc = validate_glb(data)
+                damage(doc)
+                clips = model_clips.scan_clips(doc)
+                json.dumps(clips, allow_nan=False)
+                model_clips.clip_problems(doc, data)
+
+    def test_a_malformed_file_is_refused(self):
+        data = sample.chassis()
+        for damage in (
+            lambda d: d["animations"][0].update(channels={"a": 1}),
+            lambda d: d["meshes"].append(3),
+            lambda d: d["meshes"][0].update(primitives=[7]),
+            lambda d: d["accessors"][0].update(componentType=[5126]),
+            lambda d: d["bufferViews"][0].update(extensions=[1]),
+        ):
+            doc = validate_glb(data)
+            damage(doc)
+            with self.assertRaises(ValidationError):
+                check_budget(doc, data)
+
+    def test_absurd_numbers_are_no_place(self):
+        doc = validate_glb(sample.chassis())
+        for node in doc["nodes"]:
+            node.pop("matrix", None)
+            node.update(translation=[10**400, 1e308, 0], scale=[1e308, 1e11, 1])
+        anchors, _ = scan(doc)
+        json.dumps(anchors, allow_nan=False)
+
+    def test_many_tracks_over_many_nodes(self):
+        """Each node is looked at once per animation, not once per track."""
+        n = 3000
+        nodes = [{"name": f"b{i}", "children": [i + 1]}
+                 for i in range(n - 1)] + [{"name": "part:End"}]
+        doc = {
+            "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes,
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3",
+                           "min": [0], "max": [1]}],
+            "animations": [{"name": f"c{i}", "samplers": [{"input": 0, "output": 0}],
+                            "channels": [{"target": {"node": k, "path": "translation"},
+                                          "sampler": 0} for k in range(model_clips.MAX_TRACKS)]}
+                           for i in range(model_clips.MAX_CLIPS)],
+        }
+        looked = 0
+        real = model_clips._list
+
+        def count(d, key):
+            nonlocal looked
+            looked += key == "children"
+            return real(d, key)
+
+        with mock.patch.object(model_clips, "_list", side_effect=count), \
+                mock.patch.object(model_clips, "_bin", return_value=b""):
+            self.assertEqual(model_clips.scan_clips(doc)["c0"]["parts"], ["End"])
+            model_clips.clip_problems(doc, b"")
+        self.assertLessEqual(looked, n * (2 * model_clips.MAX_CLIPS + 1))
 
     def test_a_packed_view_is_unpacked_once(self):
         rows = [bytes([i]) * 12 for i in range(20)]

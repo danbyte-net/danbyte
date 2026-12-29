@@ -188,6 +188,39 @@ def _items(doc: dict, key: str) -> list:
     return items
 
 
+def _check_shape(doc: dict) -> None:
+    """Refuse a file whose objects and lists are not where glTF has them, so
+    that what reads it later needn't expect anything else."""
+    def lists(row: dict, key: str, what: str) -> list:
+        rows = row.get(key)
+        if rows is None:
+            return []
+        if not isinstance(rows, list):
+            raise ValidationError(f"The file's {what} are malformed.")
+        return rows
+
+    def objects(row: dict, keys: tuple[str, ...], what: str) -> None:
+        if any(row.get(k) is not None and not isinstance(row[k], dict) for k in keys):
+            raise ValidationError(f"The file's {what} are malformed.")
+
+    for key in ("nodes", "meshes", "scenes", "accessors", "bufferViews", "materials",
+                "textures", "samplers", "skins", "animations"):
+        for row in _items(doc, key):
+            if not isinstance(row, dict):
+                raise ValidationError(f"The file's {key} are malformed.")
+            objects(row, ("extensions",), key)
+    for scene in _items(doc, "scenes"):
+        lists(scene, "nodes", "scenes")
+    for mesh in _items(doc, "meshes"):
+        for prim in lists(mesh, "primitives", "meshes"):
+            if not isinstance(prim, dict):
+                raise ValidationError("The file's meshes are malformed.")
+            objects(prim, ("attributes", "extensions"), "meshes")
+    for clip in _items(doc, "animations"):
+        lists(clip, "channels", "animations")
+        lists(clip, "samplers", "animations")
+
+
 def _data_uri_bytes(uri: str) -> int:
     head, _, body = uri.partition(",")
     if head.endswith(";base64"):
@@ -205,6 +238,7 @@ def check_budget(doc: dict, data: bytes = b"", *, bin_start: int = 0, bin_len: i
     buffer, more zero-filled or decoded bytes than the caps, a node tree that
     isn't a tree, images over ``MAX_IMAGE_SIDE``, or a default scene over
     ``MAX_TRIANGLES``. Returns the scene's triangle count."""
+    _check_shape(doc)
     buffers = _items(doc, "buffers")
     views = _items(doc, "bufferViews")
     accessors = _items(doc, "accessors")
@@ -252,8 +286,8 @@ def check_budget(doc: dict, data: bytes = b"", *, bin_start: int = 0, bin_len: i
     for a in accessors:
         if not isinstance(a, dict):
             raise ValidationError("The file's accessors are malformed.")
-        size = _COMPONENT_BYTES.get(a.get("componentType"))
-        comps = _TYPE_COMPONENTS.get(a.get("type"))
+        size = _COMPONENT_BYTES.get(_int(a.get("componentType")))
+        comps = _TYPE_COMPONENTS.get(str(a.get("type")))
         count = _int(a.get("count"), lo=1)
         if size is None or comps is None or count is None:
             raise ValidationError("An accessor is malformed.")
@@ -298,7 +332,7 @@ def _check_sparse(sparse, count: int, elem: int, view_sizes: list) -> None:
     idx, val = sparse.get("indices"), sparse.get("values")
     if n is None or n > count or not isinstance(idx, dict) or not isinstance(val, dict):
         raise ValidationError("A sparse accessor is malformed.")
-    for part, width in ((idx, _COMPONENT_BYTES.get(idx.get("componentType"))), (val, elem)):
+    for part, width in ((idx, _COMPONENT_BYTES.get(_int(idx.get("componentType")))), (val, elem)):
         bv = _int(part.get("bufferView"))
         if width is None or bv is None or bv >= len(view_sizes) or not _fits(
                 _int(part.get("byteOffset", 0)), n * width, view_sizes[bv]):
