@@ -363,6 +363,15 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
               "forever.",
     ),
     ScheduledTask(
+        unit="danbyte-deploy-results",
+        commands=("deploy_results",),
+        every=MINUTE,
+        title="Results from AWX",
+        does="Asks AWX how the jobs of deploy runs ended.",
+        stops="Deploy runs in AWX stay as they are. A pipeline that waits for one fails at its "
+              "timeout.",
+    ),
+    ScheduledTask(
         unit="danbyte-background-runs",
         commands=("background_runs",),
         every=MINUTE,

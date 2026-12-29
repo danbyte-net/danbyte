@@ -12,8 +12,11 @@ the points where a step can become final:
   run ends (``script_targets.on_script_run_finished``);
 * the signed result callback (``DeployResultView``) - a step that waits for
   its result;
+* AWX's answer (``integrations.awx``), or a person's for a run that is
+  ``unknown``. Until then such a run holds the pipeline;
 * the timeout sweep (:func:`sweep_timeouts`, the ``sweep_deploy_pipelines``
-  command on the scripts tick) - a waiting step past its deadline fails.
+  command on the scripts tick) - a waiting step past its deadline fails. Of an
+  AWX step only the pipeline fails: the job itself may still end well.
 
 A failed step with ``stop_on_failure`` fails the run; the steps after it are
 never started and show as skipped. Every advance re-checks that the tenant
@@ -33,8 +36,8 @@ from core.batch_memo import remember
 
 logger = logging.getLogger("danbyte.deploy")
 
-#: The kinds that can report a result back through the signed callback.
-WAITABLE_KINDS = ("webhook",)
+#: The kinds whose result Danbyte gets: a webhook reports it, AWX is asked.
+WAITABLE_KINDS = ("webhook", "awx")
 
 
 # ── what a step is ───────────────────────────────────────────────────────────
@@ -57,13 +60,13 @@ def snapshot_steps(pipeline) -> list[dict]:
 def step_done(step: dict, dr) -> bool:
     """Whether a step's deploy run has its outcome as far as the pipeline is
     concerned."""
-    if dr.status in ("succeeded", "failed"):
+    if dr.status in dr.FINAL_STATUSES:
         return True
-    if dr.status == "launched":
+    if dr.status in ("launched", "running"):
         # A script step ends with its script run; a waiting step with its
-        # callback (or its deadline). Anything else is done once launched.
+        # result (or its deadline). Anything else is done once launched.
         return step.get("kind") != "script" and not dr.wait_for_result
-    return False
+    return False  # ``unknown`` too: nobody can say that the next may start
 
 
 def step_status(step: dict, dr, run) -> str:
@@ -74,6 +77,8 @@ def step_status(step: dict, dr, run) -> str:
             return "cancelled"
         return "skipped" if run.status in run.FINAL_STATUSES else "pending"
     if dr.status == "launched":
+        if dr.sent_at is not None:
+            return "running"  # AWX is asked, so it is known not to be over
         return "succeeded" if step_done(step, dr) else "running"
     if dr.status == "queued":
         return "running" if run.status not in run.FINAL_STATUSES else dr.status
@@ -102,7 +107,10 @@ def earlier_steps(run, upto: int) -> list[dict]:
         out.append({
             "step": i,
             "target": step.get("target_name", ""),
-            "status": step_status(step, dr, run),
+            # A step that doesn't wait counts as done here once it started.
+            "status": "succeeded"
+            if dr is not None and dr.status in ("launched", "running") and step_done(step, dr)
+            else step_status(step, dr, run),
             "script_run_id": str(sr.id) if sr is not None else None,
             "outputs": [
                 {"name": o.name, "url": output_url(sr.id, o.id)}
@@ -259,10 +267,11 @@ def advance(run_id) -> str | None:
                     break
                 if not step_done(step, dr):
                     return run.status  # in flight; its completion advances us
-                if dr.status == "failed":
+                if dr.status in ("failed", "cancelled"):
                     failed = True
                     if step.get("stop_on_failure", True):
-                        _close(run, "failed", f"Step {no} {step.get('target_name')} failed.")
+                        ended = "failed" if dr.status == "failed" else "was cancelled"
+                        _close(run, "failed", f"Step {no} {step.get('target_name')} {ended}.")
                         return "failed"
             if nxt is None:
                 if failed:
@@ -323,15 +332,22 @@ def on_step_final(deploy_run_ids) -> None:
 
 def cancel(run) -> bool:
     """Stop a run: no further step starts, a running script run is cancelled
-    and a step waiting for its result fails. Returns whether it changed."""
+    and a step waiting for its result fails. A job in AWX goes on, and its run
+    still gets its result. Returns whether it changed."""
     from scripting.runner import cancel as cancel_script
 
     from .models import DeployPipelineRun, DeployRun
     from .script_targets import finalise
 
+    in_awx = DeployRun.objects.filter(
+        pipeline_run=run, sent_at__isnull=False
+    ).exclude(status__in=DeployRun.FINAL_STATUSES).exists()
     changed = DeployPipelineRun.objects.filter(
         pk=run.pk, status__in=("queued", "running")
-    ).update(status="cancelled", detail="Cancelled.", finished_at=timezone.now())
+    ).update(
+        status="cancelled", finished_at=timezone.now(),
+        detail="Cancelled. The job in AWX may still be running." if in_awx else "Cancelled.",
+    )
     if not changed:
         return False
     for dr in DeployRun.objects.filter(
@@ -351,7 +367,8 @@ def sweep_timeouts(now=None) -> int:
     now = now or timezone.now()
     late = list(
         DeployRun.objects.filter(
-            status="launched", wait_for_result=True, result_deadline__lt=now
+            status="launched", wait_for_result=True, result_deadline__lt=now,
+            sent_at__isnull=True,
         ).values_list("pk", "result_deadline", "created_at")
     )
     failed = []
@@ -361,7 +378,35 @@ def sweep_timeouts(now=None) -> int:
             failed.append(pk)
     if failed:
         on_step_final(failed)
-    return len(failed)
+    return len(failed) + _sweep_awx(now)
+
+
+def _sweep_awx(now) -> int:
+    """Fail the pipelines whose AWX step is past its deadline. The deploy run
+    keeps its state and AWX is still asked. One that is ``unknown`` has no
+    deadline: it holds the pipeline until somebody knows."""
+    from .models import DeployPipelineRun, DeployRun
+
+    late = DeployRun.objects.filter(
+        status__in=("launched", "running"), wait_for_result=True, result_deadline__lt=now,
+        sent_at__isnull=False,
+    )
+    n = 0
+    for run_id in late.filter(pipeline_run__status="running").values_list(
+            "pipeline_run_id", flat=True):
+        with transaction.atomic():
+            # The lock of advance(), so the result can't come in between.
+            run = DeployPipelineRun.objects.select_for_update().filter(
+                pk=run_id, status="running").first()
+            dr = late.filter(pipeline_run_id=run_id).first() if run is not None else None
+            if dr is None:
+                continue
+            minutes = run.steps[dr.pipeline_step - 1].get("timeout_minutes") or 30
+            _close(run, "failed",
+                   f"Step {dr.pipeline_step} {dr.target_name} gave no result within "
+                   f"{minutes} minutes. The job in AWX may still be running.")
+            n += 1
+    return n
 
 
 # ── on change ────────────────────────────────────────────────────────────────

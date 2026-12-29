@@ -44,11 +44,25 @@ A target is run by a provider in `integrations/dispatch.py`, on the queue `low`.
 - A post with `running` can be sent again inside its own run, until that run is final. It only adds lines to the log, up to its limit, so there is no counter against that.
 - `accept_old_signature` keeps runners from before 0.23 working. The migration sets it for webhook targets with a secret, and the API refuses it on a new target. Every refusal before the signature is right is the same 403, whichever signature the target expects.
 
+### Results from AWX {#awx}
+
+`integrations/awx.py`, run each minute by the scheduler's job `deploy-results`. It is a job of its own, so a slow AWX doesn't hold up scripts. A round asks for 45 seconds at most, and skips a target that didn't answer until the next one.
+
+- A run is marked with `sent_at` right before the request, once, and only while it is `queued`. A job that Redis hands out twice, or that somebody queues again on the Jobs page, sends nothing.
+- `failed` means that AWX refused, or that the request certainly never left: the name, the address, the connection or the certificate. Everything else is `unknown`: a timeout, a connection that broke, a 5xx, an answer without a job number, or a worker that was gone for 5 minutes.
+- The `run_id` is set after the extra vars of the target. A lost job is searched for in the 200 newest of its template, and taken only if exactly one has it. Relaunches and slices carry the same variables, so they don't count. Not found is never "not started".
+- A job number only means something in the AWX that gave it. The run keeps the address without a login, and isn't asked about when the target has another one.
+- Texts of exceptions aren't stored or logged, since one about a header has the token in it. In what AWX says, the token and the values of the extra vars are masked.
+- Webhooks and scripts have no `sent_at`, and work as before. A webhook whose answer is lost is still `failed`.
+- The state of a run changes without signals, so it sends no webhook and isn't in the change log. Only a result set by hand is logged.
+
 ## Pipelines {#pipelines}
 
 A run takes a copy of the steps when it starts, so editing the pipeline doesn't change it. Before each step, tenant, pipeline, target, and the rights of the person who started it are checked again.
 
-A waiting step has its deadline in the database. The scheduler's job `scripts` fails those that are past it, each minute.
+A waiting step has its deadline in the database. The scheduler's job `scripts` fails those that are past it, each minute. Of an AWX step only the pipeline fails, since the job may still end well.
+
+A step that is `unknown` isn't done, so the next one doesn't start. When its job is found, the time for the result begins again.
 
 `dry_run` and the pipeline's fields are added after the extra vars, so a target can't overwrite them.
 
