@@ -185,6 +185,12 @@ class AimTests(_Camera):
         self.assertEqual(t["device"]["camera"], camera_of(self.ap))
         self.assertIsNone(t["aim_tilt"])
 
+    def test_the_picker_says_what_a_camera_sees(self):
+        r = self.client.get(f"/api/floor-plans/{self.plan.id}/placeable/?kind=device").json()
+        row = next(d for d in r["results"] if d["id"] == str(self.ap.id))
+        self.assertTrue(row["role"]["has_fov"])
+        self.assertEqual(row["camera"], camera_of(self.ap))
+
     def test_a_hidden_device_tells_nothing_of_its_camera(self):
         user = User.objects.create_user("sam", "sam@example.com", "x")
         UserProfile.objects.create(user=user).tenants.add(self.tenant)
