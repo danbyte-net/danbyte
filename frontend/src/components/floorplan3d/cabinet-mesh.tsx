@@ -26,6 +26,7 @@ import {
   seesInside,
   shellWallsM,
 } from "./cabinet-geometry"
+import { SELECTION_COLOR } from "./selection-outline"
 import { CabinetInterior } from "./cabinet-interior"
 import { isCameraMoving } from "./camera-motion"
 import type { MappedPortPick } from "./device-model-port-markers"
@@ -50,7 +51,6 @@ import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 export const ENCLOSURE_COLOR = "#cbd0cc"
 /** The outline with no monitoring to show. */
 export const OUTLINE_NEUTRAL = "#52525b"
-const SELECTED_TINT = "#0ea5e9"
 /** A focus-ghosted cabinet - the racks' own ghost opacity. */
 const GHOST_OPACITY = 0.08
 /** The door handle's colour. */
@@ -306,7 +306,9 @@ export function CabinetMesh({
   })
 
   const dimmed = ghosted || autoDim
-  const outline = cabinetOutline(check)
+  const outline = selected
+    ? { color: SELECTION_COLOR, width: 2.5 }
+    : cabinetOutline(check)
   const edges = useMemo(
     () => boxEdgesM(width, height, depth),
     [width, height, depth]
@@ -373,8 +375,8 @@ export function CabinetMesh({
         color={ENCLOSURE_COLOR}
         roughness={0.55}
         metalness={0.15}
-        emissive={selected ? SELECTED_TINT : "#ffffff"}
-        emissiveIntensity={selected ? 0.35 : hovered ? 0.08 : 0}
+        emissive="#ffffff"
+        emissiveIntensity={hovered ? 0.08 : 0}
         {...OUTLINE_WINS}
       />
     )
@@ -498,10 +500,8 @@ export function CabinetMesh({
               color={ENCLOSURE_COLOR}
               roughness={0.55}
               metalness={0.15}
-              emissive={selected ? SELECTED_TINT : "#ffffff"}
-              emissiveIntensity={
-                selected ? 0.35 : hovered && !dimmed ? 0.08 : 0
-              }
+              emissive="#ffffff"
+              emissiveIntensity={hovered && !dimmed ? 0.08 : 0}
               transparent={dimmed}
               opacity={dimmed ? GHOST_OPACITY : 1}
               depthWrite={!dimmed}

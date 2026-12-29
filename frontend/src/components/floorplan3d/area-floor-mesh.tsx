@@ -107,7 +107,7 @@ export function AreaFloorMesh({
           transparent
           opacity={Math.min(
             0.85,
-            Math.max(0.12, area.fill_opacity / 100) + (selected ? 0.25 : 0)
+            Math.max(0.12, area.fill_opacity / 100) + (selected ? 0.08 : 0)
           )}
           // Its own colour, as on the 2D plan - not tone-mapped to a pastel.
           toneMapped={false}
