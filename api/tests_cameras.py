@@ -17,7 +17,7 @@ from .model_3d import validate_glb
 from .model_anchors import far_mismatches, scan
 from .model_pack import apply_camera
 from .model_pack_check import field_findings
-from .models import Device, DeviceRole, DeviceType, FloorPlan, FloorPlanTile, Site
+from .models import Device, DeviceRole, DeviceType, FloorPlan, FloorPlanTile, Rack, Site
 from .tests_model_anchors import OUT_FRONT, model
 from .tests_mounting import _Mounted
 
@@ -208,6 +208,16 @@ class AimTests(_Camera):
         self.refused({"aim_pan": 181}, "aim_pan")
         self.refused({"aim_tilt": "x"}, "aim_tilt")
         self.assertIsNone(self.ok({"aim_tilt": None})["aim_tilt"])
+
+    def test_a_camera_put_in_a_rack_leaves_no_aim_behind(self):
+        self.tile.tile_type, self.tile.aim_tilt = self.tt, 30
+        self.tile.save()
+        self.ap.rack = Rack.objects.create(
+            tenant=self.tenant, site=self.ap.site, name="R9", u_height=42)
+        self.ap.save()
+        self.tile.refresh_from_db()
+        self.assertIsNone(self.tile.device_id)
+        self.assertIsNone(self.tile.aim_tilt)
 
     def test_an_endless_joint_goes_round(self):
         self.dt.model_anchors = anchors_of(dome(endless=True))[0]
