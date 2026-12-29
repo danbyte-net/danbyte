@@ -9544,7 +9544,7 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # them (#188).
         from .models import Document
 
-        if self.action in ("scene", "export_pdf_file", "move", "kit_model"):
+        if self.action in ("scene", "cords", "export_pdf_file", "move", "kit_model"):
             # The scene loads its own geometry (api.scene_geo), and a print
             # link only checks the rack is still in view; the figures below
             # would only be thrown away.
@@ -9971,6 +9971,25 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # The cables between two of its ports: only this view draws them.
         doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
         return Response(doc)
+
+    @extend_schema(
+        summary="The cables between two ports of one rack, for a 3D view",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description="`cords`, as the rack's own `scene/` has them.",
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="cords")
+    def cords(self, request, pk=None):
+        """The cables between two ports of the rack's devices that the caller
+        may view, with what a 3D view draws a patch cord by. The floor plan's
+        3D room asks for the racks near the camera."""
+        rack = self.get_object()
+        from .views import _get_active_tenant
+
+        return Response({"cords": scene_geo.cords_geo(
+            list(self._viewable_devices(rack)), request.user, _get_active_tenant(request))})
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="kit-model")

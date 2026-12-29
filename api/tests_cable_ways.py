@@ -775,7 +775,20 @@ class SceneTests(_WayBase):
     def cords(self):
         r = self.client.get(f"/api/racks/{self.rack.pk}/scene/")
         self.assertEqual(r.status_code, 200, r.content)
+        alone = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertEqual(alone.status_code, 200, alone.content)
+        self.assertEqual(alone.json(), {"cords": r.json()["cords"]})
         return r.json()["cords"]
+
+    def test_no_cords_of_a_rack_the_reader_may_not_view(self):
+        user = User.objects.create_user("v3", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.pk)
+        s.save()
+        r = self.client.get(f"/api/racks/{self.rack.pk}/cords/")
+        self.assertIn(r.status_code, (403, 404))
 
     def test_the_cables_between_two_ports_of_the_rack(self):
         c = self.cable(self.sw, self.pp)

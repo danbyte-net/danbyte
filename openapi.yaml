@@ -80365,6 +80365,35 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/racks/{id}/cords/:
+    get:
+      operationId: racks_cords_retrieve
+      description: |-
+        The cables between two ports of the rack's devices that the caller
+        may view, with what a 3D view draws a patch cord by. The floor plan's
+        3D room asks for the racks near the camera.
+      summary: The cables between two ports of one rack, for a 3D view
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack.
+        required: true
+      tags:
+      - racks
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`cords`, as the rack''s own `scene/` has them.'
   /api/racks/{id}/export/pdf/:
     post:
       operationId: racks_export_pdf_create
