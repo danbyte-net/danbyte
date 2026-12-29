@@ -19,10 +19,10 @@ import {
   loopGroups,
   loopLevel,
   loopLook,
-  pickLoop,
 } from "./loop-mesh"
 import type { LoopLevel, LoopTube } from "./loop-mesh"
 import { CordFadeContext } from "./cord-fade"
+import { pickCord } from "./cord-pick"
 import type { FadedHit } from "./port-pick"
 import { deviceBoxM, rackFootprintM } from "./world"
 import type { SceneRack } from "./world"
@@ -40,6 +40,9 @@ import type { Vec3 } from "./way-geometry"
 const FADE_OPACITY = 0.14
 /** The selected port's cord while the ports come first: a little more. */
 export const FOLLOW_OPACITY = 0.42
+
+/** A press that moved further is no click (px). */
+const DRAG_PX = 4
 
 const noSubscribe = () => () => {}
 const nothing = () => null
@@ -72,13 +75,26 @@ export function RackLoops({
   onPick: (cableId: string) => void
 }) {
   const invalidate = useThree((s) => s.invalidate)
+  const get = useThree((s) => s.get)
   const ref = useRef<THREE.Mesh>(null)
   const [level, setLevel] = useState<LoopLevel>("fine")
   const built = useMemo(() => buildLoopMesh(tubes, level), [tubes, level])
   useEffect(() => () => built?.geometry.dispose(), [built])
   const boxes = useMemo(() => loopBoxes(tubes), [tubes])
   const [hover, setHover] = useState<{ index: number; at: Vec3 } | null>(null)
-  useEffect(() => setHover(null), [tubes])
+  // The cord that has the pointer, for the next pick: it keeps the pointer
+  // until that is clearly elsewhere (cord-pick). `firm`: it had it before
+  // it faded, so a port behind it does not take the pointer away.
+  const held = useRef<{ index: number; firm: boolean } | null>(null)
+  const letGo = () => {
+    held.current = null
+    document.body.style.cursor = ""
+    setHover(null)
+  }
+  useEffect(() => {
+    held.current = null
+    setHover(null)
+  }, [tubes])
 
   const materials = useMemo(
     () => [
@@ -172,11 +188,20 @@ export function RackLoops({
 
   const opacity = useRef(1)
   const near = useMemo(
-    () => ({ inverse: new THREE.Matrix4(), eye: new THREE.Vector3() }),
+    () => ({
+      inverse: new THREE.Matrix4(),
+      eye: new THREE.Vector3(),
+      seen: new THREE.Matrix4(),
+    }),
     []
   )
   useFrame(({ camera, size, gl }, dt) => {
     const mesh = ref.current
+    // The camera moved: what is under the pointer is known at its next move.
+    if (!near.seen.equals(camera.matrixWorld)) {
+      near.seen.copy(camera.matrixWorld)
+      if (held.current) letGo()
+    }
     if (mesh) {
       // From the nearest cord, so a close look at one end is fine too.
       const eye = near.eye
@@ -219,20 +244,32 @@ export function RackLoops({
       hits: THREE.Intersection[]
     ) {
       ray.copy(caster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert())
-      const got = pickLoop(tubes, boxes, ray)
+      const { camera, size } = get()
+      const pixel =
+        camera instanceof THREE.PerspectiveCamera
+          ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / size.height
+          : 0
+      const now = held.current
+      const got = pickCord(tubes, boxes, ray, pixel, now?.index ?? null)
       if (!got) return
-      const point = got.point.applyMatrix4(this.matrixWorld)
+      const point = ray
+        .at(got.distance, new THREE.Vector3())
+        .applyMatrix4(this.matrixWorld)
       const hit: FadedHit = {
         distance: point.distanceTo(caster.ray.origin),
         point,
         object: this,
         instanceId: got.index,
         // Also one that stays: it must not take the port it is held by.
-        fadedCord: through != null || covering.has(tubes[got.index].cableId),
+        // Nor does one the pointer is only near.
+        fadedCord:
+          !got.direct ||
+          (!(now?.firm && now.index === got.index) &&
+            (through != null || covering.has(tubes[got.index].cableId))),
       }
       hits.push(hit)
     }
-  }, [tubes, boxes, covering, through])
+  }, [tubes, boxes, covering, through, get])
 
   // The cursor is the page's: never leave it a pointer after unmount.
   useEffect(
@@ -254,21 +291,32 @@ export function RackLoops({
         onClick={(e: ThreeEvent<MouseEvent>) => {
           if (e.instanceId == null) return
           e.stopPropagation()
+          // The end of a turn of the camera, not a click.
+          if (e.delta > DRAG_PX) return
           onPick(tubes[e.instanceId].cableId)
         }}
         onPointerMove={(e: ThreeEvent<PointerEvent>) => {
           const index = e.instanceId
           if (index == null) return
           e.stopPropagation()
+          if (e.nativeEvent.buttons) {
+            letGo()
+            return
+          }
+          if (held.current?.index !== index)
+            held.current = {
+              index,
+              firm: !(
+                e.intersections.find((h) => h.object === ref.current) as
+                  FadedHit | undefined
+              )?.fadedCord,
+            }
           document.body.style.cursor = "pointer"
           if (hover?.index === index) return
           const p = e.object.worldToLocal(e.point.clone())
           setHover({ index, at: [p.x, p.y, p.z] })
         }}
-        onPointerOut={() => {
-          document.body.style.cursor = ""
-          setHover(null)
-        }}
+        onPointerOut={letGo}
       />
       {hovered && hover && (
         <CableHoverCard

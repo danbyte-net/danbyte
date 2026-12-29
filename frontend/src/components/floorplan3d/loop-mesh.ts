@@ -236,43 +236,6 @@ export function loopBoxes(tubes: readonly DrawnLoop[]): THREE.Box3[] {
   return tubes.map((t) => {
     const b = new THREE.Box3()
     for (const q of t.points) b.expandByPoint(p.set(q[0], q[1], q[2]))
-    return b.expandByScalar(t.radius + PICK_PAD_M)
+    return b.expandByScalar(t.radius)
   })
-}
-
-/** Around a cord that still counts as on it (m): a fibre cord is thin. */
-const PICK_PAD_M = 0.0006
-
-const _hit = new THREE.Vector3()
-const _onRay = new THREE.Vector3()
-const _onCord = new THREE.Vector3()
-const _a = new THREE.Vector3()
-const _b = new THREE.Vector3()
-
-/** The nearest cord on `ray` (the cords' frame), where the ray meets it. */
-export function pickLoop(
-  tubes: readonly DrawnLoop[],
-  boxes: readonly THREE.Box3[],
-  ray: THREE.Ray
-): { index: number; point: THREE.Vector3 } | null {
-  let best = Infinity
-  let index = -1
-  for (let n = 0; n < tubes.length; n++) {
-    if (!ray.intersectBox(boxes[n], _hit)) continue
-    if (_hit.distanceTo(ray.origin) > best) continue
-    const { points, radius } = tubes[n]
-    const r2 = (radius + PICK_PAD_M) ** 2
-    for (let i = 1; i < points.length; i++) {
-      _a.fromArray(points[i - 1])
-      _b.fromArray(points[i])
-      const d2 = ray.distanceSqToSegment(_a, _b, _onRay, _onCord)
-      if (d2 > r2) continue
-      const at = _onRay.distanceTo(ray.origin) - radius
-      if (at < best) {
-        best = at
-        index = n
-      }
-    }
-  }
-  return index < 0 ? null : { index, point: ray.at(best, new THREE.Vector3()) }
 }

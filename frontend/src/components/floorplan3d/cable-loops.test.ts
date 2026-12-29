@@ -10,10 +10,8 @@ import type { LoopInput } from "./cable-loops"
 import {
   buildLoopMesh,
   LOOP_SEGMENTS,
-  loopBoxes,
   loopGroups,
   loopLevel,
-  pickLoop,
 } from "./loop-mesh"
 import type { LoopTube } from "./loop-mesh"
 import type { SceneCord, SceneWay, Vec3 } from "./way-geometry"
@@ -358,18 +356,5 @@ describe("the loops' mesh", () => {
       { start: 6, count: 12, material: 1 },
       { start: 18, count: 6, material: 0 },
     ])
-  })
-
-  it("finds the nearest cord under the pointer", () => {
-    const tubes = [tube(0), tube(4)]
-    const boxes = loopBoxes(tubes)
-    const mid = tubes[1].points[6]
-    const ray = new THREE.Ray(
-      new THREE.Vector3(mid[0], mid[1], -2),
-      new THREE.Vector3(0, 0, 1)
-    )
-    expect(pickLoop(tubes, boxes, ray)?.index).toBe(1)
-    ray.origin.x = 0.2
-    expect(pickLoop(tubes, boxes, ray)).toBeNull()
   })
 })
