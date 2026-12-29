@@ -21182,7 +21182,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DeployRun'
+                $ref: '#/components/schemas/DeployRunDetail'
           description: ''
   /api/deploy-runs/{id}/retry/:
     post:
@@ -21209,6 +21209,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeployRun'
+          description: ''
+  /api/deploy-runs/{id}/set-result/:
+    post:
+      operationId: deploy_runs_set_result_create
+      description: Only for a run whose status is `unknown`. AWX is not asked about
+        it again, and a pipeline that waited for it goes on. Needs *change* on deploy
+        runs and sight of all devices of the run.
+      summary: Say how an unknown deploy run ended
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this deploy run.
+        required: true
+      tags:
+      - deploy-runs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetResultRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SetResultRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SetResultRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRunDetail'
           description: ''
   /api/deploy-runs/{run_id}/result/:
     post:
@@ -123217,7 +123256,15 @@ components:
           type: string
           format: uuid
           readOnly: true
+        target:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         target_name:
+          type: string
+          readOnly: true
+        target_kind:
           type: string
           readOnly: true
         event:
@@ -123230,7 +123277,7 @@ components:
           readOnly: true
         status:
           allOf:
-          - $ref: '#/components/schemas/DeployRunStatusEnum'
+          - $ref: '#/components/schemas/Status5d3Enum'
           readOnly: true
         detail:
           type: string
@@ -123278,7 +123325,27 @@ components:
           type: integer
           readOnly: true
           nullable: true
+        job_id:
+          type: string
+          readOnly: true
+        job_url:
+          type: string
+          readOnly: true
+        asked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        last_answer:
+          type: string
+          readOnly: true
+        next_ask_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
       required:
+      - asked_at
       - attempt
       - can_retry
       - created_at
@@ -123289,6 +123356,10 @@ components:
       - event
       - finished_at
       - id
+      - job_id
+      - job_url
+      - last_answer
+      - next_ask_at
       - object_type
       - pipeline_run
       - pipeline_step
@@ -123296,19 +123367,138 @@ components:
       - script_run
       - script_run_status
       - status
+      - target
+      - target_kind
       - target_name
-    DeployRunStatusEnum:
-      enum:
-      - queued
-      - launched
-      - succeeded
-      - failed
-      type: string
-      description: |-
-        * `queued` - Queued
-        * `launched` - Launched
-        * `succeeded` - Succeeded
-        * `failed` - Failed
+    DeployRunDetail:
+      type: object
+      description: One run, with the names of its objects that the reader may see.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        target:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        target_name:
+          type: string
+          readOnly: true
+        target_kind:
+          type: string
+          readOnly: true
+        event:
+          type: string
+          readOnly: true
+        device_ids:
+          readOnly: true
+        object_type:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status5d3Enum'
+          readOnly: true
+        detail:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        attempt:
+          type: integer
+          readOnly: true
+        retry_of:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        can_retry:
+          type: boolean
+          readOnly: true
+        duration_ms:
+          type: string
+          readOnly: true
+        script_run:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        script_run_status:
+          type: string
+          readOnly: true
+        dry_run:
+          type: boolean
+          readOnly: true
+        pipeline_run:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        pipeline_step:
+          type: integer
+          readOnly: true
+          nullable: true
+        job_id:
+          type: string
+          readOnly: true
+        job_url:
+          type: string
+          readOnly: true
+        asked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        last_answer:
+          type: string
+          readOnly: true
+        next_ask_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        objects:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - asked_at
+      - attempt
+      - can_retry
+      - created_at
+      - detail
+      - device_ids
+      - dry_run
+      - duration_ms
+      - event
+      - finished_at
+      - id
+      - job_id
+      - job_url
+      - last_answer
+      - next_ask_at
+      - object_type
+      - objects
+      - pipeline_run
+      - pipeline_step
+      - retry_of
+      - script_run
+      - script_run_status
+      - status
+      - target
+      - target_kind
+      - target_name
     DeploymentFaviconUploadRequest:
       type: object
       properties:
@@ -174850,6 +175040,21 @@ components:
         * `igp` - IGP
         * `egp` - EGP
         * `incomplete` - Incomplete
+    SetResultRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/SetResultStatusEnum'
+      required:
+      - status
+    SetResultStatusEnum:
+      enum:
+      - succeeded
+      - failed
+      type: string
+      description: |-
+        * `succeeded` - succeeded
+        * `failed` - failed
     Settings:
       type: object
       properties:
@@ -177817,6 +178022,24 @@ components:
         * `expiring` - expiring
         * `expired` - expired
         * `none` - none
+    Status5d3Enum:
+      enum:
+      - queued
+      - launched
+      - running
+      - unknown
+      - succeeded
+      - failed
+      - cancelled
+      type: string
+      description: |-
+        * `queued` - Queued
+        * `launched` - Launched
+        * `running` - Running
+        * `unknown` - Unknown
+        * `succeeded` - Succeeded
+        * `failed` - Failed
+        * `cancelled` - Cancelled
     Status790Enum:
       enum:
       - queued

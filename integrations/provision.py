@@ -1,4 +1,4 @@
-"""The provision event's audit trail.
+"""The audit trail of a provision, and of a deploy run's result set by hand.
 
 Provisioning changes no Danbyte row, so no model signal would log it. The
 request is written to the change log on the VM, as a reveal or a terminal
@@ -28,6 +28,27 @@ def audit_provision(request, vm, target, run, *, retry_of=None) -> None:
         object_repr=str(vm),
         object_site_id=entry_site_id(vm),
         changes=changes,
+        request_id=current_request_id(),
+        via=current_via() or "system",
+    )
+
+
+def audit_result(request, run, status: str) -> None:
+    """Who said how an ``unknown`` deploy run ended. Runs themselves aren't in
+    the change log: their state is changed by jobs all the time."""
+    from audit.context import current_request_id, current_via
+    from audit.models import ChangeAction, ChangeLogEntry
+
+    ChangeLogEntry.objects.create(
+        tenant_id=run.tenant_id,
+        user=request.user,
+        user_name=request.user.get_username(),
+        action=ChangeAction.UPDATE,
+        object_type=run._meta.label_lower,
+        object_label=run._meta.verbose_name.title(),
+        object_id=str(run.pk),
+        object_repr=run.target_name,
+        changes={"status": {"old": run.status, "new": status}},
         request_id=current_request_id(),
         via=current_via() or "system",
     )
