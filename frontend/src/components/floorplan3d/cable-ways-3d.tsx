@@ -26,7 +26,7 @@ import type { CableWayStore } from "@/lib/cable-way-store"
 
 import { CableHoverCard } from "./cable-hover-card"
 import { bendLimit, cordKind, LOOP_SPAN_M } from "./cable-loops"
-import type { LoopStore } from "./cable-loops"
+import type { CordKind, LoopStore } from "./cable-loops"
 import { FOLLOW_OPACITY, RackLoops } from "./cable-loops-3d"
 import { CordFadeContext } from "./cord-fade"
 import { portLocal } from "./cable-trace-3d"
@@ -68,6 +68,9 @@ import {
   syntheticPortMarkers,
   tileWorldPose,
 } from "./world"
+import { useLaidWays } from "./laid-ways"
+import { facesToLay } from "./way-lay"
+import type { LayFace, WayToLay } from "./way-lay"
 import { CORD_SURFACE, cordMesh } from "./cord-mesh"
 import type { CordMesh } from "./cord-mesh"
 import { useRackCords, useSettledLoops } from "./settled-loops"
@@ -135,6 +138,7 @@ const BRUSH_COLOR = "#52525b"
 const WAY_BEND_M = 0.022
 /** Around a cable up close; a bundle's tube. */
 const RADIAL = 6
+const LAID_RADIAL = 12
 const BUNDLE_RADIAL = 10
 /** Ghosted ways, and the rest while one is picked. */
 const PICK_GHOST = 0.12
@@ -158,6 +162,9 @@ interface Drawn {
   /** Which face of the rack each end's port is on, as the rack frame's z
    * (-1 front, 1 rear): the way's start, then its far end (AB). */
   faces: [number, number | null]
+  /** Its line is laid through the rack's managers (way-lay), bends and all;
+   * else a squared run. */
+  laid?: boolean
 }
 
 /** The rack face (-1 front, 1 rear, rack frame) an end's port is on: the
@@ -400,19 +407,59 @@ export function RackCableWays({
   useEffect(() => {
     if (tier === "far") loopStore?.forget(rack.id)
   }, [tier, loopStore, rack.id])
-  const everyWay = useMemo(
-    () =>
-      drawnWays({
-        rack,
-        pathways,
-        lanes,
-        cords,
-        toLocal,
-        approx: lod === "bundles",
-      }),
+  const [squaredWays, toLay] = useMemo(() => {
+    const lay: WayToLay[] = []
+    const all = drawnWays({
+      rack,
+      pathways,
+      lanes,
+      cords,
+      toLocal,
+      approx: lod === "bundles",
+      lay: looped ? lay : undefined,
+      minBends: new Map(
+        patches.flatMap((c) =>
+          c.min_bend_mm ? [[c.cable_id, c.min_bend_mm]] : []
+        )
+      ),
+    })
+    return [all, lay]
     // `cordVersion` stands for what `cords` holds.
-    [rack, pathways, lanes, cords, cordVersion, toLocal, lod]
-  )
+  }, [rack, pathways, lanes, cords, cordVersion, toLocal, lod, looped, patches])
+  // Those through horizontal managers lie in order in their channels.
+  const faces = useMemo(() => {
+    if (!toLay.length) return NO_FACES
+    const loose = new Set(hanging.map((c) => c.input.id))
+    return facesToLay({
+      rack,
+      ...rackFrameM(rack),
+      doorM: bounds.door,
+      pathways,
+      ways: toLay.filter((w) => !loose.has(w.way.cable_id)),
+    })
+  }, [rack, pathways, toLay, hanging, bounds])
+  const laid = useLaidWays(faces)
+  const everyWay = useMemo(() => {
+    if (!faces.length) return squaredWays
+    const waits = new Set(faces.flatMap((f) => f.plugs.map((p) => p.id)))
+    return squaredWays.flatMap((d) => {
+      if (!waits.has(d.way.id)) return [d]
+      // Not drawn until it is laid: its squared run cuts through the metal.
+      if (!laid) return []
+      const l = laid.get(d.way.id)
+      return [l ? { ...d, laid: true, run: { ...d.run, points: l.points } } : d]
+    })
+  }, [faces, laid, squaredWays])
+  useEffect(() => {
+    if (!loopStore) return
+    loopStore.setLaid(
+      rack.id,
+      new Map(
+        everyWay.flatMap((d) => (d.laid ? [[d.way.id, d.run.points]] : []))
+      )
+    )
+    return () => loopStore.setLaid(rack.id, new Map())
+  }, [loopStore, rack.id, everyWay])
   // A loop stands in for a route nobody accepted.
   const drawn = useMemo(() => {
     if (!loops.length) return everyWay
@@ -512,6 +559,7 @@ export function RackCableWays({
   )
 }
 
+const NO_FACES: LayFace[] = []
 const NO_WAYS: SceneWay[] = []
 const NO_CORDS: RackCord[] = []
 
@@ -698,7 +746,13 @@ export function WayTraceParts({
       const names = new Map(rack.devices.map((d) => [d.id, d.name]))
       for (const d of drawn) {
         if (!traced.has(d.way.cable_id) || loops?.has(d.way.cable_id)) continue
-        const part = wayTracePart(d, rack.id, names, toWorld)
+        const points = loopStore?.laidOf(rack.id)?.get(d.way.id)
+        const part = wayTracePart(
+          points ? { ...d, laid: true, run: { ...d.run, points } } : d,
+          rack.id,
+          names,
+          toWorld
+        )
         if (part) out.push(part)
       }
       const o = toWorld([0, 0, 0])
@@ -734,6 +788,17 @@ export function WayTraceParts({
   return null
 }
 
+/** How tight a cable is laid through a manager (m): what is recorded, else
+ * about four times its jacket, and never more than its kind needs. */
+export function layBend(
+  recordedMm: number | undefined,
+  jacketM: number,
+  kind: CordKind
+): number {
+  if (recordedMm) return recordedMm / 1000
+  return Math.min(4.1 * jacketM, bendLimit({ kind }))
+}
+
 /**
  * A rack's ways as drawn (rack frame): each way's dressed ends and its run
  * along its pathways, its width, colour and cord profile. `approx` places
@@ -747,6 +812,8 @@ export function drawnWays({
   cords,
   toLocal,
   approx,
+  lay,
+  minBends,
 }: {
   rack: SceneRack
   pathways: ReadonlyMap<string, ScenePathway>
@@ -754,6 +821,10 @@ export function drawnWays({
   cords: CordEndStore | null
   toLocal: ((p: Vec3) => Vec3) | undefined
   approx: boolean
+  /** Filled with what way-lay needs to lay the ways through managers. */
+  lay?: WayToLay[]
+  /** The smallest bend recorded for a cable or its type (mm), by cable. */
+  minBends?: ReadonlyMap<string, number>
 }): Drawn[] {
   const ways = rack.ways ?? NO_WAYS
   const { depthM: depth, heightM: height, baseM, topUnitM } = rackFrameM(rack)
@@ -844,17 +915,34 @@ export function drawnWays({
       start,
       far,
     })
+    const profile = wayProfile(
+      s0.cord,
+      f0?.cord ?? null,
+      toLocal,
+      way.outer_diameter_mm
+    )
+    const dia = wayDiameterMm(way.type, way.outer_diameter_mm)
+    const radius = profile
+      ? profile.radius + (profile.pitch * (profile.count - 1)) / 2
+      : dia / 2000
+    lay?.push({
+      way,
+      start: s0,
+      far: f0,
+      run,
+      radius,
+      bend: layBend(
+        minBends?.get(way.cable_id),
+        2 * radius,
+        cordKind(way.type)
+      ),
+    })
     out.push({
       way,
       run,
-      dia: wayDiameterMm(way.type, way.outer_diameter_mm),
+      dia,
       color: wayColor(way, s0.cord ?? f0?.cord ?? null),
-      profile: wayProfile(
-        s0.cord,
-        f0?.cord ?? null,
-        toLocal,
-        way.outer_diameter_mm
-      ),
+      profile,
       faces: [endFace(s0), f0 ? endFace(f0) : null],
     })
   }
@@ -868,13 +956,13 @@ export function drawnWays({
  * side where a cord is drawn.
  */
 export function wayTracePart(
-  d: Pick<Drawn, "way" | "run" | "dia" | "profile"> &
+  d: Pick<Drawn, "way" | "run" | "dia" | "profile" | "laid"> &
     Partial<Pick<Drawn, "faces">>,
   rackId: string,
   names: ReadonlyMap<string, string>,
   toWorld?: (p: Vec3) => Vec3
 ): TracePart | null {
-  const pts = roundCorners(d.run.points, WAY_BEND_M)
+  const pts = d.laid ? d.run.points : roundCorners(d.run.points, WAY_BEND_M)
   if (pts.length < 2) return null
   const world = toWorld ? pts.map(toWorld) : pts
   const pr = d.profile
@@ -914,14 +1002,14 @@ function buildMerged(
     drawn.filter(want).map((d) => ({
       cableId: d.way.cable_id,
       points: d.run.points,
-      bend: WAY_BEND_M,
+      bend: d.laid ? undefined : WAY_BEND_M,
       color: d.color,
       // The cord's jackets side by side, carried on from its tail.
       jacket: d.profile ?? { radius: d.dia / 2000, pitch: 0, count: 1 },
       startUp: d.profile?.startUp,
       endUp: d.profile?.endUp,
     })),
-    { sides: RADIAL }
+    { sides: drawn.some((d) => d.laid) ? LAID_RADIAL : RADIAL }
   )
 }
 
