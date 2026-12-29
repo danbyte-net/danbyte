@@ -26,7 +26,7 @@ An internal address must be [allowed first](external-sync.md#turning-it-on). The
 
 Open the device, its **Config** tab, and press **Deploy**. Choose one target or a [pipeline](deploy-pipelines.md). With **Dry run**, the runner is asked to only report. Your runner must know what to do with that. For several devices, tick them in the list.
 
-**Integrations → Deploy runs** has them all. Open one to see its result, its devices and its job. **Retry** sends a failed or cancelled one again.
+**Integrations → Deploy runs** has them all. Open one to see its result, its devices and its job. **Retry** sends a failed or cancelled one again. It is grey for a run that can't go again.
 
 | Status | |
 |---|---|
