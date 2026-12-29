@@ -110,6 +110,8 @@ none.
 |---|---|
 | Tiles | On a grid, whole cells and `orientation` 0, 90, 180 or 270. On a free plan, any. A tile needs `tile_type_id`, `role_type_id` or a link. `display` is `icon` or `photo`. A second tile for one device, rack or cabinet on a floor is refused |
 | Mounting of a tile | `mount` is `floor`, `wall`, `ceiling` or `tray`. `mount_height_mm` only on a wall, `mount_drop_mm` under a ceiling or a tray, `mount_tray_id` and `mount_side` (`under`, `left`, `right`, seen along the tray's points) on a tray, `mount_tilt` 0–90. `height_above_floor_mm` is read only. A tray on another plan, a field that doesn't fit and a drop through the floor are refused. Only devices can be mounted |
+| Aim of a camera | `aim_pan`, `aim_tilt` and `aim_roll` on a tile, in degrees. Null is as the model comes. Only the joints its device's model has, and within their limits. Another device on the tile clears them. `linked.camera` is read only and has the joints and lenses |
+| View of a camera set by hand | `fov_deg` or `fov_ptz` on a tile is used instead of the lens. With both empty, the lens counts. `fov_distance` is the reach in cells either way |
 | Roles and tile types | `default_mount` is empty, `wall` or `ceiling` |
 | Areas | `shape` `rect` or `polygon` (3–200 points that don't cross). `room_id` or `location_id`, not both. `area_type_id` only without them |
 | Labels | `text` 1–500 characters, `font_mm` 20–5000 (default 300) |

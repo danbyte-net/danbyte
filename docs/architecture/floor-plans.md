@@ -374,11 +374,30 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - In 3D a device turns about the middle of its mounting face. A model lying flat has that face at z = 0, +Z as its visible face and +Y as its top. Rack
   equipment hangs by its lid. `mount-pose.ts` gives the place and the turn, `mount-hardware.tsx` the pole, flange and plate.
 - `mount_tilt` turns the whole device at its mounting. It is not a lens turning in its housing.
-- `cameraEye` in `mount-pose.ts` is the one place that says where a camera's cone starts and where it looks. The angle on the floor still comes from the
-  tile's `fov_direction`.
 - A mounted model keeps its own size in metres when the type has none. The tile under it says nothing about it.
 - Without a model or a recorded size it is 150 × 150 × 80 mm, and a camera a dome of 120 mm (`mount-dome.ts`). Rack units don't count as a size for a camera.
 - A change of the plan's ceiling height doesn't mark cable routes out of date, as with trays under the ceiling.
+
+### Cameras {#cameras-3d}
+
+- `floorplan/mount-frame.ts` (how it hangs), `camera-pose.ts` (its joints turned to the aim, and its lenses) and `lens-view.ts` (what a lens sees) have no drawing code. The plan, the 3D room, the
+  coverage and the PDF all read them, so they can't disagree.
+- There is one truth for the direction. The tile's turn, or the wall, says how the base is fixed. `aim_pan` turns the camera on its base and is counted from there. `fov_direction` only counts
+  together with `fov_deg` or `fov_ptz`: a view set by hand replaces the lens as a whole, so plans from before lenses look the same.
+- A dome tilts to the bottom of its housing, so that it looks down from a wall. Under a ceiling Danbyte fixes it the other way round (`tiltsToBottom`), so that it tilts to the tile's front.
+- The view is a pyramid, a round cone from 150° up. It is cut by the floor, the ceiling, the walls and the reach. Every wall counts, at any height, and racks only with **Racks block view**. The seen
+  floor is found line by line from the point under the lens, with a line at each corner. A wall can cut it in pieces.
+- The result is kept for each camera, by its pose and the walls it can reach. A drag works out one camera again, and one frame that moves nothing works out none.
+- `joints.ts` turns the `joint:` nodes for every drawing: the room, the far copy and the device's page. Parts are measured again after a turn, so an opened view keeps the aim. A model that is only loaded stands at its rest.
+- The joints and lenses are read when a model is uploaded (`api/cameras.py`). A model from before has none until it is uploaded or imported again.
+- **Look through** (`look-through.tsx`) draws the room with a camera of its own. The room's camera stands still, so going back needs no state.
+
+### Editing in 3D {#edit-3d}
+
+- There is one editor. 3D has the same draft, selection, undo and save as 2D. `scene-draft.ts` lays the draft over the saved room and keeps each object that didn't change, so the room only builds what moved.
+- `edit-handles.tsx` is loaded with the first **Edit** in 3D. Viewing loads and works out nothing of it.
+- A drag is one step in the undo. While a handle is held, the view stands still. ++esc++ takes the step back.
+- `mount-drag.ts` works out where a drag ends, from the line under the pointer. It has no drawing code, so it can be tested alone.
 
 ### Color says one thing
 

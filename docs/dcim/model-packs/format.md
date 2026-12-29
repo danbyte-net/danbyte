@@ -35,6 +35,7 @@ Device types and module types have the keys of the public devicetype-library, an
 | `model3d.up`, `front`, `fit` | Only when the model isn't Y up and front +Z |
 | `module-bays[].modules` | Part numbers that fit the bay, at most 100 {: #suggested-modules } |
 | `module-bays[].label` | What is printed on the slot |
+| `camera` | [The lenses of a camera](#cameras). Only on device types |
 | `width_mm`, `height_mm`, `depth_mm`, `rack_width`, `rack_mount` | See [the YAML Danbyte reads](../../reference/api/device-catalog.md#yaml) |
 | `aux-ports` | `name`, `type`, `description`. Not on module types {: #din-rail-and-aux-ports } |
 | `din_profiles` | `ts35`, `ts15`, `g32`, `s7-1500`, `s7-300`. Needs the width and height |
@@ -83,6 +84,8 @@ The kinds of links are `datasheet`, `install-guide`, `config-guide`, `product-pa
 | `label:serial` | On a device or module: where its serial number is printed |
 | `part:<name>` | A part that [moves in a view](#views), with an empty `axis` under it |
 | `view:<id>` | Where the camera is for a view without a `camera` |
+| `joint:pan`, `joint:tilt`, `joint:roll` | What turns on a [camera](#cameras) |
+| `fov`, `fov:<lens>` | Where a [camera's](#cameras) lens is and which way it looks |
 
 - Names must be the same as in the YAML, letter for letter.
 - On a device, a short name such as `Gi1/0/1` also matches `GigabitEthernet1/0/1`. The check compares exactly.
@@ -109,6 +112,31 @@ else its name.
 ### Serial number {#serial-labels}
 
 `label:serial` is an empty like `label:bay`, on the sticker of a device or a module, with `danbyte_w` and `danbyte_h`. Danbyte prints the serial number there, from the left edge and as large as fits. Leave that part of the sticker empty in the model, and paint fixed text such as `SN:` beside it. Without a serial number, nothing is printed. The numbers show on the device's page, not in the 3D room.
+
+## Cameras {#cameras}
+
+```yaml
+camera:
+  lenses:
+    - { name: "1", fov_h: 101, fov_v: 52 }
+```
+
+Each lens has a `name`, `fov_h` and `fov_v`, in degrees. A zoom lens also has `fov_h_tele` and `fov_v_tele`. Other keys are refused. At most 8 lenses.
+
+A `joint:` is a node with everything that it turns under it. They go in each other: tilt under pan, and roll under tilt. A joint may be in a [part](#parts), and a part in a
+joint. Leave out the joints the camera doesn't have. A joint has these custom properties:
+
+| Property | |
+|---|---|
+| `danbyte_axis` | `x`, `y` or `z` of the node itself, with a `-` for the other way round |
+| `danbyte_min`, `danbyte_max` | How far it goes, in degrees from the saved model |
+| `danbyte_rest` | Where it is when nobody has aimed it |
+| `danbyte_endless` | `true` when it turns round and round |
+
+`fov` is an empty at the lens, under the last joint. Its arrow points where the lens looks, and its −Z is up in the picture. With more lenses, name them `fov:<lens>`. `danbyte_fov_h` and
+`danbyte_fov_v` on it are used when the YAML has no lenses.
+
+The far copy needs the same joints with the same numbers, and no parts.
 
 ## Views with parts that move {#views}
 
