@@ -1,43 +1,34 @@
+import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 
-import type { SoftwareVersionSource } from "@/lib/api"
+import type {
+  SoftwareTarget,
+  SoftwareTargetState,
+  SoftwareVersionSource,
+} from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { SortHeader } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
+import { Badge } from "@/components/ui/badge"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
-// Software version against the platform's target version (#395).
+// The version a device or VM runs, and the one it should run (#395).
 //
-//   <SoftwareVersionText version="17.9.4a" target="17.9.5" />  → 17.9.4a · target 17.9.5
+//   <SoftwareVersionText version="17.9.4a" />
+//   <SoftwareTargetText target={d.software_target} />      → 17.9.5 [Off target] Set for this role
 //   softwareVersionColumn<Row>({ get: r => r.software_version })
-//   softwareTargetColumn<Row>({ target: r => …, version: r => … })
-//   <SoftwareVersionSourceText source="snmp" seenAt={…} />          → SNMP
+//   softwareTargetColumn<Row>({ get: r => r.software_target })
+//   <SoftwareVersionSourceText source="snmp" seenAt={…} />  → SNMP
 
-/** "17.9.4a · target 17.9.5", the version alone without a target, nothing
- * when neither is set. */
-export function softwareVersionLabel(
-  version?: string | null,
-  target?: string | null
-): string {
-  return [version, target ? `target ${target}` : ""].filter(Boolean).join(" · ")
-}
-
-export function SoftwareVersionText({
-  version,
-  target,
-}: {
-  version?: string | null
-  target?: string | null
-}) {
-  const label = softwareVersionLabel(version, target)
-  if (!label) return null
+export function SoftwareVersionText({ version }: { version?: string | null }) {
+  if (!version) return null
   return (
     <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">
-      {label}
+      {version}
     </span>
   )
 }
@@ -94,22 +85,62 @@ export function SoftwareVersionSourceText({
   )
 }
 
-export type SoftwareTargetState = "on" | "off" | "unknown"
-
 export const SOFTWARE_TARGET_LABELS: Record<SoftwareTargetState, string> = {
   on: "On target",
   off: "Off target",
-  unknown: "Unknown",
+  unknown: "Not known",
 }
 
-/** Same rule as the API's ?software_target=: unknown without a version or a
- * target. */
-export function softwareTargetState(
-  version?: string | null,
-  target?: string | null
-): SoftwareTargetState {
-  if (!version || !target) return "unknown"
-  return version === target ? "on" : "off"
+const TARGET_VARIANTS = {
+  on: "success",
+  off: "warning",
+  unknown: "secondary",
+} as const
+
+export function SoftwareTargetBadge({
+  state,
+  count,
+}: {
+  state: SoftwareTargetState
+  /** How many, where a row stands for several. */
+  count?: number
+}) {
+  return (
+    <Badge variant={TARGET_VARIANTS[state]}>
+      {SOFTWARE_TARGET_LABELS[state]}
+      {count != null && <span className="num">{count}</span>}
+    </Badge>
+  )
+}
+
+const MATCH_WORDS = { device_type: "device type", role: "role", site: "site" }
+
+/** "Set for this role and site" - which target counts. */
+export function targetOrigin(target: SoftwareTarget): string {
+  const words = target.matches.map((m) => MATCH_WORDS[m])
+  if (!words.length) return "Set for the platform"
+  const last = words.pop()
+  return `Set for this ${words.length ? `${words.join(", ")} and ` : ""}${last}`
+}
+
+/** The version an object should run, whether it does, and where that is set. */
+export function SoftwareTargetText({ target }: { target: SoftwareTarget }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="font-mono text-xs whitespace-nowrap">
+        {target.version}
+      </span>
+      <SoftwareTargetBadge state={target.state} />
+      <Link
+        to="/platforms/$id"
+        params={{ id: target.platform.id }}
+        search={{ tab: "software" } as never}
+        className="link text-xs whitespace-nowrap"
+      >
+        {targetOrigin(target)}
+      </Link>
+    </span>
+  )
 }
 
 function versionCell(v: string | null | undefined) {
@@ -143,24 +174,34 @@ export function softwareVersionColumn<T>(opts: {
   }
 }
 
-/** The platform's target version, hidden until picked from Columns; its
- * facet buckets rows on or off target. */
+/** The version it should run, hidden until picked from Columns; its facet
+ * is the API's ?software_target=. */
 export function softwareTargetColumn<T>(opts: {
-  target: (row: T) => string | null | undefined
-  version: (row: T) => string | null | undefined
+  get: (row: T) => SoftwareTarget | null | undefined
 }): ColumnDef<T, unknown> {
   return {
     id: "software_target",
-    accessorFn: (r) => opts.target(r) ?? "",
+    accessorFn: (r) => opts.get(r)?.version ?? "",
     header: ({ column }) => <SortHeader column={column} label="Target" />,
-    cell: ({ row }) => versionCell(opts.target(row.original)),
+    cell: ({ row }) => {
+      const target = opts.get(row.original)
+      if (!target) return dash
+      return (
+        <span className="inline-flex items-center gap-2">
+          {versionCell(target.version)}
+          {target.state !== "on" && (
+            <SoftwareTargetBadge state={target.state} />
+          )}
+        </span>
+      )
+    },
     meta: {
       label: "Target",
       defaultHidden: true,
       facet: {
         kind: "enum",
         label: "Software target",
-        get: (r: T) => softwareTargetState(opts.version(r), opts.target(r)),
+        get: (r: T) => opts.get(r)?.state ?? "unknown",
         formatValue: (v: string) => ({
           label:
             (SOFTWARE_TARGET_LABELS as Record<string, string | undefined>)[v] ??

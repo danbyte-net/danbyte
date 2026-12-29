@@ -455,10 +455,7 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
     software_version: () =>
       softwareVersionColumn<T>({ get: (r) => r.software_version }),
     software_target: () =>
-      softwareTargetColumn<T>({
-        target: (r) => r.platform?.target_version,
-        version: (r) => r.software_version,
-      }),
+      softwareTargetColumn<T>({ get: (r) => r.software_target }),
     profiles: () => deviceProfilesColumn<T>(),
     tags: () =>
       tagsColumn<T>({

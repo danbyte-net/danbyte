@@ -2,56 +2,65 @@
 import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 
+import type { SoftwareTarget } from "@/lib/api"
 import { buildDeviceColumns } from "@/components/columns/device-columns"
 import { buildVmColumns } from "@/components/columns/vm-columns"
 import {
+  SoftwareTargetBadge,
   SoftwareVersionText,
   softwareTargetColumn,
-  softwareTargetState,
-  softwareVersionLabel,
+  targetOrigin,
 } from "./software-version-cell"
 
-// Software target (#395): the version text, the on/off/unknown rule and the
+// Software target (#395): the running version, which target counts, and the
 // hidden-by-default columns on the device and VM lists.
 
 afterEach(cleanup)
 
-type Row = { version: string; target: string }
+const target = (over: Partial<SoftwareTarget> = {}): SoftwareTarget => ({
+  version: "17.9.5",
+  state: "off",
+  platform: { id: "p1", name: "IOS-XE" },
+  matches: [],
+  ...over,
+})
 
 describe("software version text", () => {
-  it("shows the version and the target", () => {
-    expect(softwareVersionLabel("17.9.4a", "17.9.5")).toBe(
-      "17.9.4a · target 17.9.5"
-    )
-    expect(softwareVersionLabel("17.9.4a", "")).toBe("17.9.4a")
-    expect(softwareVersionLabel("", "17.9.5")).toBe("target 17.9.5")
-    expect(softwareVersionLabel("", null)).toBe("")
-  })
-
-  it("renders nothing when neither is set", () => {
+  it("shows the version, and nothing without one", () => {
     const { container } = render(<SoftwareVersionText version="" />)
     expect(container.textContent).toBe("")
-    render(<SoftwareVersionText version="8.0.3" target="8.0.3" />)
-    expect(screen.getByText("8.0.3 · target 8.0.3")).toBeTruthy()
+    render(<SoftwareVersionText version="8.0.3" />)
+    expect(screen.getByText("8.0.3")).toBeTruthy()
   })
 })
 
-describe("software target state", () => {
-  it("matches the API filter", () => {
-    expect(softwareTargetState("17.9.5", "17.9.5")).toBe("on")
-    expect(softwareTargetState("17.9.4a", "17.9.5")).toBe("off")
-    expect(softwareTargetState("", "17.9.5")).toBe("unknown")
-    expect(softwareTargetState("17.9.4a", "")).toBe("unknown")
+describe("software target", () => {
+  it("says what the target is set for", () => {
+    expect(targetOrigin(target())).toBe("Set for the platform")
+    expect(targetOrigin(target({ matches: ["role"] }))).toBe(
+      "Set for this role"
+    )
+    expect(
+      targetOrigin(target({ matches: ["device_type", "role", "site"] }))
+    ).toBe("Set for this device type, role and site")
   })
 
-  it("buckets rows in the facet", () => {
-    const col = softwareTargetColumn<Row>({
-      target: (r) => r.target,
-      version: (r) => r.version,
+  it("never calls an unknown version on target", () => {
+    render(<SoftwareTargetBadge state="unknown" />)
+    expect(screen.getByText("Not known")).toBeTruthy()
+  })
+
+  it("buckets rows by the server's state", () => {
+    const col = softwareTargetColumn<{ t: SoftwareTarget | null }>({
+      get: (r) => r.t,
     })
-    const facet = (col.meta as { facet: { get: (r: Row) => string } }).facet
-    expect(facet.get({ version: "1", target: "2" })).toBe("off")
-    expect(facet.get({ version: "2", target: "2" })).toBe("on")
+    const facet = (
+      col.meta as unknown as {
+        facet: { get: (r: { t: SoftwareTarget | null }) => string }
+      }
+    ).facet
+    expect(facet.get({ t: target() })).toBe("off")
+    expect(facet.get({ t: null })).toBe("unknown")
   })
 })
 

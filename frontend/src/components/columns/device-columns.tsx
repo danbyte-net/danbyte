@@ -526,10 +526,7 @@ export function buildDeviceColumns<T extends Device = Device>(
     software_version: () =>
       softwareVersionColumn<T>({ get: (r) => r.software_version }),
     software_target: () =>
-      softwareTargetColumn<T>({
-        target: (r) => (r.platform ?? r.effective_platform)?.target_version,
-        version: (r) => r.software_version,
-      }),
+      softwareTargetColumn<T>({ get: (r) => r.software_target }),
     expected_on: () => expectedOnColumn<T>(),
     ports: () => ({
       id: "ports",

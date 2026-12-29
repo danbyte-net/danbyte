@@ -2,11 +2,10 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { SoftwareVersionRow } from "@/lib/api"
-import { Badge } from "@/components/ui/badge"
 import { SortHeader } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
 import {
-  SOFTWARE_TARGET_LABELS,
+  SoftwareTargetBadge,
   SOFTWARE_VERSION_SOURCE_LABELS,
 } from "@/components/cells/software-version-cell"
 import type { KnownVersionSource } from "@/components/cells/software-version-cell"
@@ -141,10 +140,23 @@ export function buildSoftwareVersionColumns<T extends SoftwareVersionRow>(
       cell: ({ row }) => {
         const r = row.original
         if (r.on_target === null) return dash
+        // One version can be right for some and wrong for others.
+        const mixed = r.on_target_count > 0 && r.off_target_count > 0
         return (
-          <Badge variant={r.on_target ? "success" : "warning"}>
-            {SOFTWARE_TARGET_LABELS[r.on_target ? "on" : "off"]}
-          </Badge>
+          <span className="inline-flex items-center gap-1">
+            {r.on_target_count > 0 && (
+              <SoftwareTargetBadge
+                state="on"
+                count={mixed ? r.on_target_count : undefined}
+              />
+            )}
+            {r.off_target_count > 0 && (
+              <SoftwareTargetBadge
+                state="off"
+                count={mixed ? r.off_target_count : undefined}
+              />
+            )}
+          </span>
         )
       },
     },

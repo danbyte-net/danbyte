@@ -139,6 +139,8 @@ const VERSIONS: SoftwareVersionSummary = {
       devices: 3,
       virtual_machines: 1,
       on_target: false,
+      on_target_count: 0,
+      off_target_count: 1,
       sources: { snmp: 3, manual: 1 },
     },
     {
@@ -147,6 +149,8 @@ const VERSIONS: SoftwareVersionSummary = {
       devices: 2,
       virtual_machines: 0,
       on_target: true,
+      on_target_count: 1,
+      off_target_count: 0,
       sources: { snmp: 2 },
     },
     {
@@ -155,6 +159,8 @@ const VERSIONS: SoftwareVersionSummary = {
       devices: 1,
       virtual_machines: 0,
       on_target: null,
+      on_target_count: 0,
+      off_target_count: 0,
       sources: { none: 1 },
     },
   ],
