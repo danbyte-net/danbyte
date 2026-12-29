@@ -41,7 +41,7 @@ _STRONG = re.compile(
     r"|requirepass")
 #: As a part of a word: ``auth-pwd``, ``md5-key``, ``snmp_community``.
 _PARTS = frozenset({"key", "keys", "pass", "pwd", "community", "communities", "pin", "otp", "wep",
-    "authcode"})
+    "authcode", "pw", "cak", "pmk", "sak"})
 #: As the whole word.
 _WHOLE = frozenset({
     "md5", "sha", "sha1", "sha224", "sha256", "sha384", "sha512", "encrypted", "cipher",
@@ -97,6 +97,8 @@ _AUTHENTICATION = frozenset({
     "none", "mode", "key-chain", "keychain", "group", "local", "remote", "aaa", "chap", "pap",
     "ms-chap", "ms-chap-v2", "eap", "restart", "mac-move", "critical", "command", "radius",
     "tacacs+", "certificate", "methods", "required", "optional"})
+#: What may follow ``auth`` or ``priv`` in the line of an SNMP group.
+_SNMP_GROUP = frozenset({"read", "write", "notify", "context", "access", "match"})
 _GATEWAY = frozenset({"standby", "vrrp", "glbp", "hsrp", "nhrp", "vrrp-group", "vrid"})
 _HOST_WORDS = frozenset({
     "traps", "trap", "informs", "inform", "version", "1", "2c", "3", "v1", "v2c", "v3",
@@ -259,11 +261,15 @@ class _Line:
             return i + 2
         if word == "authentication":
             return self._authentication(i)
+        if word in ("authentication-mode", "privacy-mode", "auth-mode"):
+            return self._mode(i, i + 1)
         if word in ("auth", "priv"):
             user = "user" in low[:i] and self._snmp(i)
-            if not (user or _only_algorithms(rest[:1])):
+            if not user and rest[0] in _SNMP_GROUP:
                 return None
             return None if _only_algorithms(rest) else self._after(i + 1)
+        if word == "community-map" and self._snmp(i):
+            return i + 1
         if not _names_secret(self.raw(i)) or self._harmless(i, word, rest):
             return None
         return self._after(i + 1, "community" in word)
@@ -303,7 +309,9 @@ class _Line:
 
     def _authentication(self, i: int) -> int | None:
         low, rest = self.low, self.low[i + 1:]
-        if rest[0] in ("key-chain", "keychain", "mode") or "aaa" in low[:i] \
+        if rest[0] == "mode":
+            return self._mode(i, i + 2)
+        if rest[0] in ("key-chain", "keychain") or "aaa" in low[:i] \
                 or "traps" in low[:i] or i and low[i - 1] == "login":
             return None
         if rest[0] == "md5" and rest[1:2] in (["key-chain"], ["keychain"], []):
@@ -312,6 +320,12 @@ class _Line:
         if rest[0] in _AUTHENTICATION and not gateway:
             return None
         return self._after(i + 1)
+
+    def _mode(self, i: int, mode: int) -> int | None:
+        """``authentication mode md5``, and what stands after the mode."""
+        if mode >= len(self.low) - 1 or self.low[mode] == "eigrp":
+            return None
+        return self._after(mode)
 
     def _harmless(self, i: int, word: str, rest: list[str]) -> bool:
         """The known phrases that sound like a secret and aren't."""
@@ -346,7 +360,7 @@ class _Line:
 
 #: After a number: ``message-digest-key 1 md5 …``, ``md5 1 key …``.
 _NUMBERED = frozenset({
-    "md5", "sha", "sha1", "sha256", "sha384", "sha512", "hmac-md5", "hmac-sha-1",
+    "cipher", "md5", "sha", "sha1", "sha256", "sha384", "sha512", "hmac-md5", "hmac-sha-1",
     "hmac-sha-256", "sha2-256", "key", "cmac-aes", "aes-128-cmac", "aes-128-cmac-96"})
 
 
