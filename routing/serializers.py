@@ -42,9 +42,11 @@ from api.serializers import (
     TenantScopedPrimaryKeyRelatedField,
     VLANMiniSerializer,
     VRFMiniSerializer,
+    _visible_count,
     detail_only,
     require_store_for_key,
 )
+from api.visible_ips import hidden_children, visible_children
 from core.models import Tag
 
 from .models import (
@@ -370,7 +372,7 @@ class RPKICacheSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdModelSer
 
     def get_bgp_instance_count(self, obj) -> int:
         annotated = getattr(obj, "bgp_instance_count_annotated", None)
-        return annotated if annotated is not None else obj.bgp_instances.count()
+        return annotated if annotated is not None else _visible_count(self, obj, "bgp_instances")
 
     def validate_ssh_private_key(self, value):
         return require_store_for_key(value, "an SSH private key")
@@ -1001,7 +1003,7 @@ class BGPInstanceSerializer(
 
     def get_session_count(self, obj) -> int:
         annotated = getattr(obj, "session_count_annotated", None)
-        return annotated if annotated is not None else obj.sessions.count()
+        return annotated if annotated is not None else _visible_count(self, obj, "sessions")
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -1266,7 +1268,7 @@ class BGPPeerGroupSerializer(
 
     def get_session_count(self, obj) -> int:
         annotated = getattr(obj, "session_count_annotated", None)
-        return annotated if annotated is not None else obj.sessions.count()
+        return annotated if annotated is not None else _visible_count(self, obj, "sessions")
 
     class Meta:
         model = BGPPeerGroup
@@ -1421,7 +1423,7 @@ class OSPFAreaSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdModelSeri
 
     def get_interface_count(self, obj) -> int:
         annotated = getattr(obj, "interface_count_annotated", None)
-        return annotated if annotated is not None else obj.interfaces.count()
+        return annotated if annotated is not None else _visible_count(self, obj, "interfaces")
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -1464,7 +1466,7 @@ class _RedistributingInstanceSerializer(
 
     def get_interface_count(self, obj) -> int:
         annotated = getattr(obj, "interface_count_annotated", None)
-        return annotated if annotated is not None else obj.interfaces.count()
+        return annotated if annotated is not None else _visible_count(self, obj, "interfaces")
 
     def _probe(self, attrs):
         model = self.Meta.model
@@ -1910,6 +1912,16 @@ class EthernetSegmentMemberSerializer(NumIdModelSerializer):
         validators = []
 
 
+class _SegmentPortsSerializer(serializers.ListSerializer):
+    """A segment's ports, cut to the members its reader may view."""
+
+    cut_to_reader = True  # api.tests_hidden_children
+
+    def get_attribute(self, instance):
+        shown = {m.interface_id for m in self.parent.shown_members(instance)}
+        return [i for i in instance.interfaces.all() if i.pk in shown]
+
+
 class EthernetSegmentSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdModelSerializer):
     """A segment and the LAG interfaces, on different leaves, that share it.
 
@@ -1920,7 +1932,7 @@ class EthernetSegmentSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdMo
 
     cf_model = "ethernetsegment"
 
-    interfaces = InterfaceMiniSerializer(many=True, read_only=True)
+    interfaces = _SegmentPortsSerializer(child=InterfaceMiniSerializer(), read_only=True)
     interface_ids = TenantScopedPrimaryKeyRelatedField(
         source="interfaces", queryset=Interface.objects.all(),
         write_only=True, required=False, many=True,
@@ -1934,13 +1946,19 @@ class EthernetSegmentSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdMo
         write_only=True, required=False,
     )
 
+    def shown_members(self, obj) -> list:
+        """The members the reader may view: a segment spans leaves, and
+        those can be at different sites (#637)."""
+        return visible_children(
+            obj.members, self.context, "ethernetsegmentmember", "segment__tenant")
+
     def get_device_count(self, obj) -> int:
-        return len({i.device_id for i in obj.interfaces.all()})
+        return len({m.interface.device_id for m in self.shown_members(obj)})
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_members(self, obj):
         rows = sorted(
-            obj.members.all(),
+            self.shown_members(obj),
             key=lambda m: (m.interface.device.name, m.interface.name),
         )
         return [
@@ -1973,6 +1991,9 @@ class EthernetSegmentSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdMo
         if not prefs:
             return
         rows = {str(m.interface_id): m for m in seg.members.all()}
+        for m in hidden_children(
+                rows.values(), self.context, "ethernetsegmentmember", "segment__tenant"):
+            del rows[str(m.interface_id)]
         missing = [k for k in prefs if str(k) not in rows]
         if missing:
             raise serializers.ValidationError(
@@ -1993,6 +2014,14 @@ class EthernetSegmentSerializer(CustomFieldsSerializerMixin, _TagsMixin, NumIdMo
 
     def update(self, instance, validated_data):
         prefs = validated_data.pop("member_df_preferences", None)
+        if "interfaces" in validated_data:
+            # The ports the writer can't see stay.
+            hidden = hidden_children(
+                instance.members.select_related("interface"), self.context,
+                "ethernetsegmentmember", "segment__tenant")
+            validated_data["interfaces"] = list(
+                {i.pk: i for i in (*validated_data["interfaces"],
+                                   *(m.interface for m in hidden))}.values())
         with transaction.atomic():
             # `set()` keeps the members that stay, so their own DF preference
             # survives an `interface_ids` write; new ones start without one.

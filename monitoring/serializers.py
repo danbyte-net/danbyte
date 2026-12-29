@@ -1333,11 +1333,27 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
         return bool((obj.outpost_repo_token or {}).get("token"))
 
     def get_arp_source_devices_detail(self, obj):
+        from api.visible_ips import may_name
+
+        # Everybody may read these settings, so only the devices the reader
+        # may view (#637).
         return [
             {"id": str(d.id), "name": d.name}
             for d in obj.arp_source_devices.all().order_by("name")
+            if may_name(d, self.context, "device")
         ]
 
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        data["arp_source_devices"] = [d["id"] for d in data["arp_source_devices_detail"]]
+        return data
+
+    def update(self, instance, validated_data):
+        from api.visible_ips import keep_hidden
+
+        keep_hidden(instance, validated_data, self.context,
+                    {"arp_source_devices": ("device", "tenant")})
+        return super().update(instance, validated_data)
 
     def get_skip_ip_status_detail(self, obj):
         return [

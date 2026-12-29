@@ -1111,7 +1111,7 @@ def settings_view(request):
         return Response({"detail": "No active tenant."}, status=403)
     obj = MonitoringSettings.for_tenant(tenant)
     if request.method == "GET":
-        return Response(MonitoringSettingsSerializer(obj).data)
+        return Response(MonitoringSettingsSerializer(obj, context={"request": request}).data)
     # Monitoring settings are a tenant-wide admin setting - only admins may
     # change them (matches the Settings → General UI placement).
     from auth_api.permissions import can_manage_admin

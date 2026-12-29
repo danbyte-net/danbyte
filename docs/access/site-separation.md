@@ -25,7 +25,7 @@ It is for people whose rights to change things are all limited to sites. Others 
 !!! note "It doesn't hide other sites"
     Give somebody the role **Site viewer**, or tick **Can only see their own sites** for an editor, when they shouldn't see the rest.
 
-What you can't see is never named elsewhere either. A cable or an application flow to another site then says **Hidden**, and numbers only count what you can see.
+What you can't see is never named elsewhere either. A cable or an application flow to another site then says **Hidden**, and numbers only count what you can see. When you change a list that also has rows of another site, such as the ports of an Ethernet segment, those rows stay.
 
 Something without a site, such as a large prefix for the whole company, can be seen by all and changed only by head office.
 

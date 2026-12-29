@@ -123,6 +123,23 @@ def _visible_count(serializer, obj, rel_name: str) -> int:
     return related_count(serializer.context.get("request"), obj, rel_name)
 
 
+class ViewableListSerializer(serializers.ListSerializer):
+    """A parent's nested child list cut to the rows the reader may view as
+    ``rbac_slug`` - a tenant-wide circuit, tunnel or L2VPN lists only the
+    ends inside the reader's site scope (#426)."""
+
+    def __init__(self, *args, rbac_slug, tenant_path, **kwargs):
+        self.rbac_slug = rbac_slug
+        self.tenant_path = tenant_path
+        super().__init__(*args, **kwargs)
+
+    def to_representation(self, data):
+        from .visible_ips import visible_children
+
+        rows = visible_children(data, self.context, self.rbac_slug, self.tenant_path)
+        return super().to_representation(rows)
+
+
 def _device_profiles(serializer, obj) -> list[dict]:
     """A device's or VM's device profiles in order, each with its assignment
     state - the list column and the Overview's Profiles card. Served from the
@@ -4342,11 +4359,15 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         vc = obj.virtual_chassis
         if vc is None:
             return None
-        members = annotated(obj, "vc_member_count")
+        # The row's own count is of every member (api.detail_counts), so it is
+        # for a reader who sees every device.
+        everything = not view_filter(self.context.get("request"), Device)
+        members = annotated(obj, "vc_member_count") if everything else None
         return {
             "id": str(vc.id), "name": vc.name,
             "is_master": vc.master_id == obj.pk,
-            "member_count": members if members is not None else vc.members.count(),
+            "member_count": members if members is not None else _visible_count(
+                self, vc, "members"),
         }
 
     @extend_schema_field(OpenApiTypes.OBJECT)
@@ -10427,7 +10448,10 @@ class ASNSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdM
     cf_model = "asn"
 
     rir = RIRMiniSerializer(read_only=True)
-    sites = SiteMiniSerializer(many=True, read_only=True)
+    # Only the sites the reader may view (#637); a save keeps the others.
+    sites = ViewableListSerializer(
+        child=SiteMiniSerializer(), read_only=True, rbac_slug="site", tenant_path="tenant",
+    )
     tags = TagSerializer(many=True, read_only=True)
 
     rir_id = TenantScopedPrimaryKeyRelatedField(
@@ -10442,6 +10466,12 @@ class ASNSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdM
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
     )
+
+    def update(self, instance, validated_data):
+        from .visible_ips import keep_hidden
+
+        keep_hidden(instance, validated_data, self.context, {"sites": ("site", "tenant")})
+        return super().update(instance, validated_data)
 
     def validate_asn(self, value):
         if not (1 <= value <= 4294967295):
@@ -10602,7 +10632,11 @@ class FHRPGroupSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
         source="get_auth_type_display", read_only=True
     )
     virtual_ip = IPMiniSerializer(read_only=True)
-    assignments = FHRPGroupAssignmentSerializer(many=True, read_only=True)
+    # A group can span sites: only the interfaces the reader may view (#637).
+    assignments = ViewableListSerializer(
+        child=FHRPGroupAssignmentSerializer(), read_only=True,
+        rbac_slug="fhrpgroupassignment", tenant_path="fhrp_group__tenant",
+    )
     assignment_count = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
 
@@ -10626,7 +10660,10 @@ class FHRPGroupSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
     auth_key_set = serializers.BooleanField(source="psk_set", read_only=True)
 
     def get_assignment_count(self, obj) -> int:
-        return obj.assignments.count()
+        from .visible_ips import visible_children
+
+        return len(visible_children(
+            obj.assignments, self.context, "fhrpgroupassignment", "fhrp_group__tenant"))
 
     def validate_group_id(self, value):
         if not (0 <= value <= 255):
@@ -11083,23 +11120,6 @@ class CircuitMiniSerializer(NumIdModelSerializer):
     class Meta:
         model = Circuit
         fields = ["id", "cid"]
-
-
-class ViewableListSerializer(serializers.ListSerializer):
-    """A parent's nested child list cut to the rows the reader may view as
-    ``rbac_slug`` - a tenant-wide circuit, tunnel or L2VPN lists only the
-    ends inside the reader's site scope (#426)."""
-
-    def __init__(self, *args, rbac_slug, tenant_path, **kwargs):
-        self.rbac_slug = rbac_slug
-        self.tenant_path = tenant_path
-        super().__init__(*args, **kwargs)
-
-    def to_representation(self, data):
-        from .visible_ips import visible_children
-
-        rows = visible_children(data, self.context, self.rbac_slug, self.tenant_path)
-        return super().to_representation(rows)
 
 
 class CircuitTerminationSerializer(serializers.ModelSerializer):
@@ -12759,13 +12779,16 @@ class VirtualChassisSerializer(
     def get_oob_ip(self, obj):
         return self._ip_mini(obj.master.oob_ip if obj.master_id else None)
 
-    @staticmethod
-    def _members(obj):
-        """The stack's members by position: the list viewset's prefetch when
-        it ran (same order), else one query."""
+    def _members(self, obj):
+        """The stack's members the reader may view (#637), by position: the
+        list viewset's prefetch when it ran (same order), else one query."""
+        from .visible_ips import may_name
+
         if "members" in getattr(obj, "_prefetched_objects_cache", {}):
-            return list(obj.members.all())
-        return list(obj.members.select_related("status").order_by("vc_position", "name"))
+            rows = obj.members.all()
+        else:
+            rows = obj.members.select_related("status").order_by("vc_position", "name")
+        return [d for d in rows if may_name(d, self.context, "device")]
 
     @extend_schema_field(serializers.ListField())
     def get_members(self, obj):
@@ -12788,9 +12811,7 @@ class VirtualChassisSerializer(
         ]
 
     def get_member_count(self, obj) -> int:
-        if "members" in getattr(obj, "_prefetched_objects_cache", {}):
-            return len(obj.members.all())
-        return obj.members.count()
+        return len(self._members(obj))
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

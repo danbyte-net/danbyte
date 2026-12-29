@@ -57,6 +57,7 @@ from api.models import (
 )
 from api.serializers import ObjectPermsSerializerMixin, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import StandardPagination, TenantScopedViewSet
+from api.visible_ips import keep_hidden, visible_children
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
@@ -120,6 +121,9 @@ SCOPE_MEMBERS = {
                                   ("device_type", "device_types", DeviceType),
                                   ("device_role", "device_roles", DeviceRole))},
 }
+#: The members that are at a site, so not every reader sees them.
+SITE_BOUND_SCOPE = {
+    f: SCOPE_MEMBERS[f][1] for f in ("sites", "prefixes", "devices", "virtual_machines")}
 #: The profile fields that name a monitoring policy scope kind, by field.
 WIDE_FIELDS = {f: k for k, f in shared_scope.RESOLVED_FIELDS.items()}
 
@@ -487,12 +491,32 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
         read_only_fields = ["id", "numid", "authorised_by_name", "authorised_at",
                             "last_run_at", "created_at", "updated_at"]
 
+    def _shown(self, obj, field) -> list:
+        return visible_children(
+            getattr(obj, field), self.context, SITE_BOUND_SCOPE[field], "tenant")
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # Only the members the reader may view, as in ``scope`` (#637).
+        for field in SITE_BOUND_SCOPE:
+            data[ID_FIELDS[field]] = [o.pk for o in self._shown(obj, field)]
+        return data
+
+    def update(self, instance, validated_data):
+        keep_hidden(instance, validated_data, self.context,
+                    {f: (slug, "tenant") for f, slug in SITE_BOUND_SCOPE.items()})
+        return super().update(instance, validated_data)
+
     def get_scope(self, obj) -> dict:
+        shown = {field: self._shown(obj, field) for field in SITE_BOUND_SCOPE}
         return {
-            "sites": [_ref(s) for s in obj.sites.all()],
-            "prefixes": [_ref(p, "cidr") for p in obj.prefixes.all()],
-            "devices": [_ref(d) for d in obj.devices.all()],
-            "virtual_machines": [_ref(v) for v in obj.virtual_machines.all()],
+            "sites": [_ref(s) for s in shown["sites"]],
+            "prefixes": [_ref(p, "cidr") for p in shown["prefixes"]],
+            "devices": [_ref(d) for d in shown["devices"]],
+            "virtual_machines": [_ref(v) for v in shown["virtual_machines"]],
+            # It covers more than the reader may view.
+            "hidden": any(len(rows) != len(getattr(obj, f).all())
+                          for f, rows in shown.items()),
             "regions": [_ref(r) for r in obj.regions.all()],
             "vrfs": [_ref(v) for v in obj.vrfs.all()],
             "platforms": [_ref(p) for p in obj.platforms.all()],

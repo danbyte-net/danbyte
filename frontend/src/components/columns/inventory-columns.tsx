@@ -101,6 +101,7 @@ export function scopeLabel(p: InventoryProfile): string {
   n(p.scope.device_types.length, "device type", "device types")
   n(p.scope.device_roles.length, "device role", "device roles")
   if (p.scope.global) return "Whole tenant"
+  if (p.scope.hidden) parts.push("Hidden")
   return parts.join(", ")
 }
 
