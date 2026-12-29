@@ -24,7 +24,7 @@ import {
   onLevel,
 } from "@/components/floorplan/mount-drag"
 import type { DragRoom, Ray3 } from "@/components/floorplan/mount-drag"
-import { mountFrame } from "@/components/floorplan/mount-frame"
+import { mountBody, mountFrame } from "@/components/floorplan/mount-frame"
 import { hasPole, isMounted } from "@/components/floorplan/mounting"
 import type { Pt } from "@/components/floorplan/shapes"
 import {
@@ -397,8 +397,8 @@ function JointHandle({
       min={j.joint.min}
       max={j.joint.max}
       endless={j.joint.endless}
-      // The two arcs apart, so neither knob is on the other.
-      radius={j.joint.name === "pan" ? 1 : 1.35}
+      // The tilt well inside the turn: its knob never lies on the other's.
+      radius={j.joint.name === "pan" ? 1 : 0.65}
       label={LABEL[j.joint.name]}
       onTurn={(deg) => ({
         [AIM_FIELD[j.joint.name]]: jointAngle(j.joint, deg),
@@ -418,7 +418,14 @@ export default function EditHandles({
   views,
   ...actions
 }: EditHandlesProps) {
-  const drag = useHandleDrag(actions)
+  const drag = useHandleDrag({
+    ...actions,
+    // A drag that stays where it was edits nothing.
+    onPatch: (patch) => {
+      const keys = Object.keys(patch) as (keyof FloorPlanTile)[]
+      if (keys.some((k) => patch[k] !== tile[k])) actions.onPatch(patch)
+    },
+  })
   const { plan } = scene
   const c = cellM(plan)
   const room = useMemo(
@@ -462,6 +469,7 @@ export default function EditHandles({
       {isMounted(tile) && spot && (
         <Body
           at={spot.at}
+          radius={bodyRadius(scene, tile)}
           onDown={(e) => {
             // Held where it was taken: it does not jump to the pointer.
             const p: Vec3 = [e.point.x, e.point.y, e.point.z]
@@ -615,16 +623,20 @@ function PoleHandle({
  * only where the pointer takes hold. */
 function Body({
   at,
+  radius,
   onDown,
 }: {
   at: Vec3
+  /** The device's own, for one seen close (m). */
+  radius: number
   onDown: (e: ThreeEvent<PointerEvent>) => void
 }) {
-  return (
+  // From afar it stays large enough to take hold of.
+  const ref = useArm(at)
+  const mesh = (size: number) => (
     <mesh
       geometry={SPHERE}
-      position={at}
-      scale={0.17}
+      scale={size}
       name="Move"
       onPointerDown={onDown}
       onClick={(e) => e.stopPropagation()}
@@ -639,4 +651,19 @@ function Body({
       <meshBasicMaterial colorWrite={false} depthWrite={false} />
     </mesh>
   )
+  return (
+    <>
+      <group position={at}>{mesh(radius)}</group>
+      <group ref={ref} position={at}>
+        {mesh(0.3)}
+      </group>
+    </>
+  )
+}
+
+/** About how far a hanging device reaches from its mounting (m). */
+function bodyRadius(scene: ScenePayload, tile: FloorPlanTile): number {
+  const own = scene.tiles.find((t) => t.id === tile.id)
+  const size = mountBody(own ?? { has_fov: tileHasFov(tile) })
+  return Math.min(0.4, Math.max(size.w, size.h, size.d) / 2 + 0.02)
 }
