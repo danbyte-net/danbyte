@@ -66,7 +66,9 @@ export interface CordEnd {
 export function roundCorners(
   points: readonly Vec3[],
   minBendM: number,
-  baseT = 0
+  baseT = 0,
+  /** The most one step of an arc turns (rad). */
+  stepRad = Math.PI / 16
 ): Vec3[] {
   if (points.length < 3) return points.map((p) => [...p] as Vec3)
   const out: Vec3[] = [[...points[0]] as Vec3]
@@ -106,7 +108,7 @@ export function roundCorners(
     const centre = add(b, mul(w, r / Math.cos(turn / 2)))
     const cs = sub(s, centre)
     const ce = sub(e, centre)
-    const steps = Math.max(2, Math.ceil(turn / (Math.PI / 16)))
+    const steps = Math.max(2, Math.ceil(turn / stepRad))
     const sinPhi = Math.sin(turn)
     for (let k = 0; k <= steps; k++) {
       const f = k / steps
