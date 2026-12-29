@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react"
-import type { ReactNode } from "react"
+import { useEffect, useMemo, useState } from "react"
+import type { KeyboardEvent, ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -60,6 +60,8 @@ export interface ComboboxOption {
   tab?: string
 }
 
+const rowValue = (o: ComboboxOption) => `${o.label} ${o.value}`
+
 export interface ComboboxProps {
   value: string | null
   onChange: (v: string | null) => void
@@ -86,6 +88,8 @@ export interface ComboboxProps {
   onSearchChange?: (search: string) => void
   /** Options on their way: the empty row says so. */
   loading?: boolean
+  /** What the button says for a value that is not among the options. */
+  valueLabel?: string
   /** Split the list by kind: a tab strip under the search, each tab listing
    * the options whose `tab` matches. Opens on the selected option's tab. A
    * tab's `emptyText` replaces the list's own when that tab has no rows. */
@@ -122,10 +126,15 @@ export function Combobox({
   onCloseAutoFocus,
   onSearchChange,
   loading,
+  valueLabel,
   tabs,
 }: ComboboxProps) {
   const [open, setOpenState] = useState(false)
   const [search, setSearch] = useState("")
+  // Searched on the server: Enter takes the first row of the answer to what
+  // is typed, also when that answer is still on its way.
+  const [active, setActive] = useState("")
+  const [enter, setEnter] = useState(false)
   // A value local to another site is not among the options, and may stay:
   // it reads by its name, and can be put back while the form is open.
   const [kept, setKept] = useState<HeldEntry | undefined>()
@@ -153,6 +162,7 @@ export function Combobox({
   const setOpen = (next: boolean) => {
     setOpenState(next)
     if (!next && onSearchChange) {
+      setEnter(false)
       setSearch("")
       onSearchChange("")
     }
@@ -186,6 +196,20 @@ export function Combobox({
     return out
   }, [options, tab])
 
+  const first = sections[0]?.items.find((o) => !o.disabled)
+  const firstRow = first && rowValue(first)
+  // Each new answer starts at its first row.
+  const answer = onSearchChange ? offered.map((o) => o.value).join() : ""
+  useEffect(() => {
+    if (answer) setActive(firstRow ?? "")
+  }, [answer, firstRow])
+  useEffect(() => {
+    if (!enter || loading) return
+    setEnter(false)
+    if (first) pick(first.value)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enter, loading, first])
+
   function pick(v: string | null) {
     // Re-picking the current row is a no-op, as in a native select: a
     // dependent reset (site → location) must not fire on it.
@@ -205,7 +229,7 @@ export function Combobox({
           disabled={disabled}
           className={cn(
             "h-9 w-full min-w-0 justify-between overflow-hidden font-normal",
-            !selected && "text-muted-foreground",
+            !selected && !(value && valueLabel) && "text-muted-foreground",
             className
           )}
         >
@@ -234,7 +258,9 @@ export function Combobox({
             // hovering (or focusing) shows it in full.
             <TruncatedText>{selected.label}</TruncatedText>
           ) : (
-            <span className="min-w-0 truncate">{placeholder}</span>
+            <span className="min-w-0 truncate">
+              {(value && valueLabel) || placeholder}
+            </span>
           )}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
@@ -247,12 +273,26 @@ export function Combobox({
         // 931..." is useless when three types share that prefix).
         className="w-auto max-w-[min(38rem,calc(100vw-2rem))] min-w-(--radix-popover-trigger-width) p-0"
       >
-        <Command shouldFilter={!onSearchChange}>
+        <Command
+          shouldFilter={!onSearchChange}
+          {...(onSearchChange && {
+            value: active,
+            onValueChange: setActive,
+            onKeyDownCapture: (e: KeyboardEvent) => {
+              if (e.key === "Enter" && loading && search) {
+                e.preventDefault()
+                e.stopPropagation()
+                setEnter(true)
+              }
+            },
+          })}
+        >
           {onSearchChange ? (
             <CommandInput
               placeholder={searchPlaceholder}
               value={search}
               onValueChange={(v) => {
+                setEnter(false)
                 setSearch(v)
                 onSearchChange(v)
               }}
@@ -273,7 +313,8 @@ export function Combobox({
             <CommandEmpty>
               {loading ? "Loading…" : (tabEmpty ?? emptyText)}
             </CommandEmpty>
-            {noneLabel && (
+            {/* Not while searching on the server: it is no answer. */}
+            {noneLabel && !(onSearchChange && search) && (
               <CommandGroup>
                 <CommandItem
                   value={noneLabel}
@@ -298,7 +339,7 @@ export function Combobox({
                 {section.items.map((o) => (
                   <CommandItem
                     key={o.value}
-                    value={`${o.label} ${o.value}`}
+                    value={rowValue(o)}
                     // What the search actually matches. The label always; the
                     // raw value only when it is a meaningful slug ("sfpp") -
                     // never a UUID, which fuzzy/substring-matched short
@@ -310,7 +351,8 @@ export function Combobox({
                     }
                     disabled={o.disabled}
                     onSelect={() => pick(o.value)}
-                    className="gap-2"
+                    // The row's own mark would share the hint's room.
+                    className={cn("gap-2", o.hint && "[&>svg:last-child]:ml-0")}
                   >
                     <Check
                       className={cn(

@@ -24,6 +24,7 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { objCan, useMe } from "@/lib/use-me"
+import { wayDiameterMm } from "@/components/floorplan3d/way-geometry"
 import { asRecord, cssColor } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { FiberMap } from "@/components/fiber/fiber-map"
@@ -250,6 +251,22 @@ function Body({ cable: c }: { cable: Cable }) {
   )
 }
 
+const SIZE_FROM = {
+  cable: "set on this cable",
+  type: "from the cable type",
+  cord: "from its 3D model",
+}
+
+/** A size and where it is from. */
+function Sized({ mm, from }: { mm: number; from: string | null }) {
+  return (
+    <>
+      <span className="num">{mm} mm</span>
+      {from && <span className="text-muted-foreground"> · {from}</span>}
+    </>
+  )
+}
+
 /** Cable attributes that used to crowd the header, grouped into labelled
  * tables. The A ↔ B terminations and status stay up top. */
 function CableOverview({ cable: c }: { cable: Cable }) {
@@ -267,7 +284,23 @@ function CableOverview({ cable: c }: { cable: Cable }) {
       : []),
     { label: "Label", value: c.label || dash },
     { label: "Status", value: <StatusBadge status={c.status} /> },
-    { label: "Type", value: c.type_display || dash },
+    ...(c.cable_type
+      ? [
+          {
+            label: "Cable type",
+            value: (
+              <Link
+                to="/cable-types/$id"
+                params={{ id: c.cable_type.id }}
+                className="link"
+              >
+                {c.cable_type.name}
+              </Link>
+            ),
+          } satisfies KvRow,
+        ]
+      : []),
+    { label: "Medium", value: c.type_display || dash },
     ...(c.pve_vnet
       ? [
           {
@@ -304,6 +337,33 @@ function CableOverview({ cable: c }: { cable: Cable }) {
       ),
     },
   ]
+
+  const { outer_diameter_mm: outer, min_bend_mm: bend } = c.sizes ?? {}
+  physical.push(
+    {
+      label: "Outer diameter",
+      value:
+        outer?.value != null ? (
+          <Sized
+            mm={outer.value}
+            from={outer.source && SIZE_FROM[outer.source]}
+          />
+        ) : c.type ? (
+          <Sized mm={wayDiameterMm(c.type)} from="usual for the medium" />
+        ) : (
+          dash
+        ),
+    },
+    {
+      label: "Minimum bend radius",
+      value:
+        bend?.value != null ? (
+          <Sized mm={bend.value} from={bend.source && SIZE_FROM[bend.source]} />
+        ) : (
+          dash
+        ),
+    }
+  )
 
   return (
     <div className="space-y-6">
