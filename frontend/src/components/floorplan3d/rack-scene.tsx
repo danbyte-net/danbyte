@@ -68,6 +68,8 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { PartMarkerAt } from "@/components/part-status"
 
 import type { FlyToRequest } from "./camera-rig"
+import { useEscapeLadder } from "./escape"
+import { ViewControl } from "./view-control"
 import {
   CARD_PLACE,
   DeviceHud,
@@ -288,6 +290,15 @@ function RackView({
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
 
+  const [view] = useState(() => new ViewControl())
+  const clearMarks = () => {
+    const marked = !!selection || !!ways.store.selected
+    setSelection(null)
+    ways.store.select(null)
+    return marked
+  }
+  useEscapeLadder({ clear: clearMarks })
+
   const look = (v: ObjectView) => {
     const vp = viewpoint(v)
     flyToRef.current = {
@@ -375,14 +386,12 @@ function RackView({
             maxDistance: dist * 2,
             requestRef: flyToRef,
             keyboard: false,
+            view,
           }}
           stamp={`${selection?.deviceId ?? ""}|${selection?.portName ?? ""}`}
           invalidateRef={invalidateRef}
           captureRef={captureRef}
-          onPointerMissed={() => {
-            setSelection(null)
-            ways.store.select(null)
-          }}
+          onPointerMissed={clearMarks}
         >
           <RackMesh
             plan={SOLO_PLAN}

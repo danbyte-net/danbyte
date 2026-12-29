@@ -233,7 +233,8 @@ export function useEditorKeys({
           multiSel.size > 0 ||
           drawPoints !== null ||
           !!armed
-        if (canEdit && !busy && onToggleEdit) {
+        // Not for the press that let go of something in the 3D room.
+        if (canEdit && !busy && onToggleEdit && !e.defaultPrevented) {
           onToggleEdit(false)
           return
         }

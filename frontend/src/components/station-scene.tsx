@@ -31,6 +31,8 @@ import {
 } from "@/components/floorplan3d/cabinet-interior"
 import type { CabinetModels } from "@/components/floorplan3d/cabinet-interior"
 import type { FlyToRequest } from "@/components/floorplan3d/camera-rig"
+import { useEscapeLadder } from "@/components/floorplan3d/escape"
+import { ViewControl } from "@/components/floorplan3d/view-control"
 import { OBJECT_VIEWS, fitBoxView } from "@/components/floorplan3d/object-view"
 import type { ObjectView } from "@/components/floorplan3d/object-view"
 import {
@@ -136,6 +138,13 @@ export default function StationScene({
   const flyToRef = useRef<FlyToRequest | null>(null)
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
+  const [view] = useState(() => new ViewControl())
+  useEscapeLadder({
+    clear: () => {
+      if (picked) onPick(null)
+      return !!picked
+    },
+  })
   const look = (v: ObjectView) => {
     const vp = viewpoint(v)
     flyToRef.current = {
@@ -210,6 +219,7 @@ export default function StationScene({
               maxDistance: start.dist * 4,
               requestRef: flyToRef,
               keyboard: false,
+              view,
             }}
             stamp={`${picked}|${hovered?.device.id}`}
             invalidateRef={invalidateRef}
