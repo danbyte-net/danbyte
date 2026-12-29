@@ -9,6 +9,7 @@ import { useTheme } from "@/components/theme-provider"
 import { mixHex } from "../floorplan/shapes"
 import { outlineContains } from "../floorplan/raised-floor-shape"
 import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
+import { isCameraMoving } from "./camera-motion"
 import { TILE_THICK_M, tileMaterial } from "./floor-tiles"
 import type { TileFrame } from "./floor-tiles"
 import { roomLook } from "./room-look"
@@ -38,6 +39,11 @@ const PEDESTAL_R_M = 0.012
 const PEDESTAL_FOOT_M = 0.1
 const STRINGER_M = 0.025
 const STEEL = "#aeb2b8"
+/** Pedestals stand in squares of this size (m), drawn within a distance of
+ * the camera: further off a post is thinner than a pixel, and a large hall
+ * has ten thousand. */
+const PEDESTAL_BLOCK_M = 4
+const PEDESTAL_FAR_M = 20
 
 /** A flat surface over the pieces (world x/z), one geometry, facing up. */
 function surface(pieces: readonly Pt[][]): THREE.BufferGeometry {
@@ -275,11 +281,29 @@ function Understructure({
       steel,
       Math.max(1, at.length)
     )
-    posts.count = at.length
-    const m = new THREE.Matrix4()
-    at.forEach(([x, z], i) =>
-      posts.setMatrixAt(i, m.makeTranslation(x, bottom, z))
+    posts.count = 0
+    // Which are drawn changes with the camera; their bounds don't.
+    const bounds = new THREE.Box3().setFromPoints(
+      at.map(([x, z]) => new THREE.Vector3(x, top, z))
     )
+    posts.boundingBox = bounds
+      .clone()
+      .expandByPoint(bounds.min.clone().setY(bottom))
+    posts.boundingSphere = posts.boundingBox.getBoundingSphere(
+      new THREE.Sphere()
+    )
+    const blocks = new Map<string, { x: number; z: number; at: Pt[] }>()
+    for (const p of at) {
+      const [i, k] = p.map((v) => Math.floor(v / PEDESTAL_BLOCK_M))
+      const block = blocks.get(`${i}:${k}`) ?? {
+        x: (i + 0.5) * PEDESTAL_BLOCK_M,
+        z: (k + 0.5) * PEDESTAL_BLOCK_M,
+        at: [],
+      }
+      block.at.push(p)
+      blocks.set(`${i}:${k}`, block)
+    }
+    const m = new THREE.Matrix4()
     const lines: [number, number, number, number][] = []
     const grid = tileGrid(pieces, outline)
     for (let i = 0; i < grid.length; i += 6)
@@ -310,8 +334,27 @@ function Understructure({
       )
     )
     for (const im of [posts, bars]) im.raycast = () => null
-    return { posts, bars, steel }
+    return { posts, bars, steel, bottom, blocks: [...blocks.values()] }
   }, [pieces, outline, depth])
+  const shown = useRef<{ of: unknown; key: string }>({ of: null, key: "" })
+  useFrame(({ camera }) => {
+    const { posts, blocks, bottom } = drawn
+    if (shown.current.of === drawn && isCameraMoving()) return
+    const c = camera.position
+    const near = blocks.filter(
+      (b) => Math.hypot(b.x - c.x, c.y, b.z - c.z) < PEDESTAL_FAR_M
+    )
+    const key = near.map((b) => `${b.x}:${b.z}`).join()
+    if (shown.current.of === drawn && shown.current.key === key) return
+    shown.current = { of: drawn, key }
+    const m = new THREE.Matrix4()
+    let n = 0
+    for (const b of near)
+      for (const [x, z] of b.at)
+        posts.setMatrixAt(n++, m.makeTranslation(x, bottom, z))
+    posts.count = n
+    posts.instanceMatrix.needsUpdate = true
+  })
   useEffect(
     () => () => {
       for (const im of [drawn.posts, drawn.bars]) {
