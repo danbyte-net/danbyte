@@ -104,7 +104,7 @@ import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
-import { TrayJunctionMesh, TrayMesh } from "./tray-mesh"
+import { TrayBaskets } from "./tray-mesh"
 import { WallMesh } from "./wall-mesh"
 import { useScene } from "./use-scene"
 import { BuildingLevels, RiserRuns, Roofline, Slab } from "./building"
@@ -132,8 +132,6 @@ import {
   rowAxes,
   sceneRaised,
   tileStandsIn,
-  trayElevationM,
-  trayJunctions,
   webglSupported,
   type SceneTile,
   type SceneTray,
@@ -424,6 +422,17 @@ export default function FloorScene3D({
   const raisedPads = useMemo(
     () => raisedRegions((sceneData?.raised_floors ?? []).map(sceneRaised)),
     [sceneData?.raised_floors]
+  )
+  // The racks a tray can stand on: a hidden one carries no posts.
+  const trayRacks = useMemo(
+    () =>
+      (sceneData?.tiles ?? []).filter(
+        (t) =>
+          t.rack &&
+          !hiddenTileIds?.has(t.id) &&
+          (!isolation || isolation.ids.has(t.id))
+      ),
+    [sceneData?.tiles, hiddenTileIds, isolation]
   )
   const activeTexts = useMemo(
     () =>
@@ -887,10 +896,6 @@ export default function FloorScene3D({
     (t) => t.cabinet && !hiddenTileIds?.has(t.id)
   )
   const diag = Math.max(w, d)
-  // Corners, tees and crossings across every tray - rails trim back to these
-  // and a plate bridges each one.
-  const trayJoints = trayJunctions(plan, data.trays)
-  const trayJointPoints = trayJoints.map((j) => j.at)
   // Effects budget: Low = no shadows/AO and a capped dpr, Medium = shadows,
   // High = shadows + ambient occlusion. "auto" asks the GPU once.
   const detected: RenderQuality =
@@ -1358,36 +1363,20 @@ export default function FloorScene3D({
               }}
             />
           ))}
-          {data.trays.map((tr) => (
-            <TrayMesh
-              key={tr.id}
-              plan={plan}
-              tray={tr}
-              areas={scene.data.raised_floors}
-              junctions={trayJointPoints}
-              selected={traySel === tr.id}
-              onSelect={(id) => {
-                setSelection(null)
-                setStructSel(null)
-                setCableSel(null)
-                setTraySel((cur) => (cur === id ? null : id))
-              }}
-            />
-          ))}
-          {/* One plate per joint, at scene level: a crossing belongs to both
-            runs, so drawing it per tray would stack two in one place. */}
-          {trayJoints.map((j, i) => {
-            const owner = data.trays.find((t) => t.id === j.trayIds[0])
-            if (!owner) return null
-            return (
-              <TrayJunctionMesh
-                key={`joint-${i}`}
-                at={j.at}
-                y={trayElevationM(plan, owner, scene.data.raised_floors)}
-                color={owner.color || undefined}
-              />
-            )
-          })}
+          <TrayBaskets
+            plan={plan}
+            trays={data.trays}
+            areas={data.raised_floors}
+            walls={data.walls}
+            racks={trayRacks}
+            selectedId={traySel}
+            onSelect={(id) => {
+              setSelection(null)
+              setStructSel(null)
+              setCableSel(null)
+              setTraySel((cur) => (cur === id ? null : id))
+            }}
+          />
           {raisedPads.map((rg) => (
             <RaisedFloorMesh
               key={rg.rows[0].id}

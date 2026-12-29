@@ -336,16 +336,13 @@ export function rackCapM(rack: Pick<SceneRack, "look">): number {
 export const RACK_FRAME_MM = 150
 /** Render default when a rack has no recorded outer depth. */
 export const RACK_DEPTH_DEFAULT_M = 1.0
-/** Tray cross-section. Drawn as a real basket - two side rails and rungs -
- * so the runs it carries are VISIBLE inside it. (v1 was one solid box, which
- * swallowed every cable riding through it.) */
+/** Tray cross-section. Drawn as a wire basket (tray-basket.ts), so the runs
+ * it carries are VISIBLE inside it. (v1 was one solid box, which swallowed
+ * every cable riding through it.) */
 export const TRAY_W_M = 0.2
 export const TRAY_H_M = 0.08
-/** Rail thickness and how deep the basket's floor sits below the datum. */
+/** The basket floor's thickness: cables ride on top of it. */
 export const TRAY_RAIL_T_M = 0.008
-/** Rung pitch along the run, and the rung's square section. */
-export const TRAY_RUNG_PITCH_M = 0.3
-export const TRAY_RUNG_T_M = 0.01
 /** Derived tray elevation offsets (mm) when elevation_mm is blank.
  * UNDERFLOOR_MM is the FALLBACK plenum - a raised-floor area under the run
  * overrides it (api/pathfinding.py's DEFAULT_PLENUM_MM is the same 300). */
@@ -1650,129 +1647,6 @@ export function cableLane(cableId: string): { across: number; lift: number } {
  */
 export function trayRideY(trayY: number, lift = 0): number {
   return trayY - TRAY_H_M / 2 + TRAY_RAIL_T_M + 0.006 + lift
-}
-
-/**
- * Where two straight runs cross or meet, in world metres.
- *
- * `null` when they are parallel (an end-to-end continuation needs no joint)
- * or when the crossing falls outside either segment. Inclusive at the ends,
- * so a run terminating ON another run - a tee - counts.
- */
-export function segmentCrossing(
-  a1: [number, number],
-  a2: [number, number],
-  b1: [number, number],
-  b2: [number, number]
-): [number, number] | null {
-  const rx = a2[0] - a1[0]
-  const rz = a2[1] - a1[1]
-  const sx = b2[0] - b1[0]
-  const sz = b2[1] - b1[1]
-  const denom = rx * sz - rz * sx
-  if (Math.abs(denom) < 1e-12) return null
-  const qx = b1[0] - a1[0]
-  const qz = b1[1] - a1[1]
-  const t = (qx * sz - qz * sx) / denom
-  const u = (qx * rz - qz * rx) / denom
-  const e = 1e-6
-  if (t < -e || t > 1 + e || u < -e || u > 1 + e) return null
-  return [a1[0] + t * rx, a1[1] + t * rz]
-}
-
-/**
- * Every place tray runs join: a polyline's own corners, plus wherever two
- * different trays tee or cross.
- *
- * Each segment is drawn as a full-length basket, so at a junction two baskets
- * simply shot through each other - rails overshooting past the corner, rungs
- * crossing in mid-air. Knowing the joints lets the rails stop short and a
- * junction plate bridge the gap, the way fabricated tray actually turns.
- */
-export interface TrayJunction {
-  /** World position of the joint (x, z). */
-  at: [number, number]
-  /** Ids of the trays that meet here - the first one styles the plate. */
-  trayIds: string[]
-}
-
-/**
- * Whether a polyline actually TURNS at `at` - the cross product of the two
- * edge directions is non-negligible.
- *
- * A redundant collinear vertex (drawn by clicking a couple of times along a
- * straight run) is not a joint. Treating every interior vertex as a corner
- * cut a fake gap into the middle of straight tray, complete with a junction
- * plate bridging nothing.
- */
-export function turnsAt(
-  prev: [number, number],
-  at: [number, number],
-  next: [number, number]
-): boolean {
-  const ax = at[0] - prev[0]
-  const az = at[1] - prev[1]
-  const bx = next[0] - at[0]
-  const bz = next[1] - at[1]
-  const la = Math.hypot(ax, az)
-  const lb = Math.hypot(bx, bz)
-  if (la < 1e-9 || lb < 1e-9) return false
-  return Math.abs((ax / la) * (bz / lb) - (az / la) * (bx / lb)) > 1e-6
-}
-
-export function trayJunctions(
-  plan: ScenePayload["plan"],
-  trays: SceneTray[]
-): TrayJunction[] {
-  const out: TrayJunction[] = []
-  const byKey = new Map<string, TrayJunction>()
-  const add = (p: [number, number], ...ids: string[]) => {
-    // Dedupe to the millimetre - a crossing found from both trays is one
-    // joint, and it remembers every run that lands on it.
-    const key = `${Math.round(p[0] * 1000)}:${Math.round(p[1] * 1000)}`
-    let j = byKey.get(key)
-    if (!j) {
-      j = { at: p, trayIds: [] }
-      byKey.set(key, j)
-      out.push(j)
-    }
-    for (const id of ids) if (!j.trayIds.includes(id)) j.trayIds.push(id)
-  }
-
-  const world = trays.map((t) =>
-    t.points.map((p) => cellToWorld(plan, p[0], p[1]))
-  )
-  // A polyline's own vertices - but only where it genuinely turns.
-  world.forEach((pts, t) => {
-    for (let i = 1; i < pts.length - 1; i++)
-      if (turnsAt(pts[i - 1], pts[i], pts[i + 1])) add(pts[i], trays[t].id)
-    // A CLOSED run (last point back on the first) turns at that shared
-    // vertex too, and it is neither an interior vertex nor a free end - so
-    // it was skipped entirely and its two rails ran through each other.
-    // Every rectangular ring drawn in the editor has exactly this corner.
-    const n = pts.length
-    const closed =
-      n > 3 &&
-      Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]) < 1e-9
-    if (closed && turnsAt(pts[n - 2], pts[0], pts[1])) add(pts[0], trays[t].id)
-  })
-  // …and every tee or crossing BETWEEN trays.
-  for (let a = 0; a < world.length; a++) {
-    for (let b = a + 1; b < world.length; b++) {
-      for (let i = 0; i < world[a].length - 1; i++) {
-        for (let j = 0; j < world[b].length - 1; j++) {
-          const hit = segmentCrossing(
-            world[a][i],
-            world[a][i + 1],
-            world[b][j],
-            world[b][j + 1]
-          )
-          if (hit) add(hit, trays[a].id, trays[b].id)
-        }
-      }
-    }
-  }
-  return out
 }
 
 /** The tallest cabinet top in the room (m) - a rack's or a DIN-rail
