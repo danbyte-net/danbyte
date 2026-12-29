@@ -49,6 +49,12 @@ export const MOUNT_LABEL: Record<FloorTileMount, string> = {
   tray: "Tray",
 }
 
+/** What a role or tile type may suggest; none of them is the floor. */
+export const DEFAULT_MOUNT_OPTIONS = [
+  { value: "wall", label: MOUNT_LABEL.wall },
+  { value: "ceiling", label: MOUNT_LABEL.ceiling },
+]
+
 /** Hangs on something: it takes no floor space. */
 export const isMounted = (t: Mounting): boolean =>
   !!t.mount && t.mount !== "floor"
@@ -184,6 +190,54 @@ export function ceilingFromTray(t: Mounting, plan: MountPlan): Mounting {
     mount_height_mm: null,
     mount_drop_mm: drop || null,
   }
+}
+
+/** How far past a tile's own edge a wall may be and still carry it (mm). */
+export const WALL_REACH_MM = 400
+
+/** The way a tile's front turns on the wall it hangs on: away from the
+ * nearest one within reach, on the tile's side of it. A quarter turn on a
+ * grid plan. Null with no wall there. */
+export function wallFacing(
+  t: { x: number; y: number; width: number; height: number },
+  walls: readonly {
+    points: readonly (readonly [number, number])[]
+    thickness_mm?: number | null
+  }[],
+  plan: { cell_mm: number; layout_mode?: string }
+): number | null {
+  const c: Pt = [t.x + t.width / 2, t.y + t.height / 2]
+  let best: { d: number; deg: number } | null = null
+  for (const w of walls) {
+    const hit = nearestOn(w.points, c)
+    const reach =
+      Math.max(t.width, t.height) / 2 +
+      ((w.thickness_mm ?? 100) / 2 + WALL_REACH_MM) / plan.cell_mm
+    if (!hit || hit.d > reach || (best && best.d <= hit.d)) continue
+    const [a, b] = [w.points[hit.seg], w.points[hit.seg + 1]]
+    let n = [-(b[1] - a[1]), b[0] - a[0]]
+    if ((c[0] - hit.at[0]) * n[0] + (c[1] - hit.at[1]) * n[1] < 0)
+      n = [-n[0], -n[1]]
+    // 0 is up the plan, clockwise.
+    const deg = (Math.atan2(n[0], -n[1]) * 180) / Math.PI
+    best = { d: hit.d, deg }
+  }
+  if (!best) return null
+  const step = plan.layout_mode === "free" ? 1 : 90
+  return (Math.round(best.deg / step) * step + 360) % 360
+}
+
+/** The plan direction a tray's left and right sides face, in degrees
+ * (0 up, clockwise), where the tray passes `p`. */
+export function traySideDeg(
+  tray: Pick<MountTray, "points">,
+  p: Pt
+): { left: number; right: number } | null {
+  const hit = nearestOn(tray.points, p)
+  if (!hit) return null
+  const [a, b] = [tray.points[hit.seg], tray.points[hit.seg + 1]]
+  const along = (Math.atan2(b[0] - a[0], -(b[1] - a[1])) * 180) / Math.PI
+  return { left: (along + 270) % 360, right: (along + 90) % 360 }
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000

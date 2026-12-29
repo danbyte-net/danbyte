@@ -14,6 +14,7 @@ import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
 import { cssColor } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
+import { MOUNT_LABEL } from "@/components/floorplan/mounting"
 import { DataTable } from "@/components/data-table"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { DynamicIcon } from "@/components/dynamic-icon"
@@ -197,6 +198,10 @@ function TypeOverview({ type: t }: { type: FloorTileType }) {
   const behaviour: KvRow[] = [
     { label: "Background zone", value: t.is_zone ? "Yes" : "No" },
     { label: "Field of view", value: t.has_fov ? "Yes" : "No" },
+    {
+      label: "Default mounting",
+      value: MOUNT_LABEL[t.default_mount || "floor"],
+    },
     { label: "Perforated (3D)", value: t.perforated ? "Yes" : "No" },
   ]
 
