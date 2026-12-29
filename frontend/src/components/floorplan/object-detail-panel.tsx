@@ -31,6 +31,7 @@ import { usePreviewKind } from "@/lib/preview-kind"
 
 import { endText } from "./cable-draw"
 import { tileName } from "./floor-canvas"
+import { RoomActionsSlot } from "./room-actions"
 
 /** A device, rack or cabinet tile's panel payload. */
 export function useTilePanel(
@@ -167,6 +168,7 @@ export function ObjectDetailPanel({
         )
       }
     >
+      {roomIn3d && <RoomActionsSlot tileId={tile.id} deviceId={deviceId} />}
       {q.isError ? (
         <QueryError error={q.error} />
       ) : !p ? (

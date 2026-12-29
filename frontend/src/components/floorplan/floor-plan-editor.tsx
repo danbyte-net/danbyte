@@ -1548,7 +1548,7 @@ export function FloorPlanEditor({
           />
         )}
 
-        <div className="relative min-w-0 flex-1">
+        <div className="group/plan relative min-w-0 flex-1">
           {data.contentsQuery.isError && (
             <div className="p-4">
               <QueryError error={data.contentsQuery.error} />
