@@ -222,6 +222,25 @@ describe("tray supports", () => {
   })
 })
 
+describe("supports left out", () => {
+  it("drops the hangers with the ceiling, and nothing else", () => {
+    const t = [
+      tray("a", [
+        [0, 5],
+        [9, 5],
+      ]),
+    ]
+    const posts = (hide?: ("hanger" | "bracket")[]) =>
+      trayPieces({ plan, trays: t, hide }).pieces.reduce(
+        (n, p) => n + p.posts.data.length,
+        0
+      )
+    expect(posts()).toBeGreaterThan(0)
+    expect(posts(["bracket"])).toBe(posts())
+    expect(posts(["hanger"])).toBe(0)
+  })
+})
+
 describe("trayTier", () => {
   it("draws wires, rails, then a band, and holds on at the border", () => {
     expect([5, 20, 60].map((d) => trayTier(d, 2, "high"))).toEqual([0, 1, 2])

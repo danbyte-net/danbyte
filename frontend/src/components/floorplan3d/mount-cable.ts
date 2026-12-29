@@ -29,7 +29,13 @@ export function mountedLead(
   scene: ScenePayload,
   tile: SceneTile,
   port: string | null
-): { entry: Vec3[]; rail: { x: number; z: number }; anchored: boolean } | null {
+): {
+  entry: Vec3[]
+  rail: { x: number; z: number }
+  /** Level, away from the pole or the edge: where more leads lie beside it. */
+  away: [number, number]
+  anchored: boolean
+} | null {
   const spot = mountSpot(scene, tile)
   if (!spot) return null
   const dev = tile.device ?? null
@@ -95,9 +101,16 @@ export function mountedLead(
     entry.push(edge)
   }
   const end = entry[entry.length - 1]
+  let away: [number, number] = [end.x - spot.at.x, end.z - spot.at.z]
+  let far = Math.hypot(...away)
+  if (far < 1e-6) {
+    away = [spot.top.x, spot.top.z]
+    far = Math.hypot(...away) || 1
+  }
   return {
     entry: entry.map((v) => v.toArray()),
     rail: { x: end.x, z: end.z },
+    away: [away[0] / far, away[1] / far],
     anchored,
   }
 }

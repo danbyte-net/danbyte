@@ -21,15 +21,8 @@ import { resizedRect } from "./cabinet-tile"
 import { cableDraftPayload } from "./cable-draft"
 import type { CableDraft } from "./cable-draft"
 import { findCollision, tileTakesFloor } from "./floor-canvas"
-import {
-  canMount,
-  centredAt,
-  isMounted,
-  mountPatch,
-  nearestOn,
-  nearestTray,
-  wallFacing,
-} from "./mounting"
+import { mountChange } from "./mount-change"
+import { mountPatch } from "./mounting"
 import type { Mounting } from "./mounting"
 import {
   droppedRect,
@@ -45,9 +38,6 @@ import { structureLists, structureOf } from "./structure"
 import type { RaisedRow, StructShape, TrayRow, WallRow } from "./structure"
 import { floorPlanContentsKey } from "./use-floor-plan-data"
 import type { EditTile, PlanEditState } from "./use-plan-edit-state"
-
-/** A grid tile this near its tray's line (cells) is on it. */
-const GRID_REACH_CELLS = 0.75
 
 let tempCounter = 0
 export const tempId = () => `new-${++tempCounter}`
@@ -502,45 +492,11 @@ export function useTileEdits({
       let blocked = 0
       for (const tid of ids) {
         const t = tiles.find((x) => x.id === tid)
-        if (!t || !canMount(t)) continue
-        const mount = change.mount ?? t.mount ?? "floor"
-        const c: Pt = [t.x + t.width / 2, t.y + t.height / 2]
-        let patch: Partial<EditTile> = change
-        if (change.mount || change.mount_tray) {
-          const tray =
-            mount !== "tray"
-              ? null
-              : change.mount_tray
-                ? trays.find((x) => x.id === change.mount_tray)
-                : nearestTray(trays, c)?.tray
-          if (mount === "tray" && !tray) continue
-          patch = change.mount
-            ? {
-                ...mountPatch(t, mount, tray?.id ?? null),
-                ...change,
-                mount_tray: tray?.id ?? null,
-              }
-            : change
-          const on = tray ? nearestOn(tray.points, c) : null
-          // A grid tile whose cell the tray runs by stays in its cell.
-          if (on && (free ? on.d > 1e-3 : on.d > GRID_REACH_CELLS))
-            patch = { ...patch, ...centredAt(t, on.at, plan) }
-          if (change.mount === "wall" && t.width === t.height) {
-            const deg = wallFacing(t, walls, plan)
-            if (deg !== null) patch = { ...patch, orientation: deg }
-          }
-          if (
-            change.mount === "floor" &&
-            isMounted(t) &&
-            !free &&
-            findCollision(tiles, t, t.id)
-          ) {
-            blocked += 1
-            continue
-          }
-        }
+        const patch = t && mountChange(t, change, { plan, trays, walls, tiles })
+        if (patch === "blocked") blocked += 1
         // The saved height no longer says where it hangs.
-        patches.set(tid, { ...patch, height_above_floor_mm: null })
+        else if (patch)
+          patches.set(tid, { ...patch, height_above_floor_mm: null })
       }
       if (blocked)
         toast.error(
@@ -550,7 +506,7 @@ export function useTileEdits({
         )
       if (patches.size) applyPatches(patches)
     },
-    [plan, draft.structure, tiles, free, applyPatches]
+    [plan, draft.structure, tiles, applyPatches]
   )
 
   const rotateTile = useCallback(
