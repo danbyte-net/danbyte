@@ -142,3 +142,30 @@ describe("facesRay", () => {
     expect(mine.map((h) => facesRay(h, dir))).toEqual([false, true])
   })
 })
+
+describe("a cord in front of a port", () => {
+  const hit = (object: THREE.Object3D, distance: number, extra = {}) =>
+    ({
+      object,
+      distance,
+      point: new THREE.Vector3(),
+      ...extra,
+    }) as THREE.Intersection
+  const port = markers([{ at: [0, 0, 0], n: [0, 0, -1], u: [-1, 0, 0] }])
+  const cord = box([0, 0, -0.06], [0.006, 0.1, 0.006])
+  const face = box([0, 0, 0], [0.4, 0.04, 0.01])
+  const dir = new THREE.Vector3(0, 0, 1)
+  const behind = [hit(face, 1.055), hit(port, 1.06, { instanceId: 0 })]
+
+  it("lets the port have the pointer once it is faded", () => {
+    const got = portFirst([hit(cord, 1, { fadedCord: true }), ...behind], dir)
+    expect(got[0].object).toBe(port)
+    expect(got.some((h) => h.object === cord)).toBe(false)
+  })
+
+  it("takes it itself while solid, or with no port behind it", () => {
+    expect(portFirst([hit(cord, 1), ...behind], dir)[0].object).toBe(cord)
+    const faded = hit(cord, 1, { fadedCord: true })
+    expect(portFirst([faded, behind[0]], dir)[0].object).toBe(cord)
+  })
+})

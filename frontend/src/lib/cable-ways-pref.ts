@@ -18,6 +18,18 @@ export const CABLE_WAYS_LABEL: Record<CableWaysMode, string> = {
   hide: "Hide",
 }
 
+/** How cables are drawn ("Cable shape"): Natural lets patch cords between
+ * near ports of a rack hang in loops, Straight leaves them out. */
+export const CABLE_SHAPES = ["natural", "straight"] as const
+export type CableShape = (typeof CABLE_SHAPES)[number]
+export const CABLE_SHAPE_DEFAULT: CableShape = "straight"
+
+export const CABLE_SHAPE_LABEL: Record<CableShape, string> = {
+  natural: "Natural",
+  straight: "Straight",
+}
+
+export const CABLE_SHAPE_KEY = "danbyte.cable-ways.shape"
 export const CABLE_WAYS_KEY = "danbyte.cable-ways.mode"
 export const CABLE_WAYS_FILL_KEY = "danbyte.cable-ways.fill"
 
@@ -26,6 +38,13 @@ export function readCableWaysMode(v: unknown): CableWaysMode {
   return CABLE_WAYS_MODES.includes(v as CableWaysMode)
     ? (v as CableWaysMode)
     : "show"
+}
+
+/** A stored value as a shape; anything else is the default. */
+export function readCableShape(v: unknown): CableShape {
+  return CABLE_SHAPES.includes(v as CableShape)
+    ? (v as CableShape)
+    : CABLE_SHAPE_DEFAULT
 }
 
 function stored(key: string): string | null {
@@ -47,6 +66,7 @@ function store(key: string, value: string): void {
 const listeners = new Set<() => void>()
 let mode: CableWaysMode | null = null
 let fill: boolean | null = null
+let shape: CableShape | null = null
 
 function subscribe(l: () => void) {
   listeners.add(l)
@@ -63,6 +83,25 @@ function modeSnapshot(): CableWaysMode {
 function fillSnapshot(): boolean {
   if (fill == null) fill = stored(CABLE_WAYS_FILL_KEY) === "on"
   return fill
+}
+
+function shapeSnapshot(): CableShape {
+  if (shape == null) shape = readCableShape(stored(CABLE_SHAPE_KEY))
+  return shape
+}
+
+export function setCableShape(next: CableShape): void {
+  store(CABLE_SHAPE_KEY, next)
+  shape = next
+  for (const l of listeners) l()
+}
+
+export function useCableShape(): CableShape {
+  return useSyncExternalStore(
+    subscribe,
+    shapeSnapshot,
+    () => CABLE_SHAPE_DEFAULT
+  )
 }
 
 export function setCableWaysMode(next: CableWaysMode): void {
