@@ -6403,7 +6403,7 @@ class InterfaceViewSet(
     # ``change`` instead of ``add``.
     rbac_action_map = {
         **ComponentBulkMixin.rbac_action_map,
-        "bulk_create": "add",
+        "bulk_create": "add", "reset": "change",
     }
 
     def get_serializer_class(self):
@@ -6577,6 +6577,31 @@ class InterfaceViewSet(
             "unpaired": unpaired,
             "mixed_peers": len(peers) > 1,
         })
+
+    @action(detail=False, methods=["post"], url_path="reset")
+    def reset(self, request):
+        """POST ``{ids, dry_run?}``: put interfaces back to what their device
+        type says (#632). With ``dry_run`` only what would change. Cable, IP
+        addresses, MAC, status and tags stay (:mod:`api.port_reset`)."""
+        from . import port_reset
+
+        ids = bulk_ids(request, MAX_IDS)
+        dry_run = request.data.get("dry_run", False)
+        if not isinstance(dry_run, bool):
+            raise ValidationError({"dry_run": "true or false."})
+        rows = self.get_queryset().filter(pk__in=ids).select_related(None).prefetch_related(None)
+        rows = rows.select_related(
+            "device__device_type", "module_template", "vlan", "vrf", "lag", "bridge",
+            "macsec_keychain",
+        ).prefetch_related("tagged_vlans", "device__device_type__interface_templates")
+        with transaction.atomic():
+            rows = list(rows.select_for_update(of=("self",)).order_by("pk"))
+            if dry_run:
+                rows.sort(key=lambda r: (r.device.name, natural_key(r.name)))
+                return Response({"dry_run": True, "ports": port_reset.plan(rows)})
+            done = port_reset.apply(rows)
+            self._assert_bulk_write_in_site_scope([r.pk for r in rows], action="change")
+        return Response({"updated": done})
 
     @action(detail=False, methods=["post"], url_path="bulk-create")
     def bulk_create(self, request):

@@ -38856,6 +38856,37 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/interfaces/reset/:
+    post:
+      operationId: interfaces_reset_create
+      description: |-
+        POST ``{ids, dry_run?}``: put interfaces back to what their device
+        type says (#632). With ``dry_run`` only what would change. Cable, IP
+        addresses, MAC, status and tags stay (:mod:`api.port_reset`).
+      tags:
+      - interfaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterfaceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InterfaceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InterfaceRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interface'
+          description: ''
   /api/interfaces/table-ids/:
     get:
       operationId: interfaces_table_ids_retrieve
