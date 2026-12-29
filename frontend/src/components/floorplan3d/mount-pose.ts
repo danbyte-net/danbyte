@@ -4,7 +4,7 @@ import { deviceHeightMm, isMounted, nearestOn } from "../floorplan/mounting"
 
 import {
   TRAY_H_M,
-  TRAY_W_M,
+  trayBoxM,
   WALL_THICKNESS_M,
   cellM,
   floorDeviceBoxM,
@@ -189,7 +189,10 @@ export function mountSpot(
     if (side) {
       kind = "tray-side"
       out = side
-      fixed = new THREE.Vector3(x, top, z).addScaledVector(side, TRAY_W_M / 2)
+      fixed = new THREE.Vector3(x, top, z).addScaledVector(
+        side,
+        tray ? trayBoxM(tray).w / 2 : 0
+      )
       at = fixed.clone()
     } else {
       out = DOWN.clone()

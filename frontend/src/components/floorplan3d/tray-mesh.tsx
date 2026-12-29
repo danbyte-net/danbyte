@@ -74,7 +74,8 @@ function layerOf(
 ): number[] {
   if (quality !== "high" && tier === 2 && layer !== "bands") return []
   if (layer === "posts") return p.posts.data
-  if (layer === "bars") return p.bars.data
+  if (layer === "bars")
+    return tier === 2 ? p.bars.data : [...p.bars.data, ...p.plates.data]
   if (layer === "hoops") return tier === 0 ? p.near.hoops.data : []
   if (layer === "bands") return tier === 2 ? p.band.data : []
   return tier === 0 ? p.near.rods.data : tier === 1 ? p.far.data : []
@@ -217,13 +218,13 @@ export function TrayBaskets({
       m.placed([r.a[0] + r.u[0] * mid, y, r.a[1] + r.u[1] * mid], r.u, [
         r.len + r.ext[0] + r.ext[1],
         h,
-        TRAY_W_M,
+        r.w,
       ])
     }
     const hits = new Matrices()
     const shades = new Matrices()
     for (const r of runs) {
-      strip(r, r.y, TRAY_H_M, hits)
+      strip(r, r.y + (r.h - TRAY_H_M) / 2, r.h, hits)
       strip(r, r.y - TRAY_H_M / 2, 0.01, shades)
     }
     hit.instanceMatrix.array.set(hits.data)
