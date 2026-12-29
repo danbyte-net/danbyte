@@ -12,7 +12,8 @@ automation selector degrades to the ``webhook`` provider for an unknown kind
 rather than crashing - mirroring the check engine's "unknown degrades" rule.
 
 An automation runner is ``run(target, payload, event) -> (status, detail)``
-where ``status`` is ``"launched"`` or ``"failed"``.
+where ``status`` is ``"launched"``, ``"failed"``, or ``"unknown"`` when the
+runner may have started and gave no answer.
 """
 from __future__ import annotations
 

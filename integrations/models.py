@@ -180,11 +180,15 @@ class DeployRun(TimestampedModel):
     STATUS_CHOICES = [
         ("queued", "Queued"),
         ("launched", "Launched"),
+        ("running", "Running"),
+        ("unknown", "Unknown"),
         ("succeeded", "Succeeded"),
         ("failed", "Failed"),
+        ("cancelled", "Cancelled"),
     ]
     #: A run in one of these has its outcome and is never changed again.
-    FINAL_STATUSES = ("succeeded", "failed")
+    #: ``unknown`` isn't one: AWX or a person can still say how it ended.
+    FINAL_STATUSES = ("succeeded", "failed", "cancelled")
 
     id = models.UUIDField(primary_key=True, default=_uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -234,13 +238,27 @@ class DeployRun(TimestampedModel):
     pipeline_step = models.PositiveSmallIntegerField(null=True, blank=True)
     #: The runner was asked to only report what it would do.
     dry_run = models.BooleanField(default=False, db_default=False)
-    #: A webhook step that waits for its signed result: the run stays
-    #: ``launched`` until the callback, or fails at ``result_deadline``.
+    #: A step that waits for its result, until ``result_deadline``. A webhook
+    #: run then fails. An AWX run keeps its state, and the pipeline fails.
     wait_for_result = models.BooleanField(default=False, db_default=False)
     result_deadline = models.DateTimeField(null=True, blank=True)
     #: Lines a runner reported through the result callback. Append-only,
     #: capped (see ``script_targets.LOG_LIMIT``).
     log = models.TextField(blank=True, default="", db_default="")
+    #: AWX only (integrations.awx). When it was asked to start the job: set
+    #: once, just before the request, so a run is never sent twice.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    #: The address it was sent to, without a login in it. A job number means
+    #: nothing in another AWX.
+    sent_to = models.CharField(max_length=512, blank=True, default="", db_default="")
+    job_id = models.CharField(max_length=32, blank=True, default="", db_default="")
+    #: ``job``, or ``workflow_job`` for a template that AWX splits in slices.
+    job_type = models.CharField(max_length=16, blank=True, default="", db_default="")
+    #: When AWX was last asked how the job is, what came of it, and when to
+    #: ask again (null: no more).
+    asked_at = models.DateTimeField(null=True, blank=True)
+    last_answer = models.CharField(max_length=300, blank=True, default="", db_default="")
+    next_ask_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -249,6 +267,13 @@ class DeployRun(TimestampedModel):
                 fields=["pipeline_run", "pipeline_step"],
                 condition=models.Q(pipeline_run__isnull=False),
                 name="uniq_deployrun_pipeline_step",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["next_ask_at"],
+                condition=models.Q(next_ask_at__isnull=False),
+                name="deployrun_next_ask",
             )
         ]
 
@@ -309,8 +334,8 @@ class DeployPipelineStep(TimestampedModel):
         AutomationTarget, on_delete=models.PROTECT, related_name="pipeline_steps"
     )
     stop_on_failure = models.BooleanField(default=True)
-    #: Wait for the runner's signed result (webhook targets) instead of
-    #: counting the step done once launched.
+    #: Wait for the result (webhook and AWX targets) instead of counting the
+    #: step done once launched.
     wait_for_result = models.BooleanField(default=False)
     timeout_minutes = models.PositiveIntegerField(default=DEFAULT_TIMEOUT_MINUTES)
 
