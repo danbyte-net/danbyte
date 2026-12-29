@@ -113,6 +113,7 @@ import { useScene } from "./use-scene"
 import { BuildingLevels, RiserRuns, Roofline, Slab } from "./building"
 import { levelsBounds, placeLevels } from "./building-math"
 import { ExplodeDriver } from "./level-explode-3d"
+import { ManagerHud } from "./manager-hud"
 import { CableStores, useNaturalWays, usePortCable } from "./natural-cables"
 import { StackCables, StackSceneContext, newStackScene } from "./stack-scene"
 import { WayTraceParts } from "./cable-ways-3d"
@@ -1739,6 +1740,15 @@ export default function FloorScene3D({
             onToggleFocus={() => setFocusOn((v) => !v)}
           />
         )}
+      {selTile?.rack && selection?.kind === "manager" && selection.deviceId && (
+        <ManagerHud
+          rack={selTile.rack}
+          id={selection.deviceId}
+          focused={focusOn}
+          onToggleFocus={() => setFocusOn((v) => !v)}
+          onPickCable={(id) => pickWayRef.current(id)}
+        />
+      )}
       {/* Isolation pill - hidden racks must read as "isolated", never as
           "my racks vanished". */}
       {isolation && (
