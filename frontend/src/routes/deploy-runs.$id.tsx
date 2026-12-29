@@ -254,7 +254,9 @@ function awxRows(run: DeployRunDetail): KvRow[] {
           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
         </a>
       ) : (
-        <span className="text-muted-foreground">not known</span>
+        <span className="text-muted-foreground">
+          {run.status === "unknown" ? "Not known" : "-"}
+        </span>
       ),
       copy: run.job_id || undefined,
     },
