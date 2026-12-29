@@ -108,7 +108,7 @@ An end without a stored way uses the drop of the floor plan. Unit 1 starts 100 m
 ### In 3D
 
 - A cable starts at the end of its plug and runs below the row of ports, so that it doesn't cover them. Cables in one manager have a lane each. The lane comes from the cable's id and the oldest cable chooses first, so a new cable moves none of the others.
-- Without a diameter, Cat6 is 6.1 mm, fibre 3 mm, a DAC 4.5 mm and a power cord 8 mm (`floorplan3d/way-geometry.ts`).
+- Without a diameter of its own or of its cable type, Cat6 is 6.1 mm, fibre 3 mm, a DAC 4.5 mm and a power cord 8 mm (`floorplan3d/way-geometry.ts`).
 - From far away, the cables of a manager are one bundle.
 - A cable you follow is never thinner than about 6 pixels, and is drawn without shadow. Behind other equipment it shows faintly, so that you see that it is behind.
 
