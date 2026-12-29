@@ -49,7 +49,10 @@ const ABOVE: [RegExp, string][] = [
     /POST \/api\/(cabinets\/\{\}\/arrange|device-profile-assignments\/(\{\}\/reapply|set)|application-group-assignments\/set|monitoring\/sla-(check-groups|members\/bulk-add)|automation-targets\/\{\}\/test|planning\/planned-changes\/\{\}\/(accept|apply|cancel)|model-packs)\//,
     "Said by the button that leads there, in another file",
   ],
-  [/POST \/api\/cabinets\/\{\}\/sync-from-type\//, "Behind OutsideSet"],
+  [
+    /POST \/api\/(cabinets\/\{\}\/sync-from-type|interfaces\/reset)\//,
+    "Behind OutsideSet",
+  ],
   [
     /POST \/api\/planning\/planned-changes\/$/,
     "Planning on a task: not offered while working in a set",
