@@ -83,6 +83,16 @@ function draftFrom(p?: DeployPipeline): DraftStep[] {
   }))
 }
 
+/** A new kind of target sets *Wait for result*: on for AWX, off for the rest,
+ * as a kind that can't wait is refused. */
+export function waitFor(
+  before: string | undefined,
+  after: string | undefined
+): Partial<DraftStep> {
+  if (!after || after === before) return {}
+  return { wait_for_result: after === "awx" }
+}
+
 /** What the step's target kind means for the step, in a few words. */
 function kindNote(t: AutomationTarget | undefined): string | undefined {
   if (!t) return undefined
@@ -344,7 +354,15 @@ export function DeployPipelineEditor({
                       target={s.target ? byId.get(s.target) : undefined}
                       errors={stepErrors[i] ?? {}}
                       canRemove={steps.length > 1}
-                      onChange={(p) => patch(s.key, p)}
+                      onChange={(p) =>
+                        patch(s.key, {
+                          ...p,
+                          ...waitFor(
+                            s.target ? byId.get(s.target)?.kind : undefined,
+                            p.target ? byId.get(p.target)?.kind : undefined
+                          ),
+                        })
+                      }
                       onRemove={() => {
                         setSteps((prev) => prev.filter((x) => x.key !== s.key))
                         setStepErrors([])

@@ -16,11 +16,11 @@ A pipeline runs several [automation targets](automation-targets.md) after each o
 | For a step | At first | |
 |---|---|---|
 | **Stop on failure** | On | Off: the next one still runs. The pipeline fails anyway |
-| **Wait for result** | Off | For webhooks: waits until the runner [reports back](automation-targets.md#reporting-the-outcome-from-a-webhook-runner). For AWX: waits until the job has ended |
+| **Wait for result** | On for AWX, off for webhooks | For webhooks: waits until the runner [reports back](automation-targets.md#reporting-the-outcome-from-a-webhook-runner). For AWX: waits until the job has ended |
 | **Timeout, minutes** | 30 | How long it waits for that |
 
-!!! note "A webhook or AWX step is done when it has started"
-    Turn on **Wait for result** if the next step needs it finished. Otherwise the pipeline can succeed while the job still runs, or fails later.
+!!! note "Without it, a webhook or AWX step is done when it has started"
+    The pipeline can succeed while the job still runs, or fails later.
 
 When a job in AWX takes longer than the timeout, the pipeline fails and the job goes on. When a step is [unknown](automation-targets.md#unknown), the pipeline waits until AWX answers or somebody sets the result. The timeout doesn't count then.
 
