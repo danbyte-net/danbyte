@@ -56,11 +56,11 @@ A type's page lists every tile that uses it. A type in use can't be deleted.
 | Turn 90° | ++r++. The thin bar in a tile is its front |
 | Resize | Drag a corner |
 | Select several | ++shift++ + click, or ++shift++ + drag on empty floor |
-| Turn or retype several | Use the bar that appears: **Facing**, **Set type…** |
+| Turn, retype or mount several | Use the bar that appears: **Front faces**, **Set type…**, **Mounting** |
 | Undo, redo | ++ctrl+z++, ++ctrl+shift+z++, up to 100 steps |
 
 On a grid, tiles take whole cells and can't stand on each other. Only zones may lie under other
-tiles.
+tiles, and [mounted devices](#mounting) may hang over them.
 
 ### Free placement {#free-placement}
 
@@ -73,6 +73,31 @@ right-click it and choose **Fit to size**.
 
 **Back to the grid…** moves every tile to the nearest cell. It first shows how many move and which
 would then overlap.
+
+## Mount on a wall, the ceiling or a tray {#mounting}
+
+Select a device, for example an access point or a camera, and pick its **Mounting**.
+
+| Mounting | What you can set |
+|---|---|
+| **Floor** | Nothing. Every tile starts here |
+| **Wall** | **Height (mm)** above the floor, 2400 when empty. Its front turns away from the nearest wall |
+| **Ceiling** | **Drop (mm)**, the length of the pole it hangs on. Empty is right against the ceiling |
+| **Tray** | Which tray, and under it or on one of its sides. Under a tray it can have a **Drop (mm)** too |
+
+**Above the floor** shows the height that gives. **Tilt (°)** turns the whole device at its mounting:
+down on a wall or the side of a tray, up towards its front under a ceiling or a tray.
+
+- To mount many at once, select them, press **Mounting** in the bar and pick **Ceiling**.
+- Drop a device on a tray and press **Mount on tray …** on the card that appears.
+- To have new tiles mounted from the start, set **Default mounting** on the device role or the tile
+  type.
+
+A device on a tray follows when the tray moves or gets another height. When the tray is deleted, the
+device hangs from the ceiling at the same height.
+
+A mounted device draws smaller than its cell, over what stands under it. It takes no floor space, so
+an access point can hang over a rack. Racks, cabinets and zones always stand on the floor.
 
 ## How tiles look {#icon-tiles}
 
@@ -99,6 +124,8 @@ With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++
 
 A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
 reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
+
+In 3D the cone of a [mounted](#mounting) camera starts at the camera.
 
 **Display → Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a

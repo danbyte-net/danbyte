@@ -248,6 +248,8 @@ then + extra length %, rounded up
 A racked device's port is at the middle of its units: 100 mm of plinth plus U × 44.45 mm. A rack without a position uses its top. A device that isn't in a rack uses the
 tenant's height. An overhead tray lies 300 mm under the ceiling. An underfloor tray lies at the depth of the raised floor, or at 300 mm.
 
+A [mounted device](#mounted-devices) is measured from its wall height, the ceiling or its tray, and its pole is added.
+
 The server always measures. Lengths in a call are ignored, so the plan and the API can't disagree. `length_source` tells a typed length from a computed one, because a
 measured length must not be overwritten.
 
@@ -345,6 +347,22 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - A lifted floor also opens the slab of the room under it. The pedestals and the bars between them are only made while a floor is see-through,
   and the pedestals are only drawn within 12 m.
 - Text and area colors on the floor lie a few millimetres over the tiles.
+
+### Mounted devices {#mounted-devices}
+
+- The tile stores what a person sets: `mount`, the height on a wall, the drop under a ceiling or a tray, the tray, its side and the tilt. The height above
+  the floor is worked out (`api/mounting.py`, and the same in `floorplan/mounting.ts`), so it follows when the ceiling or the tray gets another height.
+- Existing tiles have `mount` `floor` and are read, drawn and checked as before.
+- Mounted tiles are left out of every check for free floor: placing, moving, turning, **Back to the grid…** and the obstacles a cable goes round.
+- A tray and the devices on it change in one step. `followTrays` runs inside the draft step that changes the tray, so undo takes both back. A tray that is
+  split or joined hands its devices to the piece they are on.
+- In 3D a device turns about the middle of its mounting face. A model lying flat has that face at z = 0, +Z as its visible face and +Y as its top. Rack
+  equipment hangs by its lid. `mount-pose.ts` gives the place and the turn, `mount-hardware.tsx` the pole, flange and plate.
+- `mount_tilt` turns the whole device at its mounting. It is not a lens turning in its housing.
+- `cameraEye` in `mount-pose.ts` is the one place that says where a camera's cone starts and where it looks. The angle on the floor still comes from the
+  tile's `fov_direction`.
+- A mounted model keeps its own size in metres when the type has none. The tile under it says nothing about it.
+- A change of the plan's ceiling height doesn't mark cable routes out of date, as with trays under the ceiling.
 
 ### Color says one thing
 

@@ -109,6 +109,8 @@ none.
 | Kind | Rules |
 |---|---|
 | Tiles | On a grid, whole cells and `orientation` 0, 90, 180 or 270. On a free plan, any. A tile needs `tile_type_id`, `role_type_id` or a link. `display` is `icon` or `photo`. A second tile for one device, rack or cabinet on a floor is refused |
+| Mounting of a tile | `mount` is `floor`, `wall`, `ceiling` or `tray`. `mount_height_mm` only on a wall, `mount_drop_mm` under a ceiling or a tray, `mount_tray_id` and `mount_side` (`under`, `left`, `right`, seen along the tray's points) on a tray, `mount_tilt` 0–90. `height_above_floor_mm` is read only. A tray on another plan, a field that doesn't fit and a drop through the floor are refused. Only devices can be mounted |
+| Roles and tile types | `default_mount` is empty, `wall` or `ceiling` |
 | Areas | `shape` `rect` or `polygon` (3–200 points that don't cross). `room_id` or `location_id`, not both. `area_type_id` only without them |
 | Labels | `text` 1–500 characters, `font_mm` 20–5000 (default 300) |
 | Walls | `points` 2–256, `thickness_mm` 20–2000, `openings` as `{"seg", "from", "to", "height_mm", "hinge", "side"}` |
