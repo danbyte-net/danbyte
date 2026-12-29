@@ -13788,7 +13788,7 @@ class FloorPlanStackSerializer(TaggableSerializerMixin, serializers.ModelSeriali
 
 
 class FloorPlanSerializer(
-    ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin,
+    CustomFieldsSerializerMixin, ObjectPermsSerializerMixin, TaggableSerializerMixin,
     NumIdModelSerializer,
 ):
     cf_model = "floorplan"
