@@ -75,6 +75,28 @@ export function tileMaterial(
     metalness: 0,
     side: THREE.DoubleSide,
   })
+  drawTiles(m, frame, slots)
+  return m
+}
+
+/** The same tiles without light, for a floor that is lifted: a film this
+ * thin shows no shading, and it lies over everything that does. */
+export function tileFilm(
+  frame: TileFrame,
+  slots: boolean,
+  opacity: number
+): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    opacity,
+  })
+  drawTiles(m, frame, slots)
+  return m
+}
+
+function drawTiles(m: THREE.Material, frame: TileFrame, slots: boolean): void {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uTileOrigin: { value: new THREE.Vector2(...frame.origin) },
@@ -110,7 +132,6 @@ vTileV = normalize(mat3(modelViewMatrix) * vec3(-uTileDir.y, 0.0, uTileDir.x));`
       )
   }
   m.customProgramCacheKey = () => "raised-floor-tiles"
-  return m
 }
 
 /**

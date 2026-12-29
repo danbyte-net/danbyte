@@ -225,8 +225,8 @@ describe("tray supports", () => {
 describe("trayTier", () => {
   it("draws wires, rails, then a band, and holds on at the border", () => {
     expect([5, 20, 60].map((d) => trayTier(d, 2))).toEqual([0, 1, 2])
-    expect(trayTier(15, 0)).toBe(0)
-    expect(trayTier(15, 1)).toBe(1)
+    expect(trayTier(13, 0)).toBe(0)
+    expect(trayTier(13, 1)).toBe(1)
     expect(trayTier(38, 1)).toBe(1)
     expect(trayTier(38, 2)).toBe(2)
   })

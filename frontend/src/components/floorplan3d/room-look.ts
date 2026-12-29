@@ -34,7 +34,7 @@ export const ROOM_LOOK: Record<"light" | "dark", RoomLook> = {
     slab: "#d4d4d8",
     tile: "#eceef0",
     tileEdge: "#3a3d42",
-    pit: "#8b8d92",
+    pit: "#6f7277",
     trayAfar: "#8e939b",
     wall: "#f4f4f5",
     wallEdge: "#a1a1aa",

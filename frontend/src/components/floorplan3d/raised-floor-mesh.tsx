@@ -10,7 +10,7 @@ import { mixHex } from "../floorplan/shapes"
 import { outlineContains } from "../floorplan/raised-floor-shape"
 import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
 import { isCameraMoving } from "./camera-motion"
-import { TILE_THICK_M, tileMaterial } from "./floor-tiles"
+import { TILE_THICK_M, tileFilm, tileMaterial } from "./floor-tiles"
 import type { TileFrame } from "./floor-tiles"
 import { roomLook } from "./room-look"
 import { cellToWorld, mm } from "./world"
@@ -270,11 +270,7 @@ function Understructure({
   const drawn = useMemo(() => {
     const top = SURFACE_Y - TILE_THICK_M
     const bottom = -depth - PIT_GAP_M
-    const steel = new THREE.MeshStandardMaterial({
-      color: STEEL,
-      roughness: 0.5,
-      metalness: 0.45,
-    })
+    const steel = new THREE.MeshLambertMaterial({ color: STEEL })
     const at = pedestalPoints(pieces, outline)
     const posts = new THREE.InstancedMesh(
       pedestalGeometry(top - bottom),
@@ -406,7 +402,11 @@ export function RaisedFloorMesh({
     const w = (p: Pt): Pt => cellToWorld(plan, p[0], p[1])
     const pieces = region.pieces.map((p) => p.map(w))
     const outline = region.outline.map((l) => l.map(w))
-    const frame = tileFrame(outline)
+    const frame = tileFrame(outline) ?? {
+      origin: [0, 0],
+      dir: [1, 0],
+      pitch: [TILE_M, TILE_M],
+    }
     return {
       pieces,
       outline,
@@ -414,10 +414,8 @@ export function RaisedFloorMesh({
       edge: skirts(outline, SURFACE_Y, SURFACE_Y - TILE_THICK_M),
       inward: inwardSide(pieces, outline),
       side: skirts(outline, SURFACE_Y - TILE_THICK_M, -depth - PIT_GAP_M),
-      tiles: tileMaterial(
-        frame ?? { origin: [0, 0], dir: [1, 0], pitch: [TILE_M, TILE_M] },
-        false
-      ),
+      tiles: tileMaterial(frame, false),
+      film: tileFilm(frame, false, OPACITY_PEEK),
     }
   }, [plan, region, depth])
   useEffect(
@@ -426,6 +424,7 @@ export function RaisedFloorMesh({
       geo.edge.dispose()
       geo.side.dispose()
       geo.tiles.dispose()
+      geo.film.dispose()
     },
     [geo]
   )
@@ -433,11 +432,14 @@ export function RaisedFloorMesh({
   // The lift animates the top's opacity toward its target; frames are
   // demanded only while the value is still moving. A closed floor is
   // opaque, so it costs no blending and hides what is under it.
+  // Once see-through it changes to the film, which takes no light.
   const invalidate = useThree((s) => s.invalidate)
+  const top = useRef<THREE.Mesh>(null)
   const peekRef = useRef(peek)
   useLayoutEffect(() => {
     peekRef.current = peek
     geo.tiles.color.set(tint)
+    geo.film.color.set(tint)
     invalidate()
   }, [peek, tint, geo, invalidate])
   useLayoutEffect(() => {
@@ -448,6 +450,8 @@ export function RaisedFloorMesh({
     const m = geo.tiles
     const target = peek ? OPACITY_PEEK : OPACITY_SOLID
     const diff = target - m.opacity
+    if (top.current)
+      top.current.material = peek && diff === 0 ? geo.film : geo.tiles
     if (diff === 0) return
     setOpacity(
       m,
@@ -474,6 +478,7 @@ export function RaisedFloorMesh({
     <group>
       {/* Finished floor. */}
       <mesh
+        ref={top}
         geometry={geo.top}
         material={geo.tiles}
         position={[0, SURFACE_Y, 0]}
@@ -495,12 +500,7 @@ export function RaisedFloorMesh({
             stands in front of what lies in the pit. Keyed, as the two
             differ in what is compiled in. */}
         {peek ? (
-          <meshStandardMaterial
-            key="pit"
-            color={look.pit}
-            roughness={1}
-            side={geo.inward}
-          />
+          <meshLambertMaterial key="pit" color={look.pit} side={geo.inward} />
         ) : (
           <meshStandardMaterial
             key="closed"
@@ -521,11 +521,7 @@ export function RaisedFloorMesh({
             position={[0, -depth - PIT_GAP_M, 0]}
             raycast={() => null}
           >
-            <meshStandardMaterial
-              color={look.pit}
-              roughness={1}
-              side={THREE.DoubleSide}
-            />
+            <meshLambertMaterial color={look.pit} />
           </mesh>
           <Understructure
             pieces={geo.pieces}

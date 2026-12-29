@@ -21,7 +21,7 @@ const TRAY_HOVER = "#7dd3fc"
 /** Wires within the first distance (m), rails within the second, a flat
  * band beyond. A piece goes back only `LEAVE` times as far out, so an orbit
  * on the border doesn't switch back and forth. */
-const TIERS_M = [14, 34]
+const TIERS_M = [12, 34]
 const LEAVE = 1.2
 type Tier = 0 | 1 | 2
 
@@ -47,7 +47,8 @@ function hoopGeometry(): THREE.BufferGeometry {
   return g
 }
 
-const rodGeometry = () => new THREE.CylinderGeometry(1, 1, 1, 5, 1, true)
+/** Four sides, lit as round: a wire is a few pixels wide at most. */
+const rodGeometry = () => new THREE.CylinderGeometry(1, 1, 1, 4, 1, true)
 
 const LAYERS = ["rods", "hoops", "bands", "posts", "bars"] as const
 type Layer = (typeof LAYERS)[number]
