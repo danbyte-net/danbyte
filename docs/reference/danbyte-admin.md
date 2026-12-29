@@ -43,8 +43,8 @@ Don't use `restart --all` on a server in use. It also starts what was off, such 
 
 ```bash
 danbyte upgrade online                         # the newest release
-danbyte upgrade online --tag v0.23.0
-danbyte upgrade bundle ~/danbyte-0.23.0-linux-x86_64.tar.gz
+danbyte upgrade online --tag v0.23.1
+danbyte upgrade bundle ~/danbyte-0.23.1-linux-x86_64.tar.gz
 danbyte upgrade recover                        # finish one that was cut off, or take it back
 ```
 
