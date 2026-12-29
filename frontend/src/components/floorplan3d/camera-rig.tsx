@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import * as THREE from "three"
 
@@ -294,6 +294,8 @@ export function CameraRig({
     pick: (x: number, y: number) => ViewSpot
     setCentre: (point: Vec3) => void
   } | null>(null)
+  /** Someone walks in this view, or is just letting the camera go. */
+  const walks = useCallback(() => !!view && (view.walking || view.held), [view])
   // Where an eased gesture is taking the camera (null: settled).
   const goalRef = useRef<Pose | null>(null)
   // The pivot marker: when it was set (s), and whether an orbit holds it.
@@ -570,6 +572,9 @@ export function CameraRig({
       )
     }
 
+    /** Look around is on. Walking has its own hands (walk-rig). */
+    const looking = () => !walks() && readCameraMode() === "look"
+
     const shown = (p: Vec3) => {
       camera.updateMatrixWorld()
       const v = _v.set(...p).project(camera)
@@ -603,22 +608,21 @@ export function CameraRig({
      * takes no part in what is the camera's: nothing lights up under a drag,
      * nor at all in Look around. */
     const cursor = () => {
-      const mine = !!gesture || readCameraMode() === "look"
+      if (walks()) return
+      const mine = !!gesture || looking()
       if (get().events.enabled === mine) {
         if (mine) unhover()
         get().setEvents({ enabled: !mine })
       }
-      el.style.cursor = gesture
-        ? "grabbing"
-        : readCameraMode() === "look"
-          ? "crosshair"
-          : ""
+      el.style.cursor = gesture ? "grabbing" : looking() ? "crosshair" : ""
     }
     cursor()
     const offMode = subscribeCameraMode(cursor)
+    const offView = view?.subscribe(cursor)
 
     // ── Wheel ───────────────────────────────────────────────────────────
     const onWheel = (e: WheelEvent) => {
+      if (walks()) return
       e.preventDefault()
       interrupt()
       const now = performance.now()
@@ -831,11 +835,11 @@ export function CameraRig({
     }
 
     /** Whether a click sets the centre instead of going to the scene. */
-    const takesClick = (alt: boolean) => alt || readCameraMode() === "look"
+    const takesClick = (alt: boolean) => alt || looking()
     let clickAlt = false
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && e.button > 2) return
+      if (walks() || (e.pointerType === "mouse" && e.button > 2)) return
       // Middle-drag pans here, not the browser's autoscroll.
       if (e.button === 1) e.preventDefault()
       interrupt()
@@ -1013,8 +1017,8 @@ export function CameraRig({
           if (downAt!.button === 0 && takesClick(downAt!.alt)) {
             const a = pick(e.clientX, e.clientY)
             if (a.kind !== "free") setCentre(a.point)
-          } else if (downAt!.button === 2 && view?.openMenu)
-            view.openMenu({
+          } else if (downAt!.button === 2 && view)
+            view.askMenu({
               x: e.clientX,
               y: e.clientY,
               spot: pick(e.clientX, e.clientY),
@@ -1038,7 +1042,7 @@ export function CameraRig({
     // Capture phase on the canvas: the scene's click handlers listen on
     // the canvas's parent, so a swallowed click never reaches them.
     const onClickCapture = (e: MouseEvent) => {
-      if (dragged || takesClick(clickAlt)) {
+      if (!walks() && (dragged || takesClick(clickAlt))) {
         e.stopPropagation()
         dragged = false
         clickAlt = false
@@ -1062,7 +1066,7 @@ export function CameraRig({
     const onContextMenu = (e: MouseEvent) => {
       // The canvas has no browser menu - right-drag is pan.
       e.preventDefault()
-      if (dragged || readCameraMode() === "look") e.stopPropagation()
+      if (dragged || looking()) e.stopPropagation()
     }
 
     el.style.touchAction = "none"
@@ -1085,11 +1089,12 @@ export function CameraRig({
       el.removeEventListener("click", onClickCapture, true)
       el.removeEventListener("dblclick", onDoubleClick, true)
       offMode()
+      offView?.()
       get().setEvents({ enabled: true })
       el.style.cursor = ""
       el.removeEventListener("contextmenu", onContextMenu, true)
     }
-  }, [gl, camera, scene, invalidate, requestRef, controls, view, get])
+  }, [gl, camera, scene, invalidate, requestRef, controls, view, get, walks])
 
   // The framing calls, for keys and HUD buttons outside the canvas.
   useEffect(() => {
@@ -1202,6 +1207,26 @@ export function CameraRig({
         }
         return true
       },
+      remember() {
+        jumpsRef.current = [
+          ...jumpsRef.current,
+          { pos: tuple(camera.position), target: tuple(targetRef.current) },
+        ].slice(-HISTORY)
+        if (view) {
+          view.jumps = jumpsRef.current.length
+          view.changed()
+        }
+      },
+      ahead() {
+        const r = gl.domElement.getBoundingClientRect()
+        const seen = spotRef.current?.pick(
+          r.left + r.width / 2,
+          r.top + r.height / 2
+        )
+        return seen && seen.kind !== "free"
+          ? seen.point
+          : tuple(targetRef.current)
+      },
       spotAt: (x, y) =>
         spotRef.current?.pick(x, y) ?? {
           point: tuple(targetRef.current),
@@ -1217,7 +1242,7 @@ export function CameraRig({
       if (navRef) navRef.current = null
       if (view) view.nav = null
     }
-  }, [navRef, camera, invalidate, requestRef, view])
+  }, [navRef, camera, gl, invalidate, requestRef, view])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1233,17 +1258,24 @@ export function CameraRig({
       // Leave browser/app shortcuts (Ctrl+A…) alone.
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === "1" || e.key === "2") {
+        view?.stopWalk()
         setCameraMode(e.key === "1" ? "select" : "look")
+        return
+      }
+      if (e.key === "3" && view?.canWalk) {
+        if (view.walking) view.stopWalk()
+        else view.startWalk()
         return
       }
       if (
         (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) &&
         view?.openMenu &&
-        view.pointer
+        view.pointer &&
+        !walks()
       ) {
         e.preventDefault()
         const { x, y } = view.pointer
-        view.openMenu({ x, y, spot: api.current!.spotAt(x, y) })
+        view.askMenu({ x, y, spot: api.current!.spotAt(x, y) })
         return
       }
       if (!keyboard) return
@@ -1253,7 +1285,7 @@ export function CameraRig({
         return
       }
       const key = normalizeKey(e.key)
-      if (!NAV_KEYS.has(key)) return
+      if (walks() || !NAV_KEYS.has(key)) return
       // Only keys whose default scrolls the page; w/a/s/d/c/Shift stay
       // untouched (and Escape is never ours - the scene's flows own it).
       if (PAGE_SCROLL_KEYS.has(key)) e.preventDefault()
@@ -1308,7 +1340,7 @@ export function CameraRig({
       window.removeEventListener("keyup", onKeyUp)
       window.removeEventListener("blur", onBlur)
     }
-  }, [keyboard, invalidate, requestRef, camera, gl, view])
+  }, [keyboard, invalidate, requestRef, camera, gl, view, walks])
 
   // The nearest thing to the camera, for the near plane: the distance to
   // every visible mesh's box - floors, zones and walls too, which turn off
@@ -1365,8 +1397,17 @@ export function CameraRig({
     // arrives, whatever moved the camera.
     if (isCameraSettling()) invalidate()
 
+    // Someone walks: the camera is theirs. A flight asked for ends that, and
+    // waits until it is let go.
+    if (walks()) {
+      goalRef.current = null
+      fly.current = null
+      pressed.current.clear()
+      if (requestRef.current) view?.stopWalk()
+    }
+
     // Pick up a new request.
-    if (requestRef.current) {
+    if (requestRef.current && !walks()) {
       const asked = requestRef.current
       requestRef.current = null
       goalRef.current = null
@@ -1386,14 +1427,8 @@ export function CameraRig({
             })
       asWhole.current = false
       // What Back returns to: where the view was, unless this is a Back.
-      const was = { pos: tuple(cam.position), target: tuple(tgt) }
-      if (!goingBack.current && cam.position.distanceTo(to.position) > 1e-3) {
-        jumpsRef.current = [...jumpsRef.current, was].slice(-HISTORY)
-        if (view) {
-          view.jumps = jumpsRef.current.length
-          view.changed()
-        }
-      }
+      if (!goingBack.current && cam.position.distanceTo(to.position) > 1e-3)
+        api.current?.remember()
       goingBack.current = false
       const travel = Math.max(
         cam.position.distanceTo(to.position),

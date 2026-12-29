@@ -11,7 +11,7 @@ import { budgetLevel, plannedParts, wantsFarModel } from "@/lib/model-assembly"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { markersVisible } from "@/lib/model-ports"
 
-import { isCameraMoving } from "./camera-motion"
+import { isCameraMoving, seenDistance } from "./camera-motion"
 import {
   DEVICE_EDGE,
   DEVICE_FALLBACK,
@@ -744,10 +744,13 @@ export function FloorDevicesLayer({
     const next = new Set<string>()
     for (const p of placed) {
       if (p.dev.model?.far_url) {
-        const dist = Math.hypot(
-          camera.position.x - p.centre[0],
-          camera.position.y - p.floorY,
-          camera.position.z - p.centre[1]
+        const dist = seenDistance(
+          camera,
+          Math.hypot(
+            camera.position.x - p.centre[0],
+            camera.position.y - p.floorY,
+            camera.position.z - p.centre[1]
+          )
         )
         const was = farShown.current.has(p.tile.id)
         const now = wantsFarModel(dist, was)
@@ -758,10 +761,13 @@ export function FloorDevicesLayer({
         }
       }
       if (p.dev.model_ports?.ports.length) {
-        const dist = Math.hypot(
-          camera.position.x - p.centre[0],
-          camera.position.y - p.floorY,
-          camera.position.z - p.centre[1]
+        const dist = seenDistance(
+          camera,
+          Math.hypot(
+            camera.position.x - p.centre[0],
+            camera.position.y - p.floorY,
+            camera.position.z - p.centre[1]
+          )
         )
         const was = portsShown.current.has(p.tile.id)
         const now = markersVisible(dist, was)

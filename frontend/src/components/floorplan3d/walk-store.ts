@@ -1,0 +1,37 @@
+import { useSyncExternalStore } from "react"
+
+/**
+ * Whether someone is walking in the 3D room, and how far the view is zoomed
+ * in: for the toolbar, the hint and the cross on the screen. Not a camera
+ * mode (lib/camera-mode): it is never kept, and only one room is open at a
+ * time.
+ */
+export interface WalkShown {
+  on: boolean
+  /** "2.5x" while zoomed in, else null. */
+  zoom: string | null
+}
+
+const OFF: WalkShown = { on: false, zoom: null }
+let shown = OFF
+const listeners = new Set<() => void>()
+
+export function showWalk(next: WalkShown): void {
+  if (next.on === shown.on && next.zoom === shown.zoom) return
+  shown = next.on ? next : OFF
+  for (const l of listeners) l()
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+const get = () => shown
+
+export const readWalk = get
+
+export function useWalk(): WalkShown {
+  return useSyncExternalStore(subscribe, get, () => OFF)
+}

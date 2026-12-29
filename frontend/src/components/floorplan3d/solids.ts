@@ -1,11 +1,16 @@
 import type { Vec3 } from "./camera-math"
 import {
   WALL_THICKNESS_M,
+  cabinetBoxM,
   cellToWorld,
+  floorDeviceBoxM,
   mm,
+  rackFootprintM,
+  tileWorldPose,
   wallSegmentsWithOpenings,
 } from "./world"
-import type { ScenePayload, SceneWall } from "./world"
+import type { SceneTile, ScenePayload, SceneWall } from "./world"
+import { isMounted } from "../floorplan/mounting"
 
 /**
  * The room as plain boxes, worked out from the plan's own numbers: what the
@@ -54,6 +59,66 @@ export function wallSolids(
       ]
     })
   })
+}
+
+/** What stands on the floor: racks, cabinets and devices, as they are turned.
+ * What hangs on a wall, a tray or the ceiling is walked past. */
+export function tileSolids(
+  plan: ScenePayload["plan"],
+  tiles: readonly SceneTile[]
+): Solid[] {
+  return tiles.flatMap((t) => {
+    if (isMounted(t)) return []
+    const size = t.rack
+      ? rackFootprintM(t.rack)
+      : t.cabinet
+        ? cabinetBoxM(t.cabinet)
+        : null
+    const dev = !size && t.device ? floorDeviceBoxM(t.device) : null
+    const box = size ? { w: size.width, h: size.height, d: size.depth } : dev
+    if (!box) return []
+    const {
+      centre: [x, z],
+      rotY,
+    } = tileWorldPose(plan, t)
+    return [
+      {
+        x,
+        z,
+        ux: Math.cos(rotY),
+        uz: -Math.sin(rotY),
+        hu: box.w / 2,
+        hv: box.d / 2,
+        y0: 0,
+        y1: box.h,
+      },
+    ]
+  })
+}
+
+/** How far off the plan one can walk (m). */
+const PAST_EDGE_M = 3
+
+/** What keeps one near the plan: a box along each side, out of sight. */
+export function edgeSolids(plan: ScenePayload["plan"]): Solid[] {
+  const [w, d] = cellToWorld(plan, plan.grid_width, plan.grid_height)
+  const side = (x: number, z: number, hu: number, hv: number): Solid => ({
+    x,
+    z,
+    ux: 1,
+    uz: 0,
+    hu,
+    hv,
+    y0: 0,
+    y1: 100,
+  })
+  const off = PAST_EDGE_M + 1
+  return [
+    side(w / 2, -off, w / 2 + off, 1),
+    side(w / 2, d + off, w / 2 + off, 1),
+    side(-off, d / 2, 1, d / 2 + off),
+    side(w + off, d / 2, 1, d / 2 + off),
+  ]
 }
 
 /** Where the line a → b first meets the box, 0…1 along it; null for never. */

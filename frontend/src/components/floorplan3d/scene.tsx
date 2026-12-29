@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Scan } from "lucide-react"
@@ -75,8 +82,11 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { FlyToRequest, NavApi } from "./camera-rig"
 import { isEditableTarget, useEscapeLadder } from "./escape"
-import { wallSolids } from "./solids"
+import { edgeSolids, tileSolids, wallSolids } from "./solids"
 import { ViewControl } from "./view-control"
+import type { MenuSpot } from "./view-control"
+import { ViewMenu } from "./view-menu"
+import { WalkOverlay, WalkRig } from "./walk-rig"
 import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { Room } from "./room"
@@ -372,13 +382,18 @@ export default function FloorScene3D({
     onChanged: () =>
       void qc.invalidateQueries({ queryKey: ["floor-plan-scene"] }),
   })
+  const [view] = useState(() => new ViewControl())
   const onDeviceMenu = useCallback<OnDeviceMenu>(
     (dev, target, at) => {
       setPartMenu(null)
-      void deviceMenus.open(dev, target, at)
+      view.claim(deviceMenus.open(dev, target, at))
     },
-    [deviceMenus.open]
+    [deviceMenus.open, view]
   )
+  const openPartMenu = (at: PartMarkerAt) => {
+    view.claim(true)
+    setPartMenu(at)
+  }
   const [cableSel, setCableSel] = useState<string | null>(null)
   // Cable ways (cable-ways-3d): the picked cable lights its way through
   // the racks; a click on one in a rack opens its card like a run's.
@@ -391,8 +406,16 @@ export default function FloorScene3D({
   const flyToRef = useRef<FlyToRequest | null>(null)
   // The camera's framing calls (frame a box, fit the whole plan).
   const navRef = useRef<NavApi | null>(null)
-  const [view] = useState(() => new ViewControl())
   const panelPlace = useRoomActionsPlace()
+  view.canWalk = true
+  const walking = useSyncExternalStore(view.subscribe, () => view.walking)
+  const [walkButton] = useState(() => ({
+    start: () => view.startWalk(),
+    stop: () => view.stopWalk(),
+  }))
+  const [walkFrom] = useState(
+    () => (at: MenuSpot) => view.startWalk(at.spot.point)
+  )
   const sceneWalls = scene.data?.walls
   const scenePlan = scene.data?.plan
   const wallsShown = useMemo(
@@ -757,16 +780,17 @@ export default function FloorScene3D({
     }
   }, [selTileId])
 
+  const links = stackScene.links
+  const marked =
+    !!selection ||
+    !!structSel ||
+    !!cableSel ||
+    !!traySel ||
+    !!traceCableId ||
+    !!links.selected
+  view.card = !!selection || !!cableSel || !!traySel
   /** Everything marked in the room let go; whether anything was. */
   const clearMarks = () => {
-    const links = stackScene.links
-    const marked =
-      !!selection ||
-      !!structSel ||
-      !!cableSel ||
-      !!traySel ||
-      !!traceCableId ||
-      !!links.selected
     setSelection(null)
     setStructSel(null)
     setTraySel(null)
@@ -776,23 +800,31 @@ export default function FloorScene3D({
     if (marked) onOpenCable?.(null)
     return marked
   }
-  useEscapeLadder({
-    first: () => {
-      if (connecting) setConnecting(null)
-      return !!connecting
+  useEscapeLadder(
+    {
+      first: () => {
+        if (connecting) setConnecting(null)
+        return !!connecting
+      },
+      clear: () => {
+        if (!clearMarks()) return false
+        setFocusOn(false)
+        return true
+      },
+      widen: () => {
+        if (view.walking) {
+          view.stopWalk()
+          return true
+        }
+        if (!focusOn && !isolation) return false
+        setFocusOn(false)
+        setIsolation(null)
+        return true
+      },
     },
-    clear: () => {
-      if (!clearMarks()) return false
-      setFocusOn(false)
-      return true
-    },
-    widen: () => {
-      if (!focusOn && !isolation) return false
-      setFocusOn(false)
-      setIsolation(null)
-      return true
-    },
-  })
+    view,
+    marked
+  )
 
   // F on a rack, cabinet or device toggles focus, flying to its front on
   // the way in; on an area or wall it frames it.
@@ -1349,6 +1381,16 @@ export default function FloorScene3D({
               }}
             />
           ))}
+          {walking && (
+            <WalkRig
+              view={view}
+              solids={[
+                ...edgeSolids(plan),
+                ...(showWalls ? wallSolids(plan, data.walls ?? []) : []),
+                ...tileSolids(plan, namedTiles),
+              ]}
+            />
+          )}
           {shownRacks.map((t) => (
             <RackMesh
               key={t.id}
@@ -1384,7 +1426,7 @@ export default function FloorScene3D({
                   ? (sel, at) =>
                       sel.deviceId &&
                       sel.portName &&
-                      setPartMenu({
+                      openPartMenu({
                         ...at,
                         deviceId: sel.deviceId,
                         marker: sel.portName,
@@ -1468,7 +1510,7 @@ export default function FloorScene3D({
               onPortMenu={
                 canSetStatus
                   ? (_, deviceId, marker, at) =>
-                      setPartMenu({
+                      openPartMenu({
                         ...at,
                         deviceId,
                         marker: marker.name,
@@ -1836,8 +1878,11 @@ export default function FloorScene3D({
       {cableSel && !onOpenCable && (
         <CableHud planId={planId} cableId={cableSel} />
       )}
-      <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
-      {deviceMenus.menus}
+      <WalkOverlay />
+      <ViewMenu view={view} plan onWalk={walkFrom}>
+        <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+        {deviceMenus.menus}
+      </ViewMenu>
       {traySel && (
         <TrayHud
           planId={planId}
@@ -1996,7 +2041,11 @@ export default function FloorScene3D({
           ports is in view, and then explains only those colours - in the maps'
           legend frame. The overlay toggles live in the route's View popover. */}
       <div className="absolute top-3 right-3 flex flex-col items-end gap-2 group-has-[[data-map-panel]]/plan:right-[21.5rem]">
-        <CameraModeToggle className="bg-popover/95" tipSide="left" />
+        <CameraModeToggle
+          className="bg-popover/95"
+          tipSide="left"
+          walk={walkButton}
+        />
         <BarIconButton
           label="Fit all"
           shortcut="0"

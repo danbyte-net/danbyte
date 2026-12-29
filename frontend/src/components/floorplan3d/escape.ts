@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 
+import type { ViewControl } from "./view-control"
+
 /**
  * The Escape key in the 3D views: one ladder for all of them.
  *
@@ -52,10 +54,16 @@ export function escapeStep(
   return null
 }
 
-/** The ladder for one view, from a listener on the window. */
-export function useEscapeLadder(steps: EscapeSteps): void {
+/** The ladder for one view, from a listener on the window. With `view`, its
+ * menu offers Deselect while something is `marked`. */
+export function useEscapeLadder(
+  steps: EscapeSteps,
+  view?: ViewControl,
+  marked = false
+): void {
   const live = useRef(steps)
   live.current = steps
+  if (view) view.deselect = marked ? () => void live.current.clear() : null
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing || layerOpen()) return
