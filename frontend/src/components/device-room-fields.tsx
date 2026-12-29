@@ -32,8 +32,9 @@ import {
 import type { TrayChoice } from "@/components/floorplan/mounting-fields"
 import {
   lineInArea,
+  locationsAbove,
   locationsBelow,
-  whereOnPlan,
+  whereOnPlans,
 } from "@/components/floorplan/tray-scope"
 import type { WhereScope } from "@/components/floorplan/tray-scope"
 import { useSiteRooms } from "@/components/room-field"
@@ -230,6 +231,7 @@ function useWhere(
       room: all.find((r) => r.id === roomId) ?? null,
       location: locations.find((l) => l.id === locationId) ?? null,
       locationIds,
+      aboveIds: locationsAbove(locationId, locations),
       roomIds: new Set(
         all.filter((r) => locationIds.has(r.location_id)).map((r) => r.id)
       ),
@@ -282,33 +284,41 @@ interface PlacedOn {
 }
 
 function placedOn(
-  room: RoomMounting,
-  tile: FloorPlanTile,
-  plan: FloorPlan,
-  contents: FloorPlanContents,
+  loaded: Omit<PlacedOn, "trays">[],
+  drafts: RoomMounting["drafts"],
   where: WhereScope
-): PlacedOn {
-  const saved = contents.tiles.find((t) => t.id === tile.id) ?? tile
-  const now = { ...saved, ...room.drafts[tile.id] }
-  const scope = whereOnPlan(where, plan.location?.id ?? null, contents.areas)
-  return {
-    tile: now,
-    plan,
-    contents,
-    trays: nearestFirst(contents.trays, [
-      now.x + now.width / 2,
-      now.y + now.height / 2,
-    ]).map((t) => ({
-      ...t,
-      plan:
-        room.tiles.length > 1
-          ? planName({ name: plan.name, stack_name: plan.stack?.name })
-          : undefined,
-      outside: scope?.areas.some((a) => lineInArea(t.points, a))
-        ? undefined
-        : scope?.name,
-    })),
-  }
+): PlacedOn[] {
+  const scope = whereOnPlans(
+    where,
+    loaded.map(({ plan, contents }) => ({
+      locationId: plan.location?.id ?? null,
+      areas: contents.areas,
+    }))
+  )
+  return loaded.map(({ tile, plan, contents }, i) => {
+    const saved = contents.tiles.find((t) => t.id === tile.id) ?? tile
+    const now = { ...saved, ...drafts[tile.id] }
+    const part = scope?.parts[i] ?? "all"
+    return {
+      tile: now,
+      plan,
+      contents,
+      trays: nearestFirst(contents.trays, [
+        now.x + now.width / 2,
+        now.y + now.height / 2,
+      ]).map((t) => ({
+        ...t,
+        plan:
+          loaded.length > 1
+            ? planName({ name: plan.name, stack_name: plan.stack?.name })
+            : undefined,
+        outside:
+          part === "all" || part.some((a) => lineInArea(t.points, a))
+            ? undefined
+            : scope?.name,
+      })),
+    }
+  })
 }
 
 /** The plan it is on, and its mounting there. */
@@ -344,13 +354,19 @@ function PlacedFields({
   if (err) return <QueryError error={err} />
   if (!plan.data || !contents.data) return <Loading />
   const { trays, raised_floors } = contents.data
-  const here = placedOn(room, tile, plan.data, contents.data, where)
-  const others = room.tiles.flatMap((t, i) => {
-    const [p, c] = [plans[i].data, rows[i].data]
-    return i !== at && p && c && objCan(p, "change", room.canChange)
-      ? [placedOn(room, t, p, c, where)]
-      : []
-  })
+  const all = placedOn(
+    room.tiles.flatMap((t, i) => {
+      const [p, c] = [plans[i].data, rows[i].data]
+      return p && c ? [{ tile: t, plan: p, contents: c }] : []
+    }),
+    room.drafts,
+    where
+  )
+  const here = all.find((p) => p.tile.id === tile.id)!
+  // On a plan that can't be changed no tray can be picked.
+  const others = all.filter(
+    (p) => p !== here && objCan(p.plan, "change", room.canChange)
+  )
   const why = room.leaves
     ? `Saving puts it in ${room.leaves} and takes it off this plan.`
     : (room.cantPlace ??

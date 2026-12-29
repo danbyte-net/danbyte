@@ -23,7 +23,7 @@ import { mountText } from "./device-room-fields"
 
 const { apiMock, may } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
-  may: { change: true },
+  may: { change: true, view: true },
 }))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof Api>()),
@@ -34,7 +34,7 @@ vi.mock("@/lib/use-me", async (orig) => ({
   useMe: () => ({
     me: {},
     canDo: (slug: string, action: string) =>
-      slug !== "floorplan" || action === "view" || may.change,
+      slug !== "floorplan" || (action === "view" ? may.view : may.change),
     humanIds: false,
   }),
 }))
@@ -133,6 +133,43 @@ const TRAY = {
   ],
 }
 
+const LOCATIONS = [
+  { id: "l1", name: "Building 1", site_id: "s1", parent_id: null },
+  { id: "l2", name: "Building 2", site_id: "s1", parent_id: null },
+  { id: "l9", name: "Depot hall", site_id: "s2", parent_id: null },
+]
+const ROOMS = [
+  { id: "r1", name: "Server room", color: "", location_id: "l1" },
+  { id: "r2", name: "Office", color: "", location_id: "l1" },
+  { id: "r3", name: "Store", color: "", location_id: "l2" },
+]
+/** A room or location drawn as a box on a plan. */
+const area = (
+  link: { room: { id: string } } | { location: { id: string } },
+  y: number,
+  height: number
+) => ({
+  shape: "rect",
+  x: 0,
+  y,
+  width: 20,
+  height,
+  rotation: 0,
+  points: [],
+  room: null,
+  location: null,
+  ...link,
+})
+const trayAt = (id: string, name: string, y: number) => ({
+  ...TRAY,
+  id,
+  name,
+  points: [
+    [0, y],
+    [20, y],
+  ],
+})
+
 const page = (results: unknown[]) =>
   Promise.resolve({
     count: results.length,
@@ -144,15 +181,23 @@ const page = (results: unknown[]) =>
 let tiles: unknown[] = []
 let plans: unknown[] = []
 let refuse: ApiError | null = null
+/** What each plan has: its location, trays and areas. */
+let onPlan: Record<
+  string,
+  { location: string | null; trays: unknown[]; areas: unknown[] }
+> = {}
 
 beforeEach(() => {
   tiles = []
   plans = [{ id: "p1", name: "Hall A", stack_name: "HQ", kind: "plan" }]
   refuse = null
-  may.change = true
+  may.change = may.view = true
+  onPlan = { p1: { location: null, trays: [TRAY], areas: [] } }
   apiMock.mockReset()
   apiMock.mockImplementation((path, init) => {
-    if (path === "/api/floor-plans/p1/bulk/")
+    const planId = /^\/api\/floor-plans\/(p\d)\//.exec(path)?.[1] ?? "p1"
+    const has = onPlan[planId]
+    if (path === `/api/floor-plans/${planId}/bulk/`)
       return refuse ? Promise.reject(refuse) : Promise.resolve({})
     if (init?.method)
       return Promise.resolve({
@@ -162,10 +207,11 @@ beforeEach(() => {
     if (path.startsWith("/api/floor-plan-tiles/?device=d1")) return page(tiles)
     if (path.startsWith("/api/floor-plans/?picker=1&site=s1"))
       return page(plans)
-    if (path === "/api/floor-plans/p1/")
+    if (path === `/api/floor-plans/${planId}/`)
       return Promise.resolve({
-        id: "p1",
-        name: "Hall A",
+        id: planId,
+        name: planId === "p1" ? "Hall A" : "Hall B",
+        location: has.location ? { id: has.location, name: "" } : null,
         stack: null,
         layout_mode: "grid",
         cell_mm: 600,
@@ -174,16 +220,25 @@ beforeEach(() => {
         ceiling_mm: 3000,
         permissions: { change: may.change, delete: false },
       })
-    if (path === "/api/floor-plans/p1/contents/")
+    if (path === `/api/floor-plans/${planId}/contents/`)
       return Promise.resolve({
-        tiles,
-        trays: [TRAY],
+        tiles: tiles.filter((t) => (t as typeof TILE).floor_plan.id === planId),
+        trays: has.trays,
         walls: [],
         raised_floors: [],
-        areas: [],
+        areas: has.areas,
         labels: [],
       })
     if (path.startsWith("/api/floor-plan-trays/")) return page([TRAY])
+    if (path === "/api/device-fields/")
+      return Promise.resolve({ location: true })
+    if (path === "/api/locations/?picker=1") return page(LOCATIONS)
+    if (path === "/api/rooms/?picker=1&site=s1") return page(ROOMS)
+    if (path === "/api/sites/")
+      return page([
+        { id: "s1", name: "Plant", slug: "plant" },
+        { id: "s2", name: "Depot", slug: "depot" },
+      ])
     if (path === "/api/device-roles/?picker=1")
       return page([
         { id: "ro1", name: "AP", slug: "ap", color: "", default_mount: "wall" },
@@ -369,6 +424,226 @@ describe("a device on no floor plan", () => {
     renderForm({ ...AP, site: null })
     tab("Room")
     expect(await screen.findByText("Pick a site first.")).toBeTruthy()
+  })
+})
+
+describe("the trays offered", () => {
+  /** The tray list, opened. */
+  async function trays() {
+    fireEvent.click(
+      within(await waitFor(() => field("Tray"))).getByRole("combobox")
+    )
+    await screen.findByPlaceholderText("Search trays…")
+    return () => screen.queryAllByRole("option").map((o) => o.textContent)
+  }
+  const inRoom = (room: string | null, location: string | null = "l1") =>
+    ({
+      ...AP,
+      location: location && { id: location, name: "" },
+      room: room && { id: room, name: "" },
+    }) as unknown as Device
+  const onTray = (id: string) => ({ ...TILE, mount: "tray", mount_tray: id })
+
+  beforeEach(() => {
+    tiles = [onTray("tr1")]
+    onPlan.p1 = {
+      location: "l1",
+      trays: [TRAY, trayAt("tr2", "OH-2", 4), trayAt("tr3", "OH-3", 8)],
+      areas: [area({ room: { id: "r1" } }, 0, 5)],
+    }
+  })
+
+  it("are those of the room, all of them when asked", async () => {
+    renderForm(inRoom("r1"))
+    const names = await trays()
+    await waitFor(() => expect(names()).toEqual(["OH-1", "OH-2"]))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show all trays on this plan" })
+    )
+    expect(names()).toEqual(["OH-1", "OH-2", "OH-3"])
+    expect(screen.queryByRole("button", { name: /Show all trays/ })).toBeNull()
+  })
+
+  it("follow the room picked on the form", async () => {
+    renderForm(inRoom(null))
+    await waitFor(() =>
+      expect(field("Room").textContent).not.toContain("Pick a site")
+    )
+    await pick("Room", "Server room")
+    const names = await trays()
+    expect(names()).toEqual(["OH-1", "OH-2"])
+  })
+
+  it("are all of the plan's when the room is not drawn", async () => {
+    renderForm(inRoom("r2"))
+    const names = await trays()
+    expect(names()).toEqual(["OH-1", "OH-2", "OH-3"])
+    expect(screen.queryByRole("button", { name: /Show all trays/ })).toBeNull()
+  })
+
+  it("are all of the plan's on a plan without rooms", async () => {
+    onPlan.p1.areas = []
+    onPlan.p1.location = null
+    renderForm(inRoom("r1"))
+    expect((await trays())()).toHaveLength(3)
+  })
+
+  it("say when the room has none, and keep the one it is on", async () => {
+    onPlan.p1.areas = [area({ room: { id: "r1" } }, 9, 1)]
+    renderForm(inRoom("r1"))
+    expect(await screen.findByText("No trays in Server room.")).toBeTruthy()
+    const names = await trays()
+    expect(names()).toEqual(["OH-1"])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show all trays on this plan" })
+    )
+    expect(names()).toHaveLength(3)
+  })
+
+  it("keep the tray it is on when another room is picked", async () => {
+    tiles = [onTray("tr3")]
+    renderForm(inRoom("r1"))
+    expect(await screen.findByText("OH-3 is not in Server room.")).toBeTruthy()
+    // By distance from the device, the picked one where it falls.
+    expect((await trays())()).toEqual(["OH-1", "OH-2", "OH-3"])
+    fireEvent.click(screen.getByRole("option", { name: "OH-3" }))
+    save()
+    await waitFor(() => expect(writes().length).toBe(1))
+    expect(writes()[0][0]).toBe("/api/devices/d1/")
+  })
+
+  it("start with the nearest one of the room", async () => {
+    tiles = [{ ...TILE, y: 7.5 }]
+    renderForm(inRoom("r1"))
+    fireEvent.click(await screen.findByRole("button", { name: "Tray" }))
+    await waitFor(() => expect(field("Tray").textContent).toContain("OH-2"))
+  })
+
+  it("are those of the location's part of a wider plan", async () => {
+    onPlan.p1.location = null
+    onPlan.p1.areas = [area({ location: { id: "l1" } }, 0, 3)]
+    renderForm(inRoom(null))
+    const names = await trays()
+    await waitFor(() => expect(names()).toEqual(["OH-1"]))
+  })
+
+  it("say their plan when it is on several, and change that one", async () => {
+    tiles = [
+      onTray("tr1"),
+      { ...TILE, id: "t2", floor_plan: { id: "p2", name: "Hall B" } },
+    ]
+    onPlan.p1.areas = []
+    onPlan.p2 = {
+      location: "l1",
+      trays: [trayAt("tr9", "OH-9", 2)],
+      areas: [],
+    }
+    const { onSaved } = renderForm(inRoom(null))
+    const names = await trays()
+    await waitFor(() =>
+      expect(names()).toEqual([
+        "OH-1Hall A",
+        "OH-2Hall A",
+        "OH-3Hall A",
+        "OH-9Hall B",
+      ])
+    )
+    fireEvent.click(screen.getByRole("option", { name: /OH-9/ }))
+    save()
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(writes()[0][0]).toBe("/api/floor-plans/p2/bulk/")
+    expect(writes()[0][1].tiles.update[0]).toMatchObject({
+      id: "t2",
+      mount: "tray",
+      mount_tray_id: "tr9",
+    })
+  })
+})
+
+describe("location and room", () => {
+  const options = async (label: string) => {
+    fireEvent.click(within(field(label)).getByRole("combobox"))
+    await screen.findAllByRole("option")
+    return screen.getAllByRole("option").map((o) => o.textContent)
+  }
+
+  it("stand after Site, with the site's own", async () => {
+    renderForm()
+    await waitFor(() =>
+      expect(field("Location").textContent).toContain("Select")
+    )
+    const labels = [...document.querySelectorAll("label")].map(
+      (l) => l.firstChild?.textContent
+    )
+    const at = labels.indexOf("Site")
+    expect(labels.slice(at, at + 3)).toEqual(["Site", "Location", "Room"])
+    expect(await options("Location")).toEqual([
+      "No location",
+      "Building 1",
+      "Building 2",
+    ])
+  })
+
+  it("are both filled by picking a room", async () => {
+    const { onSaved } = renderForm()
+    await pick("Room", /Store/)
+    expect(field("Location").textContent).toContain("Building 2")
+    save()
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(writes()[0][1]).toMatchObject({ location_id: "l2", room_id: "r3" })
+  })
+
+  it("go when another site is picked, not when the same one is", async () => {
+    renderForm({
+      ...AP,
+      location: { id: "l1", name: "" },
+      room: { id: "r1", name: "" },
+    } as unknown as Device)
+    await waitFor(() =>
+      expect(field("Room").textContent).toContain("Server room")
+    )
+    await pick("Site", "Plant")
+    expect(field("Room").textContent).toContain("Server room")
+    await pick("Site", "Depot")
+    expect(field("Location").textContent).toContain("Select a location")
+    expect(await options("Location")).toEqual(["No location", "Depot hall"])
+  })
+
+  it("put the location's floor plans first", async () => {
+    plans = [
+      { id: "p1", name: "Annex", kind: "plan", location_id: "l2" },
+      { id: "p2", name: "Main", kind: "plan", location_id: "l1" },
+      { id: "p3", name: "Site plan", kind: "plan", location_id: null },
+    ]
+    renderForm({
+      ...AP,
+      location: { id: "l1", name: "" },
+    } as unknown as Device)
+    tab("Room")
+    await screen.findByText("Floor plan", { selector: "label" })
+    expect(await options("Floor plan")).toEqual([
+      "Not on a floor plan",
+      "Main",
+      "Annex",
+      "Site plan",
+    ])
+  })
+
+  it("can be set by who may not see floor plans", async () => {
+    may.view = may.change = false
+    const { onSaved } = renderForm()
+    tab("Room")
+    expect(
+      await screen.findByText("You may not view floor plans.")
+    ).toBeTruthy()
+    await pick("Room", /Server room/)
+    save()
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(writes().map(([p]) => p)).toEqual(["/api/devices/d1/"])
+    expect(writes()[0][1]).toMatchObject({ location_id: "l1", room_id: "r1" })
+    expect(
+      apiMock.mock.calls.filter(([p]) => p.startsWith("/api/floor-plan"))
+    ).toEqual([])
   })
 })
 

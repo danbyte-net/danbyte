@@ -247,7 +247,8 @@ function TrayField({
   const offered = cut
     ? choices.filter((t) => !t.outside || t === picked)
     : choices
-  const none = cut && !inside.length ? `No trays in ${outside[0].outside}` : ""
+  const none =
+    outside.length && !inside.length ? `No trays in ${outside[0].outside}.` : ""
   const plans = new Set(choices.map((t) => t.plan)).size > 1
   return (
     <div className="grid gap-1.5">
@@ -287,9 +288,9 @@ function TrayField({
         }
         error={error}
       />
-      {picked?.outside && (
+      {(none || picked?.outside) && (
         <p className="text-xs text-muted-foreground">
-          {picked.name} is not in {picked.outside}.
+          {none || `${picked!.name} is not in ${picked!.outside}.`}
         </p>
       )}
     </div>
