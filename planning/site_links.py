@@ -30,6 +30,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
+from core.json_body import text_of
 
 from .models import PlannedChange, PlannedChangeKind, PlannedChangeState
 
@@ -183,7 +184,7 @@ def propose(request, tenant, data) -> PlannedChange:
         raise ValidationError({"b": "Pick ports in the current tenant."})
 
     payload = strip_secrets(Cable, payload)
-    title = (data.get("title") or "").strip() or (
+    title = text_of(data, "title") or (
         f"Link {sites[near].name} to {sites[far].name}"
     )
     with transaction.atomic():

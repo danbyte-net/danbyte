@@ -24,6 +24,7 @@ from django.http import JsonResponse, HttpResponseBadRequest
 from django.views.decorators.http import require_http_methods
 
 from api.views import _get_active_tenant
+from core import json_body
 from .models import UserPreference
 
 # The same limits as frontend/src/lib/column-widths.ts.
@@ -83,7 +84,7 @@ from .permissions import can_manage_admin
 
 def _validate_payload(raw_body: bytes) -> dict:
     try:
-        data = json.loads(raw_body or b"{}")
+        data = json_body.loads(raw_body or b"{}")
     except json.JSONDecodeError as e:
         raise ValueError(f"invalid JSON: {e}")
     if not isinstance(data, dict):
@@ -356,7 +357,7 @@ def column_pref_default(request, table_id):
         return JsonResponse({"ok": True, "deleted": True})
 
     try:
-        raw = json.loads(request.body or b"{}")
+        raw = json_body.loads(request.body or b"{}")
         if not isinstance(raw, dict):
             raise ValueError("body must be a JSON object")
         # ``{"forced": …}`` alone locks or unlocks what is published.

@@ -228,7 +228,7 @@ def load_community() -> tuple[list[list], str]:
 
 def _version_key(v: str):
     parts = re.split(r"[.\-+]", v or "")
-    return tuple(int(p) for p in parts) if parts and all(p.isdigit() for p in parts) else None
+    return tuple(int(p) for p in parts) if parts and all(p.isdecimal() for p in parts) else None
 
 
 def _status(installed: str | None, latest: str) -> str:

@@ -961,7 +961,7 @@ def validate_antenna_bands(value):
     valid = {slug for slug, _ in ANTENNA_BAND_CHOICES}
     if not isinstance(value, list):
         raise ValidationError("Bands are a list of band slugs.")
-    bad = [b for b in value if b not in valid]
+    bad = [b for b in value if not isinstance(b, str) or b not in valid]
     if bad:
         raise ValidationError(
             f"Unknown band(s): {', '.join(map(str, bad))}. "

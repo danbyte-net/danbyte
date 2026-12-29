@@ -66,7 +66,7 @@ def _seconds(headers) -> int | None:
     """How long PagerDuty wants to be left alone."""
     for name in ("ratelimit-reset", "Retry-After"):
         raw = str((headers or {}).get(name) or "").strip()
-        if raw.isdigit() and len(raw) < 6:
+        if raw.isdecimal() and len(raw) < 6:
             return int(raw)
     return None
 

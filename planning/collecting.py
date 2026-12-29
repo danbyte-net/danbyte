@@ -111,7 +111,7 @@ class CollectMiddleware:
 
         model = getattr(getattr(cls, "queryset", None), "model", None)
         if model is not None and engine.counts_ids(model) and str(
-                view_kwargs.get("pk", "")).isdigit():
+                view_kwargs.get("pk", "")).isdecimal():
             ids.add(str(engine.id_in(model, view_kwargs["pk"])))
         if not lists and not ids:
             return None

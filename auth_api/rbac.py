@@ -224,6 +224,19 @@ def has_unscoped_action(user, tenant, slug: str, action: str) -> bool:
     return any(not perm.sites.all() for perm in _granting_perms(user, tenant, slug, action))
 
 
+def limits_of(constraints) -> list[dict] | None:
+    """The row limits stored on a permission: None without any, else the dicts of
+    which a row matches one. A value that can't be read gives ``[]``: it matches
+    no row, so a limit written wrong never opens more than was meant."""
+    if constraints in (None, "", {}, []):
+        return None
+    if isinstance(constraints, dict):
+        return [constraints]
+    if not isinstance(constraints, list):
+        return []
+    return [d for d in constraints if isinstance(d, dict)]
+
+
 def constraints_for(user, tenant, slug: str, action: str):
     """Constraint dicts for (slug, action), or ``None`` if not granted at all.
 
@@ -245,14 +258,12 @@ def constraints_for(user, tenant, slug: str, action: str):
             continue
         if not _reaches(perm, slug, action):
             continue
-        granted = True
-        c = perm.constraints
-        if not c:
+        limits = limits_of(perm.constraints)
+        if limits is None:
             return []  # an unconstrained grant wins → all rows
-        if isinstance(c, dict):
-            dicts.append(c)
-        elif isinstance(c, list):
-            dicts.extend(d for d in c if isinstance(d, dict))
+        if limits:
+            granted = True
+            dicts.extend(limits)
     if not granted:
         return None
     return dicts
@@ -286,18 +297,10 @@ def _perm_q(perm, site_path, action="view") -> Q:
     ``site __in`` scope; shared rows are HQ's to manage). Skipped for the
     ``site`` slug itself, whose path is ``id`` and never NULL.
     """
-    c = perm.constraints
-    if not c:
-        q = Q()
-    elif isinstance(c, dict):
-        q = Q(**c)
-    elif isinstance(c, list):
-        q = Q()
-        for d in c:
-            if isinstance(d, dict):
-                q |= Q(**d)
-    else:
-        q = Q()
+    limits = limits_of(perm.constraints)
+    q = Q() if limits != [] else Q(pk__in=[])
+    for d in limits or ():
+        q |= Q(**d)
     # Site scope: only narrows types that have a site path; others ignore it.
     if site_path:
         from .site_paths import site_in_q, site_null_q
@@ -639,10 +642,9 @@ def can_act_at_site(user, tenant, slug: str, action: str, obj, site_id) -> bool:
         site_ids = {s.pk for s in perm.sites.all()}
         if site_ids and site_id not in site_ids:
             continue
-        c = perm.constraints
-        if not c:
+        cons = limits_of(perm.constraints)
+        if cons is None:
             return True
-        cons = [c] if isinstance(c, dict) else [d for d in c if isinstance(d, dict)]
         if cons and object_matches_constraints(obj, cons):
             return True
     return False

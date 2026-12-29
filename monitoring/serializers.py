@@ -18,6 +18,7 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from api.models import Device, DeviceRole, DeviceType, IPAddress, Platform, Prefix, Site, Status, VRF
+from core.json_fields import JSONObjectField
 from core.models import Tag
 from core.stored_secret import KEY_CHANGED, require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
@@ -1072,6 +1073,8 @@ class MonitoringProfileSerializer(TenantScopedModelSerializer):
 
 
 class MonitoringPolicySerializer(TenantScopedModelSerializer):
+    json_texts = ("match_tags",)
+
     profile_detail = MonitoringProfileSerializer(source="profiles", many=True, read_only=True)
     template_detail = TemplateMiniSerializer(source="templates", many=True, read_only=True)
 
@@ -1204,7 +1207,7 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
         many=True, queryset=Status.objects.all(), required=False
     )
     flap_exclude_ip_status_detail = serializers.SerializerMethodField()
-    outpost_repo_token = serializers.JSONField(write_only=True, required=False)
+    outpost_repo_token = JSONObjectField(write_only=True, required=False, texts=True)
     outpost_repo_token_set = serializers.SerializerMethodField()
     arp_source_devices = TenantScopedPrimaryKeyRelatedField(
         queryset=Device.objects.all(), required=False, many=True
@@ -1333,11 +1336,27 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
         return bool((obj.outpost_repo_token or {}).get("token"))
 
     def get_arp_source_devices_detail(self, obj):
+        from api.visible_ips import may_name
+
+        # Everybody may read these settings, so only the devices the reader
+        # may view (#637).
         return [
             {"id": str(d.id), "name": d.name}
             for d in obj.arp_source_devices.all().order_by("name")
+            if may_name(d, self.context, "device")
         ]
 
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        data["arp_source_devices"] = [d["id"] for d in data["arp_source_devices_detail"]]
+        return data
+
+    def update(self, instance, validated_data):
+        from api.visible_ips import keep_hidden
+
+        keep_hidden(instance, validated_data, self.context,
+                    {"arp_source_devices": ("device", "tenant")})
+        return super().update(instance, validated_data)
 
     def get_skip_ip_status_detail(self, obj):
         return [
@@ -1460,6 +1479,8 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
 
 
 class SilenceSerializer(TenantScopedModelSerializer):
+    json_texts = ("match_kinds", "match_statuses", "match_tag_slugs")
+
     match_prefix_cidr = serializers.CharField(
         source="match_prefix.cidr", read_only=True, default=None
     )
@@ -1563,6 +1584,8 @@ class PortUtilizationRuleSerializer(serializers.ModelSerializer):
 
 
 class AlertRuleSerializer(TenantScopedModelSerializer):
+    json_texts = ("match_kinds", "match_statuses", "match_tag_slugs")
+
     match_prefix_cidr = serializers.CharField(
         source="match_prefix.cidr", read_only=True, default=None
     )
@@ -1614,6 +1637,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
     On write a credential key that is present replaces the stored value, an
     empty string clears it, and an absent one keeps it."""
+
+    json_texts = ("on_statuses",)
 
     # Write-only credential - accepted on create/update, never returned.
     bot_token = serializers.CharField(
@@ -1963,7 +1988,7 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
     is_local = serializers.BooleanField(read_only=True)
     ssh_configured = serializers.BooleanField(read_only=True)
     # Write-only - the credential is never serialised back out.
-    ssh_credential = serializers.JSONField(write_only=True, required=False)
+    ssh_credential = JSONObjectField(write_only=True, required=False, texts=True)
     binding_count = serializers.SerializerMethodField()
     check_count = serializers.SerializerMethodField()
 

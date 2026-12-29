@@ -146,7 +146,7 @@ def apply_target_filters(qs, params):
             | Q(target_ip__assigned_interface__vlan_id__in=vlans)
         )
     port = (params.get("port") or "").strip()
-    if port.isdigit():
+    if port.isdecimal():
         # Stored as a JSON number or a string depending on who wrote the
         # template; match either.
         qs = qs.filter(
@@ -224,15 +224,15 @@ def apply_transition_filters(qs, params, now=None, tz=None):
     qs = qs.annotate(source=STAMPED_SOURCE_EXPR)
     qs = apply_target_filters(qs, params)
     dow, hour = (params.get("dow") or "").strip(), (params.get("hour") or "").strip()
-    if tz is not None and (dow.isdigit() or hour.isdigit()):
+    if tz is not None and (dow.isdecimal() or hour.isdecimal()):
         from django.db.models.functions import ExtractHour, ExtractWeekDay
 
-        if dow.isdigit():
+        if dow.isdecimal():
             # Django's weekday is 1 = Sunday … 7 = Saturday; ours is 0 = Monday.
             qs = qs.annotate(_dow=ExtractWeekDay("at", tzinfo=tz)).filter(
                 _dow=(int(dow) + 1) % 7 + 1
             )
-        if hour.isdigit():
+        if hour.isdecimal():
             qs = qs.annotate(_hour=ExtractHour("at", tzinfo=tz)).filter(_hour=int(hour))
     to_status = _csv(params, "to_status") or _csv(params, "to")
     if to_status:

@@ -373,7 +373,7 @@ def _tag(page: Page, use: Use, pk):
     if pk is not None:
         tag = Tag.objects.filter(
             Q(tenant=page.tenant) | Q(tenant__isnull=True), pk=pk,
-        ).first() if str(pk).isdigit() else None
+        ).first() if str(pk).isdecimal() else None
         if tag is None:
             raise ValidationError({"items": [f"{use.name}: choose a tag."]})
         return tag

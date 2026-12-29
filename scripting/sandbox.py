@@ -313,7 +313,7 @@ def account_nproc_limit() -> int:
     uid = os.getuid()
     running = 0
     for pid in os.listdir("/proc"):
-        if not pid.isdigit():
+        if not pid.isdecimal():
             continue
         try:
             if os.stat(f"/proc/{pid}").st_uid == uid:

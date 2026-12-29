@@ -131,7 +131,7 @@ def chained(rule, tag_ids, asked=None) -> set[str]:
     out = sets & asked
     for other in others:
         out |= sets & tags_asked(other)
-    return out | {str(t) for t in automatic_ids([int(a) for a in asked if a.isdigit()])}
+    return out | {str(t) for t in automatic_ids([int(a) for a in asked if a.isdecimal()])}
 
 
 def reach(tenant, user, object_type: str):

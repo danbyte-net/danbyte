@@ -198,7 +198,7 @@ def _ident_tokens(ident: str) -> tuple:
     rc10: digits numerically below letters, as semver orders them."""
     out = []
     for tok in re.findall(r"\d+|[a-z]+|-", ident.lower()):
-        out.append((0, int(tok), "") if tok.isdigit() else (1, 0, tok))
+        out.append((0, int(tok), "") if tok.isdecimal() else (1, 0, tok))
     return tuple(out)
 
 
@@ -270,11 +270,11 @@ def _dpkg_part(s: str) -> tuple:
     pairs, i = [], 0
     while i < len(s):
         j = i
-        while j < len(s) and not s[j].isdigit():
+        while j < len(s) and not s[j].isdecimal():
             j += 1
         nd = tuple(_dpkg_order(c) for c in s[i:j]) + (0,)
         k = j
-        while k < len(s) and s[k].isdigit():
+        while k < len(s) and s[k].isdecimal():
             k += 1
         pairs.append((nd, int(s[j:k]) if k > j else 0))
         i = k
@@ -334,7 +334,7 @@ def _rpm_part(s: str) -> tuple:
             out.append((0, 0, ""))
         elif tok == "^":
             out.append((2, 0, ""))
-        elif tok.isdigit():
+        elif tok.isdecimal():
             out.append((4, int(tok), ""))
         else:
             out.append((3, 0, tok))
@@ -384,10 +384,10 @@ def _dotted(text: str) -> Key | None:
 
 def _generic(text: str) -> Key | None:
     toks = re.findall(r"\d+|[a-z]+", text.lower())
-    if not any(t.isdigit() for t in toks):
+    if not any(t.isdecimal() for t in toks):
         return None
     return Key("generic", "",
-               tuple((0, int(t), "") if t.isdigit() else (1, 0, t) for t in toks),
+               tuple((0, int(t), "") if t.isdecimal() else (1, 0, t) for t in toks),
                text.lower())
 
 

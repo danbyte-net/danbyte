@@ -12,6 +12,7 @@ class CoreConfig(AppConfig):
         from . import (
             batch_memo,
             db_session,
+            json_fields,
             reserved_ids,
             tenant_delete_run,  # noqa: F401 - registers its run
         )
@@ -19,6 +20,9 @@ class CoreConfig(AppConfig):
         from .models import TaggedItem
         from .tags import forget_prefetched_tags
         from .whats_new import record_after_migrate
+
+        # A model's JSON column takes an object or a list, not either (#643).
+        json_fields.install()
 
         # Ids a change set gave its new objects (core.reserved_ids).
         reserved_ids.connect()

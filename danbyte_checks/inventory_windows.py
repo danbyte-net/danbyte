@@ -194,10 +194,10 @@ def nt_version(version: str, build: str) -> str:
     (CIM's ``Version``, ``6.3.9600``) when it names this build, else from
     the build - ``10.0`` from Windows 10 / Server 2016 (build 10240) on,
     ``6.2`` / ``6.3`` for Server 2012 / 2012 R2, blank for anything else."""
-    if not (build or "").isdigit():
+    if not (build or "").isdecimal():
         return ""
     parts = (version or "").split(".")
-    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit() and \
+    if len(parts) >= 2 and parts[0].isdecimal() and parts[1].isdecimal() and \
             (len(parts) < 3 or parts[2] == build):
         return f"{int(parts[0])}.{int(parts[1])}"
     if int(build) >= 10240:
@@ -319,7 +319,7 @@ def product_label(name: str, *, build: str = "", edition: str = "", display_vers
     kind = (installation_type or "").strip().lower()
     client = kind == "client" or not kind and "server" not in name.lower() and \
         not (edition or "").lower().startswith("server")
-    if not client or not (build or "").isdigit() or int(build) < 10240 or \
+    if not client or not (build or "").isdecimal() or int(build) < 10240 or \
             name and not _CLIENT_NAME.match(name):
         return name
     words = _CLIENT_NAME.sub("", name) or _EDITIONS.get((edition or "").lower(), "")
