@@ -25,6 +25,7 @@ from .cable_routing import PlanRouter, length_total, save_path, write_length
 from .models import (
     Cable,
     CableTermination,
+    CableType,
     Device,
     DeviceType,
     FloorPlan,
@@ -353,6 +354,18 @@ class StaleTests(_Plan):
         self.tile_b.save()
         self.assertTrue(self.stale())
         self.assertTrue(self.cable_paths()[str(self.cable.id)]["path"]["stale"])
+
+    def test_the_diameter_is_the_cables_or_its_types(self):
+        def said():
+            return self.cable_paths()[str(self.cable.id)]["outer_diameter_mm"]
+        self.assertIsNone(said())
+        self.cable.cable_type = CableType.objects.create(
+            tenant=self.tenant, name="Patch", medium="cat6a", outer_diameter_mm=5.8)
+        self.cable.save()
+        self.assertEqual(said(), 5.8)
+        self.cable.outer_diameter_mm = 7
+        self.cable.save()
+        self.assertEqual(said(), 7)
 
     def test_editing_a_tile_in_place_does_not(self):
         self.tile_b.label = "renamed"

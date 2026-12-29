@@ -1806,13 +1806,18 @@ export function freeAirRideY(scene: ScenePayload, lift = 0): number {
 }
 
 /**
- * Cable jacket radius (m) by kind - power reads fatter than fibre.
+ * Cable jacket radius (m): of its outer diameter (mm) when that is known,
+ * else by kind - power reads fatter than fibre.
  *
  * These are deliberately a shade over life size (a real Cat6 is ~3 mm radius)
  * so a run still reads from across the hall, but the first pass doubled that
  * again and every patch lead came out looking like garden hose up close.
  */
-export function cableRadiusM(type: string | null | undefined): number {
+export function cableRadiusM(
+  type: string | null | undefined,
+  outer?: number | null
+): number {
+  if (outer && outer > 0) return outer / 2000
   const t = (type ?? "").toLowerCase()
   if (t.includes("power")) return 0.007
   if (/smf|mmf|fib|os[12]|om[1-5]|aoc/.test(t)) return 0.003

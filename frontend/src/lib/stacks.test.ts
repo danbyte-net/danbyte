@@ -256,6 +256,7 @@ describe("stack cable run", () => {
       },
     }
     expect(stackRadiusM(head, b)).toBeCloseTo(0.004)
+    expect(stackRadiusM(head, b, { outer_diameter_mm: 5 })).toBeCloseTo(0.0025)
   })
 
   const head = (cable: CordEnd["cable"], at: Vec3 = [0, 0, 0]): CordEnd => ({

@@ -46,7 +46,7 @@ To give cables that you already have a type, tick them in the list of cables and
 | **Outer diameter**, **Minimum bend radius** | Those of the type, unless you fill them in on the cable under **Size** |
 | **Color**, **Length**, **Fibres** | Filled in when you pick the type. After that they belong to the cable |
 
-The cable's page says where each size is from. Without one, Danbyte draws the cable with the [usual diameter for its medium](../architecture/racks.md). A bend radius that nobody filled in is shown as empty.
+The cable's page says where each size is from, and 3D draws the cable that thick. Without one, Danbyte uses the size of the 3D model of the cord, and else the [usual diameter for its medium](../architecture/racks.md). A bend radius that nobody filled in is shown as empty.
 
 ## Delete a cable type {#delete}
 

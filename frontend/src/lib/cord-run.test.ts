@@ -13,6 +13,7 @@ import {
   len,
   roundCorners,
   runCable,
+  sizedJacket,
   tightestBend,
   transportFrames,
   zipcordRails,
@@ -229,6 +230,27 @@ describe("cord ends", () => {
     const [a, b] = cordLead(end([1, 2, 3], { z: [0, 0, -1] }))
     expect(a).toEqual([1, 2, 3])
     expect(b[2]).toBeCloseTo(3 - CORD_STUB_M)
+  })
+
+  it("draw at the cable's own size when it is known", () => {
+    const zip = { ...ZIP, jacket_mm: 1.8, pitch_mm: 1.84 }
+    const a = end([0, 0, 0], { cable: zip })
+    expect(runCable(a, null)!.cable).toBe(zip)
+    expect(runCable(a, null, null)!.cable).toBe(zip)
+    expect(runCable(a, null, 3)!.cable).toEqual({
+      ...zip,
+      jacket_mm: 3,
+      pitch_mm: 3,
+    })
+    // Thinner jackets stay where the cord has them.
+    expect(runCable(a, null, 1.6)!.cable.pitch_mm).toBe(1.84)
+    const jacket = { radius: 0.0009, pitch: 0.00184, count: 2 }
+    expect(sizedJacket(jacket, null)).toBe(jacket)
+    expect(sizedJacket(jacket, 2)).toEqual({
+      radius: 0.001,
+      pitch: 0.002,
+      count: 2,
+    })
   })
 
   it("take the A end's cable block first", () => {

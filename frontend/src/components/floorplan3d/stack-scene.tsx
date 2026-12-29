@@ -246,11 +246,11 @@ export function StackCables({
           link: f.link,
           names: [linkEndText([s], f.link.a), linkEndText([s], f.link.b)],
           points: points.get(f.key)!,
-          profile: stackProfile(f.a, f.b),
+          profile: stackProfile(f.a, f.b, f.link),
           marks: [f.a.at, f.b.at],
           markR: Math.max(
             END_MARK_M * (f.a.scale || 1),
-            stackRadiusM(f.a, f.b) * 2
+            stackRadiusM(f.a, f.b, f.link) * 2
           ),
         })
       }

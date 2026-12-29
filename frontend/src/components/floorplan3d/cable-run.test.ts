@@ -270,6 +270,8 @@ describe("runs from a cord", () => {
     const store = new CordEndStore()
     store.setDevice("sw", new Map([["Gi1", cord()]]))
     const run = cableRun(scene, sites, fibre, store)!
+    const own = runProfile(run, 1, 3)!
+    expect(own.radius).toBeCloseTo(0.0015)
     const p = runProfile(run, 2)!
     expect(p.kind).toBe("jackets")
     if (p.kind !== "jackets") return
