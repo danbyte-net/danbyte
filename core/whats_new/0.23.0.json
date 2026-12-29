@@ -1,0 +1,36 @@
+{
+  "version": "0.23.0",
+  "date": "2026-12-29",
+  "title": "On-call, reported problems and Azure",
+  "items": [
+    {
+      "title": "On-call",
+      "body": "See who is on call and plan who is next. Alerts go to that person.",
+      "to": "/on-call"
+    },
+    {
+      "title": "Problems",
+      "body": "Report a problem on the page of a device. The responsible team gets it.",
+      "to": "/problems"
+    },
+    {
+      "title": "Hand over your turn",
+      "body": "Ask somebody to take it. They answer from the mail.",
+      "to": "/on-call"
+    },
+    {
+      "title": "Azure",
+      "body": "Read networks, virtual machines and DNS zones from your subscriptions.",
+      "to": "/virtualization-sources"
+    },
+    {
+      "title": "Azure OpenAI",
+      "body": "Use a model in your own Azure account for the assistant.",
+      "to": "/settings/integrations"
+    },
+    {
+      "title": "Required fields",
+      "body": "Every field you must fill in has a star."
+    }
+  ]
+}

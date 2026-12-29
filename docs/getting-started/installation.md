@@ -40,7 +40,7 @@ The installer adds PostgreSQL, Redis, nginx and everything else.
 This installs the latest release. For another one, put its number before `bash`:
 
 ```bash
-curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION=0.22.2 bash -s -- --host danbyte.example.com
+curl -fsSL https://danbyte.net/install.sh | DANBYTE_VERSION=0.23.0 bash -s -- --host danbyte.example.com
 ```
 
 ### Without internet access {#offline}
