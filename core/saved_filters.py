@@ -118,6 +118,8 @@ class SavedFilterViewSet(viewsets.ModelViewSet):
         return tenant
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return SavedFilter.objects.none()
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return SavedFilter.objects.none()
