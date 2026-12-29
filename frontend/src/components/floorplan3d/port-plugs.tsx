@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
@@ -15,7 +15,8 @@ import {
 } from "@/lib/port-plugs"
 import type { CordCable, PortPlug } from "@/lib/port-plugs"
 
-import { useCordEnds } from "./cord-ends"
+import { ShortCordsContext, useCordEnds } from "./cord-ends"
+import { tailCut, trimTail } from "./cord-tail"
 import { useDeviceModels } from "./device-model"
 import type { ModelEntry } from "./device-model"
 import { PartFrame } from "./part-motion"
@@ -123,8 +124,12 @@ function ghostOf(
   return Array.isArray(m) ? m.map(ghostMaterialOf) : ghostMaterialOf(m)
 }
 
-/** The meshes of a loaded part, each with its matrix in the part's frame. */
-export function partMeshes(scene: THREE.Object3D): PartMesh[] {
+/** The meshes of a loaded part, each with its matrix in the part's frame.
+ * `cut`, given, takes the cord's tail in to there (cord-tail). */
+export function partMeshes(
+  scene: THREE.Object3D,
+  cut: number | null = null
+): PartMesh[] {
   scene.updateMatrixWorld(true)
   const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert()
   const out: PartMesh[] = []
@@ -132,14 +137,18 @@ export function partMeshes(scene: THREE.Object3D): PartMesh[] {
     if (!(o instanceof THREE.Mesh)) return
     const mats = Array.isArray(o.material) ? o.material : [o.material]
     const channel = mats.map(channelOf).find((c) => c !== null) ?? null
+    const local = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)
     out.push({
-      geometry: o.geometry,
+      geometry:
+        cut != null && (channel === "cable" || channel === "fibre")
+          ? trimTail(o.geometry, local, cut)
+          : o.geometry,
       material: channel
         ? Array.isArray(o.material)
           ? o.material.map((m) => (channelOf(m) ? whiteOf(m) : m))
           : whiteOf(o.material)
         : o.material,
-      local: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld),
+      local,
       recolour: channel !== null,
       channel,
     })
@@ -280,6 +289,15 @@ export function cableEmptyMatrix(scene: THREE.Object3D): THREE.Matrix4 | null {
   return node ? partFrame(nodeMatrix(scene, node)) : null
 }
 
+/** Where a cord part's tail is taken in to, or null (cord-tail). */
+function cordCut(
+  scene: THREE.Object3D,
+  cable: CordCable | null
+): number | null {
+  const empty = cableEmptyMatrix(scene)
+  return empty ? tailCut(scene, empty, cable) : null
+}
+
 /** One part drawn at one port. */
 export interface Seat {
   url: string
@@ -412,15 +430,27 @@ function PartInstances({
   entry,
   seats,
   ghost = false,
+  short = false,
   onPort,
 }: {
   entry: ModelEntry
   seats: readonly Seat[]
   ghost?: boolean
+  /** End a cord just past its boot (cord-tail). */
+  short?: boolean
   onPort?: PortPick
 }) {
   const invalidate = useThree((s) => s.invalidate)
-  const meshes = useMemo(() => partMeshes(entry.scene!), [entry.scene])
+  const cable = seats[0]?.plug.cord_part?.cable ?? null
+  const cord = seats[0]?.role === "cord"
+  const meshes = useMemo(
+    () =>
+      partMeshes(
+        entry.scene!,
+        short && cord ? cordCut(entry.scene!, cable) : null
+      ),
+    [entry.scene, short, cord, cable]
+  )
   const count = seats.length
   const instanced = useMemo(
     () =>
@@ -553,6 +583,8 @@ export function PortPlugs({
   hidden?: boolean
 }) {
   const plugOverlay = usePlugOverlay()
+  // Stack cables (`ends` given) keep their tails: their run starts there.
+  const short = useContext(ShortCordsContext) && ends === undefined
   const overlay = publishFronts && !hidden ? plugOverlay : null
   const key = plugsKey({ plugs: [...plugs] })
   // Keyed on the values: a poll with the same plugs keeps the draws.
@@ -646,6 +678,9 @@ export function PortPlugs({
       if (s.role !== "cord") return []
       const sc = sceneOf(s.url)
       const local = sc ? cableEmptyMatrix(sc) : null
+      const cut =
+        short && sc ? cordCut(sc, s.plug.cord_part?.cable ?? null) : null
+      if (local && cut != null) local.elements[14] = cut
       return local
         ? [
             {
@@ -679,7 +714,7 @@ export function PortPlugs({
     }
     return out
     // `readyKey` stands for `entries`.
-  }, [seats, readyKey, anchorEnds, list, anchors, hidden])
+  }, [seats, readyKey, anchorEnds, list, anchors, hidden, short])
   const last = useRef<{ cords: typeof cords; world: number[] } | null>(null)
   useFrame(() => {
     if (!store || !deviceId) return
@@ -722,6 +757,7 @@ export function PortPlugs({
               entry={e}
               seats={g.at}
               ghost={g.ghost}
+              short={short}
               onPort={onPort}
             />
           </PartFrame>
