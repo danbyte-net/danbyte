@@ -300,14 +300,41 @@ export function bendMm(
   return cable.min_bend_mm ?? null
 }
 
+/** A cord's `cable:` block at the cable's own size: `outer` (mm), what the
+ * cable or its cable type says, wins over the cord's jacket. Jackets side by
+ * side stay clear of each other. The server's half is
+ * api/cable_types.py `sizes`. */
+export function sizedCable(cable: CordCable, outer?: number | null): CordCable {
+  if (!outer || outer <= 0) return cable
+  return {
+    ...cable,
+    jacket_mm: outer,
+    pitch_mm: cable.pitch_mm && Math.max(cable.pitch_mm, outer),
+  }
+}
+
+/** The same for a cross-section in metres that no cord gives. */
+export function sizedJacket<T extends { radius: number; pitch: number }>(
+  jacket: T,
+  outer?: number | null
+): T {
+  if (!outer || outer <= 0) return jacket
+  return {
+    ...jacket,
+    radius: outer / 2000,
+    pitch: jacket.pitch && Math.max(jacket.pitch, outer / 1000),
+  }
+}
+
 /** The cable block a run draws with: the A end's cord's, else the B
  * end's, else none (a plain tube as before). */
 export function runCable(
   a: CordEnd | null | undefined,
-  b: CordEnd | null | undefined
+  b: CordEnd | null | undefined,
+  outer?: number | null
 ): { cable: CordCable; scale: number } | null {
   for (const e of [a, b])
-    if (e?.cable) return { cable: e.cable, scale: e.scale }
+    if (e?.cable) return { cable: sizedCable(e.cable, outer), scale: e.scale }
   return null
 }
 

@@ -27,6 +27,7 @@ A `CableTermination` points at exactly one port. `cable_points.py` has the list 
 - The word on screen for `type` is Medium. The name in the API, imports and exports stayed `type`.
 - A type is `PROTECT`ed by its cables. A type with counted fibre cables can't become copper.
 - The search matches every word against each column in SQL, so that it doesn't matter how many rows there are. Color names are ranges of color, because a hex value is all that is stored. A number alone is a length, or a whole number in a name or part number, so that `2` doesn't find `Cat6 25`.
+- A diameter is the cable's own, else its type's, else that of the 3D cord, else the usual one for the medium. `cable_types.sizes` says it for the page, `cord-run.ts` `sizedCable` for the 3D views.
 - "Last used" is read from the newest cables, and isn't stored.
 
 ## Going through a device

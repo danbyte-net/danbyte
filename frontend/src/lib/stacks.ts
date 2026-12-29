@@ -73,6 +73,8 @@ export interface StackLink {
   /** A recorded cable's length in metres, or null: its loop is drawn to
    * it (`stackRunPoints`). */
   length_m?: number | null
+  /** The cable's own diameter, else its cable type's. */
+  outer_diameter_mm?: number | null
   /** The head's part numbers - the lengths Record cable offers. */
   parts?: string[]
 }
@@ -306,7 +308,10 @@ export interface StackRunInput {
   key: string
   a: CordEnd
   b: CordEnd
-  link: Pick<StackLink, "derived" | "label" | "length_m" | "kind">
+  link: Pick<
+    StackLink,
+    "derived" | "label" | "length_m" | "kind" | "outer_diameter_mm"
+  >
 }
 
 /**
@@ -324,7 +329,7 @@ export function stackRuns(runs: readonly StackRunInput[]): Map<string, Vec3[]> {
   const out = new Map<string, Vec3[]>()
   if (!runs.length) return out
   const scale = runs[0].a.scale || 1
-  const rmax = Math.max(...runs.map((x) => stackRadiusM(x.a, x.b)))
+  const rmax = Math.max(...runs.map((x) => stackRadiusM(x.a, x.b, x.link)))
   const pitch = 2 * rmax + STACK_LANE_GAP_M * scale
   const h = stackHangDir(runs[0].a, runs[0].b)
   const across = unit(cross(UP, h))
@@ -426,10 +431,15 @@ export function stackBendM(
   return (mm ?? STACK_MIN_BEND_M * 1000) / 1000
 }
 
-/** A stack cable's jacket radius (m) in the room: the head's `cable:`
+type Sized = Pick<StackLink, "outer_diameter_mm"> | null
+
+/** A stack cable's jacket radius (m) in the room: the cable's or its
+ * type's when known, else the head's `cable:`
  * block's, else the plain one, at the model's scale. */
-export function stackRadiusM(a: CordEnd, b: CordEnd): number {
-  const mm = a.cable?.jacket_mm ?? b.cable?.jacket_mm ?? STACK_JACKET_MM
+export function stackRadiusM(a: CordEnd, b: CordEnd, link?: Sized): number {
+  const outer = link?.outer_diameter_mm
+  const mm =
+    runCable(a, b, outer)?.cable.jacket_mm ?? (outer || STACK_JACKET_MM)
   return (mm / 2000) * (a.scale || 1)
 }
 
@@ -448,9 +458,13 @@ export type StackProfile =
       endUp: Vec3
     }
 
-export function stackProfile(a: CordEnd, b: CordEnd): StackProfile {
-  const radius = stackRadiusM(a, b)
-  const drawn = runCable(a, b)
+export function stackProfile(
+  a: CordEnd,
+  b: CordEnd,
+  link?: Sized
+): StackProfile {
+  const radius = stackRadiusM(a, b, link)
+  const drawn = runCable(a, b, link?.outer_diameter_mm)
   const count = jacketCount(drawn?.cable)
   if (!drawn || count === 1) return { kind: "round", radius }
   const pitchMm = drawn.cable.pitch_mm ?? drawn.cable.jacket_mm

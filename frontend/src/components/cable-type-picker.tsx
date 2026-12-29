@@ -2,7 +2,7 @@ import { useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
-import type { CableTypeChoice } from "@/lib/api"
+import type { CableTypeChoice, TerminationInput } from "@/lib/api"
 import { useDebounced } from "@/lib/use-debounced"
 import { useMe } from "@/lib/use-me"
 import { ColorSwatch } from "@/components/color-swatch"
@@ -18,11 +18,15 @@ import { Combobox } from "@/components/ui/combobox"
 export function CableTypePicker({
   value,
   onPick,
+  ports,
   hint,
   error,
 }: {
   value: { id: string; name: string } | null
   onPick: (choice: CableTypeChoice | null) => void
+  /** The cable's ports so far: a type local to a site none of them is at
+   * is not offered. */
+  ports?: readonly TerminationInput[]
   hint?: string
   error?: string
 }) {
@@ -31,11 +35,12 @@ export function CableTypePicker({
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState("")
   const text = useDebounced(typed, 120)
+  const at = (ports ?? []).map((p) => `${p.kind}:${p.id}`)
   const query = useQuery({
-    queryKey: ["cable-type-search", text.trim()],
+    queryKey: ["cable-type-search", text.trim(), at],
     queryFn: ({ signal }) =>
       api<{ results: CableTypeChoice[] }>(
-        `/api/cable-types/search/?${new URLSearchParams({ q: text })}`,
+        `/api/cable-types/search/?${new URLSearchParams([["q", text], ...at.map((p) => ["port", p])])}`,
         { signal }
       ),
     enabled: open && canView,

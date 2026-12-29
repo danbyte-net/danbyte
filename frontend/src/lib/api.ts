@@ -18294,6 +18294,8 @@ export interface FloorPlanCablePath {
   type: string
   /** The type's display name ("Cat6"), "" without a type. */
   type_display?: string
+  /** The cable's own diameter, else its cable type's; null when unknown. */
+  outer_diameter_mm?: number | null
   /** The cable's status, with whether it means planned work. */
   status?: (StatusMini & { is_planned: boolean }) | null
   /** The stored length, in `length_unit`; null when none is recorded. */

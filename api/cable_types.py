@@ -347,6 +347,31 @@ def point_site(kind: str, point):
     return point.device.site_id
 
 
+#: Where the kinds that sit on no device keep their tenant and site.
+_POINT_SITE = {"power_feed": ("power_panel__tenant", "power_panel__site_id"),
+               "circuit_termination": ("circuit__tenant", "site_id")}
+
+
+def usable_with(types, ports, tenant):
+    """The ``types`` a cable with ends at ``ports`` (``kind:id``) may have:
+    ``local_error``'s rule as a filter. A port that isn't there says nothing."""
+    from . import local_use
+    from .models import CableTermination
+
+    if not local_use.applies(tenant):
+        return types
+    by_kind: dict = {}
+    for kind, pk in ports:
+        by_kind.setdefault(kind, []).append(pk)
+    sites = set()
+    for kind, pks in by_kind.items():
+        model = CableTermination._meta.get_field(kind).related_model
+        owner, site = _POINT_SITE.get(kind, ("device__tenant", "device__site_id"))
+        sites.update(model.objects.filter(pk__in=pks, **{owner: tenant})
+                     .order_by().values_list(site, flat=True).distinct())
+    return types.filter(Q(owning_site__isnull=True) | Q(owning_site__in=sites - {None}))
+
+
 def local_error(cable_type, sites, user, tenant) -> str | None:
     """Why a cable with ends at ``sites`` can't have this type: it is local
     to a site neither end is at. None when it can."""

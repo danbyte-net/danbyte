@@ -507,6 +507,10 @@ describe("ways from the drawn plugs (SR-GEN V16a-c)", () => {
     expect(pr.radius).toBeCloseTo(0.001, 9)
     expect(pr.pitch).toBeCloseTo(0.0022, 9)
     expect(wayColor({ color: "", type: "smf-os2" }, cord)).toBe("#facc15")
+    // The diameter of the cable, or its type, wins over the cord's.
+    const own = wayProfile(cord, cordAt(V16C, 13), id, 3)!
+    expect(own.radius).toBeCloseTo(0.0015, 9)
+    expect(own.pitch).toBeCloseTo(0.003, 9)
   })
 
   it("does not land a modelled port no marker places mid-panel", () => {

@@ -6866,6 +6866,9 @@ class CableTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             OpenApiParameter("limit", OpenApiTypes.INT, description="At most 100, 50 without."),
             OpenApiParameter("usable_at", OpenApiTypes.UUID,
                              description="Only what a cable at this site may have."),
+            OpenApiParameter("port", OpenApiTypes.STR, many=True,
+                             description="A port of the cable, as interface:<id>. With one or "
+                                         "more, only the types a cable between them may have."),
         ],
         responses=OpenApiTypes.OBJECT,
         summary="Find a cable type, color and length at once",
@@ -6885,10 +6888,22 @@ class CableTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             limit = min(max(int(request.query_params.get("limit", 50)), 1), 100)
         except ValueError:
             raise ValidationError({"limit": "A number."}) from None
+        ports = []
+        for raw in request.query_params.getlist("port"):
+            kind, _, pk = raw.partition(":")
+            try:
+                ports.append((kind, uuid.UUID(pk)))
+            except ValueError:
+                kind = ""
+            if kind not in CableTermination.POINT_FIELDS:
+                raise ValidationError({"port": "A kind of port and its id: interface:<id>."})
+        types = self.get_queryset()
+        if ports:
+            types = cable_types.usable_with(types, ports, tenant)
         cables = restrict_cables(
             Cable.objects.filter(tenant=tenant), request.user, tenant, "view")
         return Response({"results": cable_types.search(
-            self.get_queryset(), cables, request.query_params.get("q", ""), limit)})
+            types, cables, request.query_params.get("q", ""), limit)})
 
     def perform_create(self, serializer):
         _check_unique_name(CableType, serializer, self._tenant_or_403(), "cable type")
@@ -16306,6 +16321,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         stack it is placed on, if any - and ``place``, the device, rack or
         cabinet to place to bring it here when it is on this plan's site.
         The query count does not grow with the cables."""
+        from .cable_types import outer_diameter
         from django.db.models import Prefetch
 
         from auth_api import rbac
@@ -16370,7 +16386,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         # over a bare prefetch read one query per termination.
         cables = list(
             Cable.objects.filter(pk__in=visible)
-            .select_related("status")
+            .select_related("status", "cable_type")
             .order_by("created_at", "pk")
             .prefetch_related(
                 Prefetch(
@@ -16537,6 +16553,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                     "color": cable.color,
                     "type": cable.type,
                     "type_display": cable.get_type_display() if cable.type else "",
+                    "outer_diameter_mm": outer_diameter(cable),
                     "status": {
                         "id": str(st.id),
                         "name": st.name,

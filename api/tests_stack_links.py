@@ -199,13 +199,15 @@ class PayloadTests(_Base):
             "b": {"device": str(self.members[2].id), "port": "StackPort1/2",
                   "name": "StackPort3/2", "id": str(ids["StackPort3/2"])},
             "kind": "data", "derived": False, "cable": str(cable.id), "color": "#00ff00",
-            "label": "X", "length_m": None, "parts": []}, {
+            "label": "X", "length_m": None, "outer_diameter_mm": None,
+            "parts": []}, {
             "a": {"device": str(self.members[2].id), "port": "StackPort1/1",
                   "name": "StackPort3/1", "id": str(ids["StackPort3/1"])},
             "b": {"device": str(self.dev.id), "port": "StackPort1/2", "name": "StackPort1/2",
                   "id": str(ids["StackPort1/2"])},
             "kind": "data", "derived": True, "cable": None, "color": None,
-            "label": "", "length_m": None, "parts": []}])
+            "label": "", "length_m": None, "outer_diameter_mm": None,
+            "parts": []}])
         one = out["devices"][str(self.dev.id)]
         # A cabled port hides its cover as any does; the free link stays derived.
         self.assertEqual((one["covers"], one["stack_covers"]),
@@ -624,7 +626,7 @@ class StackPowerTests(_PowerBase):
         m1, m2, m3 = self.members
         cable = self._power_cable(m1, "StackPower1/A", m3, "StackPower1/B",
                                   label="CAB-SPWR-30CM", color="#808080",
-                                  length=30, length_unit="cm")
+                                  length=30, length_unit="cm", outer_diameter_mm=5)
         pa = PowerPort.objects.get(device=m1, name="StackPower1/A")
         pb = PowerPort.objects.get(device=m3, name="StackPower1/B")
         out = self._payload()
@@ -636,7 +638,8 @@ class StackPowerTests(_PowerBase):
             "b": {"device": str(m3.id), "port": "StackPower1/B", "name": "StackPower1/B",
                   "id": str(pb.id)},
             "kind": "power", "derived": False, "cable": str(cable.id), "color": "#808080",
-            "label": "CAB-SPWR-30CM", "length_m": 0.3, "parts": []}] + power[1:])
+            "label": "CAB-SPWR-30CM", "length_m": 0.3,
+            "outer_diameter_mm": 5, "parts": []}] + power[1:])
         # The rest of the power ring stays derived.
         self.assertEqual([lk["derived"] for lk in power], [False, True, True])
         # The data ring is decided apart and still derived.

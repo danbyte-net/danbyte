@@ -333,6 +333,13 @@ class ApiRuleTests(_Case):
         self.assertEqual(res["errors"][0]["error"], "a: Both ends need at least one port.")
         self.assertFalse(Cable.objects.filter(label="orphan").exists())
 
+    def test_cable_sizes_are_numbers(self):
+        c = Cable.objects.create(tenant=self.tenant, type="cat6", label="c")
+        for value in ("nan", "inf"):
+            res = self.load("cable", f"id,label,outer_diameter_mm\n{c.pk},c,{value}\n")
+            self.assertEqual(res["updated"], 0, res)
+            self.assertTrue(res["errors"])
+
     def test_cable_type_and_medium(self):
         """A file's ``type`` column is the medium; ``cable_type`` names the type."""
         t = CableType.objects.create(tenant=self.tenant, name="Cat6A patch", medium="cat6a")

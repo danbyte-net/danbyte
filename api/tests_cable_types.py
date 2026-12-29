@@ -89,6 +89,18 @@ class TypeTests(_Base):
         mine = self.make_type("Mine")
         self.patch(f"/api/cable-types/{mine['id']}/", 400, parts=other["parts"])
 
+    def test_sizes_are_numbers(self):
+        cable = self.make_cable(*self.ports[:2])
+        t = self.make_type()
+        for value in ("nan", "inf", "-inf", "NaN"):
+            for field in ("outer_diameter_mm", "min_bend_mm", "pitch_mm"):
+                r = self.make_type("X", 400, **{field: value})
+                self.assertEqual(list(r), [field], value)
+                self.patch(f"/api/cable-types/{t['id']}/", 400, **{field: value})
+                if field != "pitch_mm":
+                    r = self.patch(f"/api/cables/{cable['id']}/", 400, **{field: value})
+                    self.assertEqual(list(r), [field], value)
+
     def test_medium_is_required_and_known(self):
         self.assertIn("medium", self.make_type(code=400, medium=""))
         self.assertIn("medium", self.make_type(code=400, medium="string"))
@@ -324,6 +336,34 @@ class SiteTests(_Base):
         self.assertEqual(r["site_id"], "1 cable of this type has no end at B.")
         self.patch(f"/api/cable-types/{t['id']}/", 400, owning_site_id=str(self.site_b.pk))
         self.patch(f"/api/cable-types/{t['id']}/", owning_site_id=str(self.site.pk))
+
+    def test_the_search_for_two_ends(self):
+        """Either end's site may own the type, as saving the cable allows."""
+        def found(*ports):
+            q = "&".join(f"port=interface:{p.pk}" for p in ports)
+            return {r["label"] for r in self.ok(
+                self.client.get(f"/api/cable-types/search/?{q}"))["results"]}
+        p, b = self.ports, self.b
+        self.make_type("Global")
+        self.assertEqual(found(), {"Global", "Local"})
+        self.assertEqual(found(p[0]), {"Global"})
+        self.assertEqual(found(p[0], p[1]), {"Global"})
+        self.assertEqual(found(p[0], b[0]), {"Global", "Local"})
+        for bad in ("interface", "interface:x", f"cabinet:{p[0].pk}"):
+            self.ok(self.client.get("/api/cable-types/search/", {"port": bad}), 400)
+        # With separation off a local type goes anywhere.
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = False
+        dep.save()
+        self.assertEqual(found(p[0]), {"Global", "Local"})
+
+    def test_a_port_of_another_tenant_says_nothing(self):
+        site = Site.objects.create(tenant=self.other, name="X")
+        d = Device.objects.create(tenant=self.other, name="x", site=site)
+        port = Interface.objects.create(device=d, name="p")
+        rows = self.ok(self.client.get(
+            f"/api/cable-types/search/?port=interface:{port.pk}"))["results"]
+        self.assertEqual(rows, [])
 
     def test_the_search_for_one_site(self):
         self.make_type("Global")
