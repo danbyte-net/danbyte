@@ -449,6 +449,7 @@ class PlacesTests(DnsCase):
         self.linked(self.fake.lab, records=[("new", "A", "10.0.1.77")], auto_create=True)
         row = IPAddress.objects.get(ip_address="10.0.1.77")
         self.assertEqual((row.vrf, row.prefix), (self.lab_row.vrf, self.lab_row.prefix))
+        self.assertEqual(row.status.slug, "active")
         self.sync()
         self.assertEqual(IPAddress.objects.filter(ip_address="10.0.1.77").count(), 1)
 

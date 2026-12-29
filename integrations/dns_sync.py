@@ -65,6 +65,7 @@ def import_record(record):
     the address already exists it's adopted and linked, not duplicated.
     """
     from api.models import IPAddress
+    from api.status_registry import resolve_status
 
     if record.zone.source_id:
         from . import azure_dns
@@ -87,6 +88,7 @@ def import_record(record):
         row = IPAddress.objects.create(
             tenant=tenant, ip_address=record.ip, prefix=prefix,
             dns_name=dns_name,
+            status=resolve_status(tenant, "active", "ipaddress"),
             description=f"Imported from Windows DNS «{record.zone.connection.name}»",
         )
     else:

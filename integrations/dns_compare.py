@@ -97,6 +97,7 @@ def compare(tenant, zones, records, now, counts, places: Places, *, imported_fro
     """Bring the kept records and the drift of ``zones`` in line with
     ``records``, which must be all of them for each of these zones."""
     from api.models import IPAddress
+    from api.status_registry import resolve_status
 
     from .models import DnsDrift, DnsRecord
 
@@ -134,6 +135,7 @@ def compare(tenant, zones, records, now, counts, places: Places, *, imported_fro
                 linked = IPAddress.objects.create(
                     tenant=tenant, ip_address=rec.ip, prefix=prefix,
                     dns_name=(rec.host_name or "") if rec.rtype in ("A", "AAAA") else "",
+                    status=resolve_status(tenant, "active", "ipaddress"),
                     description=f"Imported from {imported_from}",
                 )
                 places.added(rec, linked)

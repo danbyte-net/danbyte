@@ -6,6 +6,7 @@ from unittest import mock
 from django.test import TestCase
 
 from api.models import IPAddress, Prefix
+from api.status_registry import seed_builtin_statuses
 from core.models import Organization, Tenant
 from integrations import dns_sync
 from integrations.models import (
@@ -335,6 +336,7 @@ class DnsImportTests(TestCase):
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="T", slug="t")
+        seed_builtin_statuses(self.tenant)
         self.conn = WindowsServerConnection.objects.create(
             tenant=self.tenant, name="dc1", host="192.0.2.10", username="svc",
             credentials={"password": "pw"}, dns_enabled=True,
@@ -354,6 +356,7 @@ class DnsImportTests(TestCase):
         row = dns_sync.import_record(rec)
         self.assertEqual(row.ip_address, "10.77.0.80")
         self.assertEqual(row.dns_name, "host.example.lan")
+        self.assertEqual(row.status.slug, "active")
         self.assertEqual(row.prefix, self.prefix)
         rec.refresh_from_db()
         self.assertEqual(rec.ip_address, row)
@@ -391,9 +394,8 @@ class DnsImportTests(TestCase):
             ],
         ):
             dns_sync.sync_dns(self.conn)
-        self.assertTrue(
-            IPAddress.objects.filter(ip_address="10.77.0.90").exists()
-        )
+        self.assertEqual(
+            IPAddress.objects.get(ip_address="10.77.0.90").status.slug, "active")
         self.assertFalse(
             IPAddress.objects.filter(ip_address="192.0.99.9").exists()
         )
