@@ -128,6 +128,7 @@ AUDITED_MODELS = [
     "api.RackTypeAccessory",
     "api.RackPathway",
     "api.CableWay",
+    "api.CableType",
     "api.Rack",
     "api.CabinetRole",
     "api.CabinetType",

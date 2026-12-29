@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 from api.models import (
     VLAN,
     Cable,
+    CableType,
     Device,
     DeviceRole,
     DeviceType,
@@ -278,6 +279,15 @@ class ExistingTests(EngineBase):
             {dep.cause})
         self.assertTrue(ChangeLogEntry.objects.filter(
             object_type="api.interface", action="create", cause=dep.cause).exists())
+
+    def test_cable_type(self):
+        CableType.objects.create(tenant=self.tenant, name="Cat6A patch", medium="cat6a")
+        bp = self.bp(CABLE.replace("  - cable:\n", "  - cable:\n      cable_type: Cat6A patch\n"))
+        p, target = self.go(bp, {"core": str(self.core.pk)})
+        self.assertTrue(p["ok"], p)
+        self.ok(self.apply(bp, p, target), 201)
+        cable = Cable.objects.get()
+        self.assertEqual((cable.cable_type.name, cable.type), ("Cat6A patch", "cat6a"))
 
     def test_changing_needs_change_on_that_device(self):
         grants = [(["*"], ["view"]),

@@ -14,6 +14,7 @@ import re
 from django.core.exceptions import FieldDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import FloatField as ModelFloatField
 from django.db.models import Q, QuerySet
 from django.utils.text import slugify
 from rest_framework.exceptions import APIException
@@ -45,7 +46,7 @@ from .models import (
     Aggregate, ASN, AuxPort, AuxPortTemplate,
     CABINET_SIZE_FIELDS, DIN_PROFILE_CHOICES, FLOOR_PLAN_MAX_GRID, Cabinet, CabinetRole, CabinetType, DinRail,
     DinRailTemplate, device_member_token,
-    Cable, CableRoute, CableTermination, Circuit, CircuitTermination,
+    Cable, CableRoute, CableTermination, CableType, CableTypePart, Circuit, CircuitTermination,
     CircuitType, Cluster, ClusterGroup, ClusterType,
     VirtualMachineGroup,
     ConsolePort, ConsolePortTemplate, ConsoleServerPort,
@@ -308,6 +309,21 @@ class LocalEntriesMixin:
                 {names.get(k, k): [v] for k, v in errors.items()})
 
 
+class FiniteFloatField(serializers.FloatField):
+    """A float that is a number: ``float()`` also reads "nan" and "inf", and
+    "nan" passes every minimum and maximum."""
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        if not math.isfinite(value):
+            self.fail("invalid")
+        return value
+
+
+_FIELD_MAPPING = {**serializers.ModelSerializer.serializer_field_mapping,
+                  ModelFloatField: FiniteFloatField}
+
+
 class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     """``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
     that carries it (``NumIdMixin``), so every object surfaces its per-tenant
@@ -318,6 +334,8 @@ class NumIdModelSerializer(LocalEntriesMixin, serializers.ModelSerializer):
     untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
     for them.
     """
+
+    serializer_field_mapping = _FIELD_MAPPING
 
     def get_field_names(self, declared_fields, info):
         names = super().get_field_names(declared_fields, info)
@@ -578,6 +596,8 @@ class TenantScopedModelSerializer(LocalEntriesMixin, serializers.ModelSerializer
     ``Meta.fields`` resolves only inside the active tenant (and, under site
     separation, the caller's sites). A foreign or unknown id is a 400 on that
     field. Explicitly declared relation fields still pick their own class."""
+
+    serializer_field_mapping = _FIELD_MAPPING
 
     serializer_related_field = TenantScopedPrimaryKeyRelatedField
 
@@ -7643,6 +7663,153 @@ class FrontPortTemplateSerializer(_ComponentTemplateSerializer):
         ]
 
 
+class CableTypePartSerializer(serializers.ModelSerializer):
+    """One "Sold in" row as its type's ``parts`` carries it. On a write,
+    ``id`` names a row of the type to keep; an item without one is new."""
+
+    id = serializers.UUIDField(required=False)
+    color_name = serializers.SerializerMethodField()
+
+    def get_color_name(self, obj) -> str:
+        from .cable_types import color_name
+
+        return color_name(obj.color)
+
+    def validate(self, attrs):
+        attrs["part_number"] = (attrs.get("part_number") or "").strip()
+        attrs["color"] = (attrs.get("color") or "").lower()
+        if not attrs["part_number"] and not attrs["color"] and attrs.get("length") is None:
+            raise serializers.ValidationError(
+                {"part_number": "Give a part number, a length or a color."})
+        return attrs
+
+    class Meta:
+        model = CableTypePart
+        fields = ["id", "part_number", "length", "length_unit", "color", "color_name"]
+
+
+class CableTypeMiniSerializer(NumIdModelSerializer):
+    class Meta:
+        model = CableType
+        fields = ["id", "name", "medium"]
+
+
+class CableTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                          CustomFieldsSerializerMixin, TaggableSerializerMixin,
+                          NumIdModelSerializer):
+    """A cable type with its "Sold in" rows (``parts``), written as one
+    list: the rows sent are the rows it has. See :mod:`api.cable_types`."""
+
+    cf_model = "cabletype"
+    list_columns_exclude = ("parts",)
+
+    manufacturer = ManufacturerMiniSerializer(read_only=True)
+    manufacturer_id = TenantScopedPrimaryKeyRelatedField(
+        source="manufacturer", queryset=Manufacturer.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    medium_display = ChoiceLabelField("medium")
+    tags = TagSerializer(many=True, read_only=True)
+    tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="tags", queryset=Tag.objects.all(),
+        write_only=True, required=False, many=True,
+    )
+    parts = CableTypePartSerializer(many=True, required=False)
+    cable_count = serializers.SerializerMethodField()
+
+    def get_cable_count(self, obj) -> int:
+        v = getattr(obj, "cable_count_annotated", None)
+        return v if v is not None else _visible_count(self, obj, "cables")
+
+    def validate_parts(self, items):
+        from .cable_types import MAX_PARTS
+        from .din import by_position
+
+        if len(items) > MAX_PARTS:
+            raise serializers.ValidationError(f"Too many rows (max {MAX_PARTS}).")
+        stored = {p.pk for p in self.instance.parts.all()} if self.instance else set()
+        errors, seen = [{} for _ in items], {}
+        for i, item in enumerate(items):
+            if item.get("id") not in stored:
+                if self.instance is not None and item.get("id"):
+                    errors[i]["id"] = ["Not a row of this cable type."]
+                item.pop("id", None)
+            key = (item["part_number"].lower(), item.get("length"),
+                   item.get("length_unit", "m") if item.get("length") is not None else "",
+                   item["color"])
+            if key in seen:
+                errors[i]["part_number"] = [f"The same as row {seen[key] + 1}."]
+            seen.setdefault(key, i)
+        if any(errors):
+            raise serializers.ValidationError(by_position(errors))
+        return items
+
+    def validate(self, attrs):
+        from .cable_types import fibre_cables
+        from .fiber_colors import is_fiber_type
+
+        attrs = super().validate(attrs)
+
+        def value(name):
+            return attrs[name] if name in attrs else getattr(self.instance, name, None)
+
+        if not is_fiber_type(value("medium")):
+            if value("fiber_count") is not None:
+                if "fiber_count" in attrs:
+                    raise serializers.ValidationError(
+                        {"fiber_count": "Only a fibre cable has fibres."})
+                attrs["fiber_count"] = None
+            if self.instance is not None and is_fiber_type(self.instance.medium):
+                n = fibre_cables(self.instance)
+                if n:
+                    raise serializers.ValidationError({"medium": (
+                        f"{n} cable{'s' if n != 1 else ''} of this type "
+                        f"ha{'ve' if n != 1 else 's'} a number of fibres.")})
+        if value("count") is not None and value("profile") != "ribbon":
+            if attrs.get("count") is not None:
+                raise serializers.ValidationError(
+                    {"count": "Only a ribbon has a number of jackets."})
+            attrs["count"] = None
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        from .cable_types import save_parts
+
+        parts = validated_data.pop("parts", None)
+        cable_type = super().create(validated_data)
+        if parts:
+            save_parts(cable_type, parts)
+        return cable_type
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        from audit.bulk import log_rail_change
+
+        from .cable_types import part_lines, save_parts, write_medium
+
+        parts = validated_data.pop("parts", None)
+        medium = instance.medium
+        instance = super().update(instance, validated_data)
+        if parts is not None:
+            old = part_lines(instance.parts.all())
+            save_parts(instance, parts)
+            log_rail_change(instance, old, part_lines(instance.parts.all()), key="sold_in")
+        if instance.medium != medium:
+            write_medium(instance)
+        return instance
+
+    class Meta:
+        model = CableType
+        fields = ["id", "numid", "name", "manufacturer", "manufacturer_id",
+                  "medium", "medium_display", "outer_diameter_mm", "min_bend_mm",
+                  "fiber_count", "profile", "count", "pitch_mm", "description",
+                  "parts", "cable_count", "owning_site", "owning_site_id",
+                  "tags", "tag_ids", "custom_fields", "permissions",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "created_at", "updated_at"]
+
+
 def _version_ends(cable, end: str) -> list[str]:
     ends = [(_point_kind(t), t) for t in cable.terminations.all() if t.end == end]
     return sorted(f"{kind}:{getattr(t, f'{kind}_id')}" for kind, t in ends if kind)
@@ -7670,8 +7837,32 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
     b_terminations = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
     # Lenient so legacy free-form values round-trip; UI offers the dropdown.
-    type = serializers.CharField(required=False, allow_blank=True)
+    type = serializers.CharField(
+        required=False, allow_blank=True,
+        help_text="The medium, e.g. cat6a. With a cable type set it is the type's.",
+    )
     type_display = ChoiceLabelField("type")
+    cable_type = CableTypeMiniSerializer(read_only=True)
+    cable_type_id = TenantScopedPrimaryKeyRelatedField(
+        source="cable_type", queryset=CableType.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    sizes = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_sizes(self, obj):
+        """The diameter and bend radius in use and where each is from:
+        ``{outer_diameter_mm: {value, source}, min_bend_mm: {value,
+        source}}``, ``source`` one of cable, type, cord or null."""
+        from api.views import _get_active_tenant
+
+        from .cable_types import sizes
+
+        request = self.context.get("request")
+        if request is None:
+            return sizes(obj, None, None)
+        return sizes(obj, request.user, _get_active_tenant(request))
 
     _POINT_HELP = (
         'end of the cable, as [{"kind": "interface", "id": "<uuid>"}]. kind is one of '
@@ -7756,7 +7947,8 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
         def existing(end):
             if self.instance is None:
                 return []
-            return [(_point_kind(t), _point_of(t)) for t in self.instance.terminations.filter(end=end)]
+            return [(_point_kind(t), _point_of(t))
+                    for t in self.instance.terminations.all() if t.end == end]
 
         eff_a = a if a is not None else existing("A")
         eff_b = b if b is not None else existing("B")
@@ -7834,6 +8026,8 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
                             f"{_kind_label(bk, article=True).lower()}."
                         )})
 
+        self._apply_type(attrs, [*eff_a, *eff_b], ends_changed, tenant)
+
         # ── Fibre strands ──────────────────────────────────────────────────
         eff_type = attrs.get("type", getattr(self.instance, "type", ""))
         count = attrs.get(
@@ -7865,12 +8059,37 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
 
         if count is not None and not is_fiber_type(eff_type):
             raise serializers.ValidationError(
-                {"fiber_count": "Only fibre cable types have strands."}
+                {"fiber_count": "Only a fibre cable has strands."}
             )
 
         attrs["_a"] = a
         attrs["_b"] = b
         return attrs
+
+    def _apply_type(self, attrs, ends, ends_changed, tenant) -> None:
+        """What the cable's type decides: its medium, and the fibres when
+        the cable has none yet."""
+        from . import cable_types
+        from .fiber_colors import is_fiber_type
+
+        cable_type = attrs.get("cable_type", getattr(self.instance, "cable_type", None))
+        if cable_type is None:
+            return
+        chosen = cable_type.pk != getattr(self.instance, "cable_type_id", None)
+        if chosen or ends_changed:
+            request = self.context.get("request")
+            said = cable_types.local_error(
+                cable_type, {cable_types.point_site(k, p) for k, p in ends},
+                getattr(request, "user", None), tenant)
+            if said:
+                raise serializers.ValidationError({"cable_type_id": said})
+        said = cable_types.medium_error(cable_type, attrs.get("type", ""))
+        if said:
+            raise serializers.ValidationError({"type": said})
+        attrs["type"] = cable_type.medium
+        if (chosen and "fiber_count" not in attrs and is_fiber_type(cable_type.medium)
+                and getattr(self.instance, "fiber_count", None) is None):
+            attrs["fiber_count"] = cable_type.fiber_count
 
     def _sync(self, cable, end, points):
         rows = [
@@ -7955,8 +8174,10 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
 
     class Meta:
         model = Cable
-        fields = ["id", "numid", "label", "type", "type_display", "status", "status_id",
-                  "length", "length_unit", "length_source", "color", "description",
+        fields = ["id", "numid", "label", "cable_type", "cable_type_id",
+                  "type", "type_display", "status", "status_id",
+                  "length", "length_unit", "length_source", "color",
+                  "outer_diameter_mm", "min_bend_mm", "sizes", "description",
                   "fiber_count", "strands", "is_fiber", "pve_vnet",
                   "a_terminations", "b_terminations", "a", "b",
                   "auto_source", "auto_chassis", "ways", "permissions",

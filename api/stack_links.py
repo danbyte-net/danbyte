@@ -181,11 +181,13 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
     the reader; their ``_installed_parts`` loaded):
 
     ``stacks`` ``[{id, name, master, members: [{device, name, position}],
-    links: [{a, b, kind, derived, cable, color, label, length_m, parts}]}]`` - each end
+    links: [{a, b, kind, derived, cable, color, label, length_m,
+    outer_diameter_mm, parts}]}]`` - each end
     ``{device, port, name, id}``, ``port`` the anchor as drawn, ``name`` and
     ``id`` the interface or power port; ``parts`` the head's part numbers
     (the lengths Record cable offers); ``length_m`` a recorded cable's
-    length in metres (the drawn loop is sized to it) or null; ``kind`` ``data`` (a stack port's cable) or
+    length in metres (the drawn loop is sized to it) or null; ``outer_diameter_mm`` its own or its type's, or
+    null; ``kind`` ``data`` (a stack port's cable) or
     ``power`` (a StackPower cable);
 
     ``per device`` ``{device id: {stack, stack_plugs, stack_ends}}`` -
@@ -196,6 +198,7 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
     head's ``END_BAND``), ``stack_ends`` ``{port name: derived}``."""
     from django.db.models import CharField, OuterRef, Q, Subquery, Value
 
+    from .cable_types import outer_diameter
     from .dcim_choices import STACK_INTERFACE_TYPES, STACK_POWER_PORT_TYPES
     from .models import Cable, CableTermination, Device, Interface, PowerPort
     from .natural import natural_key
@@ -260,10 +263,11 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
         qs = Cable.objects.filter(tenant=tenant, pk__in=cabled)
         if not getattr(user, "is_superuser", False):
             qs = rbac.restrict_queryset(qs, user, tenant, "cable", "view")
-        cables = {c: (color, ctype, label, _metres(length, unit))
-                  for c, color, ctype, label, length, unit in
-                  qs.order_by().values_list("id", "color", "type", "label",
-                                            "length", "length_unit")}
+        cables = {c.pk: (c.color, c.type, c.label, _metres(c.length, c.length_unit),
+                         outer_diameter(c))
+                  for c in qs.order_by().select_related("cable_type").only(
+                      "color", "type", "label", "length", "length_unit", "outer_diameter_mm",
+                      "cable_type__outer_diameter_mm")}
 
     # Where each drawn member's stack ports sit on its model: interfaces
     # for data links, power ports for StackPower.
@@ -322,9 +326,9 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
                     continue
                 a, b = (end(*e) for e in ends)
                 if a and b:
-                    color, ctype, label, metres = cables[cable]
+                    color, ctype, label, metres, outer = cables[cable]
                     links.append((a, b, False, cable, color, ctype, label or "", kind,
-                                  metres))
+                                  metres, outer))
             # Derived: the ring by member order, for the links whose two
             # ports are both still free - a recorded cable replaces only
             # its own link, not the rest of the ring.
@@ -339,7 +343,7 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
                     continue
                 a, b = end(ad, ap), end(bd, bp)
                 if a and b:
-                    links.append((a, b, True, None, "", "", "", kind, None))
+                    links.append((a, b, True, None, "", "", "", kind, None, None))
 
         if not any(m[0] in drawn for m in visible):
             continue
@@ -352,8 +356,9 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
                 "color": color.lower() if _HEX.match(color or "") else None,
                 "label": label,
                 "length_m": metres,
+                "outer_diameter_mm": outer,
                 "parts": [],
-            } for a, b, derived, cable, color, _ct, label, kind, metres in links]
+            } for a, b, derived, cable, color, _ct, label, kind, metres, outer in links]
         out_stacks.append({
             "id": str(vc_id), "name": s["name"], "master": master,
             "members": [{"device": m[0], "name": m[1], "position": m[2]} for m in visible],
@@ -366,7 +371,7 @@ def stacks(devices, owners: dict, user, tenant, accessories=()) -> tuple[list, d
                     "master": master == m[0],
                     "master_name": names.get(master) if master else None,
                 }, "stack_plugs": [], "stack_ends": {}}
-        for doc, (a, b, derived, _cable, color, ctype, label, kind, _m) in zip(
+        for doc, (a, b, derived, _cable, color, ctype, label, kind, _m, _o) in zip(
                 link_docs, links, strict=True):
             for side, (dev, (bay, anchor), port, ptype, _pk) in (("a", a), ("b", b)):
                 if not derived:

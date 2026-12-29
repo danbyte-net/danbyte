@@ -37,7 +37,8 @@ LINK_TYPE = "api.cable"
 
 #: What a proposal may carry: the cable's own write fields.
 PAYLOAD_KEYS = (
-    "a", "b", "label", "type", "status_id", "length", "length_unit", "color",
+    "a", "b", "label", "cable_type_id", "type", "status_id", "length", "length_unit",
+    "color", "fiber_count", "outer_diameter_mm", "min_bend_mm",
     "description", "tag_ids", "custom_fields",
 )
 

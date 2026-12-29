@@ -117,6 +117,7 @@ export const CUSTOMIZABLE_MODELS: { value: string; label: string }[] = [
   { value: "room", label: "Rooms" },
   { value: "routetarget", label: "Route targets" },
   { value: "cable", label: "Cables" },
+  { value: "cabletype", label: "Cable types" },
   { value: "macaddress", label: "MAC addresses" },
 ]
 

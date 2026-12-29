@@ -47,6 +47,25 @@ vi.mock("@/components/cable-endpoint-picker", () => ({
     </output>
   ),
 }))
+vi.mock("@/components/cable-type-picker", () => ({
+  CableTypePicker: ({ onPick }: { onPick: (c: unknown) => void }) => (
+    <button
+      type="button"
+      onClick={() =>
+        onPick({
+          cable_type: { id: "t1", name: "Cat6A patch" },
+          medium: "cat6a",
+          color: "#2563eb",
+          length: "2",
+          length_unit: "m",
+          fiber_count: null,
+        })
+      }
+    >
+      Pick the type
+    </button>
+  ),
+}))
 vi.mock("@/components/custom-field-inputs", () => ({
   CustomFieldInputs: () => null,
 }))
@@ -137,6 +156,34 @@ describe("CableForm - save and add another (#454)", () => {
       b: [{ kind: "interface", id: "e1" }],
     })
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy()
+  })
+
+  it("fills in what the cable type knows and keeps it for the next", async () => {
+    saveMock.mockResolvedValue(cable("c1", "g1", "e1"))
+    renderForm()
+    fireEvent.click(screen.getByRole("button", { name: "Pick the type" }))
+    expect(
+      screen.getByRole<HTMLButtonElement>("combobox", { name: /Medium/ })
+        .disabled
+    ).toBe(true)
+    const next = screen.getByRole("button", { name: "Save and add another" })
+    fireEvent.click(next)
+    await screen.findByText("1 cable added")
+    await waitFor(() =>
+      expect((next as HTMLButtonElement).disabled).toBe(false)
+    )
+    fireEvent.click(next)
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2))
+    for (const [call] of saveMock.mock.calls)
+      expect(call.payload).toMatchObject({
+        cable_type_id: "t1",
+        type: "cat6a",
+        color: "#2563eb",
+        length: "2",
+        length_unit: "m",
+        outer_diameter_mm: null,
+        min_bend_mm: null,
+      })
   })
 
   it("Ctrl+Enter adds another; Enter saves and closes", async () => {

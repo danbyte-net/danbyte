@@ -572,7 +572,7 @@ function CablePanel({ data: d, onClose, line }: EdgePanelProps) {
       }
     >
       {d.cable_type && (
-        <PanelRow label="Type">{typeLabel(d.cable_type)}</PanelRow>
+        <PanelRow label="Medium">{typeLabel(d.cable_type)}</PanelRow>
       )}
       {d.status_mini && (
         <PanelRow label="Status">
@@ -767,7 +767,7 @@ export function GroupEdgePanel({
       title={plural(d.cable_count, "cable")}
       onClose={onClose}
     >
-      <PanelSection label="Cable types">
+      <PanelSection label="Media">
         {d.types.length > 0 ? (
           d.types.map((t) => (
             <div key={t} className="py-0.5">
@@ -775,7 +775,7 @@ export function GroupEdgePanel({
             </div>
           ))
         ) : (
-          <p className="text-muted-foreground">No cable types</p>
+          <p className="text-muted-foreground">No media</p>
         )}
       </PanelSection>
     </PanelShell>

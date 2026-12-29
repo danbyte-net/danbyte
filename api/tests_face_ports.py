@@ -205,7 +205,7 @@ class FacePortsPayloadTests(_TenantBase):
     def _cabled(self, marker, comp, kind, **over):
         entry = {
             **self._blank(marker, comp.name), "kind": kind, "id": str(comp.id),
-            "cable_state": "free", "label": "", "cable_label": "", "peer": None,
+            "cable_state": "free", "reservation": None, "label": "", "cable_label": "", "peer": None,
             "label_hidden": False, "label_color": "",
         }
         entry.update(over)
@@ -215,6 +215,7 @@ class FacePortsPayloadTests(_TenantBase):
         return {
             "marker": comp.name, "name": comp.name, "kind": kind,
             "id": str(comp.id), "connected": False, "cable_state": "free",
+            "reservation": None,
             "cable_id": None, "enabled": True, "speed": "", "type": "",
             "status": None, "module": None, "drift": None,
         }
@@ -347,6 +348,7 @@ class FacePortsBulkTests(_TenantBase):
         # The far ends live off the switches: a core, a console server and
         # a PDU whose outlets cord the switches' first PSU.
         self.core = Device.objects.create(tenant=self.tenant, name="core1")
+        self.holder = User.objects.create_user("holder")
         self.console = Device.objects.create(tenant=self.tenant, name="cons1")
         self.pdu = Device.objects.create(tenant=self.tenant, name="pdu1")
 
@@ -374,7 +376,10 @@ class FacePortsBulkTests(_TenantBase):
         self._cable({"interface": ports[0]}, {"interface": uplink}, label=f"C{n}")
         spare = Interface.objects.create(device=self.core, name=f"Te2/{n}")
         self._cable({"interface": ports[1]}, {"interface": spare}, status=self.planned)
-        PortReservation.objects.create(tenant=self.tenant, interface=ports[2])
+        PortReservation.objects.create(
+            tenant=self.tenant, interface=ports[2], note=f"Camera {n}",
+            claimed_by=self.holder,
+        )
         ports[3].mark_connected = True
         ports[3].save(update_fields=["mark_connected"])
         con = ConsolePort.objects.create(device=dev, name="con0")
@@ -400,6 +405,15 @@ class FacePortsBulkTests(_TenantBase):
         resp = self.client.get(f"/api/devices/face-ports/?ids={ids}{query}")
         self.assertEqual(resp.status_code, 200, resp.content)
         return resp.json()
+
+    def test_a_reserved_port_carries_its_note_and_person(self):
+        dev = self._switch(1)
+        body = self._bulk([dev])[str(dev.id)]
+        held = {e["name"]: e["reservation"]
+                for e in body["front"] + body["rear"] if e.get("reservation")}
+        self.assertEqual(list(held), ["Gi1/0/3"])
+        self.assertEqual(
+            (held["Gi1/0/3"]["note"], held["Gi1/0/3"]["claimed_by"]), ("Camera 1", "holder"))
 
     def test_bulk_matches_each_devices_own_face_ports(self):
         devices = [self._switch(n) for n in (1, 2, 3)]

@@ -219,6 +219,7 @@ const ROWS: Row[] = [
   ["cabinet-roles", "Cabinet roles", "DCIM", "/api/cabinet-roles/", { ioType: "cabinetrole" }],
   ["embedded-cabinets", "Cabinets (embedded)", "DCIM", "/api/cabinets/", sub],
   ["interfaces", "Interfaces", "DCIM", "/api/interfaces/", { ioType: "interface" }],
+  ["cable-types", "Cable types", "DCIM", "/api/cable-types/", { ioType: "cabletype" }],
   ["cables", "Cables", "DCIM", "/api/cables/", { ioType: "cable" }],
   ["device-dependencies", "Dependencies", "DCIM", "/api/device-dependencies/", { ioType: "devicedependency" }],
   ["dependency-media", "Dependency media", "DCIM", "/api/dependency-media/", { ioType: "dependencymedium" }],

@@ -2,6 +2,7 @@ import ipaddress
 import os
 import re
 import uuid
+from decimal import Decimal
 
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.postgres.indexes import GinIndex, GistIndex, OpClass
@@ -18,6 +19,7 @@ from core.models import (
     Tenant,
     SettingsRow,
     TimestampedModel,
+    validate_hex_color,
 )
 from core.reserved_ids import stamp
 
@@ -5950,17 +5952,126 @@ class PowerOutlet(TimestampedModel, CustomFieldsMixin, TaggableMixin):
         return f"{self.device.name}:{self.name}"
 
 
+CABLE_LENGTH_UNITS = [
+    ("m", "Meters"), ("cm", "Centimeters"), ("ft", "Feet"), ("in", "Inches"),
+]
+CABLE_DIAMETER_MM = [MinValueValidator(0.1), MaxValueValidator(300)]
+CABLE_BEND_MM = [MinValueValidator(0.1), MaxValueValidator(5000)]
+
+
+class CableType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """A cable model: its maker, medium and sizes, and the lengths and
+    colors it is sold in (:class:`CableTypePart`). A cable of the type takes
+    its medium from it and reads its diameter and bend radius when it has
+    none of its own; color, length and fibres are the cable's own."""
+
+    PROFILES = [("round", "Round"), ("zipcord", "Zip cord"), ("ribbon", "Ribbon")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="cable_types"
+    )
+    manufacturer = models.ForeignKey(
+        Manufacturer, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="cable_types",
+    )
+    name = models.CharField(max_length=255)
+    medium = models.CharField(
+        max_length=64, choices=CABLE_TYPE_CHOICES,
+        help_text="Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.",
+    )
+    outer_diameter_mm = models.FloatField(
+        "outer diameter (mm)", null=True, blank=True, validators=CABLE_DIAMETER_MM,
+        help_text="Outer diameter of the jacket in millimetres.",
+    )
+    min_bend_mm = models.FloatField(
+        "minimum bend radius (mm)", null=True, blank=True, validators=CABLE_BEND_MM,
+        help_text="The tightest curve the installed cable may have, in millimetres.",
+    )
+    fiber_count = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(2048)],
+        help_text="Number of fibres, for a fibre cable.",
+    )
+    profile = models.CharField(
+        max_length=16, choices=PROFILES, blank=True, default="",
+        help_text="The shape across the cable. Empty: as usual for its medium.",
+    )
+    count = models.PositiveSmallIntegerField(
+        "jackets", null=True, blank=True,
+        validators=[MinValueValidator(2), MaxValueValidator(32)],
+        help_text="How many jackets a ribbon has side by side.",
+    )
+    pitch_mm = models.FloatField(
+        "pitch (mm)", null=True, blank=True, validators=CABLE_DIAMETER_MM,
+        help_text="From the middle of one jacket to the next, for a zip cord or ribbon.",
+    )
+    description = models.TextField(blank=True)
+    # Local or global under enhanced site separation, as on ModuleType.
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
+
+    class Meta:
+        unique_together = ("tenant", "name")
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def part_numbers(self) -> str:
+        """Its rows' part numbers, for the search index."""
+        return " ".join(p.part_number for p in self.parts.all() if p.part_number)
+
+
+class CableTypePart(TimestampedModel):
+    """One "Sold in" row of a cable type: a length and a color it can be
+    bought in, with its part number. Written as a list through the type."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    cable_type = models.ForeignKey(
+        CableType, on_delete=models.CASCADE, related_name="parts"
+    )
+    part_number = models.CharField(max_length=128, blank=True, default="")
+    length = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    length_unit = models.CharField(
+        max_length=2, choices=CABLE_LENGTH_UNITS, default="m"
+    )
+    color = models.CharField(
+        max_length=7, blank=True, default="", validators=[validate_hex_color],
+        help_text="Optional 7-char hex - the cable's color.",
+    )
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self) -> str:
+        length = f"{self.length.normalize():f} {self.length_unit}" if self.length else ""
+        return " ".join(x for x in (self.part_number, length, self.color) if x)
+
+
 class Cable(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """A physical cable. It terminates on a set of ports per end (A / B) via
     CableTermination, so it models 1:1, breakout 1:N, and M:N links."""
 
-    LENGTH_UNITS = [
-        ("m", "Meters"), ("cm", "Centimeters"), ("ft", "Feet"), ("in", "Inches"),
-    ]
+    LENGTH_UNITS = CABLE_LENGTH_UNITS
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="cables"
+    )
+    # Its medium (``type``) is the type's while this is set.
+    cable_type = models.ForeignKey(
+        CableType, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cables",
+        help_text="The cable model. It gives the medium, and the diameter and "
+        "bend radius when the cable has none of its own.",
     )
     type = models.CharField(
         max_length=64, blank=True, choices=CABLE_TYPE_CHOICES,
@@ -5988,6 +6099,15 @@ class Cable(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     color = models.CharField(
         max_length=7, blank=True, default="",
         help_text="Optional 7-char hex - the physical cable's color.",
+    )
+    outer_diameter_mm = models.FloatField(
+        "outer diameter (mm)", null=True, blank=True, validators=CABLE_DIAMETER_MM,
+        help_text="Outer diameter in millimetres. Empty: the cable type's.",
+    )
+    min_bend_mm = models.FloatField(
+        "minimum bend radius (mm)", null=True, blank=True, validators=CABLE_BEND_MM,
+        help_text="The tightest curve the installed cable may have, in millimetres. "
+        "Empty: the cable type's.",
     )
     label = models.CharField(
         max_length=255, blank=True, default="",

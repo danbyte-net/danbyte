@@ -87,7 +87,7 @@ export function MaterializeCableDialog({
           <DialogTitle>Create cable from LLDP link</DialogTitle>
           <DialogDescription>
             These devices are LLDP neighbours but aren't cabled in Danbyte. Pick
-            the cable type to record the connection.
+            the medium to record the connection.
           </DialogDescription>
         </DialogHeader>
 
@@ -117,14 +117,14 @@ export function MaterializeCableDialog({
               </div>
             )}
 
-            <Field label="Cable type">
+            <Field label="Medium">
               <Combobox
                 value={type || null}
                 onChange={(v) => setType(v ?? "")}
                 options={choices.cable_types}
-                placeholder="Select a type"
-                searchPlaceholder="Search types…"
-                emptyText="No types."
+                placeholder="Select a medium"
+                searchPlaceholder="Search media…"
+                emptyText="No media."
               />
             </Field>
           </div>

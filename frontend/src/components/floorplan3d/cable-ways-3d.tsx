@@ -11,7 +11,13 @@ import {
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
-import { cordLead, jacketCount, roundCorners } from "@/lib/cord-run"
+import {
+  cordLead,
+  jacketCount,
+  roundCorners,
+  runCable,
+  sizedJacket,
+} from "@/lib/cord-run"
 import type { CordEnd, CordEndStore } from "@/lib/cord-run"
 import { copperColor, fibreColor, fibreGrade } from "@/lib/fibre-colours"
 import type { CableWaysMode } from "@/lib/cable-ways-pref"
@@ -290,10 +296,11 @@ function dirLocal(toLocal: (p: Vec3) => Vec3, at: Vec3, d: Vec3): Vec3 {
 export function wayProfile(
   a: CordEnd | null,
   b: CordEnd | null,
-  toLocal: ((p: Vec3) => Vec3) | undefined
+  toLocal: ((p: Vec3) => Vec3) | undefined,
+  outer?: number | null
 ): WayProfile | null {
-  const c = a?.cable ? a : b?.cable ? b : null
-  if (!c?.cable || !toLocal) return null
+  const c = runCable(a, b, outer)
+  if (!c || !toLocal) return null
   const count = jacketCount(c.cable)
   const k = c.scale / 1000
   return {
@@ -556,11 +563,16 @@ export function rackLoops(
     if (Math.abs(a.at.p[1] - b.at.p[1]) > LOOP_SPAN_M) continue
     const kind = cordKind(cord.type)
     const minBendMm = (a.at.cord ?? b.at.cord)?.cable?.min_bend_mm
-    const profile = wayProfile(a.at.cord, b.at.cord, toLocal)
+    const profile = wayProfile(
+      a.at.cord,
+      b.at.cord,
+      toLocal,
+      cord.outer_diameter_mm
+    )
     const jacket =
       profile ??
       (kind === "fibre"
-        ? FIBRE_JACKET
+        ? sizedJacket(FIBRE_JACKET, cord.outer_diameter_mm)
         : {
             radius: wayDiameterMm(cord.type, cord.outer_diameter_mm) / 2000,
             pitch: 0,
@@ -824,7 +836,12 @@ export function drawnWays({
       run,
       dia: wayDiameterMm(way.type, way.outer_diameter_mm),
       color: wayColor(way, s0.cord ?? f0?.cord ?? null),
-      profile: wayProfile(s0.cord, f0?.cord ?? null, toLocal),
+      profile: wayProfile(
+        s0.cord,
+        f0?.cord ?? null,
+        toLocal,
+        way.outer_diameter_mm
+      ),
       faces: [endFace(s0), f0 ? endFace(f0) : null],
     })
   }

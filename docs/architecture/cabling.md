@@ -14,6 +14,22 @@ A `CableTermination` points at exactly one port. `cable_points.py` has the list 
 - Cables from before a rule can still be read and changed. The check is made when the ports of an end change.
 - When the last port of an end is deleted, the cable goes too. A cable with one end says nothing.
 
+## Cable types {#cable-types}
+
+`cable_types.py`. A `CableType` has its rows in `CableTypePart`.
+
+| On the cable | | Why |
+|---|---|---|
+| `type` | Written from the type's `medium`, also when that changes | Topology, 3D, ports and exports all read this column. One join less in each, and a cable without a type works the same |
+| `outer_diameter_mm`, `min_bend_mm` | Null means that of the type | A correction on the type then reaches all its cables, and one that differs keeps its own |
+| `color`, `length`, `fiber_count` | Copied when the type is picked | They are facts about this cable. The strands of a cable are rows, so that its count can't change from elsewhere |
+
+- The word on screen for `type` is Medium. The name in the API, imports and exports stayed `type`.
+- A type is `PROTECT`ed by its cables. A type with counted fibre cables can't become copper.
+- The search matches every word against each column in SQL, so that it doesn't matter how many rows there are. Color names are ranges of color, because a hex value is all that is stored. A number alone is a length, or a whole number in a name or part number, so that `2` doesn't find `Cat6 25`.
+- A diameter is the cable's own, else its type's, else that of the 3D cord, else the usual one for the medium. `cable_types.sizes` says it for the page, `cord-run.ts` `sizedCable` for the 3D views.
+- "Last used" is read from the newest cables, and isn't stored.
+
 ## Going through a device
 
 | From | To | |

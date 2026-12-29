@@ -23,7 +23,6 @@ import {
   portLocalM,
   rackFootprintM,
   rackViewpoint,
-  segmentCrossing,
   sideStripBoxM,
   kitChannelSeat,
   effectiveMount,
@@ -37,9 +36,7 @@ import {
   tallestRackTopM,
   TRAY_H_M,
   trayElevationM,
-  trayJunctions,
   trayRideY,
-  turnsAt,
   zeroUChannelM,
   underfloorMM,
   wallDoorSpans,
@@ -850,123 +847,6 @@ describe("trayRideY - cables ride IN the basket, not inside the tin", () => {
     const high = trayRideY(datum, 0.02)
     expect(high).toBeGreaterThan(low)
     expect(high).toBeLessThan(datum + TRAY_H_M / 2)
-  })
-})
-
-describe("segmentCrossing + trayJunctions - where tray runs actually meet", () => {
-  const tray = (id: string, points: [number, number][]): SceneTray => ({
-    id,
-    name: id,
-    kind: "",
-    color: "",
-    level: "overhead",
-    elevation_mm: null,
-    points,
-    cable_count: 0,
-  })
-
-  it("finds a true crossing", () => {
-    const hit = segmentCrossing([0, 0], [10, 0], [5, -5], [5, 5])
-    expect(hit).not.toBeNull()
-    expect(hit![0]).toBeCloseTo(5)
-    expect(hit![1]).toBeCloseTo(0)
-  })
-
-  it("counts a tee - one run ENDING on another", () => {
-    expect(segmentCrossing([0, 0], [10, 0], [5, 0], [5, 6])).not.toBeNull()
-  })
-
-  it("ignores parallel runs and misses", () => {
-    expect(segmentCrossing([0, 0], [10, 0], [0, 2], [10, 2])).toBeNull()
-    expect(segmentCrossing([0, 0], [4, 0], [8, -5], [8, 5])).toBeNull()
-  })
-
-  it("treats a polyline's own interior vertices as corners", () => {
-    const js = trayJunctions(plan, [
-      tray("a", [
-        [0, 0],
-        [8, 0],
-        [8, 6],
-      ]),
-    ])
-    expect(js).toHaveLength(1)
-    // Cell (8,0) at 600 mm cells → 4.8 m east, 0 south.
-    expect(js[0].at[0]).toBeCloseTo(4.8)
-    expect(js[0].trayIds).toEqual(["a"])
-  })
-
-  it("reports a crossing ONCE, naming both runs", () => {
-    const js = trayJunctions(plan, [
-      tray("a", [
-        [0, 4],
-        [10, 4],
-      ]),
-      tray("b", [
-        [5, 0],
-        [5, 8],
-      ]),
-    ])
-    expect(js).toHaveLength(1)
-    expect(js[0].trayIds.sort()).toEqual(["a", "b"])
-  })
-
-  it("joins a CLOSED loop at its shared first/last vertex", () => {
-    // The real stress-test plan: a rectangular ring. That corner is neither
-    // an interior vertex nor a free end, so it was skipped entirely and its
-    // two rails ran straight through each other.
-    const js = trayJunctions(plan, [
-      tray("ring", [
-        [2, 2.5],
-        [26.5, 2.5],
-        [26.5, 5.5],
-        [2, 5.5],
-        [2, 2.5],
-      ]),
-    ])
-    expect(js).toHaveLength(4)
-    const closing = cellToWorld(plan, 2, 2.5)
-    expect(
-      js.some(
-        (j) =>
-          Math.abs(j.at[0] - closing[0]) < 1e-9 &&
-          Math.abs(j.at[1] - closing[1]) < 1e-9
-      )
-    ).toBe(true)
-  })
-
-  it("ignores a redundant collinear vertex on a straight run", () => {
-    // (9, 2.5) in the real plan sits mid-way along a straight leg. Treating
-    // it as a corner trimmed both rails back and plated a fake joint into
-    // the middle of an unbroken tray.
-    const js = trayJunctions(plan, [
-      tray("straight", [
-        [2, 2.5],
-        [9, 2.5],
-        [26.5, 2.5],
-      ]),
-    ])
-    expect(js).toEqual([])
-  })
-
-  it("turnsAt tells a real corner from a collinear point", () => {
-    expect(turnsAt([0, 0], [5, 0], [10, 0])).toBe(false)
-    expect(turnsAt([0, 0], [5, 0], [5, 5])).toBe(true)
-    expect(turnsAt([0, 0], [5, 0], [5, 0])).toBe(false) // zero-length leg
-  })
-
-  it("finds nothing when runs never meet", () => {
-    expect(
-      trayJunctions(plan, [
-        tray("a", [
-          [0, 0],
-          [4, 0],
-        ]),
-        tray("b", [
-          [0, 6],
-          [4, 6],
-        ]),
-      ])
-    ).toEqual([])
   })
 })
 

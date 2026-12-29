@@ -115,10 +115,10 @@ export function unpackLoops(
 ): Map<string, LoopPoints> {
   const out = new Map<string, LoopPoints>()
   order.forEach((t, c) => {
-    const from = input.starts[c]
-    const pieces = input.starts[c + 1] - from - 1
+    const first = input.starts[c]
+    const pieces = input.starts[c + 1] - first - 1
     const by = (q: number, k: number) => {
-      const i = (from + Math.max(0, Math.min(pieces, q))) * 3 + k
+      const i = (first + Math.max(0, Math.min(pieces, q))) * 3 + k
       return settled[i] - input.points[i]
     }
     let most = 0
@@ -216,40 +216,46 @@ class Settler {
 /** How many settled states a view keeps (a filter there and back). */
 const KEEP = 4
 
+interface Settled {
+  /** The points that moved, per state of the view, by cable. */
+  states: ReadonlyMap<string, ReadonlyMap<string, LoopPoints>>
+  /** The last settled points, with the cord they were for. */
+  last: ReadonlyMap<string, { sign: string; points: LoopPoints }>
+}
+const NONE: Settled = { states: new Map(), last: new Map() }
+
 export function useSettledLoops(
   placed: readonly LoopTube[],
-  bounds: SettleBounds
+  { side, door }: SettleBounds
 ): readonly LoopTube[] {
-  const { side, door } = bounds
   // The same cords again (a refetch) are the same loops.
   const signs = placed.map(signature)
-  const key = `${signs.length}:${idHash(signs.join("|"))}:${side}:${door}`
-  const tubes = useMemo(() => placed, [key])
-  const cache = useRef(new Map<string, ReadonlyMap<string, LoopPoints>>())
-  /** The last settled points, with the cord they were for. */
-  const last = useRef(new Map<string, { sign: string; points: LoopPoints }>())
+  const now = `${signs.length}:${idHash(signs.join("|"))}:${side}:${door}`
+  const [view, setView] = useState({ key: now, tubes: placed })
+  if (view.key !== now) setView({ key: now, tubes: placed })
+  const { key, tubes } = view
+  const [settled, setSettled] = useState(NONE)
+  const done = settled.states.has(key)
   const settler = useRef<Settler | null>(null)
-  const [ready, setReady] = useState<string | null>(null)
   useEffect(() => {
-    if (tubes.length < 2 || tubes.length > SETTLE_MAX) return
-    if (cache.current.has(key)) return
+    if (done || tubes.length < 2 || tubes.length > SETTLE_MAX) return
     const pack = packLoops(tubes, { side, door })
     settler.current ??= new Settler()
     settler.current.run(pack.input, (points) => {
       if (!points) return
-      const c = cache.current
       const got = unpackLoops(pack, points)
-      c.set(key, got)
-      if (c.size > KEEP) c.delete([...c.keys()][0])
-      last.current = new Map(
+      const last = new Map(
         tubes.map((t) => [
           t.cableId,
           { sign: signature(t), points: got.get(t.cableId) ?? t.points },
         ])
       )
-      setReady(key)
+      setSettled((s) => ({
+        states: new Map([...s.states, [key, got] as const].slice(-KEEP)),
+        last,
+      }))
     })
-  }, [tubes, key, side, door])
+  }, [tubes, key, done, side, door])
   useEffect(
     () => () => {
       settler.current?.end()
@@ -258,10 +264,10 @@ export function useSettledLoops(
     []
   )
   return useMemo(() => {
-    const got = cache.current.get(key)
+    const got = settled.states.get(key)
     return tubes.map((t) => {
       // Until the new ones have settled, the others stay where they were.
-      const was = last.current.get(t.cableId)
+      const was = settled.last.get(t.cableId)
       const points = got
         ? got.get(t.cableId)
         : was?.sign === signature(t)
@@ -269,6 +275,5 @@ export function useSettledLoops(
           : undefined
       return points ? { ...t, points } : t
     })
-    // `ready` stands for what `cache` holds.
-  }, [tubes, key, ready])
+  }, [tubes, key, settled])
 }

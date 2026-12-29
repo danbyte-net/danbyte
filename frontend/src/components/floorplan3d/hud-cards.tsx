@@ -284,6 +284,8 @@ export function PortHud({
   // Hardware markers (inventory items) resolve with a status, never a
   // termination kind - the card shows part health, not cabling.
   const hardware = !!fp?.id && !bay && fp.kind === null
+  // The hold on a port without a cable. A marked-as-connected port outranks it.
+  const held = isReserved(fp) ? fp?.reservation : null
   // State chip, tinted like every other badge (bg = color at ~15%, text =
   // color). Hardware wears its status colour; bays their occupancy; ports
   // their cabling state.
@@ -343,6 +345,8 @@ export function PortHud({
           )}
         {row("Position", position)}
         {fp?.speed && row("Speed", <span className="num">{fp.speed}</span>)}
+        {held?.note && row("Note", held.note)}
+        {held?.claimed_by && row("Reserved by", held.claimed_by)}
         {bay &&
           row(
             "Module",
@@ -367,8 +371,8 @@ export function PortHud({
           <span className="min-w-0 flex-1 break-words">
             {fp.drift}
             <span className="mt-0.5 block text-muted-foreground">
-              Review it on the device's SNMP tab - nothing changes until
-              you accept it.
+              Review it on the device's SNMP tab - nothing changes until you
+              accept it.
             </span>
           </span>
         </div>

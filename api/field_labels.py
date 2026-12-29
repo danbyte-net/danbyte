@@ -20,6 +20,7 @@ LABEL_OVERRIDES: dict[tuple[str, str], str] = {
     ("api.interface", "poe_type"): "PoE type",
     ("api.interface", "vlan"): "Untagged VLAN",
     ("api.vminterface", "vlan"): "Untagged VLAN",
+    ("api.cable", "type"): "Medium",
     ("api.rack", "desc_units"): "Descending units",
     ("api.racktype", "desc_units"): "Descending units",
 }

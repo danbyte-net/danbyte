@@ -111,8 +111,8 @@ KINDS: dict[str, dict[str, str]] = {
         "enabled": "bool", "mtu": "int", "mgmt_only": "bool",
     },
     "cable": {
-        "a": "end", "b": "end", "type": "str", "status": "catalog:status",
-        "color": "str", "length": "num", "length_unit": "str", "label": "str",
+        "a": "end", "b": "end", "cable_type": "catalog:cabletype", "type": "str",
+        "status": "catalog:status", "color": "str", "length": "num", "length_unit": "str", "label": "str",
         "description": "str",
     },
     "vlan": {

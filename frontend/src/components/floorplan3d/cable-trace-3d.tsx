@@ -867,7 +867,10 @@ function usePutTraced(
  * takes, A to B, at the cable's width (its cord's jackets side by side
  * where a cord is drawn). */
 export function runTracePart(
-  cp: Pick<FloorPlanCablePath, "id" | "type" | "a_points" | "b_points">,
+  cp: Pick<
+    FloorPlanCablePath,
+    "id" | "type" | "outer_diameter_mm" | "a_points" | "b_points"
+  >,
   run: CableRun,
   scale = 1
 ): TracePart {
@@ -879,9 +882,9 @@ export function runTracePart(
   const points = path
     .getSpacedPoints(segments)
     .map((p) => [p.x, p.y, p.z] as Vec3)
-  const pr = runProfile(run, scale)
+  const pr = runProfile(run, scale, cp.outer_diameter_mm)
   const radius = !pr
-    ? cableRadiusM(cp.type) * scale
+    ? cableRadiusM(cp.type, cp.outer_diameter_mm) * scale
     : pr.kind === "round"
       ? pr.radius
       : pr.radius + (pr.pitch * (pr.count - 1)) / 2
@@ -1015,8 +1018,8 @@ export function CablesLayer({
               key={cp.id}
               points={run.points}
               color={runColor(cp, run)}
-              radius={cableRadiusM(cp.type) * scale}
-              profile={runProfile(run, scale)}
+              radius={cableRadiusM(cp.type, cp.outer_diameter_mm) * scale}
+              profile={runProfile(run, scale, cp.outer_diameter_mm)}
               xray={xray}
               dim={dim}
               onClick={() => onSelect(cp.id)}
@@ -1136,8 +1139,12 @@ function CableTube({
 export type RunProfile =
   { kind: "round"; radius: number } | ({ kind: "jackets" } & JacketsProfile)
 
-export function runProfile(run: CableRun, scale = 1): RunProfile | null {
-  const drawn = runCable(run.a, run.b)
+export function runProfile(
+  run: CableRun,
+  scale = 1,
+  outer?: number | null
+): RunProfile | null {
+  const drawn = runCable(run.a, run.b, outer)
   if (!drawn) return null
   const k = (drawn.scale * scale) / 1000
   const radius = (drawn.cable.jacket_mm / 2) * k

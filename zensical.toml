@@ -108,6 +108,7 @@ nav = [
         { "Photos and panels" = "dcim/device-catalog/panel.md" },
         { "3D models" = "dcim/device-catalog/3d.md" },
       ] },
+      { "Cable types" = "dcim/cable-types.md" },
       { "Pluggables" = "dcim/pluggables.md" },
       { "Device library" = [
         "dcim/model-packs.md",

@@ -178,6 +178,9 @@ import { Route as CabinetTypesNewRouteImport } from './routes/cabinet-types.new'
 import { Route as CabinetsIndexRouteImport } from './routes/cabinets.index'
 import { Route as CabinetsIdRouteImport } from './routes/cabinets.$id'
 import { Route as CabinetsNewRouteImport } from './routes/cabinets.new'
+import { Route as CableTypesIndexRouteImport } from './routes/cable-types.index'
+import { Route as CableTypesIdRouteImport } from './routes/cable-types.$id'
+import { Route as CableTypesNewRouteImport } from './routes/cable-types.new'
 import { Route as CablesIndexRouteImport } from './routes/cables.index'
 import { Route as CablesIdRouteImport } from './routes/cables.$id'
 import { Route as CablesNewRouteImport } from './routes/cables.new'
@@ -586,6 +589,7 @@ import { Route as BlueprintsIdEditRouteImport } from './routes/blueprints.$id_.e
 import { Route as CabinetRolesIdEditRouteImport } from './routes/cabinet-roles.$id_.edit'
 import { Route as CabinetTypesIdEditRouteImport } from './routes/cabinet-types.$id_.edit'
 import { Route as CabinetsIdEditRouteImport } from './routes/cabinets.$id_.edit'
+import { Route as CableTypesIdEditRouteImport } from './routes/cable-types.$id_.edit'
 import { Route as CablesIdEditRouteImport } from './routes/cables.$id_.edit'
 import { Route as ChannelsIdEditRouteImport } from './routes/channels.$id_.edit'
 import { Route as CircuitTypesIdEditRouteImport } from './routes/circuit-types.$id_.edit'
@@ -1551,6 +1555,21 @@ const CabinetsIdRoute = CabinetsIdRouteImport.update({
 const CabinetsNewRoute = CabinetsNewRouteImport.update({
   id: '/cabinets/new',
   path: '/cabinets/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTypesIndexRoute = CableTypesIndexRouteImport.update({
+  id: '/cable-types/',
+  path: '/cable-types/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTypesIdRoute = CableTypesIdRouteImport.update({
+  id: '/cable-types/$id',
+  path: '/cable-types/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTypesNewRoute = CableTypesNewRouteImport.update({
+  id: '/cable-types/new',
+  path: '/cable-types/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CablesIndexRoute = CablesIndexRouteImport.update({
@@ -3596,6 +3615,11 @@ const CabinetsIdEditRoute = CabinetsIdEditRouteImport.update({
   path: '/cabinets/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CableTypesIdEditRoute = CableTypesIdEditRouteImport.update({
+  id: '/cable-types/$id_/edit',
+  path: '/cable-types/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CablesIdEditRoute = CablesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -4359,6 +4383,8 @@ export interface FileRoutesByFullPath {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-types/$id': typeof CableTypesIdRoute
+  '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
   '/catalyst/$id': typeof CatalystIdRoute
@@ -4638,6 +4664,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
   '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
@@ -4783,6 +4810,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
+  '/cable-types/$id/edit': typeof CableTypesIdEditRoute
   '/cables/$id/edit': typeof CablesIdEditRoute
   '/channels/$id/edit': typeof ChannelsIdEditRoute
   '/circuit-types/$id/edit': typeof CircuitTypesIdEditRoute
@@ -4971,6 +4999,8 @@ export interface FileRoutesByTo {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-types/$id': typeof CableTypesIdRoute
+  '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
   '/catalyst/$id': typeof CatalystIdRoute
@@ -5250,6 +5280,7 @@ export interface FileRoutesByTo {
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
+  '/cable-types': typeof CableTypesIndexRoute
   '/cables': typeof CablesIndexRoute
   '/catalyst': typeof CatalystIndexRoute
   '/certificate-issuers': typeof CertificateIssuersIndexRoute
@@ -5395,6 +5426,7 @@ export interface FileRoutesByTo {
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
+  '/cable-types/$id/edit': typeof CableTypesIdEditRoute
   '/cables/$id/edit': typeof CablesIdEditRoute
   '/channels/$id/edit': typeof ChannelsIdEditRoute
   '/circuit-types/$id/edit': typeof CircuitTypesIdEditRoute
@@ -5671,6 +5703,8 @@ export interface FileRoutesById {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-types/$id': typeof CableTypesIdRoute
+  '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
   '/catalyst/$id': typeof CatalystIdRoute
@@ -5950,6 +5984,7 @@ export interface FileRoutesById {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
   '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
@@ -6095,6 +6130,7 @@ export interface FileRoutesById {
   '/cabinet-roles/$id_/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id_/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id_/edit': typeof CabinetsIdEditRoute
+  '/cable-types/$id_/edit': typeof CableTypesIdEditRoute
   '/cables/$id_/edit': typeof CablesIdEditRoute
   '/channels/$id_/edit': typeof ChannelsIdEditRoute
   '/circuit-types/$id_/edit': typeof CircuitTypesIdEditRoute
@@ -6372,6 +6408,8 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-types/$id'
+    | '/cable-types/new'
     | '/cables/$id'
     | '/cables/new'
     | '/catalyst/$id'
@@ -6651,6 +6689,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-types/'
     | '/cables/'
     | '/catalyst/'
     | '/certificate-issuers/'
@@ -6796,6 +6835,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
+    | '/cable-types/$id/edit'
     | '/cables/$id/edit'
     | '/channels/$id/edit'
     | '/circuit-types/$id/edit'
@@ -6984,6 +7024,8 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-types/$id'
+    | '/cable-types/new'
     | '/cables/$id'
     | '/cables/new'
     | '/catalyst/$id'
@@ -7263,6 +7305,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
+    | '/cable-types'
     | '/cables'
     | '/catalyst'
     | '/certificate-issuers'
@@ -7408,6 +7451,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
+    | '/cable-types/$id/edit'
     | '/cables/$id/edit'
     | '/channels/$id/edit'
     | '/circuit-types/$id/edit'
@@ -7683,6 +7727,8 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-types/$id'
+    | '/cable-types/new'
     | '/cables/$id'
     | '/cables/new'
     | '/catalyst/$id'
@@ -7962,6 +8008,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-types/'
     | '/cables/'
     | '/catalyst/'
     | '/certificate-issuers/'
@@ -8107,6 +8154,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id_/edit'
     | '/cabinet-types/$id_/edit'
     | '/cabinets/$id_/edit'
+    | '/cable-types/$id_/edit'
     | '/cables/$id_/edit'
     | '/channels/$id_/edit'
     | '/circuit-types/$id_/edit'
@@ -8366,6 +8414,8 @@ export interface RootRouteChildren {
   CabinetTypesNewRoute: typeof CabinetTypesNewRoute
   CabinetsIdRoute: typeof CabinetsIdRoute
   CabinetsNewRoute: typeof CabinetsNewRoute
+  CableTypesIdRoute: typeof CableTypesIdRoute
+  CableTypesNewRoute: typeof CableTypesNewRoute
   CatalystIdRoute: typeof CatalystIdRoute
   CertificateRequestsIdRoute: typeof CertificateRequestsIdRoute
   CertificatesIdRoute: typeof CertificatesIdRoute
@@ -8446,6 +8496,7 @@ export interface RootRouteChildren {
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
+  CableTypesIndexRoute: typeof CableTypesIndexRoute
   CatalystIndexRoute: typeof CatalystIndexRoute
   CertificateIssuersIndexRoute: typeof CertificateIssuersIndexRoute
   CertificateRequestsIndexRoute: typeof CertificateRequestsIndexRoute
@@ -8504,6 +8555,7 @@ export interface RootRouteChildren {
   CabinetRolesIdEditRoute: typeof CabinetRolesIdEditRoute
   CabinetTypesIdEditRoute: typeof CabinetTypesIdEditRoute
   CabinetsIdEditRoute: typeof CabinetsIdEditRoute
+  CableTypesIdEditRoute: typeof CableTypesIdEditRoute
   ChannelsIdEditRoute: typeof ChannelsIdEditRoute
   ClusterGroupsIdEditRoute: typeof ClusterGroupsIdEditRoute
   ClusterTypesIdEditRoute: typeof ClusterTypesIdEditRoute
@@ -9727,6 +9779,27 @@ declare module '@tanstack/react-router' {
       path: '/cabinets/new'
       fullPath: '/cabinets/new'
       preLoaderRoute: typeof CabinetsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-types/': {
+      id: '/cable-types/'
+      path: '/cable-types'
+      fullPath: '/cable-types/'
+      preLoaderRoute: typeof CableTypesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-types/$id': {
+      id: '/cable-types/$id'
+      path: '/cable-types/$id'
+      fullPath: '/cable-types/$id'
+      preLoaderRoute: typeof CableTypesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-types/new': {
+      id: '/cable-types/new'
+      path: '/cable-types/new'
+      fullPath: '/cable-types/new'
+      preLoaderRoute: typeof CableTypesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cables/': {
@@ -12585,6 +12658,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CabinetsIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cable-types/$id_/edit': {
+      id: '/cable-types/$id_/edit'
+      path: '/cable-types/$id/edit'
+      fullPath: '/cable-types/$id/edit'
+      preLoaderRoute: typeof CableTypesIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cables/$id_/edit': {
       id: '/cables/$id_/edit'
       path: '/$id/edit'
@@ -15177,6 +15257,8 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetTypesNewRoute: CabinetTypesNewRoute,
   CabinetsIdRoute: CabinetsIdRoute,
   CabinetsNewRoute: CabinetsNewRoute,
+  CableTypesIdRoute: CableTypesIdRoute,
+  CableTypesNewRoute: CableTypesNewRoute,
   CatalystIdRoute: CatalystIdRoute,
   CertificateRequestsIdRoute: CertificateRequestsIdRoute,
   CertificatesIdRoute: CertificatesIdRoute,
@@ -15257,6 +15339,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
+  CableTypesIndexRoute: CableTypesIndexRoute,
   CatalystIndexRoute: CatalystIndexRoute,
   CertificateIssuersIndexRoute: CertificateIssuersIndexRoute,
   CertificateRequestsIndexRoute: CertificateRequestsIndexRoute,
@@ -15315,6 +15398,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIdEditRoute: CabinetRolesIdEditRoute,
   CabinetTypesIdEditRoute: CabinetTypesIdEditRoute,
   CabinetsIdEditRoute: CabinetsIdEditRoute,
+  CableTypesIdEditRoute: CableTypesIdEditRoute,
   ChannelsIdEditRoute: ChannelsIdEditRoute,
   ClusterGroupsIdEditRoute: ClusterGroupsIdEditRoute,
   ClusterTypesIdEditRoute: ClusterTypesIdEditRoute,

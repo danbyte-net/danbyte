@@ -38,7 +38,9 @@ _LABEL = {
 }
 
 
-def _label(field: str) -> str:
+def _label(field: str, kind: str = "") -> str:
+    if (kind, field) == ("cable", "type"):
+        return "Medium"
     return _LABEL.get(field) or field.replace("_", " ").capitalize()
 
 
@@ -171,7 +173,7 @@ def _compare(step, obj, made, lookup, viewable) -> list[dict]:
             else:
                 same = (live if live is not None else "") == want or _text(live) == _text(want)
         if not same:
-            changes.append({"field": fname, "label": _label(fname),
+            changes.append({"field": fname, "label": _label(fname, kind),
                             "expected": expected, "actual": actual})
     return changes
 

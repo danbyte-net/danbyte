@@ -8513,6 +8513,364 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/cable-types/:
+    get:
+      operationId: cable_types_list
+      description: |-
+        Cable types (#644) - local or global under enhanced site separation,
+        as device types are.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - cable-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCableTypeList'
+          description: ''
+    post:
+      operationId: cable_types_create
+      description: |-
+        Cable types (#644) - local or global under enhanced site separation,
+        as device types are.
+      tags:
+      - cable-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+  /api/cable-types/{id}/:
+    get:
+      operationId: cable_types_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+    put:
+      operationId: cable_types_update
+      description: |-
+        Cable types (#644) - local or global under enhanced site separation,
+        as device types are.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+    patch:
+      operationId: cable_types_partial_update
+      description: |-
+        Cable types (#644) - local or global under enhanced site separation,
+        as device types are.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCableTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCableTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCableTypeRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+    delete:
+      operationId: cable_types_destroy
+      description: |-
+        Cable types (#644) - local or global under enhanced site separation,
+        as device types are.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/cable-types/{id}/assign-site/:
+    post:
+      operationId: cable_types_assign_site_create
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+  /api/cable-types/{id}/promote/:
+    post:
+      operationId: cable_types_promote_create
+      description: Make a site-local catalog entry global (owning_site → NULL).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      tags:
+      - cable-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableType'
+          description: ''
+  /api/cable-types/{id}/used-elsewhere/:
+    get:
+      operationId: cable_types_used_elsewhere_retrieve
+      description: |-
+        What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more.
+      summary: Who uses this entry at other sites than one
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cable type.
+        required: true
+      - in: query
+        name: site
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - cable-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/cable-types/search/:
+    get:
+      operationId: cable_types_search_retrieve
+      description: |-
+        The choices for one search text, best first: ``{results: [{id,
+        cable_type: {id, name}, label, manufacturer, part_number, medium,
+        color, length, length_unit, fiber_count, recent}]}`` - one for each
+        "Sold in" row and one for each type itself. ``recent`` marks what the
+        newest cables use (api.cable_types).
+      summary: Find a cable type, color and length at once
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: At most 100, 50 without.
+      - in: query
+        name: port
+        schema:
+          type: array
+          items:
+            type: string
+        description: A port of the cable, as interface:<id>. With one or more, only
+          the types a cable between them may have.
+      - in: query
+        name: q
+        schema:
+          type: string
+        description: 'Name, maker, part number, medium, color and length in any order:
+          cat6a blue 2'
+      - in: query
+        name: usable_at
+        schema:
+          type: string
+          format: uuid
+        description: Only what a cable at this site may have.
+      tags:
+      - cable-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/cable-ways/:
     get:
       operationId: cable_ways_list
@@ -9045,9 +9403,8 @@ paths:
     delete:
       operationId: cables_destroy
       description: |-
-        Server paging, sorting and facets for a list (see the module doc).
-        The viewset sets ``table_spec`` and, for the slim row, a
-        ``table_queryset(qs, include)`` hook that trims its base.
+        A single delete refuses what the bulk delete keeps, with the
+        same reason: 409 ``{"detail": "In use: 2 BGP sessions."}``.
       parameters:
       - in: path
         name: id
@@ -9301,6 +9658,84 @@ paths:
         answers 400 with ``cables``: one error object per item, in order
         (``{}`` for an item that was fine). Success answers 201 with
         ``{created, results}``.
+      tags:
+      - cables
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cable'
+          description: ''
+  /api/cables/bulk-delete/:
+    post:
+      operationId: cables_bulk_delete_create
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
+      tags:
+      - cables
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cable'
+          description: ''
+  /api/cables/bulk-edit-fields/:
+    get:
+      operationId: cables_bulk_edit_fields_retrieve
+      description: |-
+        The bulk-edit dialog's fields, described as
+        ``/api/editable-fields/`` describes a field.
+      tags:
+      - cables
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cable'
+          description: ''
+  /api/cables/bulk-update/:
+    post:
+      operationId: cables_bulk_update_create
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - cables
       requestBody:
@@ -116324,8 +116759,13 @@ components:
           description: Free-form physical label (matches NetBox's cable label) - what's
             printed on the cable's tag.
           maxLength: 255
+        cable_type:
+          allOf:
+          - $ref: '#/components/schemas/CableTypeMini'
+          readOnly: true
         type:
           type: string
+          description: The medium, e.g. cat6a. With a cable type set it is the type's.
         type_display:
           type: string
           readOnly: true
@@ -116351,6 +116791,31 @@ components:
           type: string
           description: Optional 7-char hex - the physical cable's color.
           maxLength: 7
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: 'Outer diameter in millimetres. Empty: the cable type''s.'
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: 'The tightest curve the installed cable may have, in millimetres.
+            Empty: the cable type''s.'
+        sizes:
+          type: object
+          additionalProperties: {}
+          description: |-
+            The diameter and bend radius in use and where each is from:
+            ``{outer_diameter_mm: {value, source}, min_bend_mm: {value,
+            source}}``, ``source`` one of cable, type, cord or null.
+          readOnly: true
         description:
           type: string
         fiber_count:
@@ -116414,12 +116879,14 @@ components:
       - auto_chassis
       - auto_source
       - b_terminations
+      - cable_type
       - created_at
       - id
       - is_fiber
       - length_source
       - numid
       - permissions
+      - sizes
       - status
       - tags
       - type_display
@@ -116491,7 +116958,7 @@ components:
             * `power` - Power
             * `usb` - USB
           oneOf:
-          - $ref: '#/components/schemas/CableMiniTypeEnum'
+          - $ref: '#/components/schemas/Type031Enum'
           - $ref: '#/components/schemas/BlankEnum'
         color:
           type: string
@@ -116505,80 +116972,6 @@ components:
       - id
       - numid
       - status
-    CableMiniTypeEnum:
-      enum:
-      - cat3
-      - cat5
-      - cat5e
-      - cat6
-      - cat6a
-      - cat7
-      - cat7a
-      - cat8
-      - mrj21-trunk
-      - dac-active
-      - dac-passive
-      - coaxial
-      - rg-6
-      - rg-8
-      - rg-11
-      - rg-59
-      - rg-62
-      - rg-213
-      - lmr-100
-      - lmr-200
-      - lmr-400
-      - mmf
-      - mmf-om1
-      - mmf-om2
-      - mmf-om3
-      - mmf-om4
-      - mmf-om5
-      - smf
-      - smf-os1
-      - smf-os2
-      - aoc
-      - stack
-      - stack-power
-      - power
-      - usb
-      type: string
-      description: |-
-        * `cat3` - CAT3
-        * `cat5` - CAT5
-        * `cat5e` - CAT5e
-        * `cat6` - CAT6
-        * `cat6a` - CAT6a
-        * `cat7` - CAT7
-        * `cat7a` - CAT7a
-        * `cat8` - CAT8
-        * `mrj21-trunk` - MRJ21 Trunk
-        * `dac-active` - Direct Attach Copper (Active)
-        * `dac-passive` - Direct Attach Copper (Passive)
-        * `coaxial` - Coaxial
-        * `rg-6` - RG-6
-        * `rg-8` - RG-8
-        * `rg-11` - RG-11
-        * `rg-59` - RG-59
-        * `rg-62` - RG-62
-        * `rg-213` - RG-213
-        * `lmr-100` - LMR-100
-        * `lmr-200` - LMR-200
-        * `lmr-400` - LMR-400
-        * `mmf` - Multimode Fiber
-        * `mmf-om1` - Multimode Fiber (OM1)
-        * `mmf-om2` - Multimode Fiber (OM2)
-        * `mmf-om3` - Multimode Fiber (OM3)
-        * `mmf-om4` - Multimode Fiber (OM4)
-        * `mmf-om5` - Multimode Fiber (OM5)
-        * `smf` - Single-mode Fiber
-        * `smf-os1` - Single-mode Fiber (OS1)
-        * `smf-os2` - Single-mode Fiber (OS2)
-        * `aoc` - Active Optical Cabling (AOC)
-        * `stack` - Stack cable
-        * `stack-power` - StackPower cable
-        * `power` - Power
-        * `usb` - USB
     CableRequest:
       type: object
       description: |-
@@ -116593,8 +116986,14 @@ components:
           description: Free-form physical label (matches NetBox's cable label) - what's
             printed on the cable's tag.
           maxLength: 255
+        cable_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
         type:
           type: string
+          description: The medium, e.g. cat6a. With a cable type set it is the type's.
         status_id:
           type: string
           format: uuid
@@ -116613,6 +117012,23 @@ components:
           type: string
           description: Optional 7-char hex - the physical cable's color.
           maxLength: 7
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: 'Outer diameter in millimetres. Empty: the cable type''s.'
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: 'The tightest curve the installed cable may have, in millimetres.
+            Empty: the cable type''s.'
         description:
           type: string
         fiber_count:
@@ -116725,6 +117141,484 @@ components:
             writeOnly: true
           writeOnly: true
       required:
+      - name
+    CableType:
+      type: object
+      description: |-
+        A cable type with its "Sold in" rows (``parts``), written as one
+        list: the rows sent are the rows it has. See :mod:`api.cable_types`.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        name:
+          type: string
+          maxLength: 255
+        manufacturer:
+          allOf:
+          - $ref: '#/components/schemas/ManufacturerMini'
+          readOnly: true
+        medium:
+          allOf:
+          - $ref: '#/components/schemas/MediumEnum'
+          description: |-
+            Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.
+
+            * `cat3` - CAT3
+            * `cat5` - CAT5
+            * `cat5e` - CAT5e
+            * `cat6` - CAT6
+            * `cat6a` - CAT6a
+            * `cat7` - CAT7
+            * `cat7a` - CAT7a
+            * `cat8` - CAT8
+            * `mrj21-trunk` - MRJ21 Trunk
+            * `dac-active` - Direct Attach Copper (Active)
+            * `dac-passive` - Direct Attach Copper (Passive)
+            * `coaxial` - Coaxial
+            * `rg-6` - RG-6
+            * `rg-8` - RG-8
+            * `rg-11` - RG-11
+            * `rg-59` - RG-59
+            * `rg-62` - RG-62
+            * `rg-213` - RG-213
+            * `lmr-100` - LMR-100
+            * `lmr-200` - LMR-200
+            * `lmr-400` - LMR-400
+            * `mmf` - Multimode Fiber
+            * `mmf-om1` - Multimode Fiber (OM1)
+            * `mmf-om2` - Multimode Fiber (OM2)
+            * `mmf-om3` - Multimode Fiber (OM3)
+            * `mmf-om4` - Multimode Fiber (OM4)
+            * `mmf-om5` - Multimode Fiber (OM5)
+            * `smf` - Single-mode Fiber
+            * `smf-os1` - Single-mode Fiber (OS1)
+            * `smf-os2` - Single-mode Fiber (OS2)
+            * `aoc` - Active Optical Cabling (AOC)
+            * `stack` - Stack cable
+            * `stack-power` - StackPower cable
+            * `power` - Power
+            * `usb` - USB
+        medium_display:
+          type: string
+          readOnly: true
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: Outer diameter of the jacket in millimetres.
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: The tightest curve the installed cable may have, in millimetres.
+        fiber_count:
+          type: integer
+          maximum: 2048
+          minimum: 1
+          nullable: true
+          description: Number of fibres, for a fibre cable.
+        profile:
+          description: |-
+            The shape across the cable. Empty: as usual for its medium.
+
+            * `round` - Round
+            * `zipcord` - Zip cord
+            * `ribbon` - Ribbon
+          oneOf:
+          - $ref: '#/components/schemas/CableTypeProfileEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        count:
+          type: integer
+          maximum: 32
+          minimum: 2
+          nullable: true
+          title: Jackets
+          description: How many jackets a ribbon has side by side.
+        pitch_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Pitch (mm)
+          description: From the middle of one jacket to the next, for a zip cord or
+            ribbon.
+        description:
+          type: string
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableTypePart'
+        cable_count:
+          type: integer
+          readOnly: true
+        owning_site:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+          readOnly: true
+        custom_fields:
+          description: User-defined custom fields
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - cable_count
+      - created_at
+      - id
+      - manufacturer
+      - medium
+      - medium_display
+      - name
+      - numid
+      - owning_site
+      - permissions
+      - tags
+      - updated_at
+    CableTypeMini:
+      type: object
+      description: |-
+        ``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
+        that carries it (``NumIdMixin``), so every object surfaces its per-tenant
+        human-readable number without each serializer re-listing the field (#82).
+
+        The field is injected into ``get_field_names``; because the model column is
+        ``editable=False``, DRF builds it read-only. Models without numid are
+        untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
+        for them.
+      properties:
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        medium:
+          allOf:
+          - $ref: '#/components/schemas/MediumEnum'
+          description: |-
+            Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.
+
+            * `cat3` - CAT3
+            * `cat5` - CAT5
+            * `cat5e` - CAT5e
+            * `cat6` - CAT6
+            * `cat6a` - CAT6a
+            * `cat7` - CAT7
+            * `cat7a` - CAT7a
+            * `cat8` - CAT8
+            * `mrj21-trunk` - MRJ21 Trunk
+            * `dac-active` - Direct Attach Copper (Active)
+            * `dac-passive` - Direct Attach Copper (Passive)
+            * `coaxial` - Coaxial
+            * `rg-6` - RG-6
+            * `rg-8` - RG-8
+            * `rg-11` - RG-11
+            * `rg-59` - RG-59
+            * `rg-62` - RG-62
+            * `rg-213` - RG-213
+            * `lmr-100` - LMR-100
+            * `lmr-200` - LMR-200
+            * `lmr-400` - LMR-400
+            * `mmf` - Multimode Fiber
+            * `mmf-om1` - Multimode Fiber (OM1)
+            * `mmf-om2` - Multimode Fiber (OM2)
+            * `mmf-om3` - Multimode Fiber (OM3)
+            * `mmf-om4` - Multimode Fiber (OM4)
+            * `mmf-om5` - Multimode Fiber (OM5)
+            * `smf` - Single-mode Fiber
+            * `smf-os1` - Single-mode Fiber (OS1)
+            * `smf-os2` - Single-mode Fiber (OS2)
+            * `aoc` - Active Optical Cabling (AOC)
+            * `stack` - Stack cable
+            * `stack-power` - StackPower cable
+            * `power` - Power
+            * `usb` - USB
+      required:
+      - id
+      - medium
+      - name
+      - numid
+    CableTypeMiniRequest:
+      type: object
+      description: |-
+        ``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
+        that carries it (``NumIdMixin``), so every object surfaces its per-tenant
+        human-readable number without each serializer re-listing the field (#82).
+
+        The field is injected into ``get_field_names``; because the model column is
+        ``editable=False``, DRF builds it read-only. Models without numid are
+        untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
+        for them.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        medium:
+          allOf:
+          - $ref: '#/components/schemas/MediumEnum'
+          description: |-
+            Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.
+
+            * `cat3` - CAT3
+            * `cat5` - CAT5
+            * `cat5e` - CAT5e
+            * `cat6` - CAT6
+            * `cat6a` - CAT6a
+            * `cat7` - CAT7
+            * `cat7a` - CAT7a
+            * `cat8` - CAT8
+            * `mrj21-trunk` - MRJ21 Trunk
+            * `dac-active` - Direct Attach Copper (Active)
+            * `dac-passive` - Direct Attach Copper (Passive)
+            * `coaxial` - Coaxial
+            * `rg-6` - RG-6
+            * `rg-8` - RG-8
+            * `rg-11` - RG-11
+            * `rg-59` - RG-59
+            * `rg-62` - RG-62
+            * `rg-213` - RG-213
+            * `lmr-100` - LMR-100
+            * `lmr-200` - LMR-200
+            * `lmr-400` - LMR-400
+            * `mmf` - Multimode Fiber
+            * `mmf-om1` - Multimode Fiber (OM1)
+            * `mmf-om2` - Multimode Fiber (OM2)
+            * `mmf-om3` - Multimode Fiber (OM3)
+            * `mmf-om4` - Multimode Fiber (OM4)
+            * `mmf-om5` - Multimode Fiber (OM5)
+            * `smf` - Single-mode Fiber
+            * `smf-os1` - Single-mode Fiber (OS1)
+            * `smf-os2` - Single-mode Fiber (OS2)
+            * `aoc` - Active Optical Cabling (AOC)
+            * `stack` - Stack cable
+            * `stack-power` - StackPower cable
+            * `power` - Power
+            * `usb` - USB
+      required:
+      - medium
+      - name
+    CableTypePart:
+      type: object
+      description: |-
+        One "Sold in" row as its type's ``parts`` carries it. On a write,
+        ``id`` names a row of the type to keep; an item without one is new.
+      properties:
+        id:
+          type: string
+          format: uuid
+        part_number:
+          type: string
+          maxLength: 128
+        length:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          nullable: true
+        length_unit:
+          $ref: '#/components/schemas/LengthUnitEnum'
+        color:
+          type: string
+          description: Optional 7-char hex - the cable's color.
+          maxLength: 7
+        color_name:
+          type: string
+          readOnly: true
+      required:
+      - color_name
+    CableTypePartRequest:
+      type: object
+      description: |-
+        One "Sold in" row as its type's ``parts`` carries it. On a write,
+        ``id`` names a row of the type to keep; an item without one is new.
+      properties:
+        id:
+          type: string
+          format: uuid
+        part_number:
+          type: string
+          maxLength: 128
+        length:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          nullable: true
+        length_unit:
+          $ref: '#/components/schemas/LengthUnitEnum'
+        color:
+          type: string
+          description: Optional 7-char hex - the cable's color.
+          maxLength: 7
+    CableTypeProfileEnum:
+      enum:
+      - round
+      - zipcord
+      - ribbon
+      type: string
+      description: |-
+        * `round` - Round
+        * `zipcord` - Zip cord
+        * `ribbon` - Ribbon
+    CableTypeRequest:
+      type: object
+      description: |-
+        A cable type with its "Sold in" rows (``parts``), written as one
+        list: the rows sent are the rows it has. See :mod:`api.cable_types`.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        manufacturer_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        medium:
+          allOf:
+          - $ref: '#/components/schemas/MediumEnum'
+          description: |-
+            Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.
+
+            * `cat3` - CAT3
+            * `cat5` - CAT5
+            * `cat5e` - CAT5e
+            * `cat6` - CAT6
+            * `cat6a` - CAT6a
+            * `cat7` - CAT7
+            * `cat7a` - CAT7a
+            * `cat8` - CAT8
+            * `mrj21-trunk` - MRJ21 Trunk
+            * `dac-active` - Direct Attach Copper (Active)
+            * `dac-passive` - Direct Attach Copper (Passive)
+            * `coaxial` - Coaxial
+            * `rg-6` - RG-6
+            * `rg-8` - RG-8
+            * `rg-11` - RG-11
+            * `rg-59` - RG-59
+            * `rg-62` - RG-62
+            * `rg-213` - RG-213
+            * `lmr-100` - LMR-100
+            * `lmr-200` - LMR-200
+            * `lmr-400` - LMR-400
+            * `mmf` - Multimode Fiber
+            * `mmf-om1` - Multimode Fiber (OM1)
+            * `mmf-om2` - Multimode Fiber (OM2)
+            * `mmf-om3` - Multimode Fiber (OM3)
+            * `mmf-om4` - Multimode Fiber (OM4)
+            * `mmf-om5` - Multimode Fiber (OM5)
+            * `smf` - Single-mode Fiber
+            * `smf-os1` - Single-mode Fiber (OS1)
+            * `smf-os2` - Single-mode Fiber (OS2)
+            * `aoc` - Active Optical Cabling (AOC)
+            * `stack` - Stack cable
+            * `stack-power` - StackPower cable
+            * `power` - Power
+            * `usb` - USB
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: Outer diameter of the jacket in millimetres.
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: The tightest curve the installed cable may have, in millimetres.
+        fiber_count:
+          type: integer
+          maximum: 2048
+          minimum: 1
+          nullable: true
+          description: Number of fibres, for a fibre cable.
+        profile:
+          description: |-
+            The shape across the cable. Empty: as usual for its medium.
+
+            * `round` - Round
+            * `zipcord` - Zip cord
+            * `ribbon` - Ribbon
+          oneOf:
+          - $ref: '#/components/schemas/CableTypeProfileEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        count:
+          type: integer
+          maximum: 32
+          minimum: 2
+          nullable: true
+          title: Jackets
+          description: How many jackets a ribbon has side by side.
+        pitch_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Pitch (mm)
+          description: From the middle of one jacket to the next, for a zip cord or
+            ribbon.
+        description:
+          type: string
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableTypePartRequest'
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
+      required:
+      - medium
       - name
     CableWay:
       type: object
@@ -128575,7 +129469,7 @@ components:
           type: string
           maxLength: 32
         profile:
-          $ref: '#/components/schemas/ProfileEnum'
+          $ref: '#/components/schemas/Profile159Enum'
         x_mm:
           type: number
           format: double
@@ -128610,7 +129504,7 @@ components:
           minLength: 1
           maxLength: 32
         profile:
-          $ref: '#/components/schemas/ProfileEnum'
+          $ref: '#/components/schemas/Profile159Enum'
         x_mm:
           type: number
           format: double
@@ -128644,7 +129538,7 @@ components:
           type: string
           maxLength: 32
         profile:
-          $ref: '#/components/schemas/ProfileEnum'
+          $ref: '#/components/schemas/Profile159Enum'
         x_mm:
           type: number
           format: double
@@ -128679,7 +129573,7 @@ components:
           minLength: 1
           maxLength: 32
         profile:
-          $ref: '#/components/schemas/ProfileEnum'
+          $ref: '#/components/schemas/Profile159Enum'
         x_mm:
           type: number
           format: double
@@ -139541,6 +140435,80 @@ components:
         * `ssd` - SSD (SATA/SAS)
         * `hdd` - HDD
         * `tape` - Tape
+    MediumEnum:
+      enum:
+      - cat3
+      - cat5
+      - cat5e
+      - cat6
+      - cat6a
+      - cat7
+      - cat7a
+      - cat8
+      - mrj21-trunk
+      - dac-active
+      - dac-passive
+      - coaxial
+      - rg-6
+      - rg-8
+      - rg-11
+      - rg-59
+      - rg-62
+      - rg-213
+      - lmr-100
+      - lmr-200
+      - lmr-400
+      - mmf
+      - mmf-om1
+      - mmf-om2
+      - mmf-om3
+      - mmf-om4
+      - mmf-om5
+      - smf
+      - smf-os1
+      - smf-os2
+      - aoc
+      - stack
+      - stack-power
+      - power
+      - usb
+      type: string
+      description: |-
+        * `cat3` - CAT3
+        * `cat5` - CAT5
+        * `cat5e` - CAT5e
+        * `cat6` - CAT6
+        * `cat6a` - CAT6a
+        * `cat7` - CAT7
+        * `cat7a` - CAT7a
+        * `cat8` - CAT8
+        * `mrj21-trunk` - MRJ21 Trunk
+        * `dac-active` - Direct Attach Copper (Active)
+        * `dac-passive` - Direct Attach Copper (Passive)
+        * `coaxial` - Coaxial
+        * `rg-6` - RG-6
+        * `rg-8` - RG-8
+        * `rg-11` - RG-11
+        * `rg-59` - RG-59
+        * `rg-62` - RG-62
+        * `rg-213` - RG-213
+        * `lmr-100` - LMR-100
+        * `lmr-200` - LMR-200
+        * `lmr-400` - LMR-400
+        * `mmf` - Multimode Fiber
+        * `mmf-om1` - Multimode Fiber (OM1)
+        * `mmf-om2` - Multimode Fiber (OM2)
+        * `mmf-om3` - Multimode Fiber (OM3)
+        * `mmf-om4` - Multimode Fiber (OM4)
+        * `mmf-om5` - Multimode Fiber (OM5)
+        * `smf` - Single-mode Fiber
+        * `smf-os1` - Single-mode Fiber (OS1)
+        * `smf-os2` - Single-mode Fiber (OS2)
+        * `aoc` - Active Optical Cabling (AOC)
+        * `stack` - Stack cable
+        * `stack-power` - StackPower cable
+        * `power` - Power
+        * `usb` - USB
     MetricStyleEnum:
       enum:
       - wide
@@ -144954,6 +145922,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CableRoute'
+    PaginatedCableTypeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableType'
     PaginatedCableWayList:
       type: object
       required:
@@ -152813,8 +153804,14 @@ components:
           description: Free-form physical label (matches NetBox's cable label) - what's
             printed on the cable's tag.
           maxLength: 255
+        cable_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
         type:
           type: string
+          description: The medium, e.g. cat6a. With a cable type set it is the type's.
         status_id:
           type: string
           format: uuid
@@ -152833,6 +153830,23 @@ components:
           type: string
           description: Optional 7-char hex - the physical cable's color.
           maxLength: 7
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: 'Outer diameter in millimetres. Empty: the cable type''s.'
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: 'The tightest curve the installed cable may have, in millimetres.
+            Empty: the cable type''s.'
         description:
           type: string
         fiber_count:
@@ -152899,6 +153913,129 @@ components:
             format: uuid
             writeOnly: true
           writeOnly: true
+    PatchedCableTypeRequest:
+      type: object
+      description: |-
+        A cable type with its "Sold in" rows (``parts``), written as one
+        list: the rows sent are the rows it has. See :mod:`api.cable_types`.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        manufacturer_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        medium:
+          allOf:
+          - $ref: '#/components/schemas/MediumEnum'
+          description: |-
+            Cable medium, e.g. cat6 / dac-passive / smf-os2 / mmf-om4.
+
+            * `cat3` - CAT3
+            * `cat5` - CAT5
+            * `cat5e` - CAT5e
+            * `cat6` - CAT6
+            * `cat6a` - CAT6a
+            * `cat7` - CAT7
+            * `cat7a` - CAT7a
+            * `cat8` - CAT8
+            * `mrj21-trunk` - MRJ21 Trunk
+            * `dac-active` - Direct Attach Copper (Active)
+            * `dac-passive` - Direct Attach Copper (Passive)
+            * `coaxial` - Coaxial
+            * `rg-6` - RG-6
+            * `rg-8` - RG-8
+            * `rg-11` - RG-11
+            * `rg-59` - RG-59
+            * `rg-62` - RG-62
+            * `rg-213` - RG-213
+            * `lmr-100` - LMR-100
+            * `lmr-200` - LMR-200
+            * `lmr-400` - LMR-400
+            * `mmf` - Multimode Fiber
+            * `mmf-om1` - Multimode Fiber (OM1)
+            * `mmf-om2` - Multimode Fiber (OM2)
+            * `mmf-om3` - Multimode Fiber (OM3)
+            * `mmf-om4` - Multimode Fiber (OM4)
+            * `mmf-om5` - Multimode Fiber (OM5)
+            * `smf` - Single-mode Fiber
+            * `smf-os1` - Single-mode Fiber (OS1)
+            * `smf-os2` - Single-mode Fiber (OS2)
+            * `aoc` - Active Optical Cabling (AOC)
+            * `stack` - Stack cable
+            * `stack-power` - StackPower cable
+            * `power` - Power
+            * `usb` - USB
+        outer_diameter_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Outer diameter (mm)
+          description: Outer diameter of the jacket in millimetres.
+        min_bend_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0.1
+          nullable: true
+          title: Minimum bend radius (mm)
+          description: The tightest curve the installed cable may have, in millimetres.
+        fiber_count:
+          type: integer
+          maximum: 2048
+          minimum: 1
+          nullable: true
+          description: Number of fibres, for a fibre cable.
+        profile:
+          description: |-
+            The shape across the cable. Empty: as usual for its medium.
+
+            * `round` - Round
+            * `zipcord` - Zip cord
+            * `ribbon` - Ribbon
+          oneOf:
+          - $ref: '#/components/schemas/CableTypeProfileEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        count:
+          type: integer
+          maximum: 32
+          minimum: 2
+          nullable: true
+          title: Jackets
+          description: How many jackets a ribbon has side by side.
+        pitch_mm:
+          type: number
+          format: double
+          maximum: 300
+          minimum: 0.1
+          nullable: true
+          title: Pitch (mm)
+          description: From the middle of one jacket to the next, for a zip cord or
+            ribbon.
+        description:
+          type: string
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableTypePartRequest'
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
     PatchedCableWayRequest:
       type: object
       properties:
@@ -167969,7 +169106,7 @@ components:
         * `medium` - Medium
         * `high` - High
         * `urgent` - Urgent
-    ProfileEnum:
+    Profile159Enum:
       enum:
       - ts35
       - ts15
@@ -181987,6 +183124,80 @@ components:
         * `peer` - Peer
         * `hub` - Hub
         * `spoke` - Spoke
+    Type031Enum:
+      enum:
+      - cat3
+      - cat5
+      - cat5e
+      - cat6
+      - cat6a
+      - cat7
+      - cat7a
+      - cat8
+      - mrj21-trunk
+      - dac-active
+      - dac-passive
+      - coaxial
+      - rg-6
+      - rg-8
+      - rg-11
+      - rg-59
+      - rg-62
+      - rg-213
+      - lmr-100
+      - lmr-200
+      - lmr-400
+      - mmf
+      - mmf-om1
+      - mmf-om2
+      - mmf-om3
+      - mmf-om4
+      - mmf-om5
+      - smf
+      - smf-os1
+      - smf-os2
+      - aoc
+      - stack
+      - stack-power
+      - power
+      - usb
+      type: string
+      description: |-
+        * `cat3` - CAT3
+        * `cat5` - CAT5
+        * `cat5e` - CAT5e
+        * `cat6` - CAT6
+        * `cat6a` - CAT6a
+        * `cat7` - CAT7
+        * `cat7a` - CAT7a
+        * `cat8` - CAT8
+        * `mrj21-trunk` - MRJ21 Trunk
+        * `dac-active` - Direct Attach Copper (Active)
+        * `dac-passive` - Direct Attach Copper (Passive)
+        * `coaxial` - Coaxial
+        * `rg-6` - RG-6
+        * `rg-8` - RG-8
+        * `rg-11` - RG-11
+        * `rg-59` - RG-59
+        * `rg-62` - RG-62
+        * `rg-213` - RG-213
+        * `lmr-100` - LMR-100
+        * `lmr-200` - LMR-200
+        * `lmr-400` - LMR-400
+        * `mmf` - Multimode Fiber
+        * `mmf-om1` - Multimode Fiber (OM1)
+        * `mmf-om2` - Multimode Fiber (OM2)
+        * `mmf-om3` - Multimode Fiber (OM3)
+        * `mmf-om4` - Multimode Fiber (OM4)
+        * `mmf-om5` - Multimode Fiber (OM5)
+        * `smf` - Single-mode Fiber
+        * `smf-os1` - Single-mode Fiber (OS1)
+        * `smf-os2` - Single-mode Fiber (OS2)
+        * `aoc` - Active Optical Cabling (AOC)
+        * `stack` - Stack cable
+        * `stack-power` - StackPower cable
+        * `power` - Power
+        * `usb` - USB
     Type093Enum:
       enum:
       - primary

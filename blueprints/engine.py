@@ -92,6 +92,7 @@ class PlanResult:
 def _catalogs():
     from api.models import (
         VRF,
+        CableType,
         DeviceRole,
         DeviceType,
         IPRole,
@@ -105,6 +106,7 @@ def _catalogs():
 
     # slug → (model, the text key a blueprint may name it by, its label)
     return {
+        "cabletype": (CableType, "name", "cable type"),
         "devicetype": (DeviceType, "model", "device type"),
         "devicerole": (DeviceRole, "slug", "device role"),
         "platform": (Platform, "slug", "platform"),
@@ -380,7 +382,8 @@ def _kind_detail(kind, obj) -> list[list[str]]:
             ends.append(", ".join(names))
         add("From", ends[0])
         add("To", ends[1])
-        add("Type", obj.type)
+        add("Cable type", obj.cable_type and obj.cable_type.name)
+        add("Medium", obj.type)
     elif kind == "vlan":
         add("VID", obj.vlan_id)
         add("Group", obj.group and obj.group.name)
@@ -410,7 +413,7 @@ def _name_of(kind, obj) -> str:
 _CATALOG_IDS = {
     "role": "role_id", "rack_type": "rack_type_id", "status": "status_id",
     "device_type": "device_type_id", "platform": "platform_id", "group": "group_id",
-    "vrf": "vrf_id",
+    "vrf": "vrf_id", "cable_type": "cable_type_id",
 }
 _PLAIN = {
     "rack": {"name": "name", "u_height": "u_height", "facility_id": "facility_id",
