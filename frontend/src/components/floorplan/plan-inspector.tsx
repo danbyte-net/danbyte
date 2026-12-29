@@ -15,6 +15,7 @@ import {
 } from "./shape-inspector"
 import { AreaWallsRow, WallLinkRow } from "./linked-walls"
 import { areaName } from "./shapes"
+import { structureLists } from "./structure"
 import { AreaInspector, WallInspector } from "./structure-panels"
 import { TileInspector } from "./tile-inspector"
 import { TrayInspector } from "./tray-panels"
@@ -155,6 +156,12 @@ export function PlanInspector({
           tileTypes={tileTypes}
           roles={roles}
           onChange={(patch) => changeTile(selected.id, patch)}
+          mountTarget={{
+            ceilingMm: plan.ceiling_mm,
+            trays: structureLists(ed.structure).trays,
+            areas,
+          }}
+          onMounting={edits.setMounting}
           onRotate={() => rotateTile(selected)}
           onSetFacing={(o) => setTileFacing(selected, o)}
           free={plan.layout_mode === "free"}

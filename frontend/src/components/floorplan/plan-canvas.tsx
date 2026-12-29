@@ -45,6 +45,7 @@ import type { ShapeEdits } from "./use-shape-edits"
 import type { PlanViewPrefs } from "./use-plan-view-prefs"
 import { usePlanCallouts } from "./use-plan-callouts"
 import type { StructureEdits } from "./use-structure-edits"
+import { structureLists } from "./structure"
 import type { RaisedRow } from "./structure"
 import type { TileEdits } from "./use-tile-edits"
 
@@ -575,6 +576,12 @@ export function PlanCanvas({
           rotateSelectionTurn={rotateSelectionTurn}
           changeTile={changeTile}
           deleteTile={deleteTile}
+          mountTarget={{
+            ceilingMm: plan.ceiling_mm,
+            trays: structureLists(ed.structure).trays,
+            areas,
+          }}
+          setMounting={edits.setMounting}
         />
       )}
       <CanvasHints

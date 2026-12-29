@@ -57,6 +57,10 @@ const FIELD_META: Partial<Record<string, FieldMeta>> = {
     label: "Utilization",
     hint: "Racks: used units. Cabinets: devices and rails",
   },
+  mounting: {
+    label: "Mounting",
+    hint: "Wall, ceiling or tray, and the height above the floor",
+  },
   power: { label: "Power", hint: "Racks: power used and available" },
   cooling: { label: "Cooling", hint: "Racks: heat and cooling" },
   ports: { label: "Ports", hint: "Racks: ports in use, also on patch panels" },
@@ -99,6 +103,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
       "position",
       "size",
       "orientation",
+      "mounting",
       "color",
       "fov",
       "plan",

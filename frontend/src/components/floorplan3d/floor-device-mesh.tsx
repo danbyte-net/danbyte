@@ -42,6 +42,18 @@ import { CHECK_COLOR } from "./rack-mesh"
 import type { Sel } from "./rack-mesh"
 import { TextSprite } from "./text-sprite"
 import { TileGhostMesh } from "./tile-ghost-mesh"
+import { isMounted } from "../floorplan/mounting"
+import {
+  deviceMountMatrix,
+  hungModelTargetM,
+  isPlainCamera,
+  mountBody,
+  mountLabelAt,
+  mountSpot,
+  mountViewpoint,
+} from "./mount-pose"
+import type { MountSpot } from "./mount-pose"
+import { cameraDome } from "./mount-dome"
 import {
   TRANSPARENT_ORDER,
   tileWorldPose,
@@ -66,6 +78,10 @@ import type { ScenePayload, SceneFloorDevice, SceneTile, Tier } from "./world"
  * measured (its own, else its type's) stands as a box of exactly that size
  * in its role colour; other 0U gear with no model keeps its flat tile.
  *
+ * A device that hangs - on a wall, under the ceiling, under or beside a
+ * tray - draws the same body turned and lifted to its mounting
+ * (mount-pose.ts); one with no size and no model a small flat one.
+ *
  * Far off, every box is ONE instanced draw call with no photos; near, each
  * is its own mesh. Models draw per device (geometry shared), within a
  * triangle budget: a model past it draws as its bounding box, and the room
@@ -81,7 +97,9 @@ import type { ScenePayload, SceneFloorDevice, SceneTile, Tier } from "./world"
 interface Placed {
   tile: SceneTile
   dev: SceneFloorDevice
-  /** Rack-unit box (m), null for 0U. */
+  /** How it hangs (mount-pose.ts); null when it stands on the floor. */
+  spot: MountSpot | null
+  /** Rack-unit box (m), null for 0U. A hanging device always has one. */
   box: { w: number; h: number; d: number } | null
   floorY: number
   centre: [number, number]
@@ -95,7 +113,7 @@ interface Placed {
  * to load. */
 export function isPlacedDevice(t: SceneTile): boolean {
   const d = t.device
-  return !!d && (floorDeviceBoxM(d) !== null || !!d.model)
+  return !!d && (floorDeviceBoxM(d) !== null || !!d.model || isMounted(t))
 }
 
 export function placedOf(scene: ScenePayload, tile: SceneTile): Placed | null {
@@ -105,9 +123,22 @@ export function placedOf(scene: ScenePayload, tile: SceneTile): Placed | null {
   // place and turn the 2D canvas draws it at (tile-pose.ts). A 118° tile is
   // stored at its 90° footprint, so its own width is the stored height.
   const pose = tileWorldPose(scene.plan, tile)
+  const spot = mountSpot(scene, tile)
+  if (spot)
+    return {
+      tile,
+      dev,
+      spot,
+      footprint: pose.local,
+      box: mountBody(tile),
+      floorY: spot.at.y,
+      centre: [spot.at.x, spot.at.z],
+      rotY: pose.rotY,
+    }
   return {
     tile,
     dev,
+    spot: null,
     footprint: pose.local,
     box: floorDeviceBoxM(dev),
     floorY: floorTopM(scene, tile),
@@ -125,6 +156,18 @@ const _s = new THREE.Vector3()
 const _c = new THREE.Color()
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
 
+/** A placed device's upright frame (standing on y = 0, front on -Z) in the
+ * room, drawn at `size`. */
+function placedMatrix(
+  p: Pick<Placed, "spot" | "dev" | "centre" | "floorY" | "rotY">,
+  size: { w: number; h: number; d: number }
+): THREE.Matrix4 {
+  if (p.spot) return deviceMountMatrix(p.spot, p.dev, size)
+  return new THREE.Matrix4()
+    .makeRotationY(p.rotY)
+    .setPosition(p.centre[0], p.floorY, p.centre[1])
+}
+
 /** Far-off rack-unit boxes in one draw call, still clickable. */
 function FarBoxes({
   items,
@@ -140,10 +183,12 @@ function FarBoxes({
     if (!im) return
     items.forEach((p, i) => {
       const b = p.box!
-      _q.setFromAxisAngle(Y_AXIS, p.rotY)
-      _p.set(p.centre[0], p.floorY + b.h / 2, p.centre[1])
+      _p.set(0, b.h / 2, 0)
       _s.set(b.w, b.h, b.d)
-      im.setMatrixAt(i, _m.compose(_p, _q, _s))
+      im.setMatrixAt(
+        i,
+        _m.compose(_p, _q.identity(), _s).premultiply(placedMatrix(p, b))
+      )
       im.setColorAt(i, _c.set(p.dev.role_color || DEVICE_FALLBACK))
     })
     im.instanceMatrix.needsUpdate = true
@@ -209,8 +254,15 @@ function FacePhoto({
 export function placedToWorld(
   p: Pick<Placed, "centre" | "floorY" | "rotY">,
   at: [number, number, number],
-  normal: [number, number, number]
+  normal: [number, number, number],
+  /** A hanging device's own matrix, in place of the turn on the floor. */
+  matrix?: THREE.Matrix4 | null
 ): { point: THREE.Vector3; normal: THREE.Vector3 } {
+  if (matrix)
+    return {
+      point: new THREE.Vector3(...at).applyMatrix4(matrix),
+      normal: new THREE.Vector3(...normal).transformDirection(matrix),
+    }
   const point = new THREE.Vector3(...at)
     .applyAxisAngle(Y_AXIS, p.rotY)
     .add(new THREE.Vector3(p.centre[0], p.floorY, p.centre[1]))
@@ -224,9 +276,10 @@ export function placedToWorld(
  * a little above, the port in the middle of the view. */
 export function portViewpoint(
   p: Pick<Placed, "centre" | "floorY" | "rotY">,
-  pick: Pick<MappedPortPick, "at" | "normal">
+  pick: Pick<MappedPortPick, "at" | "normal">,
+  matrix?: THREE.Matrix4 | null
 ): { target: THREE.Vector3; position: THREE.Vector3 } {
-  const { point, normal } = placedToWorld(p, pick.at, pick.normal)
+  const { point, normal } = placedToWorld(p, pick.at, pick.normal, matrix)
   return {
     target: point,
     position: point
@@ -287,9 +340,15 @@ function PlacedDevice({
   const fit = useMemo(
     () =>
       model && entry?.status === "ready" && entry.box
-        ? fittedModel(entry.box, model, modelTargetM(dev, p.footprint))
+        ? fittedModel(
+            entry.box,
+            model,
+            p.spot
+              ? hungModelTargetM(dev, fittedModel(entry.box, model, null).size)
+              : modelTargetM(dev, p.footprint)
+          )
         : null,
-    [model, entry, dev, p.footprint]
+    [model, entry, dev, p.footprint, p.spot]
   )
   // What stands here: the model when it has loaded (or its bounding box
   // when it is over the budget), else the rack-unit box.
@@ -298,8 +357,14 @@ function PlacedDevice({
     : p.box
       ? [p.box.w, p.box.h, p.box.d]
       : null
-  if (!size) return null
+  const [sw, sh, sd] = size ?? [null, 0, 0]
+  const matrix = useMemo(
+    () => (sw != null ? placedMatrix(p, { w: sw, h: sh, d: sd }) : null),
+    [p, sw, sh, sd]
+  )
+  if (!size || !matrix) return null
   const [w, h, d] = size
+  const dome = p.spot && !fit && isPlainCamera(tile) ? cameraDome() : null
   const edgeColor = selected
     ? DEVICE_SELECTED
     : check
@@ -311,10 +376,13 @@ function PlacedDevice({
       ? "#71717a"
       : dev.role_color || DEVICE_FALLBACK
   const name = tile.label || dev.name
+  const at = new THREE.Vector3()
+  const turn = new THREE.Quaternion()
+  matrix.decompose(at, turn, new THREE.Vector3())
   return (
     <group
-      position={[p.centre[0], p.floorY, p.centre[1]]}
-      rotation={[0, p.rotY, 0]}
+      position={at}
+      quaternion={turn}
       onClick={(e) => {
         e.stopPropagation()
         onSelect({ kind: "device", tileId: tile.id, deviceId: dev.id })
@@ -393,7 +461,7 @@ function PlacedDevice({
                 })
               }
               onFly={(pk) => {
-                const vp = portViewpoint(p, pk)
+                const vp = portViewpoint(p, pk, p.spot ? matrix : null)
                 onFlyTo(vp.target, vp.position)
               }}
               onMenu={
@@ -412,7 +480,7 @@ function PlacedDevice({
       ) : (
         <mesh
           position={[0, h / 2, 0]}
-          geometry={sharedBox(w, h, d)}
+          geometry={dome ? dome.solid : sharedBox(w, h, d)}
           castShadow={!ghosted && !overBudget}
           receiveShadow={!ghosted && !overBudget}
           renderOrder={ghosted || overBudget ? TRANSPARENT_ORDER.ghost : 0}
@@ -449,7 +517,7 @@ function PlacedDevice({
         // colour, else the plain edge line.
         <lineSegments
           position={[0, h / 2, 0]}
-          geometry={sharedEdges(w, h, d)}
+          geometry={dome ? dome.edges : sharedEdges(w, h, d)}
           raycast={() => null}
         >
           <lineBasicMaterial
@@ -460,7 +528,17 @@ function PlacedDevice({
         </lineSegments>
       )}
       {showName && !ghosted && name && (
-        <TextSprite text={name} heightM={0.12} position={[0, h + 0.18, 0]} />
+        <TextSprite
+          text={name}
+          heightM={0.12}
+          position={
+            p.spot
+              ? mountLabelAt(p.spot, { w, h, d })
+                  .applyMatrix4(matrix.clone().invert())
+                  .toArray()
+              : [0, h + 0.18, 0]
+          }
+        />
       )}
     </group>
   )
@@ -717,6 +795,11 @@ export function FloorDevicesLayer({
   })
 
   const flyTo = (p: Placed, size: { w: number; h: number; d: number }) => {
+    if (p.spot) {
+      const to = mountViewpoint(p.spot, size)
+      onFlyTo(to.target, to.position)
+      return
+    }
     const vp = deviceViewpoint(
       scene.plan,
       p.tile,

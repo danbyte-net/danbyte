@@ -3111,6 +3111,9 @@ export const DEFAULT_DEVICE_FIELD_VISIBILITY: DeviceFieldVisibility = {
 
 // ─── DCIM: device roles ─────────────────────────────────────────────────────
 
+/** What a role or tile type suggests for a new tile. */
+export type DefaultMount = "" | "wall" | "ceiling"
+
 export interface DeviceRole {
   id: string
   numid: number | null
@@ -3120,6 +3123,8 @@ export interface DeviceRole {
   icon: string
   is_patch_panel: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   /** Photo size on the topology Diagram; "" inherits. */
   topology_photo_size?: "" | TopologyPhotoSize
   config_template: { id: string; name: string } | null
@@ -3139,6 +3144,8 @@ export interface DeviceRoleWritePayload {
   owning_site_id?: string | null
   is_patch_panel?: boolean
   has_fov?: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   topology_photo_size?: "" | TopologyPhotoSize
   name: string
   slug?: string
@@ -16938,6 +16945,8 @@ export interface FloorTileType {
   default_height: number
   is_zone: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   /** Zone tiles of this type render as perforated/grate floor in 3D. */
   perforated: boolean
   description: string
@@ -16957,6 +16966,8 @@ export interface FloorTileTypeOption {
   default_height: number
   is_zone: boolean
   has_fov: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
 }
 
 export interface FloorTileTypeWritePayload {
@@ -16968,6 +16979,8 @@ export interface FloorTileTypeWritePayload {
   default_height?: number
   is_zone?: boolean
   has_fov?: boolean
+  /** How a new tile is mounted; "" on the floor. */
+  default_mount?: DefaultMount
   perforated?: boolean
   description?: string
 }
@@ -17016,6 +17029,11 @@ export type FloorPlanLinkKind =
 
 export type FloorTileStatus =
   "" | "active" | "planned" | "reserved" | "decommissioning"
+
+/** What a tile's device is fixed to. */
+export type FloorTileMount = "floor" | "wall" | "ceiling" | "tray"
+/** Where on its tray, as seen along the tray's drawn direction. */
+export type FloorTileMountSide = "under" | "left" | "right"
 
 export interface FloorPlanTile {
   id: string
@@ -17098,6 +17116,18 @@ export interface FloorPlanTile {
   } | null
   /** The vertical run to the paired floor; blank works it out. */
   riser_height_mm?: number | null
+  mount?: FloorTileMount
+  /** On a wall: above the finished floor; blank takes 2400. */
+  mount_height_mm?: number | null
+  /** Under a ceiling or a tray: the pole's length; blank or 0 for none. */
+  mount_drop_mm?: number | null
+  /** The tray it hangs on (its id). */
+  mount_tray?: string | null
+  mount_side?: FloorTileMountSide
+  /** Degrees the whole device is turned at its mounting. */
+  mount_tilt?: number
+  /** Worked out by the server; null on the floor. */
+  height_above_floor_mm?: number | null
   created_at: string
   updated_at: string
 }
@@ -17251,7 +17281,13 @@ export interface FloorPlanPlaceable {
   room: FloorPlanRoomRef | null
   location: { id: string; name: string } | null
   status: { id: string; name: string; color: string } | null
-  role: { id: string; name: string; color: string; icon?: string } | null
+  role: {
+    id: string
+    name: string
+    color: string
+    icon?: string
+    default_mount?: DefaultMount
+  } | null
   photo: FloorTilePhoto | null
   /** A device's measured size; null without one (and for racks and
    * cabinets). Optional for older payloads. */
@@ -17339,6 +17375,13 @@ export interface FloorPlanTileWritePayload {
   /** Omit to keep the pair as it is; null unpairs. */
   riser_to_id?: string | null
   riser_height_mm?: number | null
+  mount?: FloorTileMount
+  mount_height_mm?: number | null
+  mount_drop_mm?: number | null
+  /** The tray's id, or the key of a tray made in the same save. */
+  mount_tray_id?: string | null
+  mount_side?: FloorTileMountSide
+  mount_tilt?: number
 }
 
 /** POST /api/floor-plans/<id>/tiles/bulk/ - one transaction, fresh list back. */

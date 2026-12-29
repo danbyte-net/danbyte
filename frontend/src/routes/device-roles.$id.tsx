@@ -6,6 +6,7 @@ import { useCallback, useState } from "react"
 import { api, type DeviceRole } from "@/lib/api"
 import { cssColor } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { MOUNT_LABEL } from "@/components/floorplan/mounting"
 import { NamedIcon } from "@/components/dynamic-icon"
 import { TileBadge } from "@/components/floorplan/tile-badge"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -206,6 +207,10 @@ function DeviceRoleOverview({ role: r }: { role: DeviceRole }) {
   const behaviour: KvRow[] = [
     { label: "Patch-panel role", value: r.is_patch_panel ? "Yes" : "No" },
     { label: "Camera field of view", value: r.has_fov ? "Yes" : "No" },
+    {
+      label: "Default mounting",
+      value: MOUNT_LABEL[r.default_mount || "floor"],
+    },
     { label: "Config template", value: r.config_template?.name ?? dash },
   ]
 

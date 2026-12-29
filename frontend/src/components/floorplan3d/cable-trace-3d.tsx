@@ -57,6 +57,8 @@ import {
   trayRideY,
 } from "./world"
 import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
+import { isMounted } from "../floorplan/mounting"
+import { mountedLead } from "./mount-cable"
 import { rackWayExits } from "./way-geometry"
 import { CableWaysContext } from "./cable-ways-3d"
 import type { TracePart } from "./trace-path"
@@ -84,7 +86,8 @@ function deviceSites(scene: ScenePayload): Map<string, DeviceSite> {
     // mapped onto its model.
     if (
       tile.device &&
-      (floorDeviceBoxM(tile.device) ||
+      (isMounted(tile) ||
+        floorDeviceBoxM(tile.device) ||
         (tile.device.model && tile.device.model_ports))
     )
       map.set(tile.device.id, { tile, devIndex: -1, floor: true })
@@ -108,6 +111,7 @@ function floorEndRun(
 ): EndRun | null {
   const dev = tile.device
   if (!dev) return null
+  if (isMounted(tile)) return mountedEndRun(scene, tile, point.port)
   const mapped = modelPortEndRun(scene, tile, point)
   if (mapped) return mapped
   const size = floorDeviceBoxM(dev)
@@ -137,6 +141,26 @@ function floorEndRun(
     rear,
     anchored: Boolean(m ?? synth),
     local: { tile, x: lx, y: ly, z: lz, stubZ: lz + outZ, chanX: lx },
+  }
+}
+
+/** A device on a wall, the ceiling or a tray (mount-cable.ts): its lead
+ * runs along the pole, when it hangs on one. */
+function mountedEndRun(
+  scene: ScenePayload,
+  tile: SceneTile,
+  port: string | null
+): EndRun | null {
+  const lead = mountedLead(scene, tile, port)
+  if (!lead) return null
+  const [x, y, z] = localOf(scene, tile, lead.entry[0])
+  const next = localOf(scene, tile, lead.entry[1] ?? lead.entry[0])
+  return {
+    entry: lead.entry,
+    railAt: (ry) => [lead.rail.x, ry, lead.rail.z],
+    rear: true,
+    anchored: lead.anchored,
+    local: { tile, x, y, z, stubZ: next[2], chanX: x },
   }
 }
 
@@ -616,6 +640,8 @@ export function cableRun(
     if (onCabinet) return onCabinet
     // Fallback: a plain drop at the endpoint tile's centre.
     const t = scene.tiles.find((x) => x.id === tileId)
+    const hung = t && isMounted(t) ? mountedEndRun(scene, t, null) : null
+    if (hung) return { ...hung, anchored: false }
     const y = t?.rack ? rackFootprintM(t.rack).height * 0.7 : 0.8
     const [x, z] = cellToWorld(
       plan,

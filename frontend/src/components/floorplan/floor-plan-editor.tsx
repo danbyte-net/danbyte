@@ -120,6 +120,8 @@ import {
 } from "./place-cables"
 import { staleRouteIds } from "./cable-reroute"
 import { useMoveReroute } from "./use-move-reroute"
+import { MountOfferCard } from "./mount-offer"
+import { useMountOffer } from "./use-mount-offer"
 import type { AfterPlace, PlaceCablesApply } from "./place-cables"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
 import { RackTablePanel } from "./rack-table-panel"
@@ -460,6 +462,19 @@ export function FloorPlanEditor({
     cablePaths: drawnCablePaths,
     enabled: editing && !view3d,
   })
+  // Devices dropped on a cable tray: "Mount on tray X".
+  const { offer: mountOffer, dismiss: dismissMountOffer } = useMountOffer({
+    draft: ed.draft,
+    plan,
+    enabled: editing && !view3d,
+  })
+  const takeMountOffer = () => {
+    if (!mountOffer) return
+    edits.setMounting(mountOffer.tileIds, {
+      mount: "tray",
+      mount_tray: mountOffer.tray.id,
+    })
+  }
   // Every cable's route on the tiles shown, once per change of the plan's
   // contents: the canvas, the trace and the PDF all draw these.
   const cableRoutes = useCableRoutes(
@@ -1821,6 +1836,12 @@ export function FloorPlanEditor({
                     {afterPlace && !placeCablesOpen && !connect && (
                       <AfterPlacingCard
                         room={afterPlace.room}
+                        mount={
+                          mountOffer && {
+                            tray: mountOffer.tray.name,
+                            onMount: takeMountOffer,
+                          }
+                        }
                         roomBusy={setRooms.isPending}
                         onSetRoom={() =>
                           afterPlace.room && applyRoom(afterPlace.room)
@@ -1847,15 +1868,28 @@ export function FloorPlanEditor({
                         onDismiss={() => setAfterPlace(null)}
                       />
                     )}
-                    {!afterPlace && !reroute && reroutePrompt && (
-                      <RerouteCard
-                        count={reroutePrompt.cableIds.length}
-                        onReview={() =>
-                          openReroute(reroutePrompt.cableIds, reroutePrompt.rev)
-                        }
-                        onDismiss={() => setReroutePrompt(null)}
+                    {!afterPlace && !reroute && mountOffer && (
+                      <MountOfferCard
+                        offer={mountOffer}
+                        onMount={takeMountOffer}
+                        onDismiss={dismissMountOffer}
                       />
                     )}
+                    {!afterPlace &&
+                      !reroute &&
+                      !mountOffer &&
+                      reroutePrompt && (
+                        <RerouteCard
+                          count={reroutePrompt.cableIds.length}
+                          onReview={() =>
+                            openReroute(
+                              reroutePrompt.cableIds,
+                              reroutePrompt.rev
+                            )
+                          }
+                          onDismiss={() => setReroutePrompt(null)}
+                        />
+                      )}
                     {data.contentsQuery.isSuccess &&
                       tiles.length === 0 &&
                       ed.shapes.length === 0 &&

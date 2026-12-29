@@ -6,7 +6,8 @@ import type {
   FloorPlanTile,
 } from "@/lib/api"
 
-import { findCollision } from "./canvas-geometry"
+import { findCollision, tilesCollide } from "./canvas-geometry"
+import { isMounted, mountPatch } from "./mounting"
 import { byZ, pointInBox, pointInPolygon } from "./shapes"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
 import { shownLink } from "./shown-link"
@@ -203,6 +204,13 @@ export function fitToSizeRect(
   }
 }
 
+/** The mounting a device's role suggests for its new tile; nothing for a
+ * device that stands, a rack or a cabinet. */
+function defaultMounting(row: FloorPlanPlaceable) {
+  const mount = row.kind === "device" ? row.role?.default_mount : ""
+  return mount ? mountPatch({}, mount) : {}
+}
+
 /** A new tile linked to the row's object - no tile type: it draws in the
  * object's role colour and icon. */
 export function linkedTile(
@@ -239,6 +247,7 @@ export function linkedTile(
     fov_ptz: false,
     display,
     z,
+    ...defaultMounting(row),
     photo: row.photo,
     created_at: now,
     updated_at: now,
@@ -292,11 +301,21 @@ export function placementRects(
   const cells = Math.min(plan.grid_width * plan.grid_height, DROP_SCAN_CELLS)
   for (const row of rows) {
     let found = false
+    // One that hangs goes over what stands, never onto another hanging one.
+    const hangs = defaultMounting(row)
+    const clash = (rect: Parameters<typeof tilesCollide>[0]) =>
+      isMounted(hangs)
+        ? taken.some((t) => isMounted(t) && tilesCollide(rect, t))
+        : !!findCollision(taken, rect)
     for (let n = 0; n < cells; n++) {
       const rect = { x: cx, y: cy, width: 1, height: 1 }
-      if (!findCollision(taken, rect)) {
+      if (!clash(rect)) {
         out.push({ row, ...rect, display: "icon" })
-        taken.push({ ...rect, id: `taken-${out.length}` } as FloorPlanTile)
+        taken.push({
+          ...rect,
+          ...hangs,
+          id: `taken-${out.length}`,
+        } as FloorPlanTile)
         found = true
       }
       cx += 1
@@ -335,7 +354,7 @@ export function droppedRect(
     width: tile.width,
     height: tile.height,
   }
-  if (findCollision(tiles, rect, tile.id)) return null
+  if (!isMounted(tile) && findCollision(tiles, rect, tile.id)) return null
   return { x: rect.x, y: rect.y }
 }
 

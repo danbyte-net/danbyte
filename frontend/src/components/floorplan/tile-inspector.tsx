@@ -42,6 +42,10 @@ import { isTemp } from "./use-tile-edits"
 
 import { CabinetLinkField } from "./cabinet-link-field"
 import { tileFill, tileHasFov, tileIsZone } from "./floor-canvas"
+import { mountPatch } from "./mounting"
+import type { Mounting } from "./mounting"
+import { MountingFields } from "./mounting-fields"
+import type { MountTarget } from "./mounting-fields"
 
 const STATUS_OPTIONS = [
   { value: "active", label: "Active" },
@@ -129,6 +133,13 @@ function FovSlider({
   )
 }
 
+/** A rack, a cabinet and a nested plan stand on the floor: linking one
+ * takes the tile down. */
+const standing = (kind: FloorPlanLinkKind): Partial<FloorPlanTile> =>
+  kind === "rack" || kind === "cabinet" || kind === "floorplan"
+    ? mountPatch({}, "floor")
+    : {}
+
 /** Editor inspector - label / color / status / rotate / link / delete. */
 export function TileInspector({
   tile,
@@ -138,6 +149,8 @@ export function TileInspector({
   tileTypes,
   roles,
   onChange,
+  mountTarget,
+  onMounting,
   onRotate,
   onSetFacing,
   free = false,
@@ -153,6 +166,9 @@ export function TileInspector({
   tileTypes: FloorTileTypeOption[]
   roles: DeviceRole[]
   onChange: (patch: Partial<FloorPlanTile>) => void
+  /** What it may hang on. */
+  mountTarget: MountTarget
+  onMounting: (ids: string[], change: Mounting) => void
   onRotate: () => void
   /** A facing in degrees: a quarter turn, or any whole degree when `free`. */
   onSetFacing: (deg: number) => void
@@ -170,6 +186,7 @@ export function TileInspector({
       return
     }
     onChange({
+      ...standing(kind),
       link_kind: kind,
       linked: {
         kind,
@@ -347,6 +364,12 @@ export function TileInspector({
         placeholder="-"
       />
 
+      <MountingFields
+        tiles={[tile]}
+        target={mountTarget}
+        onChange={onMounting}
+      />
+
       {tileHasFov(tile) && (
         <div className="grid gap-2">
           <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
@@ -415,6 +438,7 @@ export function TileInspector({
             if (!v) setLink(null, null)
             else if (v !== linkKind)
               onChange({
+                ...standing(v as FloorPlanLinkKind),
                 link_kind: v as FloorPlanLinkKind,
                 linked: null,
               })
