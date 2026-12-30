@@ -1,39 +1,56 @@
 import { RotateCcw } from "lucide-react"
 
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
-import { BarButton, BarTip } from "@/components/map-toolbar"
+import { BarButton } from "@/components/map-toolbar"
+import { cn } from "@/lib/utils"
 
 /**
  * The buttons over a 3D view on an object's page, in its top right corner as
- * the room has them: what the mouse does, and Reset view under it. Lay it in
- * the `relative` box that holds the canvas. In a narrow view the modes are
- * icons only.
+ * the room has them: what the mouse does, and Reset view at the end - an icon
+ * that opens to its name when pointed at. Lay it in the `relative` box that
+ * holds the canvas. In a narrow view the modes are icons only.
  */
 export function ViewButtons({
   onReset,
-  resetKey,
+  besideBar = false,
 }: {
   onReset?: () => void
-  /** The key that does the same while the pointer is over the view. */
-  resetKey?: string
+  /** The view's own bar is right above the box and ends on the left: with
+   * room for both, the buttons go up beside it. */
+  besideBar?: boolean
 }) {
   return (
     <div
       data-part="view-buttons"
-      className="@container/view pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-end gap-2 *:pointer-events-auto"
+      className={cn(
+        "@container/view pointer-events-none absolute z-10",
+        besideBar ? "inset-x-0 top-0" : "inset-x-3 top-3"
+      )}
     >
-      <CameraModeToggle className="bg-popover/95" tipSide="bottom" />
-      {onReset && (
-        <BarTip tip="Back to the first view" shortcut={resetKey} side="left">
+      <div
+        className={cn(
+          "flex items-center justify-end gap-1.5 *:pointer-events-auto",
+          // The bar's height and the gap under it.
+          besideBar && "@[56rem]/view:-translate-y-[42px]"
+        )}
+      >
+        <CameraModeToggle className="bg-popover/95" tipSide="bottom" />
+        {onReset && (
           <BarButton
-            className="bg-popover/95 dark:bg-popover/95"
+            className="group/reset gap-0 bg-popover/95 px-1.5 dark:bg-popover/95"
             onClick={onReset}
           >
             <RotateCcw />
-            Reset view
+            <span className="grid grid-cols-[0fr] transition-[grid-template-columns] duration-150 group-hover/reset:grid-cols-[1fr] group-focus-visible/reset:grid-cols-[1fr] motion-reduce:transition-none">
+              <span className="overflow-hidden">
+                <span className="pr-0.5 pl-1.5 whitespace-nowrap">
+                  Reset view
+                </span>
+              </span>
+            </span>
           </BarButton>
-        </BarTip>
-      )}
+        )}
+      </div>
     </div>
   )
 }

@@ -196,7 +196,6 @@ export default function CabinetScene({
             </div>
             <PortsToggle />
             <BarButton
-              className="ml-auto"
               onClick={() =>
                 downloadStagePng(captureRef.current, `${cabinet.name}-3d.png`)
               }
@@ -286,7 +285,7 @@ export default function CabinetScene({
               />
               <ShadowFloor size={size * 6} />
             </Stage>
-            <ViewButtons onReset={() => look("angle")} resetKey="0" />
+            <ViewButtons onReset={() => look("angle")} besideBar />
             <CabinetDeviceHoverHud
               store={hover}
               cabinetOf={() => named}

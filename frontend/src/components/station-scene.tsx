@@ -195,7 +195,6 @@ export default function StationScene({
           </div>
           <PortsToggle />
           <BarButton
-            className="ml-auto"
             onClick={() =>
               downloadStagePng(captureRef.current, `${name}-3d.png`)
             }
@@ -279,7 +278,7 @@ export default function StationScene({
           </Stage>
         )}
         {supported && ready && (
-          <ViewButtons onReset={() => look("angle")} resetKey="0" />
+          <ViewButtons onReset={() => look("angle")} besideBar />
         )}
         {children}
         <ViewMenu view={view} />

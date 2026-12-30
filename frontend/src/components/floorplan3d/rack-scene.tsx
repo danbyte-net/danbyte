@@ -294,7 +294,6 @@ function RackView({
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
           <RackDisplayMenu quality={quality} />
           <BarButton
-            className="ml-auto"
             onClick={() =>
               downloadStagePng(captureRef.current, `${rack.name}-3d.png`)
             }
@@ -369,7 +368,7 @@ function RackView({
           <TraceHighlight />
           <ShadowFloor size={size * 3} />
         </Stage>
-        <ViewButtons onReset={() => look("angle")} resetKey="0" />
+        <ViewButtons onReset={() => look("angle")} besideBar />
         {picked && selection?.kind === "device" && (
           <DeviceHud
             tile={tile}

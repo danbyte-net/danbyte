@@ -40,7 +40,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
-| Go back to the first view | **Reset view**, or ++0++ with the pointer over the rack |
+| Go back to the first view | The round arrow, **Reset view**, or ++0++ with the pointer over the rack |
 | Find the ports | **Ports** outlines every port and makes the plugs and cables see-through |
 | Choose what is drawn | **Display** |
 | Save a picture | **PNG** |
