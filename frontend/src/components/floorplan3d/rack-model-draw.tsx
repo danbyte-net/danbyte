@@ -25,6 +25,7 @@ import { isCameraMoving } from "./camera-motion"
 import {
   MODEL_TRIANGLE_LIMIT,
   ModelOverlays,
+  backInModel,
   fittedModel,
   readyParts,
   sceneTriangleBudget,
@@ -887,6 +888,7 @@ export function InstancedModelOverlays({
           pluggables={pluggables}
           deviceId={deviceId}
           scale={draw.fit.scale}
+          back={backInModel(draw.fit.rotation)}
           overlay={overlay}
         />
       </group>

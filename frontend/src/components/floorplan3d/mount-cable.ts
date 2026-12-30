@@ -24,6 +24,9 @@ const CLEAR_M = 0.018
  * its mounting face) and over to the pole. The run goes up at `rail` from
  * there, which is along the pole, as high as the route is and no higher.
  * Without a pole it leaves past the device's edge. `anchored` is false when the port's place is unknown.
+ * A camera's port turns with it inside the body, so its cable starts at the
+ * mounting, and runs where the camera at rest doesn't look: behind it, or
+ * beside it on a wall.
  */
 export function mountedLead(
   scene: ScenePayload,
@@ -54,7 +57,13 @@ export function mountedLead(
   const m = deviceMountMatrix(spot, dev, size)
   const entry: THREE.Vector3[] = []
   let anchored = false
-  if (local) {
+  if (dev?.camera) {
+    entry.push(
+      spot.at.clone(),
+      spot.at.clone().addScaledVector(spot.out, CLEAR_M)
+    )
+    anchored = Boolean(local)
+  } else if (local) {
     const p = new THREE.Vector3(...local.at).applyMatrix4(m)
     const n = new THREE.Vector3(...local.normal).transformDirection(m)
     entry.push(p, p.clone().addScaledVector(n, STUB_M))
@@ -86,7 +95,10 @@ export function mountedLead(
   const from = entry[entry.length - 1]
   const by = from.clone().sub(spot.at)
   by.addScaledVector(spot.out, -by.dot(spot.out))
-  if (by.length() < 0.01) by.copy(spot.top)
+  if (dev?.camera && spot.kind !== "tray-side") {
+    if (spot.kind === "wall") by.set(spot.out.z, 0, -spot.out.x)
+    else by.copy(spot.top).negate()
+  } else if (by.length() < 0.01) by.copy(spot.top)
   by.addScaledVector(spot.out, -by.dot(spot.out)).normalize()
   if (spot.pole > 0) {
     const off = by.multiplyScalar(CLEAR_M)
@@ -94,7 +106,7 @@ export function mountedLead(
   } else {
     const flat = spot.kind === "ceiling" || spot.kind === "tray-under"
     // Off a wall or a tray's side it leaves by the top.
-    if (!flat) by.set(0, 1, 0)
+    if (!flat && !(dev?.camera && spot.kind === "wall")) by.set(0, 1, 0)
     const lie = Math.max(size.w, size.h, flat ? size.d : 0) / 2
     const edge = spot.at.clone().addScaledVector(by, lie + CLEAR_M)
     if (!flat) edge.addScaledVector(spot.out, CLEAR_M)

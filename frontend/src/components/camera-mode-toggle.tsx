@@ -38,7 +38,7 @@ const MODES: readonly {
 const LABEL = "@max-[34rem]/view:sr-only"
 
 /**
- * Select | Look around | Walk for a 3D view's toolbar: what the mouse does. Shared
+ * Select | Look around, and Walk in a room, for a 3D view's toolbar: what the mouse does. Shared
  * by every 3D view and kept in this browser. Who had chosen Pan before it
  * became a drag with the right button keeps a button for it.
  */
@@ -48,7 +48,7 @@ export function CameraModeToggle({
   walk,
 }: {
   className?: string
-  /** Walking in this view; left out where there is no room to walk in. */
+  /** Walking in this view; without it there is no Walk button. */
   walk?: { start: () => void; stop: () => void }
   tipSide?: "top" | "right" | "bottom" | "left"
 }) {
@@ -102,32 +102,27 @@ export function CameraModeToggle({
             </BarButton>
           </BarTip>
         ))}
-        <BarTip
-          tip={walk ? "Walk through the room" : "Only in a room"}
-          shortcut={walk && "3"}
-          side={tipSide}
-        >
-          <BarButton
-            variant="ghost"
-            aria-pressed={walking}
-            // Not `disabled`: its tooltip says why.
-            aria-disabled={!walk}
-            className={cn(
-              "h-6.5",
-              walking ? "bg-muted" : "text-muted-foreground",
-              !walk && "cursor-default opacity-50 hover:bg-transparent"
-            )}
-            onClick={(e) => {
-              // The keys are the room's now, not the button's.
-              e.currentTarget.blur()
-              if (walking) walk.stop()
-              else walk?.start()
-            }}
-          >
-            <Footprints />
-            <span className={LABEL}>Walk</span>
-          </BarButton>
-        </BarTip>
+        {walk && (
+          <BarTip tip="Walk through the room" shortcut="3" side={tipSide}>
+            <BarButton
+              variant="ghost"
+              aria-pressed={walking}
+              className={cn(
+                "h-6.5",
+                walking ? "bg-muted" : "text-muted-foreground"
+              )}
+              onClick={(e) => {
+                // The keys are the room's now, not the button's.
+                e.currentTarget.blur()
+                if (walking) walk.stop()
+                else walk.start()
+              }}
+            >
+              <Footprints />
+              <span className={LABEL}>Walk</span>
+            </BarButton>
+          </BarTip>
+        )}
       </div>
     </div>
   )

@@ -8,7 +8,6 @@ import {
   MODEL_PORT_RESERVED,
   acrossAxis,
   lighten,
-  MARKER_FREE_RIM,
   markerLook,
   markerShape,
   rimRoom,
@@ -70,7 +69,7 @@ describe("markerLook (outline all)", () => {
   it("rims every port in its state colour", () => {
     expect(
       markerLook({ id: "a", connected: false }, GREY, "idle", true)
-    ).toEqual({ rim: MARKER_FREE_RIM, fill: null })
+    ).toEqual({ rim: GREY, fill: null })
     expect(
       markerLook({ id: "a", connected: true }, TIER, "idle", true)
     ).toEqual({ rim: TIER, fill: TIER })

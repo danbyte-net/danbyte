@@ -33,8 +33,10 @@ describe("the buttons over a view", () => {
   it("has the mouse modes and Reset view", () => {
     const reset = vi.fn()
     show(<ViewButtons onReset={reset} />)
-    for (const name of ["Select", "Look around", "Walk"])
+    for (const name of ["Select", "Look around"])
       expect(screen.getByRole("button", { name })).toBeTruthy()
+    // No room to walk in.
+    expect(screen.queryByRole("button", { name: "Walk" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Reset view" }))
     expect(reset).toHaveBeenCalledOnce()
   })

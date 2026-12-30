@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { useEscapeLadder } from "./escape"
 import type { EscapeSteps } from "./escape"
+import { ViewControl } from "./view-control"
 
 afterEach(() => {
   cleanup()
@@ -59,6 +60,27 @@ describe("the Escape ladder", () => {
     s.cable = true
     press()
     expect(s).toMatchObject({ cable: false, marked: true })
+  })
+
+  it("what holds the view ends alone, wherever the keyboard is", () => {
+    const view = new ViewControl()
+    const clear = vi.fn(() => true)
+    const page = vi.fn()
+    const Held = () => {
+      useEscapeLadder({ clear }, view)
+      return null
+    }
+    render(<Held />)
+    window.addEventListener("keydown", page)
+    view.letGo = () => (view.letGo = null)
+    const field = add("<input type=number>")
+    press(field)
+    expect(view.letGo).toBeNull()
+    expect(clear).not.toHaveBeenCalled()
+    expect(page).not.toHaveBeenCalled()
+    press()
+    expect(clear).toHaveBeenCalledOnce()
+    window.removeEventListener("keydown", page)
   })
 
   it("works from a search field, and leaves it", () => {

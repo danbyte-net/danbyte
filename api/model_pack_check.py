@@ -316,6 +316,17 @@ def field_findings(kind: str, data: dict) -> list[tuple[str, str]]:
 
     out: list[tuple[str, str]] = []
     aux = data.get("aux-ports")
+    if data.get("camera") is not None:
+        from .cameras import normalise
+
+        if kind == "module-type":
+            out.append(("warning", "camera: only a device type has lenses - the import "
+                                   "skips them."))
+        else:
+            try:
+                normalise(data["camera"])
+            except ValidationError as exc:
+                out += [("error", f"camera: {m}") for m in exc.messages]
     if kind == "module-type":
         if aux:
             out.append(("warning", "aux-ports: module types have no aux ports - "
@@ -686,6 +697,7 @@ class _Checker:
     # a type -----------------------------------------------------------
 
     def part(self, kind: str, path: str, data: dict, module_parts: set[str]):
+        from .cameras import lens_findings
         from .led_state import validate_bindings
         from .model_anchors import far_mismatches, label_findings, scan
 
@@ -728,6 +740,9 @@ class _Checker:
             self.add("error", rel, w, row)
         for level, message in label_findings(doc, kind):
             self.add(level, rel, message, row)
+        if kind == "device-type":
+            for message in lens_findings(data, anchors):
+                self.add("warning", rel, message, row)
         bays, ports, leds = anchors["bays"], anchors["ports"], anchors["leds"]
         row.bays, row.ports, row.leds = len(bays), len(ports), len(leds)
         bay_names = set(_names(data, "module-bays"))

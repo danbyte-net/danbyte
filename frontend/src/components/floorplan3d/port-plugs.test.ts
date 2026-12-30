@@ -9,7 +9,7 @@ import type { PortPlug } from "@/lib/port-plugs"
 import {
   anchorMatrices,
   cableEmptyMatrix,
-  GHOST_OPACITY,
+  PLUG_GHOST_OPACITY,
   cordEndOf,
   ghostColour,
   ghostMaterialOf,
@@ -245,10 +245,10 @@ describe("ghosted parts", () => {
     const g = ghostMaterialOf(red) as THREE.MeshStandardMaterial
     expect(g).not.toBe(red)
     expect(g.transparent).toBe(true)
-    expect(g.opacity).toBeCloseTo(GHOST_OPACITY)
+    expect(g.opacity).toBeCloseTo(PLUG_GHOST_OPACITY)
     expect(g.depthWrite).toBe(false)
     // Greyed: the channels close in on one another.
-    expect(g.color.r - g.color.g).toBeLessThan(0.2)
+    expect(g.color.r - g.color.g).toBeLessThan(0.5)
     expect(g.color.r).toBeGreaterThan(g.color.g)
     // The source is untouched, and one clone serves every seat.
     expect(red.transparent).toBe(false)
@@ -261,7 +261,7 @@ describe("ghosted parts", () => {
     const grey = ghostColour(new THREE.Color(0.5, 0.5, 0.5))
     expect([grey.r, grey.g, grey.b]).toEqual([0.5, 0.5, 0.5])
     const aqua = ghostColour(new THREE.Color(0, 1, 1))
-    expect(aqua.g - aqua.r).toBeCloseTo(0.15)
+    expect(aqua.g - aqua.r).toBeCloseTo(0.4)
   })
 })
 

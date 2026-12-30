@@ -322,10 +322,10 @@ export function useTileEdits({
         status: "",
         link_kind: "",
         linked: null,
-        // Camera types start with a visible cone so the controls make sense.
-        fov_deg: armed.hasFov ? 90 : null,
-        fov_distance: armed.hasFov ? 3 : null,
-        fov_direction: armed.hasFov ? 0 : null,
+        // Nothing set by hand: a camera shows its lens, else the plain cone.
+        fov_deg: null,
+        fov_distance: null,
+        fov_direction: null,
         fov_anchor: "",
         fov_ptz: false,
         ...(armed.defaultMount && !armed.isZone
@@ -575,6 +575,9 @@ export function useTileEdits({
         mount_tray_id: t.mount_tray ?? null,
         mount_side: t.mount_side ?? "under",
         mount_tilt: t.mount_tilt ?? 0,
+        aim_pan: t.aim_pan ?? null,
+        aim_tilt: t.aim_tilt ?? null,
+        aim_roll: t.aim_roll ?? null,
         riser: t.riser ?? false,
         riser_height_mm: t.riser ? (t.riser_height_mm ?? null) : null,
         // A pair on a floor the writer may not view is kept as it is.
@@ -704,6 +707,8 @@ export function useTileEdits({
       qc.invalidateQueries({ queryKey: floorPlanContentsKey(id) })
       qc.invalidateQueries({ queryKey: ["floor-plan", id] })
       qc.invalidateQueries({ queryKey: ["floor-plans"] })
+      // The 3D room of what was saved.
+      qc.invalidateQueries({ queryKey: ["floor-plan-scene"] })
       // Tile moves change cable endpoints - refresh the routed paths too.
       qc.invalidateQueries({ queryKey: ["floor-plan-cable-paths", id] })
       // A tile linked to another rack changes which racks the plan holds.

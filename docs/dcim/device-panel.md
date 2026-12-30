@@ -58,7 +58,7 @@ Drag to turn, right-drag to move and scroll to zoom. See
 | **3D** | At an angle |
 | **Mid bay**, **Lid** and others | Opens that part of the device. Only on models that have [parts that open](#open-parts) |
 | **Reset view** | Back to how the side looked at first |
-| **Ports** | Outlines every port and makes the plugs see-through |
+| **Ports** | Outlines every port in the color of its speed and makes the plugs see-through. A port in use is filled |
 | **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables. With **Ports** on, every member shows its port colours |
 | **Display** | How [pluggables](model-packs.md) and stack cables are drawn |
 | **Fullscreen** | |

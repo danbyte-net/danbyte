@@ -21,6 +21,7 @@ import {
   DEVICE_TYPE_COMPONENT_SUBS,
   DeviceTypeComponentsPane,
 } from "@/components/device-type-components-pane"
+import { lensSummary } from "@/lib/camera-lenses"
 import type { SectionKind } from "@/components/device-type-components-pane"
 import { DeviceTypeFaceplatePane } from "@/components/device-type-faceplate-pane"
 import { DeviceSensorsCard } from "@/components/device-sensors-card"
@@ -380,6 +381,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
       label: "Rack mounting",
       value: rackMountSummary(d.rack_mount),
     },
+    ...(d.camera ? [{ label: "Lenses", value: lensSummary(d.camera) }] : []),
     {
       label: "Airflow",
       value: d.airflow ? choiceLabel(choices.airflow, d.airflow) : dash,

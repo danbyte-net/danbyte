@@ -481,6 +481,7 @@ def _mm(v):
 def placed_device_geo(d, img, viewable_types) -> dict:
     """A device standing on the floor: the racked shape (``device_geo``),
     the type's body size, and the 3D model the room draws for it."""
+    from .cameras import camera_of
     from .model_3d import effective
     from .model_ports import effective_model_ports
 
@@ -493,5 +494,7 @@ def placed_device_geo(d, img, viewable_types) -> dict:
         # The ports mapped onto that model: its bounds fit the model before
         # the file loads, so a cable ends at its port from the first frame.
         "model_ports": effective_model_ports(d),
+        # Its lenses and joints (api.cameras), null when it has none.
+        "camera": camera_of(d),
     })
     return geo

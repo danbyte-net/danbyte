@@ -243,7 +243,9 @@ export function linkedTile(
       route: `${ROUTES[row.kind]}${row.id}`,
       room: row.room,
       role: row.role ? { icon: "", ...row.role } : null,
-      ...(row.kind === "device" ? { size_mm: row.size_mm ?? null } : {}),
+      ...(row.kind === "device"
+        ? { size_mm: row.size_mm ?? null, camera: row.camera ?? null }
+        : {}),
     },
     fov_deg: null,
     fov_distance: null,

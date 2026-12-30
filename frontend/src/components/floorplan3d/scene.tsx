@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,8 +10,10 @@ import {
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Scan } from "lucide-react"
+
 import * as THREE from "three"
 
+import { lazyChunk } from "@/lib/lazy-chunk"
 import { roomQuality } from "@/lib/render-quality"
 import type { RenderQualitySetting } from "@/lib/render-quality"
 import { Link } from "@tanstack/react-router"
@@ -38,6 +41,7 @@ import { InstallModuleDialog } from "@/components/device-modules-pane"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Loading } from "@/components/loading"
+import { useCameraMode } from "@/lib/camera-mode"
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
@@ -109,6 +113,7 @@ import type { ExplodeStore } from "@/components/floorplan/level-explode"
 import { useTheme } from "@/components/theme-provider"
 
 import { AreaFloorMesh } from "./area-floor-mesh"
+import type { EditHandlesProps } from "./edit-handles"
 import { CameraFanMeshes } from "./camera-fan-mesh"
 import type { CameraView } from "@/components/floorplan/camera-view"
 import { RaisedFloorMesh } from "./raised-floor-mesh"
@@ -123,7 +128,9 @@ import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
+import { aimedScene } from "@/components/floorplan/hand-view"
 import { isMounted } from "../floorplan/mounting"
+import { useLookThrough } from "./look-through"
 import { MountsLayer } from "./mount-hardware"
 import { cameraEyes, hungView } from "./mount-pose"
 import { TrayBaskets } from "./tray-mesh"
@@ -159,6 +166,7 @@ import {
   sceneRaised,
   tileStandsIn,
   webglSupported,
+  type ScenePayload,
   type SceneTile,
   type SceneTray,
 } from "./world"
@@ -199,6 +207,41 @@ function panelInset(): number {
 
 const NO_VIEWS: readonly CameraView[] = []
 
+/** The selected object's handles: in their own chunk, asked for in Edit. */
+const EditHandles = lazyChunk(() => import("./edit-handles"))
+
+/** The plan being edited in the room: the page's own draft, selection and
+ * history - the room only draws and reports. */
+export interface SceneEdit {
+  /** The draft laid over the saved room (floorplan/scene-draft.ts). */
+  draft: (saved: ScenePayload) => ScenePayload
+  selectedId: string | null
+  onSelect: (tileId: string | null) => void
+  /** What is changed on the plan's drawing only, clicked: a wall, a tray,
+   * an area (null: something else). */
+  onStructure: (
+    row: { kind: "wall" | "tray" | "area"; id: string } | null
+  ) => void
+  /** The selected tile's handles. */
+  handles: Omit<EditHandlesProps, "scene" | "views" | "view"> | null
+}
+
+/** The room's selection for a tile chosen on the plan. */
+function tileSel(
+  data: ScenePayload | undefined,
+  id: string | null
+): Sel | null {
+  const t = id ? data?.tiles.find((x) => x.id === id) : null
+  if (!t) return null
+  return t.rack
+    ? { kind: "rack", tileId: t.id }
+    : t.cabinet
+      ? { kind: "cabinet", tileId: t.id }
+      : t.device
+        ? { kind: "device", tileId: t.id, deviceId: t.device.id }
+        : { kind: "tile", tileId: t.id }
+}
+
 export default function FloorScene3D({
   planId,
   liveState,
@@ -238,7 +281,10 @@ export default function FloorScene3D({
   muteBackground = true,
   building = null,
   cameraViews = NO_VIEWS,
+  edit = null,
 }: {
+  /** Edit is on: the room draws the draft and a click selects in it. */
+  edit?: SceneEdit | null
   /** The cameras' views, cut short by the walls (camera-view.ts): flat
    * fans on the floor. Empty with Display > Camera FOV cones off. */
   cameraViews?: readonly CameraView[]
@@ -325,7 +371,16 @@ export default function FloorScene3D({
    * plan. */
   muteBackground?: boolean
 }) {
-  const scene = useScene(planId)
+  const saved = useScene(planId)
+  const draft = edit?.draft
+  const drafted = useMemo(
+    () => (draft && saved.data ? draft(saved.data) : null),
+    [saved.data, draft]
+  )
+  // Cameras whose view is set by hand are turned to it.
+  const plain = drafted ?? saved.data
+  const data3d = useMemo(() => aimedScene(plain), [plain])
+  const scene = { data: data3d, isError: saved.isError, error: saved.error }
   const qc = useQueryClient()
   // At explode 0: the explode lifts each level's group in the frame loop
   // (level-explode-3d.tsx), so a slider step rebuilds nothing and leaves
@@ -410,6 +465,7 @@ export default function FloorScene3D({
   const navRef = useRef<NavApi | null>(null)
   const panelPlace = useRoomActionsPlace()
   view.canWalk = true
+  const mouseMode = useCameraMode()
   const walking = useSyncExternalStore(view.subscribe, () => view.walking)
   const walkLegendOpen = useWalkLegend()
   const [walkButton] = useState(() => ({
@@ -759,6 +815,12 @@ export default function FloorScene3D({
     if (cableSel) onOpenCable?.(null)
     setCableSel(null)
     setStructSel(null)
+    if (edit) {
+      setTraySel(null)
+      setSelection(tileSel(scene.data, sel.tileId))
+      edit.onSelect(sel.tileId)
+      return
+    }
     // A different cabinet resets the flip - you arrive at its front. (Plain
     // sequential setState: the first version nested this inside the
     // setSelection updater, and a state update from inside an updater is a
@@ -768,6 +830,40 @@ export default function FloorScene3D({
     if (sel.kind === "device" && sel.deviceId)
       onOpenDevice?.(sel.tileId, sel.deviceId)
   }
+
+  // In Edit the plan's selection is the room's: undo, Escape and the panel
+  // change it there.
+  const editRef = useRef(edit)
+  editRef.current = edit
+  const editing = !!edit
+  const editSel = edit?.selectedId ?? null
+  const sceneRef = useRef(scene.data)
+  sceneRef.current = scene.data
+  const loaded = !!scene.data
+  useEffect(() => {
+    if (!editing) return
+    setSelection(tileSel(sceneRef.current, editSel))
+    if (editSel) {
+      setStructSel(null)
+      setTraySel(null)
+      setCableSel(null)
+    }
+  }, [editing, editSel, loaded])
+  // Entering or leaving Edit starts without the other's cards.
+  useEffect(() => {
+    setCableSel(null)
+    setTraySel(null)
+    setStructSel(null)
+    setConnecting(null)
+    if (!editing) setSelection(null)
+  }, [editing])
+  const structId = traySel ?? structSel?.id ?? null
+  const structKind = traySel ? "tray" : (structSel?.kind ?? null)
+  useEffect(() => {
+    editRef.current?.onStructure(
+      structId && structKind ? { kind: structKind, id: structId } : null
+    )
+  }, [editing, structId, structKind])
 
   // A massing tile's popover lives on the plan: it closes whenever the
   // selection moves off that tile, however it moved.
@@ -779,7 +875,7 @@ export default function FloorScene3D({
     if (selTileId) hadTile.current = true
     else if (hadTile.current) {
       hadTile.current = false
-      onOpenTileRef.current?.(null)
+      if (!editRef.current) onOpenTileRef.current?.(null)
     }
   }, [selTileId])
 
@@ -985,6 +1081,12 @@ export default function FloorScene3D({
     return [ax, height / 2, az]
   }, [selection, scene.data])
 
+  const through = useLookThrough(
+    scene.data,
+    edit ? edit.selectedId : (selection?.tileId ?? null),
+    view,
+    walking
+  )
   const eyes = useMemo(
     () => (scene.data ? cameraEyes(scene.data) : undefined),
     [scene.data]
@@ -1315,6 +1417,7 @@ export default function FloorScene3D({
         invalidateRef={invalidateRef}
         onPointerMissed={() => {
           clearMarks()
+          edit?.onSelect(null)
           setConnecting(null)
           // Focus follows the selection - a click into nothing ends both.
           setFocusOn(false)
@@ -1360,9 +1463,24 @@ export default function FloorScene3D({
               )}
             </>
           )}
-          {cameraViews.length > 0 && (
+          {through.room}
+          {cameraViews.length > 0 && !through.on && (
             <CameraFanMeshes plan={plan} views={cameraViews} eyes={eyes} />
           )}
+          {edit?.handles &&
+            !through.on &&
+            !walking &&
+            mouseMode === "select" && (
+              <Suspense fallback={null}>
+                <EditHandles
+                  key={edit.handles.tile.id}
+                  scene={data}
+                  view={view}
+                  views={cameraViews}
+                  {...edit.handles}
+                />
+              </Suspense>
+            )}
           {areas.map((a) => (
             <AreaFloorMesh
               key={a.id}
@@ -1374,6 +1492,7 @@ export default function FloorScene3D({
                 // the area (the innermost under the pointer) as the target.
                 const hit = smallestArea(areas, ids, plan)
                 setSelection(null)
+                edit?.onSelect(null)
                 setConnecting(null)
                 setCableSel(null)
                 setTraySel(null)
@@ -1540,6 +1659,7 @@ export default function FloorScene3D({
             quality={rq}
             onSelect={(id) => {
               setSelection(null)
+              edit?.onSelect(null)
               setStructSel(null)
               setCableSel(null)
               setTraySel((cur) => (cur === id ? null : id))
@@ -1573,6 +1693,7 @@ export default function FloorScene3D({
                 selected={structSel?.kind === "wall" && structSel.id === wl.id}
                 onPick={(frame) => {
                   setSelection(null)
+                  edit?.onSelect(null)
                   setCableSel(null)
                   setTraySel(null)
                   setFocusOn(false)
@@ -1610,7 +1731,7 @@ export default function FloorScene3D({
                 }
                 onSelect={(at) => {
                   handleSelect({ kind: "tile", tileId: t.id })
-                  onOpenTile?.(t.id, at)
+                  if (!edit) onOpenTile?.(t.id, at)
                 }}
               />
             ))}
@@ -1626,7 +1747,7 @@ export default function FloorScene3D({
             }
             onSelect={(id, at) => {
               handleSelect({ kind: "tile", tileId: id })
-              onOpenTile?.(id, at)
+              if (!edit) onOpenTile?.(id, at)
             }}
           />
           {/* Devices placed on the floor: their rack-unit box or 3D model. */}
@@ -1733,15 +1854,19 @@ export default function FloorScene3D({
       {actions &&
         inPanel &&
         createPortal(<HudActions {...actions} />, panelPlace.el)}
-      {selTile && selection?.kind === "rack" && actions && !inPanel && (
-        <RackHud
-          tile={selTile}
-          liveState={liveState}
-          info={racks?.get(selTile.rack!.id)}
-          actions={actions}
-        />
-      )}
-      {selCabinet && actions && !inPanel && (
+      {!edit &&
+        selTile &&
+        selection?.kind === "rack" &&
+        actions &&
+        !inPanel && (
+          <RackHud
+            tile={selTile}
+            liveState={liveState}
+            info={racks?.get(selTile.rack!.id)}
+            actions={actions}
+          />
+        )}
+      {!edit && selCabinet && actions && !inPanel && (
         <CabinetHud tile={selCabinet} liveState={liveState} actions={actions} />
       )}
       <CabinetHoverHud
@@ -1886,7 +2011,7 @@ export default function FloorScene3D({
         <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
         {deviceMenus.menus}
       </ViewMenu>
-      {traySel && (
+      {traySel && !edit && (
         <TrayHud
           planId={planId}
           tray={data.trays.find((t) => t.id === traySel) ?? null}
@@ -2079,6 +2204,7 @@ export default function FloorScene3D({
           )
         )}
       </div>
+      {through.hud}
     </div>
   )
 }
@@ -2291,7 +2417,8 @@ function cameraViewsStamp(views: readonly CameraView[]): string {
   return views
     .map((v) => {
       const p = v.polygon[Math.floor(v.polygon.length / 2)] ?? [0, 0]
-      return `${v.id}:${v.polygon.length}:${v.color}:${p[0].toFixed(3)},${p[1].toFixed(3)}`
+      const eye = v.cone?.lens.eye.map((x) => x.toFixed(3)).join() ?? ""
+      return `${eye}${v.id}:${v.polygon.length}:${v.color}:${p[0].toFixed(3)},${p[1].toFixed(3)}`
     })
     .join(";")
 }

@@ -5,6 +5,8 @@ import type { ViewControl } from "./view-control"
 /**
  * The Escape key in the 3D views: one ladder for all of them.
  *
+ * 0. What holds the view (`ViewControl.letGo`): a drag on a handle is given
+ *    up, looking through a camera ends. Nothing else happens.
  * 1. An open menu, list or dialog has it first (`layerOpen`), and so has a
  *    cable being connected (`first`).
  * 2. Everything marked is let go in one press: selection, cable, tray, area,
@@ -66,7 +68,15 @@ export function useEscapeLadder(
   if (view) view.deselect = marked ? () => void live.current.clear() : null
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || layerOpen()) return
+      if (e.key !== "Escape" || e.isComposing) return
+      if (view?.letGo) {
+        // Its own press: neither the page nor an open card sees it.
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        view.letGo()
+        return
+      }
+      if (layerOpen()) return
       if (isEditableTarget(e.target)) {
         // A search field is left, unless its list is open: that closes first.
         // Any other field is its form's business.
@@ -85,5 +95,5 @@ export function useEscapeLadder(
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [])
+  }, [view])
 }

@@ -154,12 +154,14 @@ With **Cable shape → Natural**, the stored ways through horizontal managers ar
 - A cable keeps one depth (column) from opening to opening and one height (layer) along the channel. So only cables in the same column can meet.
 - Cables are laid one after another. A place is taken when the whole line keeps the bend radius, has 0.35 mm to the metal of the manager and of the vertical manager, and 0.25 mm to every cable already laid. If not, the next layer, column or opening is tried.
 - The cables that come from furthest away are first and lie deepest, so they leave first. In one opening the first lies behind the next ones.
+- Between two ports at one manager a cable is nearly straight when they are close to above each other, and otherwise one drop, one run and one drop. It never goes back the way it came, except up to a bend radius to reach a finger opening. It takes a finger opening at most 20 mm to the side of its port.
+- Two cables with their ports in the same order at both ends don't change places, seen from the front. A cable that would have to passes in front of the manager instead, in the same shapes. Only when that is full too may they cross.
 - The bend radius is the smallest bend of the cable or its type. Without one it is 4.1 times the diameter, at most 25 mm for copper, 30 for fibre and 35 for a DAC.
-- D-rings and hooks hold no cable to one place between them. There a cable goes down and sideways at once, and needs less height. It goes through the rings or clear of them.
-- Without a free place in the channel, a cable passes in front of the manager. Without a free place there either, it is drawn all the same and may touch other cables, but no metal. That happens when a full 24-port panel uses a 1U manager with a door close in front of it.
-- A brush takes the ways between a port on the front and one on the rear. The cable runs straight back in the panel's own unit.
+- D-rings and hooks hold no cable to one place between them. There a cable turns down right at its port, and the runs lie as one bundle in the rings.
+- Without a free place in the channel, a cable passes in front of the manager. One for a vertical manager stays on its way there, and from a port at the side it goes straight across. Without a free place there either, it is drawn all the same and may touch other cables, but no metal. That happens when a full 24-port panel uses a 1U manager with a door close in front of it.
+- A brush takes the ways between a port on the front and one on the rear. The cable drops from its port and goes in at its own place, never below the opening. It moves sideways only behind the plate: in one long line when no cable of the brush has to cross it, and otherwise at one of two heights, by direction, and then lower to its rear port. So cables that cross pass over each other.
 - Managers without openings in their model, and ways with other hops, keep the squared run.
-- It runs in a web worker (`lay-worker.ts`, `laid-ways.ts`). Until it answers, these cables are not drawn. 32 cables take about 3 s and 144 cables in a full cabinet about 5 s. The last 12 results are kept while the page is open.
+- It runs in a web worker (`lay-worker.ts`, `laid-ways.ts`). Until it answers, these cables are not drawn. 32 cables take about 4 s and 144 cables in a full cabinet about 7 s. The last 12 results are kept while the page is open.
 - Known to the solver are managers, vertical managers and the plugs of the cables it lays. Loops, cables without a horizontal manager and the rest of the gear are not.
 
 ## Cabinets {#cabinets}

@@ -9,7 +9,7 @@ import type {
 } from "@/lib/api"
 import { Loading } from "@/components/loading"
 
-import type { Building3D } from "@/components/floorplan3d/scene"
+import type { Building3D, SceneEdit } from "@/components/floorplan3d/scene"
 
 import type { CameraView } from "./camera-view"
 import { LinkedObjectLink } from "./linked-object-link"
@@ -52,7 +52,10 @@ export function PlanScene3D({
   popover,
   popoverFields,
   onSelectTile,
+  edit,
 }: {
+  /** Edit is on: the room draws the draft (floorplan3d/scene.tsx). */
+  edit?: SceneEdit | null
   /** The plan's tiles, popover and its fields: a power, cooling, unlinked
    * or Hidden tile clicked in the room pins its popover, as on 2D. */
   tiles: FloorPlanTile[]
@@ -138,6 +141,7 @@ export function PlanScene3D({
           planId={plan.id}
           building={building}
           cameraViews={cameraViews}
+          edit={edit}
           liveState={liveState}
           hiddenTileIds={hiddenTileIds}
           recedeTileIds={recedeTileIds}
