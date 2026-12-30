@@ -11,6 +11,7 @@ import {
   formOf,
   fullPayload,
   isOwn,
+  managerOccupants,
   resetPayload,
   sizeText,
   unitsText,
@@ -206,5 +207,39 @@ describe("on the elevation", () => {
   it("spans a dragged end from the end that stays", () => {
     expect(dragSpan(1, 30)).toEqual({ u_from: 1, u_to: 30 })
     expect(dragSpan(30, 5)).toEqual({ u_from: 5, u_to: 30 })
+  })
+
+  it("counts horizontal managers as taking their units", () => {
+    const manager = pathway({
+      key: "manual:h1",
+      kind: "horizontal",
+      side: "",
+      face: "front",
+      u_from: 8,
+      u_to: 9,
+      label: "Brush",
+    })
+    const items = [
+      pathway(),
+      manager,
+      { ...manager, key: "hidden", hidden: true },
+      { ...manager, key: "full", face: "full" as const },
+    ]
+    const out = managerOccupants(items)
+    expect(out.map((o) => o.id)).toEqual(["manual:h1", "full"])
+    expect(out[0]).toMatchObject({
+      name: "Brush",
+      position: 8,
+      u_height: 2,
+      face: "front",
+      device_type: { is_full_depth: false },
+    })
+    expect(out[1]).toMatchObject({
+      face: "",
+      device_type: { is_full_depth: true },
+    })
+    expect(managerOccupants(items, "manual:h1").map((o) => o.id)).toEqual([
+      "full",
+    ])
   })
 })

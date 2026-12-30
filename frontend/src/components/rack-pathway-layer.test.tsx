@@ -214,6 +214,72 @@ const bar = async (key: string) =>
     return el
   })
 
+describe("a cable manager from an empty unit", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    apiMock.mockImplementation((path: string, init?: RequestInit) =>
+      path === "/api/racks/r1/" ? Promise.resolve(RACK) : serve(path, init)
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const unit = (face: string, u: number) =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[role=dialog] [data-face="${face}"] [data-unit="${u}"]:not([aria-hidden])`
+      )
+      if (!el) throw new Error(`no U${u}`)
+      return el
+    })
+  const from = () => screen.getByLabelText<HTMLInputElement>(/^From/).value
+  const to = () => screen.getByLabelText<HTMLInputElement>(/^To/).value
+
+  it("opens the form with the rack, and a press there picks the units", async () => {
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const links = await screen.findAllByRole("button", {
+      name: "Cable manager",
+    })
+    // Units run from U10 down: the third from the bottom is U3.
+    fireEvent.click(links[links.length - 3])
+    await screen.findByRole("dialog")
+    expect([from(), to()]).toEqual(["3", "3"])
+
+    fireEvent.click(await unit("rear", 5))
+    await waitFor(() => expect([from(), to()]).toEqual(["5", "5"]))
+
+    // U8 has a manager on the front: refused, and it says by what.
+    fireEvent.click(await unit("front", 8))
+    expect(await screen.findByText("Taken by U8 front")).toBeTruthy()
+    expect([from(), to()]).toEqual(["5", "5"])
+
+    fireEvent.click(screen.getByRole("button", { name: "Add pathway" }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(JSON.parse(writes()[0][1]!.body as string)).toMatchObject({
+      rack_id: "r1",
+      kind: "horizontal",
+      face: "rear",
+      u_from: 5,
+      u_to: 5,
+    })
+  })
+
+  it("isn't offered to who may not add pathways", async () => {
+    rights.edit = false
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    await waitFor(() =>
+      expect(document.querySelector('[data-unit="5"]')).toBeTruthy()
+    )
+    expect(screen.queryByRole("button", { name: "Cable manager" })).toBeNull()
+  })
+})
+
 describe("the Pathways layer", () => {
   it("draws only the horizontal managers when it is off", async () => {
     wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)

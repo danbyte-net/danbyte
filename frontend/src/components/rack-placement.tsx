@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
-import type { Device, Rack } from "@/lib/api"
+import type { Rack } from "@/lib/api"
 import { OPENING_MM, PANEL_MM } from "@/lib/faceplate-geometry"
 import {
   fmtUnits,
@@ -11,7 +11,7 @@ import {
   unitRange,
   unitRow,
 } from "@/lib/rack-placement"
-import type { RackMount, RackSpot } from "@/lib/rack-placement"
+import type { RackMount, RackOccupant, RackSpot } from "@/lib/rack-placement"
 import { useContentWidth } from "@/lib/use-content-width"
 import { cn } from "@/lib/utils"
 import { Loading } from "@/components/loading"
@@ -56,11 +56,14 @@ export function RackPlacement({
   face,
   mount,
   onPlace,
+  className,
 }: {
+  /** The scrolling frame's, e.g. a taller one in a dialog. */
+  className?: string
   rackId: string
   /** The devices in the rack; undefined while they load. The one being
    * edited, `deviceId`, is the outline instead. */
-  devices: Device[] | undefined
+  devices: RackOccupant[] | undefined
   deviceId?: string
   /** Written in the outline. */
   name: string
@@ -246,7 +249,7 @@ export function RackPlacement({
         role="region"
         aria-label="Rack elevation"
         tabIndex={0}
-        className="isolate max-h-96 overflow-auto"
+        className={cn("isolate max-h-96 overflow-auto", className)}
       >
         {rack.isError ? (
           <QueryError error={rack.error} />
