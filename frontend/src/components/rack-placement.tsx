@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
@@ -22,7 +23,8 @@ import type { RackFace } from "@/components/rack-elevation"
 // The device form's rack half draws the picked rack under its fields: both
 // faces side by side with the devices in them, and this device as an
 // outline over its units - red where it collides, by the server's rules. A
-// click on a free unit puts the device there, on the face clicked; the
+// click on a free unit puts the device there, on the face clicked, and the
+// outline drags to other units; the
 // Position and Face fields follow, as the outline follows them.
 
 /** The faces' scale, px per mm: as large as two fit the column, within. */
@@ -34,6 +36,12 @@ const FACE_CHROME_PX = 54
 const FACE_GAP_PX = 12
 /** How long a refused click explains itself. */
 const NOTE_MS = 3000
+
+/** How far a press on the outline moves before it is a drag, in px. */
+const DRAG_PX = 5
+/** This close to the frame's top or bottom a drag scrolls it, by a step. */
+const EDGE_PX = 28
+const SCROLL_PX = 8
 
 const FACES: RackFace[] = ["front", "rear"]
 const FACE_LABEL: Record<RackFace, string> = { front: "Front", rear: "Rear" }
@@ -90,11 +98,19 @@ export function RackPlacement({
     return () => clearTimeout(t)
   }, [note])
 
+  // The outline while it is dragged: where it would land.
+  const [drag, setDrag] = useState<{
+    face: RackFace
+    position: number
+  } | null>(null)
+  const stopDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => stopDrag.current?.(), [])
+
   const r = rack.data?.id === rackId ? rack.data : undefined
   const occupants = devices ?? []
   const at = position.trim() === "" ? NaN : Number(position)
   const spot: RackSpot | null = Number.isFinite(at)
-    ? { ...mount, face, position: at }
+    ? { ...mount, face, position: at, ...drag }
     : null
   const clash = r && spot ? rackClash(r, occupants, spot, deviceId) : null
 
@@ -116,8 +132,13 @@ export function RackPlacement({
 
   const status: Note | null =
     note ??
+    (drag && !clash
+      ? {
+          text: `${fmtUnits(drag.position, mount.height)} · ${FACE_LABEL[drag.face]}`,
+        }
+      : null) ??
     (() => {
-      if (!hover) return null
+      if (!hover || drag) return null
       const a = aim(hover.face, hover.unit)
       if (!a) return null
       return "position" in a
@@ -151,6 +172,92 @@ export function RackPlacement({
     box.scrollTop += o.top - b.top - (box.clientHeight - o.height) / 2
   }, [box, r, position, face, scale])
 
+  /** Drags the outline to other units, on either face. Let go where
+   * something is, or with Escape, it goes back. */
+  const startDrag = (e: ReactPointerEvent, from: RackFace) => {
+    if (!r || !box || !spot || e.button !== 0) return
+    e.preventDefault()
+    stopDrag.current?.()
+    const [first, last] = unitRange(r)
+    const { height } = mount
+    const start = { x: e.clientX, y: e.clientY }
+    let pointer = start
+    let target: { face: RackFace; position: number } | null = null
+    /** The face under or nearest the pointer, and the unit at its height. */
+    const under = () => {
+      let best: { face: RackFace; unit: number; off: number } | null = null
+      for (const f of FACES) {
+        const row = box.querySelector(
+          `[data-face="${f}"] [data-unit="${r.desc_units ? first : last}"]`
+        )
+        if (!row) continue
+        const b = row.getBoundingClientRect()
+        const off = Math.max(b.left - pointer.x, pointer.x - b.right, 0)
+        if (best && best.off <= off) continue
+        const n = Math.floor((pointer.y - b.top) / (b.height || 1))
+        best = { face: f, unit: r.desc_units ? first + n : last - n, off }
+      }
+      return best
+    }
+    // Held where it was gripped, not by its lowest unit.
+    const grip = (under()?.unit ?? spot.position) - spot.position
+    const follow = () => {
+      const u = under()
+      if (!u) return
+      const top = Math.max(first, last - height + 1)
+      target = {
+        face: u.face,
+        position: Math.min(top, Math.max(first, u.unit - grip)),
+      }
+      setDrag(target)
+    }
+    const move = (ev: PointerEvent) => {
+      pointer = { x: ev.clientX, y: ev.clientY }
+      if (!target && Math.hypot(pointer.x - start.x, pointer.y - start.y) < DRAG_PX)
+        return
+      follow()
+    }
+    const scroll = window.setInterval(() => {
+      if (!target) return
+      const b = box.getBoundingClientRect()
+      const was = box.scrollTop
+      if (pointer.y < b.top + EDGE_PX) box.scrollTop -= SCROLL_PX
+      else if (pointer.y > b.bottom - EDGE_PX) box.scrollTop += SCROLL_PX
+      if (box.scrollTop !== was) follow()
+    }, 30)
+    const stop = () => {
+      window.clearInterval(scroll)
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointercancel", stop)
+      window.removeEventListener("keydown", key, true)
+      stopDrag.current = null
+      setDrag(null)
+      setHover(null)
+    }
+    const up = () => {
+      const to = target
+      stop()
+      if (!to || (to.position === spot.position && to.face === from)) return
+      const hit = rackClash(r, occupants, { ...mount, ...to }, deviceId)
+      if (hit) return setNote({ text: hit.message, bad: true })
+      setNote(null)
+      onPlace(to.position, to.face)
+    }
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return
+      // The dialog around it stays open.
+      ev.preventDefault()
+      ev.stopPropagation()
+      stop()
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", stop)
+    window.addEventListener("keydown", key, true)
+    stopDrag.current = stop
+  }
+
   /** The device's outline on face `f`, and its colliding units in red. */
   const outline = (f: RackFace) => {
     if (!r || !spot || (spot.face && spot.face !== f)) return null
@@ -163,9 +270,11 @@ export function RackPlacement({
         <div
           data-part="placement"
           data-clash={clash ? "" : undefined}
+          onPointerDown={(e) => startDrag(e, f)}
           className={cn(
             // Opaque, so the unit numbers under it don't show through.
-            "pointer-events-none relative z-20 m-px flex items-center gap-2 overflow-hidden rounded-sm border-2 bg-card px-2 text-[11px] font-medium",
+            "relative z-20 m-px flex touch-none items-center gap-2 overflow-hidden rounded-sm border-2 bg-card px-2 text-[11px] font-medium",
+            drag ? "cursor-grabbing" : "cursor-grab",
             clash
               ? "border-destructive text-destructive"
               : "border-primary text-foreground"
@@ -206,7 +315,7 @@ export function RackPlacement({
 
   /** Where a click on the unit under the pointer would put the device. */
   const preview = (f: RackFace) => {
-    if (!r || hover?.face !== f) return null
+    if (!r || drag || hover?.face !== f) return null
     const a = aim(f, hover.unit)
     if (!a) return null
     if (!("position" in a))
@@ -249,7 +358,11 @@ export function RackPlacement({
         role="region"
         aria-label="Rack elevation"
         tabIndex={0}
-        className={cn("isolate max-h-96 overflow-auto", className)}
+        className={cn(
+          "isolate max-h-96 overflow-auto rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          drag && "select-none",
+          className
+        )}
       >
         {rack.isError ? (
           <QueryError error={rack.error} />

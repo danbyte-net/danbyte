@@ -270,6 +270,68 @@ describe("a cable manager from an empty unit", () => {
     })
   })
 
+  it("drags to other units, and back when they are taken", async () => {
+    // Each face 100px wide, its units 42px high from the top.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const rear = !!this.closest('[data-face="rear"]')
+        const left = rear ? 200 : 0
+        return new DOMRect(left, 0, 100, this.dataset.unit ? 42 : 420)
+      }
+    )
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const links = await screen.findAllByRole("button", {
+      name: "Cable manager",
+    })
+    fireEvent.click(links[links.length - 3])
+    await unit("front", 3)
+    const at = (u: number, x = 50) => ({
+      button: 0,
+      clientX: x,
+      clientY: (10 - u) * 42 + 20,
+    })
+    const pull = async (from: number, to: number, x?: number) => {
+      const el = await waitFor(() => {
+        const o = document.querySelector("[data-part=placement]")
+        if (!o) throw new Error("no outline")
+        return o
+      })
+      fireEvent(
+        el,
+        new MouseEvent("pointerdown", { bubbles: true, ...at(from) })
+      )
+      fireEvent(window, new MouseEvent("pointermove", at(to, x)))
+    }
+    const drop = () => fireEvent(window, new MouseEvent("pointerup"))
+
+    await pull(3, 6)
+    expect(screen.getByText("U6 · Front")).toBeTruthy()
+    expect(from()).toBe("3")
+    drop()
+    expect([from(), to()]).toEqual(["6", "6"])
+
+    // Onto the manager in U8: red, and back where it was.
+    await pull(6, 8)
+    expect(document.querySelector("[data-clash]")).toBeTruthy()
+    drop()
+    expect(from()).toBe("6")
+    expect(document.querySelector("[data-clash]")).toBeNull()
+
+    // Escape lets go of it and leaves the dialog open.
+    await pull(6, 2)
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    drop()
+    expect(from()).toBe("6")
+
+    // To the rear, where U8 is free.
+    await pull(6, 8, 250)
+    drop()
+    expect(from()).toBe("8")
+    expect(
+      document.querySelector('[data-face="rear"] [data-part=placement]')
+    ).toBeTruthy()
+  })
+
   it("isn't offered to who may not add pathways", async () => {
     rights.edit = false
     wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)

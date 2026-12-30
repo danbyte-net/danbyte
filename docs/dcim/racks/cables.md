@@ -26,7 +26,7 @@ The **Pathways** tab of a rack lists the places for cables. You don't have to ad
 | **Manual** | It was added on this rack |
 
 - **Add** makes a new one. On the rack type's **Pathways** tab, it is for all racks of the type.
-- For a **Horizontal** one, the rack is drawn beside the form. Click a free unit to put it there.
+- For a **Horizontal** one, the rack is drawn beside the form. Click a free unit to put it there, or drag it to another one.
 - **Edit** changes it for this rack. What you don't change goes on following the kit or type. **Reset** takes back your changes.
 - **Hide** says that this rack doesn't have it.
 

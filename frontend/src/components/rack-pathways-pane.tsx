@@ -430,8 +430,11 @@ export function PathwayEditor({
     // startKey stands for startForm and the pathway's references.
   }, [startKey, reset])
 
-  const set = (k: keyof PathwayForm) => (v: string | null) =>
+  const set = (k: keyof PathwayForm) => (v: string | null) => {
+    // The server's word on the units is about the ones it was sent.
+    if (k === "u_from" || k === "u_to") reset()
     setForm((f) => ({ ...f, [k]: v ?? "" }))
+  }
   const kind = (form.kind || "vertical") as RackPathwayKind
 
   const managers = useQuery({
@@ -477,8 +480,10 @@ export function PathwayEditor({
   const height = from
     ? Math.max(1, (Number(form.u_to) || from) - from + 1)
     : modelHeight || 1
-  const place = (lo: number, h: number) =>
+  const place = (lo: number, h: number) => {
+    reset()
     setForm((f) => ({ ...f, u_from: String(lo), u_to: String(lo + h - 1) }))
+  }
   const pickModel = (id: string | null) => {
     setAccessory(id)
     const h = managers.data?.results.find((a) => a.id === id)?.u_height
