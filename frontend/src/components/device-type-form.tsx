@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
 import { RackMountFields } from "@/components/rack-mount-fields"
+import { CameraLensFields } from "@/components/camera-lens-fields"
+import { lensDrafts, lensPayload } from "@/lib/camera-lenses"
 import { rackMountDraft, rackMountPayload } from "@/lib/rack-mount"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -156,6 +158,7 @@ export function DeviceTypeForm({
     src?.din_profiles ?? []
   )
   const [dinRailMm, setDinRailMm] = useState(mmText(src?.din_rail_mm))
+  const [lenses, setLenses] = useState(() => lensDrafts(src?.camera))
   const [rackMount, setRackMount] = useState(() =>
     rackMountDraft(src?.rack_mount)
   )
@@ -197,6 +200,7 @@ export function DeviceTypeForm({
     setDinProfiles(deviceType.din_profiles)
     setDinRailMm(mmText(deviceType.din_rail_mm))
     setRackMount(rackMountDraft(deviceType.rack_mount))
+    setLenses(lensDrafts(deviceType.camera))
     setIo(ioDraft(deviceType.io))
     setTagIds(deviceType.tags.map((t) => t.id))
     setCustomFields(deviceType.custom_fields ?? {})
@@ -244,6 +248,7 @@ export function DeviceTypeForm({
         din_profiles: DIN_PROFILES.filter((p) => dinProfiles.includes(p)),
         din_rail_mm: mmOrNull(dinRailMm),
         rack_mount: rackMountPayload(rackMount),
+        camera: lensPayload(lenses),
         io: ioPayload(io),
         tag_ids: tagIds,
         custom_fields: customFields,
@@ -425,6 +430,12 @@ export function DeviceTypeForm({
             value={rackMount}
             onChange={setRackMount}
             error={fieldErrors.rack_mount}
+          />
+
+          <CameraLensFields
+            value={lenses}
+            onChange={setLenses}
+            error={fieldErrors.camera}
           />
 
           <FormSection title="Notes" card>

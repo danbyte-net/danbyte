@@ -82,10 +82,20 @@ describe("cameraSpec", () => {
 
   it("is null for a tile with no field of view", () => {
     expect(cameraSpec(cam({ tile_type: null }))).toBeNull()
-    // Not set yet: what the sliders say.
-    expect(
-      cameraSpec(cam({ fov_distance: null, fov_deg: null }))
-    ).toMatchObject({ range: 3, span: Math.PI / 2 })
+  })
+
+  it("gives a camera nobody has set a plain view out of its front", () => {
+    const spec = cameraSpec(
+      cam({
+        fov_deg: null,
+        fov_distance: null,
+        fov_direction: null,
+        orientation: 90,
+      })
+    )!
+    expect(spec.span).toBeCloseTo(Math.PI / 2)
+    expect(spec.range).toBe(3)
+    expect(spec.dir).toBeCloseTo(0)
   })
 })
 

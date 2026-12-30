@@ -51,6 +51,8 @@ export interface ViewerSource {
   deviceName?: string
   /** Its serial number, for the sticker on the model. */
   serial?: string | null
+  /** How it hangs and is aimed on its floor plan (`floor_pose`). */
+  pose?: ModelViewerProps["pose"]
   /** The chassis' manufacturer: its module types are offered first. */
   manufacturerId?: string | null
   /** A type: its mapping, drawn neutral. */

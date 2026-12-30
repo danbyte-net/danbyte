@@ -956,6 +956,22 @@ def apply_rack_mount(dt, data: dict) -> list[str]:
     return notes
 
 
+def apply_camera(dt, data: dict) -> list[str]:
+    """Set a matched device type's lenses from its YAML's ``camera:`` block
+    (api.cameras); a type the pack doesn't describe keeps its own."""
+    from .cameras import read_yaml
+
+    if "camera" not in data:
+        return []
+    notes: list[str] = []
+    block = read_yaml(data.get("camera"), notes)
+    if block is not None and block != dt.camera:
+        dt.camera = block
+        dt.save(update_fields=["camera", "updated_at"])
+        notes.append("camera: set.")
+    return notes
+
+
 #: The body-size keys a pack's device type YAML may carry (Danbyte's own,
 #: next to rack_mount): what a desktop or half-width unit is drawn and
 #: framed by. Without them a 1U type is drawn the full rack width.
@@ -1223,6 +1239,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                     tr.name = obj.name
                     if kind == "device-type":
                         tr.notes += apply_rack_mount(obj, data)
+                        tr.notes += apply_camera(obj, data)
                         tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
                 if kind == "module-type":

@@ -24,6 +24,9 @@ The endpoints behind the [device catalog](../../dcim/device-catalog.md). Every f
 
 - `rack_mount` is `{"ears", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm"}`, in millimetres, each at most 2,000 either way. `rails` is
   `none`, `fixed` or `sliding`. A device has `ear_position`.
+- `camera` is `{"lenses": [{"name", "fov_h", "fov_v", "fov_h_tele", "fov_v_tele"}]}` or null, in degrees from 0.1 to 360. The two `_tele` go together. A key that isn't one of these is refused.
+- `floor_pose` on one device is how it hangs and is aimed on its floor plan: `mount`, `mount_side`, `mount_drop_mm`, `mount_tilt`, `aim_pan`, `aim_tilt` and `aim_roll`, and `view` when the camera's view was set by hand (`turn`: degrees from its front, `down`: degrees below level). It is null when you may not see the
+  plan, and always in a list.
 - `image_ports` holds the marks. `x`, `y`, `w` and `h` are parts of the photo, from 0 to 1. `view.<side>.cal` is `{"left", "right", "span_mm", "rail"}`.
 - `io` is `{"di", "dq", "ai", "aq"}`, 0 to 1,024 each, with the voltage.
 - `effective_platform` on a device is its own platform, else the type's.
@@ -131,6 +134,9 @@ rack_width: half       # full (default) or half
 aux-ports:
   - name: USB
     type: usb-a
+camera:
+  lenses:
+    - { name: "1", fov_h: 101, fov_v: 52 }
 ```
 
 - `{vc_position:1}` in a name is read as `{position}`.

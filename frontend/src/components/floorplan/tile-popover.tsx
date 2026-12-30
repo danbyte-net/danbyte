@@ -50,7 +50,7 @@ import {
   hasCoolingData,
   hasPowerData,
 } from "@/lib/rack-capacity"
-import { FOV_DEG, FOV_REACH } from "./camera-view"
+import { FOV_DEG, FOV_REACH, lensesOf } from "./camera-view"
 import { tileHasFov } from "./canvas-geometry"
 import { MOUNT_LABEL, isMounted } from "./mounting"
 import { shownLink } from "./shown-link"
@@ -495,6 +495,13 @@ export const POPOVER_FIELDS: Record<string, PopoverField> = {
     label: "Coverage",
     render: ({ tile }) => {
       if (!tileHasFov(tile)) return null
+      const lens = lensesOf(tile)?.lenses[0]
+      if (lens)
+        return (
+          <span className="num text-[11px]">
+            {lens.h}° × {lens.v}°
+          </span>
+        )
       const reach = tile.fov_distance ?? FOV_REACH
       if (tile.fov_ptz)
         return <span className="num text-[11px]">PTZ · {reach} cells</span>

@@ -8,6 +8,7 @@ import {
 } from "@/lib/model-assembly"
 
 import { printBayLabel, printSerial } from "./bay-label"
+import { copyOf } from "./inside-ports"
 import { atRest, partOf } from "./part-rig"
 
 /**
@@ -94,6 +95,7 @@ export function assembleModel(
   serial?: string | null
 ): { root: THREE.Object3D; drawn: Set<string> } {
   const root = chassis.clone(true)
+  copyOf(root, chassis)
   const named = namedNodes(root)
   const drawn = new Set<string>()
   const labelled: [THREE.Object3D, AssemblyPart][] = []

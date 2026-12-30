@@ -202,7 +202,10 @@ def put_in(device, where) -> None:
                 continue
             t.device = None
             t.link_kind = ""
-            t.save(update_fields=["device", "link_kind", "updated_at"])
+            # The aim was that camera's.
+            t.aim_pan = t.aim_tilt = t.aim_roll = None
+            t.save(update_fields=[
+                "device", "link_kind", "aim_pan", "aim_tilt", "aim_roll", "updated_at"])
 
 
 def connect_signals() -> None:
@@ -213,3 +216,117 @@ def connect_signals() -> None:
     pre_delete.connect(_tray_going, sender=FloorPlanTray, dispatch_uid="mounting.tray_going")
     pre_save.connect(_device_going_in, sender=Device, dispatch_uid="mounting.device_going_in")
     post_save.connect(_device_went_in, sender=Device, dispatch_uid="mounting.device_went_in")
+
+
+# ── A view set by hand ─────────────────────────────────────────────────────
+#
+# A camera whose field of view was set by hand on the plan looks there: its
+# joints are turned to it when it is drawn (floorplan/hand-view.ts). The
+# device's page has no plan, so it is told where that is from the mounting.
+# The same arithmetic as floorplan/mount-frame.ts.
+
+#: A camera's reach when the plan has none (cells), a wall's thickness and how
+#: far past the tile's edge a wall may be and still carry it (mm).
+FOV_REACH = 3
+WALL_THICKNESS_MM = 100
+WALL_REACH_MM = 400
+
+
+def _bearing(dx: float, dy: float) -> float:
+    """Plan degrees: 0 is up, clockwise."""
+    return math.degrees(math.atan2(dx, -dy)) % 360
+
+
+def _wall_bearing(tile, plan) -> float | None:
+    """The way the wall behind ``tile`` faces, None without one in reach."""
+    cell = float(plan.cell_mm)
+    centre = (tile.x + tile.width / 2, tile.y + tile.height / 2)
+    rad = math.radians(tile.orientation)
+    front = (math.sin(rad), -math.cos(rad))
+    depth = tile.width if round(tile.orientation / 90) % 2 else tile.height
+    best = None
+    for wall in plan.walls.all():
+        hit = nearest_on(wall.points, centre)
+        if hit is None:
+            continue
+        seg, _, at = hit
+        off = (centre[0] - at[0], centre[1] - at[1])
+        d = math.hypot(*off) * cell
+        half = (wall.thickness_mm or WALL_THICKNESS_MM) / 2
+        if d > half + depth * cell / 2 + WALL_REACH_MM:
+            continue
+        a, b = wall.points[seg], wall.points[seg + 1]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < 1e-9:
+            continue
+        n = (-(b[1] - a[1]) / length, (b[0] - a[0]) / length)
+        side = off[0] * n[0] + off[1] * n[1]
+        ahead = front[0] * n[0] + front[1] * n[1]
+        # On the side the tile is; inside the wall, on the side it looks to.
+        if (side if abs(side) * cell > half else ahead) < 0:
+            n, ahead = (-n[0], -n[1]), -ahead
+        score = d / 1000 - 0.25 * ahead
+        if best is None or score < best[0]:
+            best = (score, _bearing(*n))
+    return best and best[1]
+
+
+def front_bearing(tile, plan) -> float:
+    """The plan degrees ``tile``'s device faces: out of its wall or its
+    tray's side, else the tile's own front."""
+    if tile.mount == "wall":
+        out = _wall_bearing(tile, plan)
+        if out is not None:
+            return out
+    if tile.mount == "tray" and tile.mount_tray_id and tile.mount_side in ("left", "right"):
+        points = tile.mount_tray.points
+        hit = nearest_on(points, (tile.x + tile.width / 2, tile.y + tile.height / 2))
+        if hit is not None:
+            a, b = points[hit[0]], points[hit[0] + 1]
+            s = 1 if tile.mount_side == "left" else -1
+            return _bearing(s * (b[1] - a[1]), -s * (b[0] - a[0]))
+    return float(tile.orientation)
+
+
+def hand_view(tile, plan) -> dict | None:
+    """Where a view set by hand is: degrees clockwise from the device's front,
+    and degrees below level to the middle of its reach. None for a camera
+    that shows its lens's view, or all round."""
+    if tile.fov_deg is None or tile.fov_ptz:
+        return None
+    reach = (tile.fov_distance or FOV_REACH) * plan.cell_mm
+    height = device_height_mm(tile, plan) or 0
+    turn = ((tile.fov_direction or 0) - front_bearing(tile, plan)) % 360
+    return {
+        "turn": round(turn, 1),
+        "down": round(math.degrees(math.atan2(height, reach / 2)), 1),
+    }
+
+
+def pose_on_plan(device, user, tenant) -> dict | None:
+    """How ``device`` hangs and where it is aimed on the floor plan it is
+    placed on, for its own page's 3D model; None when it is on none the
+    reader may see. On several: the one saved last. It names neither the plan
+    nor the tray."""
+    from auth_api import rbac
+
+    from .models import FloorPlan, FloorPlanTile
+
+    # A plan's tiles, not a live view's: those are the plan's own.
+    tiles = FloorPlanTile.objects.filter(
+        device=device, floor_plan__tenant=tenant, floor_plan__kind="plan",
+    )
+    if user is not None:
+        tiles = rbac.restrict_queryset(tiles, user, tenant, "floorplantile", "view").filter(
+            floor_plan__in=rbac.restrict_queryset(
+                FloorPlan.objects.filter(tenant=tenant), user, tenant, "floorplan", "view"))
+    tile = tiles.select_related("floor_plan", "mount_tray").order_by("-updated_at", "id").first()
+    if tile is None:
+        return None
+    return {
+        **{f: getattr(tile, f) for f in (
+            "mount", "mount_side", "mount_drop_mm", "mount_tilt",
+            "aim_pan", "aim_tilt", "aim_roll",
+        )},
+        "view": hand_view(tile, tile.floor_plan),
+    }

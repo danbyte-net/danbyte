@@ -38,7 +38,7 @@ its own plus its descendants'.
 A model with parts that move (``part:<name>``, api.model_views) also has
 ``parts``, ``view_points``, ``clips`` and the pack's ``views``, and each bay,
 port and LED in a part names it as ``"part"``. Everything is stored in the
-closed pose.
+closed pose. A camera's also has ``joints`` and ``lenses`` (api.cameras).
 
 A port empty may carry its opening's exact size as glTF node ``extras``
 (export spec v1.4): ``danbyte_w`` and ``danbyte_h``, the opening's width
@@ -71,7 +71,7 @@ from __future__ import annotations
 
 import math
 
-from . import model_views
+from . import cameras, model_views
 from .anchor_names import NameMatcher, lane_base
 from .model_clips import HUGE, finite
 
@@ -464,6 +464,12 @@ def scan(doc: dict) -> tuple[dict, list[str]]:
             if not ok:
                 warnings.append(f"“{name}” does not use the material “{LED_MATERIAL}”.")
     warnings += model_views.add_to(out, doc, world)
+    joints, lenses, notes = cameras.scan(doc, world)
+    if joints:
+        out["joints"] = joints
+    if lenses:
+        out["lenses"] = lenses
+    warnings += notes
     return out, warnings
 
 
@@ -663,7 +669,7 @@ def far_mismatches(near: dict | None, far: dict) -> list[str]:
         for name in mine:
             if name not in theirs:
                 out.append(f"The far model has no {prefix}:{name}.")
-    return out
+    return out + cameras.far_mismatches(near, far)
 
 
 def capped(warnings: list[str]) -> list[str]:

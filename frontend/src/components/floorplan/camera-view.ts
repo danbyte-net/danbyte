@@ -1,15 +1,24 @@
 import type { FloorPlanTile, FloorPlanWall } from "@/lib/api"
 
+import { cameraPose } from "./camera-pose"
+import type { LensPose } from "./camera-pose"
 import { tileHasFov } from "./canvas-geometry"
+import { coneRim, lensBearing, lensShape, seenFloor } from "./lens-view"
+import type { FrameRoom, FrameTile } from "./mount-frame"
 import { boxCorners, tileBox } from "./shapes"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
 import { WALL_DEFAULT_MM, areaOutline } from "./structure"
 import { tileFill } from "./tile-paint"
+import type { Vec3 } from "./vec"
 
 // What a camera on the plan can see: its field of view (a sector - or a
 // full ring for a PTZ camera) cut short where a wall stands in the way.
 // Pure geometry in cell units, shared by the 2D canvas, the 3D room, the
 // PDF's plan and the coverage readout.
+//
+// A camera whose device has a lens (api/cameras.py) sees what that lens sees
+// from where it is mounted and aimed (camera-pose.ts, lens-view.ts); an
+// angle set by hand on the tile, or its 360° ring, is used instead of it.
 //
 // Rules: every wall blocks, at any height, as its true outline (centreline
 // plus half its thickness either side). A door or plain opening is a gap in
@@ -51,6 +60,20 @@ export interface CameraView {
   origin: Pt
   ring: boolean
   color: string
+  /** Which piece of the camera's floor this is: a wall may cut it in two,
+   * and a camera may have several lenses. */
+  part?: number
+  /** A lens's cone in the room, on its first piece. */
+  cone?: LensCone
+}
+
+/** A lens's field of view in the room, in metres. */
+export interface LensCone {
+  lens: LensPose
+  /** Where the edge of the picture ends, in order, and which of those are
+   * its corners. */
+  rim: Vec3[]
+  corners: number[]
 }
 
 const TAU = Math.PI * 2
@@ -63,26 +86,65 @@ const MAX_ARC_STEP = (2 * Math.PI) / 180
 /** Nor finer (a vast reach would cast needless rays). */
 const MIN_ARC_STEP = (0.25 * Math.PI) / 180
 
+/** How far a lens is drawn when the tile has no reach of its own (m, over
+ * the floor). */
+export const LENS_REACH_M = 20
+
 /** What a camera nobody has set shows, and what its sliders say: the angle
  * in degrees and the reach in cells. */
 export const FOV_DEG = 90
 export const FOV_REACH = 3
 
-/** The camera's field of view, or null for a tile that has none. */
+/** The field of view set by hand on the tile: its angle, or a full ring. */
+export const fovByHand = (
+  t: Partial<Pick<FloorPlanTile, "fov_deg" | "fov_ptz">>
+): boolean => t.fov_deg != null || !!t.fov_ptz
+
+/** The lenses a camera is drawn with: its device's, unless its field of
+ * view is set by hand. */
+export const lensesOf = (t: FloorPlanTile) =>
+  !fovByHand(t) && t.linked?.camera?.lenses.length ? t.linked.camera : null
+
+/** A camera's own field of view on the plan. One nobody has set looks the
+ * way its front does. */
+export function tileFov(
+  t: Pick<FloorPlanTile, "orientation"> &
+    Partial<
+      Pick<
+        FloorPlanTile,
+        "fov_deg" | "fov_distance" | "fov_direction" | "fov_ptz"
+      >
+    >
+): {
+  deg: number
+  distance: number
+  direction: number
+} {
+  return {
+    deg: t.fov_deg ?? FOV_DEG,
+    distance: t.fov_distance ?? FOV_REACH,
+    // One with an angle but no direction looks up the plan, as it always did.
+    direction: t.fov_direction ?? (fovByHand(t) ? 0 : t.orientation),
+  }
+}
+
+/** The camera's field of view, or null for a tile that has none, or whose
+ * lens says it (`lensesOf`). */
 export function cameraSpec(tile: FloorPlanTile): CameraSpec | null {
-  if (!tileHasFov(tile)) return null
+  if (!tileHasFov(tile) || lensesOf(tile)) return null
+  const fov = tileFov(tile)
   const a = tile.fov_anchor
   const ax = a.includes("l") ? 0 : a.includes("r") ? 1 : 0.5
   const ay = a.includes("t") ? 0 : a.includes("b") ? 1 : 0.5
-  const deg = Math.min(360, Math.max(10, tile.fov_deg ?? FOV_DEG))
+  const deg = Math.min(360, Math.max(10, fov.deg))
   const ring = tile.fov_ptz || deg >= 360
   return {
     id: tile.id,
     origin: [tile.x + tile.width * ax, tile.y + tile.height * ay],
     // 0° on the plan is up, clockwise.
-    dir: (((tile.fov_direction ?? 0) - 90) * Math.PI) / 180,
+    dir: ((fov.direction - 90) * Math.PI) / 180,
     span: ring ? TAU : (deg * Math.PI) / 180,
-    range: tile.fov_distance ?? FOV_REACH,
+    range: fov.distance,
     home: [tile.x + tile.width / 2, tile.y + tile.height / 2],
   }
 }
@@ -506,6 +568,8 @@ export interface ViewOptions {
   cellMm: number
   /** Racks and cabinets block sight too. */
   racksBlock?: boolean
+  /** The room a lens is mounted in; without it, one 3 m high. */
+  room?: Omit<FrameRoom, "plan"> & { ceilingMm: number }
 }
 
 const quadsByWalls = new WeakMap<object, Map<number, Quad[]>>()
@@ -533,6 +597,7 @@ export const cacheStats = { hits: 0, misses: 0 }
 
 export function clearViewCache() {
   cache.clear()
+  lensCache.clear()
   cacheStats.hits = 0
   cacheStats.misses = 0
 }
@@ -561,61 +626,190 @@ const specKey = (s: CameraSpec) =>
     .map((v) => +v.toFixed(5))
     .join(",")
 
+/** A view found in the cache, or worked out and kept. */
+function cached<T>(store: Map<string, T>, k: string, make: () => T): T {
+  let got = store.get(k)
+  if (got !== undefined) {
+    cacheStats.hits++
+    // Fresh again: the oldest go first.
+    store.delete(k)
+    store.set(k, got)
+    return got
+  }
+  cacheStats.misses++
+  got = make()
+  store.set(k, got)
+  if (store.size > CACHE_MAX) {
+    const oldest = store.keys().next().value
+    if (oldest !== undefined) store.delete(oldest)
+  }
+  return got
+}
+
+/** The edges within `reach` cells of `o`, and the blocks they belong to. */
+function around(index: OccluderIndex, o: Pt, reach: number) {
+  // Plus a wall's width so the one it hangs on is found.
+  const r = reach + 1
+  const hit = index.near(o[0] - r, o[1] - r, o[0] + r, o[1] + r)
+  // Only what the reach touches: the buckets hold more.
+  const segs = hit.segs.filter(([a, b]) => segNearCircle(a, b, o, r))
+  return { segs, quads: () => [...hit.quads].map((i) => index.quads[i]) }
+}
+
+type LensSeen = Pick<CameraView, "origin" | "ring"> & {
+  outlines: Pt[][]
+  cone: LensCone
+}
+
+/** What one lens sees from where it is, in cells and (its cone) metres. */
+function lensSeen(
+  lens: LensPose,
+  range: number,
+  ceilingM: number,
+  cellM: number,
+  segs: readonly Seg[],
+  quads: readonly Quad[]
+): LensSeen {
+  const foot: Pt = [lens.eye[0] / cellM, lens.eye[2] / cellM]
+  const bearing = lensBearing(lens)
+  const o = clearOrigin(
+    { id: "", origin: foot, dir: bearing, span: 0, range, home: foot },
+    quads
+  )
+  const eye: Vec3 = [o[0] * cellM, Math.max(0.01, lens.eye[1]), o[1] * cellM]
+  const near = segs.filter(([a, b]) => segNearCircle(a, b, o, range))
+  const bins = angularBins(o, near)
+  const reach = range * cellM
+  const cast = (th: number, limit: number) => {
+    let a = th % TAU
+    if (a < 0) a += TAU
+    return (
+      castRay(
+        o,
+        Math.cos(th),
+        Math.sin(th),
+        bins[Math.floor(a / BIN_W) % BINS],
+        limit / cellM
+      ) * cellM
+    )
+  }
+  const shape = lensShape(lens)
+  const seen = seenFloor(eye, shape, bearing, reach, cast, (start, span) =>
+    rayAngles(o, start, span, range, near)
+  )
+  return {
+    origin: o,
+    ring: seen.ring,
+    outlines: seen.outlines.map((pts) =>
+      dropCollinear(
+        pts.map(([x, z]): Pt => [x / cellM, z / cellM]),
+        true
+      )
+    ),
+    cone: {
+      lens: { ...lens, eye },
+      rim: coneRim(eye, shape, ceilingM, reach, cast),
+      corners: shape.corners,
+    },
+  }
+}
+
+const lensCache = new Map<string, LensSeen>()
+
+/** The tile as the room's arithmetic reads it. */
+export const frameTile = (t: FloorPlanTile): FrameTile => ({
+  x: t.x,
+  y: t.y,
+  w: t.width,
+  h: t.height,
+  orientation: t.orientation,
+  mount: t.mount,
+  mount_height_mm: t.mount_height_mm,
+  mount_drop_mm: t.mount_drop_mm,
+  mount_tray: t.mount_tray,
+  mount_side: t.mount_side,
+  mount_tilt: t.mount_tilt,
+  aim_pan: t.aim_pan,
+  aim_tilt: t.aim_tilt,
+  aim_roll: t.aim_roll,
+})
+
 /** Every camera's visible area on the plan. */
 export function cameraViews(
   tiles: readonly FloorPlanTile[],
   walls: readonly FloorPlanWall[],
   opts: ViewOptions
 ): CameraView[] {
-  const specs: { spec: CameraSpec; tile: FloorPlanTile }[] = []
-  for (const t of tiles) {
-    const spec = cameraSpec(t)
-    if (spec) specs.push({ spec, tile: t })
-  }
-  if (!specs.length) return []
+  const cameras = tiles.filter(
+    (t) => tileHasFov(t) && (lensesOf(t) || cameraSpec(t))
+  )
+  if (!cameras.length) return []
   const quads: Quad[] = []
   for (const w of walls) for (const q of quadsOf(w, opts.cellMm)) quads.push(q)
   if (opts.racksBlock)
     for (const t of tiles) if (blocksView(t)) quads.push(tileQuad(t))
   const index = new OccluderIndex(quads)
-  return specs.map(({ spec, tile }) => {
-    const [ox, oy] = spec.origin
-    // The reach, plus a wall's width so the one it hangs on is found.
-    const r = spec.range + 1
-    const hit = index.near(ox - r, oy - r, ox + r, oy + r)
-    // Only what the reach touches: the buckets hold more.
-    const segs = hit.segs.filter(([a, b]) =>
-      segNearCircle(a, b, spec.origin, r)
+  const cellM = opts.cellMm / 1000
+  const ceilingMm = opts.room?.ceilingMm ?? 3000
+  const room: FrameRoom = {
+    walls,
+    ...opts.room,
+    plan: { cell_mm: opts.cellMm, ceiling_mm: ceilingMm },
+  }
+  return cameras.flatMap((tile): CameraView[] => {
+    const color = tileFill(tile)
+    const camera = lensesOf(tile)
+    if (camera) {
+      const range = tile.fov_distance ?? LENS_REACH_M / cellM
+      const pose = cameraPose(room, frameTile(tile), {
+        camera,
+        size_mm: tile.linked?.size_mm,
+      })
+      let part = 0
+      return pose.lenses.flatMap((lens): CameraView[] => {
+        const o: Pt = [lens.eye[0] / cellM, lens.eye[2] / cellM]
+        const { segs, quads: blocks } = around(index, o, range)
+        const k = [
+          [...lens.eye, ...lens.look, ...lens.up].map((v) => v.toFixed(4)),
+          [lens.h, lens.v, range, cellM, ceilingMm],
+          segsHash(segs),
+        ].join("|")
+        const got = cached(lensCache, k, () =>
+          lensSeen(lens, range, ceilingMm / 1000, cellM, segs, blocks())
+        )
+        // One that sees no floor still has its cone in the room.
+        const outlines = got.outlines.length ? got.outlines : [[]]
+        return outlines.map((polygon, i) => ({
+          id: tile.id,
+          polygon,
+          origin: got.origin,
+          ring: got.ring,
+          color,
+          part: part++,
+          ...(i === 0 ? { cone: got.cone } : {}),
+        }))
+      })
+    }
+    const spec = cameraSpec(tile)
+    if (!spec) return []
+    const { segs, quads: blocks } = around(index, spec.origin, spec.range)
+    const got = cached(cache, `${specKey(spec)}|${segsHash(segs)}`, () =>
+      visibilityPolygon(spec, segs, blocks())
     )
-    const k = `${specKey(spec)}|${segsHash(segs)}`
-    let got = cache.get(k)
-    if (got) {
-      cacheStats.hits++
-      // Fresh again: the oldest go first.
-      cache.delete(k)
-      cache.set(k, got)
-    } else {
-      cacheStats.misses++
-      got = visibilityPolygon(
-        spec,
-        segs,
-        [...hit.quads].map((i) => index.quads[i])
-      )
-      cache.set(k, got)
-      if (cache.size > CACHE_MAX) {
-        const oldest = cache.keys().next().value
-        if (oldest !== undefined) cache.delete(oldest)
-      }
-    }
-    return {
-      id: spec.id,
-      polygon: got.polygon,
-      origin: got.origin,
-      ring: spec.span >= TAU - 1e-9,
-      color: tileFill(tile),
-    }
+    return [
+      {
+        id: spec.id,
+        polygon: got.polygon,
+        origin: got.origin,
+        ring: spec.span >= TAU - 1e-9,
+        color,
+      },
+    ]
   })
 }
+
+/** A view's own key among all of them. */
+export const viewKey = (v: CameraView) => (v.part ? `${v.id}:${v.part}` : v.id)
 
 /** A polygon as an SVG path, scaled to plan px. */
 export function polygonPath(pts: readonly Pt[], scale: number): string {

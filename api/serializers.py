@@ -3327,7 +3327,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
-                            "model_3d_generated", "model_3d_views")
+                            "model_3d_generated", "model_3d_views", "camera")
     manufacturer = ManufacturerMiniSerializer(read_only=True)
     manufacturer_id = TenantScopedPrimaryKeyRelatedField(
         source="manufacturer", queryset=Manufacturer.objects.all(),
@@ -3645,6 +3645,21 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         child=serializers.ChoiceField(choices=DIN_PROFILE_CHOICES), required=False,
     )
     rack_mount = serializers.JSONField(required=False, allow_null=True)
+    camera = serializers.JSONField(
+        required=False, allow_null=True,
+        help_text="A camera's lenses, in degrees: {lenses: [{name, fov_h, fov_v, "
+        "fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.",
+    )
+
+    def validate_camera(self, value):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from .cameras import normalise
+
+        try:
+            return normalise(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages) from exc
 
     def validate_rack_mount(self, value):
         from types import SimpleNamespace
@@ -3743,7 +3758,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
                   "weight", "weight_unit",
                   "subdevice_role", "exclude_from_utilization",
                   "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-                  "rack_mount", "io", "io_effective",
+                  "rack_mount", "camera", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "model_3d_generate", "model_3d_views",
@@ -3980,7 +3995,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         "arrival", "vc_renamed_interfaces", "image_ports", "port_labels", "topology_card",
         "topology_photo_size", "topology_port_name",
         "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front", "model_3d_effective",
-        "model_ports", "model_3d_far", "model_3d_scan", "local_context_data",
+        "floor_pose", "model_ports", "model_3d_far", "model_3d_scan", "local_context_data",
         "fov_direction", "fov_deg", "fov_distance_m", "fov_ptz",
         "mount_offset_mm", "mount_span_u", "mount_pathway",
         # Placement in the rack: the 3D room reads it (api.rack_mount).
@@ -4008,6 +4023,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
     # 3D room draws for it - its own, else its type's.
     model_3d = serializers.SerializerMethodField()
     model_3d_effective = serializers.SerializerMethodField()
+    floor_pose = serializers.SerializerMethodField()
     model_3d_far = serializers.SerializerMethodField()
     model_3d_scan = serializers.SerializerMethodField()
 
@@ -4039,6 +4055,21 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         # Its bays only where the view loaded them (DeviceViewSet.get_object,
         # scoped to the reader): never a module query per listed row.
         return effective(obj, load_parts=False, generate=False) or self._generated_model(obj)
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_floor_pose(self, obj):
+        """How it hangs and is aimed on its floor plan, for its 3D model
+        (api.mounting.pose_on_plan); null when it is on none the reader may
+        see."""
+        from api.views import _get_active_tenant
+
+        from .mounting import pose_on_plan
+
+        request = self.context.get("request")
+        if request is None:
+            return None
+        return pose_on_plan(obj, request.user, _get_active_tenant(request))
 
     @detail_only(None)
     def _generated_model(self, obj):
@@ -5084,6 +5115,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                   "topology_port_name", "icon",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_3d_effective", "model_ports", "model_3d_far", "model_3d_scan",
+                  "floor_pose",
                   "latitude", "longitude",
                   "fov_direction", "fov_deg", "fov_distance_m", "fov_ptz",
                   "primary_ip", "primary_ip_id",
@@ -14490,6 +14522,8 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
             out["role"] = None if role is None else {
                 "id": str(role.pk), "name": role.name, "color": role.color,
                 "icon": getattr(role, "icon", "") or "",
+                # A role for cameras makes its device's tile one.
+                "has_fov": bool(getattr(role, "has_fov", False)),
             }
             # A device's own icon, else its type's: it wins over the tile's
             # type and the role (linked.role.icon); "" when neither has one.
@@ -14511,7 +14545,11 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
             # A device's measured size (its own, else its type's): what the
             # editor's "Fit to size" resizes the tile to.
             if obj.link_kind == "device":
+                from .cameras import camera_of
+
                 out["size_mm"] = target.size_mm
+                # Its lenses and joints (api.cameras), null when it has none.
+                out["camera"] = camera_of(target)
         return out
 
     @extend_schema_field(OpenApiTypes.OBJECT)
@@ -14613,7 +14651,23 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                     {"tile_type_id": "Pick a tile type or role, or link the tile to an object."}
                 )
         self._check_mounting(attrs)
+        self._check_aim(attrs)
         return attrs
+
+    def _check_aim(self, attrs):
+        """A camera's aim fits the joints of its device's model
+        (api.cameras)."""
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from .cameras import check_aim
+
+        inst = self.instance
+        device = attrs["device"] if "device" in attrs else getattr(inst, "device", None)
+        relinked = inst is not None and inst.device_id != getattr(device, "pk", None)
+        try:
+            check_aim(attrs, inst, device, relinked=relinked)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
 
     #: What may stand only on the floor, by link.
     _FLOOR_ONLY = {"rack": "A rack", "cabinet": "A cabinet", "linked_floor_plan": "A floor plan"}
@@ -14825,6 +14879,7 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                   "riser", "riser_to_id", "riser_pair", "riser_height_mm",
                   "mount", "mount_height_mm", "mount_drop_mm", "mount_tray",
                   "mount_tray_id", "mount_side", "mount_tilt", "height_above_floor_mm",
+                  "aim_pan", "aim_tilt", "aim_roll",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "linked", "photo", "riser_pair", "created_at", "updated_at"]
         list_serializer_class = _FloorPlanTileListSerializer
