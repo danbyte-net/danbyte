@@ -2169,11 +2169,14 @@ export default function FloorScene3D({
           ports is in view, and then explains only those colours - in the maps'
           legend frame. The overlay toggles live in the route's View popover. */}
       <div className="absolute top-3 right-3 flex flex-col items-end gap-2 group-has-[[data-map-panel]]/plan:right-[21.5rem]">
-        <CameraModeToggle
-          className="bg-popover/95"
-          tipSide="bottom"
-          walk={walkButton}
-        />
+        <div className="flex items-center gap-2">
+          {through.button}
+          <CameraModeToggle
+            className="bg-popover/95"
+            tipSide="bottom"
+            walk={walkButton}
+          />
+        </div>
         <BarIconButton
           label="Fit all"
           shortcut="0"
