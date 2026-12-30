@@ -10,6 +10,12 @@ import { Badge } from "@/components/ui/badge"
 import type { LoopStore } from "@/components/floorplan3d/cable-loops"
 import type { SceneWay } from "@/components/floorplan3d/way-geometry"
 
+export interface PickedLink {
+  cable_id: string
+  label: string
+  ends: { end: string; port: string; rackName?: string }[]
+}
+
 const noSubscribe = () => () => {}
 const noVersion = () => 0
 
@@ -25,6 +31,7 @@ export function PickedWayCard({
   store,
   ways,
   loops,
+  links,
   className,
   trace,
 }: {
@@ -32,6 +39,8 @@ export function PickedWayCard({
   ways: readonly SceneWay[]
   /** The cords the view draws as loops. */
   loops?: LoopStore | null
+  /** The cables to the connected racks, each end with its rack's name. */
+  links?: ReadonlyMap<string, PickedLink>
   className?: string
   /** The view's trace controls (Fit, the hops), under the ends. */
   trace?: ReactNode
@@ -45,7 +54,8 @@ export function PickedWayCard({
   const loop = picked ? loops?.all.get(picked)?.cord : undefined
   const way =
     picked && !loop ? ways.find((w) => w.cable_id === picked) : undefined
-  const cable = loop ?? way
+  const link = picked && !loop ? links?.get(picked) : undefined
+  const cable: PickedLink | undefined = loop ?? link ?? way
   useEffect(() => {
     if (!picked) return
     const onKey = (e: KeyboardEvent) => {
@@ -81,9 +91,9 @@ export function PickedWayCard({
         </button>
       </div>
       <div className="mt-1 font-mono whitespace-nowrap">
-        {cable.ends.map((e) => (
-          <div key={e.end}>
-            {e.end} · {e.port}
+        {cable.ends.map((e, i) => (
+          <div key={i}>
+            {[e.end, e.port, e.rackName].filter(Boolean).join(" · ")}
           </div>
         ))}
       </div>
