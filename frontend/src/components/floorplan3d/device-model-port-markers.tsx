@@ -24,6 +24,7 @@ import {
   markerBox,
   markerLook,
   markerShape,
+  rimOut,
   rimRoom,
   rimWidth,
   roundedRect,
@@ -199,6 +200,7 @@ export function ModelPortMarkers({
               : 0,
             fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
           ),
+          recess: fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size),
           front: plugOverlay?.fronts.get(fp.name) ?? 0,
           seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
           shape: markerShape(
@@ -414,6 +416,8 @@ interface Shaped {
   shape: MarkerShape
   /** How far out of the port its pick reaches (m): a seated plug's. */
   reach?: number
+  /** How far the port lies behind the device's front (m). */
+  recess?: number
   /** How far out of the opening the part seated in it ends (m): where
    * its wash moves to (plug-overlay). */
   front?: number
@@ -651,6 +655,7 @@ function MarkerMesh<TPick extends Shaped>({
           fillGeo={g.geo.fill}
           rimGeo={g.geo.rim}
           overPart={forward}
+          outlined={thickRim}
         />
       ))}
       {hot && (
@@ -676,6 +681,7 @@ function OpeningGroup({
   fillGeo,
   rimGeo,
   overPart = false,
+  outlined = false,
 }: {
   placed: readonly Shaped[]
   members: readonly number[]
@@ -686,6 +692,8 @@ function OpeningGroup({
   rimGeo: THREE.BufferGeometry
   /** The washes lie on ghosted parts: the stronger fill. */
   overPart?: boolean
+  /** Every port is outlined (rimOut). */
+  outlined?: boolean
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const fillRef = useRef<THREE.InstancedMesh>(null)
@@ -702,10 +710,7 @@ function OpeningGroup({
       fill.setMatrixAt(j, pose(pk, LIFT_M + out, f, f))
       fill.setColorAt(j, _c.set(look.fill ?? "#000000"))
       const r = look.rim ? 1 : 0
-      rim.setMatrixAt(
-        j,
-        pose(pk, RIM_LIFT_M + Math.max(out, pk.front ?? 0), r, r)
-      )
+      rim.setMatrixAt(j, pose(pk, RIM_LIFT_M + rimOut(pk, out, outlined), r, r))
       rim.setColorAt(j, _c.set(look.rim ?? "#000000"))
     })
     for (const im of [fill, rim]) {
@@ -715,7 +720,7 @@ function OpeningGroup({
       im.computeBoundingSphere()
     }
     invalidate()
-  }, [placed, members, looks, lifts, invalidate])
+  }, [placed, members, looks, lifts, outlined, invalidate])
   return (
     <>
       <instancedMesh
