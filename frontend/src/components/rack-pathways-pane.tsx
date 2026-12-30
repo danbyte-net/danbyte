@@ -285,7 +285,49 @@ export function RackPathwaysPane(owner: Owner) {
 
 const KINDS: RackPathwayKind[] = ["vertical", "horizontal", "entry", "channel"]
 
-export function PathwayDialog({
+/** Adds a horizontal manager in the unit picked on the rack's elevation;
+ * open while there is one. */
+export function AddManagerDialog({
+  rackId,
+  face,
+  unit,
+  defaultFill,
+  onClose,
+}: {
+  rackId: string
+  face: "front" | "rear"
+  unit: number | null
+  defaultFill: number
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const preset = useMemo(
+    () => ({
+      kind: "horizontal" as const,
+      face,
+      u_from: String(unit ?? ""),
+      u_to: String(unit ?? ""),
+    }),
+    [face, unit]
+  )
+  return (
+    <PathwayDialog
+      owner={{ rackId }}
+      level="rack"
+      pathway={null}
+      preset={preset}
+      defaultFill={defaultFill}
+      open={unit != null}
+      onOpenChange={(o) => !o && onClose()}
+      onSaved={() => {
+        qc.invalidateQueries({ queryKey: pathwaysKey({ rackId }) })
+        qc.invalidateQueries({ queryKey: ["rack-scene", rackId] })
+      }}
+    />
+  )
+}
+
+function PathwayDialog({
   owner,
   level,
   pathway,

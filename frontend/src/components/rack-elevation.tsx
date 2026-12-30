@@ -64,7 +64,7 @@ import {
   useRackPathways,
 } from "@/components/rack-pathway-layer"
 import type { PathwayLayer } from "@/components/rack-pathway-layer"
-import { PathwayDialog } from "@/components/rack-pathways-pane"
+import { AddManagerDialog } from "@/components/rack-pathways-pane"
 import { onFace } from "@/lib/rack-pathways"
 
 // Every mode draws mm-true rows so switching modes never resizes the rack:
@@ -197,15 +197,6 @@ export function RackElevation({
   // With the Pathways layer on, a press on the unit adds one.
   const canAddManager =
     !picker && !layer && !!pathwaysQ.data && pathwayRights.canAdd
-  const managerPreset = useMemo(
-    () => ({
-      kind: "horizontal" as const,
-      face,
-      u_from: String(managerUnit ?? ""),
-      u_to: String(managerUnit ?? ""),
-    }),
-    [face, managerUnit]
-  )
 
   const q = useQuery({
     queryKey: ["rack-devices", rack.id],
@@ -779,18 +770,12 @@ export function RackElevation({
         onOpenChange={(o) => !o && setAssignSide(null)}
       />
       {canAddManager && (
-        <PathwayDialog
-          owner={{ rackId: rack.id }}
-          level="rack"
-          pathway={null}
-          preset={managerPreset}
+        <AddManagerDialog
+          rackId={rack.id}
+          face={face}
+          unit={managerUnit}
           defaultFill={pathwaysQ.data?.fill_limit_pct ?? 40}
-          open={managerUnit != null}
-          onOpenChange={(o) => !o && setManagerUnit(null)}
-          onSaved={() => {
-            for (const key of ["rack-pathways", "rack-scene"])
-              qc.invalidateQueries({ queryKey: [key] })
-          }}
+          onClose={() => setManagerUnit(null)}
         />
       )}
       <AssignDeviceDialog
