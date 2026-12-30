@@ -151,6 +151,7 @@ export function RackHud({
       <OpenLink
         to="/racks/$id"
         params={{ id: rack.id }}
+        search={cables ? { viz: "3d" } : {}}
         className="mt-1.5 w-full"
       >
         Open rack
