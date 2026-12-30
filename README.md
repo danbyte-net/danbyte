@@ -2,6 +2,8 @@
 
 <img src="https://danbyte.net/readme/danbyte-logo.png" alt="Danbyte" width="360">
 
+
+
 **A customizable IPAM / DCIM platform - one place for your IP space, your physical gear, and how it all connects.**
 
 [![Version](https://img.shields.io/github/v/tag/danbyte-net/danbyte?label=version&color=0ea5e9)](https://github.com/danbyte-net/danbyte/releases)
@@ -17,6 +19,7 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/dashboard_dark.webp"><img src=".github/readme/dashboard.webp" alt="The Danbyte dashboard" width="900"></picture>
 
 </div>
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/30eec411-54e0-4529-a92d-3a10eb599399" />
 
 ---
 
