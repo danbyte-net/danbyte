@@ -1,3 +1,5 @@
+import { useMemo } from "react"
+
 import type {
   DeviceRole,
   FloorPlan,
@@ -25,7 +27,9 @@ import type { ShapeEdits } from "./use-shape-edits"
 import type { StructureEdits } from "./use-structure-edits"
 import type { TileEdits } from "./use-tile-edits"
 import type { CameraView } from "./camera-view"
+import { planHandAim } from "./hand-view"
 import { lensBearing } from "./lens-view"
+import { planRoom } from "./scene-draft"
 import { isTemp } from "./use-tile-edits"
 
 /** The way a tile's lens looks (plan degrees), undefined without one. */
@@ -108,6 +112,16 @@ export function PlanInspector({
   const selected = tiles.find((t) => t.id === selectedId) ?? null
   const selectedTray = trays.find((t) => t.id === selectedTrayId) ?? null
 
+  const handAim = useMemo(
+    () =>
+      selected &&
+      planHandAim(selected, walls, {
+        cellMm: plan.cell_mm,
+        room: planRoom(plan.ceiling_mm, trays, areas),
+      }),
+    [selected, walls, trays, areas, plan.cell_mm, plan.ceiling_mm]
+  )
+
   const shape = shapes.find((s) => s.id === selectedShapeId) ?? null
   if (mode === "layout" && shape) {
     const common = {
@@ -176,6 +190,7 @@ export function PlanInspector({
           }}
           onMounting={edits.setMounting}
           bearing={bearingOf(views, selected.id)}
+          handAim={handAim}
           gesture={{ start: ed.draft.beginGesture, end: ed.draft.endGesture }}
           onRotate={() => rotateTile(selected)}
           onSetFacing={(o) => setTileFacing(selected, o)}

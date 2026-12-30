@@ -1,11 +1,20 @@
-import type { CameraAim, CameraDoc, CameraJoint, HandView } from "@/lib/api"
+import type {
+  CameraAim,
+  CameraDoc,
+  CameraJoint,
+  FloorPlanTile,
+  FloorPlanWall,
+  HandView,
+} from "@/lib/api"
 
 import type { ScenePayload, SceneTile } from "../floorplan3d/world"
 
 import { AIM_FIELD, cameraFrame, jointAngle, jointAt } from "./camera-pose"
-import { fovByHand, tileFov } from "./camera-view"
+import type { CameraBody } from "./camera-pose"
+import { fovByHand, frameTile, tileFov, viewRoom } from "./camera-view"
+import type { ViewOptions } from "./camera-view"
 import { mountFrame } from "./mount-frame"
-import type { Frame } from "./mount-frame"
+import type { Frame, FrameRoom, FrameTile } from "./mount-frame"
 import { dot, turned, unit } from "./vec"
 import type { Vec3 } from "./vec"
 
@@ -109,21 +118,45 @@ export function handAim(
 ): CameraAim | null {
   if (!tile.has_fov || !fovByHand(tile) || tile.fov_ptz) return null
   const dev = tile.device
-  const cam = turnableOf(dev?.camera)
-  if (!dev?.camera || !cam) return null
-  const fov = tileFov(tile)
-  const height = mountFrame(scene, tile)?.at[1] ?? 0
-  const middle = (fov.distance * scene.plan.cell_mm) / 2000
-  const to = viewDirection({
-    turn: fov.direction,
-    down: Math.atan2(height, middle) / RAD,
-  })
-  const { frame } = cameraFrame(scene, tile, {
+  if (!dev?.camera) return null
+  return aimAtView(scene, tile, tileFov(tile), {
     camera: dev.camera,
     size_mm: dev,
     u_height: dev.u_height,
   })
+}
+
+function aimAtView(
+  room: FrameRoom,
+  tile: FrameTile,
+  fov: ReturnType<typeof tileFov>,
+  body: CameraBody
+): CameraAim | null {
+  const cam = turnableOf(body.camera)
+  if (!cam) return null
+  const height = mountFrame(room, tile)?.at[1] ?? 0
+  const middle = (fov.distance * room.plan.cell_mm) / 2000
+  const to = viewDirection({
+    turn: fov.direction,
+    down: Math.atan2(height, middle) / RAD,
+  })
+  const { frame } = cameraFrame(room, tile, body)
   return aimToward(cam, tile, inFrame(frame, to))
+}
+
+/** The same for a tile of the plan being edited: how its camera is turned
+ * now, for the inspector. */
+export function planHandAim(
+  tile: FloorPlanTile,
+  walls: readonly FloorPlanWall[],
+  opts: ViewOptions
+): CameraAim | null {
+  const camera = tile.linked?.camera
+  if (!camera || !fovByHand(tile) || tile.fov_ptz) return null
+  return aimAtView(viewRoom(walls, opts), frameTile(tile), tileFov(tile), {
+    camera,
+    size_mm: tile.linked?.size_mm,
+  })
 }
 
 const aimed = new WeakMap<SceneTile, { aim: CameraAim; out: SceneTile }>()

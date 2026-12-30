@@ -417,7 +417,7 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
   coverage and the PDF all read them, so they can't disagree.
 - There is one truth for the direction. The tile's turn, or the wall, says how the base is fixed. `aim_pan` turns the camera on its base and is counted from there. `fov_direction` only counts
   together with `fov_deg` or `fov_ptz`: a view set by hand replaces the lens as a whole, so plans from before lenses look the same.
-- A camera with a view set by hand is turned to the middle of it, as far as its joints go (`hand-view.ts`). That aim is worked out each time and never stored. The room gets it before
+- A camera with a view set by hand is turned to the middle of it, as far as its joints go (`hand-view.ts`). That aim is worked out each time and not stored, until someone moves **Turn** or **Tilt**: then it is the start of the new aim and the lens takes over. The room gets it before
   anything is drawn (`aimedScene`). The device's page has no plan, so the server says where the view is from the mounting's front (`hand_view` in `api/mounting.py`).
 - A dome tilts to the bottom of its housing, so that it looks down from a wall. Under a ceiling Danbyte fixes it the other way round (`tiltsToBottom`), so that it tilts to the tile's front.
 - The view is a pyramid, a round cone from 150° up. It is cut by the floor, the ceiling, the walls and the reach. Every wall counts, at any height, and racks only with **Racks block view**. The seen

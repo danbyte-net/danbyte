@@ -717,6 +717,16 @@ function lensSeen(
 const lensCache = new Map<string, LensSeen>()
 
 /** The tile as the room's arithmetic reads it. */
+/** The room a plan's cameras are mounted in. */
+export const viewRoom = (
+  walls: readonly FloorPlanWall[],
+  opts: ViewOptions
+): FrameRoom => ({
+  walls,
+  ...opts.room,
+  plan: { cell_mm: opts.cellMm, ceiling_mm: opts.room?.ceilingMm ?? 3000 },
+})
+
 export const frameTile = (t: FloorPlanTile): FrameTile => ({
   x: t.x,
   y: t.y,
@@ -750,12 +760,8 @@ export function cameraViews(
     for (const t of tiles) if (blocksView(t)) quads.push(tileQuad(t))
   const index = new OccluderIndex(quads)
   const cellM = opts.cellMm / 1000
-  const ceilingMm = opts.room?.ceilingMm ?? 3000
-  const room: FrameRoom = {
-    walls,
-    ...opts.room,
-    plan: { cell_mm: opts.cellMm, ceiling_mm: ceilingMm },
-  }
+  const room = viewRoom(walls, opts)
+  const ceilingMm = room.plan.ceiling_mm
   return cameras.flatMap((tile): CameraView[] => {
     const color = tileFill(tile)
     const camera = lensesOf(tile)
