@@ -154,7 +154,7 @@ With **Cable shape → Natural**, the stored ways through horizontal managers ar
 - A cable keeps one depth (column) from opening to opening and one height (layer) along the channel. So only cables in the same column can meet.
 - Cables are laid one after another. A place is taken when the whole line keeps the bend radius, has 0.35 mm to the metal of the manager and of the vertical manager, and 0.25 mm to every cable already laid. If not, the next layer, column or opening is tried.
 - The cables that come from furthest away are first and lie deepest, so they leave first. In one opening the first lies behind the next ones.
-- Between two ports at one manager a cable is nearly straight when they are close to above each other, and otherwise one drop, one run and one drop. It never goes back the way it came, except up to a bend radius to reach a finger opening.
+- Between two ports at one manager a cable is nearly straight when they are close to above each other, and otherwise one drop, one run and one drop. It never goes back the way it came, except up to a bend radius to reach a finger opening. It takes a finger opening at most 20 mm to the side of its port.
 - Two cables with their ports in the same order at both ends don't change places, seen from the front. A cable that would have to passes in front of the manager instead, in the same shapes. Only when that is full too may they cross.
 - The bend radius is the smallest bend of the cable or its type. Without one it is 4.1 times the diameter, at most 25 mm for copper, 30 for fibre and 35 for a DAC.
 - D-rings and hooks hold no cable to one place between them. There a cable turns down right at its port, and the runs lie as one bundle in the rings.

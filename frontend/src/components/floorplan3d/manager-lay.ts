@@ -879,11 +879,15 @@ export function layManagers(input: {
       const d = (x - e.p[0]) * (Math.sign(to - e.p[0]) || 1)
       return d < 0 ? -4 * d : d
     }
-    const within = (x: number) => x >= rule.span[0] && x <= rule.span[1]
-    const ys = slotsAt(m, sb, c, b).filter(within)
+    // Not along the ports to a slot further off.
+    const within = (x: number, e: LayPort) =>
+      x >= rule.span[0] &&
+      x <= rule.span[1] &&
+      (!tidy || Math.abs(x - e.p[0]) < 0.7 * ONE_SLOT)
+    const ys = slotsAt(m, sb, c, b).filter((x) => within(x, b))
     // One slot for both ends before two.
     const pairs = slotsAt(m, sa, c, c.a)
-      .filter(within)
+      .filter((x) => within(x, c.a))
       .flatMap((x) =>
         ys.map((y) => ({
           x,

@@ -168,7 +168,7 @@ describe("layManagers", () => {
     const got = layManagers({ managers: [m], verticals: [], cables })
     expect(crowded(got)).toBeLessThanOrEqual(1)
     expect(got.size).toBe(24)
-    expect(inside(got)).toBeGreaterThanOrEqual(15)
+    expect(inside(got)).toBeGreaterThanOrEqual(12)
     check(cables, got, [m])
   })
 
