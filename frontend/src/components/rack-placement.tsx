@@ -213,7 +213,10 @@ export function RackPlacement({
     }
     const move = (ev: PointerEvent) => {
       pointer = { x: ev.clientX, y: ev.clientY }
-      if (!target && Math.hypot(pointer.x - start.x, pointer.y - start.y) < DRAG_PX)
+      if (
+        !target &&
+        Math.hypot(pointer.x - start.x, pointer.y - start.y) < DRAG_PX
+      )
         return
       follow()
     }
