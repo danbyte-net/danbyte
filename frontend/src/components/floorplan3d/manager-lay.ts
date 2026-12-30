@@ -862,7 +862,10 @@ export function layManagers(input: {
   ): boolean => {
     const b = c.b!
     const [sa, sb] = [sideOf(c.a, m), sideOf(b, m)]
-    const rule = { span: spanOf(c, 0.6 * c.bend), tidy }
+    // Past its ports to reach a slot: a little, and more on a long run.
+    const far = 0.1 * Math.abs(b.p[0] - c.a.p[0])
+    const beyond = Math.max(0.3 * c.bend, Math.min(0.6 * c.bend, far))
+    const rule = { span: spanOf(c, tidy ? beyond : 0.6 * c.bend), tidy }
     const zs = layers(m, c, 0, sa > 0)
     if (!m.slots.some((o) => o.wall > 0)) {
       // The depth its bends come out at, or the nearest to it.
@@ -1079,6 +1082,17 @@ export function layManagers(input: {
         free.push({ line: got.line, y, z, k: 0, rear: y, inside: false })
         break
       }
+    }
+    // Without the room to drop first, a port near the side has its cable go
+    // straight there.
+    for (let k = 0, n = 0; k < ROWS_OUT && n < 4; k++) {
+      const y = Math.min(tips - c.r - 2, e.p[1] - c.bend - 0.5) - k * pitch
+      if (y - c.r < front) break
+      const line: P3[] = [e.p, [e.p[0], y, e.p[2]]]
+      const got = clear([{ line }], y, e.p[2], end)
+      if (!got) continue
+      free.push({ line, y, z: e.p[2], k: 0, rear: y, inside: false })
+      n++
     }
     return { inside, free }
   }
@@ -1415,7 +1429,8 @@ export function layManagers(input: {
         patch(c, i, m, false) ||
         passBy(c, i, false)
     }
-    if (!done && !pass(c, i)) last.push(o)
+    // One for the vertical way stays in it, beside the others as it goes.
+    if (!done && (c.via.up || !pass(c, i))) last.push(o)
   }
   // No place left at all: in front, beside the others as well as it goes.
   crowded = true
