@@ -6,6 +6,7 @@ version checks and change log. Unlinking, deleting a source, tenancy and site
 scope."""
 from __future__ import annotations
 
+import atexit
 import io
 import os
 import shutil
@@ -44,6 +45,8 @@ from .models import (
 
 User = get_user_model()
 MEDIA = tempfile.mkdtemp(prefix="danbyte-snap-test-")
+# At exit: the parallel test processes share the folder.
+atexit.register(shutil.rmtree, MEDIA, ignore_errors=True)
 SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -54,11 +57,6 @@ class _InlineQueue:
 
 @override_settings(MEDIA_ROOT=MEDIA, DANBYTE_CAD_CONVERTER="")
 class _Base(APITestCase):
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(MEDIA, ignore_errors=True)
-
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")

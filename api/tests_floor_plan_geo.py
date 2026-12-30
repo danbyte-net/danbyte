@@ -6,6 +6,7 @@ placement."""
 
 from __future__ import annotations
 
+import atexit
 import importlib
 import io
 import shutil
@@ -45,6 +46,8 @@ from .models import (
 )
 
 MEDIA = tempfile.mkdtemp(prefix="danbyte-plan-geo-test-")
+# At exit: the parallel test processes share the folder.
+atexit.register(shutil.rmtree, MEDIA, ignore_errors=True)
 BBOX = [56.0, 10.0, 56.001, 10.002]
 
 
@@ -111,11 +114,6 @@ class BackfillTests(TestCase):
 
 @override_settings(MEDIA_ROOT=MEDIA)
 class _Base(APITestCase):
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(MEDIA, ignore_errors=True)
-
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")

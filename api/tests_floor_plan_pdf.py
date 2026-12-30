@@ -6,6 +6,7 @@ legend, credit line), the paper, print links and a real render."""
 
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import tempfile
@@ -30,6 +31,8 @@ from core.models import Organization, Tenant
 User = get_user_model()
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 MEDIA = tempfile.mkdtemp(prefix="danbyte-fp-pdf-test-")
+# At exit: the parallel test processes share the folder.
+atexit.register(shutil.rmtree, MEDIA, ignore_errors=True)
 SVG = "{http://www.w3.org/2000/svg}"
 
 PLAN = (
@@ -49,11 +52,6 @@ class _InlineQueue:
 @override_settings(CACHES=LOCMEM, MEDIA_ROOT=MEDIA, DANBYTE_CAD_CONVERTER="")
 class _Base(APITestCase):
     fake = mock.patch.object(fp, "render_with_deadline", return_value=b"%PDF-1.7 fake")
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(MEDIA, ignore_errors=True)
 
     def setUp(self):
         cache.clear()
