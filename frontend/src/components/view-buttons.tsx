@@ -37,7 +37,7 @@ export function ViewButtons({
         <CameraModeToggle className="bg-popover/95" tipSide="bottom" />
         {onReset && (
           <BarButton
-            className="group/reset gap-0 bg-popover/95 px-1.5 dark:bg-popover/95"
+            className="group/reset gap-0 bg-popover px-1.5 hover:bg-muted dark:bg-popover dark:hover:bg-muted"
             onClick={onReset}
           >
             <RotateCcw />
