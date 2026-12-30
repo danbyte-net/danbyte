@@ -85,7 +85,7 @@ const CABLE_FALLBACK = "#64748b"
 
 // ─── Shared run geometry ─────────────────────────────────────────────────────
 
-interface DeviceSite {
+export interface DeviceSite {
   tile: SceneTile
   devIndex: number
   /** The device stands on the floor (``tile.device``), not in a rack. */
@@ -94,7 +94,7 @@ interface DeviceSite {
 
 /** deviceId → its rack tile + device, or the tile it stands on, for
  * port-anchored endpoints. */
-function deviceSites(scene: ScenePayload): Map<string, DeviceSite> {
+export function deviceSites(scene: ScenePayload): Map<string, DeviceSite> {
   const map = new Map<string, DeviceSite>()
   for (const tile of scene.tiles) {
     // A floor device anchors on its box, or - 0U gear too - on the ports
@@ -227,7 +227,7 @@ type Vec3 = [number, number, number]
  * channel is how an installer actually dresses a lead.) `entry` is ordered
  * port → stub → corner; `railAt(y)` continues the riser in that column.
  */
-interface EndRun {
+export interface EndRun {
   entry: Vec3[]
   railAt: (y: number) => Vec3
   /** Which face the lead exits - true = rear. Two same-face ends on one rack
@@ -590,7 +590,7 @@ function runCords(
 
 /** A cable's two ends, each at its port, its way out of the rack, or its
  * tile, and the cords drawn there. */
-function endsOf(
+export function endsOf(
   scene: ScenePayload,
   sites: Map<string, DeviceSite>,
   cp: FloorPlanCablePath,
@@ -1695,7 +1695,7 @@ export function isGuess(
   return !cp.path && !run.laid && cp.a_tiles[0] !== cp.b_tiles[0]
 }
 
-function runTube(
+export function runTube(
   cp: FloorPlanCablePath,
   run: CableRun,
   scale: number
@@ -1727,7 +1727,7 @@ export function runColor(
 
 /** The cord store's version, for memos that read it (0 without one). */
 const NO_CORDS = { subscribe: () => () => {}, getVersion: () => 0 }
-function useCordVersion(
+export function useCordVersion(
   store: {
     subscribe: (fn: () => void) => () => void
     getVersion: () => number

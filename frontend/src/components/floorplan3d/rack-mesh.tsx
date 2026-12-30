@@ -175,6 +175,9 @@ export function RackMesh({
   highlighted = false,
   leds: roomLeds,
   budget: roomBudget,
+  plate = true,
+  detailM,
+  onHover,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -228,6 +231,13 @@ export function RackMesh({
   /** The room's triangle budget (rack-model-draw); left out, the rack has
    * its own. */
   budget?: ModelBudget
+  /** Its name over its front. */
+  plate?: boolean
+  /** Nearer than this (m, to its surface) it is drawn in detail, unless it
+   * is the selected one: then as any. Left out, as near as any. */
+  detailM?: number
+  /** The pointer comes onto the rack, or leaves it. */
+  onHover?: (over: boolean) => void
 }) {
   const rack = tile.rack!
   const { width, depth, height } = rackFootprintM(rack)
@@ -290,7 +300,14 @@ export function RackMesh({
       camera,
       camera.position.distanceTo(centre) - halfDiag
     )
-    const next = tierFor(dist, tierRef.current)
+    let next = tierFor(dist, tierRef.current)
+    if (
+      next === "detail" &&
+      detailM != null &&
+      selection?.tileId !== tile.id &&
+      dist > (tierRef.current === "detail" ? detailM * 1.25 : detailM)
+    )
+      next = "mid"
     if (next !== tierRef.current) {
       tierRef.current = next
       setTier(next)
@@ -515,10 +532,12 @@ export function RackMesh({
       onPointerOver={(e) => {
         e.stopPropagation()
         setHovered(true)
+        onHover?.(true)
         document.body.style.cursor = "pointer"
       }}
       onPointerOut={() => {
         setHovered(false)
+        onHover?.(false)
         document.body.style.cursor = ""
       }}
     >
@@ -846,7 +865,7 @@ export function RackMesh({
       )}
       {/* Rack name plate - flat on the front, above the top U, facing the
           aisle. Flat (not billboard) so neighbours don't overlap. */}
-      {!dimmed && (
+      {!dimmed && plate && (
         <FaceLabel
           text={tile.label || rack.name}
           heightM={0.11}

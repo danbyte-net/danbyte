@@ -72,6 +72,7 @@ export function usePortCable({
   port,
   hidden,
   all = false,
+  also,
   portsFirst,
 }: {
   ways: CableWaysScene
@@ -80,6 +81,8 @@ export function usePortCable({
   /** Cable routes: Hide. */
   hidden: boolean
   all?: boolean
+  /** Cables the view draws besides: those to its connected racks. */
+  also?: { has: (cableId: string) => boolean } | null
   portsFirst: boolean
 }) {
   const deviceId = port?.deviceId
@@ -101,6 +104,7 @@ export function usePortCable({
   const drawn =
     id != null &&
     (all ||
+      also?.has(id) ||
       (!hidden &&
         (loops?.all.has(id) || rack?.ways?.some((w) => w.cable_id === id))))
   useEffect(() => {

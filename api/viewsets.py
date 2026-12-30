@@ -9549,7 +9549,7 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # them (#188).
         from .models import Document
 
-        if self.action in ("scene", "cords", "export_pdf_file", "move", "kit_model"):
+        if self.action in ("scene", "cords", "connected", "export_pdf_file", "move", "kit_model"):
             # The scene loads its own geometry (api.scene_geo), and a print
             # link only checks the rack is still in view; the figures below
             # would only be thrown away.
@@ -9997,6 +9997,40 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         return Response({"cords": scene_geo.cords_geo(
             list(self._viewable_devices(rack)), request.user, _get_active_tenant(request))})
+
+    @extend_schema(
+        summary="The racks this rack has cables to, for a 3D view",
+        request=None,
+        parameters=[OpenApiParameter(
+            "limit", OpenApiTypes.INT, OpenApiParameter.QUERY,
+            default=scene_geo.CONNECTED_RACKS,
+            description=f"How many racks to return, 1 to {scene_geo.CONNECTED_RACKS_MAX}.",
+        )],
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`total`: how many racks there are. `racks`: the first `limit` of them, "
+                "the one with the most cables first, each with its `id`, `name`, "
+                "`cable_count` and `cables` (as `cords/` has them, each end with its "
+                "`rack`). Only cables, devices and racks the caller may view are in it "
+                "or counted."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="connected")
+    def connected(self, request, pk=None):
+        """The racks with a cable straight to this one, with those cables, as
+        the rack's 3D view puts them beside it."""
+        rack = self.get_object()
+        from .views import _get_active_tenant
+
+        most = scene_geo.CONNECTED_RACKS_MAX
+        raw = request.query_params.get("limit", str(scene_geo.CONNECTED_RACKS))
+        if not raw.isdecimal() or not 1 <= int(raw) <= most:
+            raise ValidationError({"limit": f"A whole number from 1 to {most}."})
+        return Response(scene_geo.connected_geo(
+            rack, list(self._viewable_devices(rack)), request.user,
+            _get_active_tenant(request), int(raw)))
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="kit-model")

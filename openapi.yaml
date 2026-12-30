@@ -80639,6 +80639,43 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/racks/{id}/connected/:
+    get:
+      operationId: racks_connected_retrieve
+      description: |-
+        The racks with a cable straight to this one, with those cables, as
+        the rack's 3D view puts them beside it.
+      summary: The racks this rack has cables to, for a 3D view
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack.
+        required: true
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          default: 4
+        description: How many racks to return, 1 to 24.
+      tags:
+      - racks
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`total`: how many racks there are. `racks`: the first `limit`
+            of them, the one with the most cables first, each with its `id`, `name`,
+            `cable_count` and `cables` (as `cords/` has them, each end with its `rack`).
+            Only cables, devices and racks the caller may view are in it or counted.'
   /api/racks/{id}/cords/:
     get:
       operationId: racks_cords_retrieve
