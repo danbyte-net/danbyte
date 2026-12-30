@@ -16,7 +16,7 @@ import * as THREE from "three"
 import type { FacePort, FacePorts } from "@/lib/api"
 import type { PortTransceiver } from "@/lib/port-plugs"
 import { fetchFacePortsBatched } from "@/lib/face-ports-batch"
-import { modelPortHex, portLocal } from "@/lib/model-ports"
+import { modelPortHex, outlinedPortHex, portLocal } from "@/lib/model-ports"
 import {
   MARKER_FILL_OPACITY,
   MARKER_FILL_OPACITY_OVER_PART,
@@ -221,14 +221,14 @@ export function ModelPortMarkers({
   const hexes = useMemo(
     () =>
       placed.map((pk) =>
-        modelPortHex(
+        (outlineAll ? outlinedPortHex : modelPortHex)(
           pk.port,
           pk.port.kind === "interface"
             ? observed?.get(normalizePortName(pk.port.name))
             : undefined
         )
       ),
-    [placed, observed]
+    [placed, observed, outlineAll]
   )
   const index = useMemo(() => new Map(placed.map((pk, i) => [pk, i])), [placed])
   const lookOf = useCallback(

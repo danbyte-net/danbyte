@@ -161,7 +161,7 @@ With **Cable shape → Natural**, the stored ways through horizontal managers ar
 - Without a free place in the channel, a cable passes in front of the manager. One for a vertical manager stays on its way there, and from a port at the side it goes straight across. Without a free place there either, it is drawn all the same and may touch other cables, but no metal. That happens when a full 24-port panel uses a 1U manager with a door close in front of it.
 - A brush takes the ways between a port on the front and one on the rear. The cable drops from its port and goes in at its own place, never below the opening. It moves sideways only behind the plate: in one long line when no cable of the brush has to cross it, and otherwise at one of two heights, by direction, and then lower to its rear port. So cables that cross pass over each other.
 - Managers without openings in their model, and ways with other hops, keep the squared run.
-- It runs in a web worker (`lay-worker.ts`, `laid-ways.ts`). Until it answers, these cables are not drawn. 32 cables take about 3 s and 144 cables in a full cabinet about 5 s. The last 12 results are kept while the page is open.
+- It runs in a web worker (`lay-worker.ts`, `laid-ways.ts`). Until it answers, these cables are not drawn. 32 cables take about 4 s and 144 cables in a full cabinet about 7 s. The last 12 results are kept while the page is open.
 - Known to the solver are managers, vertical managers and the plugs of the cables it lays. Loops, cables without a horizontal manager and the rest of the gear are not.
 
 ## Cabinets {#cabinets}

@@ -1,4 +1,3 @@
-import { PORT_NEUTRAL } from "@/lib/faceplate-colors"
 import { MODEL_PORT_SELECTED, MODEL_PORT_UNDEFINED } from "@/lib/model-ports"
 import { PORT_BOX_MM, portBoxKind } from "@/lib/model-studio"
 
@@ -45,10 +44,6 @@ export interface MarkerPort {
   cable_state?: string
 }
 
-/** A free port's rim while every port is outlined: its grey is lost on a
- * silver faceplate; this shows on that and on a black one. */
-export const MARKER_FREE_RIM = "#64748b" // slate-500
-
 /** `hex` mixed toward white by `t` (0..1). */
 export function lighten(hex: string, t: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
@@ -85,7 +80,7 @@ export function markerLook(
     state = hex
     fill = hex
     quietRim = hex
-  } else state = outlineAll && hex === PORT_NEUTRAL.free ? MARKER_FREE_RIM : hex
+  } else state = hex
   if (mode === "hover")
     return { rim: lighten(state, 0.45), fill: fill ?? state }
   return { rim: outlineAll ? state : quietRim, fill }

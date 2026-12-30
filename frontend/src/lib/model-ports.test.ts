@@ -10,6 +10,7 @@ import {
   modelPortHex,
   nextUnmapped,
   normalisePoint,
+  outlinedPortHex,
   photoToModel,
   placePorts,
   portFromHit,
@@ -211,6 +212,22 @@ describe("room markers", () => {
     // Between the rings: stay as they are.
     expect(markersVisible(PORT_MARKER_SHOW_M + 0.5, true)).toBe(true)
     expect(markersVisible(PORT_MARKER_HIDE_M + 0.1, true)).toBe(false)
+  })
+
+  it("outlines a free port in the colour it would have in use", () => {
+    const port = {
+      id: "p",
+      enabled: true,
+      connected: false,
+      speed: "",
+      type: "1000base-t",
+    }
+    const used = modelPortHex({ ...port, connected: true })
+    expect(modelPortHex(port)).not.toBe(used)
+    expect(outlinedPortHex(port)).toBe(used)
+    const off = { ...port, enabled: false }
+    expect(outlinedPortHex(off)).toBe(modelPortHex(off))
+    expect(outlinedPortHex(null)).toBe(MODEL_PORT_UNDEFINED)
   })
 
   it("colour by port state", () => {

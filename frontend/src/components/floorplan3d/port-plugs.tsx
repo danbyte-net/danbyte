@@ -90,9 +90,12 @@ function whiteOf(mat: THREE.Material): THREE.Material {
 
 const channelOf = (m: THREE.Material) => recolourChannel(m.name)
 
-/** A ghosted part's opacity and how much of its colour it keeps. */
+/** A ghosted cable's opacity. */
 export const GHOST_OPACITY = 0.25
-const GHOST_SATURATION = 0.15
+/** A ghosted plug's, and how much of its colour it keeps: enough to see it on
+ * a black panel, where a fainter one is gone. */
+export const PLUG_GHOST_OPACITY = 0.45
+const GHOST_SATURATION = 0.4
 
 /** `c` greyed toward its own luminance, in place: a ghost keeps a hint of
  * its colour, never enough to fight the overlay's. */
@@ -108,7 +111,7 @@ export function ghostColour(c: THREE.Color): THREE.Color {
 const ghostClones = new WeakMap<THREE.Material, THREE.Material>()
 
 /**
- * `mat`'s ghost: see-through at GHOST_OPACITY, greyed, writing no depth,
+ * `mat`'s ghost: see-through at PLUG_GHOST_OPACITY, greyed, writing no depth,
  * so what stands behind it (a port's wash) shows through and it never
  * hides another ghost. Transparent, it draws after the viewer's AO pass,
  * never through it (viewer-look). One clone per source material.
@@ -118,7 +121,7 @@ export function ghostMaterialOf(mat: THREE.Material): THREE.Material {
   if (!g) {
     g = mat.clone()
     g.transparent = true
-    g.opacity = mat.opacity * GHOST_OPACITY
+    g.opacity = mat.opacity * PLUG_GHOST_OPACITY
     g.depthWrite = false
     if ("color" in g && g.color instanceof THREE.Color) ghostColour(g.color)
     if ("emissive" in g && g.emissive instanceof THREE.Color)
