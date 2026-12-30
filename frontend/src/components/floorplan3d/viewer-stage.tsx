@@ -38,6 +38,19 @@ export interface StageView {
   hangs?: boolean
   /** Looked at from below. */
   below?: boolean
+  /** What a face view keeps in sight, when it is more than the model at
+   * rest: a camera that is turned. */
+  fill?: THREE.Box3 | null
+}
+
+/** The size, about the middle of a model of `size`, that has all of `box`. */
+export function sizeAround(size: V3, box: THREE.Box3): V3 {
+  const mid = [0, size[1] / 2, 0]
+  const lo = box.min.toArray()
+  const hi = box.max.toArray()
+  return size.map((s, i) =>
+    Math.max(s, 2 * (hi[i] - mid[i]), 2 * (mid[i] - lo[i]))
+  ) as V3
 }
 
 const FOV = 35
@@ -123,9 +136,12 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
       isFaceView(view.preset) &&
       camera instanceof THREE.OrthographicCamera
     ) {
-      const fc = faceCamera(size, view.preset, width / Math.max(height, 1))
-      position = fc.position
-      target = fc.target
+      const all = view.fill ? sizeAround(size, view.fill) : size
+      const fc = faceCamera(all, view.preset, width / Math.max(height, 1))
+      // About the middle of the model, not of the box round it.
+      const down = (size[1] - all[1]) / 2
+      position = [fc.position[0], fc.position[1] + down, fc.position[2]]
+      target = [fc.target[0], fc.target[1] + down, fc.target[2]]
       if (view.preset === "top") {
         // A hair toward the front: the orbit keeps +Y up, and this way the
         // model's back is up on screen.
@@ -182,6 +198,7 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
     view.preset,
     view.n,
     view.below,
+    view.fill,
     shot,
     width,
     height,

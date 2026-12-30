@@ -180,6 +180,8 @@ export interface Pickers {
   onClearSelection?: () => void
 }
 
+const CLOSED_VIEW: ModelView = { id: "", name: "" }
+
 function Fitted({
   entry,
   parts,
@@ -255,6 +257,18 @@ function Fitted({
         : null,
     [entry.scene, fit, open, aim]
   )
+  // Turned, a camera reaches past its box at rest.
+  const fill = useMemo(
+    () =>
+      !hung &&
+      !open &&
+      (aim?.aim_pan ?? aim?.aim_tilt ?? aim?.aim_roll ?? null) !== null
+        ? viewShot(entry.scene!, fitMatrix(fit), CLOSED_VIEW, (root) =>
+            turnJoints(root, aim)
+          ).bounds
+        : null,
+    [entry.scene, fit, open, aim, hung]
+  )
   const shadowKey = `${props.model.url}|${partsKey}`
   const stage = (key: string) => (
     <ViewerStage
@@ -263,9 +277,9 @@ function Fitted({
       view={
         shown
           ? { ...view, shot: shown.shot }
-          : { ...view, hangs: !!hung, below: hung?.below }
+          : { ...view, hangs: !!hung, below: hung?.below, fill }
       }
-      reach={shown?.bounds}
+      reach={shown?.bounds ?? fill}
       shadowKey={key}
     >
       <PlugOverlayScope>
