@@ -25,7 +25,10 @@ export function ViewButtons({
       <CameraModeToggle className="bg-popover/95" tipSide="bottom" />
       {onReset && (
         <BarTip tip="Back to the first view" shortcut={resetKey} side="left">
-          <BarButton className="bg-popover/95" onClick={onReset}>
+          <BarButton
+            className="bg-popover/95 dark:bg-popover/95"
+            onClick={onReset}
+          >
             <RotateCcw />
             Reset view
           </BarButton>

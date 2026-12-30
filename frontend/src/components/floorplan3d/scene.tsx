@@ -2053,7 +2053,7 @@ export default function FloorScene3D({
           label="Fit all"
           shortcut="0"
           tipSide="left"
-          className="bg-popover/95"
+          className="bg-popover/95 dark:bg-popover/95"
           onClick={() => {
             navRef.current?.fitAll()
           }}
