@@ -2,10 +2,10 @@ import type { FloorPlanCableEnd, FloorPlanCablePath } from "@/lib/api"
 
 import { SOLO_PLAN, fitBoxView, OBJECT_VIEWS, soloTile } from "./object-view"
 import type { ObjectView } from "./object-view"
-import { rackFrameM, rackLocal, rackWayExits } from "./way-geometry"
-import type { EntryGeo, SceneCord, SceneWayEnd } from "./way-geometry"
+import { rackFrameM, rackLocal, rackWayExits, squared } from "./way-geometry"
+import type { EntryGeo, SceneCord, SceneWayEnd, Vec3 } from "./way-geometry"
 import { rackFootprintM } from "./world"
-import type { ScenePayload, SceneRack, SceneTile, SceneTray } from "./world"
+import type { ScenePayload, SceneRack, SceneTile } from "./world"
 
 /**
  * The racks beside a rack in its own 3D view: where they stand, and the
@@ -21,7 +21,7 @@ export const RACKS_MAX = 24
 /** Between two racks of the row (m). */
 export const ROW_GAP_M = 0.6
 /** The lowest bundle over the tallest rack, and each next one over that (m). */
-const OVER_M = 0.36
+const OVER_M = 0.3
 const LEVEL_M = 0.13
 /** The bundles of cables that leave through the floor (m). */
 const UNDER_M = -0.2
@@ -83,7 +83,7 @@ export const tileX = (t: SceneTile) => t.x + t.w / 2
 export function rowBox(
   own: SceneRack,
   row: readonly Neighbour[]
-): { min: [number, number, number]; max: [number, number, number] } {
+): { min: Vec3; max: Vec3 } {
   const all = [
     { rack: own, x: 0 },
     ...row.map((n) => ({ rack: n.tile.rack!, x: tileX(n.tile) })),
@@ -119,7 +119,7 @@ export function rowViewpoint(
   )
   return {
     dist,
-    target: [target[0] + mid, target[1], target[2]] as [number, number, number],
+    target: [target[0] + mid, target[1], target[2]] as Vec3,
     position: [position[0] + mid, position[1], position[2]] as [
       number,
       number,
@@ -132,15 +132,18 @@ export function rowViewpoint(
  * end has one to each (`cableOf` names the cable). */
 export interface RowRun {
   rackId: string
+  /** The height and depth its bundle lies at (m). */
+  y: number
+  z: number
   path: FloorPlanCablePath
 }
 
 export const cableOf = (runId: string) => runId.split("#")[0]
 
 /**
- * The row as a room, for the room's own cable runs (cable-trace-3d): the
- * cables to each rack lie together in a tray of their own that is not drawn,
- * over the racks between, the farther rack's higher. `ways`: a cable with a
+ * The row as a room, for the ends of the room's cable runs (cable-trace-3d),
+ * and where the bundle to each rack lies: over the racks between, the farther
+ * rack's higher. `ways`: a cable with a
  * way through a rack comes out where that says; one that leaves both racks
  * through the floor runs below it.
  */
@@ -151,7 +154,7 @@ export function rowRoom(
 ): {
   scene: ScenePayload
   runs: RowRun[]
-  exits: Map<string, Map<string, [number, number, number]>>
+  exits: Map<string, Map<string, Vec3>>
 } {
   const tiles = [own, ...row.map((n) => n.tile)]
   const names = new Map(
@@ -161,7 +164,6 @@ export function rowRoom(
     tiles.map((t) => [t.id, ways ? rackWayExits(t.rack!) : new Map()])
   )
   const top = Math.max(...tiles.map((t) => rackFootprintM(t.rack!).height))
-  const trays: SceneTray[] = []
   const runs: RowRun[] = []
   const point = (e: SceneWayEnd): FloorPlanCableEnd => ({
     device: e.device,
@@ -214,37 +216,51 @@ export function rowRoom(
       [over, top + OVER_M + rank * LEVEL_M],
       [under, UNDER_M - rank * LEVEL_M],
     ] as const) {
-      if (!paths.length) continue
-      const id = `${link.id}|${y > 0 ? "over" : "under"}`
-      trays.push({
-        id,
-        name: "",
-        kind: "",
-        color: "",
-        level: "overhead",
-        elevation_mm: Math.round(y * 1000),
-        points: [
-          [0, z],
-          [tileX(tile), z],
-        ],
-        cable_count: paths.length,
-      })
-      for (const path of paths)
-        runs.push({ rackId: link.id, path: { ...path, tray_ids: [id] } })
+      for (const path of paths) runs.push({ rackId: link.id, y, z, path })
     }
   }
-  const scene = { plan: SOLO_PLAN, tiles, trays, as_of: "" }
+  const scene = { plan: SOLO_PLAN, tiles, trays: [], as_of: "" }
   return { scene, runs, exits }
 }
 
-/** The rack whose cables run at this height (m). */
-export function rackOfHeight(scene: ScenePayload, y: number): string | null {
-  let best: { id: string; d: number } | null = null
-  for (const t of scene.trays) {
-    const d = Math.abs((t.elevation_mm ?? 0) / 1000 - y)
-    if (!best || d < best.d) best = { id: t.id.split("|")[0], d }
-  }
-  return best?.id ?? null
+/** Air between two cables of a bundle (m). */
+const BUNDLE_GAP_M = 0.001
+
+/**
+ * The cables to one rack as one bundle: each straight up from where it comes
+ * out of its rack, across to its place in the bundle, along to the other rack
+ * and down the same way. Square runs, so they lie side by side and the
+ * corners all turn alike. `a` and `b` end where the cable goes up.
+ */
+export function bundleRuns<T extends { a: Vec3[]; b: Vec3[]; dia: number }>(
+  cables: readonly T[],
+  y: number,
+  z: number
+): { cable: T; points: Vec3[] }[] {
+  if (!cables.length) return []
+  const pitch = Math.max(...cables.map((c) => c.dia)) + BUNDLE_GAP_M
+  const cols = Math.ceil(Math.sqrt(cables.length * 2))
+  const up = y < 0 ? -1 : 1
+  const last = (l: readonly Vec3[]) => l[l.length - 1]
+  const order = [...cables].sort(
+    (p, q) => last(p.a)[2] - last(q.a)[2] || last(p.a)[0] - last(q.a)[0]
+  )
+  return order.map((cable, i) => {
+    const at = y + up * Math.floor(i / cols) * pitch
+    const deep = z + ((i % cols) - (cols - 1) / 2) * pitch
+    const [p, q] = [last(cable.a), last(cable.b)]
+    return {
+      cable,
+      points: squared([
+        ...cable.a,
+        [p[0], at, p[2]],
+        [p[0], at, deep],
+        [q[0], at, deep],
+        [q[0], at, q[2]],
+        ...[...cable.b].reverse(),
+      ]),
+    }
+  })
 }
 
 /** How far back the opening in a rack's roof is (rack frame, m). */

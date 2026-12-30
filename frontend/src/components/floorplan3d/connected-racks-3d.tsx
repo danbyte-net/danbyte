@@ -1,20 +1,24 @@
 import { useContext, useEffect, useMemo, useState } from "react"
 import type { ComponentProps } from "react"
 
+import { roundCorners } from "@/lib/cord-run"
 import { useDrawnCableWays } from "@/lib/ports-outlined"
 
 import { CableWaysContext, useWaySelected } from "./cable-ways-3d"
 import {
-  cableRun,
   deviceSites,
-  layRoom,
+  endsOf,
   runTracePart,
   runTube,
   useCordVersion,
 } from "./cable-trace-3d"
+import type { CableRun, EndRun } from "./cable-trace-3d"
 import { MergedCables } from "./cable-tubes-3d"
-import { cableOf, rackOfHeight, rowRoom } from "./connected-racks"
-import type { Neighbour } from "./connected-racks"
+import type { CableTube } from "./cable-tubes-3d"
+import { layDiameterM } from "./tray-lay"
+import type { Vec3 } from "./way-geometry"
+import { bundleRuns, cableOf, rowRoom } from "./connected-racks"
+import type { Neighbour, RowRun } from "./connected-racks"
 import { useCordEnds } from "./cord-ends"
 import { GHOST_OPACITY } from "./port-plugs"
 import { RackMesh } from "./rack-mesh"
@@ -24,7 +28,7 @@ import { rackFootprintM } from "./world"
 import type { SceneTile } from "./world"
 
 /** Nearer than this (m) a connected rack is drawn in detail. */
-const DETAIL_M = 2.2
+const DETAIL_M = 5
 /** The cables of the others while one rack is pointed at, or a cable is
  * lit. */
 const DIM = 0.12
@@ -110,6 +114,31 @@ function RackPlate({ tile, cables }: { tile: SceneTile; cables?: number }) {
   )
 }
 
+/** The corners of the cables between the racks (m). */
+const BEND_M = 0.05
+/** How many cables go up side by side at a rack's corner. */
+const CORNER_COLS = 4
+
+/** An end's way from its port to where it goes straight up. */
+function riser(end: EndRun, corner: Map<string, number>, dia: number): Vec3[] {
+  // A way through the rack comes out at a place of its own.
+  if (end.entry.length < 3) return end.entry
+  const { tile, chanX, z, stubZ } = end.local
+  const key = `${tile.id}|${chanX > 0}|${end.rear}`
+  const slot = corner.get(key) ?? 0
+  corner.set(key, slot + 1)
+  const [x, y, d] = end.entry[end.entry.length - 1]
+  const pitch = dia + 0.001
+  return [
+    ...end.entry.slice(0, -1),
+    [
+      x + Math.sign(chanX) * (slot % CORNER_COLS) * pitch,
+      y,
+      d + Math.sign(stubZ - z) * Math.floor(slot / CORNER_COLS) * pitch,
+    ],
+  ]
+}
+
 function RowCables({
   tile,
   row,
@@ -133,28 +162,49 @@ function RowCables({
     [tile, row, ways]
   )
   const sites = useMemo(() => deviceSites(scene), [scene])
-  const lay = useMemo(
-    () =>
-      layRoom(
-        scene,
-        sites,
-        runs.map((r) => r.path),
-        exits
-      ),
-    [scene, sites, runs, exits]
-  )
-  const drawn = useMemo(
-    () =>
-      runs.flatMap(({ rackId, path }) => {
-        const run = cableRun(scene, sites, path, cords, exits, lay)
-        if (!run) return []
+  const drawn = useMemo(() => {
+    const out: {
+      rackId: string
+      runId: string
+      cp: RowRun["path"]
+      run: CableRun
+      tube: CableTube
+    }[] = []
+    // How many go up at each rack's corner so far, for a place of their own.
+    const corner = new Map<string, number>()
+    const bundles = new Map<string, RowRun[]>()
+    for (const r of runs) {
+      const key = `${r.rackId}|${r.y}`
+      bundles.set(key, [...(bundles.get(key) ?? []), r])
+    }
+    for (const list of bundles.values()) {
+      const cables = list.map(({ rackId, path }) => {
+        const dia = layDiameterM(path.type, path.outer_diameter_mm)
+        const { A, B, ends } = endsOf(scene, sites, path, cords, exits)
+        const [a, b] = [A, B].map((e) => riser(e, corner, dia))
+        return { rackId, path, dia, a, b, ends }
+      })
+      for (const { cable, points } of bundleRuns(
+        cables,
+        list[0].y,
+        list[0].z
+      )) {
+        const { path, dia, rackId, ends } = cable
+        const bend = path.min_bend_mm ? path.min_bend_mm / 1000 : 4 * dia
+        const run: CableRun = {
+          points: roundCorners(points, Math.max(bend, BEND_M)),
+          a: ends[0],
+          b: ends[1],
+          laid: dia,
+        }
         const cp = { ...path, id: cableOf(path.id) }
-        const tube = { ...runTube(path, run, 1), cableId: cp.id }
-        return [{ rackId, runId: path.id, cp, run, tube }]
-      }),
+        const tube = { ...runTube(cp, run, 1), cableId: cp.id }
+        out.push({ rackId, runId: path.id, cp, run, tube })
+      }
+    }
+    return out
     // `version` stands for what `cords` holds.
-    [scene, sites, runs, cords, version, exits, lay]
-  )
+  }, [scene, sites, runs, cords, version, exits])
   // A lit cable is drawn by the trace, on from its ways in both racks.
   useEffect(() => {
     if (!trace || !traced.size) return
@@ -171,17 +221,13 @@ function RowCables({
       row.map((n) => ({
         id: n.link.id,
         tubes: drawn.flatMap((d) => (d.rackId === n.link.id ? [d.tube] : [])),
-        bundles: lay.bundles.filter(
-          (b) => rackOfHeight(scene, b.points[0][1]) === n.link.id
-        ),
       })),
-    [row, drawn, lay, scene]
+    [row, drawn]
   )
   return racks.map((r) => (
     <MergedCables
       key={r.id}
       tubes={r.tubes}
-      bundles={r.bundles}
       hidden={traced}
       xray={false}
       dim={
