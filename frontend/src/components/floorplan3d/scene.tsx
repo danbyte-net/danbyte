@@ -142,7 +142,7 @@ import { CableWayStore } from "@/lib/cable-way-store"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
 import { shareRoomQuality } from "@/lib/room-quality"
-import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { useDrawnPluggables } from "@/lib/ports-outlined"
 import type { StackScene } from "./stack-scene"
 import { CordEndStore } from "@/lib/cord-run"
 import { poseBounds, tilePose } from "../floorplan/tile-pose"
@@ -583,7 +583,7 @@ export default function FloorScene3D({
     port: portSel,
     hidden: waysMode === "hide",
     all: showCables,
-    portsFirst: usePluggablesMode() === "ghost",
+    portsFirst: useDrawnPluggables() === "ghost",
   })
   // Where the racks' ways leave them: the room's runs carry on from there.
   const wayExits = useMemo(
@@ -2053,7 +2053,7 @@ export default function FloorScene3D({
           label="Fit all"
           shortcut="0"
           tipSide="left"
-          className="bg-popover/95"
+          className="bg-popover/95 dark:bg-popover/95"
           onClick={() => {
             navRef.current?.fitAll()
           }}

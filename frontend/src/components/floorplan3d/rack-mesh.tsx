@@ -1,3 +1,4 @@
+import { useDrawnCableWays } from "@/lib/ports-outlined"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
@@ -45,7 +46,7 @@ import type { DeviceLeds } from "@/lib/led-state"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { stackModeLeds } from "@/lib/stacks"
 import { useStacksMode } from "@/lib/stacks-pref"
-import { useCableWaysFill, useCableWaysMode } from "@/lib/cable-ways-pref"
+import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import { RackCableWays } from "./cable-ways-3d"
 import { pathwayFills } from "./way-geometry"
 import type { ScenePathway, Vec3 } from "./way-geometry"
@@ -474,7 +475,7 @@ export function RackMesh({
   )
   // Cable ways (cable-ways-3d): the viewer's choice, the fill overlay, and
   // what the kit draws of them (its managers, their covers, their fill).
-  const waysMode = useCableWaysMode()
+  const waysMode = useDrawnCableWays()
   const waysFill = useCableWaysFill()
   const pathways = rack.pathways ?? NO_PATHWAYS
   const fills = useMemo(

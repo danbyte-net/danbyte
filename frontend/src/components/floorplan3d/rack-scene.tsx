@@ -6,60 +6,22 @@ import * as THREE from "three"
 
 import { api } from "@/lib/api"
 import { legendIsEmpty } from "@/lib/faceplate-colors"
-import {
-  PLUGGABLES_LABEL,
-  PLUGGABLES_MODES,
-  readPluggablesMode,
-  setPluggablesMode,
-  usePluggablesMode,
-} from "@/lib/pluggables-pref"
-import {
-  STACKS_LABEL,
-  STACKS_MODES,
-  readStacksMode,
-  setStacksMode,
-  useStacksMode,
-} from "@/lib/stacks-pref"
+import { useStacksMode } from "@/lib/stacks-pref"
 import { stackOf } from "@/lib/stacks"
-import {
-  CABLE_SHAPE_DEFAULT,
-  CABLE_SHAPE_LABEL,
-  CABLE_SHAPES,
-  CABLE_WAYS_LABEL,
-  CABLE_WAYS_MODES,
-  readCableShape,
-  readCableWaysMode,
-  setCableShape,
-  setCableWaysFill,
-  setCableWaysMode,
-  useCableShapeChoice,
-  useCableWaysFill,
-  useCableWaysMode,
-} from "@/lib/cable-ways-pref"
+import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
 import { CableWayStore } from "@/lib/cable-way-store"
 import { CordEndStore } from "@/lib/cord-run"
 import { PickedWayCard } from "@/components/cable-way-pick-card"
-import { setBlanksShown, useBlanksShown } from "@/lib/blanks-pref"
 import { useDeviceLedsPayload } from "@/lib/use-device-leds"
-import { cn } from "@/lib/utils"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
+import { useDrawnPluggables } from "@/lib/ports-outlined"
 import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
-import {
-  BarButton,
-  BarMenuTrigger,
-  BarTip,
-  BarToggle,
-} from "@/components/map-toolbar"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { PortsToggle } from "@/components/ports-toggle"
+import { RackDisplayMenu } from "@/components/rack-display-menu"
+import { ViewButtons } from "@/components/view-buttons"
+import { BarButton } from "@/components/map-toolbar"
 import { QueryError } from "@/components/query-error"
 import { StackCableCard, StackCablesMenu } from "@/components/stack-cable-tools"
 import { useLegendCollector } from "@/components/speed-scale"
@@ -253,11 +215,8 @@ function RackView({
   )
   const stacksMode = useStacksMode()
   const waysMode = useCableWaysMode()
-  const waysFill = useCableWaysFill()
-  const shape = useCableShapeChoice(quality)
   const ways = useContext(CableWaysContext)!
-  const pluggables = usePluggablesMode()
-  const blanks = useBlanksShown()
+  const pluggables = useDrawnPluggables()
   const { width, depth, height } = rackFootprintM(rack)
   const size = Math.max(width, depth, height)
   const dist = fitDistance({ width, height, depth })
@@ -331,49 +290,10 @@ function RackView({
             <BarButton onClick={() => look("front")}>Front</BarButton>
             <BarButton onClick={() => look("rear")}>Rear</BarButton>
           </div>
-          <CameraModeToggle />
-          <ModeMenu
-            label="Pluggables"
-            value={pluggables}
-            modes={PLUGGABLES_MODES}
-            labels={PLUGGABLES_LABEL}
-            onChange={(v) => setPluggablesMode(readPluggablesMode(v))}
-          />
-          <ModeMenu
-            label="Stack cables"
-            value={stacksMode}
-            modes={STACKS_MODES}
-            labels={STACKS_LABEL}
-            onChange={(v) => setStacksMode(readStacksMode(v))}
-          />
+          <PortsToggle />
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
-          <ModeMenu
-            label="Cables in racks"
-            value={waysMode}
-            modes={CABLE_WAYS_MODES}
-            labels={CABLE_WAYS_LABEL}
-            onChange={(v) => setCableWaysMode(readCableWaysMode(v))}
-          />
-          <ModeMenu
-            label="Cable shape"
-            value={shape.value}
-            modes={CABLE_SHAPES}
-            labels={CABLE_SHAPE_LABEL}
-            base={CABLE_SHAPE_DEFAULT}
-            disabled={shape.disabled}
-            onChange={(v) => setCableShape(readCableShape(v))}
-          />
-          <BarToggle
-            pressed={waysFill}
-            onClick={() => setCableWaysFill(!waysFill)}
-          >
-            Cable manager fill
-          </BarToggle>
-          <BarToggle pressed={blanks} onClick={() => setBlanksShown(!blanks)}>
-            Blank panels
-          </BarToggle>
+          <RackDisplayMenu quality={quality} />
           <BarButton
-            className="ml-auto"
             onClick={() =>
               downloadStagePng(captureRef.current, `${rack.name}-3d.png`)
             }
@@ -448,6 +368,7 @@ function RackView({
           <TraceHighlight />
           <ShadowFloor size={size * 3} />
         </Stage>
+        <ViewButtons onReset={() => look("angle")} besideBar />
         {picked && selection?.kind === "device" && (
           <DeviceHud
             tile={tile}
@@ -497,55 +418,5 @@ function RackView({
         <FaceplateLegend className="mt-3" observed content={legend} />
       )}
     </div>
-  )
-}
-
-/** A choice on the toolbar (Show / Ghost / Hide), muted at its default. */
-function ModeMenu<TMode extends string>({
-  label,
-  value,
-  modes,
-  labels,
-  base = modes[0],
-  disabled,
-  onChange,
-}: {
-  label: string
-  value: TMode
-  modes: readonly TMode[]
-  labels: Record<TMode, string>
-  /** The default, drawn muted. */
-  base?: TMode
-  /** Why it cannot be chosen here. */
-  disabled?: string
-  onChange: (v: string) => void
-}) {
-  if (disabled)
-    return (
-      <BarTip tip={disabled}>
-        <span className="inline-flex">
-          <BarMenuTrigger disabled>{label}</BarMenuTrigger>
-        </span>
-      </BarTip>
-    )
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <BarMenuTrigger
-          className={cn(value === base && "text-muted-foreground")}
-        >
-          {label}
-        </BarMenuTrigger>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-32">
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {modes.map((m) => (
-            <DropdownMenuRadioItem key={m} value={m}>
-              {labels[m]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

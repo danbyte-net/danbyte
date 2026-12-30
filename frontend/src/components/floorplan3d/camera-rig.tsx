@@ -1278,12 +1278,12 @@ export function CameraRig({
         view.askMenu({ x, y, spot: api.current!.spotAt(x, y) })
         return
       }
-      if (!keyboard) return
-      if (e.key === "0" || e.key === "Home") {
+      if (e.key === "0" || (keyboard && e.key === "Home")) {
         e.preventDefault()
         api.current?.fitAll()
         return
       }
+      if (!keyboard) return
       const key = normalizeKey(e.key)
       if (walks() || !NAV_KEYS.has(key)) return
       // Only keys whose default scrolls the page; w/a/s/d/c/Shift stay

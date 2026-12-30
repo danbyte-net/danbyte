@@ -15,7 +15,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { PortsToggle } from "@/components/ports-toggle"
+import { ViewButtons } from "@/components/view-buttons"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
 import { BarButton } from "@/components/map-toolbar"
@@ -192,9 +193,8 @@ export default function StationScene({
             <BarButton onClick={() => look("front")}>Front</BarButton>
             <BarButton onClick={() => look("rear")}>Rear</BarButton>
           </div>
-          <CameraModeToggle />
+          <PortsToggle />
           <BarButton
-            className="ml-auto"
             onClick={() =>
               downloadStagePng(captureRef.current, `${name}-3d.png`)
             }
@@ -276,6 +276,9 @@ export default function StationScene({
             )}
             <ShadowFloor size={Math.max(box.width, box.height) * 6} />
           </Stage>
+        )}
+        {supported && ready && (
+          <ViewButtons onReset={() => look("angle")} besideBar />
         )}
         {children}
         <ViewMenu view={view} />

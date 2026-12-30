@@ -16,7 +16,7 @@ import type {
 } from "@/lib/api"
 import { effectivePortLabelSource } from "@/lib/port-label"
 import type { DeviceLeds } from "@/lib/led-state"
-import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { useDrawnPluggables, usePortsOutlined } from "@/lib/ports-outlined"
 import { pluggedNames, portTransceivers } from "@/lib/port-plugs"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import type { PlateBox } from "@/lib/photo-calibration"
@@ -567,7 +567,8 @@ function InteriorDevice({
   // A device unmounted under the pointer never gets its pointer-out.
   useEffect(() => () => onHover?.(id, false), [onHover, id])
   // The parts in the ports, as this viewer chose (View menu).
-  const pluggables = usePluggablesMode()
+  const pluggables = useDrawnPluggables()
+  const portsOutlined = usePortsOutlined()
   const menuDev = { deviceId: id, deviceName: d.name }
   const handlers = {
     onClick: (e: ThreeEvent<MouseEvent>) => {
@@ -639,6 +640,7 @@ function InteriorDevice({
           )}
           {model.level === "full" && onSelectModelPort && (
             <ModelPortMarkers
+              outlineAll={portsOutlined}
               deviceId={id}
               size={model.fit.size}
               plugged={pluggables === "hide" ? undefined : pluggedNames(leds)}

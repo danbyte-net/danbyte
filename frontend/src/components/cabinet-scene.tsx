@@ -8,7 +8,8 @@ import { legendIsEmpty } from "@/lib/faceplate-colors"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { PortsToggle } from "@/components/ports-toggle"
+import { ViewButtons } from "@/components/view-buttons"
 import { BarButton } from "@/components/map-toolbar"
 import { useLegendCollector } from "@/components/speed-scale"
 import { PartMarkerMenu, useCanSetPartStatus } from "@/components/part-status"
@@ -193,9 +194,8 @@ export default function CabinetScene({
               <BarButton onClick={() => look("front")}>Front</BarButton>
               <BarButton onClick={() => look("rear")}>Rear</BarButton>
             </div>
-            <CameraModeToggle />
+            <PortsToggle />
             <BarButton
-              className="ml-auto"
               onClick={() =>
                 downloadStagePng(captureRef.current, `${cabinet.name}-3d.png`)
               }
@@ -285,6 +285,7 @@ export default function CabinetScene({
               />
               <ShadowFloor size={size * 6} />
             </Stage>
+            <ViewButtons onReset={() => look("angle")} besideBar />
             <CabinetDeviceHoverHud
               store={hover}
               cabinetOf={() => named}
