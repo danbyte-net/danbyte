@@ -84,7 +84,7 @@ import type {
   Tier,
 } from "./world"
 import { useCableWaysMode } from "@/lib/cable-ways-pref"
-import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { useDrawnPluggables } from "@/lib/ports-outlined"
 
 export interface CableWaysScene {
   store: CableWayStore
@@ -376,7 +376,7 @@ export function RackCableWays({
   const selected = useWaySelected()
   const followed = useWayFollowed()
   const fade = useContext(CordFadeContext)
-  const portsFirst = usePluggablesMode() === "ghost"
+  const portsFirst = useDrawnPluggables() === "ghost"
   const { depthM: depth } = rackFrameM(rack)
   const pathways = useMemo(
     () => new Map((rack.pathways ?? []).map((p) => [p.key, p])),

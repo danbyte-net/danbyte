@@ -1279,14 +1279,15 @@ export function CameraRig({
         return
       }
       // Held: a drag on a handle, or a view through a camera.
-      if (!keyboard || !controls.enabled) return
+      if (!controls.enabled) return
       // A slider or a menu in the panel took the key.
       if (e.defaultPrevented) return
-      if (e.key === "0" || e.key === "Home") {
+      if (e.key === "0" || (keyboard && e.key === "Home")) {
         e.preventDefault()
         api.current?.fitAll()
         return
       }
+      if (!keyboard) return
       const key = normalizeKey(e.key)
       if (walks() || !NAV_KEYS.has(key)) return
       // Only keys whose default scrolls the page; w/a/s/d/c/Shift stay

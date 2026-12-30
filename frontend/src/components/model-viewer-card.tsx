@@ -1,9 +1,9 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react"
-import { Maximize2, Minimize2, Scan } from "lucide-react"
+import { Maximize2, Minimize2 } from "lucide-react"
 
 import type { Model3DEffective, ModelView } from "@/lib/api"
 import type { ModelPortsDoc } from "@/lib/model-ports"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { DisplayPopover } from "@/components/display-row"
 import { Loading } from "@/components/loading"
 import {
   BarButton,
@@ -15,26 +15,15 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { PortsToggle } from "@/components/ports-toggle"
+import { PluggablesRow, StackCablesRow } from "@/components/rack-display-menu"
+import { ViewButtons } from "@/components/view-buttons"
 import { Section } from "@/components/ui/section"
-import {
-  PLUGGABLES_LABEL,
-  PLUGGABLES_MODES,
-  readPluggablesMode,
-  setPluggablesMode,
-  usePluggablesMode,
-} from "@/lib/pluggables-pref"
+import { usePortsOutlined } from "@/lib/ports-outlined"
 import { setStackViewOn, useStackViewOn } from "@/lib/stack-view"
-import {
-  STACKS_LABEL,
-  STACKS_MODES,
-  readStacksMode,
-  setStacksMode,
-  useStacksMode,
-} from "@/lib/stacks-pref"
+import { useStacksMode } from "@/lib/stacks-pref"
 import { StackLinkStore } from "@/lib/stacks"
 import { cn } from "@/lib/utils"
 import {
@@ -97,14 +86,12 @@ export interface OpenViewProps {
 /**
  * The model with its toolbar - Front / Rear / Top (straight on,
  * orthographic) / 3D (perspective), the model's own views with parts that
- * open (a side, or the same view again, closes it), Fit to re-frame the
- * current view,
+ * open (a side, or the same view again, closes it),
  * Ports to outline every port (else only hovered, selected, cabled and
- * held ones show), Pluggables to show, ghost or hide the transceivers,
- * cords and plugs in a device's ports (the viewer's choice, shared with
- * the room; Ports ghosts them while it's on), on a stack member Stack to
- * draw the whole stack (and Stacks to show, ghost or hide its cables, the
- * room's choice), fullscreen - for the
+ * held ones show; it ghosts what sits in them), on a stack member Stack to
+ * draw the whole stack, Display for how pluggables and stack cables are
+ * drawn (the room's choices), fullscreen. The mouse modes and Reset view,
+ * which re-frames the current view, are over the model - for the
  * Overview's "3D model" card and the device Panel's 3D view. `note` sits
  * at the toolbar's end.
  */
@@ -132,8 +119,7 @@ export function ModelViewerFrame({
     preset: "front",
     n: 0,
   })
-  const [outlineAll, setOutlineAll] = useState(false)
-  const pluggables = usePluggablesMode()
+  const outlineAll = usePortsOutlined()
   const stacksMode = useStacksMode()
   const stackPref = useStackViewOn()
   const views = (stackOnly ? null : source.model.views) ?? []
@@ -227,29 +213,8 @@ export function ModelViewerFrame({
             {said}
           </span>
         )}
-        <BarIconButton label="Fit" onClick={fit}>
-          <Scan />
-        </BarIconButton>
-        <CameraModeToggle />
-        {hasPorts && (
-          <BarToggle
-            pressed={outlineAll}
-            onClick={() => setOutlineAll((m) => !m)}
-          >
-            Ports
-          </BarToggle>
-        )}
+        {hasPorts && <PortsToggle />}
         {tools}
-        {source.deviceId && (
-          <ModeMenu
-            label="Pluggables"
-            value={pluggables}
-            modes={PLUGGABLES_MODES}
-            labels={PLUGGABLES_LABEL}
-            container={fullEl}
-            onChange={(v) => setPluggablesMode(readPluggablesMode(v))}
-          />
-        )}
         {source.deviceId && source.stackId && !stackOnly && (
           <BarToggle
             pressed={stackOn}
@@ -261,18 +226,16 @@ export function ModelViewerFrame({
             Stack
           </BarToggle>
         )}
-        {stackOn && (
-          <ModeMenu
-            label="Stacks"
-            value={stacksMode}
-            modes={STACKS_MODES}
-            labels={STACKS_LABEL}
-            container={fullEl}
-            onChange={(v) => setStacksMode(readStacksMode(v))}
-          />
-        )}
         {stackOn && stacksMode !== "hide" && (
           <StackCablesMenu store={links} container={fullEl} />
+        )}
+        {source.deviceId && (
+          <DisplayPopover container={fullEl}>
+            <PluggablesRow />
+            {source.stackId && (
+              <StackCablesRow disabled={!stackOn && "Only with Stack on"} />
+            )}
+          </DisplayPopover>
         )}
         <span className="ml-auto flex items-center gap-2">
           {note && (
@@ -305,6 +268,7 @@ export function ModelViewerFrame({
             />
           </Suspense>
         </StackLinksContext.Provider>
+        <ViewButtons onReset={fit} />
         {stackOn && <StackCableCard store={links} />}
       </div>
     </div>
@@ -344,49 +308,6 @@ function ViewsMenu({
             {v.name}
           </DropdownMenuCheckboxItem>
         ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-/** A Show / Ghost / Hide choice on the toolbar, muted at its default. */
-function ModeMenu<TMode extends string>({
-  label,
-  value,
-  modes,
-  labels,
-  container,
-  onChange,
-}: {
-  label: string
-  value: TMode
-  modes: readonly TMode[]
-  labels: Record<TMode, string>
-  /** The fullscreen frame: the menu mounts inside it. */
-  container: HTMLElement | null
-  onChange: (v: string) => void
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <BarMenuTrigger
-          className={cn(value === modes[0] && "text-muted-foreground")}
-        >
-          {label}
-        </BarMenuTrigger>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="min-w-32"
-        container={container ?? undefined}
-      >
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {modes.map((m) => (
-            <DropdownMenuRadioItem key={m} value={m}>
-              {labels[m]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )

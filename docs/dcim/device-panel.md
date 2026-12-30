@@ -57,9 +57,10 @@ Drag to turn, right-drag to move and scroll to zoom. See
 | **Front**, **Rear**, **Top** | Straight at that side |
 | **3D** | At an angle |
 | **Mid bay**, **Lid** and others | Opens that part of the device. Only on models that have [parts that open](#open-parts) |
-| **Fit** | Shows all of it |
-| **Ports** | Marks every port |
+| **Reset view** | Back to how the side looked at first |
+| **Ports** | Outlines every port and makes the plugs see-through |
 | **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables. With **Ports** on, every member shows its port colours |
+| **Display** | How [pluggables](model-packs.md) and stack cables are drawn |
 | **Fullscreen** | |
 
 Installed modules show in their bays. Click one to see it, or right-click to change it.

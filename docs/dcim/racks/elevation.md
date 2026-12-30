@@ -40,10 +40,22 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
-| See the cables | **Cables in racks**: **Show**, **Ghost** or **Hide** |
-| See patch cables hang | **Cable shape → Natural**, see [Cable shape](cables.md#cable-shape) |
-| Hide the transceivers and plugs | **Pluggables** |
+| Go back to the first view | **Reset view**, or ++0++ with the pointer over the rack |
+| Find the ports | **Ports** outlines every port and makes the plugs and cables see-through |
+| Choose what is drawn | **Display** |
 | Save a picture | **PNG** |
+
+**Display** has these choices. Your browser keeps them, and the 3D room uses the same ones:
+
+| | |
+|---|---|
+| **Pluggables** | Shows, ghosts or hides transceivers and plugs |
+| **Port labels** | The names on the ports |
+| **Blank panels** | Blanking panels in empty units |
+| **Cables in racks** | Shows, ghosts or hides cables with a [route in the rack](cables.md#cable-ways) |
+| **Cable shape** | How short patch cables hang, see [Cable shape](cables.md#cable-shape) |
+| **Stack cables** | Shows, ghosts or hides stack cables |
+| **Cable manager fill** | Colors the cable managers by how full they are |
 
 The rack is drawn without its doors here. They show in the [3D room](../../features/floor-plans/3d.md).
 
@@ -53,7 +65,7 @@ The **Look** card on a rack or a rack type says how the rack is drawn: the frame
 **Type's**. Without a type it is a black cabinet with perforated doors.
 
 - **Kit** draws a real model of rack from a [model pack](../model-packs/format.md#rack-kits).
-- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Blank panels** in the toolbar hides them for you.
+- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Display → Blank panels** hides them for you.
 
 ## Export {#export}
 
