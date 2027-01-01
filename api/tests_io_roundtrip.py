@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -22,6 +23,8 @@ from api.models import (
     Contact,
     Device,
     DeviceType,
+    FloorPlan,
+    FloorPlanTray,
     Interface,
     InterfaceTemplate,
     IPAddress,
@@ -30,6 +33,7 @@ from api.models import (
     Provider,
     Rack,
     Site,
+    TrayType,
     VirtualMachine,
     VLANGroup,
 )
@@ -356,6 +360,30 @@ class ApiRuleTests(_Case):
         res = self.load("cable", f"id,type,label\n{c.pk},cat6,c\n")
         self.assertEqual(res["updated"], 0)
         self.assertTrue(res["errors"])
+
+
+    def test_tray_types_and_trays(self):
+        t = TrayType.objects.create(
+            tenant=self.tenant, name="Basket", width_mm=300, level="underfloor",
+            lanes=[{"id": str(uuid.uuid4()), "name": "Power", "width_mm": None,
+                    "takes": ["power"], "tag": None, "lay": "side", "bundle_size": 24,
+                    "divider": False, "optional": False, "bundles": []}])
+        for fmt in ("csv", "json"):
+            text = self.export("traytype", fmt)
+            TrayType.objects.filter(pk=t.pk).update(width_mm=None, lanes=[])
+            res = self.load("traytype", text, fmt=fmt)
+            self.assertEqual((res["updated"], res["errors"]), (1, []), fmt)
+            before, was = t.lanes, t.width_mm
+            t.refresh_from_db()
+            self.assertEqual((t.width_mm, t.lanes), (was, before), fmt)
+        plan = FloorPlan.objects.create(tenant=self.tenant, name="Hall", site=self.site_a)
+        tray = FloorPlanTray.objects.create(
+            floor_plan=plan, name="OH-1", points=[[0, 0], [5, 0]])
+        self.assertEqual(self.rows("floorplantray")[0]["name"], "OH-1")
+        res = self.load("floorplantray", f"id,tray_type,name\n{tray.pk},Basket,OH-1\n")
+        self.assertEqual((res["updated"], res["errors"]), (1, []))
+        tray.refresh_from_db()
+        self.assertEqual((tray.tray_type, tray.width_mm), (t, 300))
 
 
 class SiteScopedNaturalKeyTests(_Case):
