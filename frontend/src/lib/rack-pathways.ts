@@ -61,7 +61,8 @@ export function whereText(
   }
   const side = p.side ? p.side[0].toUpperCase() + p.side.slice(1) : ""
   const face = p.face ? FACE_LABEL[p.face] : ""
-  return [side, face].filter(Boolean).join(" ")
+  const where = [side, face].filter(Boolean).join(" ")
+  return where && where[0].toUpperCase() + where.slice(1)
 }
 
 /** The units a pathway spans: `U1-U42`, `U12` for one. */

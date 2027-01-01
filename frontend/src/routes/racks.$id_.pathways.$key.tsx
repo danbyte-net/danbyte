@@ -24,7 +24,6 @@ import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
-import { usePathwayLoad } from "@/components/rack-pathway-layer"
 import {
   PathwayDialog,
   pathwaysKey,
@@ -96,7 +95,6 @@ function Body({
   const owner = useMemo(() => ({ rackId: rack.id }), [rack.id])
   const rights = usePathwayRights("rack")
   const { remove, invalidate } = usePathwayWrites(owner)
-  const { load } = usePathwayLoad(rack.id, p)
   const [tab, setTab] = useUrlTab("overview")
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -143,7 +141,10 @@ function Body({
       label: "Cables",
       value: p.cables != null ? <span className="num">{p.cables}</span> : dash,
     },
-    { label: "Full", value: load ? <FillBadge share={load.share} /> : dash },
+    {
+      label: "Fill",
+      value: p.full_pct != null ? <FillBadge share={p.full_pct / 100} /> : dash,
+    },
     {
       label: "Fill limit",
       value: <span className="num">{p.fill_limit_pct} %</span>,

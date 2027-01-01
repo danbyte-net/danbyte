@@ -173,6 +173,7 @@ export function RackPathwaysPane(owner: Owner) {
                 "where",
                 "units",
                 "size",
+                "full",
                 "fill",
                 "devices",
                 "cables",

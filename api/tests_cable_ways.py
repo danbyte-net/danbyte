@@ -503,9 +503,42 @@ class PathwayCountTests(_WayBase):
         r = self.client.get("/api/rack-pathways/resolved/", {"rack": self.rack.pk})
         by_id = {i["id"]: i for i in r.json()["items"] if i["id"]}
         self.assertEqual(by_id[pid]["cables"], 1)
+        self.assertEqual({i["full_pct"] for i in r.json()["items"]
+                          if i["id"] is None and i["kind"] != "channel"}, {0})
         rows = self.client.get("/api/cables/", {"pathway": pid}).json()["results"]
         self.assertEqual([x["id"] for x in rows], [str(c.pk)])
         self.assertEqual(self.client.get("/api/cables/", {"pathway": "x"}).status_code, 400)
+
+
+class PathwayFullTests(_WayBase):
+    def test_percent_of_the_fill_limit(self):
+        # 20 x 10 mm at half: 100 mm2 to use.
+        mine = RackPathway.objects.create(
+            tenant=self.tenant, rack=self.rack, key="manual:x", kind="horizontal", face="front",
+            u_from=30, u_to=30, inner_w_mm=20, inner_d_mm=10, fill_limit_pct=50)
+        RackPathway.objects.filter(pk=mine.pk).update(key=f"manual:{mine.pk}")
+        c = self.cable(self.sw, self.pp)
+        Cable.objects.filter(pk=c.pk).update(outer_diameter_mm=8)
+        hop = {"pathway": str(mine.pk), "key": f"manual:{mine.pk}", "kind": "horizontal"}
+        CableWay.objects.create(tenant=self.tenant, cable=c, rack=self.rack, end="AB",
+                                state="recorded", hops=[hop, hop])
+
+        def full():
+            items = self.client.get("/api/rack-pathways/resolved/",
+                                    {"rack": self.rack.pk}).json()["items"]
+            return next(i for i in items if i["id"] == str(mine.pk))["full_pct"]
+
+        self.assertEqual(full(), 50)  # 50.3 mm2
+        CableWay.objects.update(state="proposed")
+        self.assertEqual(full(), 0)
+
+    def test_the_usual_diameters(self):
+        def size(kind, mm=None):
+            return cw.way_diameter_mm(Cable(type=kind, outer_diameter_mm=mm))
+
+        # As the drawing has them (way-geometry.test.ts).
+        self.assertEqual([size("cat6"), size("smf"), size("power"), size("cat6", 7.2)],
+                         [6.1, 3.0, 8.0, 7.2])
 
 
 class CommandTests(_WayBase):

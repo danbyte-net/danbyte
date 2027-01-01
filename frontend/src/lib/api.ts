@@ -3989,6 +3989,9 @@ export interface ResolvedPathway extends RackPathwayFields {
   devices?: { id: string; name: string }[]
   /** A rack's: the cables with a recorded way through it. */
   cables?: number
+  /** And how full they make it, in percent of its fill limit; null for a
+   * 0U channel. */
+  full_pct?: number | null
 }
 
 export interface ResolvedPathways {

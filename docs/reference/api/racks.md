@@ -59,6 +59,7 @@ value that isn't right is left out and reported. The outer height and the rack's
 | `/api/rack-pathways/` | The stored rows: `rack_id` or `rack_type_id`, and `key` for one that changes an inherited pathway |
 | `POST /api/rack-pathways/pin/` | `{"rack_id", "key"}`. Answers the rack's row for that pathway, and makes it when there is none |
 
+- For a rack, each pathway also has `cables`, the cables with a recorded route through it, and `full_pct`, how full they make it in percent of its fill limit. `GET /api/cables/?pathway=<id>` lists them. You need *view* on cable routes.
 - Keys look like `path:vertical:left:rear`, `entry:top:roof`, `channel:0u:right:rear` and `type:<id>`. The key and the rack can't change later.
 - In a row with a `key`, an empty field uses the inherited value. `hidden` is `true`, `false` or `null`.
 - A vertical manager or a channel needs `side` and `face`, and an entry needs `surface`. Two of one kind can't overlap on the same side and face.

@@ -12,6 +12,7 @@ import {
   whereText,
 } from "@/lib/rack-pathways"
 import { SortHeader } from "@/components/data-table"
+import { FillBadge } from "@/components/fill-badge"
 import { Badge } from "@/components/ui/badge"
 import { dash } from "@/components/cells/dash"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -28,6 +29,7 @@ export type RackPathwayColumnId =
   | "where"
   | "units"
   | "size"
+  | "full"
   | "fill"
   | "devices"
   | "cables"
@@ -146,6 +148,17 @@ export function buildRackPathwayColumns(
           {sizeText(row.original) || dash}
         </span>
       ),
+    },
+    full: {
+      id: "full",
+      accessorFn: (p) => p.full_pct ?? -1,
+      header: ({ column }) => <SortHeader column={column} label="Fill" />,
+      cell: ({ row }) =>
+        row.original.full_pct == null ? (
+          dash
+        ) : (
+          <FillBadge share={row.original.full_pct / 100} />
+        ),
     },
     fill: {
       id: "fill",
