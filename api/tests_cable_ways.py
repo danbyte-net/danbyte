@@ -18,6 +18,7 @@ from core.models import TenantSettings
 from . import cable_way_engine as eng
 from . import cable_ways as cw
 from . import rack_pathways as rp
+from . import scene_geo
 from .cable_routing import length_total
 from .models import (
     AccessoryType,
@@ -910,6 +911,29 @@ class ManagerWayOutTests(_WayBase):
             "rack_id": str(self.rack.pk), "key": "path:vertical:left:rear",
             "way_out": "left"}, code=400)
         self.assertIn("way_out", bad)
+
+    def test_the_lid(self):
+        def resolved():
+            doc = self.client.get("/api/rack-pathways/resolved/", {"rack": self.rack.pk}).json()
+            return next(i for i in doc["items"] if i["id"] == self.hm["id"])
+
+        self.assertEqual((resolved()["lid"], resolved()["has_lid"]), ("", False))
+        nodes = [{"name": "path", "extras": {"danbyte_kind": "finger"}}, {"name": "CM"}]
+        self.assertNotIn("has_lid", rp.manager_pathway({"nodes": nodes}))
+        pathway = rp.manager_pathway({"nodes": [*nodes, {"name": "CM:cover"}]})
+        model = AccessoryType.objects.create(
+            tenant=self.tenant, name="CM", kind="cable-manager", u_height=1, pathway=pathway)
+        self.patch({"accessory_type_id": str(model.pk), "lid": "off"})
+        self.assertEqual((resolved()["lid"], resolved()["has_lid"]), ("off", True))
+        rack = scene_geo.load_racks(Rack.objects.filter(pk=self.rack.pk))[self.rack.pk]
+        geo = next(p for p in scene_geo.pathways_geo(scene_geo.rack_pathways(rack))
+                   if p["id"] == self.hm["id"])
+        self.assertEqual((geo["lid"], geo["has_lid"]), ("off", True))
+        self.assertIn("lid", self.patch({"lid": "open"}, code=400))
+        bad = self.post("/api/rack-pathways/", {
+            "rack_id": str(self.rack.pk), "kind": "entry", "surface": "top", "lid": "on"},
+            code=400)
+        self.assertIn("lid", bad)
 
     def test_search_finds_a_manager_by_its_model_and_name(self):
         def found(q):

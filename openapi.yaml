@@ -141006,6 +141006,16 @@ components:
         * `overhead` - Overhead
         * `underfloor` - Underfloor
         * `floor` - Floor level
+    LidEnum:
+      enum:
+      - auto
+      - 'on'
+      - 'off'
+      type: string
+      description: |-
+        * `auto` - Auto
+        * `on` - On
+        * `off` - Off
     LifecycleNext:
       type: object
       properties:
@@ -163988,6 +163998,16 @@ components:
           oneOf:
           - $ref: '#/components/schemas/WayOutEnum'
           - $ref: '#/components/schemas/BlankEnum'
+        lid:
+          description: |-
+            Whether a manager's lid is on. Auto: on, and off while the 3D views show cables.
+
+            * `auto` - Auto
+            * `on` - On
+            * `off` - Off
+          oneOf:
+          - $ref: '#/components/schemas/LidEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string
           format: uuid
@@ -174126,6 +174146,16 @@ components:
           oneOf:
           - $ref: '#/components/schemas/WayOutEnum'
           - $ref: '#/components/schemas/BlankEnum'
+        lid:
+          description: |-
+            Whether a manager's lid is on. Auto: on, and off while the 3D views show cables.
+
+            * `auto` - Auto
+            * `on` - On
+            * `off` - Off
+          oneOf:
+          - $ref: '#/components/schemas/LidEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string
           format: uuid
@@ -174282,6 +174312,16 @@ components:
             * `rear` - Through to the rear
           oneOf:
           - $ref: '#/components/schemas/WayOutEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        lid:
+          description: |-
+            Whether a manager's lid is on. Auto: on, and off while the 3D views show cables.
+
+            * `auto` - Auto
+            * `on` - On
+            * `off` - Off
+          oneOf:
+          - $ref: '#/components/schemas/LidEnum'
           - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string

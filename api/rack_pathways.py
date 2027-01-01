@@ -39,6 +39,8 @@ FACE_CHOICES = [("front", "Front"), ("rear", "Rear"), ("full", "Full depth")]
 SURFACE_CHOICES = [("top", "Roof"), ("bottom", "Floor"), ("side", "Side panel")]
 #: Where the cables of a horizontal manager leave it. Blank is auto, and
 #: inherits on an overlay.
+#: A manager's lid: auto is on, and off while the 3D views show cables.
+LID_CHOICES = [("auto", "Auto"), ("on", "On"), ("off", "Off")]
 WAY_OUT_CHOICES = [("auto", "Auto"), ("left", "Left"), ("right", "Right"),
                    ("rear", "Through to the rear")]
 SOURCES = ("kit", "default", "type", "manual")
@@ -61,7 +63,7 @@ ENCLOSED = ("cabinet", "wall-cabinet")
 #: Fields a row can set; on an overlay a blank or null one inherits.
 VALUE_FIELDS = ("kind", "subkind", "side", "face", "surface", "u_from", "u_to", "offset_mm",
                 "depth_mm", "x_mm", "y_mm", "inner_w_mm", "inner_d_mm", "fill_limit_pct",
-                "way_out", "accessory_type", "device", "name", "description")
+                "way_out", "lid", "accessory_type", "device", "name", "description")
 
 VERTICAL = re.compile(r"^path:vertical:(left|right):(front|rear|full)$")
 ENTRY = re.compile(r"^entry:(top|bottom|side):([a-z0-9][a-z0-9-]*)$")
@@ -93,6 +95,14 @@ def _mm(v):
 def _subkind(raw, kind: str) -> str:
     v = str(raw or "").strip().lower()
     return v if v in SUBKINDS.get(kind, ()) else ""
+
+
+def _lids(nodes) -> set[str]:
+    """The lids a model has: meshes of their own, ``<manager>:cover``."""
+    from .rack_kits import part_name
+
+    names = {part_name(str(n.get("name") or "")) for n in nodes if isinstance(n, dict)}
+    return {n for n in names if n.endswith(":cover")}
 
 
 def scan_pathways(doc: dict, fit: dict | None, ref_w_mm: float, ref_d_mm: float):
@@ -133,6 +143,7 @@ def scan_pathways(doc: dict, fit: dict | None, ref_w_mm: float, ref_d_mm: float)
         e = nodes[i].get("extras")
         return e if isinstance(e, dict) else {}
 
+    lids = _lids(nodes)
     for i in sorted(world):
         name = part_name(str(nodes[i].get("name") or ""))
         m = VERTICAL.match(name)
@@ -150,6 +161,8 @@ def scan_pathways(doc: dict, fit: dict | None, ref_w_mm: float, ref_d_mm: float)
                     "subkind": _subkind(ex.get("danbyte_kind"), "vertical") or "channel",
                     "inner_w_mm": _mm(ex.get("danbyte_inner_w")),
                     "inner_d_mm": _mm(ex.get("danbyte_inner_d"))}
+            if f"{name}:cover" in lids:
+                item["has_lid"] = True
             if path is not None and (item["inner_w_mm"] is None or item["inner_d_mm"] is None):
                 notes.append(f"{name}: danbyte_inner_w / danbyte_inner_d missing.")
             geo = _vertical_geo(doc, world, i, path, ex, item, front)
@@ -311,6 +324,8 @@ def manager_pathway(doc: dict, *, horizontal: bool = False) -> dict | None:
         out = {"kind": _subkind(ex.get("danbyte_kind"), "vertical") or "channel",
                "inner_w_mm": _mm(ex.get("danbyte_inner_w")),
                "inner_d_mm": _mm(ex.get("danbyte_inner_d"))}
+        if _lids(nodes):
+            out["has_lid"] = True
         h, d = _size(ex, "inner_w"), _size(ex, "inner_d")
         if i in world and h and d:
             out["run"] = {"at": _place_mm(world[i]), "s": [_size(ex, "len_mm") or None, d, h]}
@@ -427,6 +442,7 @@ def _blank_item(**kw) -> dict:
             "face": "", "surface": "", "u_from": None, "u_to": None, "offset_mm": None,
             "depth_mm": None, "x_mm": None, "y_mm": None, "inner_w_mm": None,
             "inner_d_mm": None, "fill_limit_pct": None, "way_out": "", "through": False,
+            "lid": "", "has_lid": False,
             "accessory_type": None,
             "device": None, "name": "", "description": "", "hidden": False, "addon": False,
             "orphan": False, "overridden": [], "geo": None}
@@ -581,7 +597,8 @@ def base_items(fr: Frame) -> list[dict]:
         item = _blank_item(key=p["key"], source=source, kind=p["kind"],
                            subkind=p.get("subkind") or "", side=p.get("side") or "",
                            face=p.get("face") or "", surface=p.get("surface") or "",
-                           inner_w_mm=p.get("inner_w_mm"), inner_d_mm=p.get("inner_d_mm"))
+                           inner_w_mm=p.get("inner_w_mm"), inner_d_mm=p.get("inner_d_mm"),
+                           has_lid=bool(p.get("has_lid")))
         ref = {"w": ref_w, "d": ref_d}
         if p["kind"] == "vertical":
             item["u_from"], item["u_to"] = fr.start, fr.top_unit
@@ -936,6 +953,8 @@ def _accessory_sizes(item: dict) -> None:
             item[f] = pw[k]
     if not item["subkind"] and pw.get("kind"):
         item["subkind"] = pw["kind"]
+    if item["kind"] == "horizontal" and pw.get("has_lid"):
+        item["has_lid"] = True
 
 
 def _through(item: dict) -> bool:
@@ -1145,6 +1164,8 @@ def _check_item(it: dict, items: list[dict], fr: Frame, row) -> dict[str, str]:
         errors["way_out"] = "Only a horizontal manager has a way out."
     elif it["way_out"] == "rear" and not it["through"]:
         errors["way_out"] = "Only a brush lets cables through to the rear."
+    if it["lid"] and kind not in ("horizontal", "vertical"):
+        errors["lid"] = "Only a cable manager has a lid."
     acc = it["accessory_type"]
     if acc is not None:
         if acc.kind != "cable-manager":
