@@ -646,6 +646,22 @@ tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
     Sentence case. "…" is one character, for something that runs or opens a dialog.
     "Regenerate", "Opening…" → "Create", "Creating…"
 
+### Small pictures in the (i) {#picture-tips}
+
+Where words alone do not explain the choices, the (i) shows each one as a small picture: how
+cables lie, which trays a change reaches, what a preset makes. The lane editor of a cable tray is the
+example.
+
+- Use `PictureTip` (an (i) by itself) or `PictureRows` (in `info=` of a field) from
+  `components/cable-lay/picture-tip.tsx`. One row per choice: the picture, the choice's own name, one
+  short line. What holds for all of them goes in `note`.
+- Draw the picture as an 88 × 50 SVG in code, from the semantic colours, so that it follows light and
+  dark. See `components/floorplan/lane-pictures.tsx`. Show what the choice really does, in the form
+  and colours the page itself uses.
+- The pictures of one (i) show the same thing each time; only what the choice changes differs.
+- It must not cover the choices it explains: set `infoSide`.
+- Only for shapes, places, directions and reach. A plain on/off, a number or a name needs no picture.
+
 ## Docs {#docs}
 
 A page answers one question for a network engineer who is in the middle of something. [§ Words](#words) applies here too.
