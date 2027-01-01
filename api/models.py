@@ -7880,6 +7880,25 @@ class RackPathway(TimestampedModel):
         owner = self.rack if self.rack_id else self.rack_type
         return f"{owner}: {self.name or self.key or self.kind}"
 
+    @property
+    def resolved_key(self) -> str:
+        """Its key in the rack's list (api.rack_pathways)."""
+        return self.key or f"manual:{self.pk}"
+
+    @property
+    def search_title(self) -> str:
+        """What search finds it by: a name, or a cable manager's model and
+        unit. Blank for a rack type's, a hidden one, and one that only
+        changes or pins what its rack inherits."""
+        if not self.rack_id or self.hidden:
+            return ""
+        if self.name:
+            return self.name
+        if self.key or self.kind not in ("vertical", "horizontal") or not self.accessory_type_id:
+            return ""
+        unit = f" U{self.u_from}" if self.kind == "horizontal" and self.u_from else ""
+        return f"{self.accessory_type.name}{unit}"
+
 
 class CableWay(TimestampedModel):
     """A cable's way through one rack (api.cable_ways, docs/dcim/racks.md →

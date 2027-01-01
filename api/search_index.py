@@ -84,6 +84,9 @@ SPECS: dict[str, IndexSpec] = {
                                 facets=("role", "status", "platform", "cluster")),
     "rack": IndexSpec("api.Rack", "/racks/{id}", weight=8, subtitle="site.name",
                       body=("role.name",), facets=("status", "role")),
+    "rackpathway": IndexSpec("api.RackPathway", "/racks/{rack_id}/pathways/{pathway_key}",
+                             weight=5, site="rack.site", title="search_title",
+                             subtitle="rack.name", body=("accessory_type.name",)),
     "cabinet": IndexSpec("api.Cabinet", "/cabinets/{id}", weight=8, subtitle="site.name",
                          body=("role.name",), facets=("status", "role")),
     "location": IndexSpec("api.Location", "/locations/{id}", weight=7, subtitle="site.name",
@@ -537,6 +540,8 @@ def entry_values(obj, spec: IndexSpec | None = None) -> dict | None:
         tenant = _path(obj, spec.tenant)
     if tenant is None and slug != "tag":
         return None
+    if slug == "rackpathway" and not obj.search_title:
+        return None
     site = _path(obj, spec.site) if spec.site else None
     subtitle = _path(obj, spec.subtitle) if spec.subtitle else None
     numid = getattr(obj, "numid", None)
@@ -557,6 +562,8 @@ def entry_values(obj, spec: IndexSpec | None = None) -> dict | None:
             # device's Routing tab) link there.
             device_id=getattr(obj, "device_id", ""),
             application_id=getattr(obj, "application_id", ""),
+            rack_id=getattr(obj, "rack_id", ""),
+            pathway_key=getattr(obj, "resolved_key", ""),
             owner_page=_owner_page(obj),
         ),
         "weight": spec.weight,
