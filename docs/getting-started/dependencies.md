@@ -65,7 +65,7 @@ Two checks keep the lock honest:
 ## The scanner gate
 
 `.github/workflows/dependencies.yml` runs on every pull request, on pushes to
-`main`, every Monday, and before a release builds its bundle
+`main` and `dev/**`, every Monday, and before a release builds its bundle
 (`release.yml` waits for it). It has two jobs:
 
 | Job | What it does |

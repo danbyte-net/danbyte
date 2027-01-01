@@ -134,6 +134,8 @@ class GateWorkflowTests(SimpleTestCase):
         # PyYAML reads the bare `on` key as True.
         self.assertIn("schedule", wf[True])
         self.assertIn("workflow_call", wf[True])
+        # Before the tag: a finding must not first show when a release is built.
+        self.assertIn("dev/**", wf[True]["push"]["branches"])
 
     def test_the_release_waits_for_the_gate(self):
         wf = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
