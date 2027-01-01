@@ -12665,6 +12665,84 @@ class SiteMarker(TimestampedModel):
         return self.label or f"marker @ ({self.latitude},{self.longitude})"
 
 
+TRAY_LEVELS = [
+    ("overhead", "Overhead"),
+    ("underfloor", "Underfloor"),
+    ("floor", "Floor level"),
+]
+
+
+class TrayType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """A cable tray as it is bought and set up again and again: its kind,
+    level, size and lanes. A tray of the type gets a copy of them
+    (``api/tray_types.py``); changing the type changes no tray by itself."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="tray_types"
+    )
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=32, blank=True, default="")
+    color = models.CharField(
+        max_length=7, blank=True, default="", validators=[validate_hex_color],
+    )
+    level = models.CharField(max_length=16, choices=TRAY_LEVELS, default="overhead")
+    width_mm = models.PositiveSmallIntegerField(
+        "width (mm)", null=True, blank=True,
+        validators=[MinValueValidator(20), MaxValueValidator(3000)],
+        help_text="Between its sides, in millimetres. Blank: not known.",
+    )
+    side_height_mm = models.PositiveSmallIntegerField(
+        "side height (mm)", null=True, blank=True,
+        validators=[MinValueValidator(10), MaxValueValidator(1000)],
+        help_text="How high its sides are, in millimetres. Blank: not known.",
+    )
+    capacity = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="How many cables it holds. Blank: no limit is known.",
+    )
+    # As ``TrayLaneSet.lanes``, without bundles. Empty: it says nothing
+    # about lanes, and a tray that gets the type keeps those it has.
+    lanes = models.JSONField(default=list, blank=True)
+    is_default = models.BooleanField(
+        "default", default=False,
+        help_text="New trays get this type: at its site, or without one at every "
+        "site that has no default of its own.",
+    )
+    description = models.TextField(blank=True, default="")
+    # Local or global under enhanced site separation, as on ModuleType.
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
+
+    class Meta:
+        unique_together = ("tenant", "name")
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "owning_site"], condition=models.Q(is_default=True),
+                nulls_distinct=False, name="traytype_one_default",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """The default takes the place of the one before it."""
+        with transaction.atomic():
+            if self.is_default:
+                for other in TrayType.objects.filter(
+                    tenant_id=self.tenant_id, owning_site_id=self.owning_site_id, is_default=True,
+                ).exclude(pk=self.pk):
+                    other.is_default = False
+                    other.save(update_fields=["is_default", "updated_at"])
+            super().save(*args, **kwargs)
+
+
 class FloorPlanTray(TimestampedModel):
     """A cable tray / conduit run drawn on a floor plan: a named polyline of
     grid points that physical cables are assigned to follow. This is the
@@ -12685,11 +12763,7 @@ class FloorPlanTray(TimestampedModel):
     color = models.CharField(max_length=7, blank=True, default="")
     # Vertical placement - where the run physically lives. Drives the 3D
     # render height and the vertical-drop term in route-length estimation.
-    LEVEL_CHOICES = [
-        ("overhead", "Overhead"),
-        ("underfloor", "Underfloor"),
-        ("floor", "Floor level"),
-    ]
+    LEVEL_CHOICES = TRAY_LEVELS
     level = models.CharField(
         max_length=16, choices=LEVEL_CHOICES, default="overhead"
     )
@@ -12735,6 +12809,14 @@ class FloorPlanTray(TimestampedModel):
     # Drawn against the way its run is followed: left and right are the
     # other way round (api/tray_runs.py). Set when it gets its lanes.
     lanes_reversed = models.BooleanField(default=False, db_default=False)
+    tray_type = models.ForeignKey(
+        "TrayType", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="trays",
+        help_text="The type it got its kind, color, level, size, capacity and lanes from.",
+    )
+    # What the type gave when it was last used on the tray, so that a change
+    # made on the tray since can be told (api/tray_types.py).
+    type_values = models.JSONField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["name"]
