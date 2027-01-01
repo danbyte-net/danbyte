@@ -16,7 +16,6 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 
-import { resizedRect } from "./cabinet-tile"
 import { cableDraftPayload } from "./cable-draft"
 import type { CableDraft } from "./cable-draft"
 import { findCollision, tileTakesFloor } from "./floor-canvas"
@@ -31,6 +30,7 @@ import {
   placementRects,
 } from "./placement"
 import type { PlaceRow } from "./placement"
+import { fitToSizeRect } from "./real-size"
 import { moveSelection, rotateSelection } from "./selection"
 import { shapesOf, tileAnglePatch } from "./shapes"
 import type { PlanShape, Pt } from "./shapes"
@@ -206,7 +206,8 @@ export function useTileEdits({
 
   // Geometry edits (canvas drags, nudges, resizes) refuse to stack tiles -
   // the candidate rect must be free of other non-zone tiles. Zones are
-  // background and may overlap anything. A free plan lets tiles overlap.
+  // background and may overlap anything. A free plan lets tiles overlap. One
+  // that overlaps already may move, as long as it gets no worse.
   const changeTileGuarded = useCallback(
     (tileId: string, patch: Partial<FloorPlanTile>) => {
       const touchesGeometry =
@@ -221,7 +222,7 @@ export function useTileEdits({
             width: patch.width ?? tile.width,
             height: patch.height ?? tile.height,
           }
-          if (findCollision(tiles, rect, tileId)) return
+          if (findCollision(tiles, rect, tileId, tile)) return
         }
       }
       changeTile(tileId, patch)
@@ -483,7 +484,7 @@ export function useTileEdits({
       if (
         quarter &&
         tileTakesFloor(tile) &&
-        findCollision(tiles, rect, tile.id)
+        findCollision(tiles, rect, tile.id, tile)
       ) {
         toast.error("No room to rotate - a neighbour is in the way.")
         return
@@ -527,23 +528,20 @@ export function useTileEdits({
     [setTileFacing]
   )
 
-  // Size a tile to what it links to (a cabinet's footprint) - on its own
-  // corner, inside the grid, and never onto a neighbour.
-  const fitTile = useCallback(
-    (tile: EditTile, size: { width: number; height: number }) => {
+  /** Fit to size: each tile at its object's real size, about its own middle.
+   * It may then overlap its neighbour, as the real ones do: the plan says so,
+   * and Line up row makes room. */
+  const fitToSize = useCallback(
+    (ids: readonly string[]) => {
       if (!plan) return
-      const rect = resizedRect(tile, size, plan)
-      if (
-        !free &&
-        tileTakesFloor(tile) &&
-        findCollision(tiles, rect, tile.id)
-      ) {
-        toast.error("No room to fit it - a neighbour is in the way.")
-        return
+      const patches = new Map<string, Partial<FloorPlanTile>>()
+      for (const t of tiles) {
+        const rect = ids.includes(t.id) ? fitToSizeRect(t, plan) : null
+        if (rect) patches.set(t.id, rect)
       }
-      changeTile(tile.id, rect)
+      applyPatches(patches)
     },
-    [changeTile, plan, tiles, free]
+    [plan, tiles, applyPatches]
   )
 
   // ── Save (explicit, one bulk transaction) ──────────────────────────────
@@ -868,7 +866,8 @@ export function useTileEdits({
     deleteTile,
     setTileFacing,
     rotateTile,
-    fitTile,
+    fitToSize,
+    applyPatches,
     placeRows,
     restackTile,
     setTileDisplay,

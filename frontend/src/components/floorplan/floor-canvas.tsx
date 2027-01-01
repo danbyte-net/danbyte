@@ -141,7 +141,8 @@ import {
   LabelShapeView,
   VertexHandles,
 } from "./shape-layer"
-import { PLACE_MIME, fitToSizeRect } from "./placement"
+import { PLACE_MIME } from "./placement"
+import { atRealSize, fitToSizeRect, isRackTile, rowTiles } from "./real-size"
 import {
   boxBounds,
   byZ,
@@ -305,6 +306,10 @@ export interface FloorCanvasProps {
    * the swept rect (cell units) so the page can select what it covers. */
   onMarquee?: (rect: { x: number; y: number; w: number; h: number }) => void
   onChangeTile?: (id: string, patch: Partial<FloorPlanTile>) => void
+  /** Give tiles their object's real size. */
+  onFitToSize?: (ids: string[]) => void
+  /** Open Line up row for these tiles. */
+  onLineUp?: (ids: string[]) => void
   /** Fired when a paint-drag completes (place-mode). */
   onCreateRect?: (rect: { x: number; y: number; w: number; h: number }) => void
   /** Open a tile: a double-click, the context menu, and a viewer's click
@@ -700,6 +705,8 @@ export function FloorCanvas({
   onGestureEnd,
   onMarquee,
   onChangeTile,
+  onFitToSize,
+  onLineUp,
   onCreateRect,
   onOpenTile,
   onClickTile,
@@ -2022,8 +2029,9 @@ export function FloorCanvas({
     }
     onSelect?.(tile.id)
     onSelectShape?.(null)
-    // A free plan drags tiles smoothly (snapping as areas do).
-    if (free && !armed) {
+    // A free plan drags tiles smoothly (snapping as areas do), and so does
+    // a grid plan a rack or cabinet: it stands at its real size.
+    if ((free || isRackTile(tile)) && !armed) {
       shapeG.tileDown(tile, e)
       return
     }
@@ -2185,8 +2193,8 @@ export function FloorCanvas({
     } else if (d.mode === "resize") {
       const tile = tiles.find((x) => x.id === d.id)
       if (!tile) return
-      const w = Math.max(1, c.x - d.origin.x + 1)
-      const h = Math.max(1, c.y - d.origin.y + 1)
+      const w = Math.max(1, c.x - Math.floor(d.origin.x) + 1)
+      const h = Math.max(1, c.y - Math.floor(d.origin.y) + 1)
       if (w !== tile.width || h !== tile.height)
         onChangeTile?.(d.id, { width: w, height: h })
     } else {
@@ -2689,7 +2697,8 @@ export function FloorCanvas({
       >
         <TileShape
           tile={shown}
-          grip={!free && grow <= 1}
+          // One at its real size has nothing to resize.
+          grip={!free && grow <= 1 && !atRealSize(tile, plan)}
           hideName={
             planLabels.tileNamesHere.has(tile.id) ||
             (shows.tileNames === "focus" && !focusIds.has(tile.id))
@@ -4137,23 +4146,34 @@ export function FloorCanvas({
                     </DropdownMenuItem>
                   )}
                 {editable &&
-                  onChangeTile &&
+                  onFitToSize &&
+                  !isLocked(ctxMenu.tile.id) &&
+                  fitToSizeRect(ctxMenu.tile, plan) && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onFitToSize([ctxMenu.tile!.id])
+                        setCtxMenu(null)
+                      }}
+                    >
+                      Fit to size
+                    </DropdownMenuItem>
+                  )}
+                {editable &&
+                  onLineUp &&
                   !isLocked(ctxMenu.tile.id) &&
                   (() => {
-                    // A free plan's device tile to its measured width ×
-                    // depth - only when asked, never by itself.
-                    const rect = fitToSizeRect(ctxMenu.tile, plan)
-                    if (!rect) return null
-                    const id = ctxMenu.tile.id
+                    const row = rowTiles([ctxMenu.tile.id], tiles, plan)
                     return (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          onChangeTile(id, rect)
-                          setCtxMenu(null)
-                        }}
-                      >
-                        Fit to size
-                      </DropdownMenuItem>
+                      row.length > 1 && (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            onLineUp(row)
+                            setCtxMenu(null)
+                          }}
+                        >
+                          Line up row…
+                        </DropdownMenuItem>
+                      )
                     )
                   })()}
                 <DropdownMenuSeparator />

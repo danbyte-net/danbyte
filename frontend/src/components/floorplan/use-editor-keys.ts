@@ -8,6 +8,7 @@ import { useDocumentKeys } from "@/components/topology/view-document"
 
 import type { FloorCanvasApi } from "./floor-canvas"
 import { NO_FLOOR_HIDDEN } from "./hidden"
+import { isRackTile } from "./real-size"
 import { moveShapePatch, shapeBounds } from "./shapes"
 import { toolForKey } from "./tool-rail"
 import type { EditorTool, PlanEditState } from "./use-plan-edit-state"
@@ -384,8 +385,9 @@ export function useEditorKeys({
         deleteTile(selectedId)
       } else if (e.key.startsWith("Arrow")) {
         e.preventDefault()
-        // A free plan nudges a tenth of a cell with Alt.
-        const step = free && e.altKey ? 0.1 : 1
+        // Alt nudges a tenth of a cell: on a free plan, and a rack or a
+        // cabinet on a grid plan.
+        const step = (free || isRackTile(tile)) && e.altKey ? 0.1 : 1
         const dx =
           e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0
         const dy =
