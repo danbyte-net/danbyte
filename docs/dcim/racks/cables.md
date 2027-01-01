@@ -103,7 +103,7 @@ Open a horizontal cable manager and choose **Arrange cables**. The button is on 
 - An opening that is too full turns amber. You can still save.
 - A cable whose route was set by hand keeps its way out. Change that on the cable.
 - **Openings** needs a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where its openings are. Without one you only see **Ways out**.
-- In 3D a cable goes through the opening you chose. If there is no room for it there, it is drawn through the nearest one that has room.
+- In 3D a cable goes through the opening you chose, when it can get there: at most two or three openings to the side of its port, and with no other cable in the way. Otherwise 3D draws it through the nearest opening. Your choice is still saved.
 
 You need *view* on cable routes to see it and *change* on rack pathways to save.
 
