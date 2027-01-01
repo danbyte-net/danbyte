@@ -327,6 +327,13 @@ def field_findings(kind: str, data: dict) -> list[tuple[str, str]]:
                 normalise(data["camera"])
             except ValidationError as exc:
                 out += [("error", f"camera: {m}") for m in exc.messages]
+    if data.get("ups") is not None:
+        from .ups import normalise as read_ups
+
+        try:
+            read_ups(data["ups"], "module" if kind == "module-type" else "device")
+        except ValidationError as exc:
+            out += [("error", f"ups: {m}") for m in exc.messages]
     if kind == "module-type":
         if aux:
             out.append(("warning", "aux-ports: module types have no aux ports - "

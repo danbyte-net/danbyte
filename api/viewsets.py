@@ -3854,7 +3854,7 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         "cooling_method", "heat_output_w",
         "weight", "weight_unit", "subdevice_role", "exclude_from_utilization",
         "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-        "camera", "description",
+        "camera", "ups", "description",
         "release_date", "end_of_sale", "end_of_security_updates",
         "end_of_support", "lifecycle_url",
     )
@@ -4924,6 +4924,17 @@ class DeviceViewSet(
         from .cooling_trace import device_path
 
         return Response(device_path(self.get_object(), request.user, _get_active_tenant(request)))
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="ups")
+    def ups(self, request, pk=None):
+        """What a UPS or a battery cabinet can do as it is fitted now: its
+        rating, load, battery strings and runtime (api.ups). ``{"ups": null}``
+        for any other device."""
+        from .ups import summary
+
+        return Response({"ups": summary(
+            self.get_object(), request.user, _get_active_tenant(request))})
 
     @extend_schema(
         request={"multipart/form-data": {"type": "object", "properties": {
@@ -11285,7 +11296,7 @@ class CircuitTerminationViewSet(TenantScopedViewSet):
 class PowerPanelViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedViewSet):
     """Bulk edit sets site, location and tags; bulk delete keeps a panel that
     still has feeds, unless ``with_feeds`` takes them along too (#313).
-    Filter with ``?site=`` and ``?location=``."""
+    Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device)."""
 
     rbac_action_map = {"bulk_delete": "delete", "bulk_update": "change"}
     queryset = PowerPanel.objects.all().order_by(NATURAL_NAME)
@@ -11383,7 +11394,7 @@ class PowerPanelViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedVie
         return PowerPanelSerializer
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related("site", "location").prefetch_related(
+        qs = super().get_queryset().select_related("site", "location", "ups").prefetch_related(
             TAGS
         ).annotate(feed_count_annotated=Count("power_feeds"))
         if self.request:
@@ -11396,6 +11407,9 @@ class PowerPanelViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedVie
             location = self.request.query_params.get("location")
             if location:
                 qs = qs.filter(location_id=location)
+            ups = self.request.query_params.get("ups")
+            if ups:
+                qs = qs.filter(ups_id=ups)
         return qs.order_by(NATURAL_NAME)
 
     def destroy(self, request, *args, **kwargs):

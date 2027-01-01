@@ -972,6 +972,22 @@ def apply_camera(dt, data: dict) -> list[str]:
     return notes
 
 
+def apply_ups(obj, data: dict, owner: str) -> list[str]:
+    """Set a matched type's UPS block from its YAML's ``ups:`` (api.ups); a
+    type the pack doesn't describe keeps its own."""
+    from .ups import read_yaml
+
+    if "ups" not in data:
+        return []
+    notes: list[str] = []
+    block = read_yaml(data.get("ups"), owner, notes)
+    if block is not None and block != obj.ups:
+        obj.ups = block
+        obj.save(update_fields=["ups", "updated_at"])
+        notes.append("ups: set.")
+    return notes
+
+
 #: The body-size keys a pack's device type YAML may carry (Danbyte's own,
 #: next to rack_mount): what a desktop or half-width unit is drawn and
 #: framed by. Without them a 1U type is drawn the full rack width.
@@ -1240,6 +1256,9 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                     if kind == "device-type":
                         tr.notes += apply_rack_mount(obj, data)
                         tr.notes += apply_camera(obj, data)
+                    tr.notes += apply_ups(
+                        obj, data, "device" if kind == "device-type" else "module")
+                    if kind == "device-type":
                         tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
                 if kind == "module-type":

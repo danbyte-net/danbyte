@@ -56,7 +56,7 @@ TYPE_FIELDS = (
     "name", "model", "part_number", "u_height", "rack_width", "is_full_depth",
     "airflow", "cooling_method", "heat_output_w", "weight", "weight_unit",
     "subdevice_role", "exclude_from_utilization", "width_mm", "height_mm",
-    "depth_mm", "din_profiles", "din_rail_mm", "camera", "description",
+    "depth_mm", "din_profiles", "din_rail_mm", "camera", "ups", "description",
 )
 
 # Component templates: bundle key → (device-type relation, exported fields).
@@ -87,7 +87,7 @@ COMPONENT_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("front_ports", "front_port_templates",
      ("name", "description", "type", "rear_port_position", "positions")),
     ("module_bays", "module_bay_templates",
-     ("name", "description", "position", "suggested_modules")),
+     ("name", "description", "position", "group", "suggested_modules")),
     ("device_bays", "device_bay_templates", ("name", "description")),
     ("inventory_items", "inventory_item_templates",
      ("name", "description", "part_id", "kind", "media", "capacity_bytes",

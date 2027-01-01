@@ -3329,7 +3329,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
-                            "model_3d_generated", "model_3d_views", "camera")
+                            "model_3d_generated", "model_3d_views", "camera", "ups")
     manufacturer = ManufacturerMiniSerializer(read_only=True)
     manufacturer_id = TenantScopedPrimaryKeyRelatedField(
         source="manufacturer", queryset=Manufacturer.objects.all(),
@@ -3663,6 +3663,22 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages) from exc
 
+    ups = serializers.JSONField(
+        required=False, allow_null=True,
+        help_text="A UPS or a battery cabinet, as its maker rates it "
+        "(docs/reference/api/device-catalog.md).",
+    )
+
+    def validate_ups(self, value):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from .ups import normalise
+
+        try:
+            return normalise(value, "device")
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages) from exc
+
     def validate_rack_mount(self, value):
         from types import SimpleNamespace
 
@@ -3760,7 +3776,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
                   "weight", "weight_unit",
                   "subdevice_role", "exclude_from_utilization",
                   "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-                  "rack_mount", "camera", "io", "io_effective",
+                  "rack_mount", "camera", "ups", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "model_3d_generate", "model_3d_views",
@@ -4090,6 +4106,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
     console_count = serializers.SerializerMethodField()
     power_count = serializers.SerializerMethodField()
     cooling_count = serializers.SerializerMethodField()
+    has_ups = serializers.SerializerMethodField()
     front_port_count = serializers.SerializerMethodField()
     rear_port_count = serializers.SerializerMethodField()
     service_count = serializers.SerializerMethodField()
@@ -5010,6 +5027,11 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
     def get_cooling_count(self, obj) -> int:
         return obj.cooling_intakes.count() + obj.cooling_outflows.count()
 
+    @detail_only(False)
+    def get_has_ups(self, obj) -> bool:
+        """Whether its type is a UPS or a battery cabinet (api.ups)."""
+        return bool(obj.device_type_id and obj.device_type.ups)
+
     @detail_only(0)
     def get_service_count(self, obj) -> int:
         return obj.services.count()
@@ -5126,6 +5148,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                   "tags", "tag_ids", "custom_fields", "prtg_sync", "prtg_plan", "prtg_host",
                   "interface_count", "ip_count",
                   "hardware_count", "console_count", "power_count", "cooling_count",
+                  "has_ups",
                   "front_port_count", "rear_port_count",
                   "service_count", "routing_count", "image_count", "certificate_count",
                   "contact_count", "document_count", "install_count", "device_profiles",
@@ -6214,6 +6237,7 @@ class InventoryItemTemplateSerializer(_ComponentTemplateSerializer):
 class ModuleBayTemplateSerializer(_ComponentTemplateSerializer):
     label = serializers.CharField(required=False, allow_blank=True, max_length=64)
     position = serializers.CharField(required=False, allow_blank=True)
+    group = serializers.CharField(required=False, allow_blank=True, max_length=64)
     default_module_type = ModuleTypeMiniSerializer(read_only=True)
     default_module_type_id = TenantScopedPrimaryKeyRelatedField(
         source="default_module_type", queryset=ModuleType.objects.all(),
@@ -6232,7 +6256,7 @@ class ModuleBayTemplateSerializer(_ComponentTemplateSerializer):
     class Meta(_ComponentTemplateSerializer.Meta):
         model = ModuleBayTemplate
         fields = _ComponentTemplateSerializer.Meta.fields + [
-            "label", "position", "default_module_type", "default_module_type_id",
+            "label", "position", "group", "default_module_type", "default_module_type_id",
             "suggested_modules",
         ]
 
@@ -6683,7 +6707,22 @@ class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
     cf_model = "moduletype"
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
-                            "model_3d_far", "model_3d_scan")
+                            "model_3d_far", "model_3d_scan", "ups")
+
+    ups = serializers.JSONField(
+        required=False, allow_null=True,
+        help_text="A UPS's power or battery module, as its maker rates it.",
+    )
+
+    def validate_ups(self, value):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from .ups import normalise
+
+        try:
+            return normalise(value, "module")
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages) from exc
 
     def validate_faceplate(self, value):
         # Same document rules as device types - one validator, two owners.
@@ -6757,6 +6796,7 @@ class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
         model = ModuleType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
                   "part_number", "description", "faceplate", "cooling_method", "bay_width",
+                  "ups",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
@@ -7185,6 +7225,8 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
             },
             "status": StatusMiniSerializer(m.status).data if m.status_id else None,
             "serial_number": m.serial_number,
+            "installed_on": m.installed_on,
+            "replace_by": m.replace_by,
         }
 
     # The wide module in another bay that fills this one too (api.bay_cover).
@@ -7256,7 +7298,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
 
     class Meta:
         model = ModuleBay
-        fields = ["id", "device", "device_id", "name", "label", "position",
+        fields = ["id", "device", "device_id", "name", "label", "position", "group",
                   "description", "module", "covered_by", "suggested_modules", "suggested_type",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",
@@ -7313,6 +7355,24 @@ class ModuleSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin, Tagga
             tokens[dt_id] = device_member_token(obj.device)
         return module_interfaces(obj)
 
+    def _date_battery(self, attrs):
+        """A battery module's replace-by date follows its installed date, by
+        the life its type states, until someone enters another one."""
+        from .ups import replace_by
+
+        inst = self.instance
+        if attrs.get("replace_by") is not None:
+            return
+        if inst is not None and "replace_by" not in attrs:
+            if not {"installed_on", "module_type"} & set(attrs):
+                return
+            if inst.replace_by not in (None, replace_by(inst.module_type, inst.installed_on)):
+                return
+        mtype = attrs.get("module_type", inst.module_type if inst else None)
+        day = replace_by(mtype, attrs.get("installed_on", inst.installed_on if inst else None))
+        if day is not None or inst is not None:
+            attrs["replace_by"] = day
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         bay = attrs.get("module_bay") or (
@@ -7333,6 +7393,7 @@ class ModuleSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin, Tagga
                 {"module_bay_id": f"Bay “{bay.name}” already has a module - "
                                   "remove it first."}
             )
+        self._date_battery(attrs)
         inst = self.instance
         mtype = attrs.get("module_type") or (inst.module_type if inst else None)
         type_changed = inst is None or (mtype is not None and mtype.pk != inst.module_type_id)
@@ -7355,7 +7416,7 @@ class ModuleSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin, Tagga
         fields = ["id", "device", "device_id", "module_bay", "module_bay_id",
                   "module_type", "module_type_id", "module_type_faceplate",
                   "module_interfaces", "status", "status_id", "serial_number",
-                  "asset_tag", "description", "tags", "tag_ids",
+                  "asset_tag", "installed_on", "replace_by", "description", "tags", "tag_ids",
                   "custom_fields",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -11543,10 +11604,11 @@ class PowerPanelMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name"]
 
 
-class PowerPanelSerializer(DocumentCountSerializerMixin, 
+class PowerPanelSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin, 
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
 ):
     cf_model = "powerpanel"
+    hidden_related = hidden_related_spec("api.powerpanel")
     site = SiteMiniSerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     feed_count = serializers.SerializerMethodField()
@@ -11559,6 +11621,11 @@ class PowerPanelSerializer(DocumentCountSerializerMixin,
         source="location", queryset=Location.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+    ups = serializers.SerializerMethodField()
+    ups_id = TenantScopedPrimaryKeyRelatedField(
+        source="ups", queryset=Device.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
@@ -11567,6 +11634,10 @@ class PowerPanelSerializer(DocumentCountSerializerMixin,
     def get_feed_count(self, obj) -> int:
         v = getattr(obj, "feed_count_annotated", None)
         return v if v is not None else obj.power_feeds.count()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_ups(self, obj):
+        return {"id": str(obj.ups.id), "name": obj.ups.name} if obj.ups else None
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_location(self, obj):
@@ -11591,7 +11662,8 @@ class PowerPanelSerializer(DocumentCountSerializerMixin,
 
     class Meta:
         model = PowerPanel
-        fields = ["id", "name", "site", "site_id", "location", "location_id", "comments",
+        list_serializer_class = _HiddenRelatedListSerializer
+        fields = ["id", "name", "site", "site_id", "location", "location_id", "ups", "ups_id", "comments",
                   "feed_count", "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "feed_count", "created_at", "updated_at"]
 

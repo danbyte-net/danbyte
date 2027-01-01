@@ -325,6 +325,7 @@ def convert(dt, removed: dict, *, pack: dict) -> list[str]:
             bay = existing.get((d.pk, bay_name))
             if bay is None:
                 bay = ModuleBay(device=d, name=bay_name, label=bt.label, position=bt.position,
+                                group=bt.group,
                                 description=bt.description)
                 bay.save()
                 existing[(d.pk, bay_name)] = bay
