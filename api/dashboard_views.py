@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import uuid
+from collections import defaultdict
 
 from django.db.models import Count, Q
 from drf_spectacular.types import OpenApiTypes
@@ -30,6 +31,7 @@ from .models import (
     Device,
     Interface,
     IPAddress,
+    IPRange,
     Prefix,
     Site,
     VLAN,
@@ -447,38 +449,70 @@ def _prefix_by_family(prefixes) -> list:
 
 
 def _top_prefixes(prefixes) -> list:
-    """The busiest 8 by address count, their statuses read with them (#299),
-    the CIDR breaking ties so the widget keeps its order.
+    """The fullest 8, those with more addresses first when two are as full, the
+    CIDR breaking ties so the widget keeps its order (#299). Without what has no
+    percentage: containers and large IPv6 prefixes (#647).
 
     Counted from the addresses' side - one pass over the prefix column of
     the tenant's IPs - instead of every prefix joined to its addresses and
     grouped with all its columns (#535)."""
-    counts = (
+    from django.db.models import FloatField
+    from django.db.models.expressions import RawSQL
+
+    from .list_specs import _HOSTS_SQL
+
+    count_of = dict(
         IPAddress.objects.filter(prefix__in=prefixes.order_by().values("pk"))
         .order_by()
         .values("prefix_id")
         .annotate(n=Count("id"))
         .values_list("prefix_id", "n")
     )
-    ranked = sorted(counts, key=lambda r: -r[1])
-    if not ranked:
+    if not count_of:
         return []
-    # Every prefix tied with the eighth, so the CIDR decides among them.
-    floor = ranked[min(7, len(ranked) - 1)][1]
-    n_of = {pk: n for pk, n in ranked if n >= floor}
-    busiest = sorted(
-        Prefix.objects.filter(pk__in=n_of).select_related("status"),
-        key=lambda p: (-n_of[p.pk], p.cidr),
-    )[:8]
+    full, by_range = [], []
+    for pk, cidr, ranged, hosts in (
+        prefixes.order_by().filter(pk__in=count_of).exclude(status__slug="container")
+        .annotate(_hosts=RawSQL(_HOSTS_SQL, (), output_field=FloatField()))
+        .values_list("pk", "cidr", "allocate_from_ranges", "_hosts")
+    ):
+        if ranged:
+            by_range.append(pk)
+        elif hosts:
+            full.append((pk, cidr, min(100, round(100 * count_of[pk] / hosts))))
+    full += _range_fills(by_range)
+    full.sort(key=lambda r: (-r[2], -count_of[r[0]], r[1]))
     return [
-        {
-            "id": str(p.id),
-            "cidr": p.cidr,
-            "ip_count": n_of[p.pk],
-            "utilisation_pct": p.utilisation_with(n_of[p.pk]),
-        }
-        for p in busiest
+        {"id": str(pk), "cidr": cidr, "ip_count": count_of[pk], "utilisation_pct": pct}
+        for pk, cidr, pct in full[:8]
     ]
+
+
+def _range_fills(ids) -> list:
+    """``[(id, cidr, percent)]`` of prefixes that allocate from their ranges, as
+    ``Prefix.utilisation_with`` says it, in three queries for all of them."""
+    if not ids:
+        return []
+    ranges, addresses = defaultdict(list), defaultdict(list)
+    for r in IPRange.objects.filter(prefix__in=ids, dhcp_exclusions__isnull=True):
+        ranges[r.prefix_id].append(r)
+    for pk, raw in IPAddress.objects.filter(prefix__in=ids).values_list("prefix_id", "ip_address"):
+        addresses[pk].append(raw)
+    out = []
+    for p in Prefix.objects.filter(pk__in=ids).only("cidr", "allocate_from_ranges"):
+        spans = p.allocation_spans(ranges[p.pk])
+        size = sum(e - s + 1 for s, e in spans)
+        if not size:
+            continue
+        used = 0
+        for raw in addresses[p.pk]:
+            try:
+                n = int(ipaddress.ip_address(raw))
+            except ValueError:
+                continue
+            used += any(s <= n <= e for s, e in spans)
+        out.append((p.pk, p.cidr, min(100, round(100 * used / size))))
+    return out
 
 
 #: How long the tenant-wide IPAM figures (busiest prefixes, IP scopes) are

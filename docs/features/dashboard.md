@@ -61,6 +61,7 @@ Choose **Open as my dashboard** on the one you want. **Stop opening this one** g
 | PRTG | One sensor, and all sensors with an alarm |
 | Your work | My tasks, planned at my sites |
 
+- The fullest prefixes are those with the highest percentage in use. Containers and large IPv6 prefixes have none, so they are not in it.
 - The figures of monitoring are at most five minutes old. So are the fullest prefixes after an import.
 - In the bar of an SLA, a white mark shows how much of the period has passed. If the bar is past it, the budget is used too fast.
 - A widget with *No access* shows something you can't view.

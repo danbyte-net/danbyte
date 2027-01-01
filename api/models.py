@@ -4164,9 +4164,10 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
             .order_by("start_address")
         )
 
-    def allocation_spans(self) -> list[tuple[int, int]]:
+    def allocation_spans(self, ranges=None) -> list[tuple[int, int]]:
         """``[(start, end)]`` as ints for every well-formed allocation range
-        of this prefix's family. Empty when the option is off.
+        of this prefix's family. Empty when the option is off. ``ranges``:
+        its allocation ranges, when they are read already.
 
         Ranges are clipped to the prefix and merged where they overlap
         (#379): new ranges can't do either, but rows saved before that check
@@ -4178,7 +4179,7 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         lo = int(net.network_address) if net is not None else None
         hi = int(net.broadcast_address) if net is not None else None
         out: list[tuple[int, int]] = []
-        for rng in self.allocation_ranges():
+        for rng in self.allocation_ranges() if ranges is None else ranges:
             s, e = rng._start_ip, rng._end_ip
             if s is None or e is None or s.version != e.version or int(e) < int(s):
                 continue

@@ -3,6 +3,7 @@ whatever the estate holds, and never reads the raw check results: a week of
 those is millions of rows, and the page took ten seconds and more."""
 from __future__ import annotations
 
+import ipaddress
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -23,7 +24,17 @@ from monitoring.models import (
 )
 from monitoring.rollups import HOUR, _floor
 
-from .models import Device, DeviceRole, DeviceType, IPAddress, Manufacturer, Prefix, Site
+from .dashboard_views import bump_summary
+from .models import (
+    Device,
+    DeviceRole,
+    DeviceType,
+    IPAddress,
+    IPRange,
+    Manufacturer,
+    Prefix,
+    Site,
+)
 
 User = get_user_model()
 
@@ -198,6 +209,38 @@ class DashboardSummaryTests(APITestCase):
                for r in self._body()["top_prefixes"]]
         self.assertEqual(got, want)
         self.assertEqual(got[0], {"cidr": "10.20.0.0/24", "ip_count": 5})
+
+    def _fill(self, cidr, n, first=1, **kw):
+        p = Prefix.objects.create(tenant=self.tenant, cidr=cidr, **kw)
+        base = ipaddress.ip_network(cidr).network_address
+        IPAddress.objects.bulk_create([IPAddress(
+            tenant=self.tenant, ip_address=str(base + first + h), prefix=p) for h in range(n)])
+        bump_summary(self.tenant.pk)
+        return p
+
+    def test_the_fullest_prefixes_come_first(self):
+        """Not those with the most addresses (#647)."""
+        for i in range(1, 9):
+            self._fill(f"172.{15 + i}.0.0/16", 20)
+        self._fill("192.0.2.0/29", 6)
+        self._fill("192.0.2.16/28", 13)
+        self._fill("192.0.2.32/29", 6, status=status_for(self.tenant, "container"))
+        self._fill("2001:db8::/64", 40)
+        ranged = self._fill("198.51.100.0/24", 3, first=10, allocate_from_ranges=True)
+        for a, b in (("198.51.100.10", "198.51.100.13"), ("198.51.100.12", "198.51.100.13")):
+            IPRange.objects.create(
+                tenant=self.tenant, prefix=ranged, start_address=a, end_address=b)
+        self._fill("198.51.101.0/24", 3, allocate_from_ranges=True)  # no range yet
+        bump_summary(self.tenant.pk)
+        top = self._body()["top_prefixes"]
+        self.assertEqual(
+            [(r["cidr"], r["ip_count"], r["utilisation_pct"]) for r in top[:4]],
+            [("192.0.2.0/29", 6, 100), ("192.0.2.16/28", 13, 93),
+             ("198.51.100.0/24", 3, 75), ("10.20.0.0/24", 5, 2)])
+        self.assertEqual(len(top), 8)
+        for r in top:
+            self.assertEqual(
+                r["utilisation_pct"], Prefix.objects.get(pk=r["id"]).utilisation_pct, r["cidr"])
 
     def test_figures_are_kept_and_start_over_on_a_write(self):
         first = self._body()
