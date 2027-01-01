@@ -124,14 +124,15 @@ def _once(channel, team, at, send, problem=None) -> bool:
 
 def _change(spans, now) -> tuple | None:
     """``(the span that began, who was on call before)`` when that is somebody
-    else. Closed hours in between don't count: the same person on Friday and on
-    Monday is no change."""
+    else, or nobody. Closed hours in between don't count: the same person on Friday
+    and on Monday is no change. The contact of a gap is who can't be reached."""
     before = None
     for i, span in enumerate(s for s in spans if s.state != sc.OFF_HOURS):
+        who = span.contact if span.state == sc.ON else None
         if span.start <= now < span.end:
-            fresh = i and span.contact != before and now - WINDOW < span.start
+            fresh = i and who != before and now - WINDOW < span.start
             return (span, before) if fresh else None
-        before = span.contact
+        before = who
     return None
 
 

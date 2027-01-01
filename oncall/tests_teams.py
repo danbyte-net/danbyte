@@ -10,13 +10,14 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from api.contact_people import contact_for_user
+from api.models import Contact
 from monitoring import notify
 from monitoring.models import NotificationChannel
 from problems.models import EVERYBODY, Problem, ProblemRule
 from problems.tests_base import Base as ProblemBase
 
 from . import teams
-from .models import ChannelPost, OnCallShift
+from .models import ChannelPost, OnCallAbsence, OnCallShift
 from .tests_steps import NIGHT, Alerts
 
 CHANNELS = "/api/monitoring/channels/"
@@ -252,6 +253,30 @@ class TurnTests(Cards, Alerts):
         said, who, _ = self.card()
         self.assertIn("Nobody is on call for Network now. The fallback is Boss.", said)
         self.assertEqual(who, [])
+
+    def test_away_in_the_middle_of_a_turn_and_back(self):
+        """#657"""
+        self.on(self.anna, 1, 20)
+        OnCallAbsence.objects.create(
+            tenant=self.tenant, contact=self.anna, start=self.now + 5 * HOUR,
+            end=self.now + 8 * HOUR)
+        self.assertEqual(self.at(4), 0)
+        self.assertEqual(self.at(5), 1)
+        said, who, _ = self.card()
+        self.assertIn("Nobody is on call for Network now. The fallback is Boss. Before: Anna.", said)
+        self.assertEqual(who, [])
+        self.assertEqual(self.at(5, 2), 0)
+        self.assertEqual(self.at(8), 1)
+        said, who, _ = self.card()
+        self.assertIn("New person on call for Network", said)
+        self.assertNotIn("Before", said)
+        self.assertEqual(who, ["anna@example.com"])
+
+    def test_two_who_cannot_be_reached_is_no_change(self):
+        self.on(self.anna, 1, 10)
+        self.on(self.bo, 10, 20)
+        Contact.objects.filter(pk__in=[self.anna.pk, self.bo.pk]).update(email="")
+        self.assertEqual(self.at(10), 0)
 
     def test_only_when_asked_for(self):
         self.on(self.anna, 1, 10)
