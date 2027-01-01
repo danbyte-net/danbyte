@@ -449,6 +449,17 @@ class LifeTests(FloorBase):
                           if c["kind"] == "floor_plan"],
                          [("R2", "Outside the floor plan Hall 1")])
 
+    def test_it_can_be_staged(self):
+        bp = self.bp(ROOM)
+        p, target = self.go(bp)
+        r = self.ok(self.client.post(f"/api/blueprints/{bp.pk}/stage/",
+                                     {**target, "token": p["token"]}, format="json"), 201)
+        self.assertEqual(FloorPlan.objects.count(), 0)
+        self.ok(self.client.post(
+            f"/api/planning/planned-changes/{r['planned_change']['id']}/apply/", {},
+            format="json"))
+        self.assertEqual(FloorPlan.objects.get().tiles.count(), 2)
+
     def test_an_include_makes_a_plan_to_draw_on(self):
         child = self.bp(ROOM, name="Room")
         body = (f"objects:\n  - include: {{blueprint: {child.slug}, as: a,"
