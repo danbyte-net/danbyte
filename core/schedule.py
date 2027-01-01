@@ -265,7 +265,7 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         every=MINUTE,
         title="Oxidized sync",
         does="Starts the Oxidized syncs that are due.",
-        stops="New devices no longer reach Oxidized by themselves.",
+        stops="New backups and nodes in Oxidized are no longer seen by themselves.",
     ),
     ScheduledTask(
         unit="danbyte-discover",
