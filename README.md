@@ -201,6 +201,11 @@ A mobile app, **Danbyte Scout™**, is planned for Danbyte 1.0.0.
 > Dev builds are made to let others see new features, and help testing / finding bugs. 
 > 
 
+## Community
+
+Join the [Danbyte Discord](https://discord.gg/sDuzc6pufU) to talk with other
+users, ask questions, share your setup and ideas, and follow the development.
+
 ## Contributing
 
 Issues and pull requests are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md)
