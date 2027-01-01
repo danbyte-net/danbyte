@@ -100,7 +100,7 @@ class _Handler(BaseHTTPRequestHandler):
             full = f"{group}/{name}" if group else name
             if full in FAKE["configs"]:
                 return self._send(200, FAKE["configs"][full])
-            return self._send(200, f"unable to find '{name}'")
+            return self._send(200, FAKE.get("no_config") or f"unable to find '{name}'")
         if path == "/node/version.json":
             rows = FAKE["versions"].get(q.get("node_full"))
             return self._json(rows if rows is not None else ["node not found"])
@@ -499,7 +499,15 @@ class ConfigTests(_Base):
     def test_an_unknown_node_is_404_not_a_config(self):
         r = self.cfg()
         self.assertEqual(r.status_code, 404)
-        self.assertIn("unable to find", r.json()["detail"])
+        self.assertEqual(r.json()["detail"], "Oxidized has no backup of this device yet.")
+
+    def test_a_node_without_a_backup_is_404_not_a_config(self):
+        # What Oxidized 1.0.0 with git says, with 200.
+        FAKE["no_config"] = "node not found"
+        self.addCleanup(FAKE.pop, "no_config")
+        r = self.cfg()
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.json()["detail"], "Oxidized has no backup of this device yet.")
 
     def test_a_device_without_a_node_is_404(self):
         bare = Device.objects.create(tenant=self.tenant, name="bare", site=self.site_a)

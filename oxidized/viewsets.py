@@ -337,6 +337,9 @@ class DeviceConfigView(_DeviceConfigView):
         refresh = request.query_params.get("refresh") in ("1", "true")
         try:
             text, cached = configs.current(link, refresh=refresh)
+        except OxidizedNotFound:
+            return Response(
+                {"detail": f"Oxidized has no backup of this {self.noun} yet."}, status=404)
         except OxidizedError as exc:
             return self._fail(exc)
         return Response({

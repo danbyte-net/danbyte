@@ -28,6 +28,7 @@ shown again. If you change the URL's host or the username, you must enter it aga
 |---|---|
 | The test can't reach it | Do step 2. `DANBYTE_SSRF_ALLOWLIST` on the server does the same |
 | *The server's answer isn't from oxidized-web* | The URL opens something else |
+| *Oxidized has no backup of this device yet* | Oxidized knows the device but never read it. Look at its log |
 | No **History** or **Diff** | Oxidized must save to *git*. With files, there is only the current one |
 
 ## Read a configuration {#on-the-device-or-vm}
