@@ -118,6 +118,8 @@ const plus = (a: P3, b: P3, k: number): P3 => [
   a[1] + b[1] * k,
   a[2] + b[2] * k,
 ]
+/** How long it is: the quick way, as it is asked so often. */
+const size = ([x, y, z]: P3) => Math.sqrt(x * x + y * y + z * z)
 /** The tangent of half the angle whose cosine this is. */
 const halfTan = (cos: number) =>
   cos > 0.999999 ? 0 : Math.sqrt((1 - cos) / Math.max(1e-6, 1 + cos))
@@ -144,18 +146,18 @@ function corners(line: readonly P3[], bend: number): Corner[] | null {
   const pts: P3[] = []
   for (const p of line) {
     const last = pts.at(-1)
-    if (!last || Math.hypot(...sub(p, last)) > 1e-3) pts.push(p)
+    if (!last || size(sub(p, last)) > 1e-3) pts.push(p)
   }
   const out: Corner[] = []
   let used = 0
   for (let i = 1; i < pts.length; i++) {
     const d = sub(pts[i], pts[i - 1])
-    const l = Math.hypot(...d)
+    const l = size(d)
     const u: P3 = [d[0] / l, d[1] / l, d[2] / l]
     let t = 0
     if (i < pts.length - 1) {
       const e = sub(pts[i + 1], pts[i])
-      const m = Math.hypot(...e)
+      const m = size(e)
       const v: P3 = [e[0] / m, e[1] / m, e[2] / m]
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(u, v))))
       if (turn > 2.8) return null
@@ -201,7 +203,7 @@ export function along(pts: readonly P3[], step: number): P3[] {
   const out: P3[] = pts.length ? [pts[0]] : []
   for (let i = 1; i < pts.length; i++) {
     const d = sub(pts[i], pts[i - 1])
-    const n = Math.max(1, Math.ceil(Math.hypot(...d) / step))
+    const n = Math.max(1, Math.ceil(size(d) / step))
     for (let k = 1; k <= n; k++) out.push(plus(pts[i - 1], d, k / n))
   }
   return out
@@ -211,6 +213,8 @@ export function along(pts: readonly P3[], step: number): P3[] {
 interface Walls {
   z0: number
   z1: number
+  /** Nothing of it is ahead of this. */
+  front: number
   rows: { side: 1 | -1; row: LaySlot[] }[]
 }
 const walls = new WeakMap<LayManager, Walls>()
@@ -222,6 +226,12 @@ function wallsOf(m: LayManager): Walls {
     w = {
       z0: Math.min(...zs) - 10,
       z1: Math.max(...zs) + 10,
+      front: Math.min(
+        m.y0,
+        ...(m.brush ? [0] : []),
+        ...m.slots.map((s) => s.y0),
+        ...m.rings.map((g) => g.y0 - 6)
+      ),
       rows: ([1, -1] as const).flatMap((side) => {
         const row = walled.filter((s) => s.side === side)
         return row.length ? [{ side, row }] : []
@@ -237,7 +247,8 @@ function wallsOf(m: LayManager): Walls {
 export function inManager(m: LayManager, p: P3, r: number): boolean {
   const [x, y, z] = p
   const need = r + METAL_GAP
-  const { z0: low, z1: high, rows } = wallsOf(m)
+  const { z0: low, z1: high, front, rows } = wallsOf(m)
+  if (y < front - need) return false
   if (z < low - need || z > high + need) return false
   const b = m.brush
   if (b && y > -need && y < b.deep + need && Math.abs(x) < PANEL_HALF)
@@ -316,21 +327,32 @@ const CELL = 6
  * cell each is in. */
 interface Trace {
   at: Float64Array
-  cells: Int32Array
+  cells: Cell[]
 }
 
-/** Space in cells, each with a number. */
-class Grid {
-  private names = new Map<number, number>()
-  count = 0
+/** A small cube of the space: what of the plugs and the cables can be met from
+ * it (places in `pieces`), and the places of parts that lie in it: x, y, z, the
+ * radius and the number of the part, after each other. */
+class Cell {
+  laid: [number[], number[]] = [[], []]
+  spots: number[] = []
+}
 
-  /** The number of a cell. Far beyond a rack two may share one: that only
+/** Space in cells. */
+class Grid {
+  private names = new Map<number, Cell>()
+
+  /** One cell. Far beyond a rack two may share one: that only
    * means looking at more than it must. */
-  cell(x: number, y: number, z: number): number {
+  cell(x: number, y: number, z: number): Cell {
     const name = ((x & 511) << 20) | ((y & 511) << 11) | (z & 2047)
-    let n = this.names.get(name)
-    if (n == null) this.names.set(name, (n = this.count++))
-    return n
+    let c = this.names.get(name)
+    if (!c) this.names.set(name, (c = new Cell()))
+    return c
+  }
+
+  all() {
+    return this.names.values()
   }
 
   trace(pts: readonly P3[]): Trace {
@@ -338,11 +360,11 @@ class Grid {
     const steps = new Int32Array(pts.length)
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]]
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+      const l = size(sub(b, a))
       n += steps[i] = Math.max(1, Math.ceil(l / CHECK))
     }
     const at = new Float64Array(3 * n)
-    const cells = new Int32Array(n)
+    const cells = new Array<Cell>(n)
     let k = 0
     for (let i = 0; i < pts.length; i++) {
       const b = pts[i]
@@ -369,11 +391,15 @@ class Grid {
 class Laid {
   /** Places and pieces looked at so far. */
   work = 0
-  private cells: (number[] | undefined)[] = []
+  /** What is laid, piece by piece: where from, how far, its radius, whose it is
+   * and the number of its line. */
+  private pieces: number[] = []
   private reach: number
 
   constructor(
     private grid: Grid,
+    /** Which of a cell's lists is its own. */
+    private own: 0 | 1,
     widest: number
   ) {
     this.reach = 2 * widest + GAP
@@ -382,12 +408,24 @@ class Laid {
   /** Lines taken away again, by number, and each owner's own line. */
   private gone: boolean[] = []
   private owners: number[] = []
-  private own = new Map<number, number>()
+  private lineOf = new Map<number, number>()
 
   /** Takes a cable away again; its plugs stay. */
   remove(owner: number) {
-    const n = this.own.get(owner)
+    const n = this.lineOf.get(owner)
     if (n != null) this.gone[n] = true
+  }
+
+  /** Forgets the lines taken away, once they don't come back. */
+  tidy() {
+    this.known.clear()
+    for (const part of this.watched)
+      part.met = part.met.filter((n) => !this.gone[n])
+    for (const cell of this.grid.all()) {
+      const c = cell.laid[this.own]
+      if (c.length)
+        cell.laid[this.own] = c.filter((q) => !this.gone[this.pieces[q + 8]])
+    }
   }
 
   /** The lines laid once, by what they are made of. */
@@ -403,39 +441,41 @@ class Laid {
       return
     }
     this.gone[line] = false
-    this.own.set(owner, line)
+    this.lineOf.set(owner, line)
   }
 
   add(pts: readonly P3[], r: number, owner: number) {
     const line = this.gone.push(false) - 1
-    this.own.set(owner, line)
+    this.lineOf.set(owner, line)
     this.owners.push(owner)
-    const cell = (v: number) => Math.floor(v / CELL)
     const far = this.reach
+    const low = [0, 0, 0]
+    const high = [0, 0, 0]
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]]
       const d = sub(b, a)
-      const steps = Math.max(1, Math.ceil(Math.hypot(...d) / CELL))
+      const piece = this.pieces.length
+      this.pieces.push(a[0], a[1], a[2], d[0], d[1], d[2], r, owner, line)
+      // One box holds it all when it is square to the cells.
+      const [, across] = d.map(Math.abs).sort((p, q) => q - p)
+      const steps = Math.max(1, Math.ceil(across / (CELL / 2)))
       for (let n = 0; n < steps; n++) {
-        const p = plus(a, d, n / steps)
-        const q = plus(a, d, (n + 1) / steps)
-        const from = [0, 1, 2].map((k) => cell(Math.min(p[k], q[k]) - far))
-        const to = [0, 1, 2].map((k) => cell(Math.max(p[k], q[k]) + far))
-        for (let x = from[0]; x <= to[0]; x++)
-          for (let y = from[1]; y <= to[1]; y++)
-            for (let z = from[2]; z <= to[2]; z++) {
-              const c = (this.cells[this.grid.cell(x, y, z)] ??= [])
+        for (let k = 0; k < 3; k++) {
+          const p = a[k] + (d[k] * n) / steps
+          const q = a[k] + (d[k] * (n + 1)) / steps
+          low[k] = Math.floor((Math.min(p, q) - far) / CELL)
+          high[k] = Math.floor((Math.max(p, q) + far) / CELL)
+        }
+        for (let x = low[0]; x <= high[0]; x++)
+          for (let y = low[1]; y <= high[1]; y++)
+            for (let z = low[2]; z <= high[2]; z++) {
+              this.work += 2
+              const at = this.grid.cell(x, y, z)
+              const c = at.laid[this.own]
               // Once in each cell, however far it runs through it.
-              const e = c.length - 9
-              if (
-                e >= 0 &&
-                c[e + 8] === line &&
-                c[e] === a[0] &&
-                c[e + 1] === a[1] &&
-                c[e + 2] === a[2]
-              )
-                continue
-              c.push(a[0], a[1], a[2], d[0], d[1], d[2], r, owner, line)
+              if (c[c.length - 1] === piece) continue
+              c.push(piece)
+              this.tell(at, piece)
             }
       }
     }
@@ -444,42 +484,64 @@ class Laid {
   /** Whether a line meets a cable that is laid, or a plug. */
   hits({ at, cells }: Trace, r: number, owner: number): boolean {
     this.work += cells.length
+    const all = this.pieces
     for (let k = 0; k < cells.length; k++) {
-      const c = this.cells[cells[k]]
-      if (!c) continue
-      this.work += c.length / 9
-      for (let q = 0; q < c.length; q += 9) {
-        const o = c[q + 7]
-        if (o === owner || o === ~owner || this.gone[c[q + 8]]) continue
-        const n = r + c[q + 6] + GAP - 0.01
-        if (toPiece(at, 3 * k, c, q) < n * n) return true
+      const c = cells[k].laid[this.own]
+      if (!c.length) continue
+      this.work += c.length / 5
+      for (const q of c) {
+        const o = all[q + 7]
+        if (o === owner || o === ~owner || this.gone[all[q + 8]]) continue
+        const n = r + all[q + 6] + GAP - 0.01
+        if (toPiece(at, 3 * k, all, q) < n * n) return true
       }
     }
     return false
   }
 
-  /** The cables a piece meets. It remembers, so only the lines laid since it
-   * was last asked about are looked at; plugs are not. */
-  meets(part: Part, r: number, owner: number, met: Set<number>) {
-    const last = this.gone.length - 1
-    if (part.upTo < last) {
-      const { at, cells } = part.trace
-      let looked = cells.length
-      for (let k = 0; k < cells.length; k++) {
-        const c = this.cells[cells[k]]
-        if (!c) continue
-        // The newest lie last.
-        for (let q = c.length - 9; q >= 0 && c[q + 8] > part.upTo; q -= 9) {
-          const line = c[q + 8]
-          if (c[q + 7] < 0 || part.met.includes(line)) continue
-          looked++
-          const n = r + c[q + 6] + GAP - 0.01
-          if (toPiece(at, 3 * k, c, q) < n * n) part.met.push(line)
-        }
+  /** The parts that are told of what is laid. */
+  private watched: Part[] = []
+
+  /** Looks a piece up among all lines, and from now on tells it of new ones:
+   * so what it meets is known when it is asked. */
+  watch(part: Part) {
+    const number = this.watched.push(part) - 1
+    const all = this.pieces
+    const { at, cells } = part.trace
+    this.work += 4 * cells.length
+    for (let k = 0; k < cells.length; k++) {
+      const [x, y, z] = [at[3 * k], at[3 * k + 1], at[3 * k + 2]]
+      cells[k].spots.push(x, y, z, part.r, number)
+      const c = cells[k].laid[this.own]
+      if (!c.length) continue
+      this.work += c.length / 5
+      for (const q of c) {
+        const line = all[q + 8]
+        if (all[q + 7] < 0 || part.met.includes(line)) continue
+        const d = part.r + all[q + 6] + GAP - 0.01
+        if (toPiece(at, 3 * k, all, q) < d * d) part.met.push(line)
       }
-      this.work += looked
-      part.upTo = last
     }
+  }
+
+  /** Tells the parts through a cell of a piece laid in it. */
+  private tell({ spots }: Cell, q: number) {
+    const all = this.pieces
+    const line = all[q + 8]
+    const r = all[q + 6] + GAP - 0.01
+    this.work += spots.length / 20
+    for (let k = 0; k < spots.length; k += 5) {
+      const d = spots[k + 3] + r
+      if (toPiece(spots, k, all, q) >= d * d) continue
+      // The newest it met is the last in its list.
+      const { met } = this.watched[spots[k + 4]]
+      if (met[met.length - 1] !== line) met.push(line)
+    }
+  }
+
+  /** The cables a piece that is watched meets. */
+  meets(part: Part, owner: number, met: Set<number>) {
+    this.work += 1 + part.met.length
     for (const n of part.met)
       if (!this.gone[n] && this.owners[n] !== owner) met.add(this.owners[n])
   }
@@ -487,7 +549,7 @@ class Laid {
 
 /** From place `k` of a trace to piece `q` of a cell, squared. */
 function toPiece(
-  at: Float64Array,
+  at: ArrayLike<number>,
   k: number,
   c: readonly number[],
   q: number
@@ -542,7 +604,7 @@ function swaps(c: LayCable, seen: Seen, d: LayCable, other: Seen): boolean {
   const [left, right] = from > 0 ? [seen, other] : [other, seen]
   for (const [k, a] of left) {
     const b = right.get(k)
-    if (b && (a[0] > b[0] + 4 || a[1] > b[1] + 4)) return true
+    if (b && (a[0] > b[0] + 2 || a[1] > b[1] + 2)) return true
   }
   return false
 }
@@ -560,18 +622,18 @@ const FALLS = [0, 8, 16]
 /** Whole lines gathered for one cable. */
 const WHOLE = 120
 /** Pairs of openings tried for ports near each other. */
-const PAIRS = 40
+const PAIRS = 24
 /** How many openings lead a cable to one place in a duct. */
-const PER_PLACE = 8
+const PER_PLACE = 4
 /** Lanes tried beside the one its height in the duct asks for. */
-const LANES_NEAR = 3
+const LANES_NEAR = 5
 /** How many cables may move without one fewer being left over. */
-const MOVES = 60
+const MOVES = 50
 /** Tried one after another, each from the start, until one holds them all: how
  * long those that had to move go first, then last, how much dearer each move
  * makes them, and how much chance there is in it. */
 const TRIES_OVER: readonly [number, number, number][] = [
-  [10, 1, 0],
+  [10, 1, 0.2],
   [25, 1, 0.5],
   [10, 0.3, 0.5],
   [5, 1, 1],
@@ -580,14 +642,21 @@ const TRIES_OVER: readonly [number, number, number][] = [
   [15, 0.5, 1],
   [10, 1, 2],
 ]
-/** Ways looked at for one cable at a time, and how many more once one is free:
- * they come the shortest first. */
-const WAYS = 90
-const MORE = 1
+/** Ways from port to port looked at for one cable at a time, and how many more
+ * each time it had to move: they come the shortest first. */
+const WAYS = 40
+const WAYS_MORE = 10
+/** How many more once one is free, the last time round. */
+const LAST = 2
+
 /** The work one call may do, in places looked at: then those that are left take
  * the plain way in front. Counted, not timed, so the same cables always lie the
  * same. */
-export const MOST_WORK = 100_000_000
+export const MOST_WORK = 48_000_000
+export const WORK_EACH = 1_500_000
+
+/** How often a cable in front may have to look for another place there. */
+const AGAIN = 3
 
 /** A piece of a cable's way. */
 interface Part {
@@ -595,8 +664,8 @@ interface Part {
   pts: P3[]
   trace: Trace
   length: number
-  /** The lines laid up to this one have been looked at, and it met these. */
-  upTo: number
+  r: number
+  /** The lines it meets, also those taken away. */
   met: number[]
 }
 /** Pieces that start and end alike: any one of them will do. Each is only made
@@ -639,6 +708,9 @@ const DRIFT = 8
 /** How many ways from a port to one place are tried, and slots beside it. */
 const LEADS = 3
 const SLOTS_NEAR = 15
+/** Where in an opening a cable may go, from one finger (-1) to the other. */
+const ASIDE = [-1, -0.7, -0.4, 0, 0.4, 0.7, 1]
+const ASIDE_FEW = [-1, 0, 1]
 /** How many places in a manager one end looks at. */
 const INSIDE = 14
 /** How many depths of a vertical way are tried. */
@@ -647,6 +719,12 @@ const DEPTHS = 13
 const TRIES = 60
 /** Rows in front of the managers, for what finds no place in them. */
 const ROWS_OUT = 24
+
+/** A cable and its number. */
+interface Laying {
+  c: LayCable
+  i: number
+}
 
 interface LayInput {
   managers: readonly LayManager[]
@@ -679,7 +757,7 @@ function together<T extends { c: LayCable }>(list: readonly T[]): T[][] {
 
 /** How long a line is. */
 const lengthOf = (pts: readonly P3[]) =>
-  pts.reduce((l, p, k) => l + (k ? Math.hypot(...sub(p, pts[k - 1])) : 0), 0)
+  pts.reduce((l, p, k) => l + (k ? size(sub(p, pts[k - 1])) : 0), 0)
 
 /** Lays every cable. */
 export function layManagers(
@@ -693,9 +771,9 @@ export function layManagers(
   const out = new Map<string, LaidCable>()
   const { cables } = input
   const grid = new Grid()
-  const laid = new Laid(grid, Math.max(0, ...cables.map((c) => c.r)))
+  const laid = new Laid(grid, 0, Math.max(0, ...cables.map((c) => c.r)))
   /** The plugs on their own: they never move. */
-  const plugs = new Laid(grid, Math.max(0, ...cables.map((c) => c.r)))
+  const plugs = new Laid(grid, 1, Math.max(0, ...cables.map((c) => c.r)))
   let looked = 0
   const work = () => looked + laid.work + plugs.work
   const inFingers = (c: LayCable) =>
@@ -777,9 +855,15 @@ export function layManagers(
     if (!near.length && !beyond.length) return false
     const close = levels.filter((z) => z > low - r - 5 && z < high + r + 5)
     const beside = near.some((m) => m.rings.length) ? posts : []
+    // Ahead of the managers and between the vertical ways there is no metal.
+    const ahead = Math.min(...near.map((m) => wallsOf(m).front)) - r - 3
+    const [left, right] = [
+      Math.max(-Infinity, ...beyond.map((v) => (v.x1 < 0 ? v.x1 : -Infinity))),
+      Math.min(Infinity, ...beyond.map((v) => (v.x1 < 0 ? Infinity : v.x0))),
+    ]
     const p: P3 = [0, 0, 0]
     const hit = (far: number) => {
-      looked++
+      looked += 4
       for (const m of near) if (inManager(m, p, far)) return true
       for (const v of beyond) if (inVertical(v, p, far)) return true
       return false
@@ -793,10 +877,19 @@ export function layManagers(
         p[1] = a[1] + dy * t
         p[2] = a[2] + dz * t
       }
-      const l = Math.hypot(dx, dy, dz)
+      const l = Math.sqrt(dx * dx + dy * dy + dz * dz)
       const n = Math.max(1, Math.ceil(l / CHECK))
       for (let k = 1; k <= n; k++) {
         to(k / n)
+        if (
+          !over.length &&
+          p[1] < ahead &&
+          p[0] > left + r + 3 &&
+          p[0] < right - r - 3
+        ) {
+          looked++
+          continue
+        }
         if (hit(r)) return true
         for (const o of over)
           if (
@@ -835,7 +928,7 @@ export function layManagers(
     lessTo: number
   ): boolean => {
     const d = sub(to, from)
-    const l = Math.hypot(...d)
+    const l = size(d)
     if (!d[2] || l < 1) return false
     for (const z of levels) {
       const t = (z - from[2]) / d[2]
@@ -856,8 +949,12 @@ export function layManagers(
 
   /** Set when all is full: then they lie in front, as well as it goes. */
   let crowded = false
+  /** Whether it may then lie over the plugs too. */
+  let pastPlugs = true
   const hits = (pts: readonly P3[], r: number, owner: number) =>
-    !crowded && laid.hits(grid.trace(pts), r, owner)
+    crowded
+      ? !pastPlugs && plugs.hits(grid.trace(pts), r, owner)
+      : laid.hits(grid.trace(pts), r, owner)
 
   const sideOf = (e: LayPort, m: LayManager): 1 | -1 =>
     e.p[2] > (m.z0 + m.z1) / 2 ? 1 : -1
@@ -908,6 +1005,7 @@ export function layManagers(
     side: 1 | -1,
     c: LayCable,
     e: LayPort,
+    aside: readonly number[] = ASIDE,
     most = SLOTS_NEAR
   ) => {
     const n = c.r + METAL_GAP
@@ -916,9 +1014,8 @@ export function layManagers(
       if (s.side !== side || s.x1 - s.x0 < 2 * n) continue
       if (s.wall > 0) {
         const mid = (s.x0 + s.x1) / 2
-        const aside = Math.max(0, mid - s.x0 - n - 0.1)
-        for (const k of [-1, -0.7, -0.4, 0, 0.4, 0.7, 1])
-          xs.push(mid + k * aside)
+        const free = Math.max(0, mid - s.x0 - n - 0.1)
+        for (const k of aside) xs.push(mid + k * free)
         continue
       }
       // A wide gap between two rings: a row of places, one at the port.
@@ -980,7 +1077,7 @@ export function layManagers(
           const start = over || low ? [e.p, from, q] : [e.p, q]
           for (let g = 5; g < 64; g += 6) {
             const d: P3 = [x - q[0], y - q[1], -side * g]
-            const l = Math.hypot(...d)
+            const l = size(d)
             const ts = c.bend * halfTan(g / l)
             if (ts > l) continue
             const end: P3 = [x, y, q[2] - side * g]
@@ -1013,7 +1110,7 @@ export function layManagers(
         if (a - last < 4 * c.r) continue
         const q = plus(e.p, e.dir, a)
         const d = sub(at, q)
-        const l = Math.hypot(...d)
+        const l = size(d)
         const tq = c.bend * halfTan(dot(d, e.dir) / l)
         if (tq > a || tq + c.bend * halfTan((s * d[0]) / l) > l) continue
         const pts = bent([e.p, q, at, [at[0] + s * c.bend, y, z]], c.bend)
@@ -1034,7 +1131,7 @@ export function layManagers(
   const leads = (c: LayCable, e: LayPort, at: P3, to: P3): Lead[] => {
     const side = e.p[2] > at[2] ? 1 : -1
     const d = sub(to, at)
-    const l = Math.hypot(...d)
+    const l = size(d)
     const on: P3 = [d[0] / l, d[1] / l, d[2] / l]
     const tail = c.bend * halfTan(-side * on[2])
     const found = downs(c, e, at[0], at[1], side)
@@ -1063,9 +1160,9 @@ export function layManagers(
           : [e.p, o]
       const q = start[start.length - 1]
       const d = sub(at, q)
-      const l = Math.hypot(...d)
+      const l = size(d)
       const f = sub(q, start[start.length - 2])
-      const tq = c.bend * halfTan(dot(d, f) / l / Math.hypot(...f))
+      const tq = c.bend * halfTan(dot(d, f) / l / size(f))
       if (tq > a || tq + c.bend * halfTan(dot(d, on) / l) > l) continue
       if (barred(c, q, at, tq, c.bend * halfTan(dot(d, on) / l))) continue
       const pts = bent([...start, at, plus(at, on, c.bend + 1)], c.bend)
@@ -1109,7 +1206,7 @@ export function layManagers(
         pts,
         trace: grid.trace(pts),
         length: lengthOf(pts),
-        upTo: -1,
+        r: c.r,
         met: [],
       })
     }
@@ -1270,7 +1367,7 @@ export function layManagers(
       .slice(0, PAIRS)
     const mid = (m.z0 + m.z1) / 2
     const zs = layers(m, c, 0, sa > 0)
-    const made = function* (ta: P3, tb: P3): Generator<Part> {
+    const joined = function* (ta: P3, tb: P3): Generator<Part> {
       const lb = leads(c, b, tb, ta).slice(0, 2)
       if (!lb.length) return
       for (const p of leads(c, c.a, ta, tb).slice(0, 2))
@@ -1292,7 +1389,7 @@ export function layManagers(
       for (const col of columns(m, c))
         tries.forEach(([za, zb], k) => {
           const about = cost + depthOf(c, col) + k
-          const group = new Group(made([x, col, za], [y, col, zb]))
+          const group = new Group(joined([x, col, za], [y, col, zb]))
           found.push({ a: [{ groups: [group], about }], b: null, about })
         })
     }
@@ -1395,7 +1492,8 @@ export function layManagers(
     e: LayPort,
     m: LayManager | null,
     s: number,
-    rank: number
+    rank: number,
+    past = false
   ): { inside: Turn[]; free: Turn[] } => {
     const inside: Turn[] = []
     const free: Turn[] = []
@@ -1406,7 +1504,7 @@ export function layManagers(
         if (!pts) return false
         return !hits(pts, c.r, i)
       })
-    if (m) {
+    if (m && !past) {
       const side = sideOf(e, m)
       const cols = columns(m, c)
       const end = s > 0 ? m.x1 : m.x0
@@ -1471,8 +1569,8 @@ export function layManagers(
     const pitch = 2 * c.r + GAP
     const need = v.wall + c.r + METAL_GAP
     const [near, wide] = [s > 0 ? v.x0 : -v.x1, v.x1 - v.x0]
-    const ta = turns(c, i, c.a, ma, s, rank)
-    const tb = c.b ? turns(c, i, c.b, mb, s, rankB) : null
+    const ta = turns(c, i, c.a, ma, s, rank, past)
+    const tb = c.b ? turns(c, i, c.b, mb, s, rankB, past) : null
     const lanes: number[] = []
     for (let x = near + need; x <= near + wide - need + 1e-6; x += pitch)
       lanes.push(s * x)
@@ -1526,7 +1624,10 @@ export function layManagers(
       const ys =
         v.open === "inner" && a.y >= v.y0 + need && a.y <= v.y1 - need
           ? [a.y]
-          : [...depths.slice(dk), ...depths.slice(0, dk)].slice(0, DEPTHS)
+          : [...depths.slice(dk), ...depths.slice(0, dk)].slice(
+              0,
+              past ? 5 : DEPTHS
+            )
       for (const ly of ys)
         for (const lx of xs) {
           if (left <= 0) return false
@@ -1799,10 +1900,16 @@ export function layManagers(
   }
 
   /** A line from a port to where it joins the other part, if it is clear. */
-  const partOf = (c: LayCable, i: number, line: P3[]): Part | null => {
+  const partOf = (
+    c: LayCable,
+    i: number,
+    line: P3[],
+    /** Only this piece of it can be in the way: the rest is known. */
+    look: (p: P3) => boolean = () => true
+  ): Part | null => {
     const pts = bent(line, c.bend)
     if (!pts) return null
-    if (touches(pts, c.r + 0.05, c)) return null
+    if (touches(pts.filter(look), c.r + 0.05, c)) return null
     const trace = grid.trace(pts)
     if (plugs.hits(trace, c.r, i)) return null
     // Between two ports a way that goes back on itself counts as a long one.
@@ -1812,14 +1919,16 @@ export function layManagers(
         back += Math.abs(pts[k][0] - pts[k - 1][0])
       back -= Math.abs(pts[pts.length - 1][0] - pts[0][0])
     }
-    return {
+    const part: Part = {
       id: ++made,
       pts,
       trace,
       length: lengthOf(pts) + 4 * back,
-      upTo: -1,
+      r: c.r,
       met: [],
     }
+    laid.watch(part)
+    return part
   }
 
   /** From port to port through a finger manager, the shortest first. */
@@ -1854,11 +1963,11 @@ export function layManagers(
       for (const z of heights)
         for (const fall of falls) {
           const at: P3 = [mid, y, z]
-          const turns = sides.map(({ side }) => (x: number) => {
+          const fallTo = sides.map(({ side }) => (x: number) => {
             return z + (side * fall * Math.abs(mid - x)) / go
           })
           const [p, q] = sides.map(({ e, xs }, k): Chain[] => [
-            { groups: [new Group(into(c, i, e, xs, turns[k], at))], about: 0 },
+            { groups: [new Group(into(c, i, e, xs, fallTo[k], at))], about: 0 },
           ])
           const about =
             depthOf(c, y) +
@@ -1869,6 +1978,21 @@ export function layManagers(
         }
     return ways.sort((p, q) => p.about - q.about)
   }
+
+  /** Whether a duct is free of metal all along at a place's depth and height:
+   * asked once. */
+  const runs = (c: LayCable, [, y, z]: P3) => {
+    const key = `${c.r}|${y}|${z}`
+    let open = openRuns.get(key)
+    if (open == null) {
+      const m = channels.find((o) => z > o.z0 && z < o.z1)
+      const ends = m && ([m.x0, m.x1].map((x) => [x, y, z]) as P3[])
+      open = !ends || !touches(ends, c.r + 0.05)
+      openRuns.set(key, open)
+    }
+    return open
+  }
+  const openRuns = new Map<string, boolean>()
 
   /** From a port through each opening to one place in a duct. */
   function* into(
@@ -1882,7 +2006,16 @@ export function layManagers(
     let n = 0
     for (const x of xs) {
       const lead = leads(c, e, [x, at[1], turn(x)], at).at(0)
-      const part = lead && partOf(c, i, [...lead.line, at])
+      if (!lead || !runs(c, at)) continue
+      // The way down has been looked at, and so has the duct: not the turn.
+      const part = partOf(
+        c,
+        i,
+        [...lead.line, at],
+        (p) =>
+          Math.abs(p[0] - x) < 1.5 * c.bend &&
+          Math.abs(p[2] - at[2]) < 1.5 * c.bend
+      )
       if (!part) continue
       yield part
       if (++n >= PER_PLACE) return
@@ -1903,17 +2036,17 @@ export function layManagers(
     for (const lx of lanes) {
       const over = lx !== x
       if (lx - v.x0 < v.wall + c.r || v.x1 - lx < v.wall + c.r) continue
-      const into = intoLane(c, v, t, lx, y, z)
-      const on = into.slice(0, -1)
+      const toLane = intoLane(c, v, t, lx, y, z)
+      const on = toLane.slice(0, -1)
       if (!on.length) continue
-      if (!over && (z - into[into.length - 1][2]) * way > c.bend)
-        found.push([...t.line, ...into, ...c.tail!])
+      if (!over && (z - toLane[toLane.length - 1][2]) * way > c.bend)
+        found.push([...t.line, ...toLane, ...c.tail!])
       const from = on[on.length - 1]
       for (const part of over ? [0, 0.1, 0.5, 0.8] : [0, 0.05, 0.1, 0.17]) {
-        const short = part * Math.abs(z - t.z)
-        const rise = Math.abs(z - t.z) - short
+        const rest = part * Math.abs(z - t.z)
+        const rise = Math.abs(z - t.z) - rest
         const turn = Math.atan2(Math.hypot(y - from[1], x - from[0]), rise)
-        const end = z - way * (short + 1 + c.bend * Math.tan(turn / 2))
+        const end = z - way * (rest + 1 + c.bend * Math.tan(turn / 2))
         found.push([...t.line, ...on, [x, y, end], ...c.tail!])
       }
     }
@@ -1933,7 +2066,7 @@ export function layManagers(
     const side = sideOf(e, m)
     const cols = columns(m, c)
     const end = s * (m.x1 + 6)
-    const xs = slotsAt(m, side, c, e).filter(
+    const xs = slotsAt(m, side, c, e, ASIDE_FEW, 6).filter(
       (x) => (x - e.p[0]) * s > -ONE_SLOT
     )
     const zs = layers(m, c, 0, true)
@@ -1968,14 +2101,14 @@ export function layManagers(
     const key = [c.r, c.bend, v.key, t.y, t.z, t.k, t.rear, lx, ly, half].join()
     const had = shared ? rears.get(key) : undefined
     if (had !== undefined) return had
-    const made = function* (): Generator<Part> {
+    const one = function* (): Generator<Part> {
       const on = intoLane(c, v, t, lx, ly, 2 * half - t.z)
       if ((half - on[on.length - 1][2]) * Math.sign(half - t.z) < 1) return
       const line = [...t.line, ...on, [lx, ly, half] as P3]
       const part = partOf(c, cables.indexOf(c), line)
       if (part) yield part
     }
-    const group = new Group(made())
+    const group = new Group(one())
     if (shared) rears.set(key, group)
     return group
   }
@@ -2001,13 +2134,13 @@ export function layManagers(
     }
     const ways: Way[] = []
     if (!c.b) {
-      const made = function* (line: P3[]): Generator<Part> {
+      const one = function* (line: P3[]): Generator<Part> {
         const part = partOf(c, i, line)
         if (part) yield part
       }
       for (const { turn, lead, about } of turnsOf(c.a, c.via.a))
         tailed(c, v, turn).forEach((line, k) => {
-          const way = { groups: [...lead, new Group(made(line))], about }
+          const way = { groups: [...lead, new Group(one(line))], about }
           ways.push({ a: [way], b: null, about: about + 4 * k })
         })
       return ways.sort((p, q) => p.about - q.about)
@@ -2061,8 +2194,8 @@ export function layManagers(
   /** Finds a place for each cable of a finger manager among all its ways.
    * One that finds none free takes that of as few others as it can, and
    * those look again: who had to move before is the dearer to move. */
-  const settle = (list: readonly { c: LayCable; i: number }[]) => {
-    const most = MOST_WORK
+  const settle = (list: readonly Laying[]) => {
+    const end = work() + Math.min(MOST_WORK, WORK_EACH * list.length)
     const all = new Map<number, Way[]>()
     for (const { c, i } of list)
       all.set(
@@ -2092,7 +2225,7 @@ export function layManagers(
         sum += all.has(o) ? 1 + weight * (moved.get(o) ?? 0) : Infinity
       return sum
     }
-    const cheapest = (i: number) => {
+    const cheapest = (i: number, after = 0) => {
       const c = cables[i]
       type Found = {
         cost: number
@@ -2113,7 +2246,7 @@ export function layManagers(
           const { pts, length } = part
           const own = Math.min(0.45, length / 2000) + noise * chance()
           if (own >= limit) continue
-          laid.meets(part, c.r, i, met)
+          laid.meets(part, i, met)
           const cost = price(met) + own
           if (cost >= limit) {
             met.clear()
@@ -2130,6 +2263,7 @@ export function layManagers(
       const ofSide = (side: readonly Chain[], most: number): Found | null => {
         let best: Found | null = null
         for (const chain of side) {
+          looked += 2
           const limit = best?.cost ?? most
           const sum: Found = {
             cost: 0,
@@ -2148,7 +2282,6 @@ export function layManagers(
             sum.pts.push(...(sum.pts.length ? one.pts.slice(1) : one.pts))
           }
           if (sum.cost < limit) best = sum
-          if (best && !best.met.size) break
         }
         return best
       }
@@ -2159,7 +2292,7 @@ export function layManagers(
         name: string
         seen: Seen | null
       } = { cost: Infinity, met: new Set(), pts: [], name: "", seen: null }
-      let more = WAYS
+      let more = c.via.up ? Infinity : WAYS + WAYS_MORE * (moved.get(i) ?? 0)
       for (const { a, b } of all.get(i)!) {
         if (more <= 0) break
         const p = ofSide(a, best.cost)
@@ -2177,7 +2310,8 @@ export function layManagers(
         const cost = price(met) + p.wear + (q?.wear ?? 0)
         if (cost < best.cost)
           best = { cost, met, pts, name: `${p.name}|${q?.name}`, seen }
-        if (!met.size) more = Math.min(more, MORE)
+        // The next ones are longer, more or less.
+        if (!met.size && !c.via.up) more = Math.min(more, after)
       }
       return best.pts.length ? best : null
     }
@@ -2190,22 +2324,23 @@ export function layManagers(
       now.delete(i)
     }
 
-    let fewest = Infinity
+    let unplaced = Infinity
     let best = new Map(now)
-    for (const [turn, dearer, free] of TRIES_OVER) {
+    for (const [turn, dearer, luck] of TRIES_OVER) {
       weight = dearer
-      noise = free
+      noise = luck
       for (const i of [...now.keys()]) lift(i)
+      laid.tidy()
       moved.clear()
       const queue = list.map((o) => o.i).filter((i) => all.get(i)!.length)
       let least = Infinity
-      for (let left = MOVES; left > 0 && work() < most; left--) {
+      for (let left = MOVES; left > 0 && work() < end; left--) {
         if (queue.length < least) {
           least = queue.length
           left = MOVES
         }
-        if (queue.length < fewest) {
-          fewest = queue.length
+        if (queue.length < unplaced) {
+          unplaced = queue.length
           best = new Map(now)
         }
         if (!queue.length) break
@@ -2222,7 +2357,9 @@ export function layManagers(
         }
         put(i, got)
       }
-      if (!fewest || work() >= most) break
+      // With a third of them left over the duct is too full: no other order
+      // changes that.
+      if (!unplaced || unplaced * 3 > list.length || work() >= end) break
     }
     for (const i of [...now.keys()]) lift(i)
     for (const [i, l] of best) put(i, l)
@@ -2232,9 +2369,10 @@ export function layManagers(
       const was = now.get(i)
       if (!was) continue
       lift(i)
-      const got = work() < 1.2 * most && cheapest(i)
+      const got = work() < end + 5_000_000 && cheapest(i, LAST)
       put(i, got && !got.met.size ? got : was)
     }
+    laid.tidy()
     return list.filter(({ c, i }) => {
       const l = now.get(i)
       if (l) out.set(c.id, { points: l.pts, outside: false, crowded: false })
@@ -2242,20 +2380,65 @@ export function layManagers(
     })
   }
 
-  const last: { c: LayCable; i: number }[] = []
+  /** The plain way in front of the fingers, for those without a place in the
+   * duct. Where one that has a place bars a port's way out, that one comes in
+   * front as well, and looks again, a few times at most. */
+  const inFront = (left: Laying[], all: readonly Laying[]) => {
+    const outer = ({ c, i }: Laying) =>
+      c.via.up
+        ? goUp(c, i, 0, 0, true)
+        : passBy(c, i, true) || passBy(c, i, false) || pass(c, i)
+    const moved = new Map<number, number>()
+    const queue = [...left]
+    const tooFull = left.length * 2 > all.length
+    for (let o = queue.shift(); o; o = queue.shift()) {
+      if (outer(o)) continue
+      if (tooFull) {
+        last.push(o)
+        continue
+      }
+      const { c, i } = o
+      const ways: Part[] = []
+      crowded = true
+      pastPlugs = false
+      gather = (part) => ways.push(part) >= WHOLE
+      outer(o)
+      gather = null
+      crowded = false
+      pastPlugs = true
+      const best = fewest(ways, i)
+      const bars = all.filter((q) => best?.met.has(q.i))
+      if (!best || bars.some((q) => (moved.get(q.i) ?? 0) >= AGAIN)) {
+        last.push(o)
+        continue
+      }
+      for (const q of bars) {
+        laid.remove(q.i)
+        out.delete(q.c.id)
+        moved.set(q.i, (moved.get(q.i) ?? 0) + 1)
+        queue.push(q)
+      }
+      laid.add(best.pts, c.r, i)
+      out.set(c.id, { points: best.pts, outside: true, crowded: false })
+    }
+  }
+  /** Of these ways the one that runs into the fewest others. */
+  const fewest = (ways: readonly Part[], i: number) => {
+    let best: { met: Set<number>; pts: P3[] } | null = null
+    for (const part of ways) {
+      const met = new Set<number>()
+      laid.watch(part)
+      laid.meets(part, i, met)
+      if (!best || met.size < best.met.size) best = { met, pts: part.pts }
+    }
+    return best
+  }
+
+  const last: Laying[] = []
   // Cables that share a manager look for their places together.
   for (const list of together(order)) {
     const fingers = list.filter(({ c }) => inFingers(c) && !c.via.through)
-    // No place left in the duct: the plain way in front of it.
-    for (const o of fingers.length ? settle(fingers) : [])
-      if (
-        o.c.via.up
-          ? !goUp(o.c, o.i, 0, 0, true)
-          : !passBy(o.c, o.i, true) &&
-            !passBy(o.c, o.i, false) &&
-            !pass(o.c, o.i)
-      )
-        last.push(o)
+    if (fingers.length) inFront(settle(fingers), fingers)
     for (const o of list) {
       const { c, i } = o
       if (fingers.includes(o)) continue
@@ -2285,17 +2468,16 @@ export function layManagers(
   for (const { c, i } of last) {
     const ways: Part[] = []
     gather = (part) => ways.push(part) >= WHOLE
-    if (c.via.up) goUp(c, i, 0, 0)
+    if (c.via.up) goUp(c, i, 0, 0, inFingers(c))
     gather = null
-    let best = { met: Infinity, pts: [] as P3[] }
-    for (const part of ways) {
-      const met = new Set<number>()
-      laid.meets(part, c.r, i, met)
-      if (met.size < best.met) best = { met: met.size, pts: part.pts }
-    }
-    if (best.pts.length) {
+    const best = fewest(ways, i)
+    if (best) {
       laid.add(best.pts, c.r, i)
-      out.set(c.id, { points: best.pts, outside: false, crowded })
+      out.set(c.id, {
+        points: best.pts,
+        outside: inFingers(c),
+        crowded: best.met.size > 0,
+      })
     } else if (c.via.through) pierce(c, i, managers.get(c.via.through)!)
     else pass(c, i)
   }
