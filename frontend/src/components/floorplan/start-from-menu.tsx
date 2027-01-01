@@ -51,7 +51,10 @@ function Choice({
       disabled={disabled}
       onSelect={onSelect}
     >
-      {picture}
+      {/* At its own size: a menu makes its icons small. */}
+      <span className="shrink-0 [&_svg]:h-[50px]! [&_svg]:w-[88px]!">
+        {picture}
+      </span>
       <span className="grid min-w-0">
         <span className="truncate">{label}</span>
         {text && <span className="text-xs text-muted-foreground">{text}</span>}
@@ -88,7 +91,7 @@ export function StartFromMenu({
             <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuContent align="end" className="w-88">
           {types.length > 0 && (
             <>
               <DropdownMenuLabel>Tray types</DropdownMenuLabel>
