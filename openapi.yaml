@@ -34432,7 +34432,9 @@ paths:
   /api/floor-plan-trays/:
     get:
       operationId: floor_plan_trays_list
-      description: Tray/conduit runs - scoped through their plan's tenant, like tiles.
+      description: |-
+        Tray/conduit runs - scoped through their plan's tenant, like tiles.
+        Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``.
       parameters:
       - name: count
         required: false
@@ -34475,24 +34477,26 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedFloorPlanTrayList'
+                $ref: '#/components/schemas/PaginatedCableTrayList'
           description: ''
     post:
       operationId: floor_plan_trays_create
-      description: Tray/conduit runs - scoped through their plan's tenant, like tiles.
+      description: |-
+        Tray/conduit runs - scoped through their plan's tenant, like tiles.
+        Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``.
       tags:
       - floor-plan-trays
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
         required: true
       security:
       - apiToken: []
@@ -34502,7 +34506,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FloorPlanTray'
+                $ref: '#/components/schemas/CableTray'
           description: ''
   /api/floor-plan-trays/{id}/:
     get:
@@ -34528,11 +34532,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FloorPlanTray'
+                $ref: '#/components/schemas/CableTray'
           description: ''
     put:
       operationId: floor_plan_trays_update
-      description: Tray/conduit runs - scoped through their plan's tenant, like tiles.
+      description: |-
+        Tray/conduit runs - scoped through their plan's tenant, like tiles.
+        Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``.
       parameters:
       - in: path
         name: id
@@ -34547,13 +34553,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/FloorPlanTrayRequest'
+              $ref: '#/components/schemas/CableTrayRequest'
         required: true
       security:
       - apiToken: []
@@ -34563,11 +34569,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FloorPlanTray'
+                $ref: '#/components/schemas/CableTray'
           description: ''
     patch:
       operationId: floor_plan_trays_partial_update
-      description: Tray/conduit runs - scoped through their plan's tenant, like tiles.
+      description: |-
+        Tray/conduit runs - scoped through their plan's tenant, like tiles.
+        Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``.
       parameters:
       - in: path
         name: id
@@ -34582,13 +34590,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedFloorPlanTrayRequest'
+              $ref: '#/components/schemas/PatchedCableTrayRequest'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedFloorPlanTrayRequest'
+              $ref: '#/components/schemas/PatchedCableTrayRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedFloorPlanTrayRequest'
+              $ref: '#/components/schemas/PatchedCableTrayRequest'
       security:
       - apiToken: []
       - cookieAuth: []
@@ -34597,11 +34605,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FloorPlanTray'
+                $ref: '#/components/schemas/CableTray'
           description: ''
     delete:
       operationId: floor_plan_trays_destroy
-      description: Tray/conduit runs - scoped through their plan's tenant, like tiles.
+      description: |-
+        A single delete refuses what the bulk delete keeps, with the
+        same reason: 409 ``{"detail": "In use: 2 BGP sessions."}``.
       parameters:
       - in: path
         name: id
@@ -34745,6 +34755,153 @@ paths:
             schema:
               type: object
               additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/bulk-delete/:
+    post:
+      operationId: floor_plan_trays_bulk_delete_create
+      description: |-
+        Tray/conduit runs - scoped through their plan's tenant, like tiles.
+        Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``.
+      tags:
+      - floor-plan-trays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CableTrayRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CableTrayRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CableTrayRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableTray'
+          description: ''
+  /api/floor-plan-trays/bulk-edit-fields/:
+    get:
+      operationId: floor_plan_trays_bulk_edit_fields_retrieve
+      description: |-
+        The bulk-edit dialog's fields, described as
+        ``/api/editable-fields/`` describes a field.
+      tags:
+      - floor-plan-trays
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableTray'
+          description: ''
+  /api/floor-plan-trays/bulk-update/:
+    post:
+      operationId: floor_plan_trays_bulk_update_create
+      description: '`{ids: [id], fields: {tray_type_id?, replace_lanes?, kind?, color?,
+        level?, width_mm?, side_height_mm?, capacity?, description?}}`. Each tray
+        is written as its own PATCH would, all or none.'
+      summary: Change several trays at once
+      tags:
+      - floor-plan-trays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/facets/:
+    get:
+      operationId: floor_plan_trays_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - floor-plan-trays
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/fill/:
+    get:
+      operationId: floor_plan_trays_fill_retrieve
+      description: '`{results: [{id, lanes: [{id, name, x_mm, width_mm, cable_count,
+        full_percent, high_mm, too_full}], full_percent, too_full}]}`, `full_percent`
+        being that of the fullest lane. A tray without lanes has one.'
+      summary: How full the lanes of some trays are
+      parameters:
+      - in: query
+        name: ids
+        schema:
+          type: string
+        description: The trays, by id, with commas between. At most 200.
+        required: true
+      tags:
+      - floor-plan-trays
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/floor-plan-trays/table-ids/:
+    get:
+      operationId: floor_plan_trays_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - floor-plan-trays
       security:
       - apiToken: []
       - cookieAuth: []
@@ -102304,6 +102461,365 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/tray-types/:
+    get:
+      operationId: tray_types_list
+      description: |-
+        Tray types (#645) - local or global under enhanced site separation, as
+        cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+        ``?default_for=<floor plan>`` (the one a new tray there gets).
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - tray-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTrayTypeList'
+          description: ''
+    post:
+      operationId: tray_types_create
+      description: |-
+        Tray types (#645) - local or global under enhanced site separation, as
+        cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+        ``?default_for=<floor plan>`` (the one a new tray there gets).
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+  /api/tray-types/{id}/:
+    get:
+      operationId: tray_types_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+    put:
+      operationId: tray_types_update
+      description: |-
+        Tray types (#645) - local or global under enhanced site separation, as
+        cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+        ``?default_for=<floor plan>`` (the one a new tray there gets).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+    patch:
+      operationId: tray_types_partial_update
+      description: |-
+        Tray types (#645) - local or global under enhanced site separation, as
+        cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+        ``?default_for=<floor plan>`` (the one a new tray there gets).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTrayTypeRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+    delete:
+      operationId: tray_types_destroy
+      description: |-
+        Tray types (#645) - local or global under enhanced site separation, as
+        cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+        ``?default_for=<floor plan>`` (the one a new tray there gets).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/tray-types/{id}/apply/:
+    post:
+      operationId: tray_types_apply_create
+      description: '`{trays?: [id], dry_run?}`. Without `trays`: those with nothing
+        changed by hand. Answers `{trays: [{id, name, floor_plan, changes, by_hand,
+        may_change}], changed, hidden_tray_count}`: per tray what differs from the
+        type, and what of that was changed on the tray since it got the type. `dry_run`
+        writes nothing. Lanes go to the whole run of a tray. Needs `change` on each
+        tray.'
+      summary: Use a tray type on its trays again
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/tray-types/{id}/assign-site/:
+    post:
+      operationId: tray_types_assign_site_create
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant, and nothing at another
+        site may be using it: a 400 then says who does (``used_elsewhere``).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+  /api/tray-types/{id}/promote/:
+    post:
+      operationId: tray_types_promote_create
+      description: Make a site-local catalog entry global (owning_site → NULL).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      tags:
+      - tray-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrayTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrayType'
+          description: ''
+  /api/tray-types/{id}/used-elsewhere/:
+    get:
+      operationId: tray_types_used_elsewhere_retrieve
+      description: |-
+        What stands in the way of making this entry local to ``site``:
+        ``{total, hidden, sites: [{id, name, uses: [{type, count}]}]}``. Counts
+        only what the reader may view; ``hidden`` says there is more.
+      summary: Who uses this entry at other sites than one
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tray type.
+        required: true
+      - in: query
+        name: site
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - tray-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/tunnel-groups/:
     get:
       operationId: tunnel_groups_list
@@ -117806,6 +118322,224 @@ components:
           type: string
           maxLength: 7
         waypoints: {}
+        description:
+          type: string
+        cable_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+      required:
+      - name
+    CableTray:
+      type: object
+      description: A tray with where it is, as ``floor-plan-trays/`` lists it.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 64
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        points: {}
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        elevation_mm:
+          type: integer
+          maximum: 20000
+          minimum: -2000
+          nullable: true
+          description: 'Height above finished floor in millimetres (negative = below
+            the raised floor). Blank derives from the level: overhead → ceiling −
+            300, underfloor → the plenum of the raised-floor area beneath the run
+            (default 300), floor → 0.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
+        lanes_reversed:
+          type: boolean
+          readOnly: true
+        tray_type:
+          allOf:
+          - $ref: '#/components/schemas/TrayTypeMini'
+          readOnly: true
+        description:
+          type: string
+        cables:
+          type: array
+          items: {}
+          readOnly: true
+        hidden_cable_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        floor_plan:
+          type: object
+          additionalProperties: {}
+          description: '``{id, name}``, or null when the reader may not view the plan.'
+          readOnly: true
+        site:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        level_display:
+          type: string
+          readOnly: true
+        lane_names:
+          type: array
+          items:
+            type: string
+          description: The names of its lanes, from left to right.
+          readOnly: true
+        cable_count:
+          type: integer
+          description: The cables in it the reader may view.
+          readOnly: true
+        type_changes:
+          type: array
+          items:
+            type: string
+          description: |-
+            What was changed on the tray since it got its type: field names,
+            and ``lanes``.
+          readOnly: true
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
+      required:
+      - cable_count
+      - cables
+      - created_at
+      - floor_plan
+      - hidden_cable_count
+      - id
+      - lane_names
+      - lane_set
+      - lanes_reversed
+      - level_display
+      - name
+      - permissions
+      - site
+      - tray_type
+      - type_changes
+      - updated_at
+    CableTrayRequest:
+      type: object
+      description: A tray with where it is, as ``floor-plan-trays/`` lists it.
+      properties:
+        floor_plan_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        points: {}
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        elevation_mm:
+          type: integer
+          maximum: 20000
+          minimum: -2000
+          nullable: true
+          description: 'Height above finished floor in millimetres (negative = below
+            the raised floor). Blank derives from the level: overhead → ceiling −
+            300, underfloor → the plenum of the raised-floor area beneath the run
+            (default 300), floor → 0.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
+        tray_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+          description: Copies what the type has onto the tray, but for the values
+            sent with it. A new tray without it gets the default type; null is no
+            type.
+        replace_lanes:
+          type: boolean
+          writeOnly: true
+          description: 'With `tray_type_id`: give the run the type''s lanes also when
+            it has lanes of its own.'
         description:
           type: string
         cable_ids:
@@ -133842,180 +134576,6 @@ components:
         * `planned` - Planned
         * `reserved` - Reserved
         * `decommissioning` - Decommissioning
-    FloorPlanTray:
-      type: object
-      description: |-
-        A tray/conduit run on a plan. Cables are assigned manually in v1 -
-        the tray lists the physical cables routed through it (the ones the reader
-        may view; ``hidden_cable_count`` counts the rest).
-      properties:
-        id:
-          type: string
-          format: uuid
-          readOnly: true
-        name:
-          type: string
-          maxLength: 64
-        kind:
-          type: string
-          maxLength: 32
-        color:
-          type: string
-          maxLength: 7
-        points: {}
-        level:
-          $ref: '#/components/schemas/FloorPlanTrayLevelEnum'
-        elevation_mm:
-          type: integer
-          maximum: 20000
-          minimum: -2000
-          nullable: true
-          description: 'Height above finished floor in millimetres (negative = below
-            the raised floor). Blank derives from the level: overhead → ceiling −
-            300, underfloor → the plenum of the raised-floor area beneath the run
-            (default 300), floor → 0.'
-        capacity:
-          type: integer
-          maximum: 2147483647
-          minimum: 0
-          nullable: true
-          description: 'How many cables the run holds. Blank: no limit is known.'
-        width_mm:
-          type: integer
-          maximum: 3000
-          minimum: 20
-          nullable: true
-          title: Width (mm)
-          description: 'Between its sides, in millimetres. Blank: not known, drawn
-            as 200.'
-        side_height_mm:
-          type: integer
-          maximum: 1000
-          minimum: 10
-          nullable: true
-          title: Side height (mm)
-          description: 'How high its sides are, in millimetres. Blank: not known,
-            drawn as 80.'
-        lane_set:
-          type: object
-          additionalProperties: {}
-          readOnly: true
-        lanes:
-          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
-            that is not simply all lanes of its run. Empty: all of them.'
-        lanes_reversed:
-          type: boolean
-          readOnly: true
-        description:
-          type: string
-        cables:
-          type: array
-          items: {}
-          readOnly: true
-        hidden_cable_count:
-          type: integer
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-      required:
-      - cables
-      - created_at
-      - hidden_cable_count
-      - id
-      - lane_set
-      - lanes_reversed
-      - name
-      - updated_at
-    FloorPlanTrayLevelEnum:
-      enum:
-      - overhead
-      - underfloor
-      - floor
-      type: string
-      description: |-
-        * `overhead` - Overhead
-        * `underfloor` - Underfloor
-        * `floor` - Floor level
-    FloorPlanTrayRequest:
-      type: object
-      description: |-
-        A tray/conduit run on a plan. Cables are assigned manually in v1 -
-        the tray lists the physical cables routed through it (the ones the reader
-        may view; ``hidden_cable_count`` counts the rest).
-      properties:
-        floor_plan_id:
-          type: string
-          format: uuid
-          writeOnly: true
-        name:
-          type: string
-          minLength: 1
-          maxLength: 64
-        kind:
-          type: string
-          maxLength: 32
-        color:
-          type: string
-          maxLength: 7
-        points: {}
-        level:
-          $ref: '#/components/schemas/FloorPlanTrayLevelEnum'
-        elevation_mm:
-          type: integer
-          maximum: 20000
-          minimum: -2000
-          nullable: true
-          description: 'Height above finished floor in millimetres (negative = below
-            the raised floor). Blank derives from the level: overhead → ceiling −
-            300, underfloor → the plenum of the raised-floor area beneath the run
-            (default 300), floor → 0.'
-        capacity:
-          type: integer
-          maximum: 2147483647
-          minimum: 0
-          nullable: true
-          description: 'How many cables the run holds. Blank: no limit is known.'
-        width_mm:
-          type: integer
-          maximum: 3000
-          minimum: 20
-          nullable: true
-          title: Width (mm)
-          description: 'Between its sides, in millimetres. Blank: not known, drawn
-            as 200.'
-        side_height_mm:
-          type: integer
-          maximum: 1000
-          minimum: 10
-          nullable: true
-          title: Side height (mm)
-          description: 'How high its sides are, in millimetres. Blank: not known,
-            drawn as 80.'
-        lane_set_id:
-          type: string
-          format: uuid
-          writeOnly: true
-          nullable: true
-        lanes:
-          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
-            that is not simply all lanes of its run. Empty: all of them.'
-        description:
-          type: string
-        cable_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-            writeOnly: true
-          writeOnly: true
-      required:
-      - name
     FloorPlanWall:
       type: object
       description: |-
@@ -140364,6 +140924,16 @@ components:
         * `1` - Level 1
         * `2` - Level 2
         * `1-2` - Level 1-2
+    LevelC95Enum:
+      enum:
+      - overhead
+      - underfloor
+      - floor
+      type: string
+      description: |-
+        * `overhead` - Overhead
+        * `underfloor` - Underfloor
+        * `floor` - Floor level
     LifecycleNext:
       type: object
       properties:
@@ -146919,6 +147489,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CableRoute'
+    PaginatedCableTrayList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableTray'
     PaginatedCableTypeList:
       type: object
       required:
@@ -148828,29 +149421,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FloorPlanTile'
-    PaginatedFloorPlanTrayList:
-      type: object
-      required:
-      - count
-      - results
-      properties:
-        count:
-          type: integer
-          example: 123
-        next:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=4
-        previous:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=2
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/FloorPlanTray'
     PaginatedFloorPlanWallList:
       type: object
       required:
@@ -152439,6 +153009,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TrayLaneSet'
+    PaginatedTrayTypeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrayType'
     PaginatedTunnelGroupList:
       type: object
       required:
@@ -154924,6 +155517,88 @@ components:
           type: string
           maxLength: 7
         waypoints: {}
+        description:
+          type: string
+        cable_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            writeOnly: true
+          writeOnly: true
+    PatchedCableTrayRequest:
+      type: object
+      description: A tray with where it is, as ``floor-plan-trays/`` lists it.
+      properties:
+        floor_plan_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        points: {}
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        elevation_mm:
+          type: integer
+          maximum: 20000
+          minimum: -2000
+          nullable: true
+          description: 'Height above finished floor in millimetres (negative = below
+            the raised floor). Blank derives from the level: overhead → ceiling −
+            300, underfloor → the plenum of the raised-floor area beneath the run
+            (default 300), floor → 0.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables the run holds. Blank: no limit is known.'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known, drawn
+            as 200.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known,
+            drawn as 80.'
+        lane_set_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        lanes:
+          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
+            that is not simply all lanes of its run. Empty: all of them.'
+        tray_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+          description: Copies what the type has onto the tray, but for the values
+            sent with it. A new tray without it gets the default type; null is no
+            type.
+        replace_lanes:
+          type: boolean
+          writeOnly: true
+          description: 'With `tray_type_id`: give the run the type''s lanes also when
+            it has lanes of its own.'
         description:
           type: string
         cable_ids:
@@ -158578,78 +159253,6 @@ components:
           nullable: true
           description: 'Degrees a camera''s picture is rotated. Blank: as the model
             rests.'
-    PatchedFloorPlanTrayRequest:
-      type: object
-      description: |-
-        A tray/conduit run on a plan. Cables are assigned manually in v1 -
-        the tray lists the physical cables routed through it (the ones the reader
-        may view; ``hidden_cable_count`` counts the rest).
-      properties:
-        floor_plan_id:
-          type: string
-          format: uuid
-          writeOnly: true
-        name:
-          type: string
-          minLength: 1
-          maxLength: 64
-        kind:
-          type: string
-          maxLength: 32
-        color:
-          type: string
-          maxLength: 7
-        points: {}
-        level:
-          $ref: '#/components/schemas/FloorPlanTrayLevelEnum'
-        elevation_mm:
-          type: integer
-          maximum: 20000
-          minimum: -2000
-          nullable: true
-          description: 'Height above finished floor in millimetres (negative = below
-            the raised floor). Blank derives from the level: overhead → ceiling −
-            300, underfloor → the plenum of the raised-floor area beneath the run
-            (default 300), floor → 0.'
-        capacity:
-          type: integer
-          maximum: 2147483647
-          minimum: 0
-          nullable: true
-          description: 'How many cables the run holds. Blank: no limit is known.'
-        width_mm:
-          type: integer
-          maximum: 3000
-          minimum: 20
-          nullable: true
-          title: Width (mm)
-          description: 'Between its sides, in millimetres. Blank: not known, drawn
-            as 200.'
-        side_height_mm:
-          type: integer
-          maximum: 1000
-          minimum: 10
-          nullable: true
-          title: Side height (mm)
-          description: 'How high its sides are, in millimetres. Blank: not known,
-            drawn as 80.'
-        lane_set_id:
-          type: string
-          format: uuid
-          writeOnly: true
-          nullable: true
-        lanes:
-          description: 'The lanes this tray has, `[{id or name, width_mm}]`, where
-            that is not simply all lanes of its run. Empty: all of them.'
-        description:
-          type: string
-        cable_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-            writeOnly: true
-          writeOnly: true
     PatchedFloorPlanWallRequest:
       type: object
       description: |-
@@ -165928,6 +166531,68 @@ components:
           description: '`[{id, name, width_mm, takes, tag, lay, bundle_size, divider,
             optional, bundles}]`. takes: any of power, copper, fiber, others. lay:
             side, round or loose.'
+    PatchedTrayTypeRequest:
+      type: object
+      description: |-
+        A tray type. What it leaves empty, a tray of the type keeps as it is.
+        See :mod:`api.tray_types`.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables it holds. Blank: no limit is known.'
+        lanes:
+          description: 'From left to right, `[{id?, name, width_mm, takes, tag, lay,
+            bundle_size, divider}]`, as in tray-lane-sets/. Empty: the type says nothing
+            about lanes.'
+        is_default:
+          type: boolean
+          title: Default
+          description: 'New trays get this type: at its site, or without one at every
+            site that has no default of its own.'
+        description:
+          type: string
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
     PatchedTunnelGroupRequest:
       type: object
       description: |-
@@ -183936,6 +184601,215 @@ components:
           description: '`[{id, name, width_mm, takes, tag, lay, bundle_size, divider,
             optional, bundles}]`. takes: any of power, copper, fiber, others. lay:
             side, round or loose.'
+      required:
+      - name
+    TrayType:
+      type: object
+      description: |-
+        A tray type. What it leaves empty, a tray of the type keeps as it is.
+        See :mod:`api.tray_types`.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        name:
+          type: string
+          maxLength: 255
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        level_display:
+          type: string
+          readOnly: true
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables it holds. Blank: no limit is known.'
+        lanes:
+          description: 'From left to right, `[{id?, name, width_mm, takes, tag, lay,
+            bundle_size, divider}]`, as in tray-lane-sets/. Empty: the type says nothing
+            about lanes.'
+        is_default:
+          type: boolean
+          title: Default
+          description: 'New trays get this type: at its site, or without one at every
+            site that has no default of its own.'
+        description:
+          type: string
+        tray_count:
+          type: integer
+          readOnly: true
+        owning_site:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+          readOnly: true
+        custom_fields:
+          description: User-defined custom fields
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - level_display
+      - name
+      - numid
+      - owning_site
+      - permissions
+      - tags
+      - tray_count
+      - updated_at
+    TrayTypeMini:
+      type: object
+      description: |-
+        ``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
+        that carries it (``NumIdMixin``), so every object surfaces its per-tenant
+        human-readable number without each serializer re-listing the field (#82).
+
+        The field is injected into ``get_field_names``; because the model column is
+        ``editable=False``, DRF builds it read-only. Models without numid are
+        untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
+        for them.
+      properties:
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+      required:
+      - id
+      - name
+      - numid
+    TrayTypeMiniRequest:
+      type: object
+      description: |-
+        ``ModelSerializer`` that auto-exposes a read-only ``numid`` for any model
+        that carries it (``NumIdMixin``), so every object surfaces its per-tenant
+        human-readable number without each serializer re-listing the field (#82).
+
+        The field is injected into ``get_field_names``; because the model column is
+        ``editable=False``, DRF builds it read-only. Models without numid are
+        untouched, so swapping this in for ``serializers.ModelSerializer`` is a no-op
+        for them.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+      required:
+      - name
+    TrayTypeRequest:
+      type: object
+      description: |-
+        A tray type. What it leaves empty, a tray of the type keeps as it is.
+        See :mod:`api.tray_types`.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        kind:
+          type: string
+          maxLength: 32
+        color:
+          type: string
+          maxLength: 7
+        level:
+          $ref: '#/components/schemas/LevelC95Enum'
+        width_mm:
+          type: integer
+          maximum: 3000
+          minimum: 20
+          nullable: true
+          title: Width (mm)
+          description: 'Between its sides, in millimetres. Blank: not known.'
+        side_height_mm:
+          type: integer
+          maximum: 1000
+          minimum: 10
+          nullable: true
+          title: Side height (mm)
+          description: 'How high its sides are, in millimetres. Blank: not known.'
+        capacity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+          description: 'How many cables it holds. Blank: no limit is known.'
+        lanes:
+          description: 'From left to right, `[{id?, name, width_mm, takes, tag, lay,
+            bundle_size, divider}]`, as in tray-lane-sets/. Empty: the type says nothing
+            about lanes.'
+        is_default:
+          type: boolean
+          title: Default
+          description: 'New trays get this type: at its site, or without one at every
+            site that has no default of its own.'
+        description:
+          type: string
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        custom_fields:
+          description: User-defined custom fields
       required:
       - name
     TriggerEnum:

@@ -328,6 +328,16 @@ A stored route is documentation. It is never rewritten when a tile moves, becaus
 - `components/cable-lay` holds the drawing, the drag, the list and the undo. It knows sections, bundles and cables but no trays, for other things that hold cables.
 - Lanes that no tray uses are deleted after a day, so that an undone delete finds them.
 
+### Tray types {#tray-types}
+
+`api/tray_types.py`. A `TrayType` has the fields of a tray and the lanes of a run, without cables.
+
+- A tray copies the values of its type instead of reading them through it. The plan, 3D, routes and exports read one row, and a changed type can't move cables in trays nobody looked at.
+- `FloorPlanTray.type_values` is what the type gave. A field that differs from it was changed by hand, so `apply` can leave it alone. Cables placed by hand count only when their lane would go.
+- Lanes are matched by name when a type is used again. A lane that stays keeps its id, and so its cables and bundles.
+- A new default takes the place of the old one in `TrayType.save()`, for the same tenant and site. The default of a site stops being one when the type moves to another site or the site is deleted, because it was never meant for all.
+- The list asks for the fill apart, for the rows on the page. Each needs the cables of its run laid out, which is too slow for all trays at once.
+
 ### Risers
 
 A riser pairs with one other. On aligned floors the riser at the same place on another level is used without pairing. A pair set by hand comes first. The height is the difference

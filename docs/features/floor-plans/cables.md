@@ -12,7 +12,7 @@ on each cable you route.
 
 1. Pick **Cable trays** (++c++), then **Draw**.
 2. Click the points of the run and press ++enter++. Points snap to half cells.
-3. Give it a name and set **Level**: **Overhead**, **Underfloor** or **Floor level**.
+3. Give it a name. Pick a **Type**, or set **Level**: **Overhead**, **Underfloor** or **Floor level**.
 4. Press **Save**.
 
 | Setting | |
@@ -22,6 +22,9 @@ on each cable you route.
 
 Drag a tray, a point or a segment to change it. Double-click to split it. **Edit trays** hides the
 cables while you work.
+
+A [tray type](../../dcim/tray-types.md) is a ready-made tray with its level, size and lanes. One can be
+the default for new trays.
 
 ### Connect trays {#connecting-trays-junctions-t-splits-crossings}
 
@@ -41,7 +44,8 @@ run: all trays that join, with their branches. A tray without lanes works as bef
 To open them, click a tray and choose **Lanes**. In **Edit**, the button is in the tray's panel. You
 see the tray from its end with its cables, and the run above it.
 
-1. Choose **Start from** or **Add lane**. **Lanes of another run…** copies them.
+1. Choose **Start from** or **Add lane**. **Start from** has the [tray types](../../dcim/tray-types.md),
+   and **Lanes of another run…** copies those of a run.
 2. Drag the border between two lanes, or type a **Lane width**.
 3. Set how the cables lie and which **Cables that go here** by themselves: by kind, or by tag.
 4. Press **Save**. The 3D room shows the lanes at once.
@@ -75,6 +79,22 @@ When two runs with different lanes are joined, both keep theirs until you choose
 too**.
 
 You need *change* on floor plan trays. With *view* you can look.
+
+## All cable trays {#all-cable-trays}
+
+**DCIM → Connections → Cable trays** lists the trays of all floor plans you can view. Filter them by type,
+floor plan, site, level or kind.
+
+| Column | |
+|---|---|
+| Cables | Those you can view, and how many more there are |
+| Fill | How full the fullest lane is. **Too full** means that its cables reach over the side |
+
+Tick trays and press **Edit** to change their type, level or size together.
+
+The page of a tray shows it from its end, its run and its **Cables**. **Lanes** opens the lane editor.
+**Show on plan** and **Show in 3D** go to the tray on its floor plan. New trays are
+[drawn there](#cable-trays-cables-mode).
 
 ## Route the cables {#routing-a-cable}
 
