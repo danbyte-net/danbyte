@@ -65,6 +65,8 @@ KEPT = {
     "monitoring/external/hooks.py": WIRED, "monitoring/observations.py": WIRED,
     "monitoring/secret_store.py": WIRED,
     "assistant/providers.py": "which models take tools without reasoning only",
+    "compliance/config_commands.py": "a fixed list of commands",
+    "core/config_secrets.py": "whether a word names an algorithm",
     "core/entra.py": "a sign-in at Azure, which is not asked while looking",
     "core/scheduler_watch.py": "when this process next looks after the scheduler",
     "monitoring/secrets.py": "the server's settings",
@@ -98,8 +100,6 @@ RAW = {
     "oxidized/schedule.py": "a job", "prtg/reader.py": "a job", "prtg/writer.py": "a job",
     "scripting/runner.py": "a job", "vulnerabilities/jobs.py": "a job",
     "vulnerabilities/record_ids.py": "a job",
-    "compliance/config_commands.py": "a fixed list of commands",
-    "core/config_secrets.py": "whether a word names an algorithm",
 }
 
 _MUTABLE = re.compile(r"^(dict|set|list|OrderedDict|defaultdict|deque|WeakKeyDictionary|"

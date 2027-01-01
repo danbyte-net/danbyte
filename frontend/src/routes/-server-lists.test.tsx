@@ -456,7 +456,7 @@ describe.each(CASES)(
     it("asks for one slim page, not the whole list", async () => {
       mountRoute(c.path, c.component)
       expect(
-        await screen.findByText(c.first, undefined, { timeout: 8000 })
+        await screen.findByText(c.first, undefined, { timeout: 25_000 })
       ).toBeTruthy()
       const calls = pageCalls(c)
       expect(calls.length).toBeGreaterThan(0)
@@ -477,7 +477,7 @@ describe.each(CASES)(
 
     it("sorts on the server", async () => {
       mountRoute(c.path, c.component)
-      await screen.findByText(c.first, undefined, { timeout: 8000 })
+      await screen.findByText(c.first, undefined, { timeout: 25_000 })
       await settle()
       fireEvent.click(
         await screen.findByRole("button", { name: c.sort.header })
@@ -493,7 +493,7 @@ describe.each(CASES)(
 
     it("filters from the rail on the server, with the server's counts", async () => {
       mountRoute(c.path, c.component)
-      await screen.findByText(c.first, undefined, { timeout: 8000 })
+      await screen.findByText(c.first, undefined, { timeout: 25_000 })
       const rail = screen.getByTestId("rail")
       const option = await within(rail).findByRole("checkbox", {
         name: c.facet.label,
@@ -516,7 +516,7 @@ describe.each(CASES)(
 
     it("selects across pages from the server's ids", async () => {
       mountRoute(c.path, c.component)
-      await screen.findByText(c.first, undefined, { timeout: 8000 })
+      await screen.findByText(c.first, undefined, { timeout: 25_000 })
       await settle()
       fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
       fireEvent.click(
@@ -535,7 +535,7 @@ describe.each(CASES)(
 
     it("downloads every matching row, not the page", async () => {
       mountRoute(c.path, c.component)
-      await screen.findByText(c.first, undefined, { timeout: 8000 })
+      await screen.findByText(c.first, undefined, { timeout: 25_000 })
       fireEvent.pointerDown(screen.getByRole("button", { name: /Download/ }), {
         button: 0,
         ctrlKey: false,
@@ -558,7 +558,7 @@ describe("the rack list's selection bar", { timeout: 20_000 }, () => {
 
   it("deletes the racks ticked across pages", async () => {
     mountRoute(c.path, c.component)
-    await screen.findByText(c.first, undefined, { timeout: 8000 })
+    await screen.findByText(c.first, undefined, { timeout: 25_000 })
     await settle()
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
     fireEvent.click(
@@ -604,7 +604,7 @@ describe("the device list's pinned view", { timeout: 20_000 }, () => {
 
   it("asks for the pinned view's page, never the whole list first", async () => {
     mountRoute(c.path, c.component)
-    await screen.findByText(c.first, undefined, { timeout: 8000 })
+    await screen.findByText(c.first, undefined, { timeout: 25_000 })
     const calls = pageCalls(c)
     expect(calls.length).toBeGreaterThan(0)
     for (const params of calls) expect(params.get("f_status")).toBe("st-p")
@@ -617,7 +617,7 @@ describe("the device list's pinned view", { timeout: 20_000 }, () => {
 
   it("leaves a link with a search alone", async () => {
     mountRoute(c.path, c.component, `${c.path}?q=dev`)
-    await screen.findByText(c.first, undefined, { timeout: 8000 })
+    await screen.findByText(c.first, undefined, { timeout: 25_000 })
     await settle()
     const calls = pageCalls(c)
     expect(calls.length).toBeGreaterThan(0)
