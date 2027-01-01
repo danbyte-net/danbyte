@@ -1,23 +1,44 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Maximize, ZoomIn, ZoomOut } from "lucide-react"
 
+import { BarIconButton } from "@/components/map-toolbar"
 import { useContentWidth } from "@/lib/use-content-width"
 import { cn } from "@/lib/utils"
 
 import type { RunTray } from "./lane-edit"
+import {
+  ZOOM_STEP,
+  closest,
+  fitScale,
+  runBox,
+  runHeight,
+  whole,
+  within,
+  zoomed,
+} from "./run-view"
+import type { RunView } from "./run-view"
 
-const HEIGHT = 104
-const PAD = 12
-/** A short run is not blown up past this (px per cell). */
-const MOST = 22
+/** A run of more trays than this can be zoomed. */
+const FEW = 4
+/** A press that moves further than this (px) moves the map. */
+const MOVED = 4
 
-/** The run, small and in its real shape: press a tray to see it from its
- * end. An arrow at its start points the way one looks. */
+/** Opaque over the trays, and flat. */
+const SOLID = "shadow-none dark:bg-background"
+
+/** The view one left, for the next tray of the same run: a press on a tray
+ * may open another page. */
+let left: { run: string; view: RunView } | null = null
+
+/** The run in its real shape: press a tray to see it from its end. An arrow
+ * at its start points the way one looks. */
 export function LaneRun({
   trays,
   current,
   full,
   lit,
   reached,
+  most = 180,
   onPick,
 }: {
   trays: readonly RunTray[]
@@ -28,31 +49,59 @@ export function LaneRun({
   lit: ReadonlySet<string>
   /** The trays a change goes to. */
   reached: ReadonlySet<string>
+  /** As high as the map may get (px). */
+  most?: number
   onPick: (tray: string) => void
 }) {
-  const [box, setBox] = useState<HTMLDivElement | null>(null)
-  const room = useContentWidth(box) || 600
+  const [el, setEl] = useState<HTMLDivElement | null>(null)
+  const room = useContentWidth(el) || 600
   const [over, setOver] = useState<string | null>(null)
-  const { place, at } = useMemo(() => {
-    const all = trays.flatMap((t) => t.points)
-    const xs = all.map((p) => p[0])
-    const ys = all.map((p) => p[1])
-    const [x0, x1] = [Math.min(...xs), Math.max(...xs)]
-    const [y0, y1] = [Math.min(...ys), Math.max(...ys)]
-    const k = Math.min(
-      MOST,
-      (room - 2 * PAD) / Math.max(x1 - x0, 1e-6),
-      (HEIGHT - 2 * PAD) / Math.max(y1 - y0, 1e-6)
+  const box = useMemo(() => runBox(trays), [trays])
+  const height = runHeight(box, room, most)
+  const fit = fitScale(box, room, height)
+  const key = trays
+    .map((t) => t.id)
+    .sort()
+    .join()
+  const [kept, setKept] = useState(() => (left?.run === key ? left : null))
+  const view = kept?.run === key ? within(kept.view, box, fit) : whole(box)
+  const look = (to: RunView) => {
+    left = { run: key, view: to }
+    setKept(left)
+  }
+  const zooms = trays.length > FEW
+  const scale = fit * view.zoom
+  const place = ([x, y]: [number, number]): [number, number] => [
+    room / 2 + (x - view.middle[0]) * scale,
+    height / 2 + (y - view.middle[1]) * scale,
+  ]
+  // Thinner where the trays lie close together.
+  const thick = Math.max(2.5, Math.min(6, scale * 0.35))
+
+  // The page scrolls on when there is nothing more to zoom out.
+  const wheel = useRef<(e: WheelEvent) => void>(() => {})
+  wheel.current = (e) => {
+    if (!zooms || !e.deltaY || e.ctrlKey) return
+    if (e.deltaY > 0 ? view.zoom <= 1 : closest(view, fit)) return
+    e.preventDefault()
+    const at = (e.currentTarget as Element).getBoundingClientRect()
+    look(
+      zoomed(view, Math.pow(1.0015, -e.deltaY), box, fit, [
+        e.clientX - at.left - room / 2,
+        e.clientY - at.top - height / 2,
+      ])
     )
-    const point = ([x, y]: [number, number]): [number, number] => [
-      PAD + (x - x0) * k,
-      (HEIGHT - (y1 - y0) * k) / 2 + (y - y0) * k,
-    ]
-    return {
-      place: point,
-      at: new Map(trays.map((t) => [t.id, t.points.map(point)])),
-    }
-  }, [trays, room])
+  }
+  const svg = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    const map = svg.current
+    const on = (e: WheelEvent) => wheel.current(e)
+    map?.addEventListener("wheel", on, { passive: false })
+    return () => map?.removeEventListener("wheel", on)
+  }, [])
+
+  const press = useRef<{ x: number; y: number; from: RunView } | null>(null)
+  const dragged = useRef(false)
 
   const order = [...trays].sort(
     (a, b) => Number(a.id === current) - Number(b.id === current)
@@ -72,17 +121,51 @@ export function LaneRun({
   const named = trays.find((t) => t.id === over)
 
   return (
-    <div ref={setBox} className="relative min-w-0">
+    <div ref={setEl} className="relative min-w-0">
       <svg
+        ref={svg}
         width={room}
-        height={HEIGHT}
+        height={height}
         role="group"
         aria-label="Trays of this run"
-        className="block w-full"
+        className={cn(
+          "block w-full",
+          view.zoom > 1 && "cursor-grab touch-none active:cursor-grabbing"
+        )}
         onPointerLeave={() => setOver(null)}
+        onPointerDown={(e) => {
+          dragged.current = false
+          press.current =
+            e.button === 0 && view.zoom > 1
+              ? { x: e.clientX, y: e.clientY, from: view }
+              : null
+        }}
+        onPointerMove={(e) => {
+          const p = press.current
+          if (!p) return
+          const [dx, dy] = [e.clientX - p.x, e.clientY - p.y]
+          if (!dragged.current) {
+            if (Math.hypot(dx, dy) < MOVED) return
+            dragged.current = true
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }
+          const { zoom, middle } = p.from
+          look(
+            within(
+              {
+                zoom,
+                middle: [middle[0] - dx / scale, middle[1] - dy / scale],
+              },
+              box,
+              fit
+            )
+          )
+        }}
+        onPointerUp={() => (press.current = null)}
+        onPointerCancel={() => (press.current = null)}
       >
         {order.map((t) => {
-          const pts = (at.get(t.id) ?? []).map((p) => p.join(",")).join(" ")
+          const pts = t.points.map((p) => place(p).join(",")).join(" ")
           const line = {
             points: pts,
             fill: "none",
@@ -100,18 +183,24 @@ export function LaneRun({
               aria-label={`${t.name || "Tray"}${full.has(t.id) ? ", too full" : ""}`}
               className="cursor-pointer outline-none [&:focus-visible>[data-line]]:stroke-ring"
               onPointerEnter={() => setOver(t.id)}
-              onClick={() => onPick(t.id)}
+              onClick={() => {
+                if (!dragged.current) onPick(t.id)
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return
                 e.preventDefault()
                 onPick(t.id)
               }}
             >
-              <polyline {...line} stroke="transparent" strokeWidth={18} />
+              <polyline
+                {...line}
+                stroke="transparent"
+                strokeWidth={Math.max(9, 3 * thick)}
+              />
               <polyline
                 {...line}
                 data-line
-                strokeWidth={t.id === current ? 9 : 6}
+                strokeWidth={t.id === current ? thick * 1.5 : thick}
                 className={cn(
                   t.id === current
                     ? "stroke-primary"
@@ -127,14 +216,14 @@ export function LaneRun({
               {t.id === current && full.has(t.id) && (
                 <polyline
                   {...line}
-                  strokeWidth={4}
+                  strokeWidth={thick * 0.65}
                   className="stroke-amber-500"
                 />
               )}
               {lit.has(t.id) && (
                 <polyline
                   {...line}
-                  strokeWidth={2.5}
+                  strokeWidth={thick * 0.4}
                   className="stroke-foreground"
                 />
               )}
@@ -151,6 +240,38 @@ export function LaneRun({
           />
         )}
       </svg>
+      {zooms && (
+        <div
+          role="group"
+          aria-label="Map controls"
+          className="absolute top-0 right-0 flex gap-1"
+        >
+          <BarIconButton
+            label="Zoom in"
+            className={SOLID}
+            disabled={closest(view, fit)}
+            onClick={() => look(zoomed(view, ZOOM_STEP, box, fit))}
+          >
+            <ZoomIn />
+          </BarIconButton>
+          <BarIconButton
+            label="Zoom out"
+            className={SOLID}
+            disabled={view.zoom <= 1}
+            onClick={() => look(zoomed(view, 1 / ZOOM_STEP, box, fit))}
+          >
+            <ZoomOut />
+          </BarIconButton>
+          <BarIconButton
+            label="Fit view"
+            className={SOLID}
+            disabled={view.zoom <= 1}
+            onClick={() => look(whole(box))}
+          >
+            <Maximize />
+          </BarIconButton>
+        </div>
+      )}
       {named && (
         <span className="pointer-events-none absolute top-0 left-0 rounded-sm bg-popover px-1 text-xs whitespace-nowrap text-muted-foreground">
           {named.name || "Tray"}

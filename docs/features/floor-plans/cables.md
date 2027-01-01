@@ -74,7 +74,7 @@ A cable you moved says **By hand** and stays there. **Move to… → Automatic**
 
 ### One tray or the whole run {#tray-lanes-run}
 
-Click a tray in the run to see it. The arrow shows the way you look. **Changes apply to** sets how far
+Click a tray in the run to see it. Scroll to zoom and drag to move the map of a long run. The arrow shows the way you look. **Changes apply to** sets how far
 sizes, lanes you add or remove and cables you move count: **Whole run**, **From here on** or **Only this
 tray**. The trays it reaches are blue in the run. A tray that differs has **Use the run's lanes again**.
 
