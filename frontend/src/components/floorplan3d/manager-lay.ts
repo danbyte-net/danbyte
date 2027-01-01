@@ -205,6 +205,71 @@ export function bent(line: readonly P3[], bend: number): P3[] | null {
   return out
 }
 
+/** Up (or down) from `p` and over to `q` in one soft sweep, upright at both
+ * ends: its places between them. Null where it would bend too tight. */
+export function sweep(p: P3, q: P3, bend: number): P3[] | null {
+  const over = Math.hypot(q[0] - p[0], q[1] - p[1])
+  const high = Math.abs(q[2] - p[2])
+  if (over < 1 || high * high < 6.3 * bend * over) return null
+  const n = 12
+  return Array.from({ length: n - 1 }, (_, i) => {
+    const t = (i + 1) / n
+    const s = t * t * (3 - 2 * t)
+    return [
+      p[0] + (q[0] - p[0]) * s,
+      p[1] + (q[1] - p[1]) * s,
+      p[2] + (q[2] - p[2]) * t,
+    ]
+  })
+}
+
+/** From `p` to `q` the way a cable with slack hangs: off level, then up (or
+ * down) into it in one curve. `out` and `up` say how far it keeps to each, as
+ * a part of the way. Its places from just past `p` on, or null without room. */
+export function drape(
+  p: P3,
+  q: P3,
+  bend: number,
+  out: number,
+  up: number
+): P3[] | null {
+  const [dx, dy, dz] = sub(q, p)
+  const far = Math.hypot(dx, dy)
+  const lead = 1.05 * bend
+  const over = far - lead
+  if (over < bend || Math.abs(dz) < bend) return null
+  const a: P3 = [p[0] + (dx * lead) / far, p[1] + (dy * lead) / far, p[2]]
+  const b: P3 = [
+    a[0] + (dx * out * over) / far,
+    a[1] + (dy * out * over) / far,
+    p[2],
+  ]
+  const c: P3 = [q[0], q[1], q[2] - dz * up]
+  const n = 16
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n
+    const s = 1 - t
+    const [ka, kb, kc, kq] = [
+      s * s * s,
+      3 * s * s * t,
+      3 * s * t * t,
+      t * t * t,
+    ]
+    return [0, 1, 2].map(
+      (k) => ka * a[k] + kb * b[k] + kc * c[k] + kq * q[k]
+    ) as P3
+  })
+}
+
+/** The curves a cable with slack tries, the one that hangs most first. */
+const DRAPES = [
+  [0.6, 0.55],
+  [0.45, 0.45],
+  [0.7, 0.3],
+  [0.3, 0.6],
+  [0.3, 0.3],
+] as const
+
 /** Places along a line, at most `step` apart. */
 export function along(pts: readonly P3[], step: number): P3[] {
   const out: P3[] = pts.length ? [pts[0]] : []
@@ -675,6 +740,8 @@ interface Part {
   trace: Trace
   length: number
   r: number
+  /** What it costs on top, for one that hangs less well. */
+  stiff?: number
   /** The lines it meets, also those taken away. */
   met: number[]
 }
@@ -2044,13 +2111,20 @@ export function layManagers(
   }
 
   /** The lines from a turn into the lane of a cable's last points: back there
-   * at once with the height for it, or on a slant all the way; or up a lane
+   * at once with the height for it, hanging, in a soft sweep, or on a slant; or
+   * up a lane
    * beside it first, and over. */
-  const tailed = (c: LayCable, v: LayVertical, t: Turn): P3[][] => {
+  const tailed = (
+    c: LayCable,
+    v: LayVertical,
+    t: Turn
+  ): { line: P3[]; stiff: number }[] => {
     const [x, y, z] = c.tail![0]
     const way = Math.sign(z - t.z) || 1
     const pitch = 2 * c.r + GAP
     const found: P3[][] = []
+    // Any curve goes before a straight line, though that is shorter.
+    const soft: { line: P3[]; stiff: number }[] = []
     const inner = x > 0 ? v.x0 : v.x1
     const lanes = [0, 1, -1, 3].map((k) => x + k * pitch)
     for (const k of [1, 4]) lanes.push(inner + Math.sign(x) * k * pitch)
@@ -2060,9 +2134,25 @@ export function layManagers(
       const toLane = intoLane(c, v, t, lx, y, z)
       const on = toLane.slice(0, -1)
       if (!on.length) continue
+      const from = on[on.length - 1]
+      for (const [k, [out, up]] of DRAPES.entries()) {
+        const hung = drape(from, [x, y, z - way], c.bend, out, up)
+        if (hung)
+          soft.push({
+            line: [...t.line, ...on, ...hung, ...c.tail!],
+            stiff: 0.04 * k,
+          })
+      }
       if (!over && (z - toLane[toLane.length - 1][2]) * way > c.bend)
         found.push([...t.line, ...toLane, ...c.tail!])
-      const from = on[on.length - 1]
+      const up: P3 = [from[0], from[1], from[2] + way * 1.1 * c.bend]
+      const last: P3 = [x, y, z - way]
+      const bow = sweep(up, last, c.bend)
+      if (bow)
+        soft.push({
+          line: [...t.line, ...on, up, ...bow, last, ...c.tail!],
+          stiff: 0.2,
+        })
       for (const part of over ? [0, 0.1, 0.5, 0.8] : [0, 0.05, 0.1, 0.17]) {
         const rest = part * Math.abs(z - t.z)
         const rise = Math.abs(z - t.z) - rest
@@ -2071,7 +2161,7 @@ export function layManagers(
         found.push([...t.line, ...on, [x, y, end], ...c.tail!])
       }
     }
-    return found
+    return [...soft, ...found.map((line) => ({ line, stiff: 0.3 }))]
   }
 
   /** The ways from a port into a finger manager and along it, to just past
@@ -2155,13 +2245,15 @@ export function layManagers(
     }
     const ways: Way[] = []
     if (!c.b) {
-      const one = function* (line: P3[]): Generator<Part> {
+      const one = function* (line: P3[], stiff: number): Generator<Part> {
         const part = partOf(c, i, line)
-        if (part) yield part
+        if (!part) return
+        part.stiff = stiff
+        yield part
       }
       for (const { turn, lead, about } of turnsOf(c.a, c.via.a))
-        tailed(c, v, turn).forEach((line, k) => {
-          const way = { groups: [...lead, new Group(one(line))], about }
+        tailed(c, v, turn).forEach(({ line, stiff }, k) => {
+          const way = { groups: [...lead, new Group(one(line, stiff))], about }
           ways.push({ a: [way], b: null, about: about + 4 * k })
         })
       return ways.sort((p, q) => p.about - q.about)
@@ -2264,8 +2356,8 @@ export function layManagers(
         let met = new Set<number>()
         let limit = most
         for (let k = 0, part = group.at(0); part; part = group.at(++k)) {
-          const { pts, length } = part
-          const own = Math.min(0.45, length / 2000) + noise * chance()
+          const { pts, length, stiff = 0 } = part
+          const own = Math.min(0.45, length / 2000) + stiff + noise * chance()
           if (own >= limit) continue
           laid.meets(part, i, met)
           const cost = price(met) + own
