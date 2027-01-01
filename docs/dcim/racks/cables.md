@@ -88,6 +88,17 @@ Edit a horizontal cable manager and choose **Cables leave**:
 
 In the API it is `way_out` on `/api/rack-pathways/`.
 
+### The lid of a cable manager {#lid}
+
+Some models have a lid. Edit the manager and choose **Lid**:
+
+| | |
+|---|---|
+| **Auto** | On, and off while the 3D view shows cables |
+| **On**, **Off** | Always on, or always off |
+
+You can also select the manager in 3D and press **Take lid off** or **Put lid on**. In the API it is `lid` on `/api/rack-pathways/`, and `has_lid` tells whether the model has one.
+
 ### Arrange the cables in a manager {#arrange-cables}
 
 Open a horizontal cable manager and choose **Arrange cables**. The button is on the manager's page, and on its card in the rack's 2D and 3D view when cables run through it.

@@ -63,6 +63,7 @@ value that isn't right is left out and reported. The outer height and the rack's
 - For a rack, each pathway also has `cables`, the cables with a recorded route through it, and `full_pct`, how full they make it in percent of its fill limit. `GET /api/cables/?pathway=<id>` lists them. You need *view* on cable routes.
 - `PUT …/cables/` takes `openings` (`{"<cable>": {"A": "top:3"}}`), `ways_out` (`{"<cable>": "left"}`, or `right`, `rear`, and `in` to keep a cable between two ports here inside) and `bundles` (`[{"name", "way_out", "cables"}]`). A part you leave out stays as it is. What is missing from a part you send goes back to automatic. Send the `version` you read to get a 409 when somebody saved in between.
 - Keys look like `path:vertical:left:rear`, `entry:top:roof`, `channel:0u:right:rear` and `type:<id>`. The key and the rack can't change later.
+- `lid` of a cable manager is `auto`, `on` or `off`. Empty is `auto`. `has_lid` in `resolved` tells whether its model has a lid.
 - In a row with a `key`, an empty field uses the inherited value. `hidden` is `true`, `false` or `null`.
 - A vertical manager or a channel needs `side` and `face`, and an entry needs `surface`. Two of one kind can't overlap on the same side and face.
 - `geo` is the place in the rack in millimetres: across from the middle, back from the front, up from the floor.

@@ -323,6 +323,7 @@ A horizontal cable manager also says where its openings are:
 | `pass:end:left`, `pass:end:right` | The way out at a side |
 | `pass:ring:<n>` | A ring that the cables run through |
 | `pass:brush:<n>` | A brush |
+| `<name>:cover` | Its lid: a mesh of its own, not an empty, drawn closed. Danbyte can [take it off](../racks/cables.md#lid) |
 
 The empty stands in the middle of the opening, and its +Y (+Z in Blender) points out. These are in mm:
 

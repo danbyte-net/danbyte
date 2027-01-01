@@ -74,6 +74,9 @@ export interface ScenePathway {
   label: string
   addon: boolean
   geo: ManagerGeo | EntryGeo | ChannelGeo
+  /** A manager's lid, when its model has one. */
+  lid?: "auto" | "on" | "off" | ""
+  has_lid?: boolean
   /** A horizontal manager: its part (SceneRack.managers), or the device in
    * the rack it is. */
   part?: string | null

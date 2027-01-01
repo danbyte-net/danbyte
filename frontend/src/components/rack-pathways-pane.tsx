@@ -9,6 +9,7 @@ import type {
   AccessoryType,
   Device,
   RackPathwayKind,
+  RackPathwayLid,
   RackPathwayWayOut,
   RackPathwayRow,
   ResolvedPathway,
@@ -20,6 +21,7 @@ import {
   KIND_LABEL,
   SUBKINDS,
   SUBKIND_LABEL,
+  LID_LABEL,
   WAY_OUT_LABEL,
   changedPayload,
   formOf,
@@ -290,6 +292,7 @@ export function RackPathwaysPane(owner: Owner) {
 const KINDS: RackPathwayKind[] = ["vertical", "horizontal", "entry", "channel"]
 
 const WAY_OUTS = Object.keys(WAY_OUT_LABEL) as RackPathwayWayOut[]
+const LIDS = Object.keys(LID_LABEL) as RackPathwayLid[]
 
 /** Adds a horizontal manager in the unit picked on the rack's elevation;
  * open while there is one. */
@@ -484,6 +487,10 @@ export function PathwayEditor({
   const through =
     form.subkind === "brush" ||
     !!model?.pathway?.passes?.some((p) => p.kind === "brush")
+  const hasLid =
+    kind === "horizontal"
+      ? !!model?.pathway?.has_lid
+      : kind === "vertical" && !!pathway?.has_lid
   // As tall as its units say, before it has any as its model.
   const height = from
     ? Math.max(1, (Number(form.u_to) || from) - from + 1)
@@ -735,6 +742,16 @@ export function PathwayEditor({
             disabled: w === "rear" && !through,
           }))}
           error={fieldErrors.way_out}
+        />
+      )}
+      {hasLid && (
+        <FormSelect
+          label="Lid"
+          info="Auto takes the lid off while the 3D view shows cables."
+          value={form.lid || "auto"}
+          onChange={(v) => set("lid")(v === "auto" && !initial.lid ? "" : v)}
+          options={LIDS.map((l) => ({ value: l, label: LID_LABEL[l] }))}
+          error={fieldErrors.lid}
         />
       )}
       {(kind === "vertical" || kind === "horizontal") && (

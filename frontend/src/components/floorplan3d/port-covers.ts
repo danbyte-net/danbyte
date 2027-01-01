@@ -1,6 +1,11 @@
 import * as THREE from "three"
 
-import { coverHidden, portCoverName } from "@/lib/port-covers"
+import {
+  LID_COVER,
+  coverHidden,
+  isLidName,
+  portCoverName,
+} from "@/lib/port-covers"
 import type { DeviceCovers } from "@/lib/port-covers"
 
 /**
@@ -25,7 +30,8 @@ export interface BoundCover {
 export function findPortCovers(root: THREE.Object3D): BoundCover[] {
   const out: BoundCover[] = []
   root.traverse((o) => {
-    const name = portCoverName(o.userData.gltfName)
+    const gltf: unknown = o.userData.gltfName
+    const name = isLidName(gltf) ? LID_COVER : portCoverName(gltf)
     if (name === null) return
     let bay: string | null = null
     for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) {

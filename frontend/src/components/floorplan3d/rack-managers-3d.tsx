@@ -5,7 +5,8 @@ import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
 import { EAR_PLATE_MM } from "@/lib/rack-mount"
-import { unitsText } from "@/lib/rack-pathways"
+import { LID_COVER } from "@/lib/port-covers"
+import { lidShown, unitsText } from "@/lib/rack-pathways"
 
 import {
   DEVICE_EDGE,
@@ -41,7 +42,6 @@ const PLATE_COLOR = "#2c2c30"
 const GHOST = 0.12
 /** The fill strip on a manager's ear (m). */
 const FILL_W = 0.012
-const NO_LEDS = {}
 
 /** A part stands by its origin: the bottom middle of the front of its ears
  * (spec §14). `fit.position` is where its recentred copy has that origin. */
@@ -125,6 +125,7 @@ export function RackManagers({
   depthM,
   managers,
   draws,
+  cables,
   fill,
   selectedId,
   focusId,
@@ -136,6 +137,8 @@ export function RackManagers({
   depthM: number
   managers: readonly RackManager[]
   draws: ReadonlyMap<string, RackModelDraw>
+  /** How the view shows cables. */
+  cables: "show" | "ghost" | "hide"
   /** The fill overlay is on. */
   fill: boolean
   selectedId: string | null
@@ -148,6 +151,18 @@ export function RackManagers({
 }) {
   const loads = useMemo(() => managerLoads(rack, managers), [rack, managers])
   const width = rackFrameWidthM(rack)
+  const lids = useMemo(
+    () =>
+      Object.fromEntries(
+        managers
+          .filter((m) => !lidShown(m.pathway.lid, cables))
+          .map((m) => [
+            m.id,
+            { leds: {}, bays: {}, locate: null, covers: [LID_COVER] },
+          ])
+      ),
+    [managers, cables]
+  )
   const ghosted = (id: string) =>
     focusId != null && focusId !== id && selectedId !== id
   const plates = managers.filter((m) => !draws.has(m.id))
@@ -165,7 +180,7 @@ export function RackManagers({
         managers={plates.filter((m) => ghosted(m.id))}
         ghost
       />
-      <RackModelInstances draws={draws} leds={NO_LEDS} />
+      <RackModelInstances draws={draws} leds={lids} />
       {interactive &&
         managers.map((m) => {
           const load = loads.get(m.id)!

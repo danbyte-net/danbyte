@@ -109,6 +109,8 @@ didn't change that part.
 
 The way out of a horizontal manager (`way_out`) is a cost in the engine: a vertical manager on another side is taken only when nothing else is there. `rear` adds the rear vertical managers for a front port behind a brush. A save that changes `way_out` on a rack refreshes the automatic ways through that manager. One on a rack type does not, as that could be every cable of many racks.
 
+Whether a model has a lid is read at import, from a mesh called `<part>:cover` (`has_lid`). A pack that was imported before has to be imported again. In 3D a lid is hidden per manager the way port covers are (`LID_COVER`).
+
 What somebody chose per cable in a manager is in `RackPathway.arrangement` (`manager_cables.py`): only the choices, by cable id, never what is automatic. The way out chosen there is put over the manager's own before the engine runs, so a later refresh or a moved device keeps it. Openings and bundles don't change the way, only how it is drawn.
 
 `cable_ways.py` stores them. Every hop also gets a row for its pathway, so that it points at something that stays. A manual way is never replaced. When a device moves, an automatic way is worked out again and a manual one is marked out of date.
