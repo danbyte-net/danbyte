@@ -169,6 +169,7 @@ import {
   type ScenePayload,
   type SceneTile,
   type SceneTray,
+  trayElevationM,
 } from "./world"
 
 const NO_AREAS: AreaShape[] = []
@@ -311,7 +312,11 @@ export default function FloorScene3D({
   onOpenTile?: (tileId: string | null, at?: { x: number; y: number }) => void
   /** Fly to a cable's run or a tile (Find, Show on plan); a new `n` flies
    * again. */
-  focusTarget?: { kind: "cable" | "tile"; id: string; n: number } | null
+  focusTarget?: {
+    kind: "cable" | "tile" | "tray"
+    id: string
+    n: number
+  } | null
   /** Overlay toggles - owned by the route's View popover, like the 2D prefs. */
   showUNumbers?: boolean
   showNames?: boolean
@@ -1015,6 +1020,29 @@ export default function FloorScene3D({
       focusTargetRef.current = focusTarget.n
       const box = cableRunBox(d, cp)
       if (box) navRef.current?.frame(box.min, box.max)
+      return
+    }
+    if (focusTarget.kind === "tray") {
+      const tray = d.trays.find((x) => x.id === focusTarget.id)
+      if (!tray) return
+      focusTargetRef.current = focusTarget.n
+      setTraySel(tray.id)
+      const c = cellM(d.plan)
+      const y = trayElevationM(d.plan, tray, d.raised_floors)
+      const xs = tray.points.map((p) => p[0] * c)
+      const zs = tray.points.map((p) => p[1] * c)
+      // Not framed: on arrival there is no camera yet, and this waits for it.
+      const [x0, x1] = [Math.min(...xs), Math.max(...xs)]
+      const [z0, z1] = [Math.min(...zs), Math.max(...zs)]
+      const target = new THREE.Vector3((x0 + x1) / 2, y, (z0 + z1) / 2)
+      const far = Math.max(x1 - x0, z1 - z0, 2)
+      flyToRef.current = {
+        target,
+        position: target
+          .clone()
+          .add(new THREE.Vector3(far * 0.45, far * 0.75, far * 1.2)),
+      }
+      invalidateRef.current?.()
       return
     }
     const t = d.tiles.find((x) => x.id === focusTarget.id)

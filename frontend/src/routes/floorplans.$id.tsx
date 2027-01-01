@@ -18,6 +18,8 @@ export const Route = createFileRoute("/floorplans/$id")({
     ...(typeof s.tile === "string" ? { tile: s.tile } : {}),
     // ?area=<id> - arrive with a room / area opened ("Open in floor plan").
     ...(typeof s.area === "string" ? { area: s.area } : {}),
+    // ?tray=<id> - arrive with a cable tray chosen ("Show on plan").
+    ...(typeof s.tray === "string" ? { tray: s.tray } : {}),
     // ?place=<deviceId>&mounting=<way> - a device sent from its form, to place.
     ...(typeof s.place === "string" ? { place: s.place } : {}),
     ...(typeof s.mounting === "string" && Object.hasOwn(MOUNT_LABEL, s.mounting)

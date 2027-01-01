@@ -1,5 +1,6 @@
 import { Columns3, Spline, Trash2, X } from "lucide-react"
 import { useState } from "react"
+import { Link } from "@tanstack/react-router"
 
 import type {
   FloorPlanTray,
@@ -19,6 +20,10 @@ import {
 import { CableAdd } from "@/components/cable-add"
 import { Field } from "@/components/forms"
 import { BarTip } from "@/components/map-toolbar"
+import { TrayTypeSelect } from "@/components/tray-type-select"
+import { typeValues } from "@/lib/tray-types"
+import { PictureRows } from "@/components/cable-lay/picture-tip"
+import { LEVEL_ROWS } from "./lane-pictures"
 import { RowDelete } from "./structure-panels"
 import { cn } from "@/lib/utils"
 
@@ -145,7 +150,10 @@ export function TrayInspector({
   onShowCables,
   onOpenLanes,
   saved = true,
+  site,
 }: {
+  /** The plan's site, for the types that may be used there. */
+  site?: string | null
   /** The lanes of the tray and its run, in their editor. */
   onOpenLanes?: () => void
   /** Show cables: the tray's cables in the cable chooser, at the button. */
@@ -197,6 +205,13 @@ export function TrayInspector({
             <Columns3 className="h-3.5 w-3.5" /> Lanes
           </Button>
         )}
+        {saved && (
+          <Button variant="outline" size="sm" className="w-full" asChild>
+            <Link to="/cable-trays/$id" params={{ id: tray.id }}>
+              Open tray
+            </Link>
+          </Button>
+        )}
       </div>
 
       <Field label="Name">
@@ -207,6 +222,20 @@ export function TrayInspector({
           className="h-8 text-sm"
         />
       </Field>
+      <TrayTypeSelect
+        value={tray.tray_type ?? null}
+        site={site}
+        onPick={(t) =>
+          onPatch(
+            t
+              ? {
+                  ...typeValues(t),
+                  tray_type: { id: t.id, name: t.name },
+                }
+              : { tray_type: null }
+          )
+        }
+      />
       <Field label="Kind" hint="tray, conduit, ladder…">
         <Input
           value={kind}
@@ -222,7 +251,11 @@ export function TrayInspector({
           onChange={(color) => onPatch({ color })}
         />
       </Field>
-      <Field label="Level" hint="Where the run physically lives">
+      <Field
+        label="Level"
+        infoSide="left"
+        info={<PictureRows rows={LEVEL_ROWS} />}
+      >
         <Select
           value={tray.level}
           onValueChange={(v) => onPatch({ level: v as TrayLevel })}

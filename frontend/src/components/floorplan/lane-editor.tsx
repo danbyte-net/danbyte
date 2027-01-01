@@ -1,17 +1,20 @@
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
-import { ChevronDown, Plus, Redo2, Trash2, Undo2 } from "lucide-react"
+import { Plus, Redo2, Trash2, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { ApiError, api } from "@/lib/api"
+import type { TrayTypeWritePayload } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { invalidateTrays } from "@/lib/tray-types"
+import { cn } from "@/lib/utils"
 import { CableList } from "@/components/cable-lay/cable-list"
 import type { CableGroup, ListCable } from "@/components/cable-lay/cable-list"
 import { MoveMenu } from "@/components/cable-lay/move-menu"
 import { PictureRows, PictureTip } from "@/components/cable-lay/picture-tip"
 import { bundleName } from "@/components/cable-lay/places"
-import type { CableTarget, Section } from "@/components/cable-lay/places"
+import type { CableTarget } from "@/components/cable-lay/places"
 import { SectionView } from "@/components/cable-lay/section-view"
 import { useEditHistory } from "@/components/cable-lay/use-edit-history"
 import { Field, FormCheckbox, FormCombobox } from "@/components/forms"
@@ -70,6 +73,11 @@ import type { At, LaneDraft, Scope, TrayRun } from "./lane-edit"
 import { LaneFields, LaneInput, lengthError } from "./lane-fields"
 import { MOVE_ROWS, SCOPE_ROWS, START_ROWS } from "./lane-pictures"
 import { LaneRun } from "./lane-run"
+import { SaveTrayTypeDialog } from "./save-tray-type-dialog"
+import { StartFromMenu } from "./start-from-menu"
+import { facesOf, sectionsOf } from "./tray-end"
+import { runOfType, shapeOf } from "./tray-type-lanes"
+import type { TypeShape } from "./tray-type-lanes"
 import { floorPlanContentsKey } from "./use-floor-plan-data"
 
 const SCOPES: { value: Scope; label: string }[] = [
@@ -154,6 +162,47 @@ export function LaneEditorDialog({
   )
 }
 
+/** The size and lanes of a tray type, in the same editor. Nothing is saved
+ * here: `onDone` gets them for the form of the type. */
+export function TypeLanesDialog({
+  shape,
+  onClose,
+  onDone,
+}: {
+  /** Null: closed. */
+  shape: TypeShape | null
+  onClose: () => void
+  onDone: (shape: TypeShape) => void
+}) {
+  const letGo = useRef<(() => boolean) | null>(null)
+  const run = useMemo(() => shape && runOfType(shape), [shape])
+  return (
+    <Dialog open={!!run} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        size="4xl"
+        className="flex flex-col gap-4 overflow-hidden"
+        aria-describedby={undefined}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement).focus()
+        }}
+      >
+        {run && (
+          <LaneEditor
+            run={run}
+            planId=""
+            canEdit
+            letGo={letGo}
+            onReload={() => undefined}
+            onClose={onClose}
+            onDone={onDone}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function LaneEditor({
   run: loaded,
   planId,
@@ -162,6 +211,7 @@ function LaneEditor({
   onReload,
   onClose,
   onSaved,
+  onDone,
 }: {
   run: TrayRun
   planId: string
@@ -170,6 +220,8 @@ function LaneEditor({
   onReload: () => void
   onClose: () => void
   onSaved?: (trays: TrayVersion[]) => void
+  /** For a tray type: it has no cables and is saved with its form. */
+  onDone?: (shape: TypeShape) => void
 }) {
   const qc = useQueryClient()
   // The run as its lanes are edited: of the tray opened, or of one picked
@@ -186,6 +238,10 @@ function LaneEditor({
   const [hot, setHot] = useState<string | null>(null)
   const [hotBundle, setHotBundle] = useState<string | null>(null)
   const [copying, setCopying] = useState(false)
+  const [saving, setSaving] = useState<Omit<
+    TrayTypeWritePayload,
+    "name"
+  > | null>(null)
   const [outdated, setOutdated] = useState(false)
 
   const at: At = { run, tray, scope: draft.lanes.length ? scope : "run" }
@@ -193,38 +249,14 @@ function LaneEditor({
     () => new Map(run.cables.map((c) => [c.id, c])),
     [run.cables]
   )
-  const faces = useMemo(
-    () =>
-      new Map(
-        run.cables.map((c) => [
-          c.id,
-          {
-            id: c.id,
-            label: c.label,
-            color: c.color || "var(--muted-foreground)",
-            hidden: c.hidden,
-          },
-        ])
-      ),
-    [run.cables]
-  )
+  const faces = useMemo(() => facesOf(run.cables), [run.cables])
   const held = useMemo(() => heldOf(run, draft), [run, draft])
   const lanes = useMemo(() => lanesAt(draft, tray), [draft, tray])
   const laid = useMemo(
     () => layoutOf(draft, held, cables, tray),
     [draft, held, cables, tray]
   )
-  const sections = useMemo(
-    () =>
-      laid.map((l, i): Section => ({
-        ...l,
-        id: l.lane,
-        name: lanes[i].name,
-        bundled: lanes[i].lay === "round",
-        divider: !!lanes[i].divider,
-      })),
-    [laid, lanes]
-  )
+  const sections = useMemo(() => sectionsOf(laid, lanes), [laid, lanes])
   const lane = lanes.find((l) => l.id === wanted) ?? lanes[0]
   const hand = useMemo(() => byHand(draft, tray), [draft, tray])
   /** Who lies where on this tray now. */
@@ -256,7 +288,7 @@ function LaneEditor({
     [run, start, draft]
   )
   const dirtyNow = useRef(false)
-  dirtyNow.current = dirty
+  dirtyNow.current = dirty && !onDone
 
   // Closing takes `lanes` off the address, so the one guard asks for every
   // way out.
@@ -288,8 +320,7 @@ function LaneEditor({
         })
       )
       void qc.invalidateQueries({ queryKey: floorPlanContentsKey(planId) })
-      void qc.invalidateQueries({ queryKey: ["floor-plan-scene"] })
-      void qc.invalidateQueries({ queryKey: ["tray-lane-sets"] })
+      invalidateTrays(qc)
       const n = changed.length
       toast.success(
         n === 1 ? "Lanes saved on 1 tray" : `Lanes saved on ${n} trays`
@@ -481,43 +512,35 @@ function LaneEditor({
   return (
     <div className="flex min-h-0 w-full flex-col gap-4" onKeyDown={keys}>
       <div className="flex min-h-7 items-center gap-2 pr-8">
-        <DialogTitle className="mr-auto truncate">Lanes of {name}</DialogTitle>
+        <DialogTitle className="mr-auto truncate">
+          {onDone ? "Size and lanes" : `Lanes of ${name}`}
+        </DialogTitle>
         {canEdit && (
           <>
             <PictureTip
               rows={START_ROWS}
               note="Start from replaces the lanes you have, and cables moved by hand."
             />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
-                  Start from
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem
-                  onSelect={() => edit((d) => startFrom(d, tray, "data"))}
-                >
-                  Power and data
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => edit((d) => startFrom(d, tray, "fiber"))}
-                >
-                  Power, copper, fiber
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setCopying(true)}>
-                  Lanes of another run…
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!draft.lanes.length}
-                  onSelect={() => edit((d) => startFrom(d, tray, "none"))}
-                >
-                  No lanes
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <StartFromMenu
+              hasLanes={draft.lanes.length > 0}
+              onLanes={(from) => edit((d) => copyLanes(d, from))}
+              onPreset={(kind) => edit((d) => startFrom(d, tray, kind))}
+              onOtherRun={() => setCopying(true)}
+              onSaveType={
+                onDone
+                  ? undefined
+                  : () => {
+                      const t = run.trays.find((x) => x.id === tray)
+                      setSaving({
+                        ...shapeOf(draft, tray),
+                        kind: t?.kind ?? "",
+                        color: t?.color ?? "",
+                        level: t?.level ?? "overhead",
+                        capacity: t?.capacity ?? null,
+                      })
+                    }
+              }
+            />
             <BarTip tip="Undo" shortcut="Ctrl Z">
               <Button
                 variant="outline"
@@ -644,7 +667,8 @@ function LaneEditor({
 
         <div>
           <SectionView
-            label={`${name} from its end`}
+            label={onDone ? "The tray from its end" : `${name} from its end`}
+            caption={onDone ? (s) => `${Math.round(s.width)} mm` : undefined}
             width={width}
             height={side}
             sections={sections}
@@ -689,7 +713,12 @@ function LaneEditor({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-8 border-t border-border pt-4">
+        <div
+          className={cn(
+            "grid gap-8 border-t border-border pt-4",
+            !onDone && "grid-cols-2"
+          )}
+        >
           <div className="grid content-start gap-4">
             {draft.lanes.length > 0 && (
               <>
@@ -793,79 +822,97 @@ function LaneEditor({
             )}
           </div>
 
-          <div className="grid min-w-0 content-start gap-3">
-            <Head
-              title={
-                picked.size
-                  ? `${picked.size} chosen`
-                  : `${count} ${count === 1 ? "cable" : "cables"} in ${draft.lanes.length ? lane.name : name}`
-              }
-              info={
-                canEdit &&
-                draft.lanes.length > 0 && <PictureTip rows={MOVE_ROWS} />
-              }
-              action={
-                canEdit &&
-                draft.lanes.length > 0 && (
-                  <MoveMenu
-                    places={places}
-                    disabled={!picked.size}
-                    onMove={(to) => drop([...picked], to)}
-                    onAutomatic={automatic}
-                  />
-                )
-              }
-            />
-            <CableList
-              groups={groups}
-              picked={picked}
-              hot={hot}
-              readOnly={!canEdit || !draft.lanes.length}
-              empty="No cables here."
-              onPick={pick}
-              onHot={point}
-              onRename={(n, text) =>
-                edit((d) => nameBundle(d, held, lane.id, n, text))
-              }
-            />
-          </div>
+          {!onDone && (
+            <div className="grid min-w-0 content-start gap-3">
+              <Head
+                title={
+                  picked.size
+                    ? `${picked.size} chosen`
+                    : `${count} ${count === 1 ? "cable" : "cables"} in ${draft.lanes.length ? lane.name : name}`
+                }
+                info={
+                  canEdit &&
+                  draft.lanes.length > 0 && <PictureTip rows={MOVE_ROWS} />
+                }
+                action={
+                  canEdit &&
+                  draft.lanes.length > 0 && (
+                    <MoveMenu
+                      places={places}
+                      disabled={!picked.size}
+                      onMove={(to) => drop([...picked], to)}
+                      onAutomatic={automatic}
+                    />
+                  )
+                }
+              />
+              <CableList
+                groups={groups}
+                picked={picked}
+                hot={hot}
+                readOnly={!canEdit || !draft.lanes.length}
+                empty="No cables here."
+                onPick={pick}
+                onHot={point}
+                onRename={(n, text) =>
+                  edit((d) => nameBundle(d, held, lane.id, n, text))
+                }
+              />
+            </div>
+          )}
         </div>
       </div>
-      {canEdit && (
-        <div className="flex items-center gap-2 border-t border-border pt-4">
-          <p
-            className="mr-auto truncate text-[13px] text-muted-foreground"
-            aria-live="polite"
-          >
-            {outdated
-              ? "These trays were changed since you opened them."
-              : dirty && changed.length > 0
-                ? `Changes ${changed.length} ${changed.length === 1 ? "tray" : "trays"}`
-                : ""}
-          </p>
-          {outdated ? (
-            <Button variant="outline" onClick={onReload}>
-              Load them again
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              disabled={!dirty}
-              onClick={() => {
-                edit(() => start)
-                setPicked(nobody)
-              }}
-            >
-              Reset
-            </Button>
-          )}
+      {onDone ? (
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
           <Button
-            disabled={!dirty || save.isPending || outdated}
-            onClick={() => save.mutate()}
+            onClick={() => {
+              onDone(shapeOf(draft, tray))
+              onClose()
+            }}
           >
-            {save.isPending ? "Saving…" : "Save"}
+            Done
           </Button>
         </div>
+      ) : (
+        canEdit && (
+          <div className="flex items-center gap-2 border-t border-border pt-4">
+            <p
+              className="mr-auto truncate text-[13px] text-muted-foreground"
+              aria-live="polite"
+            >
+              {outdated
+                ? "These trays were changed since you opened them."
+                : dirty && changed.length > 0
+                  ? `Changes ${changed.length} ${changed.length === 1 ? "tray" : "trays"}`
+                  : ""}
+            </p>
+            {outdated ? (
+              <Button variant="outline" onClick={onReload}>
+                Load them again
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={!dirty}
+                onClick={() => {
+                  edit(() => start)
+                  setPicked(nobody)
+                }}
+              >
+                Reset
+              </Button>
+            )}
+            <Button
+              disabled={!dirty || save.isPending || outdated}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        )
       )}
 
       <CopyLanesDialog
@@ -874,6 +921,7 @@ function LaneEditor({
         onOpenChange={setCopying}
         onCopy={(from) => edit((d) => copyLanes(d, from))}
       />
+      <SaveTrayTypeDialog values={saving} onClose={() => setSaving(null)} />
       <LeaveGuardDialog
         blocker={leave}
         description="These lanes have unsaved changes."

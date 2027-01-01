@@ -118,6 +118,7 @@ export const CUSTOMIZABLE_MODELS: { value: string; label: string }[] = [
   { value: "routetarget", label: "Route targets" },
   { value: "cable", label: "Cables" },
   { value: "cabletype", label: "Cable types" },
+  { value: "traytype", label: "Tray types" },
   { value: "macaddress", label: "MAC addresses" },
 ]
 

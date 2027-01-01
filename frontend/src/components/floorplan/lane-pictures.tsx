@@ -103,6 +103,15 @@ const ARROW = "fill-none stroke-foreground"
 
 export const START_ROWS: readonly PictureRow[] = [
   {
+    label: "Tray types",
+    text: "The lanes of a type you set up before.",
+    picture: (
+      <Picture>
+        <Tray borders={[31, 64]} />
+      </Picture>
+    ),
+  },
+  {
     label: "Power and data",
     text: "Two lanes: power by itself, all the rest in round bundles.",
     picture: (
@@ -308,5 +317,103 @@ export const MOVE_ROWS: readonly PictureRow[] = [
         />
       </Picture>
     ),
+  },
+]
+
+/** A rack in a room from the side, with a tray at one of the levels. */
+function Room({ at }: { at: "overhead" | "underfloor" | "floor" }) {
+  const y = { overhead: 9, underfloor: 42, floor: 31 }[at]
+  return (
+    <Picture>
+      <g className="stroke-muted-foreground" fill="none" strokeWidth={1.5}>
+        <path d="M4 3H84M4 47H84" />
+        <path d="M4 36H84" strokeDasharray="5 2" />
+        <rect x={10} y={16} width={16} height={20} rx={1} />
+        <path d="M10 21H26M10 26H26M10 31H26" strokeWidth={1} />
+      </g>
+      <path
+        d={`M34 ${y}H80`}
+        strokeWidth={5}
+        strokeLinecap="round"
+        className="stroke-primary"
+      />
+    </Picture>
+  )
+}
+
+export const LEVEL_ROWS: readonly PictureRow[] = [
+  {
+    label: "Overhead",
+    text: "Above the racks, under the ceiling.",
+    picture: <Room at="overhead" />,
+  },
+  {
+    label: "Underfloor",
+    text: "Under the raised floor.",
+    picture: <Room at="underfloor" />,
+  },
+  {
+    label: "Floor level",
+    text: "On the floor itself.",
+    picture: <Room at="floor" />,
+  },
+]
+
+export const LANES_ROWS: readonly PictureRow[] = [
+  {
+    label: "With lanes",
+    text: "A tray of this type gets these lanes, and so does the run it is in.",
+    picture: (
+      <Picture>
+        <Dots at={row(8, 3, 3.5)} kind="power" />
+        <Dots at={[...tied(44, 2.5), ...tied(64, 2.5)]} kind="copper" />
+        <Tray borders={[31]} />
+      </Picture>
+    ),
+  },
+  {
+    label: "Without",
+    text: "The run keeps the lanes it has.",
+    picture: (
+      <Picture>
+        <Tray />
+      </Picture>
+    ),
+  },
+]
+
+/** Two sites, each with a new tray; a filled one gets this type. */
+function Sites({ one, two }: { one: boolean; two: boolean }) {
+  const on = (yes: boolean) =>
+    yes ? "stroke-primary" : "stroke-zinc-300 dark:stroke-zinc-600"
+  return (
+    <Picture>
+      <g
+        className="stroke-muted-foreground"
+        fill="none"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      >
+        <path d="M6 44V16L22 7L38 16V44Z" />
+        <path d="M50 44V16L66 7L82 16V44Z" />
+      </g>
+      <g strokeWidth={6} strokeLinecap="round">
+        <path d="M14 30H30" className={on(one)} />
+        <path d="M58 30H74" className={on(two)} />
+      </g>
+    </Picture>
+  )
+}
+
+export const DEFAULT_ROWS: readonly PictureRow[] = [
+  {
+    label: "For all sites",
+    text: "A new tray gets this type, at each site without a default of its own.",
+    picture: <Sites one two />,
+  },
+  {
+    label: "For one site",
+    text: "Only new trays at that site get it.",
+    picture: <Sites one two={false} />,
   },
 ]

@@ -191,6 +191,8 @@ export interface FloorPlanSearch {
   /** A room, location or area opened and zoomed onto on arrival (a room's
    * Floor plan tab, "Open in floor plan"). */
   area?: string
+  /** A cable tray chosen and zoomed onto on arrival ("Show on plan"). */
+  tray?: string
   /** A device to place on the plan, from its form, and how it is mounted. */
   place?: string
   mounting?: FloorTileMount
@@ -238,6 +240,7 @@ export function FloorPlanEditor({
     viz: vizParam,
     tile: tileParam,
     area: areaParam,
+    tray: trayParam,
   } = search
   const view3d = vizParam === "3d"
 
@@ -317,9 +320,9 @@ export function FloorPlanEditor({
   >(null)
   // A tray the cable panel lit, cleared with the panel.
   const [panelTray, setPanelTray] = useState<string | null>(null)
-  // What the 3D room flies to next: a cable's run or a tile.
+  // What the 3D room flies to next: a cable's run, a tile or a tray.
   const [focus3d, setFocus3d] = useState<{
-    kind: "cable" | "tile"
+    kind: "cable" | "tile" | "tray"
     id: string
     n: number
   } | null>(null)
@@ -837,10 +840,10 @@ export function FloorPlanEditor({
   // when it opens or closes - unless the page arrived focused on a tile or
   // a trace, which keeps its framing.
   useEffect(() => {
-    if (tileParam || traceParam || areaParam) return
+    if (tileParam || traceParam || areaParam || trayParam) return
     const frame = requestAnimationFrame(() => canvasApi.current?.fit())
     return () => cancelAnimationFrame(frame)
-  }, [racksOpen, tileParam, traceParam, areaParam])
+  }, [racksOpen, tileParam, traceParam, areaParam, trayParam])
 
   // ?area=<id> → open it (its room in the map panel) and frame it, once the
   // areas have landed.
@@ -859,6 +862,21 @@ export function FloorPlanEditor({
       ])
     )
   }, [areaParam, ed.shapes, plan])
+
+  // ?tray=<id> → choose it and frame it, once the trays have landed.
+  const trayFocusedRef = useRef<string | null>(null)
+  const chooseTray = ed.setSelectedTrayId
+  useEffect(() => {
+    if (!trayParam || trayFocusedRef.current === trayParam) return
+    const tray = trays.find((t) => t.id === trayParam)
+    if (!tray) return
+    trayFocusedRef.current = trayParam
+    chooseTray(tray.id)
+    if (view3d)
+      setFocus3d((f) => ({ kind: "tray", id: tray.id, n: (f?.n ?? 0) + 1 }))
+    else
+      requestAnimationFrame(() => canvasApi.current?.focusPoints(tray.points))
+  }, [trayParam, trays, view3d, chooseTray])
 
   // ?trace=<cableId> → highlight that cable + fit the view to its route, so a
   // "trace on map" link from a cable/rack lands on the run without any clicks.

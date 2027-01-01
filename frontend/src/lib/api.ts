@@ -15,6 +15,7 @@ import {
   noteView,
   viewFor,
 } from "./change-set-request"
+import type { Lane } from "@/components/floorplan/tray-lanes"
 // The faceplate doc types live beside their algorithms in faceplate-layout.ts.
 import type { RackMountBlock, RackMountInfo } from "./rack-mount"
 import type {
@@ -5969,6 +5970,75 @@ export interface CableTypePart {
   color: string
   /** "blue" for a hex. */
   color_name: string
+}
+
+/** A lane of a tray type: components/floorplan/tray-lanes.ts has its parts. */
+export interface TrayType {
+  id: string
+  numid: number | null
+  name: string
+  kind: string
+  color: string
+  level: TrayLevel
+  level_display: string
+  width_mm: number | null
+  side_height_mm: number | null
+  capacity: number | null
+  /** From left to right; none when the type says nothing about them. */
+  lanes: Lane[]
+  /** What a new tray gets: of its site, or of every site without its own. */
+  is_default: boolean
+  description: string
+  tray_count: number
+  owning_site?: { id: string; name: string } | null
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export type TrayTypeWritePayload = Partial<
+  Pick<
+    TrayType,
+    | "kind"
+    | "color"
+    | "level"
+    | "width_mm"
+    | "side_height_mm"
+    | "capacity"
+    | "lanes"
+    | "is_default"
+    | "description"
+    | "custom_fields"
+  >
+> & { name: string; owning_site_id?: string | null; tag_ids?: number[] }
+
+/** What of a tray a type gives; `cables`: some put in a lane by hand lose it. */
+export type TrayTypeField =
+  | "kind"
+  | "color"
+  | "level"
+  | "width_mm"
+  | "side_height_mm"
+  | "capacity"
+  | "lanes"
+  | "cables"
+
+/** `POST tray-types/<id>/apply/`. */
+export interface TrayTypeUse {
+  trays: {
+    id: string
+    name: string
+    floor_plan: { id: string; name: string } | null
+    /** What differs from the type. */
+    changes: TrayTypeField[]
+    /** What of that was changed on the tray since it got the type. */
+    by_hand: TrayTypeField[]
+    may_change: boolean
+  }[]
+  changed: number
+  hidden_tray_count: number
 }
 
 export interface CableType {
@@ -17955,6 +18025,9 @@ export interface FloorPlanTray {
   elevation_mm: number | null
   /** How many cables the run holds; null when no limit is known. */
   capacity?: number | null
+  width_mm?: number | null
+  side_height_mm?: number | null
+  tray_type?: { id: string; name: string } | null
   description: string
   /** The cables in it the reader may view. */
   cables: TrayCableMini[]
@@ -17962,6 +18035,47 @@ export interface FloorPlanTray {
   hidden_cable_count: number
   created_at: string
   updated_at: string
+}
+
+/** A row of `GET floor-plan-trays/?view=table`. */
+export interface CableTrayRow {
+  id: string
+  name: string
+  kind: string
+  color: string
+  tray_type: { id: string; name: string } | null
+  /** Null: a plan the reader may not view. */
+  floor_plan: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  level: TrayLevel
+  level_display: string
+  elevation_mm: number | null
+  width_mm: number | null
+  side_height_mm: number | null
+  capacity: number | null
+  lane_names: string[]
+  cable_count: number
+  hidden_cable_count: number
+  description: string
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+/** `GET floor-plan-trays/<id>/`. */
+export type CableTray = CableTrayRow &
+  Pick<FloorPlanTray, "points" | "cables"> & {
+    /** What was changed on it since it got its type. */
+    type_changes: TrayTypeField[]
+  }
+
+/** `GET floor-plan-trays/fill/`. */
+export interface TrayFill {
+  id: string
+  /** Of the fullest lane. */
+  full_percent: number
+  too_full: boolean
+  lanes: { id: string | null; name: string; full_percent: number }[]
 }
 
 export interface RaisedFloorArea {
@@ -18318,6 +18432,8 @@ export interface BulkTrayCreate {
   kind?: string
   color?: string
   capacity?: number | null
+  /** Left out: the default type. Null: none. */
+  tray_type_id?: string | null
   description?: string
   cable_ids?: string[]
 }
@@ -18396,6 +18512,12 @@ export interface FloorPlanTrayWritePayload {
   level?: TrayLevel
   elevation_mm?: number | null
   capacity?: number | null
+  width_mm?: number | null
+  side_height_mm?: number | null
+  /** In the draft of a plan; `tray_type_id` is what is sent. */
+  tray_type?: { id: string; name: string } | null
+  tray_type_id?: string | null
+  replace_lanes?: boolean
   description?: string
   cable_ids?: string[]
 }

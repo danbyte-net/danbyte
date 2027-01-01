@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type * as Api from "@/lib/api"
 import { ApiError } from "@/lib/api"
 
-import { LaneEditorDialog } from "./lane-editor"
+import { LaneEditorDialog, TypeLanesDialog } from "./lane-editor"
 
 // A tray's lanes over the plan: cables go to another bundle or lane by drag
 // or from the list, every edit can be undone, Save is one PUT.
@@ -31,6 +31,13 @@ vi.mock("sonner", () => ({ toast: { success, info, error: vi.fn() } }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
   useBlocker: () => ({ status: "idle" }),
+  useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
+  useRouterState: ({ select }: { select: (s: object) => unknown }) =>
+    select({ location: { search: {}, pathname: "/" } }),
+}))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({ canDo: () => true, siteSeparation: false }),
 }))
 
 class ResizeObserverStub {
@@ -111,6 +118,14 @@ const RUN = {
   version: "v1",
 }
 
+const TYPE = {
+  id: "t1",
+  name: "Overhead basket 300",
+  width_mm: 300,
+  side_height_mm: 60,
+  lanes: [lane("l1", "Mains", {}), lane("l2", "Fibre", {})],
+}
+
 const onClose = vi.fn()
 const onSaved = vi.fn()
 async function open(canEdit = true) {
@@ -166,7 +181,11 @@ beforeEach(() => {
               })),
             }
           : RUN
-        : { count: 0, next: null, previous: null, results: [] }
+        : path.startsWith("/api/tray-types/")
+          ? init?.method === "POST"
+            ? { id: "new", name: "Basket" }
+            : { count: 1, next: null, previous: null, results: [TYPE] }
+          : { count: 0, next: null, previous: null, results: [] }
     )
   )
 })
@@ -306,6 +325,81 @@ describe("the lane editor", () => {
     expect(
       text.closest("[data-slot=hover-card-content]")?.querySelectorAll("svg")
     ).toHaveLength(3)
+  })
+
+  const startFrom = async (name: string) => {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Start from" }), {
+      key: "Enter",
+    })
+    fireEvent.click(await screen.findByRole("menuitem", { name }))
+  }
+
+  it("starts from the lanes of a tray type", async () => {
+    await open()
+    await startFrom("Overhead basket 300")
+    expect(screen.getByRole("button", { name: /^Mains/ })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^Fibre/ })).toBeTruthy()
+    press("Save")
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const [put] = puts()
+    expect(put.body.lanes.map((l: { name: string }) => l.name)).toEqual([
+      "Mains",
+      "Fibre",
+    ])
+  })
+
+  it("saves the lanes of a tray as a tray type, without its cables", async () => {
+    await open()
+    await startFrom("Save as tray type…")
+    const dialog = await screen.findByRole("dialog", {
+      name: "Save as tray type",
+    })
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), {
+      target: { value: "Basket" },
+    })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Created Basket"))
+    const post = apiMock.mock.calls.find(
+      ([path, init]) =>
+        path.startsWith("/api/tray-types/") && init?.method === "POST"
+    )
+    const body = JSON.parse(String(post?.[1]?.body))
+    expect(body).toMatchObject({
+      name: "Basket",
+      width_mm: 200,
+      side_height_mm: 80,
+    })
+    expect(
+      body.lanes.map((l: { name: string; bundles: unknown[] }) => [
+        l.name,
+        l.bundles,
+      ])
+    ).toEqual([
+      ["Power", []],
+      ["Data", []],
+    ])
+    expect(puts()).toHaveLength(0)
+  })
+
+  it("edits the lanes of a tray type without writing anything", async () => {
+    const onDone = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TypeLanesDialog
+          shape={{ lanes: [], width_mm: null, side_height_mm: null }}
+          onClose={onClose}
+          onDone={onDone}
+        />
+      </QueryClientProvider>
+    )
+    press("Add lane")
+    press("Done")
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onDone.mock.calls[0][0].lanes.length).toBeGreaterThan(0)
+    expect(onClose).toHaveBeenCalled()
+    expect(apiMock.mock.calls.filter(([, init]) => init?.method)).toHaveLength(
+      0
+    )
   })
 
   it("only shows the lanes to who may not change trays", async () => {

@@ -56,6 +56,8 @@ export function PlanDialogs({
     <>
       <TrayNameDialog
         points={namingPoints}
+        planId={plan.id}
+        site={plan.site?.id}
         onCancel={() => setNamingPoints(null)}
         onCreate={(payload) => {
           createTray(payload)
