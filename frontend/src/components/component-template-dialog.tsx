@@ -128,6 +128,7 @@ export type AnyTemplate = ComponentTemplateBase &
   Partial<{
     label: string
     position: string
+    group: string
     default_module_type: { id: string; name: string } | null
     /** Part numbers of the module types that fit the bay. */
     suggested_modules: string[]
@@ -256,6 +257,7 @@ export function ComponentTemplateDialog({
   // an optional module type pre-seated into the bay on device create / sync.
   const [bayLabel, setBayLabel] = useState("")
   const [bayPosition, setBayPosition] = useState("")
+  const [bayGroup, setBayGroup] = useState("")
   const [defaultModuleTypeId, setDefaultModuleTypeId] = useState<string | null>(
     null
   )
@@ -313,6 +315,7 @@ export function ComponentTemplateDialog({
     )
     setBayLabel(template?.label ?? "")
     setBayPosition(template?.position ?? "")
+    setBayGroup(template?.group ?? "")
     setDefaultModuleTypeId(template?.default_module_type?.id ?? null)
     setSuggestedModules((template?.suggested_modules ?? []).join(", "))
     setManufacturerId(template?.manufacturer?.id ?? null)
@@ -432,6 +435,7 @@ export function ComponentTemplateDialog({
       } else if (kind === "module-bay") {
         payload.label = bayLabel.trim()
         payload.position = bayPosition.trim()
+        payload.group = bayGroup.trim()
         payload.default_module_type_id = defaultModuleTypeId
         payload.suggested_modules = suggestedModules
           .split(",")
@@ -741,6 +745,14 @@ export function ComponentTemplateDialog({
                 placeholder="1"
                 hint="What {module} resolves to in installed port names"
                 error={fieldErrors.position}
+              />
+              <FormText
+                label="Group"
+                value={bayGroup}
+                onChange={setBayGroup}
+                placeholder="String 1"
+                info="For the batteries of a UPS: the bays of one battery string have the same group, and the string counts when all of them have a battery."
+                error={fieldErrors.group}
               />
               <FormCombobox
                 label="Default module"

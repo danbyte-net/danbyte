@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import { RackMountFields } from "@/components/rack-mount-fields"
 import { CameraLensFields } from "@/components/camera-lens-fields"
 import { lensDrafts, lensPayload } from "@/lib/camera-lenses"
+import { deviceUpsDraft, deviceUpsPayload } from "@/lib/ups"
+import { DeviceUpsFields } from "@/components/ups-type-fields"
 import { rackMountDraft, rackMountPayload } from "@/lib/rack-mount"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -159,6 +161,7 @@ export function DeviceTypeForm({
   )
   const [dinRailMm, setDinRailMm] = useState(mmText(src?.din_rail_mm))
   const [lenses, setLenses] = useState(() => lensDrafts(src?.camera))
+  const [ups, setUps] = useState(() => deviceUpsDraft(src?.ups))
   const [rackMount, setRackMount] = useState(() =>
     rackMountDraft(src?.rack_mount)
   )
@@ -201,6 +204,7 @@ export function DeviceTypeForm({
     setDinRailMm(mmText(deviceType.din_rail_mm))
     setRackMount(rackMountDraft(deviceType.rack_mount))
     setLenses(lensDrafts(deviceType.camera))
+    setUps(deviceUpsDraft(deviceType.ups))
     setIo(ioDraft(deviceType.io))
     setTagIds(deviceType.tags.map((t) => t.id))
     setCustomFields(deviceType.custom_fields ?? {})
@@ -249,6 +253,7 @@ export function DeviceTypeForm({
         din_rail_mm: mmOrNull(dinRailMm),
         rack_mount: rackMountPayload(rackMount),
         camera: lensPayload(lenses),
+        ups: deviceUpsPayload(ups),
         io: ioPayload(io),
         tag_ids: tagIds,
         custom_fields: customFields,
@@ -436,6 +441,12 @@ export function DeviceTypeForm({
             value={lenses}
             onChange={setLenses}
             error={fieldErrors.camera}
+          />
+
+          <DeviceUpsFields
+            value={ups}
+            onChange={setUps}
+            error={fieldErrors.ups}
           />
 
           <FormSection title="Notes" card>

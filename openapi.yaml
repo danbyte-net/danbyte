@@ -28182,6 +28182,34 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/devices/{id}/ups/:
+    get:
+      operationId: devices_ups_retrieve
+      description: |-
+        What a UPS or a battery cabinet can do as it is fitted now: its
+        rating, load, battery strings and runtime (api.ups). ``{"ups": null}``
+        for any other device.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/devices/{id}/vulnerabilities/:
     get:
       operationId: devices_vulnerabilities_retrieve
@@ -72623,7 +72651,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       parameters:
       - name: count
         required: false
@@ -72673,7 +72701,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       tags:
       - power-panels
       requestBody:
@@ -72729,7 +72757,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       parameters:
       - in: path
         name: id
@@ -72767,7 +72795,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       parameters:
       - in: path
         name: id
@@ -72804,7 +72832,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       parameters:
       - in: path
         name: id
@@ -72855,7 +72883,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       tags:
       - power-panels
       requestBody:
@@ -72886,7 +72914,7 @@ paths:
       description: |-
         Bulk edit sets site, location and tags; bulk delete keeps a panel that
         still has feeds, unless ``with_feeds`` takes them along too (#313).
-        Filter with ``?site=`` and ``?location=``.
+        Filter with ``?site=``, ``?location=`` and ``?ups=`` (a device).
       tags:
       - power-panels
       requestBody:
@@ -127716,6 +127744,10 @@ components:
         cooling_count:
           type: integer
           readOnly: true
+        has_ups:
+          type: boolean
+          description: Whether its type is a UPS or a battery cabinet (api.ups).
+          readOnly: true
         front_port_count:
           type: integer
           readOnly: true
@@ -127801,6 +127833,7 @@ components:
       - floor_pose
       - front_port_count
       - hardware_count
+      - has_ups
       - id
       - image_count
       - install_count
@@ -129971,6 +130004,9 @@ components:
           nullable: true
           description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
             fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
+        ups:
+          nullable: true
+          description: A UPS or a battery cabinet, as its maker rates it (docs/reference/api/device-catalog.md).
         io:
           nullable: true
         io_effective:
@@ -130523,6 +130559,9 @@ components:
           nullable: true
           description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
             fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
+        ups:
+          nullable: true
+          description: A UPS or a battery cabinet, as its maker rates it (docs/reference/api/device-catalog.md).
         io:
           nullable: true
         model_3d_fit:
@@ -142488,6 +142527,17 @@ components:
         asset_tag:
           type: string
           maxLength: 128
+        installed_on:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit was fitted.
+        replace_by:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit is due to be replaced. A battery module with
+            an installed date gets it from its type's life.
         description:
           type: string
           maxLength: 255
@@ -142546,6 +142596,10 @@ components:
           type: string
           description: Value {module} resolves to in installed port names.
           maxLength: 32
+        group:
+          type: string
+          description: Bays that only count together, such as one battery string.
+          maxLength: 64
         description:
           type: string
           maxLength: 255
@@ -142623,6 +142677,10 @@ components:
           type: string
           description: Value {module} resolves to in installed port names.
           maxLength: 32
+        group:
+          type: string
+          description: Bays that only count together, such as one battery string.
+          maxLength: 64
         description:
           type: string
           maxLength: 255
@@ -142663,6 +142721,9 @@ components:
           maxLength: 64
         position:
           type: string
+        group:
+          type: string
+          maxLength: 64
         default_module_type:
           allOf:
           - $ref: '#/components/schemas/ModuleTypeMini'
@@ -142693,6 +142754,9 @@ components:
           maxLength: 64
         position:
           type: string
+        group:
+          type: string
+          maxLength: 64
         default_module_type_id:
           type: string
           format: uuid
@@ -143063,6 +143127,17 @@ components:
         asset_tag:
           type: string
           maxLength: 128
+        installed_on:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit was fitted.
+        replace_by:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit is due to be replaced. A battery module with
+            an installed date gets it from its type's life.
         description:
           type: string
           maxLength: 255
@@ -143126,6 +143201,9 @@ components:
           maximum: 16
           minimum: 1
           description: How many bays the module fills, counting its own.
+        ups:
+          nullable: true
+          description: A UPS's power or battery module, as its maker rates it.
         model_3d:
           type: string
           nullable: true
@@ -143326,6 +143404,9 @@ components:
           maximum: 16
           minimum: 1
           description: How many bays the module fills, counting its own.
+        ups:
+          nullable: true
+          description: A UPS's power or battery module, as its maker rates it.
         model_3d_fit:
           allOf:
           - $ref: '#/components/schemas/Model3dFitEnum'
@@ -158251,6 +158332,9 @@ components:
           nullable: true
           description: 'A camera''s lenses, in degrees: {lenses: [{name, fov_h, fov_v,
             fov_h_tele, fov_v_tele}]}. The tele pair is for a zoom lens.'
+        ups:
+          nullable: true
+          description: A UPS or a battery cabinet, as its maker rates it (docs/reference/api/device-catalog.md).
         io:
           nullable: true
         model_3d_fit:
@@ -161415,6 +161499,10 @@ components:
           type: string
           description: Value {module} resolves to in installed port names.
           maxLength: 32
+        group:
+          type: string
+          description: Bays that only count together, such as one battery string.
+          maxLength: 64
         description:
           type: string
           maxLength: 255
@@ -161445,6 +161533,9 @@ components:
           maxLength: 64
         position:
           type: string
+        group:
+          type: string
+          maxLength: 64
         default_module_type_id:
           type: string
           format: uuid
@@ -161595,6 +161686,17 @@ components:
         asset_tag:
           type: string
           maxLength: 128
+        installed_on:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit was fitted.
+        replace_by:
+          type: string
+          format: date
+          nullable: true
+          description: When this unit is due to be replaced. A battery module with
+            an installed date gets it from its type's life.
         description:
           type: string
           maxLength: 255
@@ -161647,6 +161749,9 @@ components:
           maximum: 16
           minimum: 1
           description: How many bays the module fills, counting its own.
+        ups:
+          nullable: true
+          description: A UPS's power or battery module, as its maker rates it.
         model_3d_fit:
           allOf:
           - $ref: '#/components/schemas/Model3dFitEnum'
@@ -163145,6 +163250,11 @@ components:
           format: uuid
           writeOnly: true
         location_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ups_id:
           type: string
           format: uuid
           writeOnly: true
@@ -169923,6 +170033,10 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        ups:
+          type: object
+          additionalProperties: {}
+          readOnly: true
         comments:
           type: string
         feed_count:
@@ -169957,6 +170071,7 @@ components:
       - site
       - tags
       - updated_at
+      - ups
     PowerPanelMini:
       type: object
       description: |-
@@ -170023,6 +170138,11 @@ components:
           format: uuid
           writeOnly: true
         location_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ups_id:
           type: string
           format: uuid
           writeOnly: true

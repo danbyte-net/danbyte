@@ -130,6 +130,8 @@ GATED_RELATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("cooling_feed", "coolingfeed"),
         ("outflow", "coolingoutflow"),
     ),
+    # A panel is its site's; the UPS it is supplied from may stand elsewhere.
+    "api.powerpanel": (("ups", "device"),),
 }
 
 #: Gated relations a row's own text names (``str(coverage)`` is "contract →

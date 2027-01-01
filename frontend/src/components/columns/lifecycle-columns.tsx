@@ -8,6 +8,7 @@ import type {
   LifecycleRow,
   LifecycleSource,
   LifecycleWindow,
+  ModuleDueStatus,
 } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
@@ -32,6 +33,16 @@ export const SOURCE_LABELS: Record<LifecycleSource, string> = {
   os: "OS",
   coverage: "Coverage",
   software: "Software",
+  module: "Module",
+}
+
+const DUE: Record<
+  ModuleDueStatus,
+  { label: string; variant: "success" | "warning" | "destructive" }
+> = {
+  fitted: { label: "Not due", variant: "success" },
+  due_soon: { label: "Replace soon", variant: "warning" },
+  due: { label: "Replacement due", variant: "destructive" },
 }
 
 export const WINDOW_ORDER: LifecycleWindow[] = [
@@ -86,6 +97,7 @@ const KIND_LABELS: Record<LifecycleRow["object"]["kind"], string> = {
 
 /** The row's status in its source's words. */
 export function lifecycleStatusLabel(r: LifecycleRow): string {
+  if (r.source === "module") return DUE[r.status as ModuleDueStatus].label
   return r.source === "coverage"
     ? COVERAGE_LABELS[r.status as CoverageStatus]
     : EOL_LABELS[r.status as EolStatus]
@@ -100,6 +112,10 @@ export function daysLeftSortValue(r: LifecycleRow): number {
 }
 
 function StatusPill({ row }: { row: LifecycleRow }) {
+  if (row.source === "module") {
+    const due = DUE[row.status as ModuleDueStatus]
+    return <Badge variant={due.variant}>{due.label}</Badge>
+  }
   return row.source === "coverage" ? (
     <CoverageBadge status={row.status as CoverageStatus} />
   ) : (
@@ -115,6 +131,15 @@ function ItemCell({ row }: { row: LifecycleRow }) {
       <Link to="/device-types/$id" params={{ id: item.id }} className="link">
         {item.name}
       </Link>
+    )
+  if (item.type === "moduletype" && item.id)
+    return (
+      <span>
+        <Link to="/module-types/$id" params={{ id: item.id }} className="link">
+          {item.name}
+        </Link>{" "}
+        <span className="text-muted-foreground">in {item.bay}</span>
+      </span>
     )
   if (item.type === "platform" && item.id)
     return (

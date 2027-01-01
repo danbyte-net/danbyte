@@ -803,6 +803,12 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Channels of a PLC module: digital and analog inputs and "
                   "outputs, and their voltage.",
     )
+    # A UPS or a battery cabinet, and what its maker says about it (api.ups).
+    ups = models.JSONField(
+        "UPS", null=True, blank=True, default=None,
+        help_text="A UPS's rating, battery and runtime table, or a battery "
+                  "cabinet's battery.",
+    )
     # How it sits on a rack's rails (api.rack_mount, the export spec §8):
     # {ears, positions: {front|mid|rear: mm}, default, rails}. Null = not
     # recorded: ears in front, flush with the faceplate.
@@ -1162,6 +1168,10 @@ class ModuleBayTemplate(_ComponentTemplate):
         max_length=32, blank=True, default="",
         help_text="Value {module} resolves to in installed port names (e.g. 1).",
     )
+    group = models.CharField(
+        max_length=64, blank=True, default="", db_default="",
+        help_text="Bays that only count together, such as one battery string.",
+    )
     default_module_type = models.ForeignKey(
         "ModuleType", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="default_in_bay_templates",
@@ -1297,6 +1307,12 @@ class ModuleType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
     bay_width = models.PositiveSmallIntegerField(
         default=1, db_default=1, validators=[MinValueValidator(1), MaxValueValidator(16)],
         help_text="How many bays the module fills, counting its own.",
+    )
+    # A power or battery module of a UPS (api.ups).
+    ups = models.JSONField(
+        "UPS", null=True, blank=True, default=None,
+        help_text="A UPS power module's rating, or a battery module's energy "
+                  "and life.",
     )
     # As DeviceType.pack_state (api.model_pack_update).
     pack_state = models.JSONField(
@@ -1846,7 +1862,7 @@ def materialize_device_components(device) -> dict[str, int]:
 
     have = _names(device.module_bays)
     made = [
-        ModuleBay(device=device, name=n, label=t.label, position=t.position,
+        ModuleBay(device=device, name=n, label=t.label, position=t.position, group=t.group,
                   description=t.description)
         for t in templates("module_bay_templates")
         if (n := render_component_name(t.name, pos)) not in have
@@ -5765,6 +5781,10 @@ class ModuleBay(TimestampedModel, CustomFieldsMixin, TaggableMixin):
         max_length=32, blank=True, default="",
         help_text="Value {module} resolves to in installed port names.",
     )
+    group = models.CharField(
+        max_length=64, blank=True, default="", db_default="",
+        help_text="Bays that only count together, such as one battery string.",
+    )
     description = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
@@ -5799,6 +5819,14 @@ class Module(TimestampedModel, CustomFieldsMixin, TaggableMixin):
     )
     serial_number = models.CharField(max_length=255, blank=True, default="")
     asset_tag = models.CharField(max_length=128, blank=True, default="")
+    installed_on = models.DateField(
+        null=True, blank=True, help_text="When this unit was fitted.",
+    )
+    replace_by = models.DateField(
+        null=True, blank=True,
+        help_text="When this unit is due to be replaced. A battery module with "
+                  "an installed date gets it from its type's life.",
+    )
     description = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
@@ -10534,6 +10562,11 @@ class PowerPanel(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         "Location", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="power_panels",
         help_text="Where in the site the panel is (building / floor / room).",
+    )
+    ups = models.ForeignKey(
+        Device, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="supplied_panels",
+        help_text="The UPS the panel is supplied from.",
     )
     name = models.CharField(max_length=128)
     comments = models.TextField(blank=True, default="")

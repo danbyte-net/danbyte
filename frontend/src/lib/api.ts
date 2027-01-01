@@ -2358,6 +2358,8 @@ export interface DeviceType extends LifecycleInfo {
   rack_mount?: RackMountBlock | null
   /** A camera's lenses; null = none of its own. */
   camera?: DeviceTypeCamera | null
+  /** A UPS's or battery cabinet's figures; null = it is neither. */
+  ups?: DeviceTypeUps | null
   /** A PLC module's channels (#570); null = none of its own. */
   io?: StationIo | null
   /** Its own channels, else its model pack's, with the printed summary. */
@@ -2459,6 +2461,8 @@ export interface DeviceTypeWritePayload {
   din_rail_mm?: number | null
   rack_mount?: RackMountBlock | null
   camera?: DeviceTypeCamera | null
+  /** A UPS's or battery cabinet's figures; null = it is neither. */
+  ups?: DeviceTypeUps | null
   io?: StationIo | null
   release_date?: string | null
   end_of_sale?: string | null
@@ -2940,6 +2944,8 @@ export interface Device {
   power_count: number
   /** Cooling intakes + outflows (#434); detail only. */
   cooling_count?: number
+  /** Its type is a UPS or a battery cabinet (detail only). */
+  has_ups?: boolean
   /** Detail payload only; 0 on the list. */
   front_port_count?: number
   rear_port_count?: number
@@ -4597,6 +4603,8 @@ export interface InstalledModuleMini {
   /** Its lifecycle and health; drives its status LEDs. */
   status: StatusMini | null
   serial_number: string
+  installed_on?: string | null
+  replace_by?: string | null
 }
 
 export interface FacePorts {
@@ -5328,6 +5336,8 @@ export interface ModuleType {
   cooling_method?: string
   /** How many bays it fills, counting its own. */
   bay_width?: number
+  /** A UPS's power or battery module; null = neither. */
+  ups?: ModuleTypeUps | null
   /** Its 3D model's download URL, posed at a chassis' `bay:` anchor. */
   model_3d?: string | null
   model_3d_fit?: Model3DFit
@@ -5360,6 +5370,7 @@ export interface ModuleTypeWritePayload {
   manufacturer_id?: string | null
   part_number?: string
   bay_width?: number
+  ups?: ModuleTypeUps | null
   cooling_method?: string
   description?: string
   tag_ids?: number[]
@@ -5871,6 +5882,8 @@ export interface ModuleBayRow {
   name: string
   label?: string
   position: string
+  /** Bays that only count together, such as a battery string. */
+  group?: string
   description: string
   /** Installed module, or null when the bay is empty. */
   module: InstalledModuleMini | null
@@ -5893,6 +5906,8 @@ export interface ModuleWritePayload {
   module_type_id: string
   status_id?: string | null
   serial_number?: string
+  installed_on?: string | null
+  replace_by?: string | null
   description?: string
   /** Take over same-named components the device already has. */
   adopt_components?: boolean
@@ -14909,7 +14924,10 @@ export interface DeviceCoverage {
 
 /** Where a lifecycle row's end comes from. `software` is installed
  * software: one row per install. */
-export type LifecycleSource = "hardware" | "os" | "coverage" | "software"
+export type LifecycleSource =
+  "hardware" | "os" | "coverage" | "software" | "module"
+/** A fitted module with a date to be replaced by. */
+export type ModuleDueStatus = "fitted" | "due_soon" | "due"
 /** The fixed bucket of a row's end, the same scale for every source. */
 export type LifecycleWindow = "past" | "d90" | "d180" | "y1" | "later" | "none"
 
@@ -14921,7 +14939,12 @@ export interface LifecycleRow {
    * you may not view it) or the warranty; null when nothing covers it. */
   item: {
     type:
-      "devicetype" | "platform" | "supportcontract" | "warranty" | "application"
+      | "devicetype"
+      | "platform"
+      | "supportcontract"
+      | "warranty"
+      | "application"
+      | "moduletype"
     id: string | null
     name: string
     /** OS and software rows: "entered" or the end-of-life source. */
@@ -14930,9 +14953,11 @@ export interface LifecycleRow {
     application?: string
     version?: string
     install?: string
+    /** Module rows: the bay it is in. */
+    bay?: string
   } | null
   /** Hardware and OS: an EolStatus; coverage: a CoverageStatus. */
-  status: EolStatus | CoverageStatus
+  status: EolStatus | CoverageStatus | ModuleDueStatus
   start: string | null
   end: string | null
   /** Negative once the end has passed; null without a date. */
@@ -15114,6 +15139,8 @@ export interface PowerPanel {
   name: string
   site: SiteOption | null
   location: { id: string; name: string } | null
+  /** The UPS it is supplied from; null also when you may not view it. */
+  ups?: { id: string; name: string } | null
   comments: string
   feed_count: number
   tags: Tag[]
@@ -15126,6 +15153,7 @@ export interface PowerPanelWritePayload {
   name: string
   site_id: string
   location_id?: string | null
+  ups_id?: string | null
   comments?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
@@ -17205,6 +17233,74 @@ export interface CameraDoc {
   fit?: "auto" | "native"
   joints: CameraJoint[]
   lenses: CameraLens[]
+}
+
+/** A battery as its maker rates it (api/ups.py). */
+export interface UpsBattery {
+  wh?: number
+  chemistry?: string
+  life_years?: number
+}
+
+/** The maker's runtime for one number of battery strings: `[kW, minutes]`. */
+export interface UpsRuntime {
+  strings: number
+  points: [number, number][]
+}
+
+export interface DeviceTypeUps {
+  kind: "ups" | "battery"
+  kw?: number
+  kva?: number
+  phases_in?: number
+  phases_out?: number
+  voltage_in?: string
+  voltage_out?: string
+  efficiency_pct?: number
+  /** A built-in battery, not one in a module bay. */
+  battery?: UpsBattery
+  runtime?: UpsRuntime[]
+}
+
+export interface ModuleTypeUps extends UpsBattery {
+  kind: "power" | "battery"
+  kw?: number
+  kva?: number
+}
+
+/** `GET /api/devices/<id>/ups/`: what it can do as it is fitted now. */
+export interface DeviceUps {
+  kind: "ups" | "battery"
+  strings: number
+  /** Null when a battery's energy isn't recorded. */
+  wh: number | null
+  /** Its own batteries first, then each battery cabinet's; `device` is null
+   * for one you may not view. */
+  batteries: {
+    device: { id: string; name: string } | null
+    strings: number
+    wh: number
+    incomplete: { group: string; fitted: number; bays: number }[]
+  }[]
+  /** The first day a battery is due. */
+  replace_by: string | null
+  rated_kw?: number | null
+  frame_kw?: number | null
+  power_modules?: number
+  /** What is left without its largest power module. */
+  one_lost_kw?: number | null
+  load?: {
+    allocated_w: number
+    maximum_w: number
+    devices: number
+    no_draw: number
+    open_feeds: number
+  }
+  load_pct?: number | null
+  runtime?: { minutes: number; at_least: boolean } | null
+  runtime_full?: { minutes: number; at_least: boolean } | null
+  has_table?: boolean
+  panels?: { id: string; name: string }[]
 }
 
 /** A device type's lenses, as its YAML lists them. */

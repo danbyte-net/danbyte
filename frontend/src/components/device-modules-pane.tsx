@@ -35,6 +35,7 @@ import { Section } from "@/components/ui/section"
 import {
   FormCheckbox,
   FormCombobox,
+  FormDate,
   FormStatusSelect,
   FormText,
   useFieldErrors,
@@ -356,6 +357,7 @@ export function invalidateModuleCaches(qc: QueryClient, deviceId: string) {
       typeof x.queryKey[0] === "string" && x.queryKey[0].includes("interface"),
   })
   qc.invalidateQueries({ queryKey: ["device-power-ports", deviceId] })
+  qc.invalidateQueries({ queryKey: ["device-ups"] })
   qc.invalidateQueries({ queryKey: ["device-face-ports", deviceId] })
   qc.invalidateQueries({ queryKey: ["device", deviceId] })
   invalidatePortCounts(qc)
@@ -415,6 +417,8 @@ export interface SeatedModule {
   module_type: { id: string; name: string }
   status?: { id: string } | null
   serial_number: string
+  installed_on?: string | null
+  replace_by?: string | null
 }
 
 /** Install a module into a bay. Exported so the 2D photo faceplate and the 3D
@@ -450,6 +454,8 @@ export function InstallModuleDialog({
   const [moduleTypeId, setModuleTypeId] = useState<string | null>(null)
   const [statusId, setStatusId] = useState<string | null>(null)
   const [serial, setSerial] = useState("")
+  const [installedOn, setInstalledOn] = useState("")
+  const [replaceBy, setReplaceBy] = useState("")
   const statuses = useModuleStatuses(!!bay)
   // The server named interfaces a type swap would drop: saving again
   // confirms their removal.
@@ -473,6 +479,8 @@ export function InstallModuleDialog({
     setModuleTypeId(existing?.module_type.id ?? null)
     setStatusId(existing?.status?.id ?? null)
     setSerial(existing?.serial_number ?? "")
+    setInstalledOn(existing?.installed_on ?? "")
+    setReplaceBy(existing?.replace_by ?? "")
     setConfirmRemove(false)
     setAdoptable([])
     setAdopt(false)
@@ -540,7 +548,11 @@ export function InstallModuleDialog({
         const body: Record<string, unknown> = {
           serial_number: serial.trim(),
           status_id: pickedStatus,
+          installed_on: installedOn || null,
         }
+        // Left as it was, it follows the installed date (api/ups.py).
+        if (replaceBy !== (existing.replace_by ?? ""))
+          body.replace_by = replaceBy || null
         if (mode === "replace") body.module_type_id = moduleTypeId
         if (confirmRemove) body.confirm_remove = true
         if (adopt) body.adopt_components = true
@@ -558,6 +570,8 @@ export function InstallModuleDialog({
         module_type_id: moduleTypeId!,
         status_id: pickedStatus,
         serial_number: serial.trim(),
+        installed_on: installedOn || null,
+        replace_by: replaceBy || null,
       }
       if (adopt) payload.adopt_components = true
       return saveObject<InstallResult>({
@@ -704,6 +718,25 @@ export function InstallModuleDialog({
               hint="optional"
               error={fieldErrors.serial_number}
             />
+          )}
+          {!fromStock && (
+            <div className="grid grid-cols-2 gap-3">
+              <FormDate
+                label="Installed"
+                value={installedOn}
+                onChange={setInstalledOn}
+                clearable
+                error={fieldErrors.installed_on}
+              />
+              <FormDate
+                label="Replace by"
+                value={replaceBy}
+                onChange={setReplaceBy}
+                clearable
+                info="Left empty, a battery module gets it from its installed date and the life of its type."
+                error={fieldErrors.replace_by}
+              />
+            </div>
           )}
           {adoptable.length > 0 && (
             <FormCheckbox

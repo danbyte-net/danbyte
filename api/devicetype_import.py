@@ -463,9 +463,12 @@ def import_devicetype_yaml(
     from .cameras import read_yaml as read_camera
 
     camera = read_camera(data.get("camera"), skipped) if "camera" in data else None
+    from .ups import read_yaml as read_ups
+
     dt = DeviceType.objects.create(
         tenant=tenant,
         owning_site=owning_site,
+        ups=read_ups(data.get("ups"), "device", skipped) if "ups" in data else None,
         rack_mount=rack_mount,
         camera=camera,
         name=model,
@@ -620,6 +623,7 @@ def import_devicetype_yaml(
             device_type=dt, name=name_of(r),
             label=str(r.get("label") or "").strip()[:64],
             position=str(r.get("position") or "").strip(),
+            group=str(r.get("group") or "").strip()[:64],
             suggested_modules=bay_modules(r, skipped),
         )
         for r in rows("module-bays") if r.get("name")
@@ -982,15 +986,19 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
         tenant, manufacturer_name, owning_site=owning_site
     )
 
+    from .ups import read_yaml as read_ups
+
+    ups_notes: list[str] = []
     mt = ModuleType.objects.create(
         tenant=tenant,
         name=model,
+        ups=read_ups(data.get("ups"), "module", ups_notes) if "ups" in data else None,
         manufacturer=manufacturer,
         part_number=str(data.get("part_number") or "").strip(),
         description=plain_comments(data),
         owning_site=owning_site,
     )
-    comment_notes = _comment_links(mt, data) if comment_links else []
+    comment_notes = [*ups_notes, *(_comment_links(mt, data) if comment_links else [])]
 
     ifaces = data.get("interfaces")
     ifaces = [r for r in ifaces if isinstance(r, dict)] if isinstance(ifaces, list) else []

@@ -52,7 +52,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Cast, Coalesce, Greatest
+from django.db.models.functions import Cast, Coalesce, Concat, Greatest
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -70,6 +70,7 @@ from .models import (
     Device,
     InstalledSoftware,
     LifecycleEntry,
+    Module,
     SupportContract,
     VirtualMachine,
 )
@@ -77,18 +78,19 @@ from .natural import natural
 from .pagination import StandardResultsSetPagination
 from .views import _get_active_tenant
 
-SOURCES = ("hardware", "os", "coverage", "software")
+SOURCES = ("hardware", "os", "coverage", "software", "module")
 WINDOWS = ("past", "d90", "d180", "y1", "later", "none")
 #: A window's facet value - also its URL param (``/lifecycle?window=90``).
 WINDOW_PARAMS = {"past": "past", "d90": "90", "d180": "180", "y1": "365",
                  "later": "later", "none": "none"}
 SOURCE_LABELS = {"hardware": "Hardware", "os": "OS", "coverage": "Coverage",
-                 "software": "Software"}
+                 "software": "Software", "module": "Module"}
 KIND_LABELS = {"device": "Device", "virtualmachine": "VM"}
 STATUS_LABELS = {
     "supported": "Supported", "ending": "Support ending", "eol": "End of life",
     "unknown": "Unknown", "covered": "Covered", "expiring": "Expiring",
     "expired": "Expired", "none": "Not covered",
+    "fitted": "Not due", "due_soon": "Replace soon", "due": "Replacement due",
 }
 _FAR = 10 ** 9
 
@@ -177,7 +179,7 @@ def annotate(qs, request):
         default=None, output_field=date,
     )
     date_source = Case(
-        When(_is("coverage") | _is("hardware"), then=Value(None)),
+        When(_is("coverage") | _is("hardware") | _is("module"), then=Value(None)),
         When(_e_end__isnull=False, then=Value("entered")),
         When(m_end, then=F("_m_source")),
         When(_e_start__isnull=False, then=Value("entered")),
@@ -208,6 +210,9 @@ def annotate(qs, request):
         When(_is("coverage") & Q(_cov_raw__lt=today), then=Value("expired")),
         When(_is("coverage") & Q(_cov_raw__lte=cov_edge), then=Value("expiring")),
         When(_is("coverage"), then=Value("covered")),
+        When(_is("module") & Q(lc_end__lte=today), then=Value("due")),
+        When(_is("module") & Q(lc_end__lte=eol_edge), then=Value("due_soon")),
+        When(_is("module"), then=Value("fitted")),
         When(lc_end__lte=today, then=Value("eol")),
         When(lc_end__lte=eol_edge, then=Value("ending")),
         When(lc_end__isnull=False, then=Value("supported")),
@@ -410,6 +415,12 @@ def scoped(request, tenant, *, at_working_site: bool = True):
         allowed |= Q(kind="device", source__in=device_sources, device_id__in=devices)
     if vms is not None and "os" in sources:
         allowed |= Q(kind="virtualmachine", source="os", virtual_machine_id__in=vms)
+    if devices is not None and "module" in sources:
+        modules = (rbac.restrict_queryset(Module.objects.filter(device__tenant=tenant), user,
+                                          tenant, "module", "view")
+                   if rbac.has_action(user, tenant, "module", "view") else Module.objects.none())
+        allowed |= Q(source="module", device_id__in=devices, pk__in=modules.values(
+            row=Concat(Value("module:"), Cast("pk", CharField()), output_field=CharField())))
     installs = visible(InstalledSoftware, "installedsoftware")
     if installs is not None and "software" in sources:
         parents = Q(pk__in=[])
@@ -522,6 +533,9 @@ def _rows(request, tenant, page) -> list[dict]:
             item = {"type": "application", "id": str(e.item_id), "name": e.lc_item,
                     "application": e.lc_app_name, "version": e.version,
                     "install": str(e.install_id), "date_source": e.lc_date_source}
+        elif e.source == "module":
+            item = {"type": "moduletype", "id": str(e.item_id), "name": e.lc_item,
+                    "bay": e.version}
         elif e.lc_governed == "warranty":
             item = _WARRANTY
         elif e.lc_governed == "contract":

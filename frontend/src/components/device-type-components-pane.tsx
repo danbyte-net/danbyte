@@ -231,6 +231,16 @@ export const EXTRA_COLUMNS: Record<TemplateKind, ColumnDef<AnyTemplate>[]> = {
         ),
     },
     {
+      id: "group",
+      header: "Group",
+      cell: ({ row }) =>
+        row.original.group ? (
+          <span className="text-xs">{row.original.group}</span>
+        ) : (
+          dash
+        ),
+    },
+    {
       id: "default_module",
       header: "Default module",
       cell: ({ row }) =>

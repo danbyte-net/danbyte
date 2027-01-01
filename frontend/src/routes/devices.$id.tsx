@@ -184,6 +184,7 @@ import {
 import { DeviceConsolePane } from "@/components/device-console-pane"
 import { DevicePowerPane } from "@/components/device-power-pane"
 import { DeviceCoolingPane } from "@/components/device-cooling-pane"
+import { DeviceUpsCard } from "@/components/device-ups-card"
 import { DeviceCoolingPathCard } from "@/components/device-cooling-path-card"
 import { portTint } from "@/components/cable-status-control"
 import {
@@ -1871,6 +1872,7 @@ function DeviceOverview({
       />
       <SoftwareSummaryCard parent={{ kind: "device", id: d.id }} />
       <DeviceProfilesCard host={{ kind: "device", id: d.id }} />
+      {d.has_ups && <DeviceUpsCard deviceId={d.id} />}
       {(d.cooling_count ?? 0) > 0 && <DeviceCoolingPathCard deviceId={d.id} />}
       <KvCard title="Location" rows={locationRows} />
       {stationRows && <KvCard title="Station" rows={stationRows} />}

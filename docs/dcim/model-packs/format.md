@@ -42,6 +42,8 @@ Device types and module types have the keys of the public devicetype-library, an
 | `model3d.up`, `front`, `fit` | Only when the model isn't Y up and front +Z |
 | `module-bays[].modules` | Part numbers that fit the bay, at most 100 {: #suggested-modules } |
 | `module-bays[].label` | What is printed on the slot |
+| `module-bays[].group` | Bays that only count together, such as one [battery string](#ups) |
+| `ups` | [A UPS, a battery cabinet, or their modules](#ups) |
 | `camera` | [The lenses of a camera](#cameras). Only on device types |
 | `width_mm`, `height_mm`, `depth_mm`, `rack_width`, `rack_mount` | See [the YAML Danbyte reads](../../reference/api/device-catalog.md#yaml) |
 | `aux-ports` | `name`, `type`, `description`. Not on module types {: #din-rail-and-aux-ports } |
@@ -119,6 +121,47 @@ else its name.
 ### Serial number {#serial-labels}
 
 `label:serial` is an empty like `label:bay`, on the sticker of a device or a module, with `danbyte_w` and `danbyte_h`. Danbyte prints the serial number there, from the left edge and as large as fits. Leave that part of the sticker empty in the model, and paint fixed text such as `SN:` beside it. Without a serial number, nothing is printed. The numbers show on the device's page, not in the 3D room.
+
+## UPS and batteries {#ups}
+
+A UPS, in its device type's file:
+
+```yaml
+ups:
+  kind: ups
+  kw: 30
+  kva: 30
+  phases_in: 3          # 1 or 3
+  phases_out: 3
+  voltage_in: "400 V"
+  voltage_out: "400 V"
+  efficiency_pct: 97
+  battery:              # only when it is built in
+    { wh: 1100, chemistry: vrla, life_years: 5 }
+  runtime:              # the maker's table: [load in kW, minutes]
+    - { strings: 1, points: [[10, 16], [20, 6], [30, 3.5]] }
+    - { strings: 2, points: [[10, 40], [20, 16], [30, 9]] }
+module-bays:
+  - { name: "Battery 1", group: "String 1" }
+  - { name: "Battery 2", group: "String 1" }
+```
+
+A battery cabinet has `kind: battery` and, when its batteries are built in, `battery`. Its cable to the UPS goes between two `power-ports` of the type `dc-terminal`.
+
+In a module type's file:
+
+```yaml
+ups: { kind: power, kw: 10, kva: 10 }
+```
+
+```yaml
+ups: { kind: battery, wh: 1100, chemistry: vrla, life_years: 5 }
+```
+
+- All but `kind` can be left out. Leave out what the data sheet doesn't say.
+- `chemistry` is `vrla`, `li-ion`, `nimh`, `nizn` or `supercap`.
+- In `runtime`, a higher load can't have more minutes. Each number of strings is there once.
+- Other keys are refused.
 
 ## Cameras {#cameras}
 

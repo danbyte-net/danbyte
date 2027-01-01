@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useState } from "react"
 
@@ -150,6 +150,22 @@ function PanelOverview({ panel: p }: { panel: PowerPanel }) {
       label: "Location",
       value: p.location ? <LocationCell location={p.location} /> : dash,
     },
+    ...(p.ups
+      ? [
+          {
+            label: "Supplied from UPS",
+            value: (
+              <Link
+                to="/devices/$id"
+                params={{ id: p.ups.id }}
+                className="link font-mono"
+              >
+                {p.ups.name}
+              </Link>
+            ),
+          },
+        ]
+      : []),
     { label: "Feeds", value: <span className="num">{p.feed_count}</span> },
   ]
 
