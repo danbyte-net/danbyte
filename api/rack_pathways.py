@@ -37,6 +37,10 @@ SUBKIND_CHOICES = [("finger", "Finger"), ("d-ring", "D-ring"), ("channel", "Chan
 SIDE_CHOICES = [("left", "Left"), ("right", "Right")]
 FACE_CHOICES = [("front", "Front"), ("rear", "Rear"), ("full", "Full depth")]
 SURFACE_CHOICES = [("top", "Roof"), ("bottom", "Floor"), ("side", "Side panel")]
+#: Where the cables of a horizontal manager leave it. Blank is auto, and
+#: inherits on an overlay.
+WAY_OUT_CHOICES = [("auto", "Auto"), ("left", "Left"), ("right", "Right"),
+                   ("rear", "Through to the rear")]
 SOURCES = ("kit", "default", "type", "manual")
 
 KINDS = tuple(v for v, _ in KIND_CHOICES)
@@ -57,7 +61,7 @@ ENCLOSED = ("cabinet", "wall-cabinet")
 #: Fields a row can set; on an overlay a blank or null one inherits.
 VALUE_FIELDS = ("kind", "subkind", "side", "face", "surface", "u_from", "u_to", "offset_mm",
                 "depth_mm", "x_mm", "y_mm", "inner_w_mm", "inner_d_mm", "fill_limit_pct",
-                "accessory_type", "device", "name", "description")
+                "way_out", "accessory_type", "device", "name", "description")
 
 VERTICAL = re.compile(r"^path:vertical:(left|right):(front|rear|full)$")
 ENTRY = re.compile(r"^entry:(top|bottom|side):([a-z0-9][a-z0-9-]*)$")
@@ -422,7 +426,7 @@ def _blank_item(**kw) -> dict:
     item = {"key": "", "id": None, "source": "", "kind": "", "subkind": "", "side": "",
             "face": "", "surface": "", "u_from": None, "u_to": None, "offset_mm": None,
             "depth_mm": None, "x_mm": None, "y_mm": None, "inner_w_mm": None,
-            "inner_d_mm": None, "fill_limit_pct": None, "accessory_type": None,
+            "inner_d_mm": None, "fill_limit_pct": None, "way_out": "", "accessory_type": None,
             "device": None, "name": "", "description": "", "hidden": False, "addon": False,
             "orphan": False, "overridden": [], "geo": None}
     item.update(kw)
@@ -1125,6 +1129,10 @@ def _check_item(it: dict, items: list[dict], fr: Frame, row) -> dict[str, str]:
             errors["device_id"] = "That device is not in a unit."
         if it["u_from"] is None and "device_id" not in errors:
             errors["u_from"] = "Give its unit, or its device."
+    if it["way_out"] and kind != "horizontal":
+        errors["way_out"] = "Only a horizontal manager has a way out."
+    elif it["way_out"] == "rear" and it["subkind"] != "brush":
+        errors["way_out"] = "Only a brush lets cables through to the rear."
     acc = it["accessory_type"]
     if acc is not None:
         if acc.kind != "cable-manager":

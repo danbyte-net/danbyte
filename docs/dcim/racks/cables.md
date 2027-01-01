@@ -71,6 +71,23 @@ the route** waits for **Accept**, and **Save the route** stores it when both end
 
 You need *add* or *change* on cable routes in racks at the rack's site, and *view* on the cable.
 
+### Which way cables leave a cable manager {#way-out}
+
+Edit a horizontal cable manager and choose **Cables leave**:
+
+| | |
+|---|---|
+| **Auto** | Each cable takes the side its port is nearest to |
+| **Left**, **Right** | All its cables go to that side |
+| **Through to the rear** | Cables from the front go through the brush and up or down at the rear. Only for the type *Brush* |
+
+- Routes that were proposed or stored automatically follow when you change it on a rack. Accepted ones wait for **Accept** again, unless routes are saved automatically.
+- On a rack type it counts for new routes. Routes that racks already have stay until they are proposed again.
+- If there is no cable manager on that side, the cable takes the other one.
+- For one cable, use **Change** on its route. That goes before the choice on the manager.
+
+In the API it is `way_out` on `/api/rack-pathways/`.
+
 ### Many cables at once
 
 This command shows what it would propose for each cable in a rack. With `--apply` it stores it. Routes that a user set or dismissed are kept.

@@ -10,6 +10,7 @@ import type {
   RackPathwayKind,
   RackPathwaySource,
   RackPathwaySubkind,
+  RackPathwayWayOut,
   ResolvedPathway,
 } from "@/lib/api"
 
@@ -44,6 +45,13 @@ export const SOURCE_LABEL: Record<RackPathwaySource, string> = {
   default: "Default",
   type: "Type",
   manual: "Manual",
+}
+
+export const WAY_OUT_LABEL: Record<RackPathwayWayOut, string> = {
+  auto: "Auto",
+  left: "Left",
+  right: "Right",
+  rear: "Through to the rear",
 }
 
 const FACE_LABEL = { front: "front", rear: "rear", full: "full depth" }
@@ -105,6 +113,7 @@ const TEXT_FIELDS = [
   "side",
   "face",
   "surface",
+  "way_out",
   "name",
   "description",
 ] as const
@@ -116,7 +125,7 @@ export function formOf(
   defaultFill = 40
 ): PathwayForm {
   const out = {} as PathwayForm
-  for (const f of TEXT_FIELDS) out[f] = p ? String(p[f]) : ""
+  for (const f of TEXT_FIELDS) out[f] = String(p?.[f] ?? "")
   for (const f of NUMBER_FIELDS) {
     const v = p ? p[f] : null
     out[f] = v == null ? "" : String(v)

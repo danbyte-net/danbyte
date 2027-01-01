@@ -81,6 +81,7 @@ const pw = (over: Partial<ResolvedPathway>): ResolvedPathway => ({
   inner_w_mm: null,
   inner_d_mm: null,
   fill_limit_pct: 40,
+  way_out: "",
   name: "",
   description: "",
   label: "P",

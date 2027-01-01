@@ -9,6 +9,7 @@ import type {
   AccessoryType,
   Device,
   RackPathwayKind,
+  RackPathwayWayOut,
   RackPathwayRow,
   ResolvedPathway,
   ResolvedPathways,
@@ -19,6 +20,7 @@ import {
   KIND_LABEL,
   SUBKINDS,
   SUBKIND_LABEL,
+  WAY_OUT_LABEL,
   changedPayload,
   formOf,
   fullPayload,
@@ -287,6 +289,8 @@ export function RackPathwaysPane(owner: Owner) {
 
 const KINDS: RackPathwayKind[] = ["vertical", "horizontal", "entry", "channel"]
 
+const WAY_OUTS = Object.keys(WAY_OUT_LABEL) as RackPathwayWayOut[]
+
 /** Adds a horizontal manager in the unit picked on the rack's elevation;
  * open while there is one. */
 export function AddManagerDialog({
@@ -553,7 +557,7 @@ export function PathwayEditor({
           value={kind}
           disabled={!!pathway}
           onChange={(v) =>
-            v && setForm((f) => ({ ...f, kind: v, subkind: "" }))
+            v && setForm((f) => ({ ...f, kind: v, subkind: "", way_out: "" }))
           }
           options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
           error={fieldErrors.kind}
@@ -713,6 +717,23 @@ export function PathwayEditor({
             error={fieldErrors.y_mm}
           />
         </FormRow>
+      )}
+      {kind === "horizontal" && (
+        <FormSelect
+          label="Cables leave"
+          info="Auto takes the side each port is nearest to. Only a brush lets cables through to the rear."
+          value={form.way_out || "auto"}
+          // Auto over nothing set is no change.
+          onChange={(v) =>
+            set("way_out")(v === "auto" && !initial.way_out ? "" : v)
+          }
+          options={WAY_OUTS.map((w) => ({
+            value: w,
+            label: WAY_OUT_LABEL[w],
+            disabled: w === "rear" && form.subkind !== "brush",
+          }))}
+          error={fieldErrors.way_out}
+        />
       )}
       {(kind === "vertical" || kind === "horizontal") && (
         <FormCombobox

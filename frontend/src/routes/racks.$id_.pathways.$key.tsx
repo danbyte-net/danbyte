@@ -7,6 +7,7 @@ import type { Rack, ResolvedPathway, ResolvedPathways } from "@/lib/api"
 import {
   KIND_LABEL,
   SUBKIND_LABEL,
+  WAY_OUT_LABEL,
   sizeText,
   unitsText,
   whereText,
@@ -122,6 +123,9 @@ function Body({
       value:
         p.u_from != null ? <span className="num">{unitsText(p)}</span> : dash,
     },
+    ...(p.kind === "horizontal"
+      ? [{ label: "Cables leave", value: WAY_OUT_LABEL[p.way_out || "auto"] }]
+      : []),
     { label: "Model", value: p.accessory_type?.name ?? dash },
     {
       label: "Device",

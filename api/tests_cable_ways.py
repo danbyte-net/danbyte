@@ -112,6 +112,36 @@ class EngineTests(SimpleTestCase):
         doc = eng.propose(its, GEO, [end("A", 20, side="left")])
         self.assertEqual(keys(doc)[0], "manual:0")
 
+    def manager(self, way_out, u=20, **kw):
+        return items(extra=[FRONT_LEFT, FRONT_RIGHT, {
+            "kind": "horizontal", "face": "front", "u_from": u, "u_to": u,
+            "subkind": "brush", "way_out": way_out, **kw}], hide=FRONTS)
+
+    def test_the_managers_way_out_goes_before_the_ports_side(self):
+        for out, want in (("", "manual:0"), ("auto", "manual:0"), ("left", "manual:0"),
+                          ("right", "manual:1")):
+            doc = eng.propose(self.manager(out), GEO, [end("A", 20, side="left")])
+            self.assertEqual(keys(doc)[:2], ["manual:2", want], out)
+            self.assertEqual("manager-side" in doc["reasons"], out in ("left", "right"), out)
+            # Between two ports of one rack too.
+            doc = eng.propose(self.manager(out), GEO, [end("A", 20), end("B", 35)])
+            self.assertEqual(keys(doc), ["manual:2", want], out)
+
+    def test_a_way_out_that_is_not_there_gives_the_next_best(self):
+        its = items(extra=[FRONT_LEFT, {"kind": "horizontal", "face": "front", "u_from": 20,
+                                        "u_to": 20, "way_out": "right"}], hide=FRONTS)
+        doc = eng.propose(its, GEO, [end("A", 20, side="left")])
+        self.assertEqual(keys(doc)[:2], ["manual:1", "manual:0"])
+        self.assertIn("other-side", doc["reasons"])
+
+    def test_through_a_brush_to_the_rear(self):
+        doc = eng.propose(self.manager("rear"), GEO, [end("A", 20, side="left")])
+        self.assertEqual(keys(doc)[:2], ["manual:2", "path:vertical:left:rear"])
+        self.assertIn("manager-rear", doc["reasons"])
+        # Only a brush has a way through, and only from the front.
+        doc = eng.propose(self.manager("rear", subkind="finger"), GEO, [end("A", 20)])
+        self.assertEqual(keys(doc)[:2], ["manual:2", "manual:0"])
+
     def test_overhead_and_underfloor_exits(self):
         its = items()
         up = eng.propose(its, GEO, [end("A", 20, face="rear")], exit_pref="top")
@@ -840,6 +870,64 @@ class MoveTests(_WayBase):
         stamp = CableWay.objects.get(cable=c, rack=self.rack).updated_at
         self.move(self.sw, name="sw-renamed")
         self.assertEqual(CableWay.objects.get(cable=c, rack=self.rack).updated_at, stamp)
+
+
+class ManagerWayOutTests(_WayBase):
+    """The way out set on a horizontal manager, through the API."""
+
+    def setUp(self):
+        super().setUp()
+        self.hm = self.post("/api/rack-pathways/", {
+            "rack_id": str(self.rack.pk), "kind": "horizontal", "subkind": "finger",
+            "face": "rear", "u_from": 39, "u_to": 39})
+
+    def patch(self, data, code=200):
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.patch(f"/api/rack-pathways/{self.hm['id']}/", data, format="json")
+        self.assertEqual(r.status_code, code, r.content)
+        return r.json()
+
+    def test_the_field_and_its_checks(self):
+        self.assertEqual(self.hm["way_out"], "")
+        self.assertEqual(self.patch({"way_out": "left"})["way_out"], "left")
+        doc = self.client.get("/api/rack-pathways/resolved/", {"rack": self.rack.pk}).json()
+        it = next(i for i in doc["items"] if i["id"] == self.hm["id"])
+        self.assertEqual(it["way_out"], "left")
+        self.assertIn("way_out", self.patch({"way_out": "rear"}, code=400))
+        self.assertIn("way_out", self.patch({"way_out": "up"}, code=400))
+        self.assertEqual(self.patch({"way_out": "rear", "subkind": "brush"})["way_out"], "rear")
+        self.assertIn("way_out", self.patch({"subkind": "finger"}, code=400))
+        bad = self.post("/api/rack-pathways/", {
+            "rack_id": str(self.rack.pk), "key": "path:vertical:left:rear",
+            "way_out": "left"}, code=400)
+        self.assertIn("way_out", bad)
+
+    def sides(self, cable):
+        w = CableWay.objects.get(cable=cable, rack=self.rack)
+        return w, [h["key"] for h in w.hops if h["kind"] == "vertical"]
+
+    def test_automatic_ways_follow_and_manual_ones_stay(self):
+        self.record_mode()
+        with self.captureOnCommitCallbacks(execute=True):
+            auto = self.cable(self.sw, self.far)
+            own = self.cable(self.sw, self.far, a_port="eth-r", b_port="eth-r")
+        w, before = self.sides(auto)
+        self.assertEqual(before, ["path:vertical:right:rear"])
+        CableWay.objects.filter(cable=own, rack=self.rack).update(source="manual")
+        _, kept = self.sides(own)
+        self.patch({"way_out": "left"})
+        w, after = self.sides(auto)
+        self.assertEqual((after, w.state), (["path:vertical:left:rear"], "recorded"))
+        self.patch({"way_out": "right"})
+        self.assertEqual(self.sides(own)[1], kept)
+        self.assertEqual(self.sides(auto)[1], ["path:vertical:right:rear"])
+
+    def test_an_accepted_way_waits_to_be_accepted_again(self):
+        c = self.cable(self.sw, self.far)
+        self.post("/api/cable-ways/accept/", {"cable_id": str(c.pk), "rack_id": str(self.rack.pk)})
+        self.patch({"way_out": "left"})
+        w, after = self.sides(c)
+        self.assertEqual((w.state, after), ("proposed", ["path:vertical:left:rear"]))
 
 
 class OtherWriterTests(SimpleTestCase):

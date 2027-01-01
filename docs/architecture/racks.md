@@ -107,6 +107,8 @@ didn't change that part.
 - A power cord to a vertical PDU goes to the PDU's channel.
 - The [route in the room](floor-plans.md) chooses the way out. A tray above half the rack's height means the roof, and below it the floor.
 
+The way out of a horizontal manager (`way_out`) is a cost in the engine: a vertical manager on another side is taken only when nothing else is there. `rear` adds the rear vertical managers for a front port behind a brush. A save that changes `way_out` on a rack refreshes the automatic ways through that manager. One on a rack type does not, as that could be every cable of many racks.
+
 `cable_ways.py` stores them. Every hop also gets a row for its pathway, so that it points at something that stays. A manual way is never replaced. When a device moves, an automatic way is worked out again and a manual one is marked out of date.
 
 ### Length
