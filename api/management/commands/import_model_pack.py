@@ -78,15 +78,29 @@ class Command(BaseCommand):
                 return
             if only:
                 raise CommandError("--only picks packs of a bundle; this is a pack.")
+            self._refuse_newer(files)
             result = import_pack(t, files, dry_run=not apply, replace_photos=replace_photos,
                                  overwrite=overwrite)
         finally:
             files.close()
         self._report(pack, result, t, apply)
 
+    def _refuse_newer(self, files):
+        from api.model_pack import MAX_YAML_BYTES, safe_yaml
+        from api.model_pack_check import read_min_danbyte
+
+        try:
+            meta = safe_yaml.load(files.read("pack.yaml", MAX_YAML_BYTES) or b"")
+        except Exception:  # noqa: BLE001 - the import says what is wrong with it
+            return
+        refused = read_min_danbyte(meta)[1] if isinstance(meta, dict) else ""
+        if refused:
+            raise CommandError(refused)
+
     def _bundle(self, files, t, *, apply, replace_photos, overwrite, only):
         from api.model_pack import import_pack
         from api.model_pack_bundle import check_sections, read_bundle
+        from api.model_pack_check import read_min_danbyte
         from api.model_pack_install import needs
 
         bundle = read_bundle(files)
@@ -122,6 +136,10 @@ class Command(BaseCommand):
                 self.stdout.write(f"  needs {n['id']}: {where}")
             if s.files is None:
                 self.stdout.write("  not in the archive - skipped.")
+                continue
+            refused = read_min_danbyte(rep.pack)[1]
+            if refused:
+                self.stdout.write(f"  {refused} Skipped.")
                 continue
             result = import_pack(t, s.files, dry_run=not apply, replace_photos=replace_photos,
                                  overwrite=overwrite)

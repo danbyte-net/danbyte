@@ -34,6 +34,8 @@ function pack(patch: Partial<LibraryPack> = {}): LibraryPack {
     size: 4796786,
     installed_version: null,
     status: "not_installed",
+    min_danbyte: "",
+    refused: "",
     ...patch,
   }
 }
@@ -112,6 +114,23 @@ describe("library pack columns", () => {
     cleanup()
     const el = cell(cols, "actions", pack({ status: "installed" }))
     expect(el.querySelector("button")).toBeNull()
+  })
+
+  it("greys out a pack this Danbyte is too old for", () => {
+    const cols = buildLibraryPackColumns({ canInstall: true, onInstall })
+    onInstall.mockClear()
+    cell(
+      cols,
+      "actions",
+      pack({
+        min_danbyte: "0.25.0",
+        refused: "Needs Danbyte 0.25.0 or newer.",
+      })
+    )
+    const button = screen.getByRole("button", { name: "Install" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(button)
+    expect(onInstall).not.toHaveBeenCalled()
   })
 
   it("has no buttons without install rights", () => {

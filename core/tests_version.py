@@ -3,6 +3,7 @@ output keeps the pre-release, and a note for a release applies on its
 pre-releases."""
 from __future__ import annotations
 
+from unittest import mock
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
@@ -60,6 +61,21 @@ class OrderingTests(SimpleTestCase):
         self.assertFalse(v.is_prerelease("uploaded"))
         self.assertEqual(v.release_core("v0.17.0-dev2"), "0.17.0")
         self.assertEqual(v.release_core("0.16.13"), "0.16.13")
+
+    def test_the_running_release_against_a_minimum(self):
+        self.addCleanup(v.running_release.cache_clear)
+        for tag, code, want in (
+                ("0.24.0", "0.24.0", "0.24.0"),
+                ("0.24.0-dev1", "0.24.0-dev1", "0.24.0"),
+                # a checkout past its last tag
+                ("0.23.1", "0.24.0-dev0", "0.24.0")):
+            v.running_release.cache_clear()
+            with mock.patch.object(v, "system_version", return_value={"version": tag}), \
+                    mock.patch.object(v, "__version__", code):
+                self.assertEqual(v.running_release(), want)
+                self.assertTrue(v.meets_version("0.24.0"))
+                self.assertTrue(v.meets_version("0.9.5"))
+                self.assertFalse(v.meets_version("0.24.1"))
 
 
 class NotesOnPreReleasesTests(SimpleTestCase):

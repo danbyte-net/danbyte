@@ -9,7 +9,7 @@ Everything Danbyte reads in a pack, for people who [make one](make.md). Sizes in
 ## Files {#what-is-in-a-pack}
 
 ```text
-pack.yaml                                   # name, id, version, license, requires, types
+pack.yaml                                   # name, id, version, license, requires, min_danbyte, types
 device-types/Cisco/C9500-48Y4C.yaml
 module-types/Cisco/C9K-PWR-650WAC-R.yaml
 accessory-types/Generic/RJ45-PLUG.yaml      # plugs, transceivers, cords
@@ -19,6 +19,13 @@ port-parts/index.yaml                       # ports for models that Danbyte make
 models/Cisco/C9500-48Y4C.glb
 models/Cisco/C9500-48Y4C.far.glb            # a simpler copy for far away
 ```
+
+## The oldest Danbyte that can use a pack {#min-danbyte}
+
+Put `min_danbyte: 0.24.0` in `pack.yaml` when the pack uses something that older versions don't have. An older Danbyte then refuses the pack and says which version it needs. Leave the key out when every version can use it.
+
+- Write all three numbers. A test version, such as 0.24.0-dev1, counts as 0.24.0.
+- Danbyte 0.23 and older don't know the key. The public library doesn't show them these packs, but they don't refuse a `.zip` that is uploaded.
 
 ## Extra keys on a type
 

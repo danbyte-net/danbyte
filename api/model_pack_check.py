@@ -482,6 +482,11 @@ class _Checker:
             self.report.pack["requires"] = requires
         if bad:
             self.add("warning", "pack.yaml", bad)
+        least, bad = read_min_danbyte(meta)
+        if least:
+            self.report.pack["min_danbyte"] = least
+        if bad:
+            self.add("error", "pack.yaml", bad)
         types = meta.get("types")
         if not isinstance(types, dict):
             self.add("warning", "pack.yaml", "No types: list.")
@@ -1155,6 +1160,25 @@ def read_requires(meta: dict) -> tuple[list[str], str]:
         else:
             bad.append(str(x)[:40])
     return out, (f"requires: {', '.join(bad[:3])} not a pack id - ignored." if bad else "")
+
+
+#: ``min_danbyte:`` of a pack.yaml and of a library row: a final release.
+MIN_DANBYTE_RE = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,4}$")
+
+
+def read_min_danbyte(meta: dict) -> tuple[str, str]:
+    """``min_danbyte:`` of a pack.yaml or a library row: the oldest Danbyte
+    that can use the pack ("" for any), and why this one can't (empty when it
+    can). A value that isn't a version is refused: what it asks is unknown."""
+    from core.version import meets_version
+
+    raw = meta.get("min_danbyte")
+    if raw in (None, ""):
+        return "", ""
+    least = str(raw).strip()
+    if not MIN_DANBYTE_RE.match(least):
+        return "", f"min_danbyte: {least[:40]} is not a version like 0.24.0."
+    return least, "" if meets_version(least) else f"Needs Danbyte {least} or newer."
 
 
 def check_source(source, *, tenant=None) -> CheckReport:

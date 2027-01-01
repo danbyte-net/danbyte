@@ -16,7 +16,7 @@ from unittest import mock
 
 import yaml
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, override_settings
 
 from audit.models import ChangeLogEntry
@@ -438,6 +438,27 @@ types:
         self.assertEqual(x1.pack_state["pack"]["id"], "acme-test")
 
 
+    def test_a_pack_for_a_newer_danbyte_is_skipped_the_others_install(self):
+        path = os.path.join(self.m.root, "pack.yaml")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("min_danbyte: 99.0.0\n")
+        run = self.bundle()
+        secs = {s["id"]: s for s in run.report["packs"]}
+        self.assertEqual(secs["acme-mods"]["status"], "errors")
+        self.install(run.pk)
+        run.refresh_from_db()
+        out = {o["id"]: o["status"] for o in run.result["packs"]}
+        self.assertEqual(out, {"acme-test": "installed", "acme-mods": "skipped"})
+
+    def test_the_command_refuses_a_pack_for_a_newer_danbyte(self):
+        with open(os.path.join(self.m.root, "pack.yaml"), "a", encoding="utf-8") as fh:
+            fh.write("min_danbyte: 99.0.0\n")
+        with self.assertRaisesMessage(CommandError, "Needs Danbyte 99.0.0 or newer."):
+            call_command("import_model_pack", self.m.root, "--tenant", str(self.tenant.pk),
+                         "--apply", stdout=io.StringIO())
+        self.assertFalse(ModuleType.objects.filter(tenant=self.tenant).exists())
+
+
 # ── requires ────────────────────────────────────────────────────────────────
 
 CATALOG = "https://packs.example.com/releases/packs.json"
@@ -509,6 +530,14 @@ class RequiresTests(_BundleBase):
         self.assertEqual((req.source, req.sha256), ("url", sha))
         self.assertTrue(DeviceType.objects.filter(tenant=self.tenant, part_number="X1").exists())
         self.assertEqual(ModelPack.objects.filter(status="installed").count(), 2)
+
+    @override_settings(MODEL_PACK_CATALOG_URL=CATALOG)
+    def test_a_required_pack_for_a_newer_danbyte_is_not_offered(self):
+        doc = json.loads(_catalog([]))
+        doc["newer_packs"] = [{**_row("acme-test", "packs/acme-test-1.1.0.zip"),
+                               "min_danbyte": "99.0.0"}]
+        run, _ = self.upload_mods([_Resp(200, json.dumps(doc).encode())])
+        self.assertNotIn("available", run.report["needs"][0])
 
     @override_settings(MODEL_PACK_CATALOG_URL=CATALOG)
     def test_a_checksum_mismatch_is_refused_and_the_pack_still_installs(self):

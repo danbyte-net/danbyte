@@ -7,6 +7,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { InfoTip } from "@/components/ui/info-tip"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
 
@@ -60,6 +65,19 @@ function InstallButton({
   opts: LibraryColumnOpts
 }) {
   const pending = opts.pendingId === pack.id
+  if (pack.refused)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex" tabIndex={0}>
+            <Button size="sm" variant="outline" className="h-7" disabled>
+              {label}
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{pack.refused}</TooltipContent>
+      </Tooltip>
+    )
   return (
     <Button
       size="sm"

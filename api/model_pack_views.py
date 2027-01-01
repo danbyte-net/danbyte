@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from auth_api.people_scope import current as people_now
 
 from . import model_pack_install as mpi
+from .model_pack_check import read_min_danbyte
 from .models import ModelPack
 from .pagination import StandardResultsSetPagination
 from .parsers import ObjectJSONParser
@@ -495,6 +496,9 @@ class ModelPackViewSet(viewsets.GenericViewSet):
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
         if row is None:
             raise ValidationError({"id": "Not a pack in the device library."})
+        refused = read_min_danbyte(row)[1]
+        if refused:
+            raise ValidationError({"id": refused})
         try:
             pack = mpi.start_url(tenant, request.user, row["url"], sha256=row["sha256"],
                                  auto=auto)

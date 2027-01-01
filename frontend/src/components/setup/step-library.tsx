@@ -122,7 +122,7 @@ function PackRow({
   onToggle: (on: boolean) => void
 }) {
   const have = pack.status === "installed"
-  const locked = have || started || (inBundle && !picked)
+  const locked = have || started || !!pack.refused || (inBundle && !picked)
   const id = `setup-pack-${pack.id}`
   return (
     <li
@@ -142,7 +142,7 @@ function PackRow({
           {pack.kind === "bundle" && <Badge variant="secondary">Bundle</Badge>}
         </span>
         <span className="line-clamp-1 text-xs text-muted-foreground">
-          {pack.description || `${pack.types} types`}
+          {pack.refused || pack.description || `${pack.types} types`}
         </span>
         {error && (
           <span className="block text-xs text-destructive">{error}</span>

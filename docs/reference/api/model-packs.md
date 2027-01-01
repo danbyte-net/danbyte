@@ -29,7 +29,7 @@ say.
 
 | Call | What it does |
 |---|---|
-| `GET /api/model-packs/library/` | What the library has. Kept for an hour, `?refresh=1` reads it again and needs install rights |
+| `GET /api/model-packs/library/` | What the library has. Kept for an hour, `?refresh=1` reads it again and needs install rights. `min_danbyte` is the oldest Danbyte that can use a pack, and `refused` says why this one can't install it |
 | `POST /api/model-packs/library/install/` | `{"id", "auto"}`. With `auto` it installs by itself when there is nothing to review |
 | `GET /api/model-packs/library/types/` | The list of types, in pages: `search`, `ordering`, `f_has_3d`, `f_vendor`, `f_kind`, `f_category` |
 | `GET /api/model-packs/library/types/facets/` | The values of the filters with their counts |

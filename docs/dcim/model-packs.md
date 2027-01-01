@@ -45,7 +45,7 @@ Nothing changes before the last step. If the install fails, everything stays as 
 | **Replace photos you uploaded** | Off: your own photos stay |
 | **Overwrite with values from the pack** | Off: what you changed yourself stays. See [Updating a pack](model-packs/update.md) |
 
-A pack with errors in the check can't be installed here.
+A pack with errors in the check can't be installed here. When **Install** is grey, the pack needs a newer Danbyte. Point at the button to see which version.
 { #requires }
 
 You need to be a tenant administrator, with *add* and *change* on device types and module types at all sites.

@@ -395,6 +395,21 @@ class CheckerTests(SimpleTestCase):
         self.assertError(rep, "No license.")
         self.assertError(rep, "lists X2, which has no YAML")
 
+    def test_a_pack_for_a_newer_danbyte_is_an_error(self):
+        path = os.path.join(self.p.root, "pack.yaml")
+        with open(path, encoding="utf-8") as fh:
+            own = fh.read()
+        with mock.patch("core.version.running_release", return_value="0.24.1"):
+            self.p.write("pack.yaml", own + "min_danbyte: 0.24.0\n")
+            rep = self.check()
+            self.assertTrue(rep.ok, rep.findings)
+            self.assertEqual(rep.pack["min_danbyte"], "0.24.0")
+            self.p.write("pack.yaml", own + "min_danbyte: 0.25.0\n")
+            self.assertError(self.check(), "Needs Danbyte 0.25.0 or newer.")
+            # 0.25 is a number in YAML; what it asks is not clear.
+            self.p.write("pack.yaml", own + "min_danbyte: 0.25\n")
+            self.assertError(self.check(), "is not a version like 0.24.0")
+
     def test_files_a_pack_doesnt_hold(self):
         self.p.write("tools/run.py", b"print(1)")
         os.symlink("/etc/passwd", os.path.join(self.p.root, "models/Acme/link.yaml"))

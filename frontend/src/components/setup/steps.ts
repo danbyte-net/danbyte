@@ -222,7 +222,9 @@ export function packsToStart(draft: SetupDraft): string[] {
  * tenant doesn't have it yet. */
 export function defaultPacks(packs: LibraryPack[]): string[] {
   const starter = packs.find((p) => p.id === STARTER_BUNDLE)
-  return starter && starter.status === "not_installed" ? [starter.id] : []
+  return starter && starter.status === "not_installed" && !starter.refused
+    ? [starter.id]
+    : []
 }
 
 /** Packs a picked bundle already brings, so they can't be picked twice. */

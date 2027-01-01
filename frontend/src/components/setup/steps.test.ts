@@ -65,6 +65,8 @@ function pack(id: string, patch: Partial<LibraryPack> = {}): LibraryPack {
     size: null,
     installed_version: null,
     status: "not_installed",
+    min_danbyte: "",
+    refused: "",
     ...patch,
   }
 }
@@ -220,6 +222,7 @@ describe("library", () => {
     const starter = pack(STARTER_BUNDLE, { kind: "bundle" })
     expect(defaultPacks([pack("a"), starter])).toEqual([STARTER_BUNDLE])
     expect(defaultPacks([{ ...starter, status: "installed" }])).toEqual([])
+    expect(defaultPacks([{ ...starter, refused: "Too old" }])).toEqual([])
     expect(defaultPacks([pack("a")])).toEqual([])
   })
   it("knows what a picked bundle covers", () => {

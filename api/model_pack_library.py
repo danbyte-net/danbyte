@@ -67,8 +67,8 @@ def offline_detail() -> str | None:
 
 
 def _cache_key(url: str) -> str:
-    # "2": the types carry TYPE_FIELDS.
-    return "model-pack-library:2:" + hashlib.sha256(url.encode()).hexdigest()[:32]
+    # "3": the packs carry min_danbyte.
+    return "model-pack-library:3:" + hashlib.sha256(url.encode()).hexdigest()[:32]
 
 
 def _read_json(url: str, limit: int) -> dict:
@@ -101,9 +101,7 @@ def _packs(doc: dict, base: str, *, offline: bool = False) -> list[dict]:
 
     refused = mpi.source_refusal if offline else mpi.url_refusal
     out, seen = [], set()
-    for row in doc.get("packs") or []:
-        if not isinstance(row, dict):
-            continue
+    for row in mpi.catalog_rows(doc):
         kind = row.get("kind") or "pack"
         pid, file = str(row.get("id") or ""), row.get("file")
         if kind not in ("pack", "bundle") or not PACK_ID_RE.match(pid) or pid in seen:
@@ -129,6 +127,7 @@ def _packs(doc: dict, base: str, *, offline: bool = False) -> list[dict]:
             "counts": counts,
             "types": sum(counts.values()),
             "size": row.get("size") if isinstance(row.get("size"), int) else None,
+            "min_danbyte": _str(row.get("min_danbyte"), 40),
             # Server side only (stripped from the response): what an install
             # downloads and what it must hash to.
             "url": url,
@@ -246,6 +245,7 @@ def annotate(tenant, packs: list[dict], *, urls: bool = False) -> list[dict]:
     """Each pack as the response shows it: the server-only fields dropped,
     with this tenant's installed version and where it stands. ``urls`` keeps
     the zip's URL and SHA-256, for a browser that fetches it itself."""
+    from .model_pack_check import read_min_danbyte
     from .models import ModelPack
 
     installed: dict[tuple[str, str], str] = {}
@@ -260,6 +260,8 @@ def annotate(tenant, packs: list[dict], *, urls: bool = False) -> list[dict]:
         have = installed.get((p["kind"], p["id"]))
         row["installed_version"] = have
         row["status"] = _status(have, p["version"])
+        # Worked out here, not when cached: an upgrade changes the answer.
+        row["min_danbyte"], row["refused"] = read_min_danbyte(p)
         out.append(row)
     return out
 

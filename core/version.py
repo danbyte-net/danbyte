@@ -397,6 +397,22 @@ def is_prerelease(tag: str) -> bool:
     return not isinstance(parsed, tuple) and parsed.is_prerelease
 
 
+@lru_cache(maxsize=1)
+def running_release() -> str:
+    """The release this Danbyte is, or leads to: ``0.24.0`` for
+    ``0.24.0-dev1``. A checkout past its last tag goes by the version in the
+    code when that is higher."""
+    running = system_version()["version"]
+    if compare_versions(__version__, running) > 0:
+        running = __version__
+    return release_core(running)
+
+
+def meets_version(minimum: str) -> bool:
+    """Does this Danbyte have what release ``minimum`` has?"""
+    return compare_versions(running_release(), release_core(minimum)) >= 0
+
+
 def release_core(tag: str) -> str:
     """The final release a version leads to: ``0.17.0`` for ``0.17.0-dev1``."""
     parsed = parse_version(tag)

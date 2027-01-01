@@ -24478,6 +24478,10 @@ export interface LibraryPack {
   size: number | null
   installed_version: string | null
   status: LibraryPackStatus
+  /** The oldest Danbyte that can use it, "" for any. */
+  min_danbyte: string
+  /** Why this Danbyte can't install it, "" when it can. */
+  refused: string
 }
 
 /** One type in the library, slimmed to what the Devices table shows. */

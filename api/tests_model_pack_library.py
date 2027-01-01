@@ -192,6 +192,33 @@ class LibraryTests(_AppBase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("id", r.json())
 
+    # ── packs for a newer Danbyte ──
+
+    def test_packs_for_a_newer_danbyte_are_listed_and_refused(self):
+        packs = json.dumps({
+            "format": "danbyte-library/catalog/v1", "generated": "2026-12-17",
+            "packs": [_row("acme-test")],
+            "newer_packs": [{**_row("now"), "min_danbyte": "0.24.0"},
+                            {**_row("later"), "min_danbyte": "0.25.0"},
+                            {**_row("odd"), "min_danbyte": "soon"}]}).encode()
+        served = [_Resp(200, packs), _Resp(200, _index(_entry("X1", "later"))), _Resp(404)]
+        with mock.patch("core.version.running_release", return_value="0.24.1"):
+            r, _ = self.get(served)
+            got = {p["id"]: (p["min_danbyte"], p["refused"]) for p in r.json()["packs"]}
+            self.assertEqual(got, {
+                "acme-test": ("", ""), "now": ("0.24.0", ""),
+                "later": ("0.25.0", "Needs Danbyte 0.25.0 or newer."),
+                "odd": ("", "min_danbyte: soon is not a version like 0.24.0.")})
+            self.assertEqual([d["model"] for d in r.json()["devices"]], ["X1"])
+            r, g = self.post({"id": "later"})
+            g.assert_not_called()
+            self.assertEqual((r.status_code, r.json()["id"]),
+                             (400, "Needs Danbyte 0.25.0 or newer."))
+        # Upgraded since: the kept list answers for the Danbyte that runs now.
+        with mock.patch("core.version.running_release", return_value="0.25.0"):
+            r, _ = self.get()
+            self.assertEqual({p["id"]: p["refused"] for p in r.json()["packs"]}["later"], "")
+
     def test_a_catalog_on_another_host_is_not_read(self):
         with override_settings(MODEL_PACK_CATALOG_URL="https://evil.example.com/packs.json"):
             r, g = self.get()

@@ -623,6 +623,14 @@ MAX_CATALOG_BYTES = 4 * 1024 * 1024
 CATALOG_FORMAT = "danbyte-library/catalog/v1"
 
 
+def catalog_rows(doc: dict) -> list[dict]:
+    """The rows of a packs.json: ``packs``, and ``newer_packs``, those with a
+    ``min_danbyte``. They have a list of their own because Danbyte before
+    0.24 doesn't know the key and would install them."""
+    return [r for key in ("packs", "newer_packs") for r in doc.get(key) or []
+            if isinstance(r, dict)]
+
+
 class Catalog:
     """The pack catalog (``packs.json`` at ``MODEL_PACK_CATALOG_URL``),
     fetched once per job and only when a pack needs one it lists. Each
@@ -651,7 +659,7 @@ class Catalog:
         import json
 
         from .devicetype_import import airgap_refusal
-        from .model_pack_check import PACK_ID_RE
+        from .model_pack_check import PACK_ID_RE, read_min_danbyte
 
         url = catalog_url()
         if not url or airgap_refusal():
@@ -669,8 +677,8 @@ class Catalog:
         if not isinstance(doc, dict) or doc.get("format") != CATALOG_FORMAT:
             raise ValueError("not a catalog")
         out: dict[str, dict] = {}
-        for row in doc.get("packs") or []:
-            if not isinstance(row, dict) or (row.get("kind") or "pack") != "pack":
+        for row in catalog_rows(doc):
+            if (row.get("kind") or "pack") != "pack" or read_min_danbyte(row)[1]:
                 continue
             pid, file = str(row.get("id") or ""), row.get("file")
             if not PACK_ID_RE.match(pid) or not isinstance(file, str) or not file:
