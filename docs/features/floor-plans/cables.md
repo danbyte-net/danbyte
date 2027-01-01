@@ -54,6 +54,9 @@ The (i) beside a setting shows each choice as a small picture.
 | Round bundles | In round bundles of up to **Cables per bundle** |
 | Loose | In a pile |
 
+In 3D a round bundle gets thinner where cables leave it: the ones that stay close up again. The lane
+editor shows the bundle with every cable that lies in the tray.
+
 **Too full** means that the cables reach over the side of the tray. It is only a note: you can still save.
 
 ### Move cables by hand {#tray-lanes-by-hand}

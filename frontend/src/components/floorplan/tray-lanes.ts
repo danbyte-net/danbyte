@@ -288,6 +288,12 @@ function ring(count: number): [number, number, number][] {
   return spots.slice(0, count)
 }
 
+/** The places of a bundle of `count`, nearest the middle first: across in half
+ * steps, and up in rows. */
+export function bundleSpots(count: number): [number, number][] {
+  return ring(count).map(([, across, up]) => [across, up])
+}
+
 /** How big a bundle of these is, its strap included. */
 export function ringRadius(diameters: readonly number[]): number {
   if (!diameters.length) return 0

@@ -9,6 +9,8 @@ import {
   roundColumns,
 } from "./tray-drop"
 import type { Offset } from "./tray-drop"
+import { stretchAt, tighten } from "./tray-tighten"
+import type { Rider, Spot, Stretch } from "./tray-tighten"
 
 /**
  * Where each cable lies in a cable tray: a place of its own across the tray
@@ -394,6 +396,8 @@ export const BEND_BY_DIA = 4
 
 /** The bands round a bundle are this far apart (m). */
 const STRAP_EVERY_M = 0.6
+/** And this far from where its cables close up (m). */
+const STRAP_OFF_M = 0.16
 
 interface Leg {
   /** -1: a short link between two trays that nearly meet. */
@@ -633,6 +637,22 @@ export function layTrays(
   // ── where each climbs out ──
   const fans = fansOf(items, segOf, placeOn, (tray) => trays[tray].floor)
   setFans(fans)
+  // Where cables have left a bundle, the others lie close together again.
+  const tight = trays.map((t, i) =>
+    t.laid ? tightOf(t, i, items, fans) : new Map<string, Stretch[]>()
+  )
+  const spotOn = (id: string, tray: number, s: number) =>
+    stretchAt(tight[tray].get(id) ?? [], s)?.places.get(id)
+  for (const fan of fans) {
+    const { laid, points } = trays[fan.tray]
+    if (!laid) continue
+    for (const e of fan.exits) {
+      const s = startsOf(points)[segIndex(fan)] + e.s
+      const at = spotOn(e.c.id, fan.tray, s)
+      if (at) e.place = laidPlace(at, laid, sizeOf(fan.tray), sign[fan.tray])
+    }
+  }
+  setFans(fans)
   dropFans(fans, trays, sizeOf)
   const exitOf = new Map<string, { fan: Fan; exit: Exit }>()
   for (const fan of fans)
@@ -651,10 +671,23 @@ export function layTrays(
     out.cables.set(c.id, {
       dia: c.dia,
       bend: [a.fan.bend, b.fan.bend],
-      ride: rideLine(own, (tray) => {
-        const p = placeOn(c.id, tray)
-        return { u: p.u * sign[tray], y: trays[tray].floor + p.v }
-      }),
+      ride: rideLine(
+        own.flatMap((l) => cutLeg(l, trays, tight[l.tray]?.get(c.id))),
+        ({ tray, seg, a: from, b: to }) => {
+          const { laid, points, floor } = trays[tray]
+          const at =
+            laid &&
+            spotOn(
+              c.id,
+              tray,
+              (onTray(points, seg, from) + onTray(points, seg, to)) / 2
+            )
+          const p = at
+            ? laidPlace(at, laid, sizeOf(tray), sign[tray])
+            : placeOn(c.id, tray)
+          return { u: p.u * sign[tray], y: floor + p.v }
+        }
+      ),
       exits: [a.exit.line, b.exit.line],
       slot: [a.exit.slot, b.exit.slot],
       fan: [a.fan.exits.length, b.fan.exits.length],
@@ -663,7 +696,7 @@ export function layTrays(
   }
 
   for (const [i, t] of trays.entries())
-    if (t.laid) out.straps.push(...strapsOf(t, i, items, sizeOf(i)))
+    if (t.laid) out.straps.push(...strapsOf(t, i, items, sizeOf(i), tight[i]))
 
   // ── the bundle of what does not fit ──
   trays.forEach((t, i) => {
@@ -693,28 +726,124 @@ export function layTrays(
   return out
 }
 
+/** How far along the tray each of its points is (m). */
+function startsOf(points: readonly Pt[]): number[] {
+  const out = [0]
+  for (let i = 1; i < points.length; i++)
+    out.push(out[i - 1] + len(sub(points[i], points[i - 1])))
+  return out
+}
+
+/** How far along the tray a point of one of its stretches is (m). */
+function onTray(points: readonly Pt[], seg: number, p: Pt): number {
+  const a = points[seg]
+  return startsOf(points)[seg] + dot(sub(p, a), unit(sub(points[seg + 1], a)))
+}
+
+const segIndex = (fan: Fan) => Number(fan.stretch.split(":")[1])
+
+/** Each cable's places along a tray with lanes, where it is in a bundle. */
+function tightOf(
+  { laid, points }: LayTray,
+  index: number,
+  items: readonly { c: TrayCable; legs: readonly Leg[] }[],
+  fans: readonly Fan[]
+): Map<string, Stretch[]> {
+  const { places, rings } = laid as LaidTray
+  const starts = startsOf(points)
+  // Where its ends really leave.
+  const leaves = new Map<string, number>()
+  for (const fan of fans)
+    if (fan.tray === index)
+      for (const e of fan.exits)
+        leaves.set(`${e.c.id}|${e.end}`, starts[segIndex(fan)] + e.s)
+  const riders = items.flatMap(({ c, legs }) => {
+    const out: Rider[] = []
+    legs.forEach((l, i) => {
+      if (l.tray !== index) return
+      const a =
+        (i === 0 ? leaves.get(`${c.id}|0`) : undefined) ??
+        onTray(points, l.seg, l.a)
+      const b =
+        (i === legs.length - 1 ? leaves.get(`${c.id}|1`) : undefined) ??
+        onTray(points, l.seg, l.b)
+      const last = i > 0 && legs[i - 1].tray === index ? out.at(-1) : undefined
+      const [lo, hi] = [Math.min(a, b), Math.max(a, b)]
+      if (last) {
+        last.lo = Math.min(last.lo, lo)
+        last.hi = Math.max(last.hi, hi)
+      } else out.push({ id: c.id, r: c.dia / 2, lo, hi })
+    })
+    return out
+  })
+  const out = new Map<string, Stretch[]>()
+  for (const ring of rings) {
+    const [x, y, r] = ring
+    const mine = riders.filter(({ id }) => {
+      const at = places.get(id)
+      return at && Math.hypot(at[0] - x, at[1] - y) < r
+    })
+    const way = tighten(ring, mine, places, starts[points.length - 1])
+    for (const { id } of mine) out.set(id, way)
+  }
+  return out
+}
+
+/** A leg in parts, one for each place its cable has on the way. */
+function cutLeg(
+  leg: Leg,
+  trays: readonly LayTray[],
+  stretches: readonly Stretch[] | undefined
+): Leg[] {
+  if (!stretches || stretches.length < 2) return [leg]
+  const { points } = trays[leg.tray]
+  const [a, b] = [
+    onTray(points, leg.seg, leg.a),
+    onTray(points, leg.seg, leg.b),
+  ]
+  const cuts = stretches
+    .map((x) => x.from)
+    .filter((s) => (s - a) * (b - s) > 1e-6)
+    .sort((p, q) => (p - q) * (b - a))
+  const d = unit(sub(leg.b, leg.a))
+  const at = [
+    leg.a,
+    ...cuts.map((s) => along(leg.a, d, Math.abs(s - a))),
+    leg.b,
+  ]
+  return at.slice(1).map((p, i) => ({ ...leg, a: at[i], b: p }))
+}
+
+/** A place the lanes give, as the rest of the lay counts it. */
+function laidPlace(
+  at: Spot,
+  { reversed }: LaidTray,
+  { width }: TraySize,
+  sign: 1 | -1
+): Place {
+  // `u` counts to the right of the way the tray is drawn, or by `sign` the
+  // other way.
+  const u = (at[0] - width / 2) * (reversed ? -1 : 1) * sign
+  // What lies at the same millimetre leaves from the top down.
+  return { u, v: at[1], col: -Math.round(u * 1000), above: -at[1] }
+}
+
 /** A tray's cross-section as its lanes have it. */
 function laidSection(
-  { places, reversed }: LaidTray,
+  laid: LaidTray,
   cables: readonly { c: TrayCable }[],
-  { width }: TraySize,
+  size: TraySize,
   sign: 1 | -1
 ): Section {
   const out: Section = { places: new Map(), height: 0, bundle: null }
-  // `u` counts to the right of the way the tray is drawn, or by `sign` the
-  // other way.
-  const turn = (reversed ? -1 : 1) * sign
   const missing: TrayCable[] = []
   for (const { c } of cables) {
-    const at = places.get(c.id)
+    const at = laid.places.get(c.id)
     if (!at) {
       missing.push(c)
       continue
     }
-    const u = (at[0] - width / 2) * turn
-    // What lies at the same millimetre leaves from the top down.
-    const col = -Math.round(u * 1000)
-    out.places.set(c.id, { u, v: at[1], col, above: -at[1] })
+    out.places.set(c.id, laidPlace(at, laid, size, sign))
     out.height = Math.max(out.height, at[1] + c.dia / 2)
   }
   // One that came while the room was open lies on top until it is read
@@ -735,29 +864,47 @@ function strapsOf(
   tray: LayTray,
   index: number,
   items: readonly { c: TrayCable; legs: readonly Leg[] }[],
-  { width }: TraySize
+  { width }: TraySize,
+  tight: ReadonlyMap<string, Stretch[]>
 ): Strap[] {
-  const { places, rings, reversed } = tray.laid as LaidTray
+  const { places: given, rings, reversed } = tray.laid as LaidTray
   const out: Strap[] = []
+  const starts = startsOf(tray.points)
   for (let seg = 0; seg + 1 < tray.points.length; seg++) {
     const a = tray.points[seg]
     const way = sub(tray.points[seg + 1], a)
     const u = unit(way)
     const here = items.flatMap(({ c, legs }) => {
-      const at = places.get(c.id)
+      const at = given.get(c.id)
       if (!at) return []
       return legs
         .filter((l) => l.tray === index && l.seg === seg)
         .map((l) => {
           const s = [dot(sub(l.a, a), u), dot(sub(l.b, a), u)]
-          return { at, r: c.dia / 2, lo: Math.min(...s), hi: Math.max(...s) }
+          return {
+            id: c.id,
+            at,
+            r: c.dia / 2,
+            lo: Math.min(...s),
+            hi: Math.max(...s),
+          }
         })
     })
     const n = Math.floor(len(way) / STRAP_EVERY_M)
     for (const [x, y, r] of rings) {
       const mine = here.filter((h) => Math.hypot(h.at[0] - x, h.at[1] - y) < r)
       for (let k = 0; k < n; k++) {
-        const s = (k + 0.5) * (len(way) / n)
+        let s = (k + 0.5) * (len(way) / n)
+        // Round them where they lie close, not where they close up.
+        const ways = mine.length ? (tight.get(mine[0].id) ?? []) : []
+        const near = ways.find(
+          (t) => Math.abs(t.from - starts[seg] - s) < STRAP_OFF_M
+        )
+        if (near) {
+          const moved = near.from - starts[seg] + STRAP_OFF_M
+          if (moved < len(way) - 0.05) s = moved
+        }
+        const places = stretchAt(ways, starts[seg] + s)?.places
         const on = mine.filter((h) => h.lo < s - 0.05 && h.hi > s + 0.05)
         if (on.length < 2) continue
         const turn = reversed ? -1 : 1
@@ -765,7 +912,10 @@ function strapsOf(
         out.push({
           at: [p[0], tray.floor + y, p[1]],
           u,
-          cables: on.map((h) => [(h.at[0] - x) * turn, h.at[1] - y, h.r]),
+          cables: on.map((h) => {
+            const at = places?.get(h.id) ?? h.at
+            return [(at[0] - x) * turn, at[1] - y, h.r]
+          }),
         })
       }
     }
@@ -1141,13 +1291,13 @@ function dropBundle(b: Bundle, floor: number, size: TraySize) {
  * neighbours keep their distance round a bend. */
 function rideLine(
   legs: readonly Leg[],
-  place: (tray: number) => { u: number; y: number }
+  place: (leg: Leg) => { u: number; y: number }
 ): V3[] {
-  let last = place(legs[0].tray)
+  let last = place(legs[0])
   let off = last.u * legs[0].dir
   const lines = legs.map((l) => {
     if (l.tray >= 0) {
-      last = place(l.tray)
+      last = place(l)
       off = last.u * l.dir
     }
     const d = unit(sub(l.b, l.a))

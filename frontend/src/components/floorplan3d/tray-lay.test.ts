@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 
+import { placeLane } from "@/components/floorplan/tray-lanes"
 import {
   GAP_M,
   layCables,
@@ -476,6 +477,118 @@ describe("a tray with lanes", () => {
       expect(Math.max(...across)).toBeCloseTo(0.0035, 5)
       expect(Math.sign(s.cables[0][0])).toBe(back ? 1 : -1)
       expect(s.cables[0][2]).toBeCloseTo(0.00305, 5)
+    }
+  })
+})
+
+describe("a bundle in a tray with lanes", () => {
+  const size = { ...SIZE, width: 0.3 }
+  /** Nineteen in one round bundle; all but four of the outer ones leave at
+   * 3 m. */
+  const stays = (i: number) => [7, 8, 17, 18].includes(i)
+  const many = (over: (i: number) => Partial<TrayCable> = () => ({})) =>
+    Array.from({ length: 19 }, (_, i) => {
+      const to = stays(i) ? 9 : 3
+      return run(
+        i,
+        [
+          [0.5, 0],
+          [to, 0],
+        ],
+        [
+          [0.5, 0.4],
+          [to, 0.4],
+        ],
+        over(i)
+      )
+    })
+  const big = (list: TrayCable[], back = false) => {
+    const { cables, rings } = placeLane(300, "round", [
+      list.map((c) => [c.id, 6.1]),
+    ])
+    return {
+      reversed: back,
+      places: new Map(
+        cables.map((c) => [c.id, [c.x / 1000, c.y / 1000] as [number, number]])
+      ),
+      rings: rings.map(
+        (r) => [r.x / 1000, r.y / 1000, r.r / 1000] as [number, number, number]
+      ),
+    }
+  }
+  /** Across and up where a ride passes `x`. */
+  const at = (ride: V3[], x: number) => {
+    const i = ride.findIndex(
+      (p, k) => k > 0 && (p[0] - x) * (ride[k - 1][0] - x) <= 0
+    )
+    const [p, q] = [ride[i - 1], ride[i]]
+    const t = (x - p[0]) / (q[0] - p[0] || 1)
+    return [p[2] + (q[2] - p[2]) * t, p[1] + (q[1] - p[1]) * t]
+  }
+
+  it.each([false, true])(
+    "closes up where cables have left, reversed: %s",
+    (back) => {
+      const list = many()
+      const laid = big(list, back)
+      const { cables, straps } = layTrays(
+        [{ ...straight, size, laid }],
+        list,
+        SIZE
+      )
+      const stay = list.filter((_, i) => stays(i))
+      const wide = (x: number) => {
+        const on = stay.map((c) => at(cables.get(c.id)!.ride, x))
+        return Math.max(
+          ...on.flatMap((p) =>
+            on.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))
+          )
+        )
+      }
+      // Two by two, no further apart than two cables and a little.
+      expect(wide(2)).toBeGreaterThan(0.02)
+      expect(wide(6)).toBeLessThan(0.0111)
+      // On the tray again, and never in each other.
+      const low = Math.min(...stay.map((c) => at(cables.get(c.id)!.ride, 6)[1]))
+      expect(low - straight.floor).toBeLessThan(0.004)
+      for (const a of stay)
+        for (const b of stay)
+          if (a.id < b.id) {
+            const [p, q] = [a, b].map((c) => at(cables.get(c.id)!.ride, 6))
+            expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeGreaterThan(0.0061)
+          }
+      // The straps hold what is there, as it lies there.
+      for (const s of straps) {
+        expect(s.cables).toHaveLength(s.at[0] < 3 ? 19 : 4)
+        const xs = s.cables.map((c) => c[0])
+        if (s.at[0] > 3)
+          expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(0.0111)
+      }
+    }
+  )
+
+  it("closes up round a corner, and moves none that has left", () => {
+    const list = many().map((c, i) =>
+      !stays(i)
+        ? c
+        : {
+            ...c,
+            way: [
+              [0.5, 0],
+              [6, 0],
+              [6, 4],
+            ] as [number, number][],
+            ends: [c.ends[0], { at: [6.4, 4], key: "z" }] as TrayCable["ends"],
+          }
+    )
+    const laid = big(list)
+    const { cables } = layTrays([{ ...corner, size, laid }], list, SIZE)
+    for (const c of list) {
+      const { ride } = cables.get(c.id)!
+      expect(ride[0][1] - corner.floor).toBeCloseTo(laid.places.get(c.id)![1])
+      if (c.way.length === 2) expect(ride).toHaveLength(2)
+      // One height from the corner on.
+      else expect(ride.at(-1)![1]).toBeCloseTo(ride.at(-2)![1])
     }
   })
 })
