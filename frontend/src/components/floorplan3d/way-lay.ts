@@ -210,6 +210,7 @@ export function facesToLay({
     const ups = new Set(verticals.map((v) => v.key))
     const port = (
       e: WayToLay["start"],
+      bend: number,
       other = false
     ): { lay: LayPort; plug: P3 } | null => {
       const d: Vec3 = [
@@ -223,7 +224,9 @@ export function facesToLay({
       // Only a port on this face, or on the other one.
       if ((other ? -dir[1] : dir[1]) > -0.5) return null
       const plug = frame.at(e.p)
-      const k = e.plugM * 1000
+      // A plug nobody draws is as long as one is, without the stub behind it:
+      // past that there is no way back between a manager's fingers.
+      const k = Math.min(e.plugM * 1000, bend < 0.02 ? 44 : 25)
       return {
         lay: { p: [0, 1, 2].map((i) => plug[i] + dir[i] * k) as P3, dir },
         plug,
@@ -236,8 +239,11 @@ export function facesToLay({
       if (!hops.some((h) => known.has(h.key))) continue
       // Through a brush from this face to the other: from its port here.
       if (far && hops.length === 1 && brushes.has(hops[0].key)) {
-        const near = port(start) ? start : far
-        const [p, q] = [port(near), port(near === start ? far : start, true)]
+        const near = port(start, bend) ? start : far
+        const [p, q] = [
+          port(near, bend),
+          port(near === start ? far : start, bend, true),
+        ]
         if (p && q) {
           plugs.push({
             id: way.id,
@@ -257,8 +263,8 @@ export function facesToLay({
           continue
         }
       }
-      const a = port(start)
-      const b = far ? port(far) : null
+      const a = port(start, bend)
+      const b = far ? port(far, bend) : null
       if (!a || (far && !b)) continue
       const kinds = hops.map((h) => h.kind[0]).join("")
       // From one port to another on this face a brush is no channel.
