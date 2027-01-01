@@ -187,6 +187,46 @@ objects:
       type: smf
 ```
 
+## Example: a room with racks and a tray {#racks-and-a-tray-on-a-floor-plan}
+
+This draws a [floor plan](../floor-plans.md) with a row of racks and a [cable tray](../../dcim/tray-types.md) over them:
+
+```yaml
+parameters:
+  room:  {type: text, label: Room name, default: Server room}
+  racks: {type: integer, label: Racks, default: 4, min: 1, max: 8}
+  tray:  {type: object, object: traytype, label: Tray type}
+
+objects:
+  - floor_plan: {ref: room, name: "{{ room }}", grid_width: 20, grid_height: 10}
+  - rack:
+      ref: "r{{ index }}"
+      count: "{{ racks }}"
+      name: "{{ site.short_name }}-R{{ index:02 }}"
+      u_height: 42
+  - tile:
+      count: "{{ racks }}"
+      floor_plan: room
+      rack: "r{{ index }}"
+      x: 2
+      step_x: 1.5
+      y: 4
+      faces: down
+  - tray: {floor_plan: room, name: Main tray, tray_type: "{{ tray }}", points: "2,4; 18,4"}
+```
+
+Places are in cells from the top left corner. Each rack stands `step_x` cells further than the one before, at its real size. To draw on a floor plan that is there already, leave out the line with `floor_plan:` and use a setting:
+
+```yaml
+parameters:
+  plan: {type: object, object: floorplan, label: Floor plan}
+
+objects:
+  - tray: {floor_plan: "{{ plan }}", name: New tray, points: "2,4; 18,4; 18,8"}
+```
+
+More on [floor plans, racks and trays](format.md#floor-plans).
+
 ## Versions {#versions}
 
 Each change of the contents makes a new version. The **Versions** tab shows them, compares two, and brings an old one back with **Restore**. Deployments keep the version they were made with.

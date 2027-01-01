@@ -100,4 +100,33 @@ objects:
       type: smf
 """,
     ),
+    (
+        "Racks and a cable tray on a floor plan",
+        "server-room",
+        "A new floor plan, a row of racks with step_x and a tray of a type; sizes and "
+        "places in cells.",
+        """\
+parameters:
+  room:  {type: text, label: Room name, default: Server room}
+  racks: {type: integer, label: Racks, default: 4, min: 1, max: 8}
+  tray:  {type: object, object: traytype, label: Tray type}
+
+objects:
+  - floor_plan: {ref: room, name: "{{ room }}", grid_width: 20, grid_height: 10}
+  - rack:
+      ref: "r{{ index }}"
+      count: "{{ racks }}"
+      name: "{{ site.short_name }}-R{{ index:02 }}"
+      u_height: 42
+  - tile:
+      count: "{{ racks }}"
+      floor_plan: room
+      rack: "r{{ index }}"
+      x: 2
+      step_x: 1.5
+      y: 4
+      faces: down
+  - tray: {floor_plan: room, name: Main tray, tray_type: "{{ tray }}", points: "2,4; 18,4"}
+""",
+    ),
 )
