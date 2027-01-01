@@ -100,6 +100,23 @@ describe("planSvg", () => {
     expect(svg).toContain(`stroke="${PAPER_INK}"`)
   })
 
+  it("prints the cable managers that stand past a rack", () => {
+    const linked = {
+      kind: "rack" as const,
+      id: "r1",
+      name: "R1",
+      size_mm: { width_mm: 600, height_mm: null, depth_mm: 1200 },
+      reach_mm: { left_mm: 156, right_mm: 0 },
+    }
+    const strips = (reach_mm: typeof linked.reach_mm | null) =>
+      planSvg({
+        plan,
+        tiles: [tile({ linked: { ...linked, reach_mm } })],
+      }).split('data-part="rack-reach"').length - 1
+    expect(strips(linked.reach_mm)).toBe(1)
+    expect(strips(null)).toBe(0)
+  })
+
   it("leaves trays out when they are hidden", () => {
     const tray = {
       id: "tr",

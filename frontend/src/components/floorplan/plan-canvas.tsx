@@ -514,7 +514,9 @@ export function PlanCanvas({
         worldOverlay={
           <>
             {outline && <OutlinePreview od={outline} />}
-            {lineUp && <LineUpPreview plan={lineUp.plan} />}
+            {lineUp && (
+              <LineUpPreview plan={lineUp.plan} cell={plan.cell_mm || 600} />
+            )}
             {calibration.active && cad.drawing && (
               <CalibrateMarks
                 drawing={cad.drawing}

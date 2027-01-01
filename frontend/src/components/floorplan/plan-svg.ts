@@ -49,6 +49,7 @@ import {
   tileQuarter,
 } from "./shapes"
 import type { AreaShape, LabelShape, PlanShape } from "./shapes"
+import { reachStrips } from "./real-size"
 import { facingBarRect, figureBarRect, figureLift } from "./tile-marks"
 import { SOLID_MARK_OPACITY, tileFace } from "./tile-face"
 import { GLYPH_STROKE } from "./tile-glyph"
@@ -2128,6 +2129,23 @@ function planSvgBody({
       tileIcons,
       showsDirection(t, directionLines)
     )
+    // The cable managers that stand past a rack (rack-reach.tsx).
+    const reach = reachStrips(t, plan)
+      .map((s) =>
+        el("rect", {
+          "data-part": "rack-reach",
+          x: r2(s.x * CELL),
+          y: r2(s.y * CELL),
+          width: r2(s.width * CELL),
+          height: r2(s.height * CELL),
+          fill: MUTED_INK,
+          "fill-opacity": 0.12,
+          stroke: MUTED_INK,
+          "stroke-opacity": 0.45,
+          "stroke-width": 0.75,
+        })
+      )
+      .join("")
     const ccx = (t.x + t.width / 2) * CELL
     const ccy = (t.y + t.height / 2) * CELL
     const turns = [
@@ -2139,7 +2157,8 @@ function planSvgBody({
       .filter(Boolean)
       .join(" ")
     const layer = isMounted(t) ? hung : body
-    layer.push(recede(turns ? `<g transform="${turns}">${markup}</g>` : markup))
+    const drawn = reach + markup
+    layer.push(recede(turns ? `<g transform="${turns}">${drawn}</g>` : drawn))
   }
   for (const c of icons.clusters) {
     const face = faces.get(c.id)!
