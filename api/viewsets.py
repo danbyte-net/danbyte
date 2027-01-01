@@ -14072,12 +14072,26 @@ def area_plan_region(viewset, request, field: str, obj) -> dict:
 
 def _snap_tile(t, plan):
     """(x, y, width, height, orientation) of ``t`` on the grid: a quarter
-    turn, whole cells at least one wide, inside the plan."""
+    turn, whole cells at least one wide, inside the plan. A rack or cabinet
+    drawn at its real size keeps that size and its place, because a grid plan
+    holds it as it stands (api/real_size.py)."""
+    from .real_size import cells, footprint_mm, stands_anywhere
+
+    o = (round(t.orientation / 90) * 90) % 360
+    if stands_anywhere(t):
+        size = footprint_mm(t.link_kind, t.linked_object)
+        if size:
+            w, h = (cells(v, plan.cell_mm) for v in size)
+            if o % 180:
+                w, h = h, w
+            if abs(w - t.width) < 0.002 and abs(h - t.height) < 0.002:
+                x = min(max(0.0, t.x), max(0.0, plan.grid_width - t.width))
+                y = min(max(0.0, t.y), max(0.0, plan.grid_height - t.height))
+                return (x, y, t.width, t.height, o)
     w = min(plan.grid_width, max(1, round(t.width)))
     h = min(plan.grid_height, max(1, round(t.height)))
     x = min(max(0, round(t.x)), plan.grid_width - w)
     y = min(max(0, round(t.y)), plan.grid_height - h)
-    o = (round(t.orientation / 90) * 90) % 360
     return (float(x), float(y), float(w), float(h), o)
 
 
@@ -15309,6 +15323,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
         "export_report_file": "view",
         "bulk": "change",
         "snap_all": "change",
+        "line_up": "change",
+        "fit_to_size": "change",
         # Reads of the site's objects (each by its own view grant), and room
         # writes checked per object against its own change grant.
         "placeable": "view",
@@ -16146,7 +16162,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
 
         tiles_qs = list(visible(src.tiles.select_related(
             "tile_type", "role_type", "rack__role", "cabinet__role", "device__role",
-            "device__device_type", "mount_tray",
+            "cabinet__cabinet_type", "device__device_type", "mount_tray",
         ), "floorplantile"))
         if crop is not None:
             tiles_qs = [t for t, _e in snaps.in_crop("tiles", tiles_qs, crop)]
@@ -17792,10 +17808,76 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 })
         return out
 
+    def _rack_floor(self, request, plan, lock=False):
+        """The plan's tiles for ``api/floor_plan_rows``, as the reader sees
+        them (``contents/``), and its walls. ``lock`` holds the tiles for a
+        write."""
+        from auth_api import rbac
+
+        from .floor_plan_rows import Floor
+
+        tenant = _get_active_tenant(request)
+
+        def seen(qs, slug):
+            return rbac.restrict_queryset(qs, request.user, tenant, slug, "view")
+
+        tiles = seen(_plan_tiles(plan), "floorplantile")
+        if lock:
+            tiles = tiles.select_for_update(of=("self",))
+        return Floor(plan, tiles, request.user, tenant), list(
+            seen(plan.walls.order_by("label", "id"), "floorplanwall")
+        )
+
+    @action(detail=True, methods=["get"], url_path="overlaps")
+    def overlaps(self, request, pk=None):
+        """The racks and cabinets that overlap at their real size, with how
+        far in mm (``overlaps``), and the tiles drawn at another size than
+        what they stand for (``other_size``, in cells). One without a width
+        and depth, of its own or its type's, is in neither."""
+        from .floor_plan_rows import overlaps
+
+        plan, _crop = self._resolved(self.get_object())
+        return Response(overlaps(self._rack_floor(request, plan)[0]))
+
+    @action(detail=True, methods=["post"], url_path="fit-to-size")
+    def fit_to_size(self, request, pk=None):
+        """Give tiles the real size of their rack or cabinet, about their own
+        middle: ``{"tiles": [ids]}``. Also a device's on a free plan.
+        ``{"dry_run": true}`` only answers the new places."""
+        from .floor_plan_rows import fit_to_size
+
+        plan = self.get_object()
+        self._not_on_view(plan, "The layout")
+        dry = request.data.get("dry_run") in (True, "true", "1", 1)
+        with transaction.atomic():
+            floor, _walls = self._rack_floor(request, plan, lock=not dry)
+            return Response(fit_to_size(floor, request.data, dry))
+
+    @action(detail=True, methods=["post"], url_path="line-up")
+    def line_up(self, request, pk=None):
+        """Put a row of racks side by side at their real widths, fronts in
+        line: ``{"tiles": [ids], "keep"?, "gap_mm"?, "dry_run"?}``. One id
+        stands for the row that rack is in, several are the row. ``keep`` is
+        what stays where it is: ``start`` (the left end, or the top one of a
+        row that runs up and down), ``middle`` or ``end``. ``gap_mm`` is the
+        gap between two racks, 0 to 2000. Answers each place, and
+        ``in_the_way``: a ``tile``, ``wall`` or ``door`` the row would then
+        meet, or the plan's ``edge``, over which nothing is written.
+        ``{"dry_run": true}`` changes nothing."""
+        from .floor_plan_rows import line_up
+
+        plan = self.get_object()
+        self._not_on_view(plan, "The layout")
+        dry = request.data.get("dry_run") in (True, "true", "1", 1)
+        with transaction.atomic():
+            floor, walls = self._rack_floor(request, plan, lock=not dry)
+            return Response(line_up(floor, walls, request.data, dry))
+
     @action(detail=True, methods=["post"], url_path="snap-all")
     def snap_all(self, request, pk=None):
         """Bring every tile back onto the grid and make the plan a grid plan:
-        a quarter turn, whole cells, inside the grid. ``{"dry_run": true}``
+        a quarter turn, whole cells, inside the grid. Racks and cabinets at
+        their real size keep their place and size. ``{"dry_run": true}``
         changes nothing and answers what would move and which tiles would
         then overlap; without it the tiles are snapped (each audited) and
         the plan's ``layout_mode`` becomes ``grid``."""
@@ -17818,7 +17900,9 @@ class FloorPlanViewSet(TenantScopedViewSet):
             ax, ay, aw, ah, _ = snapped[a.pk]
             for b in solid[i + 1:]:
                 bx, by, bw, bh, _ = snapped[b.pk]
-                if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
+                # Places are kept to 0.001 cell: a hair is a touch.
+                if ax < bx + bw - 0.005 and bx < ax + aw - 0.005 \
+                        and ay < by + bh - 0.005 and by < ay + ah - 0.005:
                     hits.update((a.pk, b.pk))
         from .floor_plan_placement import HIDDEN, TileLinks
 
