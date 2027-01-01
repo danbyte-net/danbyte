@@ -11,7 +11,6 @@ import {
   asPhotos,
   DROP_SCAN_CELLS,
   droppedRect,
-  fitToSizeRect,
   linkedTile,
   nearScope,
   placedOnFloor,
@@ -19,9 +18,9 @@ import {
   placementRects,
   roomAreaAt,
   roomPrompts,
-  trueFootprint,
   withDraftPlacement,
 } from "./placement"
+import { fitToSizeRect, trueFootprint } from "./real-size"
 import type { AreaShape } from "./shapes"
 import { shownLink } from "./shown-link"
 import { tileFill, tileRoleIcon } from "./tile-paint"
@@ -148,14 +147,16 @@ describe("where placed objects go", () => {
     ])
   })
 
-  it("scans a bounded number of cells on a site-sized plan", () => {
-    // A 2048-cell plan with the drop row fully taken: the scan stops after
-    // DROP_SCAN_CELLS cells instead of walking millions.
+  it("scans a bounded number of places on a site-sized plan", () => {
+    // A 2048-cell plan: what is taken is skipped a tile at a time, and the
+    // scan stops after DROP_SCAN_CELLS places instead of walking millions.
     const big = { ...grid, grid_width: 2048, grid_height: 2048 }
     const wall = tile({ id: "w", x: 0, y: 0, width: 2048, height: 12 })
     const t0 = performance.now()
     const rects = placementRects([row()], [3.5, 0.5], big, [wall])
-    expect(rects).toEqual([])
+    expect(rects[0]).toMatchObject({ x: 0, y: 12 })
+    const full = tile({ id: "w", x: 0, y: 0, width: 2048, height: 2048 })
+    expect(placementRects([row()], [3.5, 0.5], big, [full])).toEqual([])
     expect(performance.now() - t0).toBeLessThan(2000)
     expect(DROP_SCAN_CELLS).toBeLessThan(2048 * 12)
   })
@@ -276,6 +277,69 @@ describe("fit to size", () => {
       "icon"
     )
     expect(t.linked?.size_mm).toEqual(size_mm)
+  })
+})
+
+describe("racks at their real size on a grid plan", () => {
+  const hall = { ...grid, grid_width: 8, grid_height: 6 }
+  const rack = (id: string, width: number | null, patch = {}) =>
+    row({
+      kind: "rack",
+      id,
+      name: id,
+      size_mm: width
+        ? { width_mm: width, height_mm: null, depth_mm: 1000 }
+        : null,
+      ...patch,
+    })
+  const places = (rows: FloorPlanPlaceable[], at: [number, number], t = []) =>
+    placementRects(rows, at, hall, t).map((p) => [
+      p.row.id,
+      p.x,
+      p.y,
+      p.width,
+      p.height,
+    ])
+
+  it("stand side by side from the cell under the drop", () => {
+    expect(
+      places([rack("a", 800), rack("b", 600), rack("c", null)], [1.5, 1.2])
+    ).toEqual([
+      ["a", 1, 1, 1.333, 1.667],
+      ["b", 2.333, 1, 1, 1.667],
+      ["c", 3.333, 1, 1, 1],
+    ])
+  })
+
+  it("go on to the next free cells where the plan ends", () => {
+    expect(
+      places([rack("a", 800), rack("b", 800), rack("c", 800)], [5, 0])
+    ).toEqual([
+      ["a", 5, 0, 1.333, 1.667],
+      ["b", 6.333, 0, 1.333, 1.667],
+      ["c", 0, 1, 1.333, 1.667],
+    ])
+  })
+
+  it("leave devices on whole cells", () => {
+    expect(places([rack("a", 800), row({ id: "d" })], [1, 1])).toEqual([
+      ["a", 1, 1, 1.333, 1.667],
+      ["d", 3, 1, 1, 1],
+    ])
+  })
+
+  it("join a rack there, fronts in line", () => {
+    const t = tile({
+      id: "t1",
+      x: 2,
+      y: 1.333,
+      width: 1.333,
+      height: 1.667,
+      linked: { ...tile({}).linked!, kind: "rack" },
+    })
+    expect(places([rack("a", 600)], [2, 1], [t] as never)).toEqual([
+      ["a", 3.333, 1.333, 1, 1.667],
+    ])
   })
 })
 

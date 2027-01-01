@@ -73,29 +73,52 @@ export function tileHasFov(t: FloorPlanTile): boolean {
   )
 }
 
+type Rect = { x: number; y: number; width: number; height: number }
+
+/** Tiles that share less than this (cells) only touch: places are kept to
+ * 0.001 cell, and racks at their real size stand side by side. */
+const TOUCH = 0.005
+
 /** Do two grid rects overlap? Zones never count. */
-export function tilesCollide(
-  a: { x: number; y: number; width: number; height: number },
-  b: FloorPlanTile
-): boolean {
+export function tilesCollide(a: Rect, b: Rect): boolean {
   return (
-    a.x < b.x + b.width &&
-    b.x < a.x + a.width &&
-    a.y < b.y + b.height &&
-    b.y < a.y + a.height
+    a.x < b.x + b.width - TOUCH &&
+    b.x < a.x + a.width - TOUCH &&
+    a.y < b.y + b.height - TOUCH &&
+    b.y < a.y + a.height - TOUCH
+  )
+}
+
+/** Whether moving from `was` to `to` takes a tile further into `other` than
+ * it stands already: two racks that overlap must be able to part. */
+export function digsIn(was: Rect, to: Rect, other: Rect): boolean {
+  const shared = (r: Rect) =>
+    Math.max(
+      0,
+      Math.min(r.x + r.width, other.x + other.width) - Math.max(r.x, other.x)
+    ) *
+    Math.max(
+      0,
+      Math.min(r.y + r.height, other.y + other.height) - Math.max(r.y, other.y)
+    )
+  return (
+    tilesCollide(to, other) &&
+    !(tilesCollide(was, other) && shared(to) <= shared(was) + 1e-6)
   )
 }
 
 /** The first tile on the floor the candidate rect would stack on, or null:
- * zones and hanging devices are never in the way. */
+ * zones and hanging devices are never in the way, nor - for a move from
+ * `was` - one it already stood in as far. */
 export function findCollision(
   tiles: FloorPlanTile[],
-  rect: { x: number; y: number; width: number; height: number },
-  ignoreId?: string
+  rect: Rect,
+  ignoreId?: string,
+  was?: Rect
 ): FloorPlanTile | null {
   for (const t of tiles) {
     if (t.id === ignoreId || !tileTakesFloor(t)) continue
-    if (tilesCollide(rect, t)) return t
+    if (was ? digsIn(was, rect, t) : tilesCollide(rect, t)) return t
   }
   return null
 }

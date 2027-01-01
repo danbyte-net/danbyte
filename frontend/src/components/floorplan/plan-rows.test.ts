@@ -336,3 +336,33 @@ describe("the 2D pass on a crowded floor", () => {
     expect(again.rows).toEqual(got.rows)
   })
 })
+
+describe("racks at their real size", () => {
+  const at = (id: string, x: number, w: number, h: number, y = 4): RowTile => ({
+    id,
+    x,
+    y,
+    w,
+    h,
+    angle: 0,
+    kind: "rack",
+    name: id,
+  })
+
+  it("make one row of mixed widths and depths, fronts in line", () => {
+    const rows = findRows([
+      at("a", 5, 1, 1.667),
+      at("b", 6, 1.333, 2),
+      at("c", 7.333, 1, 1.667),
+    ])
+    expect(rows).toHaveLength(1)
+    expect(rows[0].members).toEqual(["a", "b", "c"])
+    expect(rows[0].length).toBeCloseTo(3.333)
+  })
+
+  it("still names tiles of whole cells by one size", () => {
+    expect(
+      findRows([at("a", 5, 1, 2), at("b", 6, 2, 2), at("c", 8, 1, 2)])
+    ).toHaveLength(0)
+  })
+})
