@@ -90,6 +90,7 @@ nav = [
       { "Panel and 3D model" = "dcim/device-panel.md" },
       { "Virtual chassis" = "dcim/virtual-chassis.md" },
       { "Stations" = "dcim/stations.md" },
+      { "UPS and batteries" = "dcim/ups.md" },
       { "Device access" = [
         { "Connect to a device" = "features/device-access.md" },
         { "Logins for devices" = "features/device-access/logins.md" },

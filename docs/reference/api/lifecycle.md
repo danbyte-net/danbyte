@@ -17,7 +17,7 @@ This page has the rules and limits that one can't say.
 | `GET /api/lifecycle/summary/` | The counts for each window. Takes `source` and `site` |
 | `GET /api/lifecycle/versions/` | Devices and VMs for each platform and version. `site`, `platform` and `role` take ids, or `none`. `on_target` is false when one of them is off target; `on_target_count` and `off_target_count` say how many |
 
-- `source` is `hardware`, `os`, `coverage` or `software`. `undated=1` adds rows without a date.
+- `source` is `hardware`, `os`, `coverage`, `software` or `module`. `undated=1` adds rows without a date.
 - `f_window` is `past`, `90`, `180`, `365`, `later` or `none`. In the answer they are `past`, `d90`, `d180`, `y1`,
   `later` and `none`.
 - `days_left` is negative when the end has passed.

@@ -26,7 +26,7 @@ midnight.
 
 ## The list {#list}
 
-The rows come from a database view over devices, VMs and installs, so they are never stale. The date, the window and the
+The rows come from a database view over devices, VMs, installs and the modules with a `replace_by` date, so they are never stale. The date, the window and the
 status are worked out in SQL. The page reads one page at a time, and its counts come from their own call. Before, it
 loaded all rows: 31 MB with 50,000 devices.
 

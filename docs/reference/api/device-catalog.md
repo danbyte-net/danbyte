@@ -25,6 +25,7 @@ The endpoints behind the [device catalog](../../dcim/device-catalog.md). Every f
 - `rack_mount` is `{"ears", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm"}`, in millimetres, each at most 2,000 either way. `rails` is
   `none`, `fixed` or `sliding`. A device has `ear_position`.
 - `camera` is `{"lenses": [{"name", "fov_h", "fov_v", "fov_h_tele", "fov_v_tele"}]}` or null, in degrees from 0.1 to 360. The two `_tele` go together. A key that isn't one of these is refused.
+- `ups` is in [UPS and batteries](#ups).
 - `floor_pose` on one device is how it hangs and is aimed on its floor plan: `mount`, `mount_side`, `mount_drop_mm`, `mount_tilt`, `aim_pan`, `aim_tilt` and `aim_roll`, and `view` when the camera's view was set by hand (`turn`: degrees from its front, `down`: degrees below level). It is null when you may not see the
   plan, and always in a list.
 - `image_ports` holds the marks. `x`, `y`, `w` and `h` are parts of the photo, from 0 to 1. `view.<side>.cal` is `{"left", "right", "span_mm", "rail"}`.
@@ -163,3 +164,21 @@ port-mappings:
     rear_port: "{module}-MPO"
     rear_port_position: 1
 ```
+
+## UPS and batteries {#ups}
+
+`ups` on a device type, on a module type and in their YAML has the keys in
+[the pack format](../../dcim/model-packs/format.md#ups), or is null. A key that isn't one of these is refused. Saving replaces the whole block.
+
+| | |
+|---|---|
+| `GET /api/devices/<id>/ups/` | What the UPS or battery cabinet can do as it is fitted now. `{"ups": null}` for other devices |
+| `GET /api/power-panels/?ups=<device id>` | The panels that are supplied from a UPS. Write it with `ups_id` |
+
+- `strings` counts the complete battery strings, `wh` their energy, or null when one isn't recorded. `batteries` has them per device, with the strings that are `incomplete`. `device` is null for a cabinet you may not see.
+- `rated_kw` is the smaller of the frame and its power modules. `one_lost_kw` is what is left without the largest module.
+- `load` has `allocated_w`, `maximum_w`, `devices`, `no_draw` (power ports without an allocated draw) and `open_feeds`.
+- `runtime` and `runtime_full` are `{"minutes", "at_least"}`, at the load and at `rated_kw`. They are null when the type's table doesn't cover it. `has_table` says whether it has the number of strings.
+- A module has `installed_on` and `replace_by`. Left out or null, `replace_by` of a battery follows from `installed_on` and `life_years`.
+- A module bay and its template have `group`.
+- A device has `has_ups` when its type is one. Not in lists.

@@ -40,6 +40,8 @@ On an outlet, name the inlet that feeds it, and the phase. On a power port, fill
 
 How a rack's power is added up is under [Capacity](../dcim/racks.md#capacity). Danbyte plans with these figures. It doesn't measure.
 
+To count what hangs on a UPS, edit its power panel and choose the device under **Supplied from UPS**. See [UPS and batteries](../dcim/ups.md).
+
 To see where power is short, color a [floor plan](floor-plans.md#color-by) by **Power**.
 
 ## What is affected {#affected}
