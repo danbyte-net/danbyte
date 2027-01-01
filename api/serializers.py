@@ -37,7 +37,7 @@ from customization.models import (
 )
 from routing.models import RoutingKeychain
 from . import raised_floor_geometry as rfg
-from .real_size import size_mm
+from .real_size import reach_mm, size_mm
 from .rooms import reconcile_room
 from .dcim_choices import PLUGGABLE_INTERFACE_TYPES
 from .key_exchange import BY_KEY as KEY_EXCHANGES
@@ -14550,6 +14550,8 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
             # Its real size (its own, else its type's): what the plan places
             # it at and "Fit to size" resizes the tile to.
             out["size_mm"] = size_mm(obj.link_kind, target)
+            # How far its cable managers stand past that on each side.
+            out["reach_mm"] = reach_mm(target) if obj.link_kind == "rack" else None
             if obj.link_kind == "device":
                 from .cameras import camera_of
 

@@ -21,9 +21,11 @@ from .models import (
     FloorTileType,
     Manufacturer,
     Rack,
+    RackKit,
+    RackPathway,
     RackType,
 )
-from .real_size import footprint_mm, size_mm
+from .real_size import footprint_mm, reach_mm, size_mm
 from .tests_floorplan_placement import _Base
 
 CASES = json.loads(
@@ -34,7 +36,8 @@ CASES = json.loads(
 
 def _item(d):
     return rows.Item(d["id"], d["x"], d["y"], d["w"], d["h"], d["deg"],
-                     tuple(d["size"]) if d["size"] else None)
+                     tuple(d["size"]) if d["size"] else None,
+                     tuple(d.get("reach") or (0, 0)))
 
 
 class SharedCases(SimpleTestCase):
@@ -148,6 +151,163 @@ class SizeTests(RealSizeBase):
         with CaptureQueriesContext(connection) as many:
             self.client.get(self.url + "contents/")
         self.assertEqual(len(few), len(many))
+
+
+def _manager(side):
+    """A manager of an open kit as its model has it: 302 to 456 mm out."""
+    sign = -1 if side == "left" else 1
+    return {"key": f"path:vertical:{side}:front", "kind": "vertical", "side": side,
+            "face": "front", "subkind": "finger", "inner_w_mm": 150, "inner_d_mm": 150,
+            "geo": {"x0": sign * 302, "x1": sign * 456, "cx": sign * 379, "cy": 77,
+                    "d0": 0, "d1": 154, "wall": 2, "open": "front", "pitch_mm": 44.45}}
+
+
+class ReachTests(RealSizeBase):
+    """Cable managers that stand past a rack's width take floor too."""
+
+    def setUp(self):
+        super().setUp()
+        seat = {"kind": "channel", "face": "rear", "offset_mm": 0, "depth_mm": 740}
+        self.kit = RackKit.objects.create(
+            tenant=self.tenant, name="OPEN", frame="4-post", widths_mm=[600], depths_mm=[1000],
+            pathways=[_manager("left"), _manager("right"),
+                      {**seat, "key": "channel:0u:left:rear", "side": "left"},
+                      {**seat, "key": "channel:0u:right:rear", "side": "right"}],
+            parts={"channel:0u:left:rear": {"at": [-0.331, 0.165, -0.84], "out": [0, -1]},
+                   "channel:0u:right:rear": {"at": [0.331, 0.165, -0.84], "out": [0, -1]}},
+        )
+        self.open = RackType.objects.create(
+            tenant=self.tenant, name="Open", u_height=42, frame="4-post", kit=self.kit,
+            outer_width_mm=600, outer_depth_mm=1000,
+        )
+
+    def opened(self, name, **kw):
+        return self.rack(name, None, None, rack_type=self.open, **kw)
+
+    def mm(self, rack):
+        got = reach_mm(Rack.objects.get(pk=rack.pk))
+        return got and (got["left_mm"], got["right_mm"])
+
+    def found(self):
+        got = self.client.get(self.url + "overlaps/").json()["overlaps"]
+        return [(*(t["name"] for t in o["tiles"]), o["overlap_mm"]) for o in got]
+
+    def hide(self, side, **on):
+        return RackPathway.objects.create(
+            tenant=self.tenant, key=f"path:vertical:{side}:front", hidden=True, **on)
+
+    def own(self, side, **on):
+        return RackPathway.objects.create(
+            tenant=self.tenant, kind="vertical", side=side, face="front", subkind="finger",
+            inner_w_mm=150, inner_d_mm=100, **on)
+
+    def test_what_a_rack_reaches(self):
+        r = self.opened("R1")
+        self.assertEqual(self.mm(r), (156, 156))
+        self.hide("left", rack=r)
+        self.assertEqual(self.mm(r), (0, 156))
+        self.hide("right", rack_type=self.open)
+        self.assertEqual(self.mm(r), (0, 0))
+        # Its type's own, then one added to this rack by hand: 265 to 419 mm.
+        self.own("right", rack_type=self.open)
+        self.assertEqual(self.mm(r), (0, 119))
+        self.own("left", rack=r)
+        self.assertEqual(self.mm(r), (119, 119))
+        # A cabinet has its managers inside; an unknown width has no reach.
+        self.assertEqual(self.mm(self.rack("CAB", 600)), (0, 0))
+        self.assertIsNone(self.mm(self.rack("PLAIN", None, None)))
+
+    def test_a_0u_channel_counts_when_it_holds_a_device(self):
+        r = self.opened("R1")
+        for side in ("left", "right"):
+            self.hide(side, rack=r)
+        Device.objects.create(
+            tenant=self.tenant, name="PDU", site=self.site, rack=r, mount="side_right")
+        self.assertEqual(self.mm(r), (0, 56))
+
+    def test_the_api_answers_it_beside_the_size(self):
+        r = self.opened("R1")
+        want = {"left_mm": 156, "right_mm": 156}
+        got = self.client.get(self.url + "placeable/?q=R1").json()["results"][0]
+        self.assertEqual(got["reach_mm"], want)
+        self.tile(r)
+        tile = self.client.get(self.url + "contents/").json()["tiles"][0]
+        self.assertEqual(tile["linked"]["reach_mm"], want)
+        drawn = self.client.get(self.url + "scene/").json()["tiles"][0]["rack"]
+        self.assertEqual(drawn["reach_mm"], want)
+
+    def test_open_beside_open_and_a_cabinet(self):
+        a, b = self.opened("A"), self.opened("B")
+        for i, r in enumerate((a, b, self.rack("CAB", 600))):
+            self.tile(r, x=5 + i)
+        self.assertEqual(self.found(), [("A", "B", 312), ("B", "CAB", 156)])
+        # Two racks that share the manager between them. Facing up the plan,
+        # the left of B is towards CAB.
+        self.hide("right", rack=b)
+        self.assertEqual(self.found(), [("A", "B", 156), ("B", "CAB", 156)])
+        self.hide("left", rack=b)
+        self.assertEqual(self.found(), [("A", "B", 156)])
+
+    def test_lined_up_with_room_for_the_managers(self):
+        for deg, (w, h), want in ((0, (1, 2), [5, 6.52, 7.78]), (90, (2, 1), [5, 6.52, 7.78]),
+                                  (180, (1, 2), [5, 6.26, 7.26])):
+            with self.subTest(deg):
+                self.grid.tiles.all().delete()
+                racks = [self.opened(f"A{deg}"), self.opened(f"B{deg}"),
+                         self.rack(f"C{deg}", 600)]
+                if deg == 180:
+                    self.hide("left", rack=racks[1])
+                at = "y" if deg == 90 else "x"
+                tiles = [self.tile(r, w=w, h=h, orientation=deg, **{at: 5 + i})
+                         for i, r in enumerate(racks)]
+                r = self.client.post(
+                    self.url + "line-up/", {"tiles": [str(tiles[0].pk)]}, format="json")
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertEqual(self.found(), [])
+                for t in tiles:
+                    t.refresh_from_db()
+                if deg != 180:
+                    self.assertEqual([getattr(t, at) for t in tiles], want)
+
+    def test_a_hidden_rack_says_nothing_of_it(self):
+        self.tile(self.opened("A"), x=5)
+        self.tile(self.opened("SECRET", site=self.other_site), x=6)
+        u = self._user("here", ["floorplan", "floorplantile"], ["view"])
+        perm = self._user("x", ["rack"], ["view"], sites=[self.site]).object_permissions.first()
+        perm.users.add(u)
+        self._login(u)
+        self.assertEqual(self.found(), [])
+        linked = [t["linked"] for t in
+                  self.client.get(self.url + "contents/").json()["tiles"]]
+        self.assertEqual([t.get("reach_mm") for t in linked],
+                         [{"left_mm": 156, "right_mm": 156}, None])
+
+    def test_queries_do_not_grow_with_the_racks(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        def add(i):
+            r = self.opened(f"R{i}")
+            self.hide("left", rack=r)
+            Device.objects.create(
+                tenant=self.tenant, name=f"PDU{i}", site=self.site, rack=r, mount="side_right")
+            self.tile(r, x=i)
+            self.opened(f"S{i}")
+
+        add(0)
+        add(1)
+        calls = ("contents/", "overlaps/", "placeable/", "scene/")
+        counts = []
+        for more in ((), range(2, 9)):
+            for i in more:
+                add(i)
+            counts.append([])
+            for call in calls:
+                self.client.get(self.url + call)
+                with CaptureQueriesContext(connection) as seen:
+                    self.assertEqual(self.client.get(self.url + call).status_code, 200)
+                counts[-1].append(len(seen))
+        self.assertEqual(*counts)
 
 
 class GridPlanTests(RealSizeBase):

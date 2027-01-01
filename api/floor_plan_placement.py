@@ -33,7 +33,7 @@ from .models import (
     Rack,
 )
 from .natural import natural
-from .real_size import size_mm
+from .real_size import reach_lookups, reach_mm, size_mm
 
 #: kind → (model, RBAC slug, the tile's link field)
 PLACEABLE = {
@@ -160,6 +160,8 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
             rank=Case(*whens, default=Value(2), output_field=IntegerField())
         ).select_related("room", "location", "status", "role")
         qs = qs.select_related(f"{kind}_type")
+        if kind == "rack":
+            qs = qs.prefetch_related(*reach_lookups())
         for obj in qs.order_by(*here_first, "rank", natural("name"), "pk")[:limit]:
             rows.append((kind, link, obj))
     rows.sort(key=lambda r: (
@@ -230,6 +232,8 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
             # Its real size (its own, else its type's): racks and cabinets are
             # placed at it, devices on a free plan.
             "size_mm": size_mm(kind, obj),
+            # How far a rack's cable managers stand past that on each side.
+            "reach_mm": reach_mm(obj) if kind == "rack" else None,
             # Its lenses and joints (api.cameras): a camera shows what it
             # sees as soon as it is dropped.
             "camera": camera_of(obj) if kind == "device" else None,
