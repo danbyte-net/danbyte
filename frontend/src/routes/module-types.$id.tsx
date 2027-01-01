@@ -15,6 +15,7 @@ import {
   type ModulePowerPortTemplate,
   type ModuleType,
 } from "@/lib/api"
+import { upsSummary } from "@/lib/ups"
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
@@ -138,6 +139,7 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
       label: "Bays it fills",
       value: <span className="num">{m.bay_width ?? 1}</span>,
     },
+    ...(m.ups ? [{ label: "UPS", value: upsSummary(m.ups) }] : []),
     { label: "Cooling", value: <CoolingMethodText value={m.cooling_method} /> },
     {
       label: "Installed",

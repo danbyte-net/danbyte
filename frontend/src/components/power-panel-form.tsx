@@ -19,6 +19,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { DevicePicker } from "@/components/device-picker"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { useSaveObject } from "@/lib/save-object"
 
@@ -43,6 +44,7 @@ export function PowerPanelForm({
   const [locationId, setLocationId] = useState<string | null>(
     panel?.location?.id ?? null
   )
+  const [upsId, setUpsId] = useState<string | null>(panel?.ups?.id ?? null)
   const [comments, setComments] = useState(panel?.comments ?? "")
   const [tagIds, setTagIds] = useState<number[]>(
     panel?.tags.map((t) => t.id) ?? []
@@ -56,6 +58,7 @@ export function PowerPanelForm({
     setName(panel.name)
     setSiteId(panel.site?.id ?? null)
     setLocationId(panel.location?.id ?? null)
+    setUpsId(panel.ups?.id ?? null)
     setComments(panel.comments)
     setTagIds(panel.tags.map((t) => t.id))
     setCustomFields(panel.custom_fields ?? {})
@@ -79,6 +82,8 @@ export function PowerPanelForm({
         name: name.trim(),
         site_id: siteId ?? "",
         location_id: locationId,
+        // Sent when changed: a UPS you may not view reads as none.
+        ...(upsId !== (panel?.ups?.id ?? null) ? { ups_id: upsId } : {}),
         comments: comments.trim(),
         tag_ids: tagIds,
         custom_fields: customFields,
@@ -153,6 +158,14 @@ export function PowerPanelForm({
           emptyText="No locations in this site."
           disabled={!siteId}
           error={fieldErrors.location_id}
+        />
+        <DevicePicker
+          label="Supplied from UPS"
+          info="What hangs on this panel's feeds then counts in the load of the UPS."
+          value={upsId}
+          onChange={setUpsId}
+          noneLabel="No UPS"
+          error={fieldErrors.ups_id}
         />
       </FormSection>
 

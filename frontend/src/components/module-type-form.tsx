@@ -17,7 +17,9 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { ModuleUpsFields } from "@/components/ups-type-fields"
 import { useSaveObject } from "@/lib/save-object"
+import { moduleUpsDraft, moduleUpsPayload } from "@/lib/ups"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
 
 export interface ModuleTypeFormProps {
@@ -45,6 +47,7 @@ export function ModuleTypeForm({
     moduleType?.cooling_method || null
   )
   const [bayWidth, setBayWidth] = useState(String(moduleType?.bay_width ?? 1))
+  const [ups, setUps] = useState(() => moduleUpsDraft(moduleType?.ups))
   const [description, setDescription] = useState(moduleType?.description ?? "")
 
   useEffect(() => {
@@ -54,6 +57,7 @@ export function ModuleTypeForm({
     setPartNumber(moduleType.part_number)
     setCoolingMethod(moduleType.cooling_method || null)
     setBayWidth(String(moduleType.bay_width ?? 1))
+    setUps(moduleUpsDraft(moduleType.ups))
     setDescription(moduleType.description)
     reset()
   }, [moduleType, reset])
@@ -73,6 +77,7 @@ export function ModuleTypeForm({
         part_number: partNumber.trim(),
         cooling_method: coolingMethod ?? "",
         bay_width: Number(bayWidth) || 1,
+        ups: moduleUpsPayload(ups),
         description: description.trim(),
       }
       return saveObject<ModuleType>({
@@ -153,6 +158,8 @@ export function ModuleTypeForm({
           />
         </div>
       </FormSection>
+
+      <ModuleUpsFields value={ups} onChange={setUps} error={fieldErrors.ups} />
 
       <FormSection title="Notes" card>
         <FormTextarea
