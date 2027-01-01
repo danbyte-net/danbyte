@@ -193,6 +193,8 @@ Danbyte is preparing its **first public preview**. It's already running real
 infrastructure, but expect some rough edges and moving parts while the public
 release settles. Feedback and issues are welcome.
 
+A mobile app, **Danbyte Scout™**, is planned for Danbyte 1.0.0.
+
 > [!CAUTION]
 > NEVER run vx.y.z-dev builds in PROD. (Pre-releases)
 > They are not tested for security, bugs, or general install / upgrade flows.
@@ -210,5 +212,8 @@ problems privately as described in [SECURITY.md](SECURITY.md).
 Danbyte is licensed under the **Apache License, Version 2.0** - see
 [LICENSE](LICENSE) and [NOTICE](NOTICE). You may use, modify, and distribute
 it (including commercially) under the terms of that license.
+
+Danbyte™, Danbyte Outpost™ and Danbyte Scout™ are trademarks of the Danbyte
+project. [TRADEMARK.md](TRADEMARK.md) says how you may use the names and logos.
 
 
