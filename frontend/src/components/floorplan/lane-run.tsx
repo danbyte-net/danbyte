@@ -17,6 +17,7 @@ export function LaneRun({
   current,
   full,
   lit,
+  reached,
   onPick,
 }: {
   trays: readonly RunTray[]
@@ -25,6 +26,8 @@ export function LaneRun({
   full: ReadonlySet<string>
   /** The trays the cable pointed at runs through. */
   lit: ReadonlySet<string>
+  /** The trays a change goes to. */
+  reached: ReadonlySet<string>
   onPick: (tray: string) => void
 }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
@@ -92,6 +95,7 @@ export function LaneRun({
               role="button"
               tabIndex={0}
               data-run-tray={t.id}
+              data-reached={reached.has(t.id) || undefined}
               aria-pressed={t.id === current}
               aria-label={`${t.name || "Tray"}${full.has(t.id) ? ", too full" : ""}`}
               className="cursor-pointer outline-none [&:focus-visible>[data-line]]:stroke-ring"
@@ -115,7 +119,9 @@ export function LaneRun({
                       ? "stroke-amber-500"
                       : over === t.id
                         ? "stroke-muted-foreground"
-                        : "stroke-zinc-300 dark:stroke-zinc-600"
+                        : reached.has(t.id)
+                          ? "stroke-primary/55"
+                          : "stroke-zinc-300 dark:stroke-zinc-600"
                 )}
               />
               {t.id === current && full.has(t.id) && (

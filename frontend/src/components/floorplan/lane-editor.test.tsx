@@ -277,6 +277,21 @@ describe("the lane editor", () => {
     expect(body.trays[1].lanes).toHaveLength(0)
   })
 
+  it("lights up the trays a change goes to", async () => {
+    await open()
+    const reached = () =>
+      [...document.querySelectorAll("[data-run-tray][data-reached]")]
+        .map((el) => el.getAttribute("data-run-tray"))
+        .sort()
+    expect(reached()).toEqual(["oh-1", "oh-2"])
+    press("Only this tray")
+    expect(reached()).toEqual(["oh-1"])
+    press("From here on")
+    expect(reached()).toEqual(["oh-1", "oh-2"])
+    press("OH-2")
+    expect(reached()).toEqual(["oh-2"])
+  })
+
   it("names a bundle", async () => {
     await open()
     chooseLane("Data")

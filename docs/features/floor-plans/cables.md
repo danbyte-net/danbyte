@@ -69,7 +69,7 @@ A cable you moved says **By hand** and stays there. **Move to… → Automatic**
 
 Click a tray in the run to see it. The arrow shows the way you look. **Changes apply to** sets how far
 sizes, lanes you add or remove and cables you move count: **Whole run**, **From here on** or **Only this
-tray**. A tray that differs has **Use the run's lanes again**.
+tray**. The trays it reaches are blue in the run. A tray that differs has **Use the run's lanes again**.
 
 When two runs with different lanes are joined, both keep theirs until you choose **Use these lanes there
 too**.

@@ -56,6 +56,7 @@ import {
   patchLane,
   payload,
   place,
+  reach,
   removeLane,
   sameAsRun,
   setDividers,
@@ -447,6 +448,14 @@ function LaneEditor({
         : nobody,
     [hot, run.trays]
   )
+  // What a change goes to. Without lanes there is nothing to choose yet.
+  const reached = useMemo(
+    () =>
+      canEdit && draft.lanes.length
+        ? new Set(reach({ run, tray, scope }, draft))
+        : nobody,
+    [canEdit, run, tray, scope, draft]
+  )
   const missing = draft.lanes.filter((l) => !lanes.some((x) => x.id === l.id))
   const pointed = hot ? cables.get(hot) : undefined
   const line = pointed
@@ -576,6 +585,7 @@ function LaneEditor({
               current={tray}
               full={full}
               lit={lit}
+              reached={reached}
               onPick={show}
             />
             <div className="grid gap-3">
