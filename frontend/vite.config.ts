@@ -1,4 +1,4 @@
-import { defineConfig } from "vite"
+import { defineConfig } from "vitest/config"
 import { devtools } from "@tanstack/devtools-vite"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import viteReact from "@vitejs/plugin-react"
@@ -46,6 +46,9 @@ const config = defineConfig({
     port: 3000,
     allowedHosts: true,
   },
+  // Some tests measure every cable of a 3D room against every other: seconds,
+  // and more on a busy machine.
+  test: { testTimeout: 30_000 },
 })
 
 export default config
