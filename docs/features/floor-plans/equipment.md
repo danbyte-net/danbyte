@@ -60,7 +60,31 @@ A type's page lists every tile that uses it. A type in use can't be deleted.
 | Undo, redo | ++ctrl+z++, ++ctrl+shift+z++, up to 100 steps |
 
 On a grid, tiles take whole cells and can't stand on each other. Only zones may lie under other
-tiles, and [mounted devices](#mounting) may hang over them.
+tiles, and [mounted devices](#mounting) may hang over them. Racks and cabinets stand at their
+[real size](#real-size) instead.
+
+### Racks at their real size {#real-size}
+
+A rack or cabinet with an outer width and depth, its own or its type's, takes that size on the
+plan. One without takes one cell.
+
+Drag a rack near another to put them side by side with the fronts in line. ++alt++ turns snapping
+off, and ++alt++ with the arrow keys moves a tenth of a cell.
+
+Racks placed in an earlier version keep their place and size until you change them:
+
+| To | Do this |
+|---|---|
+| Give a rack its real size | Select it and press **Fit to size** |
+| Put a row side by side | Select a rack in the row, or several racks, and press **Line up row…** |
+
+**Line up row…** asks which end **Stays in place** and for the **Gap (mm)** between the racks. The
+plan shows the new places, and the card lists what is **In the way**: a wall, a door or another
+tile. Nothing moves until you press **Line up**.
+
+**2 racks overlap**, in the corner of the plan, counts the racks that would stand in each other at
+their real size. In Edit it opens **Line up row…** for the first such row. Select a rack to see
+what it overlaps and by how much.
 
 ### Free placement {#free-placement}
 
@@ -71,8 +95,8 @@ A device with a width and depth then takes its real size on the floor. For a til
 right-click it and choose **Fit to size**.
 { #true-size }
 
-**Back to the grid…** moves every tile to the nearest cell. It first shows how many move and which
-would then overlap.
+**Back to the grid…** moves every tile to the nearest cell. Racks and cabinets at their real size
+stay where they are. It first shows how many move and which would then overlap.
 
 ## Mount on a wall, the ceiling or a tray {#mounting}
 

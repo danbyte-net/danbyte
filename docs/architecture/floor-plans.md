@@ -169,6 +169,28 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
 - On a free plan a turned tile is stored at its nearest quarter turn and drawn turned by the rest. The canvas, the PDF and 3D use the same rule, so a
   turned row lines up in all three.
 
+### Racks at their real size {#real-size}
+
+- The size is the object's own outer width and depth, else its type's (`api/real_size.py`). The tile, the picker, the 3D room, the cable ways and the API
+  read it there. It is known only when both sides are. 3D draws an assumed size for the rest, but the plan keeps their cell and reports no overlap.
+- **A stored tile is never resized by itself.** The 2D plan draws the tile as it is stored, 3D the real size. New tiles, **Fit to size** and **Line up row…**
+  store the real size. So an older plan looks as it did, apart from the count of overlaps.
+- On a grid plan only tiles linked to a rack or cabinet may stand off the cells, still at a quarter turn. Other tiles must be on whole cells, but a value
+  the tile already has is accepted, so a tile whose rack was deleted can still be saved.
+- **Back to the grid…** leaves a rack or cabinet that has its real size. One at any other size is rounded to cells.
+- Two tiles that share under 0.005 cell only touch, because places are kept to 0.001 cell. A tile that overlaps already may move as long as it gets no worse.
+- **Snapping**: on a grid plan a dragged rack looks half a cell around it for a rack that faces the same way, puts its side against that one and its front in
+  line, else its nearest edge on a grid line. On a free plan the reach is 12 px, and the other lines come after.
+- **Overlaps** are measured between the turned boxes, as the shortest way out. 5 mm or less is a touch. The list is swept along x, so a hall with thousands
+  of racks takes milliseconds.
+- **A row** for **Line up row…** is found from one rack: the same way within 2°, fronts within 150 mm of a line, gaps under half a cell. Both the tile and the
+  real size are tried, because a plan drawn in cells has its fronts in line only as tiles. The kept rack gives the front line.
+- What a tile already stood in as far isn't reported as in the way. Walls are checked between their doors, and a door with its swing. On a grid plan a row
+  can't be put onto another tile, and on no plan past the edge. Walls and doors only warn.
+- The editor works on a draft, so the arithmetic exists twice: `rack-rows.ts` and `api/rack_rows.py`. Both test suites run `rack-rows.cases.json`.
+- An object the reader may not view counts with its tile, and the API names it **Hidden**.
+- An import that runs again leaves the place and size of a rack or cabinet that stands on the plan already.
+
 ## How the 2D plan is drawn
 
 ### Object size
@@ -200,8 +222,8 @@ A plan without rooms has nothing to show from afar and stops at the room level. 
 
 ### Rows, icons and groups
 
-- **A row** is three or more tiles of one kind and size, in line within 2° and with a gap under 0.35 of a tile (`plan-rows.ts`). It is found from the tiles
-  each time and is not stored.
+- **A row** is three or more tiles of one kind and size, in line within 2° and with a gap under 0.35 of a tile (`plan-rows.ts`). Racks at their real size may
+  differ in width and depth when their fronts are in line. It is found from the tiles each time and is not stored.
 - From afar a row is one bar, at least 6 px thick. Under 56 px long it becomes an icon with a count, and it turns back at 72 px. Rows closer than 26 px, back
   at 34 px, become one line on the room (`plan-lod.ts`). A row is never broken into groups of a few racks.
 - **Other icons** that would overlap are moved apart by at most 2.5 icon sides, with a line back to their true place. A crowd of more than 6, or one that
