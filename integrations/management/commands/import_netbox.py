@@ -2072,16 +2072,23 @@ class _Importer:
                 defaults["fov_deg"] = nb.get("fov_angle")
                 defaults["fov_distance"] = nb.get("fov_distance")
                 defaults["fov_direction"] = nb.get("fov_direction")
-            self.upsert(
-                "floor_plan_tiles", m.FloorPlanTile, nb,
-                {
-                    "floor_plan": fp,
-                    "x": nb.get("x_position") or 0,
-                    "y": nb.get("y_position") or 0,
-                    "label": nb.get("label") or "",
-                },
-                defaults,
+            natural = {
+                "floor_plan": fp,
+                "x": nb.get("x_position") or 0,
+                "y": nb.get("y_position") or 0,
+                "label": nb.get("label") or "",
+            }
+            # The source draws in whole cells. A rack or cabinet that was
+            # moved or fitted to its real size here stays where it is.
+            placed = (
+                m.FloorPlanTile.objects.filter(floor_plan=fp, **{field: linked}).first()
+                if linked is not None and kind in ("rack", "cabinet") else None
             )
+            if placed is not None:
+                natural = {"pk": placed.pk}
+                for key in ("width", "height", "orientation"):
+                    defaults.pop(key)
+            self.upsert("floor_plan_tiles", m.FloorPlanTile, nb, natural, defaults)
         for ot, n in sorted(link_misses.items()):
             self.notes.append(
                 f"floor_plan_tiles: {n} tile(s) imported without their link - "
