@@ -95,7 +95,7 @@ export type LifetimeTone = "destructive" | "warning" | "primary"
 /** The countdown's words: an end of life ("EoL in 2 y"), or a coverage end
  * ("Ends in 40 d") - whose date is the last covered day, so it passes the
  * day after, where an end of life is reached on its day. */
-export type LifetimeLabel = "eol" | "coverage"
+export type LifetimeLabel = "eol" | "coverage" | "due"
 
 const TONE_CLASS: Record<LifetimeTone, string> = {
   destructive: "bg-destructive",
@@ -130,6 +130,12 @@ export function countdownText(
     return daysLeft > 0
       ? `Ends in ${span(daysLeft)}`
       : `Ended ${span(daysLeft)} ago`
+  }
+  if (label === "due") {
+    if (daysLeft === 0) return "Due today"
+    return daysLeft > 0
+      ? `Due in ${span(daysLeft)}`
+      : `Due ${span(daysLeft)} ago`
   }
   if (daysLeft === 0) return "EoL today"
   return daysLeft > 0 ? `EoL in ${span(daysLeft)}` : `EoL ${span(daysLeft)} ago`
@@ -215,7 +221,9 @@ export function LifetimeBar({
       ? isPast(f.daysLeft, label)
         ? "Ended"
         : "Ends"
-      : "EoL"
+      : label === "due"
+        ? "Due"
+        : "EoL"
   const from = source ? (DATE_SOURCE_LABELS[source] ?? source) : null
   return (
     <Tooltip>

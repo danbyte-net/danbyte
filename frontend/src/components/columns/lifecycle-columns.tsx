@@ -332,7 +332,9 @@ export function buildLifecycleColumns<T extends LifecycleRow = LifecycleRow>(
           <LifetimeBar
             start={r.start}
             end={r.end}
-            label={coverage ? "coverage" : "eol"}
+            label={
+              coverage ? "coverage" : r.source === "module" ? "due" : "eol"
+            }
             warningDays={
               coverage
                 ? windows?.coverage_warning_days
