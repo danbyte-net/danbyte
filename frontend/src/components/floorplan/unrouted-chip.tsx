@@ -4,6 +4,9 @@ import { Route } from "lucide-react"
 import { HiddenChip } from "@/components/hidden-chip"
 import type { FloorPlanCablePath } from "@/lib/api"
 
+/** The corner's places, from the bottom up. */
+export const CHIP_ROW = [undefined, "bottom-14", "bottom-25"] as const
+
 /** The cables from one tile to another with no stored route: what the plan
  * draws for them is a guess, and none of it is in a tray by record. Cables
  * inside one rack or cabinet need no route here. */
@@ -32,14 +35,14 @@ export function UnroutedChip({
   planId,
   cables,
   onDocument,
-  raised = false,
+  raised = 0,
 }: {
   planId: string
   cables: readonly FloorPlanCablePath[]
   /** Opens Document routes; absent for who may not route them. */
   onDocument?: () => void
-  /** Another chip has the corner: over it. */
-  raised?: boolean
+  /** How many other chips have the corner: over them. */
+  raised?: 0 | 1 | 2
 }) {
   const [closed, setClosed] = useState<string | null>(null)
   const count = unroutedCount(cables)
@@ -59,7 +62,7 @@ export function UnroutedChip({
           // Storage blocked: closed until the page is left.
         }
       }}
-      className={raised ? "bottom-14" : undefined}
+      className={CHIP_ROW[raised]}
     />
   )
 }

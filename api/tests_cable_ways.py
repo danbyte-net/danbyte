@@ -132,6 +132,22 @@ class EngineTests(SimpleTestCase):
         self.assertIn("exit-default", doc["reasons"])
         self.assertTrue(doc["alternatives"])
 
+    def test_the_entry_nearest_to_the_tray(self):
+        its = items(extra=[
+            {"kind": "entry", "surface": "top", "subkind": "brush", "x_mm": 0, "y_mm": y}
+            for y in (150, 850)], hide=("entry:top:roof",))
+        front, rear = [i["key"] for i in its if i["kind"] == "entry" and
+                       i["key"].startswith("manual:")]
+        for port in ("front", "rear"):
+            for y, want in ((900, rear), (100, front)):
+                doc = eng.propose(its, GEO, [end("A", 20, face=port)], exit_pref="top",
+                                  toward=(0, y))
+                self.assertEqual(keys(doc)[-1], want)
+        # Held to one entry, whatever is nearer.
+        doc = eng.propose(its, GEO, [end("A", 20)], exit_pref="top", toward=(0, 900),
+                          entry=front)
+        self.assertEqual(keys(doc)[-1], front)
+
     def test_power_cord_to_a_pdu_channel(self):
         its = items()
         server = end("A", 10, face="rear", side="right", power=True)
@@ -437,6 +453,79 @@ class LengthTests(_WayBase):
         self.assertEqual(path.length_mm, doc["length_mm"])  # remeasured on accept
 
 
+class NearestEntryTests(_WayBase):
+    """Two openings in the roof, the tray over one of them."""
+
+    def setUp(self):
+        super().setUp()
+        loc = Location.objects.create(tenant=self.tenant, site=self.site, name="H", slug="h")
+        self.plan = FloorPlan.objects.create(tenant=self.tenant, location=loc, name="Hall",
+                                             cell_mm=500, ceiling_mm=3000, grid_width=40,
+                                             grid_height=20)
+        tt = FloorTileType.objects.create(tenant=self.tenant, name="Rack", slug="rack")
+        self.tiles = [FloorPlanTile.objects.create(
+            floor_plan=self.plan, tile_type=tt, x=x, y=4, width=1, height=2, rack=rack,
+            link_kind="rack") for x, rack in ((2, self.rack), (12, self.rack2))]
+        self.front, self.rear = (str(RackPathway.objects.create(
+            tenant=self.tenant, rack=self.rack, kind="entry", surface="top",
+            subkind="brush", x_mm=0, y_mm=y).pk) for y in (150, 850))
+        RackPathway.objects.create(tenant=self.tenant, rack=self.rack, key="entry:top:roof",
+                                   kind="entry", hidden=True)
+
+    def route(self, cable, y):
+        """A tray along the plan at ``y`` cells."""
+        a, b = self.tiles
+        FloorPlanCablePath.objects.filter(cable=cable).delete()
+        FloorPlanCablePath.objects.create(
+            tenant=self.tenant, floor_plan=self.plan, cable=cable, run_mm=5000, legs=[{
+                "from": {"end": "A", "tile": str(a.pk), "at": [2.5, 5]},
+                "to": {"end": "B", "tile": str(b.pk), "at": [12.5, 5]},
+                "points": [[2.5, y], [12.5, y]], "waypoints": [],
+                "trays": [{"id": "t", "entry": [2.5, y], "exit": [12.5, y],
+                           "elevation_mm": 2700}]}])
+
+    def leaves(self, cable):
+        rack = next(r for r in self.summary(cable)["racks"]
+                    if r["rack"]["id"] == str(self.rack.pk))
+        return rack["proposal"]["hops"][-1]["pathway"]
+
+    def test_out_of_the_opening_under_the_tray(self):
+        c = self.cable(self.sw, self.far)
+        for turn, over_rear, over_front in ((0, 5.8, 4.2), (180, 4.2, 5.8)):
+            FloorPlanTile.objects.filter(pk=self.tiles[0].pk).update(orientation=turn)
+            self.route(c, over_rear)
+            self.assertEqual(self.leaves(c), self.rear)
+            self.route(c, over_front)
+            self.assertEqual(self.leaves(c), self.front)
+
+    def test_a_refresh_leaves_an_accepted_way_alone(self):
+        c = self.cable(self.sw, self.far)
+        self.route(c, 4.2)
+        self.post("/api/cable-ways/accept/", {"cable_id": str(c.pk),
+                                              "rack_id": str(self.rack.pk)})
+        way = CableWay.objects.get(cable=c, rack=self.rack)
+        self.assertEqual(way.hops[-1]["pathway"], self.front)
+        self.route(c, 5.8)
+        self.assertEqual(self.leaves(c), self.rear)
+        for mode in ("propose", "record"):
+            TenantSettings.objects.update_or_create(tenant=self.tenant,
+                                                    defaults={"cable_ways_mode": mode})
+            for state in (None, "proposed", "recorded"):
+                cw.refresh(Cable.objects.get(pk=c.pk), state=state)
+                now = CableWay.objects.get(pk=way.pk)
+                self.assertEqual((now.state, now.hops, now.points, now.updated_at),
+                                 (way.state, way.hops, way.points, way.updated_at))
+
+    def test_a_way_not_accepted_yet_follows_the_tray(self):
+        c = self.cable(self.sw, self.far)
+        self.route(c, 4.2)
+        cw.refresh(c, state="proposed")
+        self.route(c, 5.8)
+        cw.refresh(Cable.objects.get(pk=c.pk))
+        way = CableWay.objects.get(cable=c, rack=self.rack)
+        self.assertEqual((way.state, way.hops[-1]["pathway"]), ("proposed", self.rear))
+
+
 class PermissionTests(_WayBase):
     def test_default_closed(self):
         c = self.cable(self.sw, self.pp)
@@ -503,9 +592,42 @@ class PathwayCountTests(_WayBase):
         r = self.client.get("/api/rack-pathways/resolved/", {"rack": self.rack.pk})
         by_id = {i["id"]: i for i in r.json()["items"] if i["id"]}
         self.assertEqual(by_id[pid]["cables"], 1)
+        self.assertEqual({i["full_pct"] for i in r.json()["items"]
+                          if i["id"] is None and i["kind"] != "channel"}, {0})
         rows = self.client.get("/api/cables/", {"pathway": pid}).json()["results"]
         self.assertEqual([x["id"] for x in rows], [str(c.pk)])
         self.assertEqual(self.client.get("/api/cables/", {"pathway": "x"}).status_code, 400)
+
+
+class PathwayFullTests(_WayBase):
+    def test_percent_of_the_fill_limit(self):
+        # 20 x 10 mm at half: 100 mm2 to use.
+        mine = RackPathway.objects.create(
+            tenant=self.tenant, rack=self.rack, key="manual:x", kind="horizontal", face="front",
+            u_from=30, u_to=30, inner_w_mm=20, inner_d_mm=10, fill_limit_pct=50)
+        RackPathway.objects.filter(pk=mine.pk).update(key=f"manual:{mine.pk}")
+        c = self.cable(self.sw, self.pp)
+        Cable.objects.filter(pk=c.pk).update(outer_diameter_mm=8)
+        hop = {"pathway": str(mine.pk), "key": f"manual:{mine.pk}", "kind": "horizontal"}
+        CableWay.objects.create(tenant=self.tenant, cable=c, rack=self.rack, end="AB",
+                                state="recorded", hops=[hop, hop])
+
+        def full():
+            items = self.client.get("/api/rack-pathways/resolved/",
+                                    {"rack": self.rack.pk}).json()["items"]
+            return next(i for i in items if i["id"] == str(mine.pk))["full_pct"]
+
+        self.assertEqual(full(), 50)  # 50.3 mm2
+        CableWay.objects.update(state="proposed")
+        self.assertEqual(full(), 0)
+
+    def test_the_usual_diameters(self):
+        def size(kind, mm=None):
+            return cw.way_diameter_mm(Cable(type=kind, outer_diameter_mm=mm))
+
+        # As the drawing has them (way-geometry.test.ts).
+        self.assertEqual([size("cat6"), size("smf"), size("power"), size("cat6", 7.2)],
+                         [6.1, 3.0, 8.0, 7.2])
 
 
 class CommandTests(_WayBase):

@@ -35,6 +35,7 @@ export function PlanScene3D({
   recedeTileIds = null,
   traceCableId,
   onOpenCable,
+  onOpenLanes,
   onOpenDevice,
   focusTarget,
   prefs,
@@ -78,6 +79,8 @@ export function PlanScene3D({
   traceCableId: string | null
   /** A cable run clicked: the plan's cable panel (null: clicked away). */
   onOpenCable?: (cableId: string | null) => void
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   /** A device clicked: the plan's device panel. */
   onOpenDevice?: (tileId: string, deviceId: string) => void
   /** Fly to a cable's run or a tile; a new `n` flies again. */
@@ -147,6 +150,7 @@ export function PlanScene3D({
           recedeTileIds={recedeTileIds}
           traceCableId={traceCableId}
           onOpenCable={onOpenCable}
+          onOpenLanes={onOpenLanes}
           onOpenDevice={onOpenDevice}
           onOpenTile={(tileId, at) => {
             const tile = tileId ? tiles.find((t) => t.id === tileId) : null

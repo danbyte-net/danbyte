@@ -427,3 +427,50 @@ describe("layTrays", () => {
     expect(bundles[0].points.map((p) => p[0])).toEqual([2, 7])
   })
 })
+
+describe("a tray with lanes", () => {
+  const list = ["a", "b", "c"].map((id, i) =>
+    run(
+      i,
+      [
+        [0.5, 0],
+        [4.5, 0],
+      ],
+      [
+        [0.5, 0.4],
+        [4.5, 0.4],
+      ],
+      { id }
+    )
+  )
+  const laid = (reversed: boolean) => ({
+    reversed,
+    places: new Map<string, [number, number]>([
+      ["a", [0.01, 0.003]],
+      ["b", [0.017, 0.003]],
+    ]),
+    rings: [[0.0135, 0.003, 0.008]] as [number, number, number][],
+  })
+  const size = { ...SIZE, width: 0.3 }
+
+  it.each([false, true])("lies as the server says, reversed: %s", (back) => {
+    const { cables, straps } = layTrays(
+      [{ ...straight, size, laid: laid(back) }],
+      list,
+      SIZE
+    )
+    // Along +x the left is at -z; the tray is 300 mm wide.
+    const z = (back ? 1 : -1) * (0.15 - 0.01)
+    for (const p of cables.get("a")!.ride) {
+      expect(p[2]).toBeCloseTo(z, 5)
+      expect(p[1]).toBeCloseTo(straight.floor + 0.003, 5)
+    }
+    // One the server did not know yet lies on top.
+    expect(cables.get("c")!.ride[0][1]).toBeGreaterThan(straight.floor + 0.006)
+    expect(straps.length).toBeGreaterThan(3)
+    for (const s of straps) {
+      expect(s.at[2]).toBeCloseTo((back ? 1 : -1) * (0.15 - 0.0135), 5)
+      expect(s.radius).toBeCloseTo(0.0035 + 0.00305, 4)
+    }
+  })
+})

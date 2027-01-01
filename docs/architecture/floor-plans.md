@@ -169,6 +169,36 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
 - On a free plan a turned tile is stored at its nearest quarter turn and drawn turned by the rest. The canvas, the PDF and 3D use the same rule, so a
   turned row lines up in all three.
 
+### Racks at their real size {#real-size}
+
+- The size is the object's own outer width and depth, else its type's (`api/real_size.py`). The tile, the picker, the 3D room, the cable ways and the API
+  read it there. It is known only when both sides are. 3D draws an assumed size for the rest, but the plan keeps their cell and reports no overlap.
+- **Cable managers outside the frame** are the rack's reach: how far it goes past its own width on its left and its right, seen from its front (`reach_mm` in
+  `api/real_size.py`). It comes from the places `api/rack_pathways.py` resolves for the rack's vertical managers, the ones 3D draws, so the kit, the type, the
+  rack's own and hidden ones all count as they are. A 0U channel of the kit counts only while a device hangs in it. Doors and panels stand inside the width.
+- The tile stays the frame, so its place and centre mean the same as before. Overlaps, snapping, **Line up row…**, the free place for a new rack and what is in
+  the way use the frame with the reach, over the full depth of the rack. The edge of the plan and a tile dropped on a tile still count the frame only, because
+  two racks may share a manager. The rack's left is on the plan's right when its front faces up, see `reach_along` in `rack_rows.py`.
+- The racks beside a rack in its own 3D view keep their 0.6 m gap between the managers (`connected-racks.ts`).
+- **A stored tile is never resized by itself.** The 2D plan draws the tile as it is stored, 3D the real size. New tiles, **Fit to size** and **Line up row…**
+  store the real size. So an older plan looks as it did, apart from the count of overlaps.
+- On a grid plan only tiles linked to a rack or cabinet may stand off the cells, still at a quarter turn. Other tiles must be on whole cells, but a value
+  the tile already has is accepted, so a tile whose rack was deleted can still be saved.
+- **Back to the grid…** leaves a rack or cabinet that has its real size. One at any other size is rounded to cells.
+- Two tiles that share under 0.005 cell only touch, because places are kept to 0.001 cell. A tile that overlaps already may move as long as it gets no worse.
+- **Snapping**: on a grid plan a dragged rack looks half a cell around it for a rack that faces the same way, puts its side against that one and its front in
+  line, else its nearest edge on a grid line. Dropped on the floor the managers of the two need, it moves out to where they fit. Several racks dragged
+  together snap by the one nearest to a neighbour, else by whole cells. On a free plan the reach is 12 px, and the other lines come after.
+- **Overlaps** are measured between the turned boxes, as the shortest way out. 5 mm or less is a touch. The list is swept along x, so a hall with thousands
+  of racks takes milliseconds.
+- **A row** for **Line up row…** is found from one rack: the same way within 2°, fronts within 150 mm of a line, gaps under half a cell. Both the tile and the
+  real size are tried, because a plan drawn in cells has its fronts in line only as tiles. The kept rack gives the front line.
+- What a tile already stood in as far isn't reported as in the way. Walls are checked between their doors, and a door with its swing. On a grid plan a row
+  can't be put onto another tile, and on no plan past the edge. Walls and doors only warn.
+- The editor works on a draft, so the arithmetic exists twice: `rack-rows.ts` and `api/rack_rows.py`. Both test suites run `rack-rows.cases.json`.
+- An object the reader may not view counts with its tile, without a reach, and the API names it **Hidden**.
+- An import that runs again leaves the place and size of a rack or cabinet that stands on the plan already.
+
 ## How the 2D plan is drawn
 
 ### Object size
@@ -200,8 +230,8 @@ A plan without rooms has nothing to show from afar and stops at the room level. 
 
 ### Rows, icons and groups
 
-- **A row** is three or more tiles of one kind and size, in line within 2° and with a gap under 0.35 of a tile (`plan-rows.ts`). It is found from the tiles
-  each time and is not stored.
+- **A row** is three or more tiles of one kind and size, in line within 2° and with a gap under 0.35 of a tile (`plan-rows.ts`). Racks at their real size may
+  differ in width and depth when their fronts are in line. It is found from the tiles each time and is not stored.
 - From afar a row is one bar, at least 6 px thick. Under 56 px long it becomes an icon with a count, and it turns back at 72 px. Rows closer than 26 px, back
   at 34 px, become one line on the room (`plan-lod.ts`). A row is never broken into groups of a few racks.
 - **Other icons** that would overlap are moved apart by at most 2.5 icon sides, with a line back to their true place. A crowd of more than 6, or one that
@@ -281,6 +311,22 @@ A stored route is documentation. It is never rewritten when a tile moves, becaus
 - A cable's name follows its line and is repeated every 280 px, or 70 mm on paper (`plan-labels.ts`).
 - A stub is 28 px long, or 5 mm on paper. An object is never drawn under 8 px while it has a cable.
 - Routes are worked out once for each change of the plan, and only for the cables it touches.
+
+### Lanes in trays {#tray-lanes}
+
+- Lanes belong to a run and not to a tray: one `TrayLaneSet`, which every tray of the run points at. A tray only stores its size, the lanes it has where that isn't all of them, and
+  whether it was drawn against the run (`lanes_reversed`). So a cable keeps its lane from tray to tray, and left stays left when a tray is drawn the other way.
+- `api/tray_runs.py` finds the runs from the points and heights. `api/tray_lay.py` gives each cable its lane, bundle and place. Both are pure functions. `api/tray_lanes.py` reads,
+  checks and writes.
+- `tray-lanes.ts` is the twin of `tray_lay.py`, because the editor has to follow the pointer. `tray-lanes.cases.json` holds the cases that both are tested with. Change both together.
+- Widths are in millimetres. Where they don't add up to the tray's width they are taken as shares, but no lane gets less than its thickest cable or bundle needs.
+- A cable placed by hand is stored as cable, lane and bundle, for the whole run or for one tray. Bundles that Danbyte fills aren't stored, until one in front of a stored bundle has to
+  keep its number.
+- The editor (`lane-editor.tsx`) works on a draft (`lane-edit.ts`, one function for each edit) and saves it with one `PUT` of the run. The answer has each tray's new `updated_at`,
+  so that a plan with unsaved changes behind it doesn't meet its own save as a conflict.
+- Cables the reader may not view are drawn without a name, can't be moved, and keep their place when somebody else saves.
+- `components/cable-lay` holds the drawing, the drag, the list and the undo. It knows sections, bundles and cables but no trays, for other things that hold cables.
+- Lanes that no tray uses are deleted after a day, so that an undone delete finds them.
 
 ### Risers
 

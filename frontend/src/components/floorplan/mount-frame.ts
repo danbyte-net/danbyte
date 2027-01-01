@@ -2,7 +2,6 @@ import type { CameraAim, CameraDoc } from "@/lib/api"
 
 import {
   TRAY_H_M,
-  TRAY_W_M,
   WALL_THICKNESS_M,
   cellM,
   floorDeviceBoxM,
@@ -10,6 +9,7 @@ import {
   modelTargetM,
   sceneRaised,
   tileWorldPose,
+  trayBoxM,
   trayElevationM,
 } from "../floorplan3d/world"
 import type {
@@ -64,7 +64,16 @@ export interface Size {
 export interface FrameRoom {
   plan: Pick<ScenePayload["plan"], "cell_mm" | "ceiling_mm">
   walls?: readonly Pick<SceneWall, "points" | "thickness_mm">[]
-  trays?: readonly Pick<SceneTray, "id" | "points" | "level" | "elevation_mm">[]
+  trays?: readonly Pick<
+    SceneTray,
+    | "id"
+    | "points"
+    | "level"
+    | "elevation_mm"
+    | "width_mm"
+    | "side_height_mm"
+    | "laid"
+  >[]
   raised_floors?: SceneRaisedFloor[]
 }
 
@@ -211,7 +220,7 @@ export function mountFrame(
     if (side) {
       kind = "tray-side"
       out = side
-      fixed = add([x, ceiling, z], side, TRAY_W_M / 2)
+      fixed = add([x, ceiling, z], side, tray ? trayBoxM(tray).w / 2 : 0)
       at = fixed
     } else {
       out = DOWN

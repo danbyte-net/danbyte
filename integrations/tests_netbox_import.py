@@ -644,6 +644,16 @@ class FloorplanImportTests(ImporterBase):
             4,
         )
 
+    def test_rerun_leaves_a_rack_at_its_real_size(self):
+        """A rack fitted and moved here isn't drawn in cells again."""
+        run_import(self.tenant, self.MAP_GRAPH)
+        tiles = m.FloorPlanTile.objects.filter(floor_plan__tenant=self.tenant)
+        tiles.filter(rack__isnull=False).update(x=67.333, width=1.333, height=1.667)
+        imp = run_import(self.tenant, self.MAP_GRAPH, update_existing=True)
+        self.assertEqual(imp.stats["floor_plan_tiles"]["existed"], 4)
+        rack = tiles.get(rack__isnull=False)
+        self.assertEqual((rack.x, rack.width, rack.height), (67.333, 1.333, 1.667))
+
     def test_missing_plugin_is_a_note_not_a_failure(self):
         class NoPluginClient(FakeClient):
             def list(self, path, on_page=None):

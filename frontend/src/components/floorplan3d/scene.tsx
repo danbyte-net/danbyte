@@ -249,6 +249,7 @@ export default function FloorScene3D({
   recedeTileIds = null,
   traceCableId,
   onOpenCable,
+  onOpenLanes,
   onOpenDevice,
   onOpenTile,
   focusTarget = null,
@@ -298,6 +299,8 @@ export default function FloorScene3D({
   /** Tiles the plan's filter leaves out: ghosted, as focus ghosts. */
   recedeTileIds?: ReadonlySet<string> | null
   traceCableId?: string | null
+  /** A tray's card: its lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   /** A cable run clicked: the plan's cable panel in place of the room's
    * cable card (null: clicked away). */
   onOpenCable?: (cableId: string | null) => void
@@ -2019,6 +2022,7 @@ export default function FloorScene3D({
             setTraySel(null)
             setCableSel(id)
           }}
+          onOpenLanes={onOpenLanes}
           onClose={() => setTraySel(null)}
         />
       )}
@@ -2225,10 +2229,12 @@ function TrayHud({
   planId,
   tray,
   onPickCable,
+  onOpenLanes,
   onClose,
 }: {
   planId: string
   tray: SceneTray | null
+  onOpenLanes?: (trayId: string) => void
   onPickCable: (cableId: string) => void
   onClose: () => void
 }) {
@@ -2280,14 +2286,26 @@ function TrayHud({
           ))
         )}
       </div>
-      <Button
-        size="sm"
-        variant="outline"
-        className="mt-2 h-7 w-full"
-        onClick={onClose}
-      >
-        Close tray
-      </Button>
+      <div className="mt-2 flex gap-2">
+        {onOpenLanes && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 flex-1"
+            onClick={() => onOpenLanes(tray.id)}
+          >
+            Lanes
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 flex-1"
+          onClick={onClose}
+        >
+          Close tray
+        </Button>
+      </div>
     </div>
   )
 }

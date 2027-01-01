@@ -141,7 +141,16 @@ import {
   LabelShapeView,
   VertexHandles,
 } from "./shape-layer"
-import { PLACE_MIME, fitToSizeRect } from "./placement"
+import { PLACE_MIME } from "./placement"
+import { ReachStrips } from "./rack-reach"
+import {
+  atRealSize,
+  fitToSizeRect,
+  isRackTile,
+  reachStrips,
+  rowTiles,
+  snapSelection,
+} from "./real-size"
 import {
   boxBounds,
   byZ,
@@ -184,7 +193,7 @@ import { CableChooser } from "./cable-chooser"
 import type { CableChooserAt } from "./cable-chooser"
 import type { CableColorBy, CableRoute, CableStub } from "./cable-draw"
 import { usePanZoom } from "./use-pan-zoom"
-import { useShapeGestures } from "./use-shape-gestures"
+import { RACK_REACH, useShapeGestures } from "./use-shape-gestures"
 import type { ShapeTool } from "./use-shape-gestures"
 import type { NewAreaGeometry } from "./use-shape-edits"
 import { WallShape, wallStrokePx } from "./wall-layer"
@@ -279,6 +288,8 @@ export interface ScreenView {
 }
 
 export interface FloorCanvasProps {
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   plan: FloorPlan
   tiles: FloorPlanTile[]
   selectedId: string | null
@@ -303,6 +314,10 @@ export interface FloorCanvasProps {
    * the swept rect (cell units) so the page can select what it covers. */
   onMarquee?: (rect: { x: number; y: number; w: number; h: number }) => void
   onChangeTile?: (id: string, patch: Partial<FloorPlanTile>) => void
+  /** Give tiles their object's real size. */
+  onFitToSize?: (ids: string[]) => void
+  /** Open Line up row for these tiles. */
+  onLineUp?: (ids: string[]) => void
   /** Fired when a paint-drag completes (place-mode). */
   onCreateRect?: (rect: { x: number; y: number; w: number; h: number }) => void
   /** Open a tile: a double-click, the context menu, and a viewer's click
@@ -603,6 +618,8 @@ type DragState =
       mode: "group"
       id: string
       start: CellPoint
+      /** The same not rounded: a rack snaps past whole cells. */
+      from: { x: number; y: number }
       /** The offset already applied to the selection, in cells. */
       dx: number
       dy: number
@@ -664,6 +681,7 @@ function useElementSize(ref: React.RefObject<Element | null>) {
  */
 export function FloorCanvas({
   plan,
+  onOpenLanes,
   tiles: givenTiles,
   selectedId,
   editable,
@@ -697,6 +715,8 @@ export function FloorCanvas({
   onGestureEnd,
   onMarquee,
   onChangeTile,
+  onFitToSize,
+  onLineUp,
   onCreateRect,
   onOpenTile,
   onClickTile,
@@ -1240,16 +1260,17 @@ export function FloorCanvas({
   /** Several cables under one click: ask which (the chooser), no hover
    * popover over it. */
   const chooseCables = useCallback(
-    (ids: string[], at: CablePickAt, title?: string, ordered?: boolean) => {
+    (ids: string[], at: CablePickAt, over: Partial<CableChooserAt> = {}) => {
       cableProps.current.onHoverCable?.(null, null)
       setChooserSolo(null)
-      setChooser({ x: at.x, y: at.y, ids, title, ordered })
+      setChooser({ x: at.x, y: at.y, ids, ...over })
     },
     []
   )
   /** The cables under a click on the plan, nearest first (cable-pick.ts). */
   const choosePicked = useCallback(
-    (ids: string[], at: CablePickAt) => chooseCables(ids, at, undefined, true),
+    (ids: string[], at: CablePickAt) =>
+      chooseCables(ids, at, { ordered: true }),
     [chooseCables]
   )
   /** A client point on the plan, in cells - for the cable layer's pick. */
@@ -1751,7 +1772,8 @@ export function FloorCanvas({
     if (!tray) return
     const ids = trayCableIds(tray)
     if (ids.length === 1) selectCable(ids[0])
-    else if (ids.length > 1) chooseCables(ids, at, tray.name || "Tray")
+    else if (ids.length > 1)
+      chooseCables(ids, at, { title: tray.name || "Tray", tray: trayId })
   }
   /** View: a tray click lists its cables - not while picking trays for a
    * route, nor while editing, where a click selects or drags it. */
@@ -1998,6 +2020,7 @@ export function FloorCanvas({
         mode: "group",
         id: tile.id,
         start: toCell(e),
+        from: toWorld(svgRef.current!, e.clientX, e.clientY),
         dx: 0,
         dy: 0,
         moved: false,
@@ -2017,8 +2040,9 @@ export function FloorCanvas({
     }
     onSelect?.(tile.id)
     onSelectShape?.(null)
-    // A free plan drags tiles smoothly (snapping as areas do).
-    if (free && !armed) {
+    // A free plan drags tiles smoothly (snapping as areas do), and so does
+    // a grid plan a rack or cabinet: it stands at its real size.
+    if ((free || isRackTile(tile)) && !armed) {
       shapeG.tileDown(tile, e)
       return
     }
@@ -2150,18 +2174,37 @@ export function FloorCanvas({
     }
     const c = toCell(e)
     if (d.mode === "group") {
-      // The selection follows the pointer by whole cells; where it can't
-      // go it waits, and catches up once the pointer is somewhere it can.
-      const dx = c.x - d.start.x
-      const dy = c.y - d.start.y
-      if (
-        (dx !== d.dx || dy !== d.dy) &&
-        onMoveSelection?.(dx - d.dx, dy - d.dy)
-      ) {
+      // The selection follows the pointer by whole cells, and a rack of it
+      // clicks onto the rack it comes beside; where it can't go it waits,
+      // and catches up once the pointer is somewhere it can.
+      const go = (dx: number, dy: number) => {
+        const [x, y] = [dx - d.dx, dy - d.dy]
+        if (Math.abs(x) < 1e-6 && Math.abs(y) < 1e-6) return true
+        if (!onMoveSelection?.(x, y)) return false
         d.dx = dx
         d.dy = dy
         d.moved = true
+        return true
       }
+      const at = toWorld(svgRef.current!, e.clientX, e.clientY)
+      const by = {
+        dx: (at.x - d.from.x) / CELL,
+        dy: (at.y - d.from.y) / CELL,
+      }
+      // A press that only trembles moves nothing.
+      const beside =
+        !e.altKey && (d.moved || Math.hypot(by.dx, by.dy) > 0.25)
+          ? snapSelection(
+              multiSelectedIds ?? new Set(),
+              tiles,
+              { dx: by.dx - d.dx, dy: by.dy - d.dy },
+              RACK_REACH,
+              plan,
+              !free
+            )
+          : null
+      if (!beside || !go(d.dx + beside.dx, d.dy + beside.dy))
+        go(c.x - d.start.x, c.y - d.start.y)
     } else if (d.mode === "move") {
       const tile = tiles.find((x) => x.id === d.id)
       if (!tile) return
@@ -2180,8 +2223,8 @@ export function FloorCanvas({
     } else if (d.mode === "resize") {
       const tile = tiles.find((x) => x.id === d.id)
       if (!tile) return
-      const w = Math.max(1, c.x - d.origin.x + 1)
-      const h = Math.max(1, c.y - d.origin.y + 1)
+      const w = Math.max(1, c.x - Math.floor(d.origin.x) + 1)
+      const h = Math.max(1, c.y - Math.floor(d.origin.y) + 1)
       if (w !== tile.width || h !== tile.height)
         onChangeTile?.(d.id, { width: w, height: h })
     } else {
@@ -2682,9 +2725,14 @@ export function FloorCanvas({
         transform={transform}
         data-grown={grow > 1 ? "" : undefined}
       >
+        <ReachStrips
+          strips={reachStrips(tile, plan)}
+          dimmed={!!dimTileIds?.has(tile.id) || recedes(tile.id)}
+        />
         <TileShape
           tile={shown}
-          grip={!free && grow <= 1}
+          // One at its real size has nothing to resize.
+          grip={!free && grow <= 1 && !atRealSize(tile, plan)}
           hideName={
             planLabels.tileNamesHere.has(tile.id) ||
             (shows.tileNames === "focus" && !focusIds.has(tile.id))
@@ -3854,9 +3902,15 @@ export function FloorCanvas({
                         showTrayCables(m.id, { x: m.x, y: m.y })
                       )
                     )}
-                    <DropdownMenuSeparator />
+                    {!onOpenLanes && <DropdownMenuSeparator />}
                   </>
                 )}
+              {m.part === "tray" && onOpenLanes && (
+                <>
+                  {item("Lanes", () => onOpenLanes(m.id))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {m.part === "wall" &&
                 item(
                   "Add door here",
@@ -3914,6 +3968,11 @@ export function FloorCanvas({
                   {n}
                 </span>
               </DropdownMenuItem>
+              {onOpenLanes && (
+                <DropdownMenuItem onSelect={() => onOpenLanes(tray.id)}>
+                  Lanes
+                </DropdownMenuItem>
+              )}
             </>
           )
         }}
@@ -3926,6 +3985,7 @@ export function FloorCanvas({
         colorBy={cableColorBy}
         onClose={() => setChooser(null)}
         onPreview={setChooserSolo}
+        onOpenLanes={onOpenLanes}
         onPick={(id) => {
           setChooser(null)
           setChooserSolo(null)
@@ -4120,23 +4180,34 @@ export function FloorCanvas({
                     </DropdownMenuItem>
                   )}
                 {editable &&
-                  onChangeTile &&
+                  onFitToSize &&
+                  !isLocked(ctxMenu.tile.id) &&
+                  fitToSizeRect(ctxMenu.tile, plan) && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onFitToSize([ctxMenu.tile!.id])
+                        setCtxMenu(null)
+                      }}
+                    >
+                      Fit to size
+                    </DropdownMenuItem>
+                  )}
+                {editable &&
+                  onLineUp &&
                   !isLocked(ctxMenu.tile.id) &&
                   (() => {
-                    // A free plan's device tile to its measured width ×
-                    // depth - only when asked, never by itself.
-                    const rect = fitToSizeRect(ctxMenu.tile, plan)
-                    if (!rect) return null
-                    const id = ctxMenu.tile.id
+                    const row = rowTiles([ctxMenu.tile.id], tiles, plan)
                     return (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          onChangeTile(id, rect)
-                          setCtxMenu(null)
-                        }}
-                      >
-                        Fit to size
-                      </DropdownMenuItem>
+                      row.length > 1 && (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            onLineUp(row)
+                            setCtxMenu(null)
+                          }}
+                        >
+                          Line up row…
+                        </DropdownMenuItem>
+                      )
                     )
                   })()}
                 <DropdownMenuSeparator />

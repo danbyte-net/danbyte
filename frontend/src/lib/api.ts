@@ -3989,6 +3989,9 @@ export interface ResolvedPathway extends RackPathwayFields {
   devices?: { id: string; name: string }[]
   /** A rack's: the cables with a recorded way through it. */
   cables?: number
+  /** And how full they make it, in percent of its fill limit; null for a
+   * 0U channel. */
+  full_pct?: number | null
 }
 
 export interface ResolvedPathways {
@@ -17217,6 +17220,8 @@ export interface FloorPlanTile extends CameraAim {
     icon?: string
     /** A device's measured size - what "Fit to size" resizes to. */
     size_mm?: FloorObjectSize | null
+    /** How far a rack goes past its width; null for the others. */
+    reach_mm?: RackReach | null
     /** A device's, rack's or cabinet's type (the plan's filter). */
     type?: { id: string; name: string } | null
     /** A device's, rack's or cabinet's status. */
@@ -17396,6 +17401,13 @@ export interface FloorObjectSize {
   depth_mm: number | null
 }
 
+/** How far a rack's cable managers stand past its own width on each side, in
+ * mm, seen from its front; 0 where they are inside. */
+export interface RackReach {
+  left_mm: number
+  right_mm: number
+}
+
 export interface FloorPlanRoomRef {
   id: string
   name: string
@@ -17426,6 +17438,8 @@ export interface FloorPlanPlaceable {
   /** A device's measured size; null without one (and for racks and
    * cabinets). Optional for older payloads. */
   size_mm?: FloorObjectSize | null
+  /** How far a rack goes past its width; null for the others. */
+  reach_mm?: RackReach | null
   /** A device's lenses and joints; null when it has none. */
   camera?: CameraDoc | null
   placed_count: number

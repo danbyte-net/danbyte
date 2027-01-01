@@ -73,8 +73,7 @@ class Command(BaseCommand):
                     tally["kept"] += 1
                     self.stdout.write(f"{head}  kept ({w.source} {w.state})")
                     continue
-                pref = prefs.get(rack_id, ("",))[0]
-                prop = cw.propose_for(ctx, pref)
+                prop = cw.propose_for(ctx, prefs.get(rack_id))
                 if prop is None:
                     tally["none"] += 1
                     self.stdout.write(f"{head}  no pathways")

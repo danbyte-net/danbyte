@@ -21,6 +21,8 @@ import { structureLists } from "./structure"
 import { AreaInspector, WallInspector } from "./structure-panels"
 import { TileInspector } from "./tile-inspector"
 import { TrayInspector } from "./tray-panels"
+import { fitToSizeRect, overlapsOfTile, rowTiles } from "./real-size"
+import type { RackOverlap } from "./real-size"
 import type { PlanEditState } from "./use-plan-edit-state"
 import type { PlanViewPrefs } from "./use-plan-view-prefs"
 import type { ShapeEdits } from "./use-shape-edits"
@@ -58,13 +60,22 @@ export function PlanInspector({
   openTile,
   onSelectWalls,
   onShowTrayCables,
+  onOpenLanes,
   coverage = null,
   views,
+  overlaps = [],
+  onLineUp,
 }: {
+  /** The racks and cabinets that overlap at their real size. */
+  overlaps?: readonly RackOverlap[]
+  /** Open Line up row for these tiles. */
+  onLineUp?: (ids: string[]) => void
   /** What the plan's cameras see. */
   views: readonly CameraView[]
   /** The selected area's camera coverage (0-1), or null. */
   coverage?: number | null
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   /** A tray's Show cables: its cables in the chooser at a client point. */
   onShowTrayCables?: (trayId: string, at: { x: number; y: number }) => void
   /** The area's linked walls selected, in the walls tool. */
@@ -98,7 +109,7 @@ export function PlanInspector({
     shapes,
     selectedShapeId,
   } = ed
-  const { changeTile, rotateTile, setTileFacing, fitTile, deleteTile } = edits
+  const { changeTile, rotateTile, setTileFacing, fitToSize, deleteTile } = edits
   const {
     patchTray,
     deleteTray,
@@ -111,6 +122,11 @@ export function PlanInspector({
 
   const selected = tiles.find((t) => t.id === selectedId) ?? null
   const selectedTray = trays.find((t) => t.id === selectedTrayId) ?? null
+
+  const selectedRow = useMemo(
+    () => (selected ? rowTiles([selected.id], tiles, plan) : []),
+    [selected, tiles, plan]
+  )
 
   const handAim = useMemo(
     () =>
@@ -195,7 +211,17 @@ export function PlanInspector({
           onRotate={() => rotateTile(selected)}
           onSetFacing={(o) => setTileFacing(selected, o)}
           free={plan.layout_mode === "free"}
-          onFit={(size) => fitTile(selected, size)}
+          overlaps={overlapsOfTile(selected.id, overlaps, tiles)}
+          onFit={
+            fitToSizeRect(selected, plan)
+              ? () => fitToSize([selected.id])
+              : undefined
+          }
+          onLineUp={
+            onLineUp && selectedRow.length > 1
+              ? () => onLineUp(selectedRow)
+              : undefined
+          }
           onDelete={() => deleteTile(selected.id)}
           onOpenContents={
             !selected.linked?.hidden &&
@@ -228,6 +254,9 @@ export function PlanInspector({
             onShowTrayCables
               ? (at) => onShowTrayCables(selectedTray.id, at)
               : undefined
+          }
+          onOpenLanes={
+            onOpenLanes ? () => onOpenLanes(selectedTray.id) : undefined
           }
           onDelete={() => deleteTray(selectedTray.id)}
         />

@@ -260,7 +260,7 @@ class CableWayViewSet(TenantScopedViewSet):
                 doc = {"hops": [], "exit": ""}
             else:
                 prefs = cw.exit_prefs(cable, {ctx.rack.pk: ctx})
-                prop = cw.propose_for(ctx, prefs.get(ctx.rack.pk, ("",))[0])
+                prop = cw.propose_for(ctx, prefs.get(ctx.rack.pk))
                 if prop is None:
                     raise ValidationError({"rack_id": "Nothing to propose in this rack."})
                 alt = data.get("alternative")

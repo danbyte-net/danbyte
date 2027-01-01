@@ -49,6 +49,7 @@ from api.models import (
     Site,
     Status,
 )
+from api.real_size import cells, footprint_mm
 from api.status_registry import resolve_status, seed_builtin_statuses
 from core.models import Tenant
 
@@ -298,7 +299,11 @@ def seed(tenant) -> dict:
 
     tile(ground, "R01", x=5, y=5, kind="rack", rack=racks["R01"], link_kind="rack")
     tile(ground, "R02", x=13, y=5, kind="rack", rack=racks["R02"], link_kind="rack")
-    tile(ground, "CAB-01", x=34, y=4, kind="cabinet", cabinet=cabinet, link_kind="cabinet")
+    # At its real size, as the editor places it.
+    size = footprint_mm("cabinet", cabinet)
+    w, h = (cells(v, ground.cell_mm) for v in size) if size else (1, 1)
+    tile(ground, "CAB-01", x=34, y=4, kind="cabinet", w=w, h=h, cabinet=cabinet,
+         link_kind="cabinet")
     riser_g = tile(ground, "Riser", x=16, y=10, kind="riser", riser=True)
     riser_f = tile(first, "Riser", x=16, y=10, kind="riser", riser=True)
     if riser_f.riser_to_id is None:

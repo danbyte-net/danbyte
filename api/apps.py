@@ -74,6 +74,10 @@ class ApiConfig(AppConfig):
         from . import cable_ways
 
         cable_ways.connect_signals()
+        # Lanes whose last tray goes count as unused from then.
+        from . import tray_lanes
+
+        tray_lanes.connect_signals()
         # A stack's auto-connect cables follow its members (api.stack_cables).
         from . import stack_cables
 

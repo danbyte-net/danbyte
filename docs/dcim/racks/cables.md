@@ -38,6 +38,12 @@ You need *change* on rack pathways at the rack's site. On a rack type you also n
 
 Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cable manager** to add one there.
 
+Click a horizontal cable manager there to change it. The panel also shows its model, how full it is and the cables through it. Drag it to move it to another unit. In 3D, click it and choose **Edit**.
+
+Every pathway has its own page: pictures of the model, how full it is, the cables through it, and its journal and change log. Click its name on the **Pathways** tab or in 3D, or **Open page** in the panel. On a cable's page, its route links to the pathways it takes.
+
+A cable manager without a name is called after its model and its unit, like *CM-2U-FINGER U35*.
+
 Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.
 
 ## The route of a cable {#cable-ways}
@@ -48,7 +54,7 @@ The **Route in racks** card on a cable's page shows its route through each rack,
 Gi1/0/12 → Right rear → Roof rear-right → tray OH-A
 ```
 
-Danbyte proposes a route from the ports, the managers and the [route in the room](../../features/floor-plans/cables.md). You decide:
+Danbyte proposes a route from the ports, the managers and the [route in the room](../../features/floor-plans/cables.md). With several openings it takes the one nearest to the tray. Cables in a tray can be sorted into [lanes](../../features/floor-plans/cables.md#tray-lanes). You decide:
 
 | Button | |
 |---|---|
@@ -58,7 +64,7 @@ Danbyte proposes a route from the ports, the managers and the [route in the room
 | **Reset** | Removes what is stored, and shows a proposal again |
 | **Show in rack** | Opens the rack in 3D with the cable lit |
 
-A route you set yourself is never replaced. When a device is moved, it says **Out of date**.
+A route you set yourself is never replaced, and an accepted one stays when a tray moves. When a device is moved, it says **Out of date**.
 
 An administrator chooses under [**Settings → Devices & maps → Floor plans → Cable routes**](../../reference/app-settings.md#devices-cable-routes) what happens with a proposal: **Suggest
 the route** waits for **Accept**, and **Save the route** stores it when both ends of the cable are set.

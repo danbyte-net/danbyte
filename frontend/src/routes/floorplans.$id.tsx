@@ -23,6 +23,8 @@ export const Route = createFileRoute("/floorplans/$id")({
     ...(typeof s.mounting === "string" && Object.hasOwn(MOUNT_LABEL, s.mounting)
       ? { mounting: s.mounting as FloorTileMount }
       : {}),
+    // ?lanes=<trayId> - a tray's lanes opened over the plan.
+    ...(typeof s.lanes === "string" ? { lanes: s.lanes } : {}),
     // ?pf=<filter> - the plan's filter (plan-filter.ts), shareable.
     ...(s.pf && typeof s.pf === "object" && !Array.isArray(s.pf)
       ? { pf: s.pf as Record<string, unknown> }

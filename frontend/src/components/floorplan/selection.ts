@@ -4,6 +4,8 @@
 // inside the grid, and never onto a tile outside the selection (zones may be
 // covered and may cover anything).
 
+import { digsIn } from "./canvas-geometry"
+
 export interface GridTile {
   id: string
   x: number
@@ -24,18 +26,11 @@ export type TilePatch = Pick<GridTile, "x" | "y" | "width" | "height"> & {
   orientation?: GridTile["orientation"]
 }
 
+const r3 = (v: number) => Math.round(v * 1000) / 1000
+
 /** Zones, and devices that hang, never stand in the way. */
 const clear = (t: GridTile) =>
   !!t.tile_type?.is_zone || (!!t.mount && t.mount !== "floor")
-
-const overlaps = (
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number }
-) =>
-  a.x < b.x + b.width &&
-  b.x < a.x + a.width &&
-  a.y < b.y + b.height &&
-  b.y < a.y + a.height
 
 /** The patches when none of them leaves the grid or lands on a tile
  * outside the selection; null when one would. */
@@ -49,15 +44,15 @@ function settle<T extends GridTile>(
     if (
       p.x < 0 ||
       p.y < 0 ||
-      p.x + p.width > grid.grid_width ||
-      p.y + p.height > grid.grid_height
+      p.x + p.width > grid.grid_width + 0.002 ||
+      p.y + p.height > grid.grid_height + 0.002
     )
       return null
   const rest = tiles.filter((t) => !ids.has(t.id) && !clear(t))
   for (const t of tiles) {
     const p = patches.get(t.id)
     if (!p || clear(t)) continue
-    if (rest.some((o) => overlaps(p, o))) return null
+    if (rest.some((o) => digsIn(t, p, o))) return null
   }
   return patches
 }
@@ -74,8 +69,8 @@ export function moveSelection<T extends GridTile>(
   for (const t of tiles)
     if (ids.has(t.id))
       patches.set(t.id, {
-        x: t.x + dx,
-        y: t.y + dy,
+        x: r3(t.x + dx),
+        y: r3(t.y + dy),
         width: t.width,
         height: t.height,
       })
@@ -127,16 +122,18 @@ export function rotateSelection<T extends GridTile>(
   const by = Math.min(...sel.map((t) => t.y))
   const bw = Math.max(...sel.map((t) => t.x + t.width)) - bx
   const bh = Math.max(...sel.map((t) => t.y + t.height)) - by
-  // The turned box keeps the old box's centre, on whole cells.
-  const nx = Math.round(bx + bw / 2 - bh / 2)
-  const ny = Math.round(by + bh / 2 - bw / 2)
+  // The turned box keeps the old box's centre, on the lattice its tiles
+  // stand on: those on whole cells stay on whole cells.
+  const on = (v: number, lattice: number) => Math.round(v - lattice) + lattice
+  const nx = on(bx + bw / 2 - bh / 2, -(by + bh))
+  const ny = on(by + bh / 2 - bw / 2, bx)
   const patches = new Map<string, TilePatch>()
   for (const t of sel) {
     const u = t.x - bx
     const v = t.y - by
     patches.set(t.id, {
-      x: nx + (bh - (v + t.height)),
-      y: ny + u,
+      x: r3(nx + (bh - (v + t.height))),
+      y: r3(ny + u),
       width: t.height,
       height: t.width,
       orientation: (t.orientation + 90) % 360,

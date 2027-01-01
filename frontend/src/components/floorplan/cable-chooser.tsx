@@ -27,6 +27,8 @@ export interface CableChooserAt extends PointerMenuAt {
   ids: string[]
   /** What was clicked, e.g. a tray's name; else "N cables". */
   title?: string
+  /** The tray they are listed of. */
+  tray?: string
   /** List in the order given (a click's: nearest first), not lane order. */
   ordered?: boolean
 }
@@ -47,6 +49,7 @@ export function CableChooser({
   onClose,
   onPreview,
   onPick,
+  onOpenLanes,
 }: {
   menu: CableChooserAt | null
   cablePaths: readonly FloorPlanCablePath[]
@@ -54,6 +57,8 @@ export function CableChooser({
   onClose: () => void
   onPreview: (id: string | null) => void
   onPick: (id: string) => void
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
 }) {
   return (
     <PointerMenu
@@ -73,6 +78,7 @@ export function CableChooser({
           colorBy={colorBy}
           onPreview={onPreview}
           onPick={onPick}
+          onOpenLanes={onOpenLanes}
         />
       )}
     </PointerMenu>
@@ -85,12 +91,15 @@ function ChooserBody({
   colorBy,
   onPreview,
   onPick,
+  onOpenLanes,
 }: {
   menu: CableChooserAt
   cablePaths: readonly FloorPlanCablePath[]
   colorBy: CableColorBy
   onPreview: (id: string | null) => void
   onPick: (id: string) => void
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
 }) {
   const rows = useMemo(
     () =>
@@ -188,6 +197,19 @@ function ChooserBody({
           </DropdownMenuItem>
         ))}
       </div>
+      {menu.tray && onOpenLanes && (
+        <>
+          <DropdownMenuSeparator className="my-0" />
+          <div className="p-1">
+            <DropdownMenuItem
+              onFocus={() => onPreview(null)}
+              onSelect={() => onOpenLanes(menu.tray as string)}
+            >
+              Lanes
+            </DropdownMenuItem>
+          </div>
+        </>
+      )}
     </>
   )
 }

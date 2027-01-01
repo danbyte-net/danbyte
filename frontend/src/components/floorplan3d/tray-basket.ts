@@ -13,9 +13,11 @@ import {
   TRAY_W_M,
   WALL_THICKNESS_M,
   cellToWorld,
+  TRAY_RAIL_T_M,
   mm,
   rackFootprintM,
   tileWorldPose,
+  trayBoxM,
   trayElevationM,
   wallSegmentsWithOpenings,
 } from "./world"
@@ -90,6 +92,9 @@ const cross = (a: V3, b: V3): V3 => [
 export interface TrayRun {
   /** Index of its tray. */
   tray: number
+  /** Its basket's width and height. */
+  w: number
+  h: number
   /** The tray's datum, half a section above the basket's floor. */
   y: number
   a: Pt
@@ -99,6 +104,9 @@ export interface TrayRun {
   len: number
   /** How far the basket reaches past `a` and `b`, to a corner's outside. */
   ext: [number, number]
+  /** The directions of the tray's stretches before and after this one. */
+  before: Pt | null
+  after: Pt | null
 }
 
 /** Every straight run of the trays, in metres, reaching into its corners. */
@@ -110,18 +118,29 @@ export function trayRuns(
   const runs: TrayRun[] = []
   trays.forEach((t, tray) => {
     const y = trayElevationM(plan, t, areas)
+    const { w, h } = trayBoxM(t)
     const pts = t.points.map(([x, z]) => cellToWorld(plan, x, z))
+    let last: TrayRun | null = null
     for (let i = 0; i + 1 < pts.length; i++) {
       const [a, b] = [pts[i], pts[i + 1]]
       const len = Math.hypot(b[0] - a[0], b[1] - a[1])
       if (len < 1e-4) continue
       const u: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
-      runs.push({ tray, y, a, b, u, len, ext: [0, 0] })
+      const run: TrayRun = {
+        ...{ tray, w, h, y, a, b, u, len, ext: [0, 0] },
+        ...{ before: last?.u ?? null, after: null },
+      }
+      if (last) last.after = u
+      last = run
+      runs.push(run)
     }
   })
   // Ends that share a point turn a corner: both reach to its outside. An
   // end that goes straight on into the next run stays where it is.
-  const ends = new Map<string, { id: string; out: Pt; y: number }[]>()
+  const ends = new Map<
+    string,
+    { id: string; out: Pt; y: number; w: number }[]
+  >()
   const key = (p: Pt) => `${Math.round(p[0] * 1e3)}:${Math.round(p[1] * 1e3)}`
   const each = (
     fn: (r: TrayRun, i: 0 | 1, p: Pt, out: Pt, id: string) => void
@@ -132,7 +151,7 @@ export function trayRuns(
     })
   each((r, _, p, out, id) => {
     const k = key(p)
-    ends.set(k, [...(ends.get(k) ?? []), { id, out, y: r.y }])
+    ends.set(k, [...(ends.get(k) ?? []), { id, out, y: r.y, w: r.w }])
   })
   each((r, i, p, out, id) => {
     let reach = 0
@@ -142,15 +161,15 @@ export function trayRuns(
       const dot = o.out[0] * out[0] + o.out[1] * out[1]
       if (dot < -0.9999) return
       const half = Math.acos(Math.min(1, Math.max(-1, -dot))) / 2
-      reach = Math.max(
-        reach,
-        Math.min(TRAY_W_M, (TRAY_W_M / 2) * Math.tan(half))
-      )
+      reach = Math.max(reach, Math.min(o.w, (o.w / 2) * Math.tan(half)))
     }
     r.ext[i] = reach
   })
   return runs
 }
+
+/** The top of a run's sides. */
+const topOf = (r: { y: number; h: number }) => r.y - TRAY_H_M / 2 + r.h
 
 const sameLevel = (a: number, b: number) => Math.abs(a - b) < TRAY_H_M / 2
 
@@ -186,8 +205,8 @@ export function sideSpans(
       [
         -dx * o.u[1] + dz * o.u[0],
         -run.u[0] * o.u[1] + run.u[1] * o.u[0],
-        -TRAY_W_M / 2 + eps,
-        TRAY_W_M / 2 - eps,
+        -o.w / 2 + eps,
+        o.w / 2 - eps,
       ],
     ]) {
       if (Math.abs(slope) < 1e-9) {
@@ -217,6 +236,8 @@ export interface TraySupport {
   at: Pt
   u: Pt
   y: number
+  /** The tray's width. */
+  w: number
   /** Bracket: which side the wall is on, and its face from the centre. */
   side: 1 | -1
   reach: number
@@ -285,7 +306,7 @@ function rackRoofs(
 function bracketOn(run: TrayRun, p: Pt, faces: WallFace[]) {
   for (const f of faces) {
     if (Math.abs(run.u[0] * f.u[0] + run.u[1] * f.u[1]) < 0.985) continue
-    if (f.top < run.y + TRAY_H_M / 2) continue
+    if (f.top < topOf(run)) continue
     const dx = f.a[0] - p[0]
     const dz = f.a[1] - p[1]
     const along = -(dx * f.u[0] + dz * f.u[1])
@@ -294,7 +315,7 @@ function bracketOn(run: TrayRun, p: Pt, faces: WallFace[]) {
     const across =
       -(dx + f.u[0] * along) * run.u[1] + (dz + f.u[1] * along) * run.u[0]
     const reach = Math.abs(across) - f.half
-    const gap = reach - TRAY_W_M / 2
+    const gap = reach - run.w / 2
     if (gap < -0.02 || gap > BRACKET_REACH_M) continue
     const side: 1 | -1 = across > 0 ? 1 : -1
     return { side, reach }
@@ -309,8 +330,8 @@ function roofUnder(run: TrayRun, p: Pt, roofs: Roof[]): number | null {
     const c = Math.cos(r.rotY)
     const s = Math.sin(r.rotY)
     const stands = [-1, 1].every((side) => {
-      const dx = p[0] - run.u[1] * POST_X_M * side - r.x
-      const dz = p[1] + run.u[0] * POST_X_M * side - r.z
+      const dx = p[0] - run.u[1] * postX(run.w) * side - r.x
+      const dz = p[1] + run.u[0] * postX(run.w) * side - r.z
       return (
         Math.abs(dx * c - dz * s) < r.w / 2 - 0.02 &&
         Math.abs(dx * s + dz * c) < r.d / 2 - 0.02
@@ -337,7 +358,7 @@ export function runSupports(
     const tries = NUDGES_M.map((d) => mid + d).filter(
       (t) => t > 0.1 && t < run.len - 0.1
     )
-    const base = { u: run.u, y: run.y, side: 1 as const, reach: 0 }
+    const base = { u: run.u, y: run.y, w: run.w, side: 1 as const, reach: 0 }
     const pick = (): TraySupport | null => {
       for (const t of tries) {
         const hit = bracketOn(run, at(run, t, 0), faces)
@@ -355,7 +376,7 @@ export function runSupports(
         if (top !== null)
           return { ...base, kind: "posts", at: at(run, t, 0), other: top }
       }
-      return ceiling > run.y + TRAY_H_M / 2 + 0.05
+      return ceiling > topOf(run) + 0.05
         ? { ...base, kind: "hanger", at: at(run, mid, 0), other: ceiling }
         : null
     }
@@ -369,8 +390,8 @@ export function runSupports(
 const BAR_M = 0.024
 const POST_R_M = 0.011
 const HANGER_R_M = 0.004
-const POST_X_M = TRAY_W_M / 2 - 0.01
-const HANGER_X_M = TRAY_W_M / 2 + 0.025
+const postX = (w: number) => w / 2 - 0.01
+const hangerX = (w: number) => w / 2 + 0.025
 
 function drawSupport(s: TraySupport, rods: Matrices, bars: Matrices): void {
   const bar = s.y - TRAY_H_M / 2 - BAR_M / 2
@@ -380,7 +401,7 @@ function drawSupport(s: TraySupport, rods: Matrices, bars: Matrices): void {
     s.at[1] + s.u[0] * off,
   ]
   if (s.kind === "bracket") {
-    const inner = -s.side * (TRAY_W_M / 2 + 0.01)
+    const inner = -s.side * (s.w / 2 + 0.01)
     const wall = s.side * s.reach
     bars.placed(p((inner + wall) / 2, bar), s.u, [
       0.035,
@@ -397,7 +418,7 @@ function drawSupport(s: TraySupport, rods: Matrices, bars: Matrices): void {
     return
   }
   const hang = s.kind === "hanger"
-  const x = hang ? HANGER_X_M : POST_X_M
+  const x = hang ? hangerX(s.w) : postX(s.w)
   bars.placed(p(0, bar), s.u, [0.03, BAR_M, 2 * x + 0.03])
   for (const side of [-1, 1])
     rods.rod(
@@ -420,6 +441,48 @@ export interface TrayPiece {
   /** The supports under it, at any distance. */
   posts: Matrices
   bars: Matrices
+  /** The dividers in it. */
+  plates: Matrices
+}
+
+/** A divider's thickness. */
+const PLATE_M = 0.002
+
+/** Where a run's dividers stand: between two lanes, and in a corner of the
+ * tray itself to where the next stretch's meet them. */
+function dividersOf(tray: SceneTray, run: TrayRun) {
+  const { laid } = tray
+  if (!laid) return []
+  const inner = (run.w - TRAY_RAIL_T_M) * 1000
+  // How far along the run its line meets the one of the stretch next to it,
+  // for each metre beside the middle.
+  const meet = (next: Pt | null) => {
+    if (!next) return 0
+    const dot = next[0] * run.u[0] + next[1] * run.u[1]
+    if (dot < -0.9) return 0
+    return (next[0] * run.u[1] - next[1] * run.u[0]) / (1 + dot)
+  }
+  const [k0, k1] = [meet(run.before), meet(run.after)]
+  return laid.lanes.slice(0, -1).flatMap((l) => {
+    if (!l.divider) return []
+    const x = l.x_mm + l.width_mm - inner / 2
+    const off = mm(laid.reversed ? -x : x)
+    return [{ off, lo: off * k0, hi: run.len + off * k1 }]
+  })
+}
+
+/** The wires along a basket's floor and sides, between its edges: about as
+ * close in a wide or a high one as in the usual. */
+function floorWires(w: number): number[] {
+  const n = Math.max(2, Math.round(w / 0.05))
+  return Array.from({ length: n - 1 }, (_, i) => ((i + 1) / n - 0.5) * w)
+}
+function sideWires(h: number): number[] {
+  const n = Math.max(1, Math.round((h - WIRE_R_M) / 0.04) - 1)
+  const top = h - TRAY_H_M / 2 - WIRE_R_M
+  return Array.from({ length: n + 1 }, (_, i) =>
+    i === n ? top : -TRAY_H_M / 2 + ((i + 1) * h) / (n + 1)
+  )
 }
 
 export interface TrayRoom {
@@ -445,13 +508,16 @@ export function trayPieces(room: TrayRoom): {
   const faces = wallFaces(plan, room.walls ?? [])
   const roofs = rackRoofs(plan, room.racks ?? [])
   const pieces: TrayPiece[] = []
-  const edge = TRAY_W_M / 2
   const crossY = -TRAY_H_M / 2 + WIRE_R_M
   const floorY = crossY + 2 * WIRE_R_M
-  const topY = TRAY_H_M / 2 - WIRE_R_M
 
   for (const run of runs) {
     const tray = trays[run.tray]
+    const edge = run.w / 2
+    const topY = run.h - TRAY_H_M / 2 - WIRE_R_M
+    // Between the floor's wires and the top one.
+    const midY = run.h / 2 - TRAY_H_M / 2
+    const plates = dividersOf(tray, run)
     const sides = ([-1, 1] as const).map((s) => ({
       off: s * edge,
       spans:
@@ -480,25 +546,26 @@ export function trayPieces(room: TrayRoom): {
       const last = k === n - 1
       const piece: TrayPiece = {
         tray: run.tray,
-        centre: p((s + e) / 2, 0, 0),
+        centre: p((s + e) / 2, 0, midY),
         half: [
-          (Math.abs(run.u[0]) * (e - s) + TRAY_W_M) / 2,
-          TRAY_H_M / 2,
-          (Math.abs(run.u[1]) * (e - s) + TRAY_W_M) / 2,
+          (Math.abs(run.u[0]) * (e - s) + run.w) / 2,
+          run.h / 2,
+          (Math.abs(run.u[1]) * (e - s) + run.w) / 2,
         ],
         near: { rods: new Matrices(), hoops: new Matrices() },
         far: new Matrices(),
         band: new Matrices(),
         posts: new Matrices(),
         bars: new Matrices(),
+        plates: new Matrices(),
       }
       const { near, far } = piece
       piece.band.placed(p((s + e) / 2, 0, crossY), run.u, [
         e - s,
         2 * RAIL_R_M,
-        TRAY_W_M,
+        run.w,
       ])
-      for (const off of [-edge / 2, 0, edge / 2])
+      for (const off of floorWires(run.w))
         near.rods.rod(p(s, off, floorY), p(e, off, floorY), WIRE_R_M)
       for (const { off, spans } of sides) {
         // The corner between floor and side is there even when it is open.
@@ -508,10 +575,20 @@ export function trayPieces(room: TrayRoom): {
           const lo = Math.max(a, s)
           const hi = Math.min(b, e)
           if (hi - lo < 1e-3) continue
-          for (const y of [0, topY])
+          for (const y of sideWires(run.h))
             near.rods.rod(p(lo, off, y), p(hi, off, y), WIRE_R_M)
           far.rod(p(lo, off, topY), p(hi, off, topY), RAIL_R_M)
         }
+      }
+      for (const { off, lo, hi } of plates) {
+        const [a, b] = [Math.max(lo, s), Math.min(hi, e)]
+        if (b - a < 1e-3) continue
+        const high = topY - floorY - 0.01
+        piece.plates.placed(p((a + b) / 2, off, floorY + high / 2), run.u, [
+          b - a,
+          high,
+          PLATE_M,
+        ])
       }
       const outer = edge + 2 * WIRE_R_M
       const hoops = Math.max(1, Math.round((e - s) / HOOP_PITCH_M))
@@ -519,7 +596,11 @@ export function trayPieces(room: TrayRoom): {
         const t = s + ((e - s) * i) / hoops
         const up = [stands(0, t), stands(1, t)]
         if (up[0] && up[1]) {
-          near.hoops.placed(p(t, 0, 0), run.u)
+          near.hoops.placed(p(t, 0, midY), run.u, [
+            1,
+            run.h / TRAY_H_M,
+            run.w / TRAY_W_M,
+          ])
           continue
         }
         near.rods.rod(p(t, -outer, crossY), p(t, outer, crossY), WIRE_R_M)

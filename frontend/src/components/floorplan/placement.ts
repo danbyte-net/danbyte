@@ -1,5 +1,4 @@
 import type {
-  FloorObjectSize,
   FloorPlan,
   FloorPlanPlaceable,
   FloorPlanRoomRef,
@@ -9,6 +8,13 @@ import type {
 
 import { findCollision, tilesCollide } from "./canvas-geometry"
 import { isMounted, mountPatch } from "./mounting"
+import {
+  isRackTile,
+  reachStrips,
+  snapToRack,
+  trueFootprint,
+  withReach,
+} from "./real-size"
 import { byZ, pointInBox, pointInPolygon } from "./shapes"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
 import { shownLink } from "./shown-link"
@@ -135,37 +141,23 @@ export function nearScope(
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000
 
-/** The smallest and largest side a true-size footprint takes, in cells. */
-const TRUE_MIN = 0.05
-const TRUE_MAX = 512
-
 /** The most cells a drop scans for a free one, row by row from the drop. */
 export const DROP_SCAN_CELLS = 20_000
 
-/** A device's top view on a free plan: its measured width × depth in the
- * plan's cells. Null unless both are known. */
-export function trueFootprint(
-  size: FloorObjectSize | null | undefined,
-  plan: Pick<FloorPlan, "cell_mm">
-): { width: number; height: number } | null {
-  if (!size?.width_mm || !size.depth_mm) return null
-  const cell = plan.cell_mm || 600
-  const side = (mm: number) =>
-    r3(Math.min(TRUE_MAX, Math.max(TRUE_MIN, mm / cell)))
-  return { width: side(size.width_mm), height: side(size.depth_mm) }
-}
-
-/** The footprint a row is placed with. Grid: one cell. Free: a device's
- * measured width × depth when both are known; else - with a photo - its
- * true width with the photo's aspect; else one cell. */
+/** The footprint a row is placed with. A rack or cabinet: its real width ×
+ * depth when both are known. Else on a grid plan one cell; on a free plan a
+ * device's measured width × depth, else - with a photo - its true width with
+ * the photo's aspect, else one cell. */
 export function placedSize(
   row: FloorPlanPlaceable,
   plan: Pick<FloorPlan, "layout_mode" | "cell_mm">
 ): { width: number; height: number; display: "icon" | "photo" } {
+  const fp = trueFootprint(row.size_mm, plan)
+  // From above: a rack's photo is of its front.
+  if (fp && row.kind !== "device") return { ...fp, display: "icon" }
   if (plan.layout_mode !== "free")
     return { width: 1, height: 1, display: "icon" }
   const display = row.photo ? "photo" : "icon"
-  const fp = trueFootprint(row.size_mm, plan)
   if (fp) return { ...fp, display }
   if (!row.photo) return { width: 1, height: 1, display: "icon" }
   const cell = plan.cell_mm || 600
@@ -175,34 +167,6 @@ export function placedSize(
   )
   const height = Math.max(0.1, width * (row.photo.aspect ?? 1))
   return { width: r3(width), height: r3(height), display: "photo" }
-}
-
-/** "Fit to size": the rect a free-plan tile linked to a measured device
- * takes - its true footprint about the same centre, inside the plan. Null
- * when the device has no width and depth, on a grid plan, or when the tile
- * already has that size. Never applied by itself. */
-export function fitToSizeRect(
-  tile: Pick<FloorPlanTile, "x" | "y" | "width" | "height" | "linked">,
-  plan: Pick<
-    FloorPlan,
-    "layout_mode" | "cell_mm" | "grid_width" | "grid_height"
-  >
-): { x: number; y: number; width: number; height: number } | null {
-  if (plan.layout_mode !== "free") return null
-  const l = tile.linked
-  if (!l || l.hidden || l.kind !== "device") return null
-  const fp = trueFootprint(l.size_mm, plan)
-  if (!fp) return null
-  if (fp.width === tile.width && fp.height === tile.height) return null
-  const cx = tile.x + tile.width / 2
-  const cy = tile.y + tile.height / 2
-  const place = (c: number, size: number, max: number) =>
-    r3(Math.max(0, Math.min(Math.max(0, max - size), c - size / 2)))
-  return {
-    x: place(cx, fp.width, plan.grid_width),
-    y: place(cy, fp.height, plan.grid_height),
-    ...fp,
-  }
 }
 
 /** A row to place, with the mounting picked for it on the device's form. */
@@ -243,9 +207,9 @@ export function linkedTile(
       route: `${ROUTES[row.kind]}${row.id}`,
       room: row.room,
       role: row.role ? { icon: "", ...row.role } : null,
-      ...(row.kind === "device"
-        ? { size_mm: row.size_mm ?? null, camera: row.camera ?? null }
-        : {}),
+      size_mm: row.size_mm ?? null,
+      reach_mm: row.reach_mm ?? null,
+      ...(row.kind === "device" ? { camera: row.camera ?? null } : {}),
     },
     fov_deg: null,
     fov_distance: null,
@@ -263,9 +227,10 @@ export function linkedTile(
 
 /**
  * Where each row goes when dropped at `at` (cells). On a grid plan the first
- * takes the cell under the drop - or the next free one to its right - and
- * the rest follow along the row (wrapping), never onto another tile. On a
- * free plan they stand side by side from the drop point, the first centred
+ * takes the cell under the drop - or the next free place to its right - and
+ * the rest follow along the row (wrapping), never onto another tile; racks
+ * and cabinets stand side by side with their fronts in line and room for the
+ * cable managers between them. On a free plan they stand side by side from the drop point, the first centred
  * on it. Rows with no room left are left out.
  */
 export function placementRects(
@@ -285,52 +250,109 @@ export function placementRects(
   display: "icon" | "photo"
 }[] {
   const out: ReturnType<typeof placementRects> = []
+  /** What a new rack reaches past its tile, before and after it. */
+  const reachOf = (row: PlaceRow): Pt => {
+    const rect = { x: 0, y: 0, ...placedSize(row, plan) }
+    const t = linkedTile(row, rect, "new", "icon")
+    const past = reachStrips(t, plan)
+    return [
+      past.find((s) => s.x < 0)?.width ?? 0,
+      past.find((s) => s.x > 0)?.width ?? 0,
+    ]
+  }
   if (plan.layout_mode === "free") {
     let x: number | null = null
     for (const row of rows) {
       const size = placedSize(row, plan)
-      const left = x ?? at[0] - size.width / 2
+      const reach = reachOf(row)
+      const left = x === null ? at[0] - size.width / 2 : x + reach[0]
       const nx = Math.max(0, Math.min(plan.grid_width - size.width, left))
       const ny = Math.max(
         0,
         Math.min(plan.grid_height - size.height, at[1] - size.height / 2)
       )
       out.push({ row, x: r3(nx), y: r3(ny), ...size })
-      x = nx + size.width + 0.25
+      x = nx + size.width + reach[1] + 0.25
     }
     return out
   }
+  // The floor taken: for a rack what the managers of the others reach over
+  // too, for the rest their tiles.
   const taken = [...tiles]
-  let cx = Math.max(0, Math.min(plan.grid_width - 1, Math.floor(at[0])))
-  let cy = Math.max(0, Math.min(plan.grid_height - 1, Math.floor(at[1])))
-  // Row by row from the drop, at most a few thousand cells: a 2048-cell
+  const floor = tiles.map((t) => withReach(t, plan))
+  const sizes = rows.map((row) => placedSize(row, plan))
+  // The cell row it scans, and where it is along it. Racks take their line
+  // (`y`) from the rack they come to stand beside.
+  let cy = Math.max(
+    0,
+    Math.min(
+      Math.floor(plan.grid_height - (sizes.at(0)?.height ?? 1)),
+      Math.floor(at[1])
+    )
+  )
+  let y = cy
+  let x = Math.max(0, Math.min(plan.grid_width - 1, Math.floor(at[0])))
+  // Row by row from the drop, at most a few thousand places: a 2048-cell
   // plan has millions, and a crowded drop spot never scans them all.
   const cells = Math.min(plan.grid_width * plan.grid_height, DROP_SCAN_CELLS)
-  for (const row of rows) {
-    let found = false
+  for (const [i, row] of rows.entries()) {
+    const { width, height } = sizes[i]
+    const racks = row.kind !== "device"
     // One that hangs goes over what stands, never onto another hanging one.
     const hangs = defaultMounting(row)
+    const [before, after] = racks ? reachOf(row) : [0, 0]
+    const grown = (rect: { x: number; y: number }) => ({
+      x: rect.x - before,
+      y: rect.y,
+      width: width + before + after,
+      height,
+    })
     const clash = (rect: Parameters<typeof tilesCollide>[0]) =>
       isMounted(hangs)
-        ? taken.some((t) => isMounted(t) && tilesCollide(rect, t))
-        : !!findCollision(taken, rect)
-    for (let n = 0; n < cells; n++) {
-      const rect = { x: cx, y: cy, width: 1, height: 1 }
-      if (!clash(rect)) {
-        out.push({ row, ...rect, display: "icon" })
-        taken.push({
-          ...rect,
-          ...hangs,
-          id: `taken-${out.length}`,
-        } as FloorPlanTile)
-        found = true
+        ? taken.find((t) => isMounted(t) && tilesCollide(rect, t))
+        : findCollision(racks ? floor : taken, racks ? grown(rect) : rect)
+    let found = false
+    for (let n = 0; n < cells && !found; n++) {
+      // Only racks and cabinets stand off the cells.
+      if (!racks) {
+        x = Math.ceil(r3(x) - 0.005)
+        y = cy
       }
-      cx += 1
-      if (cx >= plan.grid_width) {
-        cx = 0
-        cy = (cy + 1) % plan.grid_height
+      if (x + width > plan.grid_width + 0.005) {
+        x = 0
+        cy += 1
+        if (cy + height > plan.grid_height) cy = 0
+        y = cy
       }
-      if (found) break
+      const rect = { x: r3(x), y: r3(y), width, height }
+      if (rect.y + height > plan.grid_height + 0.005) {
+        x = plan.grid_width
+        continue
+      }
+      const hit = clash(rect)
+      if (hit) {
+        x = hit.x + hit.width + before
+        if (
+          racks &&
+          isRackTile(hit) &&
+          hit.orientation === 0 &&
+          Math.abs(hit.y - cy) < 1
+        )
+          y = hit.y
+        continue
+      }
+      out.push({ row, ...rect, display: "icon" })
+      const stands = {
+        ...rect,
+        ...hangs,
+        orientation: 0,
+        linked: { kind: row.kind },
+        id: `taken-${out.length}`,
+      } as FloorPlanTile
+      taken.push(stands)
+      floor.push({ ...stands, ...grown(rect) })
+      x = rect.x + width
+      found = true
     }
     if (!found) break
   }
@@ -339,12 +361,15 @@ export function placementRects(
 
 /** Where a tile already on the floor goes when its row is dropped at `at`
  * (cells): its own size, centred on the drop on a free plan, from the cell
- * under it on a grid - inside the plan. Null when that lands on another
+ * under it on a grid - inside the plan, a rack beside the one it meets. Null when that lands on another
  * tile. */
 export function droppedRect(
   tile: FloorPlanTile,
   at: Pt,
-  plan: Pick<FloorPlan, "layout_mode" | "grid_width" | "grid_height">,
+  plan: Pick<
+    FloorPlan,
+    "layout_mode" | "cell_mm" | "grid_width" | "grid_height"
+  >,
   tiles: FloorPlanTile[]
 ): { x: number; y: number } | null {
   const clamp = (v: number, size: number, max: number) =>
@@ -361,8 +386,35 @@ export function droppedRect(
     width: tile.width,
     height: tile.height,
   }
-  if (!isMounted(tile) && findCollision(tiles, rect, tile.id)) return null
-  return { x: rect.x, y: rect.y }
+  // A device keeps to whole cells where the edge pulls it back.
+  if (!isRackTile(tile)) {
+    rect.x = Math.floor(rect.x)
+    rect.y = Math.floor(rect.y)
+  }
+  const hit = isMounted(tile) ? null : findCollision(tiles, rect, tile.id)
+  const here = { x: r3(rect.x), y: r3(rect.y) }
+  const rack = isRackTile(tile)
+  // Two racks whose managers would meet stand apart where there is room.
+  const tight =
+    rack &&
+    !!findCollision(
+      tiles.map((t) => withReach(t, plan)),
+      withReach({ ...tile, ...rect }, plan),
+      tile.id
+    )
+  if (!hit && !tight) return here
+  const beside = rack ? snapToRack(tile, rect, tiles, 1, plan) : null
+  const to = beside && { ...rect, x: beside.x, y: beside.y }
+  return to &&
+    to.x >= 0 &&
+    to.y >= 0 &&
+    to.x + to.width <= plan.grid_width &&
+    to.y + to.height <= plan.grid_height &&
+    !findCollision(tiles, to, tile.id)
+    ? { x: to.x, y: to.y }
+    : hit
+      ? null
+      : here
 }
 
 /** Placed objects whose tile stands in a room's area while the object

@@ -58,9 +58,15 @@ const sameAngle = (a: number, b: number) => {
 const near = (a: number, b: number) =>
   Math.abs(a - b) <= SIZE_TOL * Math.max(a, b)
 
+/** Racks and cabinets at their real size make a row with others of another
+ * width or depth, when their fronts are in line. */
+const mixes = (a: RowTile, b: RowTile) =>
+  (a.kind === "rack" || a.kind === "cabinet") &&
+  [a.w, a.h, b.w, b.h].some((v) => !Number.isInteger(v))
+
 /**
  * The rows among `tiles`: chains of at least ROW_MIN tiles of one kind
- * and one size, turned alike, each touching the next (or nearly: a seam,
+ * and one size (but see `mixes`), turned alike, each touching the next (or nearly: a seam,
  * not a gap a tile would fit in) along one of their axes and in line with
  * it. A tile in two chains (a block of racks) joins the longer. Rows come
  * in a stable order, their members in order along them.
@@ -99,15 +105,28 @@ export function findRows(tiles: readonly RowTile[]): TileRow[] {
           if (j <= i) continue
           const b = tiles[j]
           if (b.kind !== a.kind || !sameAngle(a.angle, b.angle)) continue
-          if (!near(a.w, b.w) || !near(a.h, b.h)) continue
+          const alike = near(a.w, b.w) && near(a.h, b.h)
+          if (!alike && !mixes(a, b)) continue
           const d: Pt = [
             centre[j][0] - centre[i][0],
             centre[j][1] - centre[i][1],
           ]
           const du = Math.abs(d[0] * u[0] + d[1] * u[1])
-          const dv = Math.abs(d[0] * v[0] + d[1] * v[1])
+          let dv = Math.abs(d[0] * v[0] + d[1] * v[1])
           const w = Math.min(a.w, b.w)
           const h = Math.min(a.h, b.h)
+          if (!alike) {
+            // Of two sizes: how far their fronts (or backs) are off a line.
+            dv = Math.abs(dv - Math.abs(a.h - b.h) / 2)
+            const step = (a.w + b.w) / 2
+            if (
+              dv <= OFF_SHARE * h &&
+              du <= step + w * GAP_SHARE &&
+              du > step * 0.5
+            )
+              join(parents[0], i, j)
+            continue
+          }
           if (dv <= OFF_SHARE * h && du <= w * (1 + GAP_SHARE) && du > w * 0.5)
             join(parents[0], i, j)
           else if (
@@ -154,10 +173,12 @@ export function findRows(tiles: readonly RowTile[]): TileRow[] {
         proj(a) - proj(b) ||
         (tiles[a].id < tiles[b].id ? -1 : tiles[a].id > tiles[b].id ? 1 : 0)
     )
-    const along = key[0] === "1" ? first.h : first.w
-    const depth = key[0] === "1" ? first.w : first.h
-    const p0 = proj(sorted[0])
-    const p1 = proj(sorted.at(-1)!)
+    const along = (i: number) => (key[0] === "1" ? tiles[i].h : tiles[i].w)
+    const depth = Math.max(
+      ...idx.map((i) => (key[0] === "1" ? tiles[i].w : tiles[i].h))
+    )
+    const p0 = proj(sorted[0]) - along(sorted[0]) / 2
+    const p1 = proj(sorted.at(-1)!) + along(sorted.at(-1)!) / 2
     const mid = sorted.reduce<Pt>(
       (s, i) => [s[0] + centre[i][0], s[1] + centre[i][1]],
       [0, 0]
@@ -171,7 +192,7 @@ export function findRows(tiles: readonly RowTile[]): TileRow[] {
       names: sorted.map((i) => tiles[i].name),
       centre: [c[0] + dir[0] * t, c[1] + dir[1] * t],
       dir,
-      length: p1 - p0 + along,
+      length: p1 - p0,
       depth,
     })
   }

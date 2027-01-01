@@ -78,10 +78,46 @@ A floor plan is `/api/floor-plan-stacks/`. Its floors are `/api/floor-plans/`.
 | `GET /api/floor-plans/<id>/scene/` | What the 3D room draws |
 | `GET /api/floor-plans/<id>/placeable/` | What can be placed. `q`, `kind`, `near_room`, `near_location`, `unplaced=1`, `gps=1`, `ids`, `limit` (50, at most 200) |
 | `POST /api/floor-plans/<id>/assign-rooms/` | `{"dry_run": true}` lists objects that stand in another room's area, `{"apply": [{"kind", "id"}]}` sets their room. Needs *change* on each object |
-| `POST /api/floor-plans/<id>/snap-all/` | Puts every tile on the grid. `{"dry_run": true}` only counts |
+| `POST /api/floor-plans/<id>/snap-all/` | Puts every tile on the grid. Racks and cabinets at their real size stay. `{"dry_run": true}` only counts |
+| `GET /api/floor-plans/<id>/overlaps/` | The racks that overlap at their [real size](#real-size), and the tiles drawn at another size |
+| `POST /api/floor-plans/<id>/fit-to-size/` | Gives tiles the [real size](#real-size) of their rack or cabinet |
+| `POST /api/floor-plans/<id>/line-up/` | Puts a row of racks [side by side](#real-size) |
 | `POST /api/floor-plans/<id>/back-link/` | The back button of an area or label: `kind`, `id`, `on`, `target_id`, `text`. Needs *change* on both plans |
 | `PATCH /api/floor-plans/<id>/view-defaults/` | Changes some display settings and keeps the rest. `null` removes one. At most 64 KB in all |
 | `/api/floor-tile-types/`, `/api/area-types/` | The catalogs |
+
+### Racks at their real size {#real-size}
+
+`fit-to-size/` and `line-up/` do what the buttons in the editor do. Both need *change* on the plan, write all tiles or none,
+and take `{"dry_run": true}` to only answer the new places.
+
+```json
+POST /api/floor-plans/<id>/line-up/
+{"tiles": ["<tile id>"], "keep": "start", "gap_mm": 0, "dry_run": true}
+```
+
+| Key | What it is |
+|---|---|
+| `tiles` | One tile stands for the row it is in. Several are the row, and must face the same way. At most 500 |
+| `keep` | What stays in place: `start` (the left end, or the top one of a row that runs up and down), `middle` or `end` |
+| `gap_mm` | Between two racks, 0 to 2000 |
+
+It answers `tiles`, each with `x`, `y`, `width`, `height`, `orientation` and `moved`, and `in_the_way`, each with `kind`
+(`tile`, `wall`, `door` or `edge`), `id`, `name` and the `tile` of the row that meets it. A row past the edge of the plan is
+refused, and on a grid plan one that lands on another tile.
+
+`fit-to-size/` takes `{"tiles": [...]}` and keeps the middle of each tile. A tile whose width or depth isn't known is refused.
+
+`overlaps/` needs *view*. It answers `overlaps`, each with two `tiles` and `overlap_mm`, and `other_size`, each with `width`
+and `height` as drawn and `real_width` and `real_height` in cells. Racks without a known size are left out.
+
+`contents/` (under `linked`), `placeable/` and `scene/` (under `rack`) give a rack's `reach_mm` beside its size:
+`{"left_mm": 156, "right_mm": 156}` is how far its cable managers stand past its own width, seen from its front. It is 0 where
+they are inside, and `null` for a rack without a known width and for anything else. `line-up/` leaves that room between the
+racks, and `overlap_mm` counts it. To change it, hide or add the rack's [pathways](racks.md#pathways).
+
+To place a rack at its real size, send `x`, `y`, `width` and `height` with up to 3 decimals. On a grid plan only tiles linked to
+a rack or cabinet take parts of a cell.
 
 ### Write everything in one go {#bulk}
 
@@ -104,6 +140,43 @@ none.
 - Walls, raised floors and trays need their own *add*, *change* or *delete*. New cables need *add* on cables
   and a status marked planned.
 
+### Lanes of cable trays {#tray-lanes}
+
+Everything the [lane editor](../../features/floor-plans/cables.md#tray-lanes) does is one of these calls, with the
+rights on trays: *view* to read, *change* to write.
+
+| Call | What it does |
+|---|---|
+| `GET /api/floor-plan-trays/<id>/run/` | The run the tray belongs to: `trays` with their size, lanes, cables and fill, `lane_sets`, `cables`, `version` |
+| `PUT /api/floor-plan-trays/<id>/run/` | Writes the lanes, sizes and cables placed by hand of the whole run, all or none |
+| `GET /api/floor-plan-trays/<id>/layout/` | Each cable's lane, bundle and place in mm, and how full each lane is |
+| `POST /api/floor-plan-trays/<id>/move-cables/` | Moves cables by hand |
+| `/api/tray-lane-sets/` | The lanes of all runs, with `?site=` and `?floor_plan=`. Needs rights on cable tray lanes, and to write also *change* on the trays |
+
+```json
+{
+  "version": "…",
+  "lanes": [
+    {"name": "Power", "width_mm": 90, "takes": ["power"], "lay": "side", "divider": true},
+    {"name": "Data", "width_mm": 210, "takes": ["others"], "lay": "round", "bundle_size": 24, "divider": true}
+  ],
+  "trays": [{"id": "…", "width_mm": 300, "side_height_mm": 60}]
+}
+```
+
+- `takes` is any of `power`, `copper`, `fiber` and `others`, each in one lane only. `tag` is the id of a tag and comes first.
+- `lay` is `side`, `round` or `loose`. `width_mm: null` is an equal share.
+- Send a lane with its `id` to keep the cables in it. `lanes: []` takes the lanes off.
+- `bundles` in a lane is its bundles in order: `id`, `name` and `fill`, true when Danbyte may fill it up.
+- A tray's `lanes` are the ones it has, as `{"id" or "name", "width_mm"}`. An empty list means all of the run's. A
+  lane with `"optional": true` is only on trays that list it.
+- `placed` is the cables placed by hand: `cable`, `tray` (`null` for the whole run), `lane`, `bundle`. Left out,
+  they stay as they are.
+- `dry_run: true` answers how many trays would change, and writes nothing. An old `version` answers 409.
+
+To move cables, send `{"cables": ["…"], "lane": "Data", "bundle": "new", "apply": "run"}`. `bundle` is a number, an
+id or `"new"`. `apply` is `run`, `onward` or `tray`. `"lane": null` gives the cables back to automatic.
+
 ### Fields worth knowing
 
 | Kind | Rules |
@@ -121,7 +194,7 @@ none.
 | Areas and labels | `opens_id` is a floor plan you may see, never the same one |
 | Risers | `riser`, `riser_to_id` (empty unpairs) and `riser_height_mm` on a tile |
 
-To switch a plan back to the grid with `layout_mode: "grid"`, every tile must already be on whole cells.
+To switch a plan back to the grid with `layout_mode: "grid"`, every tile but those of racks and cabinets must already be on whole cells.
 
 ## Cables and routes
 
@@ -163,7 +236,7 @@ To switch a plan back to the grid with `layout_mode: "grid"`, every tile must al
 | `POST /api/floor-plans/<id>/unlink/` | Makes a live view a copy |
 
 - A live view reads and writes the rows of its source, in the cells of the view. It has no background, grid or
-  scale of its own, and `background/`, `snap-all/` and the drawing's writes are refused.
+  scale of its own, and `background/`, `snap-all/`, `fit-to-size/`, `line-up/` and the drawing's writes are refused.
 - To write one row through a view, add `?via=<view id>` to that row's endpoint. A row that crosses the edge
   (`crosses_edge`) can only be changed on the source.
 

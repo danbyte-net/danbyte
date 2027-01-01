@@ -240,10 +240,11 @@ out="$3"; src="$4"; r="$(dirname "$out")/report.txt"
   ( : > "$src.x" ) 2>/dev/null && echo "src-dir=writable" || echo "src-dir=read-only"
   ( : > /danbyte-x ) 2>/dev/null && echo "root=writable" || echo "root=read-only"
   ( : > "$(dirname "$out")/w" ) 2>/dev/null && echo "out=writable"
-  for p in "@APP@/manage.py" "@APP@/.env" "@APP@" "@MEDIA@" "@HOME@" /proc/1 /sys/class/net \
+  for p in "@APP@/manage.py" "@APP@/.env" "@APP@" "@MEDIA@" /proc/1 /sys/class/net \
            /etc/passwd "@WORK@/source"; do
     [ -e "$p" ] && echo "seen=$p"
   done
+  echo "home=$(ls -A "@HOME@" 2>/dev/null | tr '\n' ' ')"
   ( exec 3<>/dev/tcp/127.0.0.1/@DBPORT@ ) 2>/dev/null && echo "db=open" || echo "db=closed"
   ( exec 3<>/dev/tcp/1.1.1.1/53 ) 2>/dev/null && echo "net=open" || echo "net=closed"
   echo "env=$(env | cut -d= -f1 | sort | tr '\n' ' ')"
@@ -291,6 +292,11 @@ class LiveSandboxTests(_Dirs):
         self.assertIn("net=closed", lines)
         seen = {line[5:] for line in lines if line.startswith("seen=")}
         self.assertEqual(seen, {"/etc/passwd"}, report)  # a dynamic program's name lookup
+        # Of the home folder nothing but the way to the work folder, when that
+        # is under it (TMPDIR).
+        home, job = Path(os.path.expanduser("~")).resolve(), Path(self.job).resolve()
+        way = job.relative_to(home).parts[0] + " " if job.is_relative_to(home) else ""
+        self.assertIn("home=" + way, lines)
         env = next(line for line in lines if line.startswith("env=")).split()
         self.assertNotIn("DJANGO_SETTINGS_MODULE", env)
         self.assertNotIn("DB_PASSWORD", env)

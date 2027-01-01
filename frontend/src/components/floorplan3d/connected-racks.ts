@@ -56,24 +56,37 @@ export interface Neighbour {
 /**
  * The connected racks in a row with the page's own, which stays where it is:
  * one to each side in turn, so the ones with the most cables stand nearest.
- * All fronts face the same way. A rack added later moves none of the others.
+ * All fronts face the same way, and the gap is between their cable managers
+ * where they stand past the racks. A rack added later moves none of the others.
  */
 export function placeRow(
   own: SceneRack,
   racks: readonly { link: ConnectedRack; rack: SceneRack }[]
 ): Neighbour[] {
-  const half = rackFootprintM(own).width / 2
-  const edge = [half, half]
+  // Seen from the front, -x is to the right: the first one goes there.
+  const mine = halvesM(own)
+  const edge = [mine.right, mine.left]
   return racks.map(({ link, rack }, i) => {
     const side = i % 2
-    const { width } = rackFootprintM(rack)
-    const out = edge[side] + ROW_GAP_M + width / 2
-    edge[side] = out + width / 2
+    const { left, right } = halvesM(rack)
+    const [near, far] = side === 0 ? [left, right] : [right, left]
+    const out = edge[side] + ROW_GAP_M + near
+    edge[side] = out + far
     const tile = soloTile(rack.id, { rack })
-    // Seen from the front, -x is to the right: the first one goes there.
     const x = side === 0 ? -out : out
     return { link, rank: Math.floor(i / 2), tile: { ...tile, x: tile.x + x } }
   })
+}
+
+/** From a rack's middle to its left and its right, its cable managers
+ * included (m). */
+function halvesM(rack: SceneRack): { left: number; right: number } {
+  const half = rackFootprintM(rack).width / 2
+  const past = rack.reach_mm
+  return {
+    left: half + (past?.left_mm ?? 0) / 1000,
+    right: half + (past?.right_mm ?? 0) / 1000,
+  }
 }
 
 /** The middle of a tile across the row (m). */
@@ -87,14 +100,18 @@ export function rowBox(
   const all = [
     { rack: own, x: 0 },
     ...row.map((n) => ({ rack: n.tile.rack!, x: tileX(n.tile) })),
-  ].map(({ rack, x }) => ({ x, ...rackFootprintM(rack) }))
+  ].map(({ rack, x }) => ({
+    x,
+    ...rackFootprintM(rack),
+    ...halvesM(rack),
+  }))
   const depth = Math.max(...all.map((r) => r.depth))
   const top =
     Math.max(...all.map((r) => r.height)) +
     (row.length ? OVER_M + LEVEL_M * Math.max(...row.map((n) => n.rank)) : 0)
   return {
-    min: [Math.min(...all.map((r) => r.x - r.width / 2)), 0, -depth / 2],
-    max: [Math.max(...all.map((r) => r.x + r.width / 2)), top, depth / 2],
+    min: [Math.min(...all.map((r) => r.x - r.right)), 0, -depth / 2],
+    max: [Math.max(...all.map((r) => r.x + r.left)), top, depth / 2],
   }
 }
 

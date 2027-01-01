@@ -112,6 +112,7 @@ export function RackElevation({
   show = "all",
   prefetched = false,
   pathways,
+  manager,
 }: {
   rack: Rack
   /** Controlled face - hides the internal Front/Rear toggle. */
@@ -145,6 +146,9 @@ export function RackElevation({
    * pathways drawn beside, over, above and below the units, to open, add
    * and drag. Left out, nothing of them draws. */
   pathways?: PathwayLayer
+  /** The rack page with that layer off: a press on a horizontal cable
+   * manager opens it. */
+  manager?: { selected: string | null; onOpen: (key: string) => void }
 }) {
   const [faceState, setFace] = useState<RackFace>("front")
   const [modeState, setMode] = useState<RackDisplayMode>("names")
@@ -580,6 +584,14 @@ export function RackElevation({
                     pictures={mode !== "names"}
                     text={labels}
                     inert={!!picker}
+                    rowHeight={rowHeight}
+                    first={rack.starting_unit}
+                    last={rack.starting_unit + rack.u_height - 1}
+                    taken={takenUnits}
+                    rackId={rack.id}
+                    gridRef={gridRef}
+                    selected={manager?.selected}
+                    onOpen={manager?.onOpen}
                   />
                 )}
                 {/* Device blocks spanning their u_height. */}

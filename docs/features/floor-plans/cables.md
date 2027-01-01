@@ -33,6 +33,47 @@ A route can go from one tray to another where they join:
 An overhead tray over an underfloor tray doesn't join. To take cables from one to the other, end one
 tray on the other.
 
+## Sort the cables into lanes {#tray-lanes}
+
+A lane is a part of the tray's width with a name, such as *Power* or *IT*. Lanes belong to the whole
+run: all trays that join, with their branches. A tray without lanes works as before.
+
+To open them, click a tray and choose **Lanes**. In **Edit**, the button is in the tray's panel. You
+see the tray from its end with its cables, and the run above it.
+
+1. Choose **Start from** or **Add lane**. **Lanes of another run…** copies them.
+2. Drag the border between two lanes, or type a **Lane width**.
+3. Set how the cables lie and which **New cables** go into the lane by themselves.
+4. Press **Save**. The 3D room shows the lanes at once.
+
+| Cables lie | |
+|---|---|
+| Side by side | Flat, in layers |
+| Round bundles | In round bundles of up to **Cables per bundle** |
+| Loose | In a pile |
+
+**Too full** means that the cables reach over the side of the tray. It is only a note: you can still save.
+
+### Move cables by hand {#tray-lanes-by-hand}
+
+- Drag a cable to another lane or bundle. Free space in a lane with round bundles makes a new bundle.
+- Click several cables, or tick them in the list, to move them together. **Move to…** does the same.
+- Drag a bundle by its strap to change the order, or to move all of it to another lane.
+- Type over *Bundle 1* in the list to give a bundle a name.
+
+A cable you moved says **By hand** and stays there. **Move to… → Automatic** gives it back.
+
+### One tray or the whole run {#tray-lanes-run}
+
+Click a tray in the run to see it. The arrow shows the way you look. **Changes apply to** sets how far
+sizes, lanes you add or remove and cables you move count: **Whole run**, **From here on** or **Only this
+tray**. A tray that differs has **Use the run's lanes again**.
+
+When two runs with different lanes are joined, both keep theirs until you choose **Use these lanes there
+too**.
+
+You need *change* on floor plan trays. With *view* you can look.
+
 ## Route the cables {#routing-a-cable}
 
 A cable is drawn when both its ends are on the plan. Until you store a route, Danbyte shows a guess.

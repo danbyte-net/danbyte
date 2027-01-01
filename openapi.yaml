@@ -36519,6 +36519,45 @@ paths:
           description: No view on floor plans, or on a view's source.
         '404':
           description: No such plan for this user and tenant.
+  /api/floor-plans/{id}/fit-to-size/:
+    post:
+      operationId: floor_plans_fit_to_size_create
+      description: |-
+        Give tiles the real size of their rack or cabinet, about their own
+        middle: ``{"tiles": [ids]}``. Also a device's on a free plan.
+        ``{"dry_run": true}`` only answers the new places.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan.
+        required: true
+      tags:
+      - floor-plans
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FloorPlan'
+          description: ''
   /api/floor-plans/{id}/import-outlines/:
     post:
       operationId: floor_plans_import_outlines_create
@@ -36526,6 +36565,52 @@ paths:
         The Site map outlines inside the plan's box that no area on it
         stands for: ``dry_run`` lists them, ``apply`` adds the ticked ones as
         areas (api/floor_plan_geo.py).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan.
+        required: true
+      tags:
+      - floor-plans
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FloorPlanRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FloorPlan'
+          description: ''
+  /api/floor-plans/{id}/line-up/:
+    post:
+      operationId: floor_plans_line_up_create
+      description: |-
+        Put a row of racks side by side at their real widths, fronts in
+        line: ``{"tiles": [ids], "keep"?, "gap_mm"?, "dry_run"?}``. One id
+        stands for the row that rack is in, several are the row. ``keep`` is
+        what stays where it is: ``start`` (the left end, or the top one of a
+        row that runs up and down), ``middle`` or ``end``. ``gap_mm`` is the
+        gap between two racks, 0 to 2000. Answers each place, and
+        ``in_the_way``: a ``tile``, ``wall`` or ``door`` the row would then
+        meet, or the plan's ``edge``. Nothing is written past the edge, nor
+        onto another tile of a grid plan.
+        ``{"dry_run": true}`` changes nothing.
       parameters:
       - in: path
         name: id
@@ -36659,6 +36744,34 @@ paths:
             schema:
               $ref: '#/components/schemas/FloorPlanRequest'
         required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FloorPlan'
+          description: ''
+  /api/floor-plans/{id}/overlaps/:
+    get:
+      operationId: floor_plans_overlaps_retrieve
+      description: |-
+        The racks and cabinets that overlap at their real size, with how
+        far in mm (``overlaps``), and the tiles drawn at another size than
+        what they stand for (``other_size``, in cells). One without a width
+        and depth, of its own or its type's, is in neither.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan.
+        required: true
+      tags:
+      - floor-plans
       security:
       - apiToken: []
       - cookieAuth: []
@@ -36818,7 +36931,8 @@ paths:
       operationId: floor_plans_snap_all_create
       description: |-
         Bring every tile back onto the grid and make the plan a grid plan:
-        a quarter turn, whole cells, inside the grid. ``{"dry_run": true}``
+        a quarter turn, whole cells, inside the grid. Racks and cabinets at
+        their real size keep their place and size. ``{"dry_run": true}``
         changes nothing and answers what would move and which tiles would
         then overlap; without it the tiles are snapped (each audited) and
         the plan's ``layout_mode`` becomes ``grid``.

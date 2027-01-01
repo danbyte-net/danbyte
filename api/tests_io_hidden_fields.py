@@ -183,7 +183,16 @@ class SerializerHidingIsDeclaredTests(APITestCase):
         "CableWaySerializer",
         # Adds the Azure directory and client ID, the same for everyone.
         "VirtualizationSourceSerializer",
+        # Lists only the sites, prefixes, devices and VMs the reader may view.
+        # An export has no column for them, and a save keeps the others.
+        "InventoryProfileSerializer",
     }
+
+    def test_a_profile_s_members_are_no_column(self):
+        from api.io import io_for
+
+        self.assertFalse({"sites", "prefixes", "devices", "virtual_machines"}
+                         & set(io_for("inventoryprofile").column_names()))
 
     def test_every_override_is_accounted_for(self):
         from rest_framework import serializers

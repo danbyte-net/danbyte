@@ -14,9 +14,12 @@ from __future__ import annotations
 import hashlib
 import math
 import uuid
+from datetime import timedelta
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.fields import DateTimeField
 
 from . import tray_lay
 from .natural import natural_key
@@ -52,9 +55,11 @@ def _number(value, low, high):
     return round(float(value), 1)
 
 
-def clean_lanes(raw, tenant) -> list[dict]:
+def clean_lanes(raw, tenant, user=None, had=()) -> list[dict]:
     """A run's lanes from a payload, each with an id. Refuses with one error
-    object per lane, in order."""
+    object per lane, in order. A tag ``user`` may not view is unknown, but
+    for the ones in the lanes it ``had``."""
+    from auth_api import rbac
     from core.models import Tag
 
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
@@ -67,7 +72,12 @@ def clean_lanes(raw, tenant) -> list[dict]:
         from django.db.models import Q
 
         rows = Tag.objects.filter(Q(tenant=tenant) | Q(tenant__isnull=True))
-        known = {str(pk): str(pk) for pk in rows.values_list("pk", flat=True)}
+        seen = rows if user is None else rbac.restrict_queryset(
+            rows, user, tenant, "tag", "view")
+        kept = {x["tag"] for x in had if x.get("tag")}
+        known = {str(pk): str(pk) for pk in seen.values_list("pk", flat=True)}
+        known |= {str(pk): str(pk) for pk in rows.filter(pk__in=kept).values_list(
+            "pk", flat=True)}
     out, errors = [], []
     ids: set[str] = set()
     names: set[str] = set()
@@ -427,6 +437,7 @@ def run_data(tray, user, tenant) -> dict:
     members = {plan.trays[m.index].pk: m for m in plan.run_of[plan.at[tray.pk]]}
     here = plan.trays[plan.at[tray.pk]]
 
+    stamp = DateTimeField().to_representation
     rows = []
     for t in trays:
         if t.pk not in seen:
@@ -445,6 +456,7 @@ def run_data(tray, user, tenant) -> dict:
             "lanes": t.lanes,
             "cables": [cables.key(str(c)) for c in cables.in_tray[t.pk]],
             "fill": _fill(lanes, laid),
+            "updated_at": stamp(t.updated_at),
         })
     sets = {t.lane_set_id: t.lane_set for t in trays if t.lane_set_id}
     return {
@@ -628,7 +640,9 @@ def write(tray, data: dict, user, tenant) -> dict:
         if data.get("version") and data["version"] != version_of(run):
             raise Changed
         by_id = {str(t.pk): t for t in run}
-        lanes = clean_lanes(data.get("lanes"), tenant)
+        had = {t.lane_set_id: t.lane_set for t in run if t.lane_set_id}
+        lanes = clean_lanes(data.get("lanes"), tenant, user,
+                            [x for s in had.values() for x in s.lanes])
         rows = data.get("trays")
         if rows is None:
             rows = [{"id": pk} for pk in by_id]
@@ -854,6 +868,39 @@ def adopt(tray) -> None:
     tray.lane_set_id = own or sets.pop()
     tray.lanes_reversed = plan.flow[plan.at[me.pk]] < 0
     tray.save(update_fields=["lane_set", "lanes_reversed", "updated_at"])
+
+
+#: A set of lanes no tray uses is kept this long, for an undo to find.
+UNUSED_DAYS = 1
+
+
+def _let_go(sender, instance, **kwargs) -> None:
+    """A tray that is deleted: its lanes count as unused from now."""
+    from .models import TrayLaneSet
+
+    if instance.lane_set_id:
+        TrayLaneSet.objects.filter(pk=instance.lane_set_id).update(updated_at=timezone.now())
+
+
+def connect_signals() -> None:
+    from django.db.models.signals import post_delete
+
+    from .models import FloorPlanTray
+
+    post_delete.connect(_let_go, sender=FloorPlanTray, dispatch_uid="tray_lanes_let_go")
+
+
+def drop_unused() -> int:
+    """Delete the lanes no tray has had for a day (the nightly
+    ``housekeeping``)."""
+    from .models import TrayLaneSet
+
+    old = timezone.now() - timedelta(days=UNUSED_DAYS)
+    gone = 0
+    for s in TrayLaneSet.objects.filter(trays=None, updated_at__lt=old):
+        s.delete()
+        gone += 1
+    return gone
 
 
 def copy_sets(plan) -> None:

@@ -708,6 +708,7 @@ import { Route as MonitoringSlaTemplatesIdRouteImport } from './routes/monitorin
 import { Route as MonitoringSlaTemplatesNewRouteImport } from './routes/monitoring_.sla.templates.new'
 import { Route as PlanningBoardIdTasksTaskIdRouteImport } from './routes/planning.$boardId_.tasks.$taskId'
 import { Route as ProblemsRulesIdEditRouteImport } from './routes/problems.rules.$id_.edit'
+import { Route as RacksIdPathwaysKeyRouteImport } from './routes/racks.$id_.pathways.$key'
 import { Route as SettingsDeviceLibraryPacksIdRouteImport } from './routes/settings.device-library_.packs.$id'
 import { Route as MonitoringSlaTemplatesIdEditRouteImport } from './routes/monitoring_.sla.templates.$id_.edit'
 
@@ -4216,6 +4217,11 @@ const ProblemsRulesIdEditRoute = ProblemsRulesIdEditRouteImport.update({
   path: '/rules/$id/edit',
   getParentRoute: () => ProblemsRoute,
 } as any)
+const RacksIdPathwaysKeyRoute = RacksIdPathwaysKeyRouteImport.update({
+  id: '/racks/$id_/pathways/$key',
+  path: '/racks/$id/pathways/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsDeviceLibraryPacksIdRoute =
   SettingsDeviceLibraryPacksIdRouteImport.update({
     id: '/device-library_/packs/$id',
@@ -4929,6 +4935,7 @@ export interface FileRoutesByFullPath {
   '/monitoring/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
   '/planning/$boardId/tasks/$taskId': typeof PlanningBoardIdTasksTaskIdRoute
   '/problems/rules/$id/edit': typeof ProblemsRulesIdEditRoute
+  '/racks/$id/pathways/$key': typeof RacksIdPathwaysKeyRoute
   '/settings/device-library/packs/$id': typeof SettingsDeviceLibraryPacksIdRoute
   '/monitoring/sla/templates/$id/edit': typeof MonitoringSlaTemplatesIdEditRoute
 }
@@ -5545,6 +5552,7 @@ export interface FileRoutesByTo {
   '/monitoring/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
   '/planning/$boardId/tasks/$taskId': typeof PlanningBoardIdTasksTaskIdRoute
   '/problems/rules/$id/edit': typeof ProblemsRulesIdEditRoute
+  '/racks/$id/pathways/$key': typeof RacksIdPathwaysKeyRoute
   '/settings/device-library/packs/$id': typeof SettingsDeviceLibraryPacksIdRoute
   '/monitoring/sla/templates/$id/edit': typeof MonitoringSlaTemplatesIdEditRoute
 }
@@ -6249,6 +6257,7 @@ export interface FileRoutesById {
   '/monitoring_/sla/templates/new': typeof MonitoringSlaTemplatesNewRoute
   '/planning/$boardId_/tasks/$taskId': typeof PlanningBoardIdTasksTaskIdRoute
   '/problems/rules/$id_/edit': typeof ProblemsRulesIdEditRoute
+  '/racks/$id_/pathways/$key': typeof RacksIdPathwaysKeyRoute
   '/settings/device-library_/packs/$id': typeof SettingsDeviceLibraryPacksIdRoute
   '/monitoring_/sla/templates/$id_/edit': typeof MonitoringSlaTemplatesIdEditRoute
 }
@@ -6954,6 +6963,7 @@ export interface FileRouteTypes {
     | '/monitoring/sla/templates/new'
     | '/planning/$boardId/tasks/$taskId'
     | '/problems/rules/$id/edit'
+    | '/racks/$id/pathways/$key'
     | '/settings/device-library/packs/$id'
     | '/monitoring/sla/templates/$id/edit'
   fileRoutesByTo: FileRoutesByTo
@@ -7570,6 +7580,7 @@ export interface FileRouteTypes {
     | '/monitoring/sla/templates/new'
     | '/planning/$boardId/tasks/$taskId'
     | '/problems/rules/$id/edit'
+    | '/racks/$id/pathways/$key'
     | '/settings/device-library/packs/$id'
     | '/monitoring/sla/templates/$id/edit'
   id:
@@ -8273,6 +8284,7 @@ export interface FileRouteTypes {
     | '/monitoring_/sla/templates/new'
     | '/planning/$boardId_/tasks/$taskId'
     | '/problems/rules/$id_/edit'
+    | '/racks/$id_/pathways/$key'
     | '/settings/device-library_/packs/$id'
     | '/monitoring_/sla/templates/$id_/edit'
   fileRoutesById: FileRoutesById
@@ -8593,6 +8605,7 @@ export interface RootRouteChildren {
   MonitoringSlaTemplatesIdRoute: typeof MonitoringSlaTemplatesIdRoute
   MonitoringSlaTemplatesNewRoute: typeof MonitoringSlaTemplatesNewRoute
   PlanningBoardIdTasksTaskIdRoute: typeof PlanningBoardIdTasksTaskIdRoute
+  RacksIdPathwaysKeyRoute: typeof RacksIdPathwaysKeyRoute
   MonitoringSlaTemplatesIdEditRoute: typeof MonitoringSlaTemplatesIdEditRoute
 }
 
@@ -13491,6 +13504,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProblemsRulesIdEditRouteImport
       parentRoute: typeof ProblemsRoute
     }
+    '/racks/$id_/pathways/$key': {
+      id: '/racks/$id_/pathways/$key'
+      path: '/racks/$id/pathways/$key'
+      fullPath: '/racks/$id/pathways/$key'
+      preLoaderRoute: typeof RacksIdPathwaysKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/device-library_/packs/$id': {
       id: '/settings/device-library_/packs/$id'
       path: '/device-library/packs/$id'
@@ -15436,6 +15456,7 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoringSlaTemplatesIdRoute: MonitoringSlaTemplatesIdRoute,
   MonitoringSlaTemplatesNewRoute: MonitoringSlaTemplatesNewRoute,
   PlanningBoardIdTasksTaskIdRoute: PlanningBoardIdTasksTaskIdRoute,
+  RacksIdPathwaysKeyRoute: RacksIdPathwaysKeyRoute,
   MonitoringSlaTemplatesIdEditRoute: MonitoringSlaTemplatesIdEditRoute,
 }
 export const routeTree = rootRouteImport

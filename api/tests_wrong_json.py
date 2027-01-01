@@ -142,6 +142,7 @@ CHECKED_ELSEWHERE = {
     "ChangeLogDetailSerializer.post_change", "TaskAssigneeSerializer.avatar",
     # Checked in validate, with the rest of the row.
     "DeviceTypeSerializer.io", "FloorPlanAreaSerializer.points", "FloorPlanWallSerializer.openings",
+    "FloorPlanTraySerializer.lanes",
     "ComplianceRuleSerializer.scope", "ComplianceRuleSerializer.condition",
     "TagRuleSerializer.condition", "TunnelTerminationSerializer.allowed_ips",
     # An old list of ids, or an object. The page leaves out what it doesn't know.
