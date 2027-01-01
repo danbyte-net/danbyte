@@ -40,6 +40,8 @@ Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cabl
 
 Click a horizontal cable manager there to change it. The panel also shows its model, how full it is and the cables through it. Drag it to move it to another unit. In 3D, click it and choose **Edit**.
 
+Every pathway has its own page: pictures of the model, how full it is, the cables through it, and its journal and change log. Click its name on the **Pathways** tab or in 3D, or **Open page** in the panel.
+
 A cable manager without a name is called after its model and its unit, like *CM-2U-FINGER U35*.
 
 Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.

@@ -57,6 +57,8 @@ export function SourceBadge({
 export function buildRackPathwayColumns(
   opts: {
     include?: RackPathwayColumnId[]
+    /** The rack they are on: their names link to their pages. */
+    rackId?: string
     actions?: ActionsColumnOpts<ResolvedPathway>
   } = {}
 ): ColumnDef<ResolvedPathway, unknown>[] {
@@ -72,11 +74,21 @@ export function buildRackPathwayColumns(
         const p = row.original
         return (
           <span className="flex items-center gap-2 whitespace-nowrap">
-            <span
-              className={p.hidden ? "text-muted-foreground" : "font-medium"}
-            >
-              {p.label}
-            </span>
+            {opts.rackId ? (
+              <Link
+                to="/racks/$id/pathways/$key"
+                params={{ id: opts.rackId, key: p.key }}
+                className={p.hidden ? "text-muted-foreground" : "link"}
+              >
+                {p.label}
+              </Link>
+            ) : (
+              <span
+                className={p.hidden ? "text-muted-foreground" : "font-medium"}
+              >
+                {p.label}
+              </span>
+            )}
             {p.hidden && (
               <Badge variant="secondary">{p.addon ? "Add-on" : "Hidden"}</Badge>
             )}

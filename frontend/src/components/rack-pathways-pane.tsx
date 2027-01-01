@@ -162,6 +162,7 @@ export function RackPathwaysPane(owner: Owner) {
   const columns = useMemo(
     () =>
       buildRackPathwayColumns({
+        rackId: owner.rackId,
         include:
           level === "rack"
             ? [
@@ -327,7 +328,7 @@ export function AddManagerDialog({
   )
 }
 
-function PathwayDialog({
+export function PathwayDialog({
   owner,
   level,
   pathway,

@@ -56,7 +56,13 @@ export function ManagerHud({
     >
       <div className="flex items-start justify-between gap-2">
         <span className="min-w-0 flex-1 text-[13px] font-semibold break-words">
-          {m.pathway.label}
+          <Link
+            to="/racks/$id/pathways/$key"
+            params={{ id: rack.id, key: m.pathway.key }}
+            className="link"
+          >
+            {m.pathway.label}
+          </Link>
         </span>
         <FillBadge share={load.share} />
       </div>

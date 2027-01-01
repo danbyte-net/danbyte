@@ -911,9 +911,16 @@ export function PathwayPanel({
             <Pin /> Pinned
           </Badge>
         )}
-        <span className="ml-auto text-[11px] text-muted-foreground">
+        <span className="text-[11px] text-muted-foreground">
           {KIND_LABEL[p.kind]}
         </span>
+        <Link
+          to="/racks/$id/pathways/$key"
+          params={{ id: rackId, key: p.key }}
+          className="link ml-auto text-[12px]"
+        >
+          Open page
+        </Link>
       </div>
       <PathwayUse rackId={rackId} p={p} />
       {rights.canEdit(p) ? (
@@ -935,9 +942,9 @@ export function PathwayPanel({
   )
 }
 
-/** A manager's or an entry's picture, how full it is and the cables with a
- * recorded way through it. */
-function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
+/** How full a manager or an entry is, and the cables with a recorded way
+ * through it, from the rack's scene. */
+export function usePathwayLoad(rackId: string, p: ResolvedPathway) {
   const scene = useQuery({
     queryKey: ["rack-scene", rackId],
     queryFn: () => api<SceneRack>(`/api/racks/${rackId}/scene/`),
@@ -953,6 +960,13 @@ function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
         ).get(p.key)
       : undefined
   }, [scene.data, p.key])
+  return { load, error: scene.error }
+}
+
+/** A manager's or an entry's picture, how full it is and the cables with a
+ * recorded way through it. */
+function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
+  const { load, error } = usePathwayLoad(rackId, p)
   const picture = p.images?.front
   if (p.kind === "channel") return null
   return (
@@ -967,7 +981,7 @@ function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
       {p.accessory_type && (
         <PanelRow label="Model">{p.accessory_type.name}</PanelRow>
       )}
-      {scene.isError && <QueryError error={scene.error} />}
+      {error && <QueryError error={error} />}
       {load && (
         <>
           <div className="flex items-center justify-between gap-2 text-muted-foreground">
