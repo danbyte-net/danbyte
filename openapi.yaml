@@ -64704,7 +64704,8 @@ paths:
       operationId: oncall_schedule_retrieve
       description: |-
         What happened until now, and what the rules say from now on. The spans of
-        a team follow each other without holes.
+        a team follow each other without holes. ``alerts_to`` of a gap that isn't over
+        is who gets the alerts: the standby, or else the fallback.
       summary: Who is on call, day by day
       parameters:
       - in: query
