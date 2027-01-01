@@ -105,6 +105,19 @@ describe("PartRig", () => {
     expect(rig.isOpen("Mid Bay")).toBe(false)
   })
 
+  it("keeps a closed part in place when the model was just hung", () => {
+    const root = movingModel()
+    const rig = rigOf(root)
+    const wall = new THREE.Group()
+    wall.rotation.x = Math.PI
+    wall.position.y = 2
+    wall.add(root)
+    // Nothing has drawn it there yet.
+    rig.apply(CLOSED)
+    expect(rig.isOpen("Mid Bay")).toBe(false)
+    expect(rig.isOpen("Lid")).toBe(false)
+  })
+
   it("moves with the model turned and scaled in the viewer", () => {
     const root = movingModel()
     const holder = new THREE.Group()

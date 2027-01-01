@@ -250,6 +250,8 @@ export class PartRig {
       }
       p.node.matrixWorldNeedsUpdate = true
     }
+    // Where the root stands now: it may have been hung since the last frame.
+    this.root.updateWorldMatrix(true, false)
     const inv = _t.copy(this.root.matrixWorld).invert()
     for (const p of this.parts.values()) {
       p.node.updateWorldMatrix(true, false)
