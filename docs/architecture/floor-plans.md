@@ -282,6 +282,22 @@ A stored route is documentation. It is never rewritten when a tile moves, becaus
 - A stub is 28 px long, or 5 mm on paper. An object is never drawn under 8 px while it has a cable.
 - Routes are worked out once for each change of the plan, and only for the cables it touches.
 
+### Lanes in trays {#tray-lanes}
+
+- Lanes belong to a run and not to a tray: one `TrayLaneSet`, which every tray of the run points at. A tray only stores its size, the lanes it has where that isn't all of them, and
+  whether it was drawn against the run (`lanes_reversed`). So a cable keeps its lane from tray to tray, and left stays left when a tray is drawn the other way.
+- `api/tray_runs.py` finds the runs from the points and heights. `api/tray_lay.py` gives each cable its lane, bundle and place. Both are pure functions. `api/tray_lanes.py` reads,
+  checks and writes.
+- `tray-lanes.ts` is the twin of `tray_lay.py`, because the editor has to follow the pointer. `tray-lanes.cases.json` holds the cases that both are tested with. Change both together.
+- Widths are in millimetres. Where they don't add up to the tray's width they are taken as shares, but no lane gets less than its thickest cable or bundle needs.
+- A cable placed by hand is stored as cable, lane and bundle, for the whole run or for one tray. Bundles that Danbyte fills aren't stored, until one in front of a stored bundle has to
+  keep its number.
+- The editor (`lane-editor.tsx`) works on a draft (`lane-edit.ts`, one function for each edit) and saves it with one `PUT` of the run. The answer has each tray's new `updated_at`,
+  so that a plan with unsaved changes behind it doesn't meet its own save as a conflict.
+- Cables the reader may not view are drawn without a name, can't be moved, and keep their place when somebody else saves.
+- `components/cable-lay` holds the drawing, the drag, the list and the undo. It knows sections, bundles and cables but no trays, for other things that hold cables.
+- Lanes that no tray uses are deleted after a day, so that an undone delete finds them.
+
 ### Risers
 
 A riser pairs with one other. On aligned floors the riser at the same place on another level is used without pairing. A pair set by hand comes first. The height is the difference

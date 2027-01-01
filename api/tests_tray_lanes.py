@@ -95,6 +95,9 @@ class RunTests(_Lanes):
                          [False, False, True])
         self.assertEqual(rows["OH-2"]["from"], str(self.tray.pk))
         self.assertEqual(rows["OH-3"]["joint"], [5, 1])
+        # The version a plan's own save is checked against.
+        self.assertEqual(rows["OH-1"]["updated_at"], self.client.get(
+            f"/api/floor-plan-trays/{self.tray.pk}/").json()["updated_at"])
         self.assertEqual(run["lane_sets"], [])
         self.assertEqual(rows["OH-1"]["fill"][0]["cable_count"], 12)
         cable = next(c for c in run["cables"] if c["id"] == str(self.cable.pk))
