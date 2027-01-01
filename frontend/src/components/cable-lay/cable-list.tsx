@@ -18,6 +18,8 @@ export interface CableGroup {
   /** The bundle these are in, or none. */
   bundle: { number: number; name: string } | null
   cables: readonly ListCable[]
+  /** Said before the bundle's name: where these leave. */
+  place?: string
 }
 
 /** The cables of one section, by bundle, to tick for a move. A bundle's
@@ -39,7 +41,7 @@ export function CableList({
   empty: string
   onPick: (ids: readonly string[], on: boolean) => void
   onHot: (cable: string | null) => void
-  onRename?: (bundle: number, name: string) => void
+  onRename?: (bundle: number, name: string, group: string) => void
 }) {
   return (
     <div
@@ -57,6 +59,11 @@ export function CableList({
             key={g.key}
             aria-label={g.bundle ? bundleName(g.bundle) : undefined}
           >
+            {!g.bundle && g.place && g.cables.length > 0 && (
+              <p className="sticky top-0 z-10 flex h-8 items-center border-b border-border bg-muted px-3 text-xs font-medium">
+                {g.place}
+              </p>
+            )}
             {g.bundle && (
               <div className="sticky top-0 z-10 flex h-8 items-center gap-2.5 border-b border-border bg-muted px-3">
                 {!readOnly && (
@@ -73,10 +80,19 @@ export function CableList({
                     onCheckedChange={(v) => onPick(ids, v === true)}
                   />
                 )}
+                {g.place && (
+                  <span className="shrink-0 text-xs font-medium">
+                    {g.place}
+                  </span>
+                )}
                 <BundleName
                   key={g.bundle.name}
                   bundle={g.bundle}
-                  onRename={readOnly ? undefined : onRename}
+                  onRename={
+                    readOnly || !onRename
+                      ? undefined
+                      : (n, name) => onRename(n, name, g.key)
+                  }
                 />
                 <span className="num ml-auto shrink-0 text-xs text-muted-foreground">
                   {g.cables.length}

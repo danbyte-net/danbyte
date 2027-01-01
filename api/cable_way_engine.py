@@ -43,6 +43,8 @@ DEFAULT_W_MM, DEFAULT_D_MM = 600.0, 1000.0
 ALTERNATIVES_MAX = 3
 #: A horizontal manager this many units from a port's units still serves it.
 HM_REACH_U = 1
+#: A cable may be told to use a manager this many units from its port.
+BESIDE_U = 2
 
 #: Penalties (lower wins), then length.
 P_OTHER_SIDE = 4
@@ -276,6 +278,13 @@ def _nearest_hm(hms, e: End):
     return best[1] if best else None
 
 
+def _beside(it, e: End) -> bool:
+    """Whether the port is close enough to the manager to go through it when
+    somebody says so."""
+    lo, hi = it["u_from"], it.get("u_to") or it["u_from"]
+    return _faces_meet(it.get("face"), e.face) and lo - BESIDE_U <= e.u <= hi + BESIDE_U
+
+
 def _way_out(hm, e: End) -> str:
     """The way out set on the manager the port's cable takes: ``left``,
     ``right``, ``rear`` (through a brush, from the front) or blank."""
@@ -448,12 +457,19 @@ def _same_rack_cands(pl: _Place, items, a: End, b: End) -> list[_Cand]:
         return cands
     hm_a, hm_b = _nearest_hm(hms, a), _nearest_hm(hms, b)
     pa, pb = pl.port(a), pl.port(b)
-    # Next to each other, through one horizontal manager.
-    if hm_a is not None and hm_a is hm_b and a.face == b.face:
-        y, z = pl.hm_y(hm_a, a.face), pl.hm_z(hm_a)
+    # Next to each other, through one horizontal manager - also when it is
+    # chosen for this cable and another one is nearer.
+    kept = next((i for i in hms if i.get("by_hand") and i["way_out"] == "in"
+                 and _beside(i, a) and _beside(i, b)), None)
+    one = kept or (hm_a if hm_a is hm_b else None)
+    around = one is not None and one.get("by_hand") and one["way_out"] in ("left", "right")
+    if one is not None and a.face == b.face and not around:
+        y, z = pl.hm_y(one, a.face), pl.hm_z(one)
         pts = [pa, (pa[0], y, z), (pb[0], y, z), pb]
-        cands.append(_Cand([_hop(hm_a)], pts, "port",
+        cands.append(_Cand([_hop(one)], pts, "port",
                            _side_reasons(a) + ["same-rack", "horizontal-manager"], 0))
+        if kept:
+            return cands
     lo, hi = min(a.u, b.u), max(a.u, b.u)
     for v in verticals:
         if not (_faces_meet(v.get("face"), a.face) and _covers(v, lo) and _covers(v, hi)):

@@ -214,7 +214,7 @@ def rack_ends(cable) -> dict:
     for ctx in out.values() if hand else ():
         for it in ctx.items:
             if it["id"] in hand:
-                it["way_out"] = hand[it["id"]]
+                it["way_out"], it["by_hand"] = hand[it["id"]], True
     return {k: v for k, v in out.items() if v.ends["A"] or v.ends["B"]}
 
 
