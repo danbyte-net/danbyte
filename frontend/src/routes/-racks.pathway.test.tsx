@@ -37,6 +37,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({
   createFileRoute: () => (options: object) => ({
     options,
     useParams: () => ({ id: "r1", key: at.key }),
+    useSearch: () => ({}),
   }),
   useNavigate: () => () => {},
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
@@ -45,18 +46,21 @@ vi.mock("@/components/detail-shell", () => ({
   DetailShell: ({
     tabs,
     hero,
+    actions,
     edit,
     remove,
     children,
   }: {
     tabs: { value: string; label: string; count?: number }[]
     hero: ReactNode
+    actions: ReactNode
     edit: ReactNode
     remove: ReactNode
     children: ReactNode
   }) => (
     <div>
       {hero}
+      {actions}
       {edit}
       {remove}
       <ul data-testid="tabs">
@@ -163,12 +167,14 @@ describe("a pathway's page", () => {
       "Change log",
     ])
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy()
+    expect(screen.getByText("Arrange cables")).toBeTruthy()
   })
 
   it("has no journal, change log or Delete for one from the kit", async () => {
     await open("kit:1")
     expect(await tabs()).toEqual(["Overview", "Cables3"])
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+    expect(screen.queryByText("Arrange cables")).toBeNull()
   })
 
   it("says so when the rack doesn't have it", async () => {
