@@ -4,7 +4,7 @@ icon: lucide/cable
 
 # Transceivers {#transceivers}
 
-Danbyte can keep which transceiver is in each port, with its part number and serial number. All of them, also the spare ones, are under **DCIM → Devices → Transceivers**.
+Danbyte can keep which transceiver is in each port, with its part number and serial number. All of them, also the spare ones, are under **DCIM → Modules & parts → Transceivers**.
 { #transceivers-list }
 
 A transceiver is a part in the [inventory](stock.md), of the kind **Transceiver**.

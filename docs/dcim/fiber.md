@@ -24,7 +24,7 @@ Changing this needs *change* on cables at all sites.
 2. Under **Fibres** on the **Overview**, set the number of strands.
 3. Click a strand and give it a **Label** and a status: in use, spare, reserved, dark or damaged.
 
-**DCIM → Connections → Fibre cables** lists the cables with fibre, with their first strands.
+**DCIM → Cables → Fibre cables** lists the cables with fibre, with their first strands.
 { #finding-fibre-cables }
 
 ## Follow one strand {#tracing-a-strand-end-to-end}

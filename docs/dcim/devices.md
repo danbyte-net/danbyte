@@ -118,7 +118,7 @@ The edit form also has the addresses. **Add IP** opens the address form and brin
 
 ### Port use {#port-utilization}
 
-The **Port utilization** card shows how many ports are connected, reserved and free. All devices are under **DCIM → Connections → Port
+The **Port utilization** card shows how many ports are connected, reserved and free. All devices are under **DCIM → Ports → Port
 utilization**, and an [alert rule](../monitoring/alerts.md#alert-rules) can tell you when one runs out.
 
 #### What counts as a port {#what-counts-as-a-port}

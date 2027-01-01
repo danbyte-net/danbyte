@@ -91,7 +91,7 @@ trace it. **Open tray** goes to the page of the tray.
 
 ## All cable trays {#all-cable-trays}
 
-**DCIM → Connections → Cable trays** lists the trays of all floor plans you can view. Filter them by type,
+**DCIM → Cables → Cable trays** lists the trays of all floor plans you can view. Filter them by type,
 floor plan, site, level or kind.
 
 | Column | |

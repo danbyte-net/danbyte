@@ -5,7 +5,7 @@ icon: lucide/box
 # Device catalog
 
 The catalog has the models, roles and operating systems you choose from when you add a device. You describe a model once, and every device of
-that model gets its height, ports and photo. The catalog is empty until you fill it. Find it under **DCIM → Catalog**.
+that model gets its height, ports and photo. The catalog is empty until you fill it. Find it under **DCIM → Devices → Device types**.
 
 | | Says | Example |
 |---|---|---|
@@ -31,7 +31,7 @@ Most models are in the library, with their ports and photos. Look there first: p
 
 To make one yourself:
 
-1. Open **DCIM → Catalog → Device types** and press **Add device type**.
+1. Open **DCIM → Devices → Device types** and press **Add device type**.
 2. Fill in **Name**, **Manufacturer**, **Model** and **Rack units (U)**.
 3. Save, then open the **Components** tab and [add its ports](device-catalog/components.md).
 4. Add a front and a rear photo on the **Overview**.

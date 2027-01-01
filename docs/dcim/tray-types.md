@@ -4,7 +4,7 @@ icon: lucide/columns-3
 
 # Tray types
 
-A tray type is a ready-made cable tray: its level, size and lanes. Pick it when you draw a tray, and the tray gets all of them. Find them under **DCIM → Catalog → Tray types**.
+A tray type is a ready-made cable tray: its level, size and lanes. Pick it when you draw a tray, and the tray gets all of them. Find them under **DCIM → Cables → Tray types**.
 
 A tray doesn't need a type. The list starts empty.
 
@@ -33,7 +33,7 @@ There is one default for all sites, and one for each site. When you make another
 
 - **A new tray**: pick the **Type** when you name it.
 - **One tray**: pick the **Type** in the tray's panel on the floor plan, or under **Edit** on its page.
-- **Many trays**: tick them under **DCIM → Connections → Cable trays** and press **Edit**.
+- **Many trays**: tick them under **DCIM → Cables → Cable trays** and press **Edit**.
 
 The lanes belong to [the whole run](../features/floor-plans/cables.md#tray-lanes) of the tray. A run that has lanes keeps them, unless you tick **Replace the lanes of its run too**.
 

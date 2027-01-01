@@ -7,7 +7,7 @@ icon: lucide/git-fork
 A dependency says that one device needs another to work: an access switch needs its distribution switch, a remote router its radio link. A cable only says that two devices are connected.
 
 With dependencies, Danbyte can say what goes down with a device, send [one alert](../monitoring/alerts.md#root-causes) for a fault and not one for each device behind it, and fill in what a
-[maintenance](../features/maintenance.md#events) affects. Find them under **DCIM → Connections → Dependencies**, and on the **Dependencies** tab of a device.
+[maintenance](../features/maintenance.md#events) affects. Find them under **DCIM → Devices → Dependencies**, and on the **Dependencies** tab of a device.
 
 ## Let Danbyte suggest them {#suggest}
 

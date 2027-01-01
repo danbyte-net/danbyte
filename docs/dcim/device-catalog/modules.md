@@ -10,7 +10,7 @@ when you remove it they go again.
 ## Set it up
 
 1. On the device type, open **Components → Module bays** and add the bays. Give each a **position**, such as `1`.
-2. Open **DCIM → Catalog → Module types** and press **Add module type**, or **Import from library**.
+2. Open **DCIM → Modules & parts → Module types** and press **Add module type**, or **Import from library**.
 3. Add its interfaces, power ports, and rear and front ports. Write `{module}` where the position of the bay belongs: `Te1/{module}/[1-8]` gives `Te1/1/1` to
    `Te1/1/8` in bay 1.
 

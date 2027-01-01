@@ -58,7 +58,7 @@ describe("app sidebar sections", () => {
     ])
   })
 
-  it("groups DCIM into Devices, Catalog, Racks & cabinets and Connections", () => {
+  it("keeps each thing in DCIM with its types and roles", () => {
     const dcim = sections.find((s) => s.id === "dcim")!
     expect(
       dcim.clusters.map((c) => [c.label, c.items.map((i) => i.url)])
@@ -67,28 +67,14 @@ describe("app sidebar sections", () => {
         "Devices",
         [
           "/devices",
-          "/virtual-chassis",
-          "/device-access",
-          "/stations",
-          "/device-roles",
-          "/dependency-media",
-          "/device-profiles",
-          "/transceivers",
-          "/inventory",
-        ],
-      ],
-      [
-        "Catalog",
-        [
-          "/manufacturers",
           "/device-types",
-          "/module-types",
-          "/cable-types",
-          "/tray-types",
-          "/pluggables",
-          "/platforms",
-          "/platform-groups",
-          "/device-library",
+          "/device-roles",
+          "/device-profiles",
+          "/device-access",
+          "/virtual-chassis",
+          "/stations",
+          "/device-dependencies",
+          "/dependency-media",
         ],
       ],
       [
@@ -103,17 +89,22 @@ describe("app sidebar sections", () => {
         ],
       ],
       [
-        "Connections",
+        "Cables",
         [
-          "/interfaces",
           "/cables",
-          "/cable-trays",
+          "/cable-types",
           "/fiber-cables",
-          "/device-dependencies",
-          "/port-reservations",
-          "/port-utilization",
+          "/cable-trays",
+          "/tray-types",
         ],
       ],
+      ["Ports", ["/interfaces", "/port-reservations", "/port-utilization"]],
+      [
+        "Modules & parts",
+        ["/module-types", "/pluggables", "/transceivers", "/inventory"],
+      ],
+      ["Platforms", ["/platforms", "/platform-groups"]],
+      ["Manufacturers", ["/manufacturers", "/device-library"]],
     ])
   })
 
