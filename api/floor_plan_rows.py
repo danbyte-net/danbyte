@@ -52,10 +52,9 @@ class Floor:
         return bool(t.rack_id or t.cabinet_id)
 
     def sizable(self, key) -> bool:
-        """Racks and cabinets; on a free plan also a device on the floor."""
-        t = self.tiles[key]
+        """Racks and cabinets; on a free plan also a device."""
         return self.is_rack(key) or bool(
-            t.device_id and self.plan.layout_mode == "free" and t.mount == "floor"
+            self.tiles[key].device_id and self.plan.layout_mode == "free"
         )
 
     def solid(self, key) -> bool:
@@ -81,8 +80,8 @@ class Floor:
             put(t.y, t.h, h, self.plan.grid_height), w, h, t.deg, t.size,
         )
 
-    def pick(self, ids) -> list[str]:
-        """The tiles a call names, checked."""
+    def pick(self, ids, standing=False) -> list[str]:
+        """The tiles a call names, checked; ``standing`` on the floor only."""
         if not isinstance(ids, list) or not ids:
             raise ValidationError({"tiles": ["A list of tile ids."]})
         if len(ids) > TILES_MAX:
@@ -98,6 +97,10 @@ class Floor:
             if not self.sizable(key):
                 raise ValidationError({"tiles": [
                     f"{self.name(key)} is not a rack or a cabinet."
+                ]})
+            if standing and not self.solid(key):
+                raise ValidationError({"tiles": [
+                    f"{self.name(key)} does not stand on the floor."
                 ]})
             if key not in out:
                 out.append(key)
@@ -172,12 +175,12 @@ def line_up(floor: Floor, walls, body, dry: bool) -> dict:
     if isinstance(gap, bool) or not isinstance(gap, (int, float)) \
             or not 0 <= gap <= rows.GAP_MAX_MM:
         raise ValidationError({"gap_mm": [f"0 to {rows.GAP_MAX_MM} mm."]})
-    picked = floor.pick(body.get("tiles"))
+    picked = floor.pick(body.get("tiles"), standing=True)
     if len(picked) == 1:
         alike = floor.is_rack(picked[0])
         row = rows.row_of(floor.items[picked[0]], [
             floor.items[k] for k in floor.tiles
-            if floor.sizable(k) and floor.is_rack(k) == alike
+            if floor.sizable(k) and floor.solid(k) and floor.is_rack(k) == alike
         ], floor.cell)
     else:
         row = [floor.items[k] for k in picked]
@@ -205,6 +208,12 @@ def line_up(floor: Floor, walls, body, dry: bool) -> dict:
     if not dry:
         if any(f["kind"] == "edge" for f in found):
             raise ValidationError({"tiles": ["The row would leave the plan."]})
+        # Tiles don't stand on each other on a grid plan (as in the editor).
+        met = [f["id"] for f in found if f["kind"] == "tile"]
+        if met and floor.plan.layout_mode != "free":
+            raise ValidationError({"tiles": [
+                f"{floor.name(met[0])} is in the way."
+            ]})
         with transaction.atomic():
             _write(floor, after)
     return out

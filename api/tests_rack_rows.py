@@ -271,7 +271,9 @@ class CallTests(RealSizeBase):
         self.assertEqual(r["in_the_way"], [{
             "kind": "tile", "id": str(unit.pk), "tile": str(row[2].pk), "name": "CRAH-1",
         }])
-        # A real size row that would leave the plan is not written.
+        # Nothing is written onto it, or past the plan's edge.
+        r = self.post("line-up", tiles=[str(row[0].pk)])
+        self.assertIn("CRAH-1 is in the way", r.content.decode())
         edge = [self.tile(self.rack(f"E{i}"), x=18 + i, y=0) for i in range(2)]
         r = self.post("line-up", tiles=[str(t.pk) for t in edge])
         self.assertEqual(r.status_code, 400)

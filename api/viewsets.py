@@ -17862,7 +17862,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
         row that runs up and down), ``middle`` or ``end``. ``gap_mm`` is the
         gap between two racks, 0 to 2000. Answers each place, and
         ``in_the_way``: a ``tile``, ``wall`` or ``door`` the row would then
-        meet, or the plan's ``edge``, over which nothing is written.
+        meet, or the plan's ``edge``. Nothing is written past the edge, nor
+        onto another tile of a grid plan.
         ``{"dry_run": true}`` changes nothing."""
         from .floor_plan_rows import line_up
 
