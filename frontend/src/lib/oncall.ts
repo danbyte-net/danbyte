@@ -70,7 +70,7 @@ export interface OnCallHandOver {
 export interface OnCallInstead {
   contact: OnCallContact | null
   role: "standby" | "fallback" | "cover"
-  problem: "" | "account_off" | "no_email" | "away"
+  problem: "" | "account_off" | "no_access" | "no_email" | "away"
   start: string
   end: string
 }
@@ -127,6 +127,8 @@ export interface OnCallRotation {
   turn_days: number
   members: OnCallMember[]
 }
+    case "no_access":
+      return `The account of ${who} may not open this tenant. Nobody gets the alerts.`
 
 export interface OnCallTeam {
   id: string

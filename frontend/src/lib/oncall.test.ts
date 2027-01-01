@@ -4,6 +4,7 @@ import {
   alertSearch,
   atWall,
   badgeState,
+  cantReach,
   coverDraft,
   gapDraft,
   hoursText,
@@ -366,4 +367,16 @@ describe("several rotations", () => {
     expect(ids()).toEqual(["b", "c"])
     expect(ids("2027-01-15")).toEqual(["b", "a"])
   })
+})
+
+it("says it when the one who gets the alerts has lost the tenant", () => {
+  expect(
+    cantReach({
+      contact: person("eve"),
+      role: "fallback",
+      problem: "no_access",
+      start: "",
+      end: "",
+    })
+  ).toBe("The account of eve may not open this tenant. Nobody gets the alerts.")
 })
