@@ -16,6 +16,7 @@ export type P3 = [number, number, number]
 
 /** An opening in a manager's top (`side` 1) or bottom (-1). */
 export interface LaySlot {
+  name?: string
   side: 1 | -1
   x0: number
   x1: number
@@ -93,6 +94,10 @@ export interface LayCable {
     b: string | null
     through?: string
   }
+  /** The slot chosen for the cable at each port, by name. */
+  slots?: { a?: string; b?: string }
+  /** Cables of one bundle lie together, apart from the others. */
+  bundle?: string
 }
 
 export interface LaidCable {
@@ -1003,6 +1008,15 @@ export function layManagers(
     return at
   }
 
+  /** The slot somebody chose for the cable at this port. */
+  const chosen = (c: LayCable, e: LayPort): LaySlot | undefined => {
+    const a = e === c.a
+    const name = a ? c.slots?.a : c.slots?.b
+    const key = a ? c.via.a : (c.via.b ?? c.via.a)
+    if (!name || !key) return undefined
+    return managers.get(key)?.slots.find((s) => s.name === name)
+  }
+
   /** Where a cable from `e` may go through a manager's side: the slot
    * nearest its port first. */
   const slotsAt = (
@@ -1015,7 +1029,8 @@ export function layManagers(
   ) => {
     const n = c.r + METAL_GAP
     const xs: number[] = []
-    for (const s of m.slots) {
+    const only = chosen(c, e)
+    for (const s of only ? [only] : m.slots) {
       if (s.side !== side || s.x1 - s.x0 < 2 * n) continue
       if (s.wall > 0) {
         const mid = (s.x0 + s.x1) / 2
@@ -1353,7 +1368,8 @@ export function layManagers(
     }
     // Not along the ports to a slot further off.
     const within = (x: number, e: LayPort) =>
-      x >= from && x <= to && (!tidy || Math.abs(x - e.p[0]) < 0.7 * ONE_SLOT)
+      !!chosen(c, e) ||
+      (x >= from && x <= to && (!tidy || Math.abs(x - e.p[0]) < 0.7 * ONE_SLOT))
     const ys = slotsAt(m, sb, c, b).filter((x) => within(x, b))
     // One slot for both ends before two.
     const pairs = slotsAt(m, sa, c, c.a)
@@ -1959,7 +1975,7 @@ export function layManagers(
       side: sideOf(e, m),
       xs: slotsAt(m, sideOf(e, m), c, e).filter(
         (x) =>
-          Math.abs(x - e.p[0]) < ONE_SLOT &&
+          (!!chosen(c, e) || Math.abs(x - e.p[0]) < ONE_SLOT) &&
           (mid - x) * (k ? -s : s) > 1.05 * c.bend
       ),
     }))
@@ -2072,7 +2088,7 @@ export function layManagers(
     const cols = columns(m, c)
     const end = s * (m.x1 + 6)
     const xs = slotsAt(m, side, c, e, ASIDE_FEW, 6).filter(
-      (x) => (x - e.p[0]) * s > -ONE_SLOT
+      (x) => !!chosen(c, e) || (x - e.p[0]) * s > -ONE_SLOT
     )
     const zs = layers(m, c, 0, true)
     if (half) zs.push(...zs.map((z) => z + c.r + GAP / 2))
@@ -2453,7 +2469,12 @@ export function layManagers(
     const s = Math.sign(corner[0] - e.p[0]) || 1
     const found: { line: P3[]; cost: number }[] = []
     const most = Math.abs(corner[0] - e.p[0]) - c.bend
-    for (let k = 0; k <= Math.min(most, 6 * c.bend); k += 4)
+    const slot = chosen(c, e)
+    // Where it crosses the chosen gap, as a part of the way aside.
+    const cross = slot ? (slot.z - e.p[2]) / (corner[2] - e.p[2]) : 0
+    for (let k = 0; k <= (slot ? most : Math.min(most, 6 * c.bend)); k += 4) {
+      const x = e.p[0] + s * k * cross
+      if (slot && (x < slot.x0 + c.r || x > slot.x1 - c.r)) continue
       for (let a = 0.6 * c.bend; a <= 2.6 * c.bend; a += 3) {
         const y = e.p[1] - a
         if (y - c.r < front) break
@@ -2465,6 +2486,7 @@ export function layManagers(
         const over = Math.max(0, Math.min(corner[1], e.p[1] - c.bend) - y)
         found.push({ line, cost: k + 0.7 * over })
       }
+    }
     return found.sort((p, q) => p.cost - q.cost).map((o) => o.line)
   }
   /** Halfway the first (last) piece of a side: both ends need their room. */

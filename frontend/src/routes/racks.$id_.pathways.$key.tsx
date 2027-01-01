@@ -12,6 +12,7 @@ import {
   unitsText,
   whereText,
 } from "@/lib/rack-pathways"
+import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -25,6 +26,7 @@ import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { ManagerEditorDialog } from "@/components/rack-manager/manager-editor"
 import {
   PathwayDialog,
   pathwaysKey,
@@ -44,9 +46,19 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
+interface PathwaySearch {
+  tab?: string
+  arrange?: string
+}
+
 // One of a rack's pathways, by its key in the rack: one that comes with the
 // kit or the rack type has no row of its own until it is changed.
 export const Route = createFileRoute("/racks/$id_/pathways/$key")({
+  validateSearch: (s: Record<string, unknown>): PathwaySearch => ({
+    ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
+    // ?arrange=1 - the editor of a cable manager's cables.
+    ...(s.arrange ? { arrange: "1" } : {}),
+  }),
   component: PathwayPage,
 })
 
@@ -92,6 +104,11 @@ function Body({
   defaultFill: number
 }) {
   const navigate = useNavigate()
+  const { arrange } = Route.useSearch()
+  const { canDo } = useMe()
+  // Cables run through a row only: one that is inherited has none.
+  const arrangeable =
+    p.kind === "horizontal" && !!p.id && canDo("cableway", "view")
   const qc = useQueryClient()
   const owner = useMemo(() => ({ rackId: rack.id }), [rack.id])
   const rights = usePathwayRights("rack")
@@ -173,15 +190,28 @@ function Body({
         ) : undefined
       }
       actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link
-            to="/racks/$id"
-            params={{ id: rack.id }}
-            search={{ pathway: p.key }}
-          >
-            Show in rack
-          </Link>
-        </Button>
+        <>
+          {arrangeable && (
+            <Button size="sm" variant="outline" asChild>
+              <Link
+                to="/racks/$id/pathways/$key"
+                params={{ id: rack.id, key: p.key }}
+                search={(s) => ({ ...s, arrange: "1" })}
+              >
+                Arrange cables
+              </Link>
+            </Button>
+          )}
+          <Button size="sm" variant="outline" asChild>
+            <Link
+              to="/racks/$id"
+              params={{ id: rack.id }}
+              search={{ pathway: p.key }}
+            >
+              Show in rack
+            </Link>
+          </Button>
+        </>
       }
       remove={
         rights.canRemove(p) ? (
@@ -265,6 +295,19 @@ function Body({
           void invalidate()
           void qc.invalidateQueries({ queryKey: ["rack-scene", rack.id] })
         }}
+      />
+      <ManagerEditorDialog
+        pathway={arrange && arrangeable ? p.id : null}
+        picture={p.images?.[p.face === "rear" ? "rear" : "front"]}
+        canEdit={rights.canEdit(p)}
+        onClose={() =>
+          void navigate({
+            to: "/racks/$id/pathways/$key",
+            params: { id: rack.id, key: p.key },
+            search: ({ arrange: _off, ...s }) => s,
+            replace: true,
+          })
+        }
       />
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>

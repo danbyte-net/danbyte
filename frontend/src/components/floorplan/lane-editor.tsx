@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
-import { Plus, Redo2, Trash2, Undo2 } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { ApiError, api } from "@/lib/api"
@@ -11,6 +11,7 @@ import { invalidateTrays } from "@/lib/tray-types"
 import { cn } from "@/lib/utils"
 import { CableList } from "@/components/cable-lay/cable-list"
 import type { CableGroup, ListCable } from "@/components/cable-lay/cable-list"
+import { Head, UndoRedo, undoKeys } from "@/components/cable-lay/editor-bar"
 import { MoveMenu } from "@/components/cable-lay/move-menu"
 import { PictureRows, PictureTip } from "@/components/cable-lay/picture-tip"
 import { bundleName } from "@/components/cable-lay/places"
@@ -20,7 +21,6 @@ import { useEditHistory } from "@/components/cable-lay/use-edit-history"
 import { Field, FormCheckbox, FormCombobox } from "@/components/forms"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
 import { Loading } from "@/components/loading"
-import { BarTip } from "@/components/map-toolbar"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
@@ -504,19 +504,7 @@ function LaneEditor({
   const scopeWord = SCOPES.find((s) => s.value === at.scope)?.label
   const name = run.trays.find((t) => t.id === tray)?.name || "tray"
 
-  const keys = (e: React.KeyboardEvent) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-    if ((e.target as Element).closest("input, textarea")) return
-    const key = e.key.toLowerCase()
-    if (key !== "z" && key !== "y") return
-    // Not the plan's own undo behind it.
-    e.preventDefault()
-    e.stopPropagation()
-    if (!canEdit) return
-    if (key === "y" || e.shiftKey) h.redo()
-    else h.undo()
-    setPicked(nobody)
-  }
+  const keys = undoKeys(h, canEdit, () => setPicked(nobody))
 
   return (
     <div className="flex min-h-0 w-full flex-col gap-4" onKeyDown={keys}>
@@ -550,28 +538,7 @@ function LaneEditor({
                     }
               }
             />
-            <BarTip tip="Undo" shortcut="Ctrl Z">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Undo"
-                disabled={!h.canUndo}
-                onClick={h.undo}
-              >
-                <Undo2 />
-              </Button>
-            </BarTip>
-            <BarTip tip="Redo" shortcut="Ctrl Shift Z">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Redo"
-                disabled={!h.canRedo}
-                onClick={h.redo}
-              >
-                <Redo2 />
-              </Button>
-            </BarTip>
+            <UndoRedo history={h} />
             {missing.length ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -936,33 +903,6 @@ function LaneEditor({
         blocker={leave}
         description="These lanes have unsaved changes."
       />
-    </div>
-  )
-}
-
-function Head({
-  title,
-  scope,
-  info,
-  action,
-}: {
-  title: string
-  /** An (i) after the title. */
-  info?: React.ReactNode
-  /** How far a change below goes, where that is not obvious. */
-  scope?: string
-  action?: React.ReactNode
-}) {
-  return (
-    <div className="flex h-7 items-center gap-2">
-      <h3 className="truncate text-sm font-medium">{title}</h3>
-      {info}
-      {scope && (
-        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-          {scope}
-        </span>
-      )}
-      <div className="ml-auto shrink-0">{action}</div>
     </div>
   )
 }

@@ -98,4 +98,35 @@ describe("facesToLay", () => {
     expect(toLay([one({ way: none })])).toEqual([])
     expect(toLay([one({ far: end([0, 0.4, 0.4], 1) })])).toEqual([])
   })
+
+  const chosen = (name: string | null) => {
+    // Ports one beside the other leave room to step over.
+    const w = one({ far: end([-0.06, 0.1 + 9 * 0.04445 - 0.04, -0.42]) })
+    const hops = [
+      {
+        ...w.way.hops[0],
+        ...(name && { openings: { A: name } }),
+      },
+    ]
+    return layFaces(toLay([{ ...w, way: { ...w.way, hops } }])).get("w")!
+  }
+  /** Where it crosses the manager's top, right of its middle (mm). */
+  const crossing = (points: Vec3[]) => {
+    const top = 0.1 + 9 * 0.04445 + 0.087
+    const k = points.findIndex((p, n) => n > 0 && p[1] < top)
+    return -1000 * points[k][0]
+  }
+
+  it("leads a cable through the opening chosen for it", () => {
+    expect(Math.abs(crossing(chosen(null).points))).toBeLessThan(14)
+    const got = chosen("1:8")
+    expect(got.outside).toBe(false)
+    expect(Math.abs(crossing(got.points) - 27.8)).toBeLessThan(6)
+  })
+
+  it("takes the nearest one when the chosen one is not there", () => {
+    const got = chosen("1:99")
+    expect(got.outside).toBe(false)
+    expect(Math.abs(crossing(got.points))).toBeLessThan(14)
+  })
 })

@@ -114,6 +114,17 @@ export function ManagerHud({
           {canDo("rackpathway", "change") ? "Edit" : "Open"}
         </Link>
       </BarButton>
+      {load.ways.length > 0 && m.pathway.id && (
+        <BarButton variant="outline" className="mt-2 w-full" asChild>
+          <Link
+            to="/racks/$id/pathways/$key"
+            params={{ id: rack.id, key: m.pathway.key }}
+            search={{ arrange: "1" }}
+          >
+            Arrange cables
+          </Link>
+        </BarButton>
+      )}
       {onToggleFocus && (
         <BarTip tip="Focus" shortcut="F">
           <BarButton
