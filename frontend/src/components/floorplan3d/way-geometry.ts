@@ -122,6 +122,9 @@ export interface SceneWay {
     kind: string
     enter_u: number | null
     leave_u: number | null
+    /** The opening of a manager chosen for an end, and the bundle. */
+    openings?: Partial<Record<"A" | "B", string>>
+    bundle?: string
   }[]
   length_mm: number | null
   ends: SceneWayEnd[]

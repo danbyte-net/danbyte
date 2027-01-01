@@ -88,6 +88,25 @@ Edit a horizontal cable manager and choose **Cables leave**:
 
 In the API it is `way_out` on `/api/rack-pathways/`.
 
+### Arrange the cables in a manager {#arrange-cables}
+
+Open a horizontal cable manager and choose **Arrange cables**. The button is on the manager's page, and on its card in the rack's 2D and 3D view when cables run through it.
+
+| | |
+|---|---|
+| **Openings** | The gaps at the top and the bottom, with the cables that go in there. Drag a cable to another opening on the same side |
+| **Ways out** | Left, right, or through to the rear. Drag a cable to another side and its route changes with it |
+| **Bundles** | Cables that lie together on the way out. Drop a cable on a bundle, or drag the strap to move the whole bundle. Give a bundle a name in the list below the drawing |
+
+- You can also choose cables in the list and use **Move to…**.
+- What you don't place is automatic: a cable goes in by the opening nearest to its port, and cables of one device make up a bundle. **All automatic** takes back everything that was placed.
+- An opening that is too full turns amber. You can still save.
+- A cable whose route was set by hand keeps its way out. Change that on the cable.
+- **Openings** needs a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where its openings are. Without one you only see **Ways out**.
+- In 3D a cable goes through the opening you chose. If there is no room for it there, it is drawn through the nearest one that has room.
+
+You need *view* on cable routes to see it and *change* on rack pathways to save.
+
 ### Many cables at once
 
 This command shows what it would propose for each cable in a rack. With `--apply` it stores it. Routes that a user set or dismissed are kept.

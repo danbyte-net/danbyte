@@ -80,6 +80,7 @@ function layManager(m: RackManager, z: number): LayManager | null {
       deep: brush.at[1] + brush.s[1] / 2,
     },
     slots: sides.map((p) => ({
+      name: p.name.replace(/^pass:/, ""),
       side: p.out[2] > 0 ? 1 : -1,
       x0: p.at[0] - p.s[0] / 2,
       x1: p.at[0] + p.s[0] / 2,
@@ -155,7 +156,23 @@ export function layFaces(faces: readonly LayFace[]): Map<string, LaidWay> {
   const out = new Map<string, LaidWay>()
   for (const { planeM, rear, input, plugs } of faces) {
     const { back } = faceFrame(planeM, rear)
-    const laid = layManagers(input)
+    let laid = layManagers(input)
+    // A slot somebody chose that has no room: then the nearest one that has.
+    const tight = new Set(
+      input.cables
+        .filter((c) => {
+          const l = laid.get(c.id)
+          return c.slots && (!l || l.outside || l.crowded)
+        })
+        .map((c) => c.id)
+    )
+    if (tight.size)
+      laid = layManagers({
+        ...input,
+        cables: input.cables.map((c) =>
+          tight.has(c.id) ? { ...c, slots: undefined } : c
+        ),
+      })
     for (const { id, from, to, flip } of plugs) {
       const l = laid.get(id)
       if (!l) continue
@@ -164,6 +181,21 @@ export function layFaces(faces: readonly LayFace[]): Map<string, LaidWay> {
     }
   }
   return out
+}
+
+/** What somebody chose for the cable in the managers on its way. */
+function choices(
+  way: SceneWay,
+  both: boolean
+): Pick<LayCable, "slots" | "bundle"> {
+  const [first, last] = [way.hops.at(0), way.hops.at(-1)]
+  const a = first?.openings?.[way.end === "B" ? "B" : "A"]
+  const b = both ? last?.openings?.B : undefined
+  const bundle = way.hops.find((h) => h.bundle)?.bundle
+  return {
+    ...((a || b) && { slots: { a, b } }),
+    ...(bundle && { bundle }),
+  }
 }
 
 /**
@@ -312,6 +344,7 @@ export function facesToLay({
         tail,
         level,
         via,
+        ...choices(way, !!far),
       })
     }
     if (!cables.length) continue

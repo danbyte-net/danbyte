@@ -1011,6 +1011,17 @@ function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
               ))}
             </ul>
           )}
+          {load.ways.length > 0 && p.kind === "horizontal" && p.id && (
+            <Button size="sm" variant="outline" className="w-full" asChild>
+              <Link
+                to="/racks/$id/pathways/$key"
+                params={{ id: rackId, key: p.key }}
+                search={{ arrange: "1" }}
+              >
+                Arrange cables
+              </Link>
+            </Button>
+          )}
         </>
       )}
     </div>

@@ -89,7 +89,7 @@ export function comb(
     const key = [c.a, c.b]
       .map((e, n) => `${held[n]?.key ?? ""}@${levels(e.p[2])}`)
       .join("|")
-    const name = `${v.key}|${key}`
+    const name = `${v.key}|${key}|${c.bundle ?? ""}`
     const list = groups.get(name)
     if (list) list.push(o)
     else groups.set(name, [o])
