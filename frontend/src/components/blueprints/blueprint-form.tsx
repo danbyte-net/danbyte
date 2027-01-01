@@ -28,7 +28,7 @@ import { CodeEditor } from "@/components/code-editor"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
-import { BlueprintBuilder } from "@/components/blueprints/builder"
+import { BlueprintBuilder, ErrorLines } from "@/components/blueprints/builder"
 import type { BlueprintDraft } from "@/components/blueprints/draft"
 
 // Add / edit a blueprint: its name and the YAML body. The body is checked as
@@ -234,6 +234,7 @@ export function BlueprintForm({
             editor={editor}
             site={isEdit ? (blueprint.owning_site?.id ?? null) : scope.scope}
             errors={contents?.errors ?? []}
+            warnings={contents?.warnings}
             bodyError={fieldErrors.body}
             hasComments={/^\s*#/m.test(body)}
           />
@@ -252,6 +253,12 @@ export function BlueprintForm({
                   contents.errors.length === 1 ? "problem" : "problems"
                 }`}
         </p>
+        {editor.mode === "yaml" && (
+          <ErrorLines
+            warning
+            lines={contents?.warnings?.map((w) => `${w.where}: ${w.message}`)}
+          />
+        )}
       </FormSection>
       <FormFooter
         onCancel={onCancel}
@@ -376,12 +383,14 @@ function BuilderPane({
   editor,
   site,
   errors,
+  warnings,
   bodyError,
   hasComments,
 }: {
   editor: Editor
   site: string | null
   errors: BlueprintCheck["errors"]
+  warnings: BlueprintCheck["warnings"]
   bodyError?: string
   hasComments: boolean
 }) {
@@ -422,6 +431,7 @@ function BuilderPane({
         onChange={editor.edit}
         kinds={kinds.data}
         errors={errors}
+        warnings={warnings}
         site={site}
       />
     </div>

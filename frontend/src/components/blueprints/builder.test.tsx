@@ -16,6 +16,16 @@ const KINDS: BlueprintKinds = {
       required: ["name"],
       label: "rack",
     },
+    tile: {
+      fields: {
+        floor_plan: "ref:floor_plan",
+        rack: "ref:rack",
+        x: "num",
+        faces: "one:up,right,down,left",
+      },
+      required: ["floor_plan", "rack", "x"],
+      label: "rack on a floor plan",
+    },
   },
   entry_keys: ["ref", "count", "when"],
   parameter_types: ["text", "integer"],
@@ -35,6 +45,7 @@ function show(doc: BlueprintDocument, onChange = vi.fn()) {
         onChange={onChange}
         kinds={KINDS}
         errors={[{ where: "objects[1] rack", message: "name is required." }]}
+        warnings={[{ where: "objects[2] tile", message: "Outside the plan." }]}
       />
     </TooltipProvider>
   )
@@ -59,6 +70,30 @@ describe("BlueprintBuilder", () => {
         { rack: { ref: "r1", name: "{{ site.short_name }}-R1", u_height: 42 } },
       ],
     })
+  })
+
+  it("places a rack on a floor plan that is asked for", () => {
+    const tile = { floor_plan: "{{ hall }}", rack: "r1", x: 3, faces: "down" }
+    const onChange = show({
+      parameters: { hall: { type: "object", object: "floorplan" } },
+      objects: [{ rack: { ref: "r1", name: "R1" } }, { tile }],
+    })
+    expect(screen.getByText("Rack on a floor plan")).toBeTruthy()
+    expect(screen.getByText("Outside the plan.")).toBeTruthy()
+    expect(
+      screen.getByRole("combobox", { name: /Front faces/ }).textContent
+    ).toBe("Down")
+    fireEvent.change(screen.getByLabelText(/^X \(cells\)/), {
+      target: { value: "4.5" },
+    })
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        objects: [
+          { rack: { ref: "r1", name: "R1" } },
+          { tile: { ...tile, x: 4.5 } },
+        ],
+      })
+    )
   })
 
   it("shows what it can't edit read-only", () => {

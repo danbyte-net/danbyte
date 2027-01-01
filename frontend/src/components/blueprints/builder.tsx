@@ -5,6 +5,7 @@ import type {
   BlueprintError,
   BlueprintKinds,
 } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -53,7 +54,37 @@ const TYPE_LABEL: Record<string, string> = {
   object: "Object",
 }
 
+/** The fields that need more than their own name. */
+const FIELD_LABEL: Record<string, string> = {
+  grid_width: "Width (cells)",
+  grid_height: "Height (cells)",
+  cell_mm: "Cell size (mm)",
+  ceiling_mm: "Ceiling height (mm)",
+  x: "X (cells)",
+  y: "Y (cells)",
+  step_x: "Next copy, X (cells)",
+  step_y: "Next copy, Y (cells)",
+  faces: "Front faces",
+  points: "Points (cells)",
+  elevation_mm: "Height (mm)",
+  width_mm: "Width (mm)",
+  side_height_mm: "Side height (mm)",
+}
+
+/** By `kind.field`. */
+const FIELD_INFO: Record<string, string> = {
+  "floor_plan.cell_mm": "600 when empty.",
+  "tile.x": "The left edge of the rack, from the left edge of the plan.",
+  "tile.y": "The top edge of the rack, from the top edge of the plan.",
+  "tile.step_x": "With a count: how much further right each copy stands.",
+  "tile.step_y": "With a count: how much further down each copy stands.",
+  "tray.points": "The corners of the tray, as x,y from the top left corner.",
+  "tray.tray_type": "The site's default type when empty.",
+  "cable.floor_plan": "Runs the cable over the trays of this plan.",
+}
+
 function label(key: string): string {
+  if (key in FIELD_LABEL) return FIELD_LABEL[key]
   const s = key.replace(/_/g, " ")
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
@@ -63,6 +94,8 @@ export interface BuilderProps {
   onChange: (doc: BlueprintDocument) => void
   kinds: BlueprintKinds
   errors: BlueprintError[]
+  /** What doesn't stop it, such as a rack outside its floor plan. */
+  warnings?: BlueprintError[]
   /** The blueprint's own site; null (or left out) when it is global. Its
    * includes may use global blueprints and that site's. */
   site?: string | null
@@ -73,9 +106,11 @@ export function BlueprintBuilder({
   onChange,
   kinds,
   errors,
+  warnings = [],
   site = null,
 }: BuilderProps) {
   const placed = errorsByPlace(errors)
+  const warned = errorsByPlace(warnings)
   const params = doc.parameters
   const objects = doc.objects
   const setParams = (p: Spec) => onChange({ ...doc, parameters: p })
@@ -242,6 +277,7 @@ export function BlueprintBuilder({
                 refs={refsBefore(objects, i)}
                 paramsOf={paramsOf}
                 errors={placed.objects[i]}
+                warnings={warned.objects[i]}
                 tools={tools}
                 onChange={(s) => {
                   const next = [...objects]
@@ -257,10 +293,21 @@ export function BlueprintBuilder({
   )
 }
 
-function ErrorLines({ lines }: { lines?: string[] }) {
+export function ErrorLines({
+  lines,
+  warning,
+}: {
+  lines?: string[]
+  warning?: boolean
+}) {
   if (!lines?.length) return null
   return (
-    <ul className="grid gap-0.5 text-[12px] text-destructive">
+    <ul
+      className={cn(
+        "grid gap-0.5 text-[12px]",
+        warning ? "text-amber-700 dark:text-amber-400" : "text-destructive"
+      )}
+    >
       {lines.map((l, i) => (
         <li key={i}>{l}</li>
       ))}
@@ -537,6 +584,7 @@ function EntryCard({
   refs,
   paramsOf,
   errors,
+  warnings,
   tools,
   onChange,
 }: {
@@ -547,6 +595,7 @@ function EntryCard({
   refs: Record<string, string[] | undefined>
   paramsOf: (pred: (s: Spec) => boolean) => string[]
   errors?: string[]
+  warnings?: string[]
   tools: React.ReactNode
   onChange: (s: Spec) => void
 }) {
@@ -559,7 +608,13 @@ function EntryCard({
 
   const field = (key: string, ftype: string) => {
     const value = spec[key]
+    const info = FIELD_INFO[`${kind}.${key}`]
     if (ftype.startsWith("ref:")) {
+      // The object types are called after the model: floor_plan, floorplan.
+      const of = ftype.slice(4)
+      const picked = paramsOf(
+        (s) => s.type === "object" && s.object === of.replace("_", "")
+      )
       return (
         <FormText
           key={key}
@@ -567,7 +622,8 @@ function EntryCard({
           mono
           required={required.has(key)}
           value={toText(value)}
-          suggestions={refs[ftype.slice(4)] ?? []}
+          info={info}
+          suggestions={[...(refs[of] ?? []), ...ph(picked)]}
           onChange={(v) => set(key, fromText("str", v))}
         />
       )
@@ -643,6 +699,31 @@ function EntryCard({
         />
       )
     }
+    if (ftype.startsWith("one:")) {
+      const opts = [
+        ...ftype
+          .slice(4)
+          .split(",")
+          .map((w) => ({ value: w, label: label(w) })),
+        ...ph(paramsOf((s) => s.type === "choice")).map((p) => ({
+          value: p,
+          label: p,
+        })),
+      ]
+      const cur = toText(value)
+      if (cur && !opts.some((o) => o.value === cur))
+        opts.push({ value: cur, label: cur })
+      return (
+        <FormSelect
+          key={key}
+          label={label(key)}
+          value={cur || null}
+          noneLabel="Not set"
+          onChange={(v) => set(key, v ?? undefined)}
+          options={opts}
+        />
+      )
+    }
     const catalog = ftype.startsWith("catalog:") ? ftype.slice(8) : null
     const suggestions = catalog
       ? ph(paramsOf((s) => s.type === "object" && s.object === catalog))
@@ -657,7 +738,16 @@ function EntryCard({
         required={required.has(key)}
         value={toText(value)}
         suggestions={suggestions}
-        placeholder={catalog ? "slug" : undefined}
+        info={info}
+        placeholder={
+          catalog === "traytype"
+            ? "name"
+            : catalog
+              ? "slug"
+              : ftype === "points"
+                ? "2,4; 10,4"
+                : undefined
+        }
         onChange={(v) => set(key, fromText(ftype, v))}
       />
     )
@@ -709,6 +799,7 @@ function EntryCard({
         />
       </div>
       <ErrorLines lines={errors} />
+      <ErrorLines lines={warnings} warning />
     </div>
   )
 }

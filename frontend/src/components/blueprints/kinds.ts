@@ -8,6 +8,9 @@ export const KIND_TITLE: Record<string, string> = {
   vlan: "VLANs",
   prefix: "Prefixes",
   ip: "IP addresses",
+  floor_plan: "Floor plans",
+  tile: "Racks on a floor plan",
+  tray: "Cable trays",
 }
 
 export const KIND_ONE: Record<string, string> = {
@@ -18,4 +21,7 @@ export const KIND_ONE: Record<string, string> = {
   vlan: "VLAN",
   prefix: "Prefix",
   ip: "IP address",
+  floor_plan: "Floor plan",
+  tile: "Rack on a floor plan",
+  tray: "Cable tray",
 }
