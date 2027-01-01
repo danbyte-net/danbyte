@@ -155,6 +155,13 @@ interface CacheSlot {
 
 const cache = new Map<string, CacheSlot>()
 
+/** Whether a model or a part is still on its way. */
+export function modelsLoading(): boolean {
+  for (const slot of cache.values())
+    if (slot.entry.status === "loading") return true
+  return false
+}
+
 function countTriangles(obj: THREE.Object3D): number {
   let n = 0
   obj.traverse((o) => {

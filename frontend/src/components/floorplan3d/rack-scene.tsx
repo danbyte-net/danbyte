@@ -439,6 +439,7 @@ function RackView({
             {...shared}
             tile={tile}
             engaged
+            plugsFirst
             markReserved
             plate={!row.length}
             // The rack itself is the page: a click on its frame picks
