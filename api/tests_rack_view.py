@@ -259,6 +259,8 @@ class _PinnedScene(_SceneFixture):
             "id": str(self.rack.id), "name": "R01", "u_height": 42,
             "starting_unit": 1, "desc_units": False, "width": 19,
             "outer_width_mm": 800, "outer_depth_mm": 1200,
+            # Side cable managers outside the frame, added since.
+            "reach_mm": {"left_mm": 0, "right_mm": 0},
             # What it is built as in 3D (api.rack_look), added since.
             "look": _LOOK_DEFAULT,
             # Name order; the loose device has no place in the rack.
