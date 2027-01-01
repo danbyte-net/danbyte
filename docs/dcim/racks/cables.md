@@ -79,7 +79,7 @@ Edit a horizontal cable manager and choose **Cables leave**:
 |---|---|
 | **Auto** | Each cable takes the side its port is nearest to |
 | **Left**, **Right** | All its cables go to that side |
-| **Through to the rear** | Cables from the front go through the brush and up or down at the rear. Only for the type *Brush* |
+| **Through to the rear** | Cables from the front go through the brush and up or down at the rear. Only for a manager with a brush |
 
 - Routes that were proposed or stored automatically follow when you change it on a rack. Accepted ones wait for **Accept** again, unless routes are saved automatically.
 - On a rack type it counts for new routes. Routes that racks already have stay until they are proposed again.

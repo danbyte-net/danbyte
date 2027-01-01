@@ -3979,6 +3979,8 @@ export interface ResolvedPathway extends RackPathwayFields {
   hidden: boolean
   /** A kit's optional pathway, hidden until shown. */
   addon: boolean
+  /** A horizontal manager whose brush lets cables through to the rear. */
+  through?: boolean
   /** A row for a pathway its rack no longer inherits. */
   orphan: boolean
   /** The fields this level's or the type's rows changed. */
@@ -5732,6 +5734,7 @@ export interface AccessoryType {
     kind: string
     inner_w_mm: number | null
     inner_d_mm: number | null
+    passes?: { kind: string }[]
   } | null
   model_url: string | null
   pack_import: {

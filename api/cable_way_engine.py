@@ -281,7 +281,7 @@ def _way_out(hm, e: End) -> str:
     ``right``, ``rear`` (through a brush, from the front) or blank."""
     want = (hm or {}).get("way_out") or ""
     if want == "rear":
-        return want if hm.get("subkind") == "brush" and e.face == "front" else ""
+        return want if hm.get("through") and e.face == "front" else ""
     return "" if want == "auto" else want
 
 

@@ -24,6 +24,7 @@ Before you type, the box shows what you opened and searched for last, in this br
 | An IP address or network | The address, and every prefix that holds it, the smallest first |
 | A MAC address, in any notation | Where it is recorded, and the switch port it is [connected to](../ipam/mac-addresses.md#where-is-this-mac) |
 | A number | The object with that [number](object-numbers.md), and the VLAN with that ID |
+| The model or name of a cable manager | The [cable managers](../dcim/racks/cables.md#pathways) of that model, with their unit and rack |
 | `firewall` | Also devices with that role, platform or type |
 | A program, a package or a Windows update | See [below](#programs) |
 | A setting, such as `session timeout` | The setting, if you can change it |

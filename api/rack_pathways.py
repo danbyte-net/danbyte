@@ -426,7 +426,8 @@ def _blank_item(**kw) -> dict:
     item = {"key": "", "id": None, "source": "", "kind": "", "subkind": "", "side": "",
             "face": "", "surface": "", "u_from": None, "u_to": None, "offset_mm": None,
             "depth_mm": None, "x_mm": None, "y_mm": None, "inner_w_mm": None,
-            "inner_d_mm": None, "fill_limit_pct": None, "way_out": "", "accessory_type": None,
+            "inner_d_mm": None, "fill_limit_pct": None, "way_out": "", "through": False,
+            "accessory_type": None,
             "device": None, "name": "", "description": "", "hidden": False, "addon": False,
             "orphan": False, "overridden": [], "geo": None}
     item.update(kw)
@@ -937,6 +938,16 @@ def _accessory_sizes(item: dict) -> None:
         item["subkind"] = pw["kind"]
 
 
+def _through(item: dict) -> bool:
+    """Whether a horizontal manager lets cables through to the rear: a brush,
+    by its type or by an opening of its model."""
+    if item["kind"] != "horizontal":
+        return False
+    pw = getattr(item.get("accessory_type"), "pathway", None)
+    passes = pw.get("passes") if isinstance(pw, dict) else None
+    return item["subkind"] == "brush" or any(p.get("kind") == "brush" for p in passes or [])
+
+
 def finish(items: list[dict], fr: Frame) -> list[dict]:
     """Effective values: a horizontal manager's units from its device, a
     vertical one's sizes from its accessory, the fill limit, the label and
@@ -955,6 +966,7 @@ def finish(items: list[dict], fr: Frame) -> list[dict]:
         if it["kind"] in ("vertical", "channel") and it["u_from"] is None:
             it["u_from"], it["u_to"] = fr.start, fr.top_unit
         _accessory_sizes(it)
+        it["through"] = _through(it)
         it["fill_limit_pct"] = it["fill_limit_pct"] or DEFAULT_FILL_PCT
         it["label"] = label(it)
         it["geo"] = _place(it, room, it.pop("_ref", None))
@@ -1131,7 +1143,7 @@ def _check_item(it: dict, items: list[dict], fr: Frame, row) -> dict[str, str]:
             errors["u_from"] = "Give its unit, or its device."
     if it["way_out"] and kind != "horizontal":
         errors["way_out"] = "Only a horizontal manager has a way out."
-    elif it["way_out"] == "rear" and it["subkind"] != "brush":
+    elif it["way_out"] == "rear" and not it["through"]:
         errors["way_out"] = "Only a brush lets cables through to the rear."
     acc = it["accessory_type"]
     if acc is not None:

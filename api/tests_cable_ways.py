@@ -20,6 +20,7 @@ from . import cable_ways as cw
 from . import rack_pathways as rp
 from .cable_routing import length_total
 from .models import (
+    AccessoryType,
     Cable,
     CableTermination,
     CableType,
@@ -897,10 +898,38 @@ class ManagerWayOutTests(_WayBase):
         self.assertIn("way_out", self.patch({"way_out": "up"}, code=400))
         self.assertEqual(self.patch({"way_out": "rear", "subkind": "brush"})["way_out"], "rear")
         self.assertIn("way_out", self.patch({"subkind": "finger"}, code=400))
+        # A brush by its model, whatever the model calls its channel.
+        model = AccessoryType.objects.create(
+            tenant=self.tenant, name="CM-BRUSH", kind="cable-manager", u_height=1,
+            pathway={"kind": "channel", "passes": [{"name": "pass:brush", "kind": "brush"}]})
+        self.patch({"way_out": "", "subkind": "", "accessory_type_id": str(model.pk)})
+        self.assertEqual(self.patch({"way_out": "rear"})["way_out"], "rear")
+        doc = self.client.get("/api/rack-pathways/resolved/", {"rack": self.rack.pk}).json()
+        self.assertTrue(next(i for i in doc["items"] if i["id"] == self.hm["id"])["through"])
         bad = self.post("/api/rack-pathways/", {
             "rack_id": str(self.rack.pk), "key": "path:vertical:left:rear",
             "way_out": "left"}, code=400)
         self.assertIn("way_out", bad)
+
+    def test_search_finds_a_manager_by_its_model_and_name(self):
+        def found(q):
+            r = self.client.get("/api/search/", {"q": q, "type": "rackpathway"})
+            self.assertEqual(r.status_code, 200, r.content)
+            return [(h["title"], h["url"]) for h in r.json()["hits"]]
+
+        model = AccessoryType.objects.create(
+            tenant=self.tenant, name="CM-2U-FINGER", kind="cable-manager", u_height=2)
+        url = f"/racks/{self.rack.pk}/pathways/manual:{self.hm['id']}"
+        self.assertEqual(found("finger"), [])
+        self.patch({"accessory_type_id": str(model.pk)})
+        self.assertEqual(found("cm-2u"), [("CM-2U-FINGER U39", url)])
+        self.patch({"name": "Patch left"})
+        self.assertEqual(found("patch left"), [("Patch left", url)])
+        # One that only pins what the rack has is no hit of its own.
+        rp.pin(self.rack, "path:vertical:left:rear", tenant=self.tenant)
+        self.assertEqual(len(found("vertical")), 0)
+        self.patch({"hidden": True})
+        self.assertEqual(found("patch left"), [])
 
     def sides(self, cable):
         w = CableWay.objects.get(cable=cable, rack=self.rack)
