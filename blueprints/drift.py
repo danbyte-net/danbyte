@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from django.apps import apps as django_apps
 
-from . import engine, schema
+from . import engine, floor, schema
 from . import lookup as existing
 from .models import BlueprintDeployment, BlueprintDeploymentObject
 
@@ -35,6 +35,9 @@ _LABEL = {
     "rack_type": "Rack type", "vid": "VID", "mtu": "MTU", "mgmt_only": "Management only",
     "dns_name": "DNS name", "length_unit": "Length unit", "vrf": "VRF",
     "a": "A end", "b": "B end", "ip": "Address",
+    "cell_mm": "Cell size (mm)", "ceiling_mm": "Ceiling height (mm)",
+    "elevation_mm": "Height (mm)", "width_mm": "Width (mm)",
+    "side_height_mm": "Side height (mm)", "faces": "Front faces",
 }
 
 
@@ -49,6 +52,8 @@ def _text(v) -> str:
         return ""
     if isinstance(v, bool):
         return "Yes" if v else "No"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
     return str(v)
 
 
@@ -114,7 +119,21 @@ def _compare(step, obj, made, lookup, viewable) -> list[dict]:
             continue
         attr = _ATTR.get(kind, {}).get(fname, fname)
         expected, actual, same = _text(want), "", True
-        if ftype.startswith("catalog:"):
+        if (kind, fname) == ("cable", "floor_plan"):
+            # Not a field of the cable: that it has a route there.
+            plan = _target(want, "floor_plan", made, lookup)
+            same = plan is not None and floor.routed(plan, obj)
+            expected = _shown(viewable, plan) if plan is not None else ""
+            actual = expected if same else "No route"
+        elif ftype == "points":
+            live = obj.points or []
+            # Trays are drawn to the half cell.
+            same = [[round(v * 2) / 2 for v in p] for p in want] == live
+            expected, actual = floor.points_text(want), floor.points_text(live)
+        elif (kind, fname) == ("tile", "faces"):
+            actual = floor.facing(obj.orientation)
+            same = actual == want
+        elif ftype.startswith("catalog:"):
             live = getattr(obj, attr, None)
             text_key = catalogs[ftype[8:]][1]
             same = live is not None and (str(live.pk) == str(want)
@@ -179,8 +198,6 @@ def _compare(step, obj, made, lookup, viewable) -> list[dict]:
 
 
 def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
-    from auth_api.rbac import ViewableRows
-
     base = {"state": deployment.state, "deployed_version": deployment.blueprint_version,
             "blueprint_version": deployment.blueprint.version if deployment.blueprint else None,
             "objects": [], "not_made": [], "counts": {}, "differs": False}
@@ -207,7 +224,7 @@ def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
             continue
         for obj in model._default_manager.filter(pk__in=ids):
             live[obj.pk] = obj
-    viewable = ViewableRows(request.user, tenant)
+    viewable = floor.Viewable(request.user, tenant)
     for label, ids in by_type.items():
         viewable.prime(label.split(".")[-1], ids)
 
@@ -221,8 +238,9 @@ def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
     for pos, step in enumerate(steps):
         r = rows.get(pos)
         if r is None or r.kind != step.kind:
-            name = str(step.fields.get("name") or step.fields.get("address")
-                       or step.fields.get("prefix") or schema.KIND_LABELS[step.kind][0])
+            name = str(step.fields.get("name") or engine._tile_name(step)
+                       or step.fields.get("address") or step.fields.get("prefix")
+                       or schema.KIND_LABELS[step.kind][0])
             not_made.append({"kind": step.kind, "name": name})
             counts["not_made"] += 1
             continue

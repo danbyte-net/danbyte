@@ -25,7 +25,10 @@ _KINDS = {
     "rack": ("api.Rack", "rack", "rack"),
     "vlan": ("api.VLAN", "vlan", "VLAN"),
     "prefix": ("api.Prefix", "prefix", "prefix"),
+    "floor_plan": ("api.FloorPlan", "floorplan", "floor plan"),
 }
+# An object parameter goes by the RBAC slug.
+_KINDS["floorplan"] = _KINDS["floor_plan"]
 
 
 def _model(kind):
@@ -43,6 +46,9 @@ def viewable(lookup, kind):
     qs = model._default_manager.filter(tenant=lookup.tenant)
     if kind in ("device", "rack"):
         qs = qs.filter(site=lookup.site)
+    elif kind in ("floor_plan", "floorplan"):
+        # A live view shows another plan; nothing is placed on it here.
+        qs = qs.filter(site=lookup.site, kind="plan")
     else:
         qs = qs.filter(Q(site=lookup.site) | Q(site__isnull=True))
     return rbac.restrict_queryset(qs, lookup.request.user, lookup.tenant,

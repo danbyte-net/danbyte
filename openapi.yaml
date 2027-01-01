@@ -6917,8 +6917,8 @@ paths:
     post:
       operationId: blueprints_check_create
       description: |-
-        ``{parameters, summary, summary_text, errors}`` for a body; nothing
-        is saved. The editor calls it as you type. With ``owning_site_id``
+        ``{parameters, summary, summary_text, errors, warnings}`` for a
+        body; nothing is saved. The editor calls it as you type. With ``owning_site_id``
         the includes are held to that scope, as saving a blueprint local to
         that site would.
       summary: What a blueprint body declares

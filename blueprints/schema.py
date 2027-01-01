@@ -22,6 +22,7 @@ with references between them checked. :mod:`blueprints.engine` makes them.
 from __future__ import annotations
 
 import ipaddress
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -63,13 +64,15 @@ OBJECT_TYPES = {
     "racktype": "Rack type",
     "vlangroup": "VLAN group",
     "vrf": "VRF",
+    "traytype": "Tray type",
     # Objects at the target site, not catalog rows (blueprints.lookup).
     "device": "Device",
     "vlan": "VLAN",
     "prefix": "Prefix",
+    "floorplan": "Floor plan",
 }
 #: Object parameter types that pick an object at the target site.
-SITE_OBJECT_TYPES = ("device", "vlan", "prefix")
+SITE_OBJECT_TYPES = ("device", "vlan", "prefix", "floorplan")
 #: Names the engine fills in; a parameter may not take them.
 BUILT_INS = ("site", "location", "index")
 
@@ -92,8 +95,9 @@ class BlueprintError(Exception):
 # ── Kinds ────────────────────────────────────────────────────────────────
 
 # Field kinds: str, int, bool, num, catalog:<slug>, ref:<kind>, end, iface,
-# from:<kind> (next free, blueprints.allocate). A ref field also takes
-# ``{existing: <name>}``, an end or iface ``{existing: {...}}``
+# one:<a>,<b> (one of these words), points ("2,4; 10,4"), from:<kind> (next
+# free, blueprints.allocate). A ref field also takes ``{existing: <name>}`` or
+# an object parameter, an end or iface ``{existing: {...}}``
 # (blueprints.lookup).
 KINDS: dict[str, dict[str, str]] = {
     "rack": {
@@ -113,7 +117,7 @@ KINDS: dict[str, dict[str, str]] = {
     "cable": {
         "a": "end", "b": "end", "cable_type": "catalog:cabletype", "type": "str",
         "status": "catalog:status", "color": "str", "length": "num", "length_unit": "str", "label": "str",
-        "description": "str",
+        "description": "str", "floor_plan": "ref:floor_plan",
     },
     "vlan": {
         "vid": "int", "name": "str", "group": "catalog:vlangroup",
@@ -130,6 +134,21 @@ KINDS: dict[str, dict[str, str]] = {
         "role": "catalog:iprole", "dns_name": "str", "description": "str",
         "from": "from:ip",
     },
+    # Drawn on a floor plan (blueprints.floor).
+    "floor_plan": {
+        "name": "str", "grid_width": "int", "grid_height": "int", "cell_mm": "int",
+        "ceiling_mm": "int", "description": "str",
+    },
+    "tile": {
+        "floor_plan": "ref:floor_plan", "rack": "ref:rack", "x": "num", "y": "num",
+        "faces": "one:up,right,down,left", "step_x": "num", "step_y": "num",
+    },
+    "tray": {
+        "floor_plan": "ref:floor_plan", "name": "str", "points": "points",
+        "tray_type": "catalog:traytype", "kind": "str", "color": "str",
+        "level": "one:overhead,underfloor,floor", "elevation_mm": "int", "width_mm": "int",
+        "side_height_mm": "int", "capacity": "int", "description": "str",
+    },
 }
 REQUIRED: dict[str, tuple[str, ...]] = {
     "rack": ("name",),
@@ -139,6 +158,9 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "vlan": ("name",),
     "prefix": (),
     "ip": (),
+    "floor_plan": ("name",),
+    "tile": ("floor_plan", "rack", "x", "y"),
+    "tray": ("floor_plan", "name", "points"),
 }
 #: Exactly one of these: a value given, or one picked (``from``).
 ONE_OF: dict[str, tuple[str, str]] = {
@@ -147,7 +169,8 @@ ONE_OF: dict[str, tuple[str, str]] = {
     "ip": ("address", "from"),
 }
 #: Kinds an entry may adopt when the object already exists (blueprints.adopt).
-ADOPTABLE = ("rack", "device", "interface", "vlan", "prefix", "ip")
+ADOPTABLE = ("rack", "device", "interface", "vlan", "prefix", "ip", "floor_plan", "tile",
+             "tray")
 #: How the review names a kind, one and many.
 KIND_LABELS = {
     "rack": ("rack", "racks"),
@@ -157,6 +180,9 @@ KIND_LABELS = {
     "vlan": ("VLAN", "VLANs"),
     "prefix": ("prefix", "prefixes"),
     "ip": ("IP address", "IP addresses"),
+    "floor_plan": ("floor plan", "floor plans"),
+    "tile": ("rack on a floor plan", "racks on a floor plan"),
+    "tray": ("cable tray", "cable trays"),
 }
 #: Port kinds a cable end may name.
 PORT_KINDS = (
@@ -572,12 +598,40 @@ def _coerce_field(ftype: str, value, label: str):
         if not isinstance(value, bool):
             raise RenderError(f"{label} is true or false.")
         return value
+    if ftype == "points":
+        return _points("" if isinstance(value, (dict, list, bool)) else str(value), label)
+    if ftype.startswith("one:"):
+        words = ftype[4:].split(",")
+        if value == "":
+            return None
+        if value not in words:
+            raise RenderError(f"{label} is one of {', '.join(words)}.")
+        return value
     if ftype.startswith("catalog:") or ftype.startswith("ref:"):
         if isinstance(value, (dict, list, bool)):
             raise RenderError(f"{label} is a name.")
         v = str(value).strip()
         return v or None
     raise RenderError(f"{label}: unknown field.")  # pragma: no cover
+
+
+def _points(text: str, label: str) -> list[list[float]]:
+    """``"2,4; 10,4"`` as ``[[2, 4], [10, 4]]``."""
+    wrong = RenderError(f'{label} is two or more points in cells, like "2,4; 10,4".')
+    out = []
+    for part in text.split(";"):
+        if not part.strip():
+            continue
+        try:
+            point = [float(v) for v in part.split(",")]
+        except ValueError:
+            raise wrong from None
+        if len(point) != 2 or not all(math.isfinite(v) for v in point):
+            raise wrong
+        out.append(point)
+    if not 2 <= len(out) <= 256:
+        raise wrong
+    return out
 
 
 def _render_mapping(value, ctx, label, keys, required):
@@ -749,7 +803,16 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
                         fields[fname] = None if raw is None else _render_mapping(
                             raw, local, fname, ("device", "name"), ("device", "name"))
                     else:
-                        fields[fname] = _coerce_field(ftype, substitute(raw, local), fname)
+                        v = _coerce_field(ftype, substitute(raw, local), fname)
+                        if ftype.startswith("ref:") and v and v not in refs and _is_uuid(v):
+                            v = {"existing": v}  # an object parameter
+                        fields[fname] = v
+                if kind == "tile":
+                    # Copies stand in a row: each this much further.
+                    for axis in ("x", "y"):
+                        by = fields.pop(f"step_{axis}")
+                        if by and fields[axis] is not None:
+                            fields[axis] = round(fields[axis] + by * (n - 1), 3)
                 for fname in REQUIRED[kind]:
                     if fields.get(fname) in (None, ""):
                         raise RenderError(f"{fname} is required.")
@@ -1100,14 +1163,14 @@ def _sample(p: dict):
 
 def analyse(text: str, includes=None, chain: tuple = ()) -> dict:
     """What a body declares, for saving and for the editor's check:
-    ``{parameters, summary, errors}``. ``summary`` counts the objects at the
+    ``{parameters, summary, errors, warnings}``. ``summary`` counts the objects at the
     default values, included ones too. ``includes`` and ``chain`` are
     :func:`render`'s."""
     try:
         body = load(text)
     except BlueprintError as exc:
         return {"parameters": [], "summary": {}, "errors": [
-            {"where": "body", "message": str(exc)}]}
+            {"where": "body", "message": str(exc)}], "warnings": []}
     params, errors = normalise_parameters(body["parameters"])
     values = {p["name"]: (p["default"] if p["default"] is not None else _sample(p))
               for p in params}
@@ -1116,7 +1179,62 @@ def analyse(text: str, includes=None, chain: tuple = ()) -> dict:
                                   location={"id": "", "name": ""},
                                   includes=includes, chain=chain)
     errors += render_errors
-    return {"parameters": params, "summary": summarise(steps), "errors": errors}
+    return {"parameters": params, "summary": summarise(steps), "errors": errors,
+            "warnings": placement(body, params, steps)}
+
+
+#: The grid of a floor plan that gives none (``FloorPlan``'s defaults).
+DEFAULT_GRID = (24, 16)
+
+
+def placement(body: dict, params: list[dict], steps: list[Step]) -> list[dict]:
+    """What the body alone tells about places on a floor plan: a rack or a
+    tray outside the plan, a rack where another one stands. Only for values
+    that are written down or have a default; the review looks at the real
+    sizes and at what is on the plan already (:mod:`blueprints.floor`)."""
+    asked = {p["name"] for p in params if p["default"] is None}
+    objects = body.get("objects") or []
+
+    def written(step) -> dict | None:
+        m = _WHERE_RE.match(step.where)
+        return None if step.origin or not m else next(
+            iter(objects[int(m.group(2)) - 1].values()))
+
+    def known(step, *fields) -> bool:
+        spec = written(step)
+        if spec is None:
+            return False
+        named = {name for f in fields for m in _PLACEHOLDER_RE.finditer(str(spec.get(f)))
+                 for name in re.findall(r"^\s*([a-z][a-z0-9_]*)", m.group(1))}
+        return not named & asked
+
+    grids = {s.ref: tuple(s.fields[f] or d for f, d in zip(
+                 ("grid_width", "grid_height"), DEFAULT_GRID, strict=True))
+             for s in steps if s.kind == "floor_plan" and s.ref
+             and known(s, "grid_width", "grid_height")}
+    out, taken = [], {}
+    for s in steps:
+        if s.kind not in ("tile", "tray") or not known(s, "x", "y", "step_x", "step_y", "points"):
+            continue
+        f = s.fields
+        plan = f["floor_plan"]
+        grid = grids.get(plan) if isinstance(plan, str) else None
+        # A rack takes room from its corner on; a tray may run along the edge.
+        past = [f["x"] < 0 or f["y"] < 0, *(
+            [f["x"] >= grid[0], f["y"] >= grid[1]] if grid else [])] if s.kind == "tile" else [
+            x < 0 or y < 0 or bool(grid and (x > grid[0] or y > grid[1]))
+            for x, y in f["points"]]
+        if any(past):
+            size = f", which is {grid[0]} × {grid[1]} cells" if grid else ""
+            out.append({"where": s.where, "message": f"Outside the floor plan{size}."})
+        elif s.kind == "tile":
+            # Two settings read alike here, and may pick two floor plans.
+            key = (str(written(s).get("floor_plan")), str(plan), f["x"], f["y"])
+            other = taken.setdefault(key, s)
+            if other is not s:
+                out.append({"where": s.where, "message":
+                            f"On top of another rack, at {f['x']:g}, {f['y']:g}."})
+    return out
 
 
 _WHERE_RE = re.compile(r"^(objects)\[(\d+)\]|^parameters\.([a-z0-9_]+)", re.I)
