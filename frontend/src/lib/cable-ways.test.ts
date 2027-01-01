@@ -9,6 +9,7 @@ import {
   lengthText,
   reasonText,
   wayChain,
+  wayStops,
 } from "./cable-ways"
 
 function pathway(patch: Partial<ResolvedPathway> = {}): ResolvedPathway {
@@ -72,6 +73,16 @@ describe("a way's chain", () => {
         { tray: "OH-A" }
       )
     ).toBe("Gi1/0/12 → Left rear → Roof rear-right → tray OH-A")
+  })
+
+  it("keeps the pathways' keys, to link them", () => {
+    expect(
+      wayStops("eth0", { hops: [hop()], exit: "port" }, { farPort: "p1" })
+    ).toEqual([
+      { text: "eth0" },
+      { text: "Left rear", key: hop().key },
+      { text: "p1" },
+    ])
   })
 
   it("names the way out when no entry ends it", () => {

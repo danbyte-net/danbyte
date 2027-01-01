@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react"
@@ -20,6 +20,7 @@ import {
   lengthText,
   reasonText,
   wayChain,
+  wayStops,
 } from "@/lib/cable-ways"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -200,10 +201,25 @@ export function CableWayCard({ cableId }: { cableId: string }) {
                 </div>
                 {s.way && (
                   <p className="text-sm">
-                    {wayChain(r.ports[0] ?? "", s.way, {
+                    {wayStops(r.ports[0] ?? "", s.way, {
                       tray: r.route?.tray,
                       farPort: r.ports[1],
-                    })}
+                    }).map((stop, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && " → "}
+                        {stop.key ? (
+                          <Link
+                            to="/racks/$id/pathways/$key"
+                            params={{ id: r.rack.id, key: stop.key }}
+                            className="link"
+                          >
+                            {stop.text}
+                          </Link>
+                        ) : (
+                          stop.text
+                        )}
+                      </Fragment>
+                    ))}
                   </p>
                 )}
                 {s.reasons.length > 0 && s.state === "proposed" && (

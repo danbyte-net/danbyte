@@ -41,21 +41,36 @@ const EXIT_LABEL: Record<Exclude<CableWayExit, "">, string> = {
   side: "side panel",
 }
 
-/** A way as one readable chain: `Gi1/0/12 → Left rear → Roof → tray OH-A`.
- * The port leads; a way out names the tray it meets when known, a way
- * between two ports in one rack ends at the far port. */
-export function wayChain(
+/** One stop of a way; a pathway's has its key in the rack. */
+export interface WayStop {
+  text: string
+  key?: string
+}
+
+/** A way's stops in order. The port leads; a way out names the tray it
+ * meets when known, a way between two ports in one rack ends at the far
+ * port. */
+export function wayStops(
   port: string,
   way: Pick<CableWayProposal, "hops" | "exit">,
   opts: { tray?: string | null; farPort?: string } = {}
-): string {
-  const parts = port ? [port] : []
-  for (const h of way.hops) parts.push(h.label || h.key)
+): WayStop[] {
+  const parts: WayStop[] = port ? [{ text: port }] : []
+  for (const h of way.hops)
+    parts.push({ text: h.label || h.key, key: h.key || undefined })
   const lastIsEntry = way.hops.at(-1)?.kind === "entry"
-  if (way.exit === "port") parts.push(opts.farPort || EXIT_LABEL.port)
-  else if (way.exit && !lastIsEntry) parts.push(EXIT_LABEL[way.exit])
-  if (way.exit !== "port" && opts.tray) parts.push(`tray ${opts.tray}`)
-  return parts.join(" → ")
+  if (way.exit === "port") parts.push({ text: opts.farPort || EXIT_LABEL.port })
+  else if (way.exit && !lastIsEntry) parts.push({ text: EXIT_LABEL[way.exit] })
+  if (way.exit !== "port" && opts.tray)
+    parts.push({ text: `tray ${opts.tray}` })
+  return parts
+}
+
+/** A way as one readable chain: `Gi1/0/12 → Left rear → Roof → tray OH-A`. */
+export function wayChain(...args: Parameters<typeof wayStops>): string {
+  return wayStops(...args)
+    .map((s) => s.text)
+    .join(" → ")
 }
 
 /** A hop's units: `U40→U42` for a vertical run or channel, else "". */
