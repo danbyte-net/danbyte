@@ -501,12 +501,19 @@ const ROWS_IN = 6
 const FALLS = [0, 8]
 /** Whole lines gathered for one cable. */
 const WHOLE = 120
+/** Pairs of openings tried for ports near each other, and ways at each depth
+ * in the duct. */
+const PAIRS = 20
+const PER_DEPTH = 6
 /** How many openings lead a cable to one place in a duct. */
 const PER_PLACE = 8
 /** Lanes tried beside the one its height in the duct asks for. */
-const LANES_NEAR = 3
+const LANES_NEAR = 5
 /** How many cables may move without one fewer being left over. */
-const MOVES = 300
+const MOVES = 200
+/** How long the ones that had to move go first, then last; each tried from
+ * the start until one holds them all. */
+const TURNS = [10, 25, 5]
 
 /** A piece of a cable's way. */
 interface Part {
@@ -535,7 +542,7 @@ const DRIFT = 8
 
 /** How many ways from a port to one place are tried, and slots beside it. */
 const LEADS = 3
-const SLOTS_NEAR = 7
+const SLOTS_NEAR = 11
 /** How many places in a manager one end looks at. */
 const INSIDE = 14
 /** How many depths of a vertical way are tried. */
@@ -727,7 +734,7 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
       if (s.wall > 0) {
         const mid = (s.x0 + s.x1) / 2
         const aside = Math.max(0, mid - s.x0 - n - 0.1)
-        xs.push(mid - aside, mid, mid + aside)
+        for (const k of [-1, -0.5, 0, 0.5, 1]) xs.push(mid + k * aside)
         continue
       }
       // A wide gap between two rings: a row of places, one at the port.
@@ -1004,7 +1011,7 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
     return false
   }
 
-  /** From port to port through one manager. */
+  /** From port to port through one manager without openings. */
   const patch = (
     c: LayCable,
     i: number,
@@ -1012,32 +1019,43 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
     tidy: boolean
   ): boolean => {
     const b = c.b!
-    const [sa, sb] = [sideOf(c.a, m), sideOf(b, m)]
-    // Past its ports to reach a slot: a little, and more on a long run.
+    // Past its ports: a little, and more on a long run.
     const far = 0.1 * Math.abs(b.p[0] - c.a.p[0])
     const beyond = Math.max(0.3 * c.bend, Math.min(0.6 * c.bend, far))
     const rule = { span: spanOf(c, tidy ? beyond : 0.6 * c.bend), tidy }
-    const zs = layers(m, c, 0, sa > 0)
-    if (!fingered(m)) {
-      // The depth its bends come out at, or the nearest to it.
-      const own = Math.min(c.a.p[1], b.p[1]) - c.bend - 0.5
-      const cols = columns(m, c).sort(
-        (p, q) => Math.abs(p - own) - Math.abs(q - own)
-      )
-      if (cols.some((y) => straight(c, i, y, false, rule))) return true
-      // The first at a height lies deepest: the next ones come down in front.
-      const back = cols.filter((y) => y < own + DEEP).sort((p, q) => q - p)
-      return zs.some((z) => back.some((y) => level(c, i, y, z, false, rule)))
-    }
-    const off = (x: number, e: LayPort, to: number) => {
-      const d = (x - e.p[0]) * (Math.sign(to - e.p[0]) || 1)
+    // The depth its bends come out at, or the nearest to it.
+    const own = Math.min(c.a.p[1], b.p[1]) - c.bend - 0.5
+    const cols = columns(m, c).sort(
+      (p, q) => Math.abs(p - own) - Math.abs(q - own)
+    )
+    if (cols.some((y) => straight(c, i, y, false, rule))) return true
+    // The first at a height lies deepest: the next ones come down in front.
+    const back = cols.filter((y) => y < own + DEEP).sort((p, q) => q - p)
+    return layers(m, c, 0, sideOf(c.a, m) > 0).some((z) =>
+      back.some((y) => level(c, i, y, z, false, rule))
+    )
+  }
+
+  /** The whole ways from port to port through a finger manager, for ports too
+   * near each other to join halfway. */
+  const wholes = (
+    c: LayCable,
+    i: number,
+    m: LayManager,
+    tidy: boolean
+  ): Part[] => {
+    const b = c.b!
+    const [sa, sb] = [sideOf(c.a, m), sideOf(b, m)]
+    const go = Math.abs(b.p[0] - c.a.p[0])
+    const beyond = Math.max(0.3 * c.bend, Math.min(0.6 * c.bend, 0.1 * go))
+    const [from, to] = spanOf(c, tidy ? beyond : 0.6 * c.bend)
+    const off = (x: number, e: LayPort, toward: number) => {
+      const d = (x - e.p[0]) * (Math.sign(toward - e.p[0]) || 1)
       return d < 0 ? -4 * d : d
     }
     // Not along the ports to a slot further off.
     const within = (x: number, e: LayPort) =>
-      x >= rule.span[0] &&
-      x <= rule.span[1] &&
-      (!tidy || Math.abs(x - e.p[0]) < 0.7 * ONE_SLOT)
+      x >= from && x <= to && (!tidy || Math.abs(x - e.p[0]) < 0.7 * ONE_SLOT)
     const ys = slotsAt(m, sb, c, b).filter((x) => within(x, b))
     // One slot for both ends before two.
     const pairs = slotsAt(m, sa, c, c.a)
@@ -1053,34 +1071,39 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
         }))
       )
       .sort((p, q) => p.cost - q.cost)
-      .slice(0, 9)
+      .slice(0, PAIRS)
     const mid = (m.z0 + m.z1) / 2
-    // The first at a height lies deepest: the next ones come in front.
-    const cols = columns(m, c).slice(0, 3).reverse()
+    const zs = layers(m, c, 0, sa > 0)
+    const cols = columns(m, c)
+    const found: Part[] = []
     for (const { x, y } of pairs) {
-      const go = Math.abs(x - y)
       const tries: [number, number][] =
-        go >= 2 * c.bend
+        Math.abs(x - y) >= 2 * c.bend
           ? zs.map((z) => [z, z])
           : sa === sb
             ? []
             : [30, 24, 18, 12, 6, 0].map((h) => [mid + sa * h, mid + sb * h])
-      for (const [za, zb] of tries)
-        for (const col of cols) {
+      for (const col of cols) {
+        // Some at each depth.
+        let n = 0
+        for (const [za, zb] of tries) {
+          if (n >= PER_DEPTH) break
           const ta: P3 = [x, col, za]
           const tb: P3 = [y, col, zb]
-          const la = leads(c, c.a, ta, tb)
-          if (!la.length) continue
           const lb = leads(c, b, tb, ta)
-          for (const p of la)
-            for (const q of lb)
-              if (
-                place(c, i, [...p.line, ...[...q.line].reverse()], false, rule)
-              )
-                return true
+          for (const p of leads(c, c.a, ta, tb).slice(0, 2))
+            for (const q of lb.slice(0, 2)) {
+              const line = [...p.line, ...[...q.line].reverse()]
+              const part = partOf(c, i, line)
+              if (!part || part.pts.some((o) => o[0] < from || o[0] > to))
+                continue
+              found.push(part)
+              n++
+            }
         }
+      }
     }
-    return false
+    return found
   }
 
   /** How far to the sides a cable between two ports may go. */
@@ -1590,10 +1613,7 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
     const go = Math.abs(b.p[0] - c.a.p[0])
     if (go < 3.2 * c.bend)
       for (const tidy of [true, false]) {
-        const a: Part[] = []
-        gather = (part) => a.push(part) >= WHOLE
-        patch(c, i, m, tidy)
-        gather = null
+        const a = wholes(c, i, m, tidy)
         a.forEach((part, k) =>
           ways.set(`${tidy}|${k}`, { a: [[[part]]], b: null })
         )
@@ -1645,8 +1665,8 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
     const pitch = 2 * c.r + GAP
     const found: P3[][] = []
     const inner = x > 0 ? v.x0 : v.x1
-    const lanes = [0, 1, -1, 2, -2, 4, -4].map((k) => x + k * pitch)
-    for (const k of [1, 3, 5]) lanes.push(inner + Math.sign(x) * k * pitch)
+    const lanes = [0, 1, -1, 3].map((k) => x + k * pitch)
+    for (const k of [1, 4]) lanes.push(inner + Math.sign(x) * k * pitch)
     for (const lx of lanes) {
       const over = lx !== x
       if (lx - v.x0 < v.wall + c.r || v.x1 - lx < v.wall + c.r) continue
@@ -1886,28 +1906,37 @@ export function layManagers(input: LayInput): Map<string, LaidCable> {
       now.delete(i)
     }
 
-    const queue = list.map((o) => o.i).filter((i) => all.get(i)!.size)
     let fewest = Infinity
     let best = new Map(now)
-    for (let left = MOVES; left > 0; left--) {
-      if (queue.length < fewest) {
-        fewest = queue.length
-        best = new Map(now)
-        left = MOVES
+    for (const turn of TURNS) {
+      for (const i of [...now.keys()]) lift(i)
+      moved.clear()
+      const queue = list.map((o) => o.i).filter((i) => all.get(i)!.size)
+      let least = Infinity
+      for (let left = MOVES; left > 0; left--) {
+        if (queue.length < least) {
+          least = queue.length
+          left = MOVES
+        }
+        if (queue.length < fewest) {
+          fewest = queue.length
+          best = new Map(now)
+        }
+        if (!queue.length) break
+        const i = queue.shift()!
+        const got = cheapest(i)
+        if (!got) continue
+        for (const o of got.met) {
+          lift(o)
+          moved.set(o, (moved.get(o) ?? 0) + 1)
+          // At once, or after the others: by turns, as either can go round in
+          // circles.
+          if (Math.floor((MOVES - left) / turn) % 2) queue.push(o)
+          else queue.unshift(o)
+        }
+        put(i, got)
       }
-      if (!queue.length) break
-      const i = queue.shift()!
-      const got = cheapest(i)
-      if (!got) continue
-      for (const o of got.met) {
-        lift(o)
-        moved.set(o, (moved.get(o) ?? 0) + 1)
-        // At once, or after the others: by turns, as either can go round in
-        // circles.
-        if (Math.floor((MOVES - left) / 10) % 2) queue.push(o)
-        else queue.unshift(o)
-      }
-      put(i, got)
+      if (!fewest) break
     }
     for (const i of [...now.keys()]) lift(i)
     for (const [i, l] of best) put(i, l)
