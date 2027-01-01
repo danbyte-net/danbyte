@@ -64704,7 +64704,8 @@ paths:
       operationId: oncall_schedule_retrieve
       description: |-
         What happened until now, and what the rules say from now on. The spans of
-        a team follow each other without holes.
+        a team follow each other without holes. ``alerts_to`` of a gap that isn't over
+        is who gets the alerts: the standby, or else the fallback.
       summary: Who is on call, day by day
       parameters:
       - in: query
@@ -80038,6 +80039,76 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/rack-pathways/{id}/cables/:
+    get:
+      operationId: rack_pathways_cables_retrieve
+      description: Its openings, the ways out, the cables through it with where each
+        goes in and leaves, and the bundles. `opening` is null where the cable takes
+        `auto_opening`.
+      summary: The cables in a horizontal cable manager
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack pathway.
+        required: true
+      tags:
+      - rack-pathways
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: rack_pathways_cables_update
+      description: '`{openings?: {cable: {A?: opening, B?: opening}}, ways_out?: {cable:
+        left | right | rear}, bundles?: [{id?, name?, way_out, cables: [id]}], version?}`.
+        A part left out stays as it is. What is not in a part given goes back to automatic.
+        A `version` from an older read is a 409.'
+      summary: Arrange the cables in a horizontal cable manager
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack pathway.
+        required: true
+      tags:
+      - rack-pathways
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/rack-pathways/pin/:
     post:
       operationId: rack_pathways_pin_create
