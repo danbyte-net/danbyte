@@ -80070,9 +80070,10 @@ paths:
     put:
       operationId: rack_pathways_cables_update
       description: '`{openings?: {cable: {A?: opening, B?: opening}}, ways_out?: {cable:
-        left | right | rear}, bundles?: [{id?, name?, way_out, cables: [id]}], version?}`.
-        A part left out stays as it is. What is not in a part given goes back to automatic.
-        A `version` from an older read is a 409.'
+        left | right | rear | in}, bundles?: [{id?, name?, way_out, cables: [id]}],
+        version?}`. A part left out stays as it is. What is not in a part given goes
+        back to automatic. A `version` from an older read is a 409. `in` keeps a cable
+        between two ports here inside the manager.'
       summary: Arrange the cables in a horizontal cable manager
       parameters:
       - in: path

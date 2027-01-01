@@ -210,9 +210,10 @@ class RackPathwayViewSet(TenantScopedViewSet):
         methods=["PUT"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
         summary="Arrange the cables in a horizontal cable manager",
         description="`{openings?: {cable: {A?: opening, B?: opening}}, ways_out?: {cable: left | "
-        "right | rear}, bundles?: [{id?, name?, way_out, cables: [id]}], version?}`. A part left "
+        "right | rear | in}, bundles?: [{id?, name?, way_out, cables: [id]}], version?}`. A part left "
         "out stays as it is. What is not in a part given goes back to automatic. A `version` "
-        "from an older read is a 409.",
+        "from an older read is a 409. `in` keeps a cable between two ports here inside the "
+        "manager.",
     )
     @action(detail=True, methods=["get", "put"])
     def cables(self, request, pk=None):

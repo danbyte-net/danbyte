@@ -23,6 +23,8 @@ from . import cable_ways as cw
 from .natural import natural_key
 
 WAYS_OUT = ("left", "rear", "right")
+#: Chosen for a cable between two ports at the manager: it stays inside.
+STAYS = "in"
 OUT_LABEL = {"left": "Left", "rear": "Through to the rear", "right": "Right"}
 MAX_BUNDLES = 200
 #: A brush without a model: as wide as the panel lets it be (mm).
@@ -159,6 +161,17 @@ class Manager:
             out.append(run[1])
         return out
 
+    def near(self, cable: str) -> list[tuple]:
+        """Those, and its other port when that is beside this manager too: the
+        cable left by a side and could stay inside."""
+        here = self.here(cable)
+        if len(here) != 1:
+            return here
+        own = self.ends[cable]
+        both = [own[x][0] for x in "AB" if own[x]]
+        return [x for x in both if x is here[0] or (
+            len(both) == 2 and eng._beside(self.item, x[0]))]
+
     def out(self, way) -> str:
         """The way out the cable takes now; blank for one that stays in the
         manager or leaves straight by an opening of the rack."""
@@ -197,7 +210,7 @@ class Manager:
             slots = [o for o in self.openings if o["side"] == side]
             if not slots:
                 continue
-            ends = [(c, e) for c in self.ways for e, _d in self.here(c) if self.side(e) == side]
+            ends = [(c, e) for c in self.ways for e, _d in self.near(c) if self.side(e) == side]
             loose = sorted((x for x in ends if x[1].x_mm is None),
                            key=lambda x: (-x[1].u, natural_key(x[1].port), x[0]))
             for i, (c, e) in enumerate(loose):
@@ -260,6 +273,7 @@ def data(row, user, tenant) -> dict:
     groups: dict = {}
     cables = []
     used = set()
+    rear = m.item.get("face") == "rear"
     order = sorted(m.ways, key=lambda c: (
         [(-e.u, natural_key(e.port)) for e, _d in m.here(c)], natural_key(str(m.ways[c].cable)), c))
     for pk in order:
@@ -271,7 +285,7 @@ def data(row, user, tenant) -> dict:
         hand = (kept.get("ways_out") or {}).get(pk)
         shown = pk in m.viewable
         ends = []
-        for e, dev in here:
+        for e, dev in m.near(pk):
             side = m.side(e)
             own = ((kept.get("openings") or {}).get(pk) or {}).get(e.end)
             if own not in names or side_of[own] != side:
@@ -279,6 +293,12 @@ def data(row, user, tenant) -> dict:
             ends.append({
                 "end": e.end, "side": side, "opening": own,
                 "auto_opening": auto.get((pk, e.end)),
+                # Right of the manager's middle, seen from its face.
+                "x_mm": None if e.x_mm is None else -e.x_mm if rear else e.x_mm,
+                # Whether it goes through the manager at this end.
+                "through": any(e is x for x, _d in here),
+                # On the other face of the rack.
+                "behind": e.face != (m.item.get("face") or "front"),
                 "port": e.port if shown and dev in m.names else "",
                 "device": m.names.get(dev, "") if shown else "",
             })
@@ -303,6 +323,7 @@ def data(row, user, tenant) -> dict:
             token[c] for c in b["cables"] if out_now.get(c) == b["way_out"]]})
     return {
         "id": str(row.pk), "key": row.resolved_key, "label": m.item["label"],
+        "u_height": (m.item["u_to"] or m.item["u_from"]) - m.item["u_from"] + 1,
         "rack": {"id": str(row.rack_id), "name": row.rack.name},
         "version": m.version(), "fill_limit_pct": m.item["fill_limit_pct"],
         "openings": m.openings, "ways_out": m.outs(used), "cables": cables, "bundles": bundles,
@@ -351,7 +372,7 @@ def write(row, body, user, tenant) -> None:
                 pk = cable(raw, "openings")
                 if pk in hidden:
                     continue
-                here = {e.end: m.side(e) for e, _d in m.here(pk)}
+                here = {e.end: m.side(e) for e, _d in m.near(pk)}
                 got = {}
                 for end, name in _mapping(ends, "openings").items():
                     if name is None:
@@ -372,17 +393,13 @@ def write(row, body, user, tenant) -> None:
         ways_out = old_out
         if "ways_out" in body:
             ways_out = {c: v for c, v in old_out.items() if c in hidden}
-            there = {o["way_out"] for o in m.outs()}
+            there = {o["way_out"] for o in m.outs()} | {STAYS}
             for raw, side in _mapping(body["ways_out"], "ways_out").items():
                 pk = cable(raw, "ways_out")
                 if pk in hidden or side is None:
                     continue
                 if not isinstance(side, str) or side not in there:
                     raise ValidationError({"ways_out": f"There is no way out {side}."})
-                if m.ways[pk].source == "manual" and old_out.get(pk) != side:
-                    raise ValidationError({"ways_out": (
-                        f"The route of {m.ways[pk].cable} was set by hand. "
-                        "Change it on the cable.")})
                 ways_out[pk] = side
         bundles = _clean_bundles(body["bundles"], cable) if "bundles" in body else \
             (kept.get("bundles") or [])
@@ -436,17 +453,22 @@ def _clean_bundles(raw, cable) -> list[dict]:
 
 def _reroute(m: Manager, pk: str, want: str | None) -> None:
     """Record the cable's route again with the way out chosen for it, or
-    without one."""
+    without one. A route set by hand stays until another way out is chosen."""
     way = m.ways[pk]
-    if way.source == "manual":
+    if way.source == "manual" and not want:
         return
     cable = way.cable
     ctx = cw.rack_ends(cable).get(m.rack.pk)
     if ctx is None:
         return
+    if way.source == "manual" and out_of(way.hops, way.reasons, ctx, m.item) == (
+            "" if want == STAYS else want):
+        return
     doc = cw.propose_for(ctx, cw.exit_prefs(cable, {m.rack.pk: ctx}).get(m.rack.pk))
     got = out_of(doc["hops"], doc["reasons"], ctx, m.item) if doc else ""
-    if want and got != want:
+    if want == STAYS and (got or not doc or len(doc["hops"]) != 1):
+        raise ValidationError({"ways_out": f"{cable} can't stay in the manager."})
+    if want and want != STAYS and got != want:
         raise ValidationError({"ways_out": f"{cable} can't leave by: {OUT_LABEL[want].lower()}."})
     if doc:
         cw.save_way(cable, ctx, doc, state="recorded", source="auto", way=way)

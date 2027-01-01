@@ -70,6 +70,9 @@ class ReadTests(_Manager):
         self.assertEqual([(e["end"], e["side"], e["opening"], e["auto_opening"], e["port"])
                           for e in one["ends"]], [("A", "top", None, "top:1", "eth-l")])
         self.assertEqual(two["ends"][0]["auto_opening"], "top:3")
+        self.assertLess(one["ends"][0]["x_mm"], two["ends"][0]["x_mm"])
+        self.assertFalse(one["ends"][0]["behind"])
+        self.assertGreaterEqual(doc["u_height"], 1)
         self.assertEqual({one["way_out"], two["way_out"]}, {"left", "right"})
         self.assertEqual((one["way_out_by_hand"], one["route_by_hand"]), (False, False))
         self.assertEqual((one["from"], one["to"]), ("sw", "far"))
@@ -146,12 +149,19 @@ class WriteTests(_Manager):
         doc = self.put({"ways_out": {}})
         self.assertEqual(self.of(doc, self.one)["way_out"], was)
 
-    def test_a_route_set_by_hand_keeps_its_way_out(self):
+    def test_a_route_set_by_hand_stays_until_another_way_out_is_chosen(self):
+        pk = str(self.one.pk)
         CableWay.objects.filter(cable=self.one, rack=self.rack).update(source="manual")
-        doc = self.read()
-        self.assertTrue(self.of(doc, self.one)["route_by_hand"])
-        bad = self.put({"ways_out": {str(self.one.pk): "left"}}, code=400)
-        self.assertIn("set by hand", str(bad["ways_out"]))
+        row = self.of(self.read(), self.one)
+        self.assertTrue(row["route_by_hand"])
+        was = row["way_out"]
+        other = "left" if was == "right" else "right"
+        # The way out it has already, and back to automatic: nothing changes.
+        for body in ({pk: was}, {}):
+            self.assertTrue(self.of(self.put({"ways_out": body}), self.one)["route_by_hand"])
+        row = self.of(self.put({"ways_out": {pk: other}}), self.one)
+        self.assertEqual((row["route_by_hand"], row["way_out"]), (False, other))
+        self.assertEqual(self.verticals(self.one), [f"path:vertical:{other}:rear"])
 
     def test_bundles_follow_the_way_out(self):
         one, two = str(self.one.pk), str(self.two.pk)
@@ -212,3 +222,50 @@ class RightsTests(_Manager):
         self.assertEqual(RackPathway.objects.get(pk=self.hm["id"]).arrangement["openings"],
                          {one: {"A": "top:2"}})
         self.assertTrue(Cable.objects.filter(pk=one).exists())
+
+
+class RoundTheSideTests(_Manager):
+    """A cable whose two ports are at the manager: inside it, or out by a side
+    and back."""
+
+    def setUp(self):
+        super().setUp()
+        low = self.device("low", self.rack, 38)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.near = self.cable(self.sw, low, a_port="eth-l2", b_port="eth-l2")
+
+    def kinds(self):
+        w = CableWay.objects.get(cable=self.near, rack=self.rack)
+        return [h["kind"] for h in w.hops]
+
+    def test_out_by_a_side_and_back_inside(self):
+        pk = str(self.near.pk)
+        row = self.of(self.read(), self.near)
+        self.assertEqual((self.kinds(), row["way_out"]), (["horizontal"], ""))
+        self.assertEqual([(e["end"], e["side"], e["through"]) for e in row["ends"]],
+                         [("A", "top", True), ("B", "bottom", True)])
+        for out in ("left", "right"):
+            row = self.of(self.put({"ways_out": {pk: out}}), self.near)
+            self.assertEqual((self.kinds(), row["way_out"]), (["horizontal", "vertical"], out))
+            # Its other port is still shown, for the way back in.
+            self.assertEqual([(e["end"], e["through"]) for e in row["ends"]],
+                             [("A", True), ("B", False)])
+        row = self.of(self.put({"ways_out": {}}), self.near)
+        self.assertEqual((self.kinds(), row["way_out_by_hand"]), (["horizontal"], False))
+
+    def test_told_to_stay_inside(self):
+        # Another manager is nearer to the lower port: round the side by itself.
+        pk = str(self.near.pk)
+        self.post("/api/rack-pathways/", {
+            "rack_id": str(self.rack.pk), "kind": "horizontal", "face": "rear",
+            "u_from": 38, "u_to": 38})
+        row = self.of(self.put({"ways_out": {pk: "left"}}), self.near)
+        self.assertEqual(self.kinds(), ["horizontal", "vertical", "horizontal"])
+        row = self.of(self.put({"ways_out": {pk: "in"}, "openings": {pk: {"B": "bottom:1"}}}),
+                      self.near)
+        self.assertEqual((self.kinds(), row["way_out"], row["way_out_by_hand"]),
+                         (["horizontal"], "", True))
+        self.assertEqual(row["ends"][1]["opening"], "bottom:1")
+
+    def test_one_that_goes_on_cannot_stay(self):
+        self.put({"ways_out": {str(self.one.pk): "in"}}, code=400)
