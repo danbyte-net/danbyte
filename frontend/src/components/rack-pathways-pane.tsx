@@ -479,9 +479,11 @@ export function PathwayEditor({
     [devices.data, pathways.data, pathway?.key]
   )
   const from = Number(form.u_from) || 0
-  const modelHeight = managers.data?.results.find(
-    (a) => a.id === accessory
-  )?.u_height
+  const model = managers.data?.results.find((a) => a.id === accessory)
+  const modelHeight = model?.u_height
+  const through =
+    form.subkind === "brush" ||
+    !!model?.pathway?.passes?.some((p) => p.kind === "brush")
   // As tall as its units say, before it has any as its model.
   const height = from
     ? Math.max(1, (Number(form.u_to) || from) - from + 1)
@@ -730,7 +732,7 @@ export function PathwayEditor({
           options={WAY_OUTS.map((w) => ({
             value: w,
             label: WAY_OUT_LABEL[w],
-            disabled: w === "rear" && form.subkind !== "brush",
+            disabled: w === "rear" && !through,
           }))}
           error={fieldErrors.way_out}
         />
