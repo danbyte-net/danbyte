@@ -11,6 +11,7 @@ import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import {
   KIND_LABEL,
   SUBKIND_LABEL,
+  WAY_OUT_LABEL,
   addPreset,
   dragSpan,
   isOwn,
@@ -1027,6 +1028,11 @@ function PathwayFacts({ p }: { p: ResolvedPathway }) {
       {p.u_from != null && (
         <PanelRow label="Units">
           <span className="num">{unitsText(p)}</span>
+        </PanelRow>
+      )}
+      {p.kind === "horizontal" && (
+        <PanelRow label="Cables leave">
+          {WAY_OUT_LABEL[p.way_out || "auto"]}
         </PanelRow>
       )}
       {sizeText(p) && (

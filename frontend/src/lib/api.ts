@@ -3928,6 +3928,7 @@ export type RackPathwaySubkind =
   | "open"
   | "gland"
   | "sealed"
+export type RackPathwayWayOut = "auto" | "left" | "right" | "rear"
 export type RackPathwaySource = "kit" | "default" | "type" | "manual"
 
 /** The fields a pathway row sets (`/api/rack-pathways/`); on an overlay
@@ -3947,6 +3948,8 @@ export interface RackPathwayFields {
   inner_w_mm: number | null
   inner_d_mm: number | null
   fill_limit_pct: number | null
+  /** Where the cables of a horizontal manager leave it; blank is auto. */
+  way_out: RackPathwayWayOut | ""
   name: string
   description: string
 }

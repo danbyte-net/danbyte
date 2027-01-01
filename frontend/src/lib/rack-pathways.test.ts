@@ -37,6 +37,7 @@ function pathway(patch: Partial<ResolvedPathway> = {}): ResolvedPathway {
     inner_w_mm: 52,
     inner_d_mm: 88,
     fill_limit_pct: 40,
+    way_out: "",
     name: "",
     description: "",
     label: "Left rear",
@@ -84,6 +85,15 @@ describe("rack pathway payloads", () => {
     expect(changedPayload(initial, { ...initial, inner_d_mm: "" })).toEqual({
       inner_d_mm: null,
     })
+  })
+
+  it("the way out: auto goes over the type's, blank inherits", () => {
+    const p = pathway({ kind: "horizontal", way_out: "left" })
+    const initial = formOf(p)
+    expect(changedPayload(initial, { ...initial, way_out: "auto" })).toEqual({
+      way_out: "auto",
+    })
+    expect(resetPayload()).toHaveProperty("way_out", "")
   })
 
   it("a changed fill limit shows", () => {

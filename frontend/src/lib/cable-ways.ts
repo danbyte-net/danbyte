@@ -17,6 +17,8 @@ export const REASON_LABEL: Record<string, string> = {
   "side-guessed": "Port side unknown",
   "face-guessed": "Port face guessed",
   "other-side": "Other side's manager",
+  "manager-side": "Side set on the manager",
+  "manager-rear": "Through the brush",
   "full-depth": "Full-depth manager",
   "crosses-depth": "Crosses front to rear",
   "horizontal-manager": "Horizontal manager",
