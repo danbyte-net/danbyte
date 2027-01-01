@@ -50,7 +50,7 @@ export const ARRANGE_ROWS: readonly PictureRow[] = [
   },
   {
     label: "Way out",
-    text: "Drag a cable out to the left or the right, or onto a brush to lead it to the rear. Its route changes with it.",
+    text: "Pull a cable a little to the left or the right, or drag it onto a brush to lead it to the rear. Its route changes with it.",
     picture: (
       <Picture>
         <path d="M44 4V35H78" strokeWidth={2.5} className={CABLE} />
@@ -64,7 +64,7 @@ export const ARRANGE_ROWS: readonly PictureRow[] = [
   },
   {
     label: "Bundle",
-    text: "Cables that leave together have a strap. Choose cables and use Move to… to put them in another bundle.",
+    text: "Cables that leave together have a strap. Pull the strap to the other side to move them all. Choose cables and use Move to… to put them in another bundle.",
     picture: (
       <svg
         viewBox="0 0 88 50"

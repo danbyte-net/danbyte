@@ -109,14 +109,16 @@ You see the manager from its front, with the ports over and under it. Each cable
 |---|---|
 | Follow a cable | Point at it. Its path stands in the list below |
 | Use another opening | Drag the cable there. The openings it can use light up |
-| Lead it out another way | Drag it out to the left or the right, or onto the brush to lead it to the rear. Its route changes with it |
-| Lead one between two ports here around the side | Drag it out to the left or the right. It goes down the vertical cable manager there and comes back from the side to its other port |
+| Lead it out another way | Take it in the middle of the manager and pull it a little to the left or the right, or drag it onto the brush to lead it to the rear. Its route changes with it |
+| Lead one between two ports here around the side | Pull it to the left or the right in the same way. It goes down the vertical cable manager there and comes back from the side to its other port |
+| Move a whole bundle to another side | Pull its strap there. A click on the strap chooses its cables |
 | Keep that one inside again | Drag it to an opening at its other port |
 | Put it in another bundle | Choose cables and use **Move to…**. Give a bundle a name in the list |
 
 - Hold ++ctrl++ to choose more than one cable. Drag one of them to move them all.
 - What you don't place is automatic: a cable goes in by the opening nearest to its port, and cables of one device make up a bundle. **All automatic** takes back everything that was placed.
 - An opening that is too full turns amber. You can still save.
+- A cable from a port above the manager goes in at the top, and one from a port below it at the bottom. You choose which opening, not which of the two.
 - **Left** and **Right** are there when the rack has a vertical cable manager on that side.
 - A cable whose route was set by hand keeps that route until you choose another way out for it here.
 - Openings need a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where they are. Without one you can only choose where cables leave.

@@ -108,9 +108,9 @@ export function drawingOf(
   }
   const rows = (side: Side) =>
     Math.max(0, ...placed[side].map((p) => p.row + 1)) * (PORT + 3)
-  const above = placed.top.length ? NAME + rows("top") + AIR : 16
+  const above = placed.top.length ? NAME + rows("top") + AIR : 32
   // Under a brush stands how full it is.
-  const below = placed.bottom.length ? NAME + rows("bottom") + AIR : 24
+  const below = placed.bottom.length ? NAME + rows("bottom") + AIR : 32
   const portAt = new Map<string, Point>()
   const runs: Run[] = []
 
@@ -377,14 +377,22 @@ export function pathOf(points: readonly Point[], r = 9): string {
 }
 
 export type Target =
-  { kind: "opening"; name: string } | { kind: "out"; out: WayOut }
+  | { kind: "opening"; name: string }
+  /** `bundle`: that one as a whole. */
+  | { kind: "out"; out: WayOut; bundle?: { out: WayOut; number: number } }
 
-/** What is under the pointer of a cable being dragged, of what it may use. */
+/** How far to pull a cable sideways to lead it out there (px). */
+const PULL = 36
+
+/** Where a cable being dragged goes, of what it may use: the side it is
+ * pulled towards, or the opening or brush under the pointer. `from`: where
+ * it was taken, and the way it leaves. */
 export function targetAt(
   drawing: Drawing,
   x: number,
   y: number,
-  may: { sides: ReadonlySet<Side>; outs: ReadonlySet<WayOut> }
+  may: { sides: ReadonlySet<Side>; outs: ReadonlySet<WayOut> },
+  from: { x: number; out: WayOut | "" }
 ): Target | null {
   const { box, gaps, zones } = drawing
   if (y < box.y - 2 * AIR || y > box.y + box.h + 2 * AIR) return null
@@ -393,11 +401,11 @@ export function targetAt(
       may.outs.has(z.out) &&
       x >= z.x &&
       x <= z.x + z.w &&
-      (z.out !== "rear" || (y >= z.y && y <= z.y + z.h))
+      (z.out !== "rear" || (from.out !== "rear" && y >= z.y && y <= z.y + z.h))
   )
   if (zone) return { kind: "out", out: zone.out }
-  // Near the edge with the openings; the middle is where nothing changes.
-  const reach = Math.max(0.35 * box.h, 24)
+  // Near the edge with its openings it takes one; elsewhere it is pulled.
+  const reach = Math.max(0.25 * box.h, 20)
   const near = gaps
     .filter((g) => may.sides.has(g.side))
     .filter((g) =>
@@ -406,5 +414,9 @@ export function targetAt(
     .map((g) => ({ g, d: Math.abs(g.x - x) }))
     .sort((a, b) => a.d - b.d)
     .at(0)
-  return near && near.d < 60 ? { kind: "opening", name: near.g.name } : null
+  if (near && near.d < 60) return { kind: "opening", name: near.g.name }
+  const side = x < from.x ? "left" : "right"
+  return Math.abs(x - from.x) >= PULL && may.outs.has(side)
+    ? { kind: "out", out: side }
+    : null
 }

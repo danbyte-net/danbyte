@@ -10,6 +10,7 @@ import {
   nameBundle,
   openingOf,
   payload,
+  moveBundle,
   toAutomatic,
   toInside,
   toOpening,
@@ -70,6 +71,23 @@ describe("ways out", () => {
     expect(toWayOut(m, d, ["c1"], "left", 1).waysOut).toEqual({})
     expect(toAutomatic(m, d, ["c1"])).toEqual(start)
     expect(toWayOut(m, d, ["c1"], "left", null)).toEqual(start)
+  })
+
+  it("moves a whole bundle to the other side, with its name", () => {
+    const named = nameBundle(m, start, "left", 1, "Uplinks")
+    // One the reader may not view stays where it is.
+    const ids = ["c1", "c2", "c3"]
+    const d = moveBundle(m, named, "left", 1, "right")
+    expect(bundlesOf(m, d, "right")[0]).toMatchObject({
+      name: "Uplinks",
+      cables: ids,
+    })
+    expect(bundlesOf(m, d, "left").map((x) => [x.name, x.cables])).toEqual([
+      ["Uplinks", ["hidden-1"]],
+    ])
+    // One nobody made or named: its cables go, there is nothing to keep.
+    expect(moveBundle(m, start, "left", 1, "right").bundles).toEqual([])
+    expect(moveBundle(m, start, "left", 1, "left")).toBe(start)
   })
 
   it("leads it there without a bundle of its own", () => {

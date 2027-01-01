@@ -35,6 +35,7 @@ import {
   dropOnOpening,
   endsIn,
   fullOf,
+  moveBundle,
   nameBundle,
   openingOf,
   payload,
@@ -221,17 +222,19 @@ function ManagerEditor({
     (d: ManagerDraft, ids: readonly string[], to: Target) =>
       to.kind === "opening"
         ? dropOnOpening(m, d, ids, to.name)
-        : // The ones that already leave there keep their bundle.
-          toWayOut(
-            m,
-            d,
-            ids.filter((id) => {
-              const c = cables.get(id)
-              return !!c && wayOutOf(c, d) !== to.out
-            }),
-            to.out,
-            null
-          ),
+        : to.bundle
+          ? moveBundle(m, d, to.bundle.out, to.bundle.number, to.out)
+          : // The ones that already leave there keep their bundle.
+            toWayOut(
+              m,
+              d,
+              ids.filter((id) => {
+                const c = cables.get(id)
+                return !!c && wayOutOf(c, d) !== to.out
+              }),
+              to.out,
+              null
+            ),
     [m, cables]
   )
   const leaveBy = (out: WayOut, bundle: number | "new" | null) => {

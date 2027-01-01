@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 
 import { drawingOf, pathOf, targetAt } from "./manager-draw"
 import type { Target } from "./manager-draw"
-import { canLeave } from "./manager-edit"
+import { bundlesOf, canLeave, wayOutOf } from "./manager-edit"
 import type { ManagerCables, ManagerDraft, WayOut } from "./manager-edit"
 
 /** A press that moves less than this is a click (px). */
@@ -18,14 +18,18 @@ interface Drag {
   y: number
   moved: boolean
   add: boolean
-  id: string
+  /** What was taken: a cable, or a bundle by its strap. */
+  id: string | null
+  bundle?: { out: WayOut; number: number }
+  /** The way out of it. */
+  out: WayOut | ""
 }
 
 /**
  * The manager from its front with its cables as lines: from the port,
  * through an opening, along the manager and out. Press a cable to pick it,
- * drag it to another opening or out to a side: it goes there while the
- * pointer is still down.
+ * drag it to another opening or pull it to a side: it goes there while the
+ * pointer is still down. A strap takes its whole bundle.
  */
 export function ManagerView({
   m,
@@ -63,6 +67,7 @@ export function ManagerView({
   const [held, setHeld] = useState<{
     ids: readonly string[]
     to: Target | null
+    whole: boolean
   } | null>(null)
 
   // While a cable is dragged it is drawn where it would go.
@@ -115,23 +120,40 @@ export function ManagerView({
 
   const down = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return
+    const [x, y] = at(e)
+    const take = (d: Pick<Drag, "id" | "ids" | "bundle" | "out">) => {
+      const add = e.ctrlKey || e.metaKey || e.shiftKey
+      drag.current = { ...d, x, y, moved: false, add }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      e.preventDefault()
+    }
+    const strap = (e.target as Element).closest<SVGElement>("[data-strap]")
+    if (strap) {
+      const s = drawing.straps[Number(strap.dataset.strap)]
+      const ids = bundlesOf(m, draft, s.out).find(
+        (b) => b.number === s.bundle
+      )?.cables
+      if (ids)
+        take({
+          id: null,
+          ids,
+          bundle: { out: s.out, number: s.bundle },
+          out: s.out,
+        })
+      return
+    }
     const id = cableAt(e)
     if (!id) {
       if (picked.size) onPick(new Set())
       return
     }
-    if (faces.get(id)?.hidden) return
-    const [x, y] = at(e)
-    drag.current = {
+    const c = m.cables.find((v) => v.id === id)
+    if (!c || c.hidden) return
+    take({
       id,
       ids: picked.has(id) ? [...picked] : [id],
-      x,
-      y,
-      moved: false,
-      add: e.ctrlKey || e.metaKey || e.shiftKey,
-    }
-    e.currentTarget.setPointerCapture(e.pointerId)
-    e.preventDefault()
+      out: wayOutOf(c, draft),
+    })
   }
   const over = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = drag.current
@@ -144,11 +166,15 @@ export function ManagerView({
     const [x, y] = at(e)
     if (!d.moved && Math.hypot(x - d.x, y - d.y) < CLICK_PX) return
     d.moved = true
-    const to = targetAt(drawing, x, y, mayOf(d.ids))
+    const use = mayOf(d.ids)
+    const to = d.bundle
+      ? targetAt(drawing, x, y, { ...use, sides: new Set() }, d)
+      : targetAt(drawing, x, y, use, d)
+    if (to?.kind === "out" && d.bundle) to.bundle = d.bundle
     setHeld((was) =>
       was && JSON.stringify(was.to) === JSON.stringify(to)
         ? was
-        : { ids: d.ids, to }
+        : { ids: d.ids, to, whole: !!d.bundle }
     )
   }
   const up = () => {
@@ -161,7 +187,10 @@ export function ManagerView({
       return
     }
     const next = new Set(d.add ? picked : [])
-    if (picked.has(d.id)) next.delete(d.id)
+    if (d.ids.every((id) => picked.has(id)) && d.id === null)
+      for (const id of d.ids) next.delete(id)
+    else if (d.id === null) for (const id of d.ids) next.add(id)
+    else if (picked.has(d.id)) next.delete(d.id)
     else next.add(d.id)
     onPick(next)
   }
@@ -169,7 +198,9 @@ export function ManagerView({
   const lit = new Set(held ? held.ids : hot ? [hot] : picked)
   const dim = lit.size > 0
   const on = (to: Target) =>
-    held?.to && JSON.stringify(held.to) === JSON.stringify(to)
+    to.kind === "opening"
+      ? held?.to?.kind === "opening" && held.to.name === to.name
+      : held?.to?.kind === "out" && held.to.out === to.out
   // The lit ones over the others.
   const order = [...drawing.cables].sort(
     (a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id))
@@ -222,6 +253,23 @@ export function ManagerView({
           />
         )}
 
+        {(["top", "bottom"] as const).map(
+          (side) =>
+            m.openings.some((o) => o.side === side) &&
+            !m.cables.some((c) => c.ends.some((e) => e.side === side)) && (
+              <text
+                key={side}
+                x={width / 2}
+                y={side === "top" ? body.y - 14 : body.y + body.h + 22}
+                textAnchor="middle"
+                className="fill-muted-foreground text-xs"
+              >
+                {side === "top"
+                  ? "No cables from ports above"
+                  : "No cables from ports below"}
+              </text>
+            )
+        )}
         {drawing.zones.map((z) => {
           const rear = z.out === "rear"
           const open = !!may?.outs.has(z.out)
@@ -271,7 +319,9 @@ export function ManagerView({
               className={cn(
                 "fill-background stroke-zinc-400 dark:stroke-zinc-500",
                 pct > 100 && "fill-amber-500/40 stroke-amber-500",
-                may?.sides.has(g.side) && "fill-primary/30 stroke-primary",
+                !held?.whole &&
+                  may?.sides.has(g.side) &&
+                  "fill-primary/30 stroke-primary",
                 on(to) && "fill-primary"
               )}
             />
@@ -323,8 +373,19 @@ export function ManagerView({
           )
         })}
 
-        {drawing.straps.map((s) => (
-          <g key={`${s.out} ${s.bundle}`} className="pointer-events-none">
+        {drawing.straps.map((s, i) => (
+          <g
+            key={`${s.out} ${s.bundle}`}
+            data-strap={i}
+            className={readOnly ? "cursor-pointer" : "cursor-grab"}
+          >
+            <rect
+              x={s.x - 12}
+              y={s.y0 - 6}
+              width={24}
+              height={s.y1 - s.y0 + 12}
+              fill="transparent"
+            />
             <rect
               x={s.x - 3}
               y={s.y0 - 2}
