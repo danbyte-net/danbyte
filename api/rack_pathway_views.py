@@ -108,7 +108,7 @@ class RackPathwayViewSet(TenantScopedViewSet):
         "rack", "rack_type", "accessory_type", "device__device_type")
     serializer_class = RackPathwaySerializer
     pagination_class = StandardPagination
-    rbac_action_map = {"resolved": "view", "pin": "add"}
+    rbac_action_map = {"resolved": "view", "pin": "add", "cables": "view"}
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -199,6 +199,42 @@ class RackPathwayViewSet(TenantScopedViewSet):
             "frame": fr.frame, "kit": _ref(fr.kit), "units": [fr.start, fr.top_unit],
             "fill_limit_pct": rp.DEFAULT_FILL_PCT, "items": docs,
         })
+
+    @extend_schema(
+        methods=["GET"], responses=OpenApiTypes.OBJECT,
+        summary="The cables in a horizontal cable manager",
+        description="Its openings, the ways out, the cables through it with where each goes in "
+        "and leaves, and the bundles. `opening` is null where the cable takes `auto_opening`.",
+    )
+    @extend_schema(
+        methods=["PUT"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+        summary="Arrange the cables in a horizontal cable manager",
+        description="`{openings?: {cable: {A?: opening, B?: opening}}, ways_out?: {cable: left | "
+        "right | rear}, bundles?: [{id?, name?, way_out, cables: [id]}], version?}`. A part left "
+        "out stays as it is. What is not in a part given goes back to automatic. A `version` "
+        "from an older read is a 409.",
+    )
+    @action(detail=True, methods=["get", "put"])
+    def cables(self, request, pk=None):
+        from auth_api import rbac
+
+        from . import manager_cables
+
+        row = self.get_object()
+        tenant = self._tenant_or_403()
+        if not rbac.has_action(request.user, tenant, "cableway", "view"):
+            raise PermissionDenied("You may not view cable routes.")
+        if request.method == "PUT":
+            if not rbac.can_act_on(request.user, tenant, "rackpathway", "change", row):
+                raise PermissionDenied("You may not change this cable manager.")
+            try:
+                manager_cables.write(row, request.data, request.user, tenant)
+            except manager_cables.Changed:
+                return Response(
+                    {"detail": "This cable manager was changed since you opened it."},
+                    status=status.HTTP_409_CONFLICT)
+            row = self.get_object()
+        return Response(manager_cables.data(row, request.user, tenant))
 
     def _devices(self, rack, items, tenant) -> dict[str, list]:
         """The 0U devices in each of the rack's channel rows, as far as the

@@ -465,6 +465,9 @@ def ways_geo(racks, user, tenant) -> dict:
     if not rows:
         return {}
     terms = _cable_ends(shown)
+    from .manager_cables import drawn
+
+    chosen = drawn(rack_ids)
     out: dict = {}
     for w in rows:
         c = w.cable
@@ -475,7 +478,8 @@ def ways_geo(racks, user, tenant) -> dict:
             "outer_diameter_mm": outer_diameter(c),
             "end": w.end, "state": w.state, "source": w.source, "exit": w.exit,
             "hops": [{"key": h.get("key"), "kind": h.get("kind"), "enter_u": h.get("enter_u"),
-                      "leave_u": h.get("leave_u")} for h in w.hops or []],
+                      "leave_u": h.get("leave_u"),
+                      **chosen.get((h.get("pathway"), str(c.pk)), {})} for h in w.hops or []],
             "length_mm": w.length_mm, "ends": ends,
         })
     return out

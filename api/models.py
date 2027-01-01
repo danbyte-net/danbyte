@@ -7839,6 +7839,11 @@ class RackPathway(TimestampedModel):
         max_length=5, choices=PATHWAY_WAY_OUT_CHOICES, blank=True, default="", db_default="",
         help_text="The side cables leave a horizontal manager by; rear: through its brush.",
     )
+    arrangement = models.JSONField(
+        null=True, blank=True,
+        help_text="What was chosen for the cables in a horizontal manager "
+                  "(api.manager_cables); null: all automatic.",
+    )
     accessory_type = models.ForeignKey(
         AccessoryType, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
         help_text="The cable manager model it is.",

@@ -207,6 +207,14 @@ def rack_ends(cable) -> dict:
         e = end_of(t, kind, port, d, ctx.rack, ctx.items, ctx.geo)
         if e is not None:
             ctx.ends[t.end].append(e)
+    # A way out chosen for this cable goes before the manager's own.
+    from .manager_cables import hand_ways_out
+
+    hand = hand_ways_out(cable.pk, list(out))
+    for ctx in out.values() if hand else ():
+        for it in ctx.items:
+            if it["id"] in hand:
+                it["way_out"] = hand[it["id"]]
     return {k: v for k, v in out.items() if v.ends["A"] or v.ends["B"]}
 
 
@@ -727,6 +735,12 @@ def way_diameter_mm(cable) -> float:
 def _usable_mm2(item: dict) -> float | None:
     """What a manager or an entry holds at its fill limit; None for one with
     no place in the rack (its kit no longer has it)."""
+    size = inner_mm(item)
+    return max(size[0] * size[1], 1) * max(item["fill_limit_pct"], 1) / 100 if size else None
+
+
+def inner_mm(item: dict) -> tuple[float, float] | None:
+    """The inside of a manager or an entry: across and deep."""
     g = item["geo"]
     if not g:
         return None
@@ -738,7 +752,7 @@ def _usable_mm2(item: dict) -> float | None:
         w = item["inner_w_mm"] if item["inner_w_mm"] is not None else max(1, across - wall)
         d = (item["inner_d_mm"] if item["inner_d_mm"] is not None
              else max(1, g["y1"] - g["y0"] - wall))
-    return max(w * d, 1) * max(item["fill_limit_pct"], 1) / 100
+    return w, d
 
 
 def load_by_pathway(rack, items, cable_ids) -> dict[str, dict]:
