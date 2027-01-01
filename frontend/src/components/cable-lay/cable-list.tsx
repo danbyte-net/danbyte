@@ -170,7 +170,7 @@ const CableRow = memo(function CableRow({
       )}
       <span
         aria-hidden
-        className="h-1 w-4 shrink-0 rounded-sm"
+        className="h-1.5 w-4 shrink-0 rounded-sm dark:ring-1 dark:ring-white/40"
         style={{ background: cable.color }}
       />
       {cable.hidden ? (

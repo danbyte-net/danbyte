@@ -12,7 +12,7 @@ const SIDE_PX = 24
 const GRIP_PX = 18
 const FLOOR_PX = 6
 /** The drawing is no higher than this, for a narrow tray (px). */
-const MOST_PX = 250
+const MOST_PX = 210
 /** A pile over the side is drawn this far (part of the side). */
 const OVER = 0.3
 /** A press that moves less than this is a click (px). */
@@ -95,7 +95,12 @@ export function SectionView({
   const scale = Math.min((room - 2 * SIDE_PX) / width, MOST_PX / height)
   const wide = width * scale
   const left = (room - wide) / 2
-  const top = GRIP_PX + height * OVER * scale
+  // Room over the side for a pile that needs it.
+  const pile = Math.max(
+    ...sections.flatMap((s) => s.cables.map((c) => c.y + c.r)),
+    height
+  )
+  const top = GRIP_PX + 4 + Math.min(pile - height, height * OVER) * scale
   const floor = top + height * scale
   const high = floor + FLOOR_PX
 
@@ -520,7 +525,7 @@ const SectionCables = memo(function SectionCables({
             fillOpacity={faded.has(c.id) ? 0.25 : 1}
             strokeWidth={on ? 3 : 1}
             className={cn(
-              on ? "stroke-foreground" : "stroke-black/35 dark:stroke-white/35",
+              on ? "stroke-foreground" : "stroke-black/35 dark:stroke-white/60",
               movable && !face?.hidden && "cursor-grab"
             )}
           />

@@ -171,6 +171,7 @@ export function LaneFields({
           label="New cables with the tag"
           value={lane.tag ?? null}
           noneLabel="No tag"
+          placeholder="No tag"
           options={(tags.data?.results ?? []).map((t) => ({
             value: String(t.id),
             label: t.name,
