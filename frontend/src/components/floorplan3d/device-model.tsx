@@ -10,7 +10,7 @@ import { ledsKey, prefersReducedMotion } from "@/lib/led-state"
 import type { DeviceLeds } from "@/lib/led-state"
 import { coversKey } from "@/lib/port-covers"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
-import { useStacksMode } from "@/lib/stacks-pref"
+import { useDrawnStacksMode } from "@/lib/cables-off"
 
 import { disposeSerials, isBayLabel, upInModel } from "./bay-label"
 import { readEmbedded } from "./read-embedded"
@@ -720,7 +720,7 @@ export function ModelOverlays({
         : undefined,
     [linkStore, deviceId]
   )
-  const stacksMode = useStacksMode()
+  const stacksMode = useDrawnStacksMode()
   return (
     <>
       {showPlugs && leds?.plugs?.length ? (

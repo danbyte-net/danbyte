@@ -10,6 +10,7 @@ import { useFrame, useThree } from "@react-three/fiber"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
+import { useCablesOff } from "@/lib/cables-off"
 import type { CordEnd, CordEndStore, Vec3 } from "@/lib/cord-run"
 import { fibreColor, recolourChannel } from "@/lib/fibre-colours"
 import type { RecolourChannel } from "@/lib/fibre-colours"
@@ -677,6 +678,13 @@ export function PortPlugs({
     // `readyKey` stands for `entries`.
     [shown, shownAt, readyKey]
   )
+  // With the cables off only what stays in a port without one is drawn; the
+  // cords still say where they start, for a traced cable.
+  const cablesOff = useCablesOff()
+  const drawnSeats = useMemo(
+    () => (cablesOff ? seats.filter((s) => s.role !== "cord") : seats),
+    [seats, cablesOff]
+  )
   // In a rack's own view: the ports whose cord is faded.
   const fade = useContext(CordFadeContext)
   const fadedKey = useSyncExternalStore(
@@ -696,7 +704,7 @@ export function PortPlugs({
       { url: string; look: PlugLook; part: string | null; at: Seat[] }
     >()
     const faded = new Set(fadedKey ? fadedKey.split("\u0000") : [])
-    for (const s of seats) {
+    for (const s of drawnSeats) {
       const look: PlugLook = ghost
         ? solid?.has(s.plug.name)
           ? "solid"
@@ -712,18 +720,18 @@ export function PortPlugs({
     }
     return [...out.entries()]
     // `solidKey` stands for `solid`.
-  }, [seats, partFor, ghost, solidKey, fadedKey])
+  }, [drawnSeats, partFor, ghost, solidKey, fadedKey])
 
   // Each port's part front, for the markers' washes.
   const fronts = useMemo(() => {
-    const raw = partFronts(list, anchors, seats, (url) => {
+    const raw = partFronts(list, anchors, drawnSeats, (url) => {
       const e = entries.get(url)
       return e?.status === "ready" ? e.box : null
     })
     for (const [k, v] of raw) raw.set(k, v * scale)
     return raw
     // `readyKey` stands for `entries`.
-  }, [list, anchors, seats, readyKey, scale])
+  }, [list, anchors, drawnSeats, readyKey, scale])
   useEffect(() => {
     overlay?.setFronts(fronts, ghost)
   }, [overlay, fronts, ghost])

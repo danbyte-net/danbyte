@@ -45,7 +45,7 @@ import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { DeviceLeds } from "@/lib/led-state"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { stackModeLeds } from "@/lib/stacks"
-import { useStacksMode } from "@/lib/stacks-pref"
+import { useDrawnStacksMode } from "@/lib/cables-off"
 import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import { RackCableWays } from "./cable-ways-3d"
 import { pathwayFills } from "./way-geometry"
@@ -484,7 +484,7 @@ export function RackMesh({
     roomLeds === undefined
   )
   // As the viewer's Stacks choice draws them (lib/stacks).
-  const stacksMode = useStacksMode()
+  const stacksMode = useDrawnStacksMode()
   const rawLeds = roomLeds ?? ownLeds
   const leds = useMemo(
     () => stackModeLeds(rawLeds, stacksMode),

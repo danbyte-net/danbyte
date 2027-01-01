@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 import { useCableWaysMode } from "@/lib/cable-ways-pref"
 import type { CableWaysMode } from "@/lib/cable-ways-pref"
+import { useCablesOff } from "@/lib/cables-off"
 import { effectivePluggables, usePluggablesMode } from "@/lib/pluggables-pref"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
 
@@ -42,8 +43,10 @@ export function useDrawnPluggables(): PluggablesMode {
 }
 
 /** The same for the cables in a rack: Cables in racks, ghosted while Ports is
- * on. */
+ * on and hidden while the room's cables are off. */
 export function useDrawnCableWays(): CableWaysMode {
   const mode = useCableWaysMode()
-  return usePortsOutlined() && mode === "show" ? "ghost" : mode
+  const ports = usePortsOutlined()
+  if (useCablesOff()) return "hide"
+  return ports && mode === "show" ? "ghost" : mode
 }

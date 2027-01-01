@@ -102,6 +102,7 @@ import { RackMesh } from "./rack-mesh"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
 import { useDeviceLedsPayload } from "@/lib/use-device-leds"
 import { stackCableIds, stackOf } from "@/lib/stacks"
+import { CablesOffContext } from "@/lib/cables-off"
 import { useStacksMode } from "@/lib/stacks-pref"
 import type { Sel, ShellMode } from "./rack-mesh"
 import { RackHud } from "./rack-hud"
@@ -1457,7 +1458,11 @@ export default function FloorScene3D({
           setFocusOn(false)
         }}
       >
-        <RoomContexts stacks={stackScene} ways={waysScene}>
+        <RoomContexts
+          stacks={stackScene}
+          ways={waysScene}
+          cablesOff={!showCables}
+        >
           <ExplodeDriver store={explodeStore} />
           <Room
             scene={data}
@@ -1878,7 +1883,10 @@ export default function FloorScene3D({
           )}
           <WayTraceParts plan={data.plan} tiles={data.tiles} />
           <TraceHighlight />
-          <StackCables stacks={roomStacks} mode={stacksMode} />
+          <StackCables
+            stacks={roomStacks}
+            mode={showCables ? stacksMode : "hide"}
+          />
         </RoomContexts>
       </Stage>
       {readableNames && (
@@ -2505,17 +2513,21 @@ function cameraViewsStamp(views: readonly CameraView[]): string {
 function RoomContexts({
   stacks,
   ways,
+  cablesOff,
   children,
 }: {
   stacks: StackScene
   ways: CableWaysScene
+  cablesOff: boolean
   children: ReactNode
 }) {
   return (
     <StackSceneContext.Provider value={stacks}>
-      <CableStores ways={ways} fade={ways.loops != null}>
-        {children}
-      </CableStores>
+      <CablesOffContext.Provider value={cablesOff}>
+        <CableStores ways={ways} fade={ways.loops != null}>
+          {children}
+        </CableStores>
+      </CablesOffContext.Provider>
     </StackSceneContext.Provider>
   )
 }

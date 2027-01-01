@@ -245,7 +245,7 @@ describe("each setting saves its own key", () => {
     ["Racks", "Icons at the names", true, "icon_tiles"],
     ["Racks", "U numbers", false, "show_3d_u"],
     ["Racks", "Airflow", false, "show_3d_airflow"],
-    ["Cables", "Cables", false, "show_3d_cables"],
+    ["Cables", "Cables", true, "show_3d_cables"],
     ["Room", "Walls", true, "show_3d_walls"],
     ["Room", "Ceiling", false, "show_3d_ceiling"],
     ["Room", "Lift raised floor", false, "show_3d_floor_peek"],
@@ -324,8 +324,6 @@ describe("each setting saves its own key", () => {
     toggle("Blank panels")
     choose("Pluggables", "Ghost")
     go("Cables")
-    toggle("Cables")
-    save.mockClear()
     choose("Shape", "Straight")
     choose("Cables in racks", "Hide")
     choose("Stack cables", "Ghost")
@@ -369,15 +367,18 @@ describe("rows that wait for another", () => {
     expect(isGrey("switch", "Bundle parallel runs")).toBe(false)
   })
 
-  it("thickness and Draw as, but not the cables in racks", () => {
+  it("everything about cables, on the cables", () => {
     open(true)
     go("Cables")
+    toggle("Cables")
     const thumb = () => screen.getByRole("slider", { name: "Thickness" })
     expect(thumb().hasAttribute("data-disabled")).toBe(true)
     expect(thumb().getAttribute("aria-valuetext")).toBe("Real size")
     expect(isGrey("combobox", "Draw as")).toBe(true)
-    expect(isGrey("combobox", "Cables in racks")).toBe(false)
+    expect(isGrey("combobox", "Cables in racks")).toBe(true)
+    expect(isGrey("combobox", "Stack cables")).toBe(true)
     toggle("Cables")
+    expect(isGrey("combobox", "Cables in racks")).toBe(false)
     expect(thumb().hasAttribute("data-disabled")).toBe(false)
     expect(isGrey("combobox", "Draw as")).toBe(false)
   })
@@ -385,6 +386,7 @@ describe("rows that wait for another", () => {
   it("Shape, on the cables and on the quality the room is drawn at", async () => {
     open(true)
     go("Cables")
+    toggle("Cables")
     expect(isGrey("combobox", "Shape")).toBe(true)
     toggle("Cables")
     expect(isGrey("combobox", "Shape")).toBe(false)

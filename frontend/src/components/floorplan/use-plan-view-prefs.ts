@@ -119,7 +119,7 @@ export function readViewPrefs(state: Record<string, unknown>): ViewPrefs {
     show_3d_names_scope:
       (state.show_3d_names_scope as "all" | "selected" | undefined) ?? "all",
     show_3d_names_edge: on("show_3d_names_edge", false),
-    show_3d_cables: on("show_3d_cables", false),
+    show_3d_cables: on("show_3d_cables", true),
     show_3d_airflow: on("show_3d_airflow", false),
     show_3d_floor_peek: on("show_3d_floor_peek", false),
     // On by default: a wall or a text someone placed must show up without

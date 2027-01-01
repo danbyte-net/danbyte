@@ -644,10 +644,10 @@ function Cables3D({ prefs }: TabProps) {
         onChange={prefs.setCableLook}
       />
       <DisplayDivider />
-      {/* Not greyed with Cables off: the racks draw these on their own. */}
       <DisplaySelect
         label="Cables in racks"
-        info="Cables with a route in the rack. They show with Cables off too."
+        info="Cables with a route in the rack."
+        disabled={needsCables}
         value={ways}
         options={CABLE_WAYS_MODES.map((m) => ({
           value: m,
@@ -657,6 +657,7 @@ function Cables3D({ prefs }: TabProps) {
       />
       <DisplaySelect
         label="Stack cables"
+        disabled={needsCables}
         value={stacks}
         options={STACKS_MODES.map((m) => ({
           value: m,
