@@ -211,6 +211,8 @@ class _EveryType(_Undo):
             "api.antenna": ("antennas", port, desc),
             "api.cabletype": ("cable-types", {**named, "medium": "cat6a", "parts": [
                 {"part_number": "A-1", "length": "1"}]}, rename),
+            "api.traytype": ("tray-types", {**named, "width_mm": 300, "lanes": [
+                {"name": "Power", "takes": ["power"]}]}, rename),
             "api.antennatemplate": ("antenna-templates", tpl, rename),
             "api.application": ("applications", named, desc),
             "api.applicationflow": ("application-flows", {

@@ -331,6 +331,7 @@ GROUPS: dict[str, tuple[Part, ...]] = {
              find=("name", "model")),
         Part("moduletype", "Module type", "/module-types/{id}", name=_named),
         Part("cabletype", "Cable type", "/cable-types/{id}", name=_named),
+        Part("traytype", "Tray type", "/tray-types/{id}", name=_named),
     ),
 }
 
