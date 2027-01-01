@@ -178,6 +178,8 @@ import { Route as CabinetTypesNewRouteImport } from './routes/cabinet-types.new'
 import { Route as CabinetsIndexRouteImport } from './routes/cabinets.index'
 import { Route as CabinetsIdRouteImport } from './routes/cabinets.$id'
 import { Route as CabinetsNewRouteImport } from './routes/cabinets.new'
+import { Route as CableTraysIndexRouteImport } from './routes/cable-trays.index'
+import { Route as CableTraysIdRouteImport } from './routes/cable-trays.$id'
 import { Route as CableTypesIndexRouteImport } from './routes/cable-types.index'
 import { Route as CableTypesIdRouteImport } from './routes/cable-types.$id'
 import { Route as CableTypesNewRouteImport } from './routes/cable-types.new'
@@ -521,6 +523,9 @@ import { Route as TenantsIdRouteImport } from './routes/tenants.$id'
 import { Route as TenantsNewRouteImport } from './routes/tenants.new'
 import { Route as TopologyIndexRouteImport } from './routes/topology.index'
 import { Route as TopologyMapRouteImport } from './routes/topology.map'
+import { Route as TrayTypesIndexRouteImport } from './routes/tray-types.index'
+import { Route as TrayTypesIdRouteImport } from './routes/tray-types.$id'
+import { Route as TrayTypesNewRouteImport } from './routes/tray-types.new'
 import { Route as TunnelGroupsIndexRouteImport } from './routes/tunnel-groups.index'
 import { Route as TunnelGroupsIdRouteImport } from './routes/tunnel-groups.$id'
 import { Route as TunnelGroupsNewRouteImport } from './routes/tunnel-groups.new'
@@ -589,6 +594,7 @@ import { Route as BlueprintsIdEditRouteImport } from './routes/blueprints.$id_.e
 import { Route as CabinetRolesIdEditRouteImport } from './routes/cabinet-roles.$id_.edit'
 import { Route as CabinetTypesIdEditRouteImport } from './routes/cabinet-types.$id_.edit'
 import { Route as CabinetsIdEditRouteImport } from './routes/cabinets.$id_.edit'
+import { Route as CableTraysIdEditRouteImport } from './routes/cable-trays.$id_.edit'
 import { Route as CableTypesIdEditRouteImport } from './routes/cable-types.$id_.edit'
 import { Route as CablesIdEditRouteImport } from './routes/cables.$id_.edit'
 import { Route as ChannelsIdEditRouteImport } from './routes/channels.$id_.edit'
@@ -688,6 +694,7 @@ import { Route as SupportContractsIdEditRouteImport } from './routes/support-con
 import { Route as TagRulesIdEditRouteImport } from './routes/tag-rules.$id_.edit'
 import { Route as TagsIdEditRouteImport } from './routes/tags.$id_.edit'
 import { Route as TenantsIdEditRouteImport } from './routes/tenants.$id_.edit'
+import { Route as TrayTypesIdEditRouteImport } from './routes/tray-types.$id_.edit'
 import { Route as TunnelGroupsIdEditRouteImport } from './routes/tunnel-groups.$id_.edit'
 import { Route as TunnelsIdEditRouteImport } from './routes/tunnels.$id_.edit'
 import { Route as UsersIdEditRouteImport } from './routes/users.$id_.edit'
@@ -1556,6 +1563,16 @@ const CabinetsIdRoute = CabinetsIdRouteImport.update({
 const CabinetsNewRoute = CabinetsNewRouteImport.update({
   id: '/cabinets/new',
   path: '/cabinets/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTraysIndexRoute = CableTraysIndexRouteImport.update({
+  id: '/cable-trays/',
+  path: '/cable-trays/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTraysIdRoute = CableTraysIdRouteImport.update({
+  id: '/cable-trays/$id',
+  path: '/cable-trays/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CableTypesIndexRoute = CableTypesIndexRouteImport.update({
@@ -3275,6 +3292,21 @@ const TopologyMapRoute = TopologyMapRouteImport.update({
   path: '/map',
   getParentRoute: () => TopologyRoute,
 } as any)
+const TrayTypesIndexRoute = TrayTypesIndexRouteImport.update({
+  id: '/tray-types/',
+  path: '/tray-types/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrayTypesIdRoute = TrayTypesIdRouteImport.update({
+  id: '/tray-types/$id',
+  path: '/tray-types/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrayTypesNewRoute = TrayTypesNewRouteImport.update({
+  id: '/tray-types/new',
+  path: '/tray-types/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TunnelGroupsIndexRoute = TunnelGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3614,6 +3646,11 @@ const CabinetTypesIdEditRoute = CabinetTypesIdEditRouteImport.update({
 const CabinetsIdEditRoute = CabinetsIdEditRouteImport.update({
   id: '/cabinets/$id_/edit',
   path: '/cabinets/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableTraysIdEditRoute = CableTraysIdEditRouteImport.update({
+  id: '/cable-trays/$id_/edit',
+  path: '/cable-trays/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CableTypesIdEditRoute = CableTypesIdEditRouteImport.update({
@@ -4113,6 +4150,11 @@ const TenantsIdEditRoute = TenantsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => TenantsRoute,
 } as any)
+const TrayTypesIdEditRoute = TrayTypesIdEditRouteImport.update({
+  id: '/tray-types/$id_/edit',
+  path: '/tray-types/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TunnelGroupsIdEditRoute = TunnelGroupsIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -4389,6 +4431,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-trays/$id': typeof CableTraysIdRoute
   '/cable-types/$id': typeof CableTypesIdRoute
   '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
@@ -4623,6 +4666,8 @@ export interface FileRoutesByFullPath {
   '/tenants/$id': typeof TenantsIdRoute
   '/tenants/new': typeof TenantsNewRoute
   '/topology/map': typeof TopologyMapRoute
+  '/tray-types/$id': typeof TrayTypesIdRoute
+  '/tray-types/new': typeof TrayTypesNewRoute
   '/tunnel-groups/$id': typeof TunnelGroupsIdRoute
   '/tunnel-groups/new': typeof TunnelGroupsNewRoute
   '/tunnels/$id': typeof TunnelsIdRoute
@@ -4670,6 +4715,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-trays/': typeof CableTraysIndexRoute
   '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
   '/catalyst/': typeof CatalystIndexRoute
@@ -4779,6 +4825,7 @@ export interface FileRoutesByFullPath {
   '/tags/': typeof TagsIndexRoute
   '/tenants/': typeof TenantsIndexRoute
   '/topology/': typeof TopologyIndexRoute
+  '/tray-types/': typeof TrayTypesIndexRoute
   '/tunnel-groups/': typeof TunnelGroupsIndexRoute
   '/tunnels/': typeof TunnelsIndexRoute
   '/users/': typeof UsersIndexRoute
@@ -4816,6 +4863,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
+  '/cable-trays/$id/edit': typeof CableTraysIdEditRoute
   '/cable-types/$id/edit': typeof CableTypesIdEditRoute
   '/cables/$id/edit': typeof CablesIdEditRoute
   '/channels/$id/edit': typeof ChannelsIdEditRoute
@@ -4913,6 +4961,7 @@ export interface FileRoutesByFullPath {
   '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
+  '/tray-types/$id/edit': typeof TrayTypesIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
   '/tunnels/$id/edit': typeof TunnelsIdEditRoute
   '/users/$id/edit': typeof UsersIdEditRoute
@@ -5006,6 +5055,7 @@ export interface FileRoutesByTo {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-trays/$id': typeof CableTraysIdRoute
   '/cable-types/$id': typeof CableTypesIdRoute
   '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
@@ -5240,6 +5290,8 @@ export interface FileRoutesByTo {
   '/tenants/$id': typeof TenantsIdRoute
   '/tenants/new': typeof TenantsNewRoute
   '/topology/map': typeof TopologyMapRoute
+  '/tray-types/$id': typeof TrayTypesIdRoute
+  '/tray-types/new': typeof TrayTypesNewRoute
   '/tunnel-groups/$id': typeof TunnelGroupsIdRoute
   '/tunnel-groups/new': typeof TunnelGroupsNewRoute
   '/tunnels/$id': typeof TunnelsIdRoute
@@ -5287,6 +5339,7 @@ export interface FileRoutesByTo {
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
+  '/cable-trays': typeof CableTraysIndexRoute
   '/cable-types': typeof CableTypesIndexRoute
   '/cables': typeof CablesIndexRoute
   '/catalyst': typeof CatalystIndexRoute
@@ -5396,6 +5449,7 @@ export interface FileRoutesByTo {
   '/tags': typeof TagsIndexRoute
   '/tenants': typeof TenantsIndexRoute
   '/topology': typeof TopologyIndexRoute
+  '/tray-types': typeof TrayTypesIndexRoute
   '/tunnel-groups': typeof TunnelGroupsIndexRoute
   '/tunnels': typeof TunnelsIndexRoute
   '/users': typeof UsersIndexRoute
@@ -5433,6 +5487,7 @@ export interface FileRoutesByTo {
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
+  '/cable-trays/$id/edit': typeof CableTraysIdEditRoute
   '/cable-types/$id/edit': typeof CableTypesIdEditRoute
   '/cables/$id/edit': typeof CablesIdEditRoute
   '/channels/$id/edit': typeof ChannelsIdEditRoute
@@ -5530,6 +5585,7 @@ export interface FileRoutesByTo {
   '/tag-rules/$id/edit': typeof TagRulesIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
   '/tenants/$id/edit': typeof TenantsIdEditRoute
+  '/tray-types/$id/edit': typeof TrayTypesIdEditRoute
   '/tunnel-groups/$id/edit': typeof TunnelGroupsIdEditRoute
   '/tunnels/$id/edit': typeof TunnelsIdEditRoute
   '/users/$id/edit': typeof UsersIdEditRoute
@@ -5711,6 +5767,7 @@ export interface FileRoutesById {
   '/cabinet-types/new': typeof CabinetTypesNewRoute
   '/cabinets/$id': typeof CabinetsIdRoute
   '/cabinets/new': typeof CabinetsNewRoute
+  '/cable-trays/$id': typeof CableTraysIdRoute
   '/cable-types/$id': typeof CableTypesIdRoute
   '/cable-types/new': typeof CableTypesNewRoute
   '/cables/$id': typeof CablesIdRoute
@@ -5945,6 +6002,8 @@ export interface FileRoutesById {
   '/tenants/$id': typeof TenantsIdRoute
   '/tenants/new': typeof TenantsNewRoute
   '/topology/map': typeof TopologyMapRoute
+  '/tray-types/$id': typeof TrayTypesIdRoute
+  '/tray-types/new': typeof TrayTypesNewRoute
   '/tunnel-groups/$id': typeof TunnelGroupsIdRoute
   '/tunnel-groups/new': typeof TunnelGroupsNewRoute
   '/tunnels/$id': typeof TunnelsIdRoute
@@ -5992,6 +6051,7 @@ export interface FileRoutesById {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-trays/': typeof CableTraysIndexRoute
   '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
   '/catalyst/': typeof CatalystIndexRoute
@@ -6101,6 +6161,7 @@ export interface FileRoutesById {
   '/tags/': typeof TagsIndexRoute
   '/tenants/': typeof TenantsIndexRoute
   '/topology/': typeof TopologyIndexRoute
+  '/tray-types/': typeof TrayTypesIndexRoute
   '/tunnel-groups/': typeof TunnelGroupsIndexRoute
   '/tunnels/': typeof TunnelsIndexRoute
   '/users/': typeof UsersIndexRoute
@@ -6138,6 +6199,7 @@ export interface FileRoutesById {
   '/cabinet-roles/$id_/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id_/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id_/edit': typeof CabinetsIdEditRoute
+  '/cable-trays/$id_/edit': typeof CableTraysIdEditRoute
   '/cable-types/$id_/edit': typeof CableTypesIdEditRoute
   '/cables/$id_/edit': typeof CablesIdEditRoute
   '/channels/$id_/edit': typeof ChannelsIdEditRoute
@@ -6235,6 +6297,7 @@ export interface FileRoutesById {
   '/tag-rules/$id_/edit': typeof TagRulesIdEditRoute
   '/tags/$id_/edit': typeof TagsIdEditRoute
   '/tenants/$id_/edit': typeof TenantsIdEditRoute
+  '/tray-types/$id_/edit': typeof TrayTypesIdEditRoute
   '/tunnel-groups/$id_/edit': typeof TunnelGroupsIdEditRoute
   '/tunnels/$id_/edit': typeof TunnelsIdEditRoute
   '/users/$id_/edit': typeof UsersIdEditRoute
@@ -6417,6 +6480,7 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-trays/$id'
     | '/cable-types/$id'
     | '/cable-types/new'
     | '/cables/$id'
@@ -6651,6 +6715,8 @@ export interface FileRouteTypes {
     | '/tenants/$id'
     | '/tenants/new'
     | '/topology/map'
+    | '/tray-types/$id'
+    | '/tray-types/new'
     | '/tunnel-groups/$id'
     | '/tunnel-groups/new'
     | '/tunnels/$id'
@@ -6698,6 +6764,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-trays/'
     | '/cable-types/'
     | '/cables/'
     | '/catalyst/'
@@ -6807,6 +6874,7 @@ export interface FileRouteTypes {
     | '/tags/'
     | '/tenants/'
     | '/topology/'
+    | '/tray-types/'
     | '/tunnel-groups/'
     | '/tunnels/'
     | '/users/'
@@ -6844,6 +6912,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
+    | '/cable-trays/$id/edit'
     | '/cable-types/$id/edit'
     | '/cables/$id/edit'
     | '/channels/$id/edit'
@@ -6941,6 +7010,7 @@ export interface FileRouteTypes {
     | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
+    | '/tray-types/$id/edit'
     | '/tunnel-groups/$id/edit'
     | '/tunnels/$id/edit'
     | '/users/$id/edit'
@@ -7034,6 +7104,7 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-trays/$id'
     | '/cable-types/$id'
     | '/cable-types/new'
     | '/cables/$id'
@@ -7268,6 +7339,8 @@ export interface FileRouteTypes {
     | '/tenants/$id'
     | '/tenants/new'
     | '/topology/map'
+    | '/tray-types/$id'
+    | '/tray-types/new'
     | '/tunnel-groups/$id'
     | '/tunnel-groups/new'
     | '/tunnels/$id'
@@ -7315,6 +7388,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
+    | '/cable-trays'
     | '/cable-types'
     | '/cables'
     | '/catalyst'
@@ -7424,6 +7498,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tenants'
     | '/topology'
+    | '/tray-types'
     | '/tunnel-groups'
     | '/tunnels'
     | '/users'
@@ -7461,6 +7536,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
+    | '/cable-trays/$id/edit'
     | '/cable-types/$id/edit'
     | '/cables/$id/edit'
     | '/channels/$id/edit'
@@ -7558,6 +7634,7 @@ export interface FileRouteTypes {
     | '/tag-rules/$id/edit'
     | '/tags/$id/edit'
     | '/tenants/$id/edit'
+    | '/tray-types/$id/edit'
     | '/tunnel-groups/$id/edit'
     | '/tunnels/$id/edit'
     | '/users/$id/edit'
@@ -7738,6 +7815,7 @@ export interface FileRouteTypes {
     | '/cabinet-types/new'
     | '/cabinets/$id'
     | '/cabinets/new'
+    | '/cable-trays/$id'
     | '/cable-types/$id'
     | '/cable-types/new'
     | '/cables/$id'
@@ -7972,6 +8050,8 @@ export interface FileRouteTypes {
     | '/tenants/$id'
     | '/tenants/new'
     | '/topology/map'
+    | '/tray-types/$id'
+    | '/tray-types/new'
     | '/tunnel-groups/$id'
     | '/tunnel-groups/new'
     | '/tunnels/$id'
@@ -8019,6 +8099,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-trays/'
     | '/cable-types/'
     | '/cables/'
     | '/catalyst/'
@@ -8128,6 +8209,7 @@ export interface FileRouteTypes {
     | '/tags/'
     | '/tenants/'
     | '/topology/'
+    | '/tray-types/'
     | '/tunnel-groups/'
     | '/tunnels/'
     | '/users/'
@@ -8165,6 +8247,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/$id_/edit'
     | '/cabinet-types/$id_/edit'
     | '/cabinets/$id_/edit'
+    | '/cable-trays/$id_/edit'
     | '/cable-types/$id_/edit'
     | '/cables/$id_/edit'
     | '/channels/$id_/edit'
@@ -8262,6 +8345,7 @@ export interface FileRouteTypes {
     | '/tag-rules/$id_/edit'
     | '/tags/$id_/edit'
     | '/tenants/$id_/edit'
+    | '/tray-types/$id_/edit'
     | '/tunnel-groups/$id_/edit'
     | '/tunnels/$id_/edit'
     | '/users/$id_/edit'
@@ -8426,6 +8510,7 @@ export interface RootRouteChildren {
   CabinetTypesNewRoute: typeof CabinetTypesNewRoute
   CabinetsIdRoute: typeof CabinetsIdRoute
   CabinetsNewRoute: typeof CabinetsNewRoute
+  CableTraysIdRoute: typeof CableTraysIdRoute
   CableTypesIdRoute: typeof CableTypesIdRoute
   CableTypesNewRoute: typeof CableTypesNewRoute
   CatalystIdRoute: typeof CatalystIdRoute
@@ -8491,6 +8576,8 @@ export interface RootRouteChildren {
   TagRulesIdRoute: typeof TagRulesIdRoute
   TagRulesNewRoute: typeof TagRulesNewRoute
   TagRulesReadyMadeRoute: typeof TagRulesReadyMadeRoute
+  TrayTypesIdRoute: typeof TrayTypesIdRoute
+  TrayTypesNewRoute: typeof TrayTypesNewRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
   VirtualMachinesNewRoute: typeof VirtualMachinesNewRoute
   VirtualSwitchesIdRoute: typeof VirtualSwitchesIdRoute
@@ -8508,6 +8595,7 @@ export interface RootRouteChildren {
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
+  CableTraysIndexRoute: typeof CableTraysIndexRoute
   CableTypesIndexRoute: typeof CableTypesIndexRoute
   CatalystIndexRoute: typeof CatalystIndexRoute
   CertificateIssuersIndexRoute: typeof CertificateIssuersIndexRoute
@@ -8549,6 +8637,7 @@ export interface RootRouteChildren {
   ServiceTemplatesIndexRoute: typeof ServiceTemplatesIndexRoute
   ServicenowIndexRoute: typeof ServicenowIndexRoute
   ServicesIndexRoute: typeof ServicesIndexRoute
+  TrayTypesIndexRoute: typeof TrayTypesIndexRoute
   VirtualMachinesIndexRoute: typeof VirtualMachinesIndexRoute
   VirtualSwitchesIndexRoute: typeof VirtualSwitchesIndexRoute
   VirtualTopologyIndexRoute: typeof VirtualTopologyIndexRoute
@@ -8567,6 +8656,7 @@ export interface RootRouteChildren {
   CabinetRolesIdEditRoute: typeof CabinetRolesIdEditRoute
   CabinetTypesIdEditRoute: typeof CabinetTypesIdEditRoute
   CabinetsIdEditRoute: typeof CabinetsIdEditRoute
+  CableTraysIdEditRoute: typeof CableTraysIdEditRoute
   CableTypesIdEditRoute: typeof CableTypesIdEditRoute
   ChannelsIdEditRoute: typeof ChannelsIdEditRoute
   ClusterGroupsIdEditRoute: typeof ClusterGroupsIdEditRoute
@@ -8595,6 +8685,7 @@ export interface RootRouteChildren {
   ServiceTemplatesIdEditRoute: typeof ServiceTemplatesIdEditRoute
   SilencesIdEditRoute: typeof SilencesIdEditRoute
   TagRulesIdEditRoute: typeof TagRulesIdEditRoute
+  TrayTypesIdEditRoute: typeof TrayTypesIdEditRoute
   VirtualMachinesIdEditRoute: typeof VirtualMachinesIdEditRoute
   VmGroupsIdEditRoute: typeof VmGroupsIdEditRoute
   VulnerabilitiesExceptionsIdRoute: typeof VulnerabilitiesExceptionsIdRoute
@@ -9792,6 +9883,20 @@ declare module '@tanstack/react-router' {
       path: '/cabinets/new'
       fullPath: '/cabinets/new'
       preLoaderRoute: typeof CabinetsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-trays/': {
+      id: '/cable-trays/'
+      path: '/cable-trays'
+      fullPath: '/cable-trays/'
+      preLoaderRoute: typeof CableTraysIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-trays/$id': {
+      id: '/cable-trays/$id'
+      path: '/cable-trays/$id'
+      fullPath: '/cable-trays/$id'
+      preLoaderRoute: typeof CableTraysIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cable-types/': {
@@ -12195,6 +12300,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TopologyMapRouteImport
       parentRoute: typeof TopologyRoute
     }
+    '/tray-types/': {
+      id: '/tray-types/'
+      path: '/tray-types'
+      fullPath: '/tray-types/'
+      preLoaderRoute: typeof TrayTypesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tray-types/$id': {
+      id: '/tray-types/$id'
+      path: '/tray-types/$id'
+      fullPath: '/tray-types/$id'
+      preLoaderRoute: typeof TrayTypesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tray-types/new': {
+      id: '/tray-types/new'
+      path: '/tray-types/new'
+      fullPath: '/tray-types/new'
+      preLoaderRoute: typeof TrayTypesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tunnel-groups/': {
       id: '/tunnel-groups/'
       path: '/'
@@ -12669,6 +12795,13 @@ declare module '@tanstack/react-router' {
       path: '/cabinets/$id/edit'
       fullPath: '/cabinets/$id/edit'
       preLoaderRoute: typeof CabinetsIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-trays/$id_/edit': {
+      id: '/cable-trays/$id_/edit'
+      path: '/cable-trays/$id/edit'
+      fullPath: '/cable-trays/$id/edit'
+      preLoaderRoute: typeof CableTraysIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cable-types/$id_/edit': {
@@ -13363,6 +13496,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/tenants/$id/edit'
       preLoaderRoute: typeof TenantsIdEditRouteImport
       parentRoute: typeof TenantsRoute
+    }
+    '/tray-types/$id_/edit': {
+      id: '/tray-types/$id_/edit'
+      path: '/tray-types/$id/edit'
+      fullPath: '/tray-types/$id/edit'
+      preLoaderRoute: typeof TrayTypesIdEditRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/tunnel-groups/$id_/edit': {
       id: '/tunnel-groups/$id_/edit'
@@ -15277,6 +15417,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetTypesNewRoute: CabinetTypesNewRoute,
   CabinetsIdRoute: CabinetsIdRoute,
   CabinetsNewRoute: CabinetsNewRoute,
+  CableTraysIdRoute: CableTraysIdRoute,
   CableTypesIdRoute: CableTypesIdRoute,
   CableTypesNewRoute: CableTypesNewRoute,
   CatalystIdRoute: CatalystIdRoute,
@@ -15342,6 +15483,8 @@ const rootRouteChildren: RootRouteChildren = {
   TagRulesIdRoute: TagRulesIdRoute,
   TagRulesNewRoute: TagRulesNewRoute,
   TagRulesReadyMadeRoute: TagRulesReadyMadeRoute,
+  TrayTypesIdRoute: TrayTypesIdRoute,
+  TrayTypesNewRoute: TrayTypesNewRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
   VirtualMachinesNewRoute: VirtualMachinesNewRoute,
   VirtualSwitchesIdRoute: VirtualSwitchesIdRoute,
@@ -15359,6 +15502,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
+  CableTraysIndexRoute: CableTraysIndexRoute,
   CableTypesIndexRoute: CableTypesIndexRoute,
   CatalystIndexRoute: CatalystIndexRoute,
   CertificateIssuersIndexRoute: CertificateIssuersIndexRoute,
@@ -15400,6 +15544,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceTemplatesIndexRoute: ServiceTemplatesIndexRoute,
   ServicenowIndexRoute: ServicenowIndexRoute,
   ServicesIndexRoute: ServicesIndexRoute,
+  TrayTypesIndexRoute: TrayTypesIndexRoute,
   VirtualMachinesIndexRoute: VirtualMachinesIndexRoute,
   VirtualSwitchesIndexRoute: VirtualSwitchesIndexRoute,
   VirtualTopologyIndexRoute: VirtualTopologyIndexRoute,
@@ -15418,6 +15563,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIdEditRoute: CabinetRolesIdEditRoute,
   CabinetTypesIdEditRoute: CabinetTypesIdEditRoute,
   CabinetsIdEditRoute: CabinetsIdEditRoute,
+  CableTraysIdEditRoute: CableTraysIdEditRoute,
   CableTypesIdEditRoute: CableTypesIdEditRoute,
   ChannelsIdEditRoute: ChannelsIdEditRoute,
   ClusterGroupsIdEditRoute: ClusterGroupsIdEditRoute,
@@ -15446,6 +15592,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceTemplatesIdEditRoute: ServiceTemplatesIdEditRoute,
   SilencesIdEditRoute: SilencesIdEditRoute,
   TagRulesIdEditRoute: TagRulesIdEditRoute,
+  TrayTypesIdEditRoute: TrayTypesIdEditRoute,
   VirtualMachinesIdEditRoute: VirtualMachinesIdEditRoute,
   VmGroupsIdEditRoute: VmGroupsIdEditRoute,
   VulnerabilitiesExceptionsIdRoute: VulnerabilitiesExceptionsIdRoute,

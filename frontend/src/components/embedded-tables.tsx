@@ -7,6 +7,7 @@ import { useMe } from "@/lib/use-me"
 import type {
   Cabinet,
   Cable,
+  CableTrayRow,
   Circuit,
   Cluster,
   Contact,
@@ -31,6 +32,8 @@ import { buildCabinetColumns } from "@/components/columns/cabinet-columns"
 import type { CabinetColumnId } from "@/components/columns/cabinet-columns"
 import { buildCableColumns } from "@/components/columns/cable-columns"
 import type { CableColumnId } from "@/components/columns/cable-columns"
+import { buildCableTrayColumns } from "@/components/columns/cable-tray-columns"
+import type { CableTrayColumnId } from "@/components/columns/cable-tray-columns"
 import { buildCircuitColumns } from "@/components/columns/circuit-columns"
 import type { CircuitColumnId } from "@/components/columns/circuit-columns"
 import { buildClusterColumns } from "@/components/columns/cluster-columns"
@@ -72,6 +75,7 @@ import { CoolingFeedBulkBar } from "@/components/cooling-bulk-bars"
 import { Loading } from "@/components/loading"
 import { PowerFeedBulkBar } from "@/components/power-bulk-bars"
 import { QueryError } from "@/components/query-error"
+import { useTrayFill } from "@/components/use-tray-fill"
 import { SafeBulkEditBar } from "@/components/safe-bulk-edit-bar"
 import { useSlaStatus } from "@/components/monitoring/sla-status"
 
@@ -601,6 +605,40 @@ export function EmbeddedCableTable({
     />
   )
 }
+
+/** Cable trays scoped by their type, with how full they are. */
+export function EmbeddedCableTrayTable({
+  filter,
+  emptyText = "No cable trays.",
+  omit,
+}: {
+  filter: Record<string, string>
+  emptyText?: string
+  omit?: readonly CableTrayColumnId[]
+}) {
+  const q = useEmbed<CableTrayRow>(
+    "cable-trays",
+    "/api/floor-plan-trays/",
+    useMemo(() => ({ ...filter, view: "table" }), [filter])
+  )
+  const fill = useTrayFill(q.data?.results ?? NO_ROWS)
+  const columns = useMemo(
+    () => buildCableTrayColumns({ omit: [...(omit ?? [])], fill }),
+    [omit, fill]
+  )
+  return (
+    <Frame
+      q={q}
+      emptyText={emptyText}
+      columns={columns}
+      flexColumn="description"
+      tableId="tray-type-trays"
+      search="Search trays…"
+    />
+  )
+}
+
+const NO_ROWS: CableTrayRow[] = []
 
 /** Clusters scoped by type / group / site. */
 export function EmbeddedClusterTable({

@@ -27,6 +27,8 @@ const ROUTE_TYPES: Record<string, string> = {
   interfaces: "interface",
   cables: "cable",
   "cable-types": "cable type",
+  "tray-types": "tray type",
+  "cable-trays": "cable tray",
   tunnels: "tunnel",
   aggregates: "aggregate",
   regions: "region",
