@@ -4,6 +4,9 @@ icon: lucide/radio
 
 # Engines and Outposts
 
+![Danbyte Outpost](../assets/brand/outpost-logo-light-black.svg#only-light){ width="260" }
+![Danbyte Outpost](../assets/brand/outpost-logo-dark.svg#only-dark){ width="260" }
+
 Checks run on the Danbyte server. A site that the server can't reach needs an **Outpost**: a small program that you
 install on a host there. It checks the site from inside and sends the results to Danbyte.
 

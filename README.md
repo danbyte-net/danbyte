@@ -193,6 +193,11 @@ Danbyte is preparing its **first public preview**. It's already running real
 infrastructure, but expect some rough edges and moving parts while the public
 release settles. Feedback and issues are welcome.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/scout-logo-dark.svg">
+  <img src="docs/assets/brand/scout-logo-light-black.svg" alt="Danbyte Scout" width="130">
+</picture>
+
 A mobile app, **Danbyte Scout™**, is planned for Danbyte 1.0.0.
 
 > [!CAUTION]
