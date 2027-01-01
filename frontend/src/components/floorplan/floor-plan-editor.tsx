@@ -79,6 +79,7 @@ import {
 import { ObjectsSidebar } from "./objects-sidebar"
 import { BackLabelDeleteDialog } from "./opens-field"
 import { PlanCanvas } from "./plan-canvas"
+import { LaneEditorDialog } from "./lane-editor"
 import { PlanDialogs } from "./plan-dialogs"
 import { PlanHeader } from "./plan-header"
 import { createExplodeStore } from "./level-explode"
@@ -186,6 +187,8 @@ export interface FloorPlanSearch {
   /** A device to place on the plan, from its form, and how it is mounted. */
   place?: string
   mounting?: FloorTileMount
+  /** A tray whose lanes are open over the plan. */
+  lanes?: string
   /** The plan's filter (plan-filter.ts filterSnapshot): shareable. */
   pf?: Record<string, unknown>
 }
@@ -1348,6 +1351,23 @@ export function FloorPlanEditor({
     setDetail(null)
   }
 
+  /** A tray's lanes, over the plan; null closes them. */
+  function openLanes(trayId: string | null) {
+    if (trayId && !data.trays.some((t) => t.id === trayId)) {
+      toast.info("Save the plan first.")
+      return
+    }
+    void nav({
+      to: "/floorplans/$id",
+      params: { id },
+      search: (prev: FloorPlanSearch) => ({
+        ...prev,
+        lanes: trayId ?? undefined,
+      }),
+      replace: !trayId,
+    } as never)
+  }
+
   /** Light a tray (the cable panel's tray list, Find). */
   function highlightTray(trayId: string, frame = false) {
     ed.setSelectedTrayId(trayId)
@@ -1658,6 +1678,7 @@ export function FloorPlanEditor({
               traceCableId={
                 detail?.kind === "cable" ? detail.id : (traceParam ?? null)
               }
+              onOpenLanes={openLanes}
               onOpenCable={(cid) => {
                 if (cid) return openCable(cid)
                 ed.setHighlightCableIds([])
@@ -1817,6 +1838,7 @@ export function FloorPlanEditor({
                   ? cablePreviews
                   : undefined
               }
+              onOpenLanes={openLanes}
               trayPick={placeCablesOpen || reroute ? trayPick : undefined}
               tilePick={connect ? tilePick : undefined}
               onConnectTile={canConnect ? connectFromTile : undefined}
@@ -2201,6 +2223,7 @@ export function FloorPlanEditor({
             openTile={openTile}
             coverage={areaCoverage}
             views={camViews}
+            onOpenLanes={openLanes}
             onShowTrayCables={(tid, at) =>
               canvasApi.current?.showTrayCables?.(tid, at)
             }
@@ -2305,6 +2328,15 @@ export function FloorPlanEditor({
         traceCablesOnMap={traceCablesOnMap}
         backgroundControls={backgroundControls}
         leaveGuard={leaveGuard}
+      />
+      <LaneEditorDialog
+        tray={search.lanes ?? null}
+        planId={id}
+        canEdit={canDo("floorplantray", "change")}
+        onClose={() => openLanes(null)}
+        onSaved={(rows) => {
+          for (const t of rows) edits.rebaseVersion(t.id, t.now, t.was)
+        }}
       />
       <AssignRoomsDialog
         planId={id}

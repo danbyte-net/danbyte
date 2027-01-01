@@ -211,9 +211,10 @@ def rack_ends(cable) -> dict:
 
 
 def exit_prefs(cable, ctxs: dict) -> dict:
-    """``{rack_id: (exit, tray elevation mm, tray id)}`` from the cable's stored
-    floor-plan routes: where its first or last tray is, above or below half
-    the rack's height."""
+    """``{rack_id: (exit, tray elevation mm, tray id, (x, y))}`` from the
+    cable's stored floor-plan routes: where its first or last tray is, above
+    or below half the rack's height, and where the route meets it in the
+    rack's own millimetres (None without a tray)."""
     from .models import FloorPlanCablePath, FloorPlanTile
 
     paths = list(FloorPlanCablePath.objects.filter(cable=cable).order_by("created_at"))
@@ -226,15 +227,15 @@ def exit_prefs(cable, ctxs: dict) -> dict:
                 tid = (leg.get(s) or {}).get("tile")
                 if tid:
                     tile_ids.add(tid)
-    rack_of = dict(FloorPlanTile.objects.filter(pk__in=tile_ids, rack__isnull=False)
-                   .values_list("pk", "rack_id"))
-    rack_of = {str(k): v for k, v in rack_of.items()}
+    tiles = {str(t.pk): t for t in FloorPlanTile.objects.filter(
+        pk__in=tile_ids, rack__isnull=False).select_related("floor_plan")}
     out: dict = {}
     for p in paths:
         for leg in p.legs or []:
             trays = leg.get("trays") or []
             for s, idx in (("from", 0), ("to", -1)):
-                rack_id = rack_of.get(str((leg.get(s) or {}).get("tile")))
+                tile = tiles.get(str((leg.get(s) or {}).get("tile")))
+                rack_id = tile.rack_id if tile else None
                 if rack_id is None or rack_id not in ctxs or rack_id in out:
                     continue
                 elev = trays[idx].get("elevation_mm") if trays else leg.get("elevation_mm")
@@ -242,8 +243,25 @@ def exit_prefs(cable, ctxs: dict) -> dict:
                     continue
                 top = ctxs[rack_id].geo.top_z
                 out[rack_id] = ("top" if float(elev) >= top / 2 else "bottom", float(elev),
-                                trays[idx].get("id") if trays else None)
+                                trays[idx].get("id") if trays else None,
+                                _in_rack(tile, ctxs[rack_id].geo,
+                                         trays[idx].get("exit" if idx else "entry"))
+                                if trays else None)
     return out
+
+
+def _in_rack(tile, geo, at) -> tuple[float, float] | None:
+    """A point of the plan (cells) right of the rack's centre and behind its
+    front (mm), as the rack stands on its tile."""
+    if not isinstance(at, (list, tuple)) or len(at) != 2:
+        return None
+    cell = tile.floor_plan.cell_mm
+    dx = (float(at[0]) - tile.x - tile.width / 2) * cell
+    dy = (float(at[1]) - tile.y - tile.height / 2) * cell
+    a = math.radians(tile.orientation or 0)
+    # Its front looks up the plan at 0 degrees, so its right is the plan's left.
+    return (-dx * math.cos(a) - dy * math.sin(a),
+            dy * math.cos(a) - dx * math.sin(a) + geo.depth_mm / 2)
 
 
 def _is_uuid(v) -> bool:
@@ -256,8 +274,21 @@ def _is_uuid(v) -> bool:
     return bool(v)
 
 
-def propose_for(ctx: RackCtx, pref: str = "") -> dict | None:
-    return eng.propose(ctx.items, ctx.geo, ctx.engine_ends(), exit_pref=pref)
+def propose_for(ctx: RackCtx, pref: tuple | None = None, *, entry: str = "") -> dict | None:
+    """The proposal in one rack, for its ``exit_prefs`` entry; with ``entry``
+    out of that one only."""
+    exit_, toward = (pref[0], pref[3]) if pref else ("", None)
+    return eng.propose(ctx.items, ctx.geo, ctx.engine_ends(), exit_pref=exit_,
+                       toward=toward, entry=entry)
+
+
+def _kept(way, ctx: RackCtx, pref) -> dict | None:
+    """The proposal again, out of the opening ``way`` leaves by, when that is
+    still the way itself: neither the port nor a pathway of it moved."""
+    if not way.hops or way.hops[-1].get("kind") != "entry":
+        return None
+    held = propose_for(ctx, pref, entry=way.hops[-1]["key"])
+    return held if held and _same(way, held) else None
 
 
 # ── stored ways ─────────────────────────────────────────────────────────────
@@ -341,8 +372,8 @@ def cable_doc(cable, *, ctxs=None) -> dict:
         if tray_ids else {}
     racks = []
     for rack_id, ctx in sorted(ctxs.items(), key=lambda kv: (kv[1].end, kv[1].rack.name)):
-        pref = prefs.get(rack_id, ("", None, None))
-        prop = propose_for(ctx, pref[0])
+        pref = prefs.get(rack_id, ("", None, None, None))
+        prop = propose_for(ctx, pref)
         w = stored.get(rack_id)
         racks.append({
             "rack": {"id": str(rack_id), "name": ctx.rack.name}, "end": ctx.end,
@@ -425,7 +456,17 @@ def refresh(cable, *, state: str | None = None) -> list[tuple[str, str, str]]:
         if w is not None and (w.source == "manual" or w.state == "dismissed"):
             log.append((ctx.rack.name, "kept", w.source))
             continue
-        prop = propose_for(ctx, prefs.get(rack_id, ("",))[0])
+        pref = prefs.get(rack_id)
+        if w is not None and w.state == "recorded":
+            # Another opening being nearer to the tray now is no reason to
+            # touch what was accepted.
+            held = _kept(w, ctx, pref)
+            if held is not None:
+                _, changed = save_way(cable, ctx, held, state=w.state, source="auto", way=w)
+                if changed:
+                    log.append((ctx.rack.name, w.state, chain_text(held)))
+                continue
+        prop = propose_for(ctx, pref)
         if prop is None:
             if w is not None:
                 log.append((ctx.rack.name, "removed", ""))

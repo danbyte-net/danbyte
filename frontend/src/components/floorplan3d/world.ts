@@ -257,6 +257,25 @@ export interface SceneTray {
   cable_count: number
   /** The others, which it names nothing of. */
   hidden_cable_count?: number
+  /** Inside, where recorded. */
+  width_mm?: number | null
+  side_height_mm?: number | null
+  /** With lanes: they and its cables from the left side and up from the
+   * floor, seen from the end its run starts at. */
+  laid?: {
+    /** Drawn against the way its run goes. */
+    reversed: boolean
+    lanes: {
+      id: string
+      name: string
+      x_mm: number
+      width_mm: number
+      divider: boolean
+      too_full: boolean
+    }[]
+    places: Record<string, [number, number]>
+    bundles: [number, number, number][]
+  } | null
 }
 
 export interface SceneRaisedFloor {
@@ -491,6 +510,20 @@ export function underfloorMM(
     }
   }
   return best || -UNDERFLOOR_MM
+}
+
+/** A tray's width and height between its side wires' middles (m). Its floor
+ * lies half a usual section under its elevation at any height, so that joined
+ * trays share one floor. */
+export function trayBoxM(
+  tray: Pick<SceneTray, "width_mm" | "side_height_mm" | "laid">
+): { w: number; h: number } {
+  const own = (size: number | null | undefined, usual: number) =>
+    size || tray.laid ? mm(size || usual * 1000) + TRAY_RAIL_T_M : usual
+  return {
+    w: own(tray.width_mm, TRAY_W_M),
+    h: own(tray.side_height_mm, TRAY_H_M),
+  }
 }
 
 /** A tray's resolved elevation (m) from its level when not set explicitly.

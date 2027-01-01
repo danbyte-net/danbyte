@@ -1,4 +1,4 @@
-import { Spline, Trash2, X } from "lucide-react"
+import { Columns3, Spline, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
 import type {
@@ -143,8 +143,11 @@ export function TrayInspector({
   onPatch,
   onDelete,
   onShowCables,
+  onOpenLanes,
   saved = true,
 }: {
+  /** The lanes of the tray and its run, in their editor. */
+  onOpenLanes?: () => void
   /** Show cables: the tray's cables in the cable chooser, at the button. */
   onShowCables?: (at: { x: number; y: number }) => void
   tray: FloorPlanTray
@@ -174,15 +177,27 @@ export function TrayInspector({
         </span>
       </div>
 
-      <Button
-        variant={editing ? "default" : "outline"}
-        size="sm"
-        className="w-full"
-        onClick={onEditShape}
-      >
-        <Spline className="h-3.5 w-3.5" />
-        {editing ? "Done editing shape" : "Edit shape"}
-      </Button>
+      <div className="grid gap-2">
+        <Button
+          variant={editing ? "default" : "outline"}
+          size="sm"
+          className="w-full"
+          onClick={onEditShape}
+        >
+          <Spline className="h-3.5 w-3.5" />
+          {editing ? "Done editing shape" : "Edit shape"}
+        </Button>
+        {onOpenLanes && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={onOpenLanes}
+          >
+            <Columns3 className="h-3.5 w-3.5" /> Lanes
+          </Button>
+        )}
+      </div>
 
       <Field label="Name">
         <Input

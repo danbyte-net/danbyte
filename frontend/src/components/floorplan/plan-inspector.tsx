@@ -58,6 +58,7 @@ export function PlanInspector({
   openTile,
   onSelectWalls,
   onShowTrayCables,
+  onOpenLanes,
   coverage = null,
   views,
 }: {
@@ -65,6 +66,8 @@ export function PlanInspector({
   views: readonly CameraView[]
   /** The selected area's camera coverage (0-1), or null. */
   coverage?: number | null
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   /** A tray's Show cables: its cables in the chooser at a client point. */
   onShowTrayCables?: (trayId: string, at: { x: number; y: number }) => void
   /** The area's linked walls selected, in the walls tool. */
@@ -228,6 +231,9 @@ export function PlanInspector({
             onShowTrayCables
               ? (at) => onShowTrayCables(selectedTray.id, at)
               : undefined
+          }
+          onOpenLanes={
+            onOpenLanes ? () => onOpenLanes(selectedTray.id) : undefined
           }
           onDelete={() => deleteTray(selectedTray.id)}
         />

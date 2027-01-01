@@ -104,6 +104,43 @@ none.
 - Walls, raised floors and trays need their own *add*, *change* or *delete*. New cables need *add* on cables
   and a status marked planned.
 
+### Lanes of cable trays {#tray-lanes}
+
+Everything the [lane editor](../../features/floor-plans/cables.md#tray-lanes) does is one of these calls, with the
+rights on trays: *view* to read, *change* to write.
+
+| Call | What it does |
+|---|---|
+| `GET /api/floor-plan-trays/<id>/run/` | The run the tray belongs to: `trays` with their size, lanes, cables and fill, `lane_sets`, `cables`, `version` |
+| `PUT /api/floor-plan-trays/<id>/run/` | Writes the lanes, sizes and cables placed by hand of the whole run, all or none |
+| `GET /api/floor-plan-trays/<id>/layout/` | Each cable's lane, bundle and place in mm, and how full each lane is |
+| `POST /api/floor-plan-trays/<id>/move-cables/` | Moves cables by hand |
+| `/api/tray-lane-sets/` | The lanes of all runs, with `?site=` and `?floor_plan=`. Needs rights on cable tray lanes, and to write also *change* on the trays |
+
+```json
+{
+  "version": "…",
+  "lanes": [
+    {"name": "Power", "width_mm": 90, "takes": ["power"], "lay": "side", "divider": true},
+    {"name": "Data", "width_mm": 210, "takes": ["others"], "lay": "round", "bundle_size": 24, "divider": true}
+  ],
+  "trays": [{"id": "…", "width_mm": 300, "side_height_mm": 60}]
+}
+```
+
+- `takes` is any of `power`, `copper`, `fiber` and `others`, each in one lane only. `tag` is the id of a tag and comes first.
+- `lay` is `side`, `round` or `loose`. `width_mm: null` is an equal share.
+- Send a lane with its `id` to keep the cables in it. `lanes: []` takes the lanes off.
+- `bundles` in a lane is its bundles in order: `id`, `name` and `fill`, true when Danbyte may fill it up.
+- A tray's `lanes` are the ones it has, as `{"id" or "name", "width_mm"}`. An empty list means all of the run's. A
+  lane with `"optional": true` is only on trays that list it.
+- `placed` is the cables placed by hand: `cable`, `tray` (`null` for the whole run), `lane`, `bundle`. Left out,
+  they stay as they are.
+- `dry_run: true` answers how many trays would change, and writes nothing. An old `version` answers 409.
+
+To move cables, send `{"cables": ["…"], "lane": "Data", "bundle": "new", "apply": "run"}`. `bundle` is a number, an
+id or `"new"`. `apply` is `run`, `onward` or `tray`. `"lane": null` gives the cables back to automatic.
+
 ### Fields worth knowing
 
 | Kind | Rules |

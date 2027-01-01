@@ -54,15 +54,30 @@ import {
   stripPortLocalM,
   syntheticPortMarkers,
   rackFootprintM,
+  mm,
+  trayBoxM,
   trayElevationM,
   TRAY_H_M,
   TRAY_RAIL_T_M,
   TRAY_W_M,
   trayRideY,
 } from "./world"
-import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
+import type {
+  SceneDevice,
+  SceneRack,
+  ScenePayload,
+  SceneTile,
+  SceneTray,
+} from "./world"
 import { BEND_BY_DIA, layDiameterM, layTrays, mediumOf } from "./tray-lay"
-import type { CableLay, RoomLay, TrayCable } from "./tray-lay"
+import type {
+  CableLay,
+  LaidTray,
+  RoomLay,
+  TrayCable,
+  TraySize,
+} from "./tray-lay"
+import { CableStraps } from "./cable-straps"
 import {
   GUESS_OPACITY,
   GUESS_WIDTH,
@@ -844,6 +859,33 @@ const TRAY_SIZE = {
   half: TRAY_W_M / 2 + 0.006,
 }
 
+/** The same of a tray that has a size or lanes of its own. */
+function traySizeOf(t: SceneTray): TraySize | undefined {
+  if (!t.laid && !t.width_mm && !t.side_height_mm) return undefined
+  const { w, h } = trayBoxM(t)
+  return {
+    width: w - (TRAY_W_M - TRAY_SIZE.width),
+    height: h - TRAY_RAIL_T_M,
+    rim: h - TRAY_RAIL_T_M,
+    half: w / 2 + 0.006,
+  }
+}
+
+/** Its lanes' places in metres. */
+const laidOf = ({ laid }: SceneTray): LaidTray | undefined =>
+  laid
+    ? {
+        reversed: laid.reversed,
+        places: new Map(
+          Object.entries(laid.places).map(([id, [x, y]]) => [
+            id,
+            [mm(x), mm(y)],
+          ])
+        ),
+        rings: laid.bundles.map(([x, y, r]) => [mm(x), mm(y), mm(r)]),
+      }
+    : undefined
+
 /** The bend every cable takes where a tray turns (m): one for all, so that
  * neighbours stay beside each other round the corner. */
 const TRAY_BEND_M = 0.08
@@ -952,6 +994,8 @@ export function layRoom(
       id: t.id,
       points: t.points.map((p) => cellToWorld(plan, p[0], p[1])),
       floor: heights[i] - TRAY_H_M / 2 + TRAY_RAIL_T_M,
+      size: traySizeOf(t),
+      laid: laidOf(t),
     })),
     ways,
     TRAY_SIZE
@@ -1601,6 +1645,7 @@ export function CablesLayer({
           onSelect={onSelect}
         />
       )}
+      {tubes && <CableStraps straps={lay.straps} dim={dim} xray={xray} />}
       {tubes && guesses.length > 0 && (
         <MergedCables
           tubes={guesses}

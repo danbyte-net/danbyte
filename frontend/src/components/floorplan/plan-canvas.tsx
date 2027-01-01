@@ -110,6 +110,7 @@ export function PlanCanvas({
   onSnapshotShape,
   lockedIds,
   trayPick,
+  onOpenLanes,
   tilePick,
   onConnectTile,
   emptyActions,
@@ -142,6 +143,7 @@ export function PlanCanvas({
   emptyActions?: FloorCanvasProps["emptyActions"]
   /** Picking a cable's trays on the plan ("After placing"). */
   trayPick?: FloorCanvasProps["trayPick"]
+  onOpenLanes?: FloorCanvasProps["onOpenLanes"]
   /** Picking objects to connect to on the plan (Connect to…). */
   tilePick?: FloorCanvasProps["tilePick"]
   /** Edit: "Connect to…" on a tile's menu. */
@@ -464,6 +466,7 @@ export function PlanCanvas({
         onFinishDraw={finishDraw}
         trayEditMode={trayEditMode}
         trayPick={trayPick}
+        onOpenLanes={onOpenLanes}
         tilePick={tilePick}
         onConnectTile={onConnectTile}
         cablePaths={cablePaths}

@@ -293,6 +293,20 @@ export interface LayTray {
   points: Pt[]
   /** The height a cable's underside rests at. */
   floor: number
+  /** Its own size, where that is not the usual one. */
+  size?: TraySize
+  /** With lanes: where its cables lie, as the server says. */
+  laid?: LaidTray
+}
+
+/** A tray with lanes, seen from the end its run starts at: every cable's
+ * middle from the left side and up from the floor, and the round bundles
+ * (m). */
+export interface LaidTray {
+  /** Drawn against the way its run goes: its left is on the right. */
+  reversed: boolean
+  places: Map<string, [number, number]>
+  rings: [number, number, number][]
 }
 
 /** Where a cable's end leaves for: a rack's opening, a cabinet's top, a
@@ -347,6 +361,15 @@ export interface CableLay {
 export interface RoomLay {
   cables: Map<string, CableLay>
   bundles: { points: V3[]; radius: number; count: number }[]
+  /** What holds a lane's bundles together: a band round each, now and then. */
+  straps: Strap[]
+}
+
+export interface Strap {
+  at: V3
+  /** The way the bundle runs. */
+  u: Pt
+  radius: number
 }
 
 export interface TraySize {
@@ -366,6 +389,9 @@ const FAN_M = 0.4
 const CLEAR_M = 0.006
 /** How a cable's own arc grows with its thickness. */
 export const BEND_BY_DIA = 4
+
+/** The bands round a bundle are this far apart (m). */
+const STRAP_EVERY_M = 0.6
 
 interface Leg {
   /** -1: a short link between two trays that nearly meet. */
@@ -533,7 +559,8 @@ export function layTrays(
   cables: readonly TrayCable[],
   size: TraySize
 ): RoomLay {
-  const out: RoomLay = { cables: new Map(), bundles: [] }
+  const out: RoomLay = { cables: new Map(), bundles: [], straps: [] }
+  const sizeOf = (t: number) => trays[t].size ?? size
   const list = [...cables]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((c) => ({ c, legs: legsOf(c.way, c.trayIds, trays) }))
@@ -576,6 +603,8 @@ export function layTrays(
   const sections = trays.map((_, t): Section | null => {
     const own = items.filter((x) => x.legs.some((l) => l.tray === t))
     if (!own.length) return null
+    const { laid } = trays[t]
+    if (laid) return laidSection(laid, own, sizeOf(t), sign[t])
     let shared = whole.get(root[t])
     if (!shared) {
       const all = items.filter((x) =>
@@ -583,16 +612,16 @@ export function layTrays(
       )
       shared = layCables(
         all.map((x) => x.lay),
-        size.width,
-        size.height
+        sizeOf(t).width,
+        sizeOf(t).height
       )
       whole.set(root[t], shared)
     }
     return shared.bundle && shared.places.size > own.length
       ? layCables(
           own.map((x) => x.lay),
-          size.width,
-          size.height
+          sizeOf(t).width,
+          sizeOf(t).height
         )
       : shared
   })
@@ -602,7 +631,7 @@ export function layTrays(
   // ── where each climbs out ──
   const fans = fansOf(items, segOf, placeOn, (tray) => trays[tray].floor)
   setFans(fans)
-  dropFans(fans, trays, size)
+  dropFans(fans, trays, sizeOf)
   const exitOf = new Map<string, { fan: Fan; exit: Exit }>()
   for (const fan of fans)
     for (const exit of fan.exits)
@@ -631,6 +660,9 @@ export function layTrays(
     })
   }
 
+  for (const [i, t] of trays.entries())
+    if (t.laid) out.straps.push(...strapsOf(t, i, items, sizeOf(i)))
+
   // ── the bundle of what does not fit ──
   trays.forEach((t, i) => {
     const sec = sections[i]
@@ -656,6 +688,89 @@ export function layTrays(
       out.bundles.push({ points: [p(lo), p(hi)], ...sec.bundle })
     }
   })
+  return out
+}
+
+/** A tray's cross-section as its lanes have it. */
+function laidSection(
+  { places, reversed }: LaidTray,
+  cables: readonly { c: TrayCable }[],
+  { width }: TraySize,
+  sign: 1 | -1
+): Section {
+  const out: Section = { places: new Map(), height: 0, bundle: null }
+  // `u` counts to the right of the way the tray is drawn, or by `sign` the
+  // other way.
+  const turn = (reversed ? -1 : 1) * sign
+  const missing: TrayCable[] = []
+  for (const { c } of cables) {
+    const at = places.get(c.id)
+    if (!at) {
+      missing.push(c)
+      continue
+    }
+    const u = (at[0] - width / 2) * turn
+    // What lies at the same millimetre leaves from the top down.
+    const col = -Math.round(u * 1000)
+    out.places.set(c.id, { u, v: at[1], col, above: -at[1] })
+    out.height = Math.max(out.height, at[1] + c.dia / 2)
+  }
+  // One that came while the room was open lies on top until it is read
+  // again.
+  missing.forEach((c, i) =>
+    out.places.set(c.id, {
+      u: 0,
+      v: out.height + (i + 0.5) * (c.dia + GAP_M),
+      col: 0,
+      above: -out.height - i,
+    })
+  )
+  return out
+}
+
+/** The bands round a tray's bundles, each where cables of it pass, as wide
+ * as they need. */
+function strapsOf(
+  tray: LayTray,
+  index: number,
+  items: readonly { c: TrayCable; legs: readonly Leg[] }[],
+  { width }: TraySize
+): Strap[] {
+  const { places, rings, reversed } = tray.laid as LaidTray
+  const out: Strap[] = []
+  for (let seg = 0; seg + 1 < tray.points.length; seg++) {
+    const a = tray.points[seg]
+    const way = sub(tray.points[seg + 1], a)
+    const u = unit(way)
+    const here = items.flatMap(({ c, legs }) => {
+      const at = places.get(c.id)
+      if (!at) return []
+      return legs
+        .filter((l) => l.tray === index && l.seg === seg)
+        .map((l) => {
+          const s = [dot(sub(l.a, a), u), dot(sub(l.b, a), u)]
+          return { at, r: c.dia / 2, lo: Math.min(...s), hi: Math.max(...s) }
+        })
+    })
+    const n = Math.floor(len(way) / STRAP_EVERY_M)
+    for (const [x, y, r] of rings) {
+      const mine = here.filter((h) => Math.hypot(h.at[0] - x, h.at[1] - y) < r)
+      for (let k = 0; k < n; k++) {
+        const s = (k + 0.5) * (len(way) / n)
+        const on = mine.filter((h) => h.lo < s - 0.05 && h.hi > s + 0.05)
+        if (on.length < 2) continue
+        const radius = Math.max(
+          ...on.map((h) => Math.hypot(h.at[0] - x, h.at[1] - y) + h.r)
+        )
+        const p = along(
+          along(a, u, s),
+          leftOf(u),
+          (x - width / 2) * (reversed ? -1 : 1)
+        )
+        out.push({ at: [p[0], tray.floor + y, p[1]], u, radius })
+      }
+    }
+  }
   return out
 }
 
@@ -854,7 +969,7 @@ interface Bundle {
 function dropFans(
   fans: readonly Fan[],
   trays: readonly LayTray[],
-  size: TraySize
+  sizeOf: (tray: number) => TraySize
 ) {
   const openings = new Map<string, Bundle[]>()
   for (const fan of fans) {
@@ -890,8 +1005,9 @@ function dropFans(
     }
   }
   for (const list of openings.values()) {
-    placeBundles(list, trays, size)
-    for (const b of list) dropBundle(b, trays[b.fan.tray].floor, size)
+    placeBundles(list, trays, sizeOf)
+    for (const b of list)
+      dropBundle(b, trays[b.fan.tray].floor, sizeOf(b.fan.tray))
   }
 }
 
@@ -906,7 +1022,7 @@ const BUNDLE_GAP_M = 0.006
 function placeBundles(
   list: readonly Bundle[],
   trays: readonly LayTray[],
-  size: TraySize
+  sizeOf: (tray: number) => TraySize
 ) {
   const free = list.filter((b) => !b.place)
   if (!free.length) return
@@ -932,7 +1048,7 @@ function placeBundles(
     shape((n, rows) => flatColumns(n, Math.floor(high / rows)))
   const lies = free.some(({ fan: { seg, side, tray, up } }) => {
     if (target.roof === undefined || up) return false
-    const off = dot(sub(target.at, seg.a), seg.left) * side - size.half
+    const off = dot(sub(target.at, seg.a), seg.left) * side - sizeOf(tray).half
     return Math.abs(off) > ASIDE * (trays[tray].floor - target.roof) + 0.1
   })
   if (target.away) flat(1)

@@ -852,7 +852,12 @@ export function useTileEdits({
   return {
     /** A row written outside the draft (a tray's cables): the version its
      * edits are based on now. */
-    rebaseVersion: (rowId: string, version: string) => {
+    rebaseVersion: (rowId: string, version: string, from?: string) => {
+      const base =
+        rebase.current.get(rowId) ??
+        draft.origin.structure.find((r) => r.id === rowId)?.updated_at
+      // Changed elsewhere before that: still a conflict.
+      if (from && base !== from) return
       rebase.current.set(rowId, version)
     },
     changeTile,
