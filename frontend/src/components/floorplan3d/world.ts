@@ -5,6 +5,7 @@ import type {
   ModelBay,
   ModelEmptyMode,
   ModelPortsDoc,
+  RackReach,
 } from "@/lib/api"
 import {
   normalizePortName,
@@ -111,6 +112,9 @@ export interface SceneRack {
   width: number
   outer_width_mm: number | null
   outer_depth_mm: number | null
+  /** How far its cable managers stand past its width, seen from its front
+   * (absent in older cached payloads). */
+  reach_mm?: RackReach | null
   /** What it is built as (api.rack_look); absent in older cached
    * payloads, which draw the legacy cabinet (rack-kit-math LEGACY_LOOK). */
   look?: SceneLook

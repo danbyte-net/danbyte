@@ -477,6 +477,7 @@ function useLinkedDetails(
         ...wanted,
         name: wanted.name || row.name,
         size_mm: row.size_mm ?? null,
+        reach_mm: row.reach_mm ?? null,
       })
     // Once per answer: the patched link has its size and asks no more.
   }, [row?.id, wanted?.id])

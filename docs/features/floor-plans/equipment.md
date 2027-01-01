@@ -68,7 +68,11 @@ tiles, and [mounted devices](#mounting) may hang over them. Racks and cabinets s
 A rack or cabinet with an outer width and depth, its own or its type's, takes that size on the
 plan. One without takes one cell.
 
-Drag a rack near another to put them side by side with the fronts in line. ++alt++ turns snapping
+Cable managers that stand outside the rack show as a narrow strip at its side. They count when racks
+overlap, snap or line up. When two racks share one manager, hide it on one of them under
+[Pathways](../../dcim/racks/cables.md#pathways).
+
+Drag one or more racks near another to put them side by side with the fronts in line. ++alt++ turns snapping
 off, and ++alt++ with the arrow keys moves a tenth of a cell.
 
 Racks placed in an earlier version keep their place and size until you change them:
@@ -83,7 +87,7 @@ plan shows the new places, and the card lists what is **In the way**: a wall, a 
 tile. Nothing moves until you press **Line up**.
 
 **2 racks overlap**, in the corner of the plan, counts the racks that would stand in each other at
-their real size. In Edit it opens **Line up row…** for the first such row. Select a rack to see
+their real size, cable managers included. In Edit it opens **Line up row…** for the first such row. Select a rack to see
 what it overlaps and by how much.
 
 ### Free placement {#free-placement}

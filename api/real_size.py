@@ -52,6 +52,81 @@ def footprint_mm(kind: str, obj) -> tuple[float, float] | None:
     return size["width_mm"], size["depth_mm"]
 
 
+#: Half a 0U strip across its back, in mm (the 3D room's STRIP_W_M).
+_STRIP_HALF_MM = 25.0
+
+
+def reach_lookups(prefix: str = "") -> list:
+    """What ``reach_mm`` reads of a rack, for ``prefetch_related``; ``prefix``
+    leads to the rack (``"rack__"``). The kits are prefetched, not joined: a
+    plan's racks share a few, and each is a large row."""
+    from django.db.models import Prefetch
+
+    from .models import Device, RackPathway
+
+    rows = RackPathway.objects.select_related(
+        "accessory_type", "device__device_type").order_by("created_at", "id")
+    return [
+        f"{prefix}kit", f"{prefix}rack_type__kit",
+        Prefetch(f"{prefix}pathways", queryset=rows),
+        Prefetch(f"{prefix}rack_type__pathways", queryset=rows),
+        Prefetch(f"{prefix}devices", to_attr="side_gear",
+                 queryset=Device.objects.exclude(mount="").only("rack_id", "mount", "face")),
+    ]
+
+
+def reach_mm(rack, items=None, gear=None) -> dict | None:
+    """``{left_mm, right_mm}``: how far a rack goes past its own width on each
+    side, seen from its front. None when its width is not known.
+
+    It is read off the places ``rack_pathways`` gives its vertical managers,
+    the ones 3D draws them at (``items``: already resolved), and off the 0U
+    channels of its kit that hold a device (``gear``): an empty channel takes
+    no floor. The other parts of a kit stand inside the width."""
+    from .rack_pathways import resolve_rack
+
+    width = outer_mm(rack, "outer_width_mm")
+    if width is None:
+        return None
+    if items is None:
+        items = resolve_rack(
+            rack, rows=list(rack.pathways.all()),
+            type_rows=list(rack.rack_type.pathways.all()) if rack.rack_type_id else None,
+        )
+    far = {"left": 0.0, "right": 0.0}
+    seats = {}
+    for it in items:
+        geo = it["geo"]
+        if geo is None or it["orphan"]:
+            continue
+        if it["kind"] == "vertical" and not it["hidden"]:
+            far["left"] = max(far["left"], -geo["x0"] - width / 2)
+            far["right"] = max(far["right"], geo["x1"] - width / 2)
+        elif it["kind"] == "channel" and it["source"] == "kit":
+            seats[it["key"]] = abs(geo["x"]) + _STRIP_HALF_MM - width / 2
+    if any(v > 0 for v in seats.values()):
+        if gear is None:
+            gear = getattr(rack, "side_gear", None)
+        if gear is None:
+            gear = rack.devices.exclude(mount="")
+        for d in gear:
+            side = {"side_left": "left", "side_right": "right"}.get(d.mount)
+            # As the 3D room seats it: a strip with no face takes the rear one.
+            for face in (d.face,) if d.face else ("rear", "front"):
+                at = seats.get(f"channel:0u:{side}:{face}")
+                if at is not None:
+                    far[side] = max(far[side], at)
+                    break
+    return {f"{k}_mm": round(v, 1) for k, v in far.items()}
+
+
+def reach_sides(kind: str, obj) -> tuple[float, float]:
+    """``reach_mm`` as the row geometry takes it; nothing but a rack reaches
+    past its size."""
+    got = reach_mm(obj) if kind == "rack" and obj is not None else None
+    return (got["left_mm"], got["right_mm"]) if got else (0, 0)
+
+
 def cells(mm: float, cell_mm: float) -> float:
     """A side in cells of the plan, as a tile stores it."""
     v = min(MAX_CELLS, max(MIN_CELLS, mm / (cell_mm or 600)))

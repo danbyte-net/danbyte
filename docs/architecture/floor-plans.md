@@ -173,6 +173,13 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
 
 - The size is the object's own outer width and depth, else its type's (`api/real_size.py`). The tile, the picker, the 3D room, the cable ways and the API
   read it there. It is known only when both sides are. 3D draws an assumed size for the rest, but the plan keeps their cell and reports no overlap.
+- **Cable managers outside the frame** are the rack's reach: how far it goes past its own width on its left and its right, seen from its front (`reach_mm` in
+  `api/real_size.py`). It comes from the places `api/rack_pathways.py` resolves for the rack's vertical managers, the ones 3D draws, so the kit, the type, the
+  rack's own and hidden ones all count as they are. A 0U channel of the kit counts only while a device hangs in it. Doors and panels stand inside the width.
+- The tile stays the frame, so its place and centre mean the same as before. Overlaps, snapping, **Line up row…**, the free place for a new rack and what is in
+  the way use the frame with the reach, over the full depth of the rack. The edge of the plan and a tile dropped on a tile still count the frame only, because
+  two racks may share a manager. The rack's left is on the plan's right when its front faces up, see `reach_along` in `rack_rows.py`.
+- The racks beside a rack in its own 3D view keep their 0.6 m gap between the managers (`connected-racks.ts`).
 - **A stored tile is never resized by itself.** The 2D plan draws the tile as it is stored, 3D the real size. New tiles, **Fit to size** and **Line up row…**
   store the real size. So an older plan looks as it did, apart from the count of overlaps.
 - On a grid plan only tiles linked to a rack or cabinet may stand off the cells, still at a quarter turn. Other tiles must be on whole cells, but a value
@@ -180,7 +187,8 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
 - **Back to the grid…** leaves a rack or cabinet that has its real size. One at any other size is rounded to cells.
 - Two tiles that share under 0.005 cell only touch, because places are kept to 0.001 cell. A tile that overlaps already may move as long as it gets no worse.
 - **Snapping**: on a grid plan a dragged rack looks half a cell around it for a rack that faces the same way, puts its side against that one and its front in
-  line, else its nearest edge on a grid line. On a free plan the reach is 12 px, and the other lines come after.
+  line, else its nearest edge on a grid line. Dropped on the floor the managers of the two need, it moves out to where they fit. Several racks dragged
+  together snap by the one nearest to a neighbour, else by whole cells. On a free plan the reach is 12 px, and the other lines come after.
 - **Overlaps** are measured between the turned boxes, as the shortest way out. 5 mm or less is a touch. The list is swept along x, so a hall with thousands
   of racks takes milliseconds.
 - **A row** for **Line up row…** is found from one rack: the same way within 2°, fronts within 150 mm of a line, gaps under half a cell. Both the tile and the
@@ -188,7 +196,7 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
 - What a tile already stood in as far isn't reported as in the way. Walls are checked between their doors, and a door with its swing. On a grid plan a row
   can't be put onto another tile, and on no plan past the edge. Walls and doors only warn.
 - The editor works on a draft, so the arithmetic exists twice: `rack-rows.ts` and `api/rack_rows.py`. Both test suites run `rack-rows.cases.json`.
-- An object the reader may not view counts with its tile, and the API names it **Hidden**.
+- An object the reader may not view counts with its tile, without a reach, and the API names it **Hidden**.
 - An import that runs again leaves the place and size of a rack or cabinet that stands on the plan already.
 
 ## How the 2D plan is drawn

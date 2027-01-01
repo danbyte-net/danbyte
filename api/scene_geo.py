@@ -10,7 +10,7 @@ from __future__ import annotations
 from django.db.models import Prefetch
 
 from .face_ports import effective_image_ports
-from .real_size import outer_mm
+from .real_size import outer_mm, reach_mm
 
 # Every relation of a rack's devices that ``device_geo`` reads.
 RACK_DEVICE_LOOKUPS = (
@@ -237,15 +237,21 @@ PATHWAY_FIELDS = ("key", "source", "kind", "subkind", "side", "face", "surface",
                   "u_to", "inner_w_mm", "inner_d_mm", "fill_limit_pct", "label", "addon", "geo")
 
 
-def pathways_geo(r) -> list[dict]:
-    """The rack's shown pathways as the 3D views draw them: each manager,
-    entry and 0U channel with its place in the rack (``geo``, mm:
-    api.rack_pathways.Room) - the ones a cable way names by ``key``."""
+def rack_pathways(r) -> list[dict]:
+    """The rack's pathways resolved from what ``load_racks`` prefetched."""
     from .rack_pathways import resolve_rack
 
     type_rows = list(r.rack_type.pathways.all()) if r.rack_type_id else None
+    return resolve_rack(r, rows=list(r.pathways.all()), type_rows=type_rows)
+
+
+def pathways_geo(items) -> list[dict]:
+    """The rack's shown pathways as the 3D views draw them: each manager,
+    entry and 0U channel with its place in the rack (``geo``, mm:
+    api.rack_pathways.Room) - the ones a cable way names by ``key``.
+    ``items``: ``rack_pathways``."""
     out = []
-    for it in resolve_rack(r, rows=list(r.pathways.all()), type_rows=type_rows):
+    for it in items:
         if it["hidden"] or it["orphan"] or it["geo"] is None:
             continue
         doc = {f: it.get(f) for f in PATHWAY_FIELDS}
@@ -479,8 +485,10 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
     """One rack and the devices it holds, as the 3D views draw it. With
     ``viewable_types`` each positioned or side-mounted device carries its 3D model; its
     ``look`` the kit URLs and blanks of ``look_ctx`` (``look_context``). Its
-    shown pathways with their places (``pathways_geo``) and, given
-    ``ways`` (``ways_geo``), the cable ways through it."""
+    shown pathways with their places (``pathways_geo``), how far they reach
+    past its width (``reach_mm``) and, given ``ways`` (``ways_geo``), the
+    cable ways through it."""
+    items = rack_pathways(r)
     return {
         "id": str(r.id),
         "name": r.name,
@@ -490,6 +498,7 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
         "width": r.width,
         "outer_width_mm": outer_mm(r, "outer_width_mm"),
         "outer_depth_mm": outer_mm(r, "outer_depth_mm"),
+        "reach_mm": reach_mm(r, items, [d for d in r.devices.all() if d.mount]),
         "look": rack_look_geo(r, look_ctx),
         "devices": [
             racked_device_geo(d, img, feed_types, viewable_types)
@@ -498,7 +507,7 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
             # PDU has no U position but very much exists in the room.
             if d.position is not None or d.mount
         ],
-        "pathways": pathways_geo(r),
+        "pathways": pathways_geo(items),
         "ways": (ways or {}).get(r.pk, []),
     }
 

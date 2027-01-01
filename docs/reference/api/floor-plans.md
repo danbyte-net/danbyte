@@ -111,6 +111,11 @@ refused, and on a grid plan one that lands on another tile.
 `overlaps/` needs *view*. It answers `overlaps`, each with two `tiles` and `overlap_mm`, and `other_size`, each with `width`
 and `height` as drawn and `real_width` and `real_height` in cells. Racks without a known size are left out.
 
+`contents/` (under `linked`), `placeable/` and `scene/` (under `rack`) give a rack's `reach_mm` beside its size:
+`{"left_mm": 156, "right_mm": 156}` is how far its cable managers stand past its own width, seen from its front. It is 0 where
+they are inside, and `null` for a rack without a known width and for anything else. `line-up/` leaves that room between the
+racks, and `overlap_mm` counts it. To change it, hide or add the rack's [pathways](racks.md#pathways).
+
 To place a rack at its real size, send `x`, `y`, `width` and `height` with up to 3 decimals. On a grid plan only tiles linked to
 a rack or cabinet take parts of a cell.
 

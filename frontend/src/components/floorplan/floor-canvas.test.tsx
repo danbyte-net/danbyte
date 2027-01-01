@@ -369,6 +369,49 @@ describe("a multi-selection", () => {
     ])
   })
 
+  it("a rack of it clicks onto the rack it comes beside", () => {
+    Element.prototype.setPointerCapture = () => {}
+    const open = (id: string, x: number) =>
+      tile({
+        id,
+        x,
+        y: 2,
+        width: 1,
+        height: 1,
+        linked: {
+          kind: "rack",
+          id: `r-${id}`,
+          name: id,
+          size_mm: { width_mm: 600, height_mm: null, depth_mm: 600 },
+          reach_mm: { left_mm: 156, right_mm: 0 },
+        },
+      })
+    const onMoveSelection = vi.fn((_dx: number, _dy: number) => true)
+    const { container } = render(
+      <FloorCanvas
+        plan={plan}
+        tiles={[open("n", 1), open("t1", 5), open("t2", 6.26)]}
+        selectedId={null}
+        editable
+        showGrid
+        armed={null}
+        multiSelectedIds={new Set(["t1", "t2"])}
+        onMoveSelection={onMoveSelection}
+      />
+    )
+    expect(
+      container.querySelectorAll('[data-part="rack-reach"] rect')
+    ).toHaveLength(3)
+    const svg = container.querySelector("svg")!
+    fireEvent.pointerDown(
+      container.querySelector<SVGGElement>('g[data-tile="t1"]')!,
+      at(5, 2)
+    )
+    fireEvent.pointerMove(svg, at(2.4, 2))
+    const [dx, dy] = onMoveSelection.mock.calls[0]
+    expect([5 + dx, dy]).toEqual([2.26, 0])
+  })
+
   it("a press without a move is a plain click on that tile", () => {
     const { props, svg, first } = setup()
     fireEvent.pointerDown(first, at(2, 2))

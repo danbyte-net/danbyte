@@ -7,7 +7,9 @@
 //
 // Coordinates are cells of the plan, y down. A tile's x, y, w, h is its
 // stored rectangle, at its nearest quarter turn (tile-pose.ts); its front
-// faces up the plan at 0°, clockwise.
+// faces up the plan at 0°, clockwise. That rectangle is the rack's frame;
+// cable managers that stand past it are its `reach`, which counts for the
+// floor it takes and never moves the tile.
 
 import type { FloorPlanWallOpening } from "@/lib/api"
 
@@ -30,7 +32,8 @@ export const GAP_MAX_MM = 2000
 export type RowKeep = "start" | "middle" | "end"
 
 /** A tile as the row sees it. `size` is its real width and depth in mm, or
- * null: it then takes what its tile covers. */
+ * null: it then takes what its tile covers. `reach` is how far it goes past
+ * its width on its left and its right, in mm, seen from its front. */
 export interface RowItem {
   id: string
   x: number
@@ -39,6 +42,7 @@ export interface RowItem {
   h: number
   deg: number
   size: readonly [number, number] | null
+  reach?: readonly [number, number] | null
 }
 
 export interface RowWall {
@@ -94,24 +98,42 @@ export const tileSides = (t: RowItem): Pt =>
 const realSides = (t: RowItem, cell: number): Pt =>
   t.size ? [t.size[0] / cell, t.size[1] / cell] : tileSides(t)
 
-function boxAt(c: Pt, sides: Pt, deg: number): Pt[] {
+/** The reach before and after the frame along its row, in cells. Who looks
+ * at a front that faces up the plan has the rack's left on the plan's
+ * right. */
+export function reachAlong(
+  t: Pick<RowItem, "deg" | "reach">,
+  cell: number
+): Pt {
+  if (!t.reach) return [0, 0]
+  const [left, right] = [t.reach[0] / cell, t.reach[1] / cell]
+  const a = (mod(t.deg, 360) * Math.PI) / 180
+  const flipped = (quarter(t.deg) % 180 ? Math.sin(a) : Math.cos(a)) < 0
+  return flipped ? [left, right] : [right, left]
+}
+
+function boxAt(c: Pt, sides: Pt, deg: number, reach: Pt = [0, 0]): Pt[] {
   const { along: u, face: f } = rowAxes(deg)
-  const hw = sides[0] / 2
+  const lo = -sides[0] / 2 - reach[0]
+  const hi = sides[0] / 2 + reach[1]
   const hd = sides[1] / 2
   return [
-    [-hw, -hd],
-    [hw, -hd],
-    [hw, hd],
-    [-hw, hd],
+    [lo, -hd],
+    [hi, -hd],
+    [hi, hd],
+    [lo, hd],
   ].map(([a, b]): Pt => [
     c[0] + u[0] * a + f[0] * b,
     c[1] + u[1] * a + f[1] * b,
   ])
 }
 
+/** The floor the object takes, its reach included. */
 const realBox = (t: RowItem, cell: number) =>
-  boxAt(centreOf(t), realSides(t, cell), t.deg)
-const tileBox = (t: RowItem) => boxAt(centreOf(t), tileSides(t), t.deg)
+  boxAt(centreOf(t), realSides(t, cell), t.deg, reachAlong(t, cell))
+/** The tile as drawn; with `cell` and the reach past it. */
+const tileBox = (t: RowItem, cell?: number) =>
+  boxAt(centreOf(t), tileSides(t), t.deg, cell ? reachAlong(t, cell) : [0, 0])
 
 /** How far two convex shapes reach into each other: the shortest way out.
  * 0 when they don't. */
@@ -221,8 +243,12 @@ export function rowOf(
       )
         return []
       const at = dot(centreOf(t), along)
-      const half = Math.max(tileSides(t)[0], realSides(t, cell)[0]) / 2
-      return [{ lo: at - half, hi: at + half, at, i, t }]
+      const tile = tileSides(t)[0] / 2
+      const real = realSides(t, cell)[0] / 2
+      const [before, after] = reachAlong(t, cell)
+      const lo = at - Math.max(tile, real + before)
+      const hi = at + Math.max(tile, real + after)
+      return [{ lo, hi, at, i, t }]
     })
     .sort((a, b) => a.at - b.at || a.i - b.i)
   const at = line.findIndex((r) => r.t.id === anchor.id)
@@ -243,7 +269,8 @@ export const sameWay = (items: readonly RowItem[]) =>
   items.every((t) => turn(t.deg, items[0].deg) <= TURN_DEG)
 
 /** `items` side by side at their real size, in the order they stand, fronts
- * in line with the one that stays. Returned in that order. */
+ * in line with the one that stays, and the floor each reaches over left free.
+ * Returned in that order. */
 export function lineUp(
   items: readonly RowItem[],
   cell: number,
@@ -263,8 +290,13 @@ export function lineUp(
   const { along, face } = rowAxes(ref.deg)
   const front = dot(centreOf(ref), face) + tileSides(ref)[1] / 2
   const sides = row.map((t) => realSides(t, cell))
-  const gap = gapMm / cell
-  const total = sides.reduce((n, s) => n + s[0], 0) + gap * (row.length - 1)
+  const reach = row.map((t) => reachAlong(t, cell))
+  // What lies between a frame and the next one.
+  const gaps = reach.map((r, i) =>
+    i + 1 < reach.length ? r[1] + gapMm / cell + reach[i + 1][0] : 0
+  )
+  const total =
+    sides.reduce((n, s) => n + s[0], 0) + gaps.reduce((n, g) => n + g, 0)
   const first = at(row[0]) - tileSides(row[0])[0] / 2
   const end = row[row.length - 1]
   const last = at(end) + tileSides(end)[0] / 2
@@ -282,7 +314,7 @@ export function lineUp(
     const cx = along[0] * s + face[0] * f
     const cy = along[1] * s + face[1] * f
     const [bw, bh] = flat ? [w, d] : [d, w]
-    pos += w + gap
+    pos += w + gaps[i]
     return {
       id: t.id,
       x: r3(cx - bw / 2),
@@ -291,6 +323,7 @@ export function lineUp(
       h: r3(bh),
       deg: ref.deg,
       size: t.size,
+      reach: t.reach,
     }
   })
 }
@@ -361,7 +394,8 @@ function wallParts(
 
 /** What the new places `after` of `before` would run into: another tile, a
  * wall, a door or the plan's edge (no id). Each once, with the first of the
- * row that meets it. What a tile already stood in as far is left out. */
+ * row that meets it. What a tile already stood in as far is left out. The edge
+ * is where a tile can be stored, so only the frame counts for it. */
 export function inTheWay(
   before: readonly RowItem[],
   after: readonly RowItem[],
@@ -372,7 +406,7 @@ export function inTheWay(
 ): InTheWay[] {
   const slack = touch(cell)
   const was = new Map(
-    before.map((t) => [t.id, [tileBox(t), realBox(t, cell)]] as const)
+    before.map((t) => [t.id, [tileBox(t, cell), realBox(t, cell)]] as const)
   )
   const solid: {
     kind: "tile" | "wall" | "door"
@@ -391,12 +425,13 @@ export function inTheWay(
   const has = (kind: InTheWay["kind"], id: string | null) =>
     out.some((o) => o.kind === kind && o.id === id)
   for (const t of after) {
-    const box = tileBox(t)
+    const frame = boundsOf(tileBox(t))
+    const box = tileBox(t, cell)
     const b = boundsOf(box)
     if (
-      (Math.min(b[0], b[1], t.x, t.y) < -slack ||
-        Math.max(b[2], t.x + t.w) > grid[0] + slack ||
-        Math.max(b[3], t.y + t.h) > grid[1] + slack) &&
+      (Math.min(frame[0], frame[1], t.x, t.y) < -slack ||
+        Math.max(frame[2], t.x + t.w) > grid[0] + slack ||
+        Math.max(frame[3], t.y + t.h) > grid[1] + slack) &&
       !has("edge", null)
     )
       out.push({ kind: "edge", id: null, tile: t.id })

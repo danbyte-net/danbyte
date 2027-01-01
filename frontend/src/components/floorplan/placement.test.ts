@@ -292,6 +292,28 @@ describe("racks at their real size on a grid plan", () => {
         : null,
       ...patch,
     })
+  it("leaves room for the cable managers of both", () => {
+    const reach_mm = { left_mm: 156, right_mm: 156 }
+    const two = [rack("o1", 600, { reach_mm }), rack("o2", 600, { reach_mm })]
+    const [a, b] = placementRects(two, [1, 1], hall, [])
+    expect([a.x, b.x]).toEqual([1, 2.52])
+    // Beside one that stands there, dropped on its manager's floor.
+    const there = linkedTile(two[0], a, "t", "icon")
+    expect(there.linked?.reach_mm).toEqual(reach_mm)
+    const [next] = placementRects([two[1]], [2.3, 1.2], hall, [there])
+    expect(next.x).toBe(2.52)
+    const [plain] = placementRects([rack("c", 600)], [2.3, 1.2], hall, [there])
+    expect(plain.x).toBe(2.26)
+    // The same when a placed one is dropped there.
+    const moved = linkedTile(two[1], { ...b, x: 5 }, "t2", "icon")
+    expect(droppedRect(moved, [2.3, 1.2], hall, [there, moved])).toEqual({
+      x: 2.52,
+      y: 1,
+    })
+    const spaced = placementRects(two, [3, 3], { ...free, grid_width: 20 }, [])
+    expect(spaced[1].x - spaced[0].x).toBeCloseTo(1.77)
+  })
+
   const places = (rows: FloorPlanPlaceable[], at: [number, number], t = []) =>
     placementRects(rows, at, hall, t).map((p) => [
       p.row.id,

@@ -14,7 +14,7 @@ from rest_framework.exceptions import ValidationError
 
 from . import rack_rows as rows
 from .floor_plan_placement import HIDDEN, TileLinks, tile_link
-from .real_size import cells, footprint_mm
+from .real_size import cells, footprint_mm, reach_sides
 
 #: Most tiles one call lines up or fits.
 TILES_MAX = 500
@@ -33,10 +33,11 @@ class Floor:
 
     def _item(self, key, t):
         kind, _pk = tile_link(t)
-        size = None
+        size, reach = None, (0, 0)
         if kind in ("rack", "cabinet", "device") and not self.links.hidden(t):
             size = footprint_mm(kind, t.linked_object)
-        return rows.Item(key, t.x, t.y, t.width, t.height, t.orientation, size)
+            reach = reach_sides(kind, t.linked_object) if size else reach
+        return rows.Item(key, t.x, t.y, t.width, t.height, t.orientation, size, reach)
 
     def name(self, key) -> str:
         t = self.tiles[key]
@@ -77,7 +78,7 @@ class Floor:
 
         return rows.Item(
             key, put(t.x, t.w, w, self.plan.grid_width),
-            put(t.y, t.h, h, self.plan.grid_height), w, h, t.deg, t.size,
+            put(t.y, t.h, h, self.plan.grid_height), w, h, t.deg, t.size, t.reach,
         )
 
     def pick(self, ids, standing=False) -> list[str]:

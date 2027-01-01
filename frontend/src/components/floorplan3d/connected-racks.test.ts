@@ -65,6 +65,27 @@ const row = (...racks: SceneRack[]) =>
   )
 
 describe("placeRow", () => {
+  it("leaves the gap between the cable managers beside the racks", () => {
+    const wide = (id: string, left_mm: number, right_mm: number) => ({
+      ...rack(id),
+      reach_mm: { left_mm, right_mm },
+    })
+    const me = wide("own", 0, 156)
+    const racks = [wide("a", 100, 50), wide("b", 0, 20), wide("c", 10, 0)]
+    const got = placeRow(
+      me,
+      racks.map((r) => ({ link: link(r.id), rack: r }))
+    )
+    const at = got.map((n) => tileX(n.tile))
+    // To the right: own's right manager, the gap, the left one of a.
+    expect(at[0]).toBeCloseTo(-(0.3 + 0.156 + ROW_GAP_M + 0.1 + 0.3))
+    expect(at[1]).toBeCloseTo(0.3 + ROW_GAP_M + 0.02 + 0.3)
+    expect(at[2]).toBeCloseTo(at[0] - (0.3 + 0.05 + ROW_GAP_M + 0.01 + 0.3))
+    const box = rowBox(me, got)
+    expect(box.min[0]).toBeCloseTo(at[2] - 0.3)
+    expect(box.max[0]).toBeCloseTo(at[1] + 0.3)
+  })
+
   it("puts them on each side in turn, the first to the right", () => {
     const got = row(rack("a"), rack("b"), rack("c"), rack("d"))
     // From the front, -x is to the right.

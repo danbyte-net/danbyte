@@ -60,7 +60,7 @@ type Gesture =
 const SNAP_PX = 8
 /** How near (cells) a rack on a grid plan clicks onto its neighbour: half a
  * cell, because else the grid takes it. */
-const RACK_REACH = 0.5
+export const RACK_REACH = 0.5
 /** A click that moved less than this many pixels is a click. */
 const CLICK_PX = 5
 /** A rectangle drawn smaller than this (cells) is a click: a default area. */
@@ -333,7 +333,9 @@ export function useShapeGestures({
       t,
       { x: x0 + dx, y: y0 + dy },
       tiles.filter(tileTakesFloor),
-      free ? (SNAP_PX * 1.5) / (CELL * zoom) : RACK_REACH
+      free ? (SNAP_PX * 1.5) / (CELL * zoom) : RACK_REACH,
+      { cell_mm: cellMm },
+      !free
     )
     if (beside)
       return {

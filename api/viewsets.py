@@ -61,6 +61,7 @@ from .bulk_update import (  # noqa: F401
 from .bulk_validation import clean_bulk_updates
 from . import key_exchange, listed
 from .list_table import TableListMixin
+from .real_size import reach_lookups
 from .site_equipment import SiteEquipmentMixin
 from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
 from .edit_version import EditVersionMixin, versioned_bulk
@@ -13888,8 +13889,9 @@ TILE_RELATED = (
     "linked_floor_plan", "rack__rack_type", "cabinet__cabinet_type",
     "device__status", "rack__status", "cabinet__status", "mount_tray",
 )
-#: The linked object's tags (the plan's filter reads them).
-TILE_PREFETCH = ("device__tags", "rack__tags", "cabinet__tags")
+#: The linked object's tags (the plan's filter reads them), and what a rack's
+#: reach past its width is read from.
+TILE_PREFETCH = ("device__tags", "rack__tags", "cabinet__tags", *reach_lookups("rack__"))
 
 
 def _plan_tiles(plan):

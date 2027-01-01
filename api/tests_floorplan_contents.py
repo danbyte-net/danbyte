@@ -36,9 +36,10 @@ User = get_user_model()
 # resolution, the plan, then one per kind plus the trays' cables, and the
 # tile photos (the visible devices and racks, and their images), and the
 # stored cable routes; plus one prefetch each for the linked devices', racks'
-# and cabinets' tags (the plan's filter reads them). The same
+# and cabinets' tags (the plan's filter reads them), and the racks' pathways
+# and side-mounted devices (how far a rack reaches past its width). The same
 # for 2 rows of each kind as for 12.
-CONTENTS_QUERIES = 20
+CONTENTS_QUERIES = 22
 
 KINDS = ("tiles", "trays", "walls", "raised_floors", "areas", "labels", "cable_paths")
 

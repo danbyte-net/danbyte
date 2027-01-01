@@ -8,7 +8,13 @@ import type {
 
 import { findCollision, tilesCollide } from "./canvas-geometry"
 import { isMounted, mountPatch } from "./mounting"
-import { isRackTile, snapToRack, trueFootprint } from "./real-size"
+import {
+  isRackTile,
+  reachStrips,
+  snapToRack,
+  trueFootprint,
+  withReach,
+} from "./real-size"
 import { byZ, pointInBox, pointInPolygon } from "./shapes"
 import type { AreaShape, PlanShape, Pt } from "./shapes"
 import { shownLink } from "./shown-link"
@@ -202,6 +208,7 @@ export function linkedTile(
       room: row.room,
       role: row.role ? { icon: "", ...row.role } : null,
       size_mm: row.size_mm ?? null,
+      reach_mm: row.reach_mm ?? null,
       ...(row.kind === "device" ? { camera: row.camera ?? null } : {}),
     },
     fov_deg: null,
@@ -222,8 +229,8 @@ export function linkedTile(
  * Where each row goes when dropped at `at` (cells). On a grid plan the first
  * takes the cell under the drop - or the next free place to its right - and
  * the rest follow along the row (wrapping), never onto another tile; racks
- * and cabinets stand side by side with their fronts in line. On a
- * free plan they stand side by side from the drop point, the first centred
+ * and cabinets stand side by side with their fronts in line and room for the
+ * cable managers between them. On a free plan they stand side by side from the drop point, the first centred
  * on it. Rows with no room left are left out.
  */
 export function placementRects(
@@ -243,22 +250,36 @@ export function placementRects(
   display: "icon" | "photo"
 }[] {
   const out: ReturnType<typeof placementRects> = []
+  /** What a new rack reaches past its tile, before and after it. */
+  const reachOf = (row: PlaceRow): Pt => {
+    const rect = { x: 0, y: 0, ...placedSize(row, plan) }
+    const t = linkedTile(row, rect, "new", "icon")
+    const past = reachStrips(t, plan)
+    return [
+      past.find((s) => s.x < 0)?.width ?? 0,
+      past.find((s) => s.x > 0)?.width ?? 0,
+    ]
+  }
   if (plan.layout_mode === "free") {
     let x: number | null = null
     for (const row of rows) {
       const size = placedSize(row, plan)
-      const left = x ?? at[0] - size.width / 2
+      const reach = reachOf(row)
+      const left = x === null ? at[0] - size.width / 2 : x + reach[0]
       const nx = Math.max(0, Math.min(plan.grid_width - size.width, left))
       const ny = Math.max(
         0,
         Math.min(plan.grid_height - size.height, at[1] - size.height / 2)
       )
       out.push({ row, x: r3(nx), y: r3(ny), ...size })
-      x = nx + size.width + 0.25
+      x = nx + size.width + reach[1] + 0.25
     }
     return out
   }
+  // The floor taken: for a rack what the managers of the others reach over
+  // too, for the rest their tiles.
   const taken = [...tiles]
+  const floor = tiles.map((t) => withReach(t, plan))
   const sizes = rows.map((row) => placedSize(row, plan))
   // The cell row it scans, and where it is along it. Racks take their line
   // (`y`) from the rack they come to stand beside.
@@ -279,10 +300,17 @@ export function placementRects(
     const racks = row.kind !== "device"
     // One that hangs goes over what stands, never onto another hanging one.
     const hangs = defaultMounting(row)
+    const [before, after] = racks ? reachOf(row) : [0, 0]
+    const grown = (rect: { x: number; y: number }) => ({
+      x: rect.x - before,
+      y: rect.y,
+      width: width + before + after,
+      height,
+    })
     const clash = (rect: Parameters<typeof tilesCollide>[0]) =>
       isMounted(hangs)
         ? taken.find((t) => isMounted(t) && tilesCollide(rect, t))
-        : findCollision(taken, rect)
+        : findCollision(racks ? floor : taken, racks ? grown(rect) : rect)
     let found = false
     for (let n = 0; n < cells && !found; n++) {
       // Only racks and cabinets stand off the cells.
@@ -303,7 +331,7 @@ export function placementRects(
       }
       const hit = clash(rect)
       if (hit) {
-        x = hit.x + hit.width
+        x = hit.x + hit.width + before
         if (
           racks &&
           isRackTile(hit) &&
@@ -314,13 +342,15 @@ export function placementRects(
         continue
       }
       out.push({ row, ...rect, display: "icon" })
-      taken.push({
+      const stands = {
         ...rect,
         ...hangs,
         orientation: 0,
         linked: { kind: row.kind },
         id: `taken-${out.length}`,
-      } as FloorPlanTile)
+      } as FloorPlanTile
+      taken.push(stands)
+      floor.push({ ...stands, ...grown(rect) })
       x = rect.x + width
       found = true
     }
@@ -336,7 +366,10 @@ export function placementRects(
 export function droppedRect(
   tile: FloorPlanTile,
   at: Pt,
-  plan: Pick<FloorPlan, "layout_mode" | "grid_width" | "grid_height">,
+  plan: Pick<
+    FloorPlan,
+    "layout_mode" | "cell_mm" | "grid_width" | "grid_height"
+  >,
   tiles: FloorPlanTile[]
 ): { x: number; y: number } | null {
   const clamp = (v: number, size: number, max: number) =>
@@ -359,8 +392,18 @@ export function droppedRect(
     rect.y = Math.floor(rect.y)
   }
   const hit = isMounted(tile) ? null : findCollision(tiles, rect, tile.id)
-  if (!hit) return { x: r3(rect.x), y: r3(rect.y) }
-  const beside = isRackTile(tile) ? snapToRack(tile, rect, tiles, 1) : null
+  const here = { x: r3(rect.x), y: r3(rect.y) }
+  const rack = isRackTile(tile)
+  // Two racks whose managers would meet stand apart where there is room.
+  const tight =
+    rack &&
+    !!findCollision(
+      tiles.map((t) => withReach(t, plan)),
+      withReach({ ...tile, ...rect }, plan),
+      tile.id
+    )
+  if (!hit && !tight) return here
+  const beside = rack ? snapToRack(tile, rect, tiles, 1, plan) : null
   const to = beside && { ...rect, x: beside.x, y: beside.y }
   return to &&
     to.x >= 0 &&
@@ -369,7 +412,9 @@ export function droppedRect(
     to.y + to.height <= plan.grid_height &&
     !findCollision(tiles, to, tile.id)
     ? { x: to.x, y: to.y }
-    : null
+    : hit
+      ? null
+      : here
 }
 
 /** Placed objects whose tile stands in a room's area while the object

@@ -142,7 +142,15 @@ import {
   VertexHandles,
 } from "./shape-layer"
 import { PLACE_MIME } from "./placement"
-import { atRealSize, fitToSizeRect, isRackTile, rowTiles } from "./real-size"
+import { ReachStrips } from "./rack-reach"
+import {
+  atRealSize,
+  fitToSizeRect,
+  isRackTile,
+  reachStrips,
+  rowTiles,
+  snapSelection,
+} from "./real-size"
 import {
   boxBounds,
   byZ,
@@ -185,7 +193,7 @@ import { CableChooser } from "./cable-chooser"
 import type { CableChooserAt } from "./cable-chooser"
 import type { CableColorBy, CableRoute, CableStub } from "./cable-draw"
 import { usePanZoom } from "./use-pan-zoom"
-import { useShapeGestures } from "./use-shape-gestures"
+import { RACK_REACH, useShapeGestures } from "./use-shape-gestures"
 import type { ShapeTool } from "./use-shape-gestures"
 import type { NewAreaGeometry } from "./use-shape-edits"
 import { WallShape, wallStrokePx } from "./wall-layer"
@@ -610,6 +618,8 @@ type DragState =
       mode: "group"
       id: string
       start: CellPoint
+      /** The same not rounded: a rack snaps past whole cells. */
+      from: { x: number; y: number }
       /** The offset already applied to the selection, in cells. */
       dx: number
       dy: number
@@ -2010,6 +2020,7 @@ export function FloorCanvas({
         mode: "group",
         id: tile.id,
         start: toCell(e),
+        from: toWorld(svgRef.current!, e.clientX, e.clientY),
         dx: 0,
         dy: 0,
         moved: false,
@@ -2163,18 +2174,37 @@ export function FloorCanvas({
     }
     const c = toCell(e)
     if (d.mode === "group") {
-      // The selection follows the pointer by whole cells; where it can't
-      // go it waits, and catches up once the pointer is somewhere it can.
-      const dx = c.x - d.start.x
-      const dy = c.y - d.start.y
-      if (
-        (dx !== d.dx || dy !== d.dy) &&
-        onMoveSelection?.(dx - d.dx, dy - d.dy)
-      ) {
+      // The selection follows the pointer by whole cells, and a rack of it
+      // clicks onto the rack it comes beside; where it can't go it waits,
+      // and catches up once the pointer is somewhere it can.
+      const go = (dx: number, dy: number) => {
+        const [x, y] = [dx - d.dx, dy - d.dy]
+        if (Math.abs(x) < 1e-6 && Math.abs(y) < 1e-6) return true
+        if (!onMoveSelection?.(x, y)) return false
         d.dx = dx
         d.dy = dy
         d.moved = true
+        return true
       }
+      const at = toWorld(svgRef.current!, e.clientX, e.clientY)
+      const by = {
+        dx: (at.x - d.from.x) / CELL,
+        dy: (at.y - d.from.y) / CELL,
+      }
+      // A press that only trembles moves nothing.
+      const beside =
+        !e.altKey && (d.moved || Math.hypot(by.dx, by.dy) > 0.25)
+          ? snapSelection(
+              multiSelectedIds ?? new Set(),
+              tiles,
+              { dx: by.dx - d.dx, dy: by.dy - d.dy },
+              RACK_REACH,
+              plan,
+              !free
+            )
+          : null
+      if (!beside || !go(d.dx + beside.dx, d.dy + beside.dy))
+        go(c.x - d.start.x, c.y - d.start.y)
     } else if (d.mode === "move") {
       const tile = tiles.find((x) => x.id === d.id)
       if (!tile) return
@@ -2695,6 +2725,10 @@ export function FloorCanvas({
         transform={transform}
         data-grown={grow > 1 ? "" : undefined}
       >
+        <ReachStrips
+          strips={reachStrips(tile, plan)}
+          dimmed={!!dimTileIds?.has(tile.id) || recedes(tile.id)}
+        />
         <TileShape
           tile={shown}
           // One at its real size has nothing to resize.

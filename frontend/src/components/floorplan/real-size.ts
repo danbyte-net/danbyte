@@ -7,6 +7,7 @@ import {
   lineUp,
   moved,
   overlapsOf,
+  reachAlong,
   rowAxes,
   rowOf,
   sameWay,
@@ -111,7 +112,9 @@ export function fitToSizeRect(
 /** The tile as the row geometry reads it; one that is hidden, or whose size
  * is not known, counts with its tile. */
 export function rowItem(t: FloorPlanTile): RowItem {
-  const s = t.linked && !t.linked.hidden ? t.linked.size_mm : null
+  const l = t.linked?.hidden ? null : t.linked
+  const s = l?.size_mm
+  const sized = !!s?.width_mm && !!s.depth_mm
   return {
     id: t.id,
     x: t.x,
@@ -119,8 +122,51 @@ export function rowItem(t: FloorPlanTile): RowItem {
     w: t.width,
     h: t.height,
     deg: t.orientation,
-    size: s?.width_mm && s.depth_mm ? [s.width_mm, s.depth_mm] : null,
+    size: sized ? [s.width_mm!, s.depth_mm!] : null,
+    reach:
+      sized && l?.reach_mm ? [l.reach_mm.left_mm, l.reach_mm.right_mm] : null,
   }
+}
+
+/** The floor a rack takes past its tile for the cable managers at its sides:
+ * a strip on each side that has one, drawn and turned as the tile is. */
+export const reachStrips = (t: FloorPlanTile, plan: Cells): Rect[] =>
+  itemStrips(rowItem(t), plan.cell_mm || 600)
+
+/** The same of a tile as the row geometry has it. */
+export function itemStrips(item: RowItem, cell: number): Rect[] {
+  if (!item.size || !item.reach) return []
+  const past = reachAlong(item, cell).map((v) =>
+    // None where a tile drawn wider than its rack covers it.
+    Math.max(0, v && item.size![0] / cell / 2 + v - tileSides(item)[0] / 2)
+  )
+  const { x, y, w: width, h: height } = item
+  return (
+    tileQuarter(item.deg) % 180
+      ? [
+          { x, y: y - past[0], width, height: past[0] },
+          { x, y: y + height, width, height: past[1] },
+        ]
+      : [
+          { x: x - past[0], y, width: past[0], height },
+          { x: x + width, y, width: past[1], height },
+        ]
+  ).filter((r) => Math.min(r.width, r.height) > 0.002)
+}
+
+/** A quarter-turned tile grown by its reach: the floor it takes. */
+export function withReach(t: FloorPlanTile, plan: Cells): FloorPlanTile {
+  return reachStrips(t, plan).reduce<FloorPlanTile>((a, s) => {
+    const x = Math.min(a.x, s.x)
+    const y = Math.min(a.y, s.y)
+    return {
+      ...a,
+      x,
+      y,
+      width: Math.max(a.x + a.width, s.x + s.width) - x,
+      height: Math.max(a.y + a.height, s.y + s.height) - y,
+    }
+  }, t)
 }
 
 /** Two racks or cabinets that overlap at their real size. */
@@ -244,14 +290,20 @@ export function planRow(
 }
 
 /** Where a dragged rack clicks onto a neighbour: its side against the
- * neighbour's, fronts in line. `reach` is how near (cells) it must be along
- * the row and across it. Null when none is that near. */
+ * neighbour's, or their cable managers' where they have them, fronts in line.
+ * `near` is how near (cells) it must be along the row and across it; with
+ * `push` it also leaves the floor the two managers need when it stands on it.
+ * Null when none is that near. */
 export function snapToRack(
   tile: FloorPlanTile,
   at: { x: number; y: number },
   others: readonly FloorPlanTile[],
-  reach: number
+  near: number,
+  plan: Cells,
+  push = false
 ): { x: number; y: number; line: number; upright: boolean } | null {
+  const cell = plan.cell_mm || 600
+  const past = reachAlong(rowItem(tile), cell)
   const { along, face } = rowAxes(tile.orientation)
   const sides = (t: FloorPlanTile) => tileSides(rowItem(t))
   const [w, d] = sides(tile)
@@ -273,11 +325,15 @@ export function snapToRack(
     const ox = o.x + o.width / 2
     const oy = o.y + o.height / 2
     const df = ox * face[0] + oy * face[1] + od / 2 - d / 2 - f
-    if (Math.abs(df) > reach) continue
+    if (Math.abs(df) > near) continue
     const os = ox * along[0] + oy * along[1]
+    const theirs = reachAlong(rowItem(o), cell)
     for (const dir of [-1, 1]) {
-      const ds = os + (dir * (ow + w)) / 2 - s
-      if (Math.abs(ds) > reach) continue
+      const [mine, other] =
+        dir > 0 ? [past[0], theirs[1]] : [past[1], theirs[0]]
+      const ds = os + dir * ((ow + w) / 2 + other + mine) - s
+      const out = ds * dir
+      if (out < -near || out > near + (push ? other + mine : 0)) continue
       const far = Math.hypot(ds, df)
       if (far >= bestAt) continue
       bestAt = far
@@ -286,10 +342,36 @@ export function snapToRack(
         x: r3(at.x + along[0] * ds + face[0] * df),
         y: r3(at.y + along[1] * ds + face[1] * df),
         // The side they share, for the guide.
-        line: (upright ? oy : ox) + (dir * ow) / 2,
+        line: (upright ? oy : ox) + dir * (ow / 2 + other),
         upright,
       }
     }
+  }
+  return best
+}
+
+/** Where a dragged selection clicks onto a rack beside it, as a single rack
+ * does: the offset from where the tiles stand, near `by`, that puts one of
+ * its racks against a neighbour. Null when none is that near. */
+export function snapSelection(
+  ids: ReadonlySet<string>,
+  tiles: readonly FloorPlanTile[],
+  by: { dx: number; dy: number },
+  near: number,
+  plan: Cells,
+  push = false
+): { dx: number; dy: number } | null {
+  const others = tiles.filter((t) => !ids.has(t.id) && tileTakesFloor(t))
+  let best: { dx: number; dy: number } | null = null
+  let bestAt = Infinity
+  for (const t of tiles) {
+    if (!ids.has(t.id) || !isRackTile(t)) continue
+    const at = { x: t.x + by.dx, y: t.y + by.dy }
+    const to = snapToRack(t, at, others, near, plan, push)
+    const far = to ? Math.hypot(to.x - at.x, to.y - at.y) : Infinity
+    if (!to || far >= bestAt) continue
+    bestAt = far
+    best = { dx: r3(to.x - t.x), dy: r3(to.y - t.y) }
   }
   return best
 }

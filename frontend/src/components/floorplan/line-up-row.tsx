@@ -12,8 +12,9 @@ import { Input } from "@/components/ui/input"
 import { CELL, tileName } from "./canvas-geometry"
 import { GAP_MAX_MM } from "./rack-rows"
 import type { InTheWay, RowKeep, RowWall } from "./rack-rows"
-import { planRow, rackNoun, rowTiles } from "./real-size"
+import { itemStrips, planRow, rackNoun, rowTiles } from "./real-size"
 import type { RackOverlap, RowPlan } from "./real-size"
+import { ReachStrips } from "./rack-reach"
 import { tileResidual } from "./shapes"
 
 /** "2 racks overlap", in the corner. Editing, it opens Line up row for the
@@ -263,7 +264,14 @@ export function LineUpCard({
 
 /** The row's new places over the plan, before they are taken; a place that
  * meets something in the warning colour. */
-export function LineUpPreview({ plan }: { plan: RowPlan }) {
+export function LineUpPreview({
+  plan,
+  cell,
+}: {
+  plan: RowPlan
+  /** mm per cell. */
+  cell: number
+}) {
   if (plan.blocked === "turned") return null
   const meets = new Set(plan.way.map((w) => w.tile))
   return (
@@ -274,23 +282,27 @@ export function LineUpPreview({ plan }: { plan: RowPlan }) {
           ? "var(--color-amber-500)"
           : "var(--map-accent)"
         return (
-          <rect
+          <g
             key={t.id}
-            x={t.x * CELL}
-            y={t.y * CELL}
-            width={t.w * CELL}
-            height={t.h * CELL}
             transform={
               turn
                 ? `rotate(${turn} ${(t.x + t.w / 2) * CELL} ${(t.y + t.h / 2) * CELL})`
                 : undefined
             }
-            fill={color}
-            fillOpacity={0.16}
-            stroke={color}
-            strokeWidth={2}
-            vectorEffect="non-scaling-stroke"
-          />
+          >
+            <ReachStrips strips={itemStrips(t, cell)} color={color} />
+            <rect
+              x={t.x * CELL}
+              y={t.y * CELL}
+              width={t.w * CELL}
+              height={t.h * CELL}
+              fill={color}
+              fillOpacity={0.16}
+              stroke={color}
+              strokeWidth={2}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
         )
       })}
     </g>

@@ -8,7 +8,9 @@ Change both together.
 
 Coordinates are cells of the plan, y down. A tile's ``x, y, w, h`` is its
 stored rectangle, at its nearest quarter turn (floorplan/tile-pose.ts); its
-front faces up the plan at 0 degrees, clockwise."""
+front faces up the plan at 0 degrees, clockwise. That rectangle is the rack's
+frame; cable managers that stand past it are its ``reach``, which counts for
+the floor it takes and never moves the tile."""
 from __future__ import annotations
 
 import math
@@ -33,7 +35,8 @@ GAP_MAX_MM = 2000
 @dataclass
 class Item:
     """A tile as the row sees it. ``size`` is its real width and depth in mm,
-    or None: it then takes what its tile covers."""
+    or None: it then takes what its tile covers. ``reach`` is how far it goes
+    past its width on its left and its right, in mm, seen from its front."""
 
     id: str
     x: float
@@ -42,6 +45,7 @@ class Item:
     h: float
     deg: float = 0
     size: tuple[float, float] | None = None
+    reach: tuple[float, float] = (0, 0)
 
 
 @dataclass
@@ -91,21 +95,35 @@ def real_sides(t: Item, cell: float) -> tuple[float, float]:
     return (t.size[0] / cell, t.size[1] / cell) if t.size else tile_sides(t)
 
 
-def _box(c, sides, deg):
+def reach_along(t: Item, cell: float) -> tuple[float, float]:
+    """The reach before and after the frame along its row, in cells. Who looks
+    at a front that faces up the plan has the rack's left on the plan's
+    right."""
+    left, right = t.reach[0] / cell, t.reach[1] / cell
+    a = math.radians(t.deg % 360)
+    along_x = quarter(t.deg) % 180 == 0
+    return (left, right) if (math.cos(a) if along_x else math.sin(a)) < 0 else (right, left)
+
+
+def _box(c, sides, deg, reach=(0, 0)):
     u, f = _axes(deg)
     hw, hd = sides[0] / 2, sides[1] / 2
+    lo, hi = -hw - reach[0], hw + reach[1]
     return [
         (c[0] + u[0] * a + f[0] * b, c[1] + u[1] * a + f[1] * b)
-        for a, b in ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))
+        for a, b in ((lo, -hd), (hi, -hd), (hi, hd), (lo, hd))
     ]
 
 
 def real_box(t: Item, cell: float):
-    return _box(_centre(t), real_sides(t, cell), t.deg)
+    """The floor the object takes, its reach included."""
+    return _box(_centre(t), real_sides(t, cell), t.deg, reach_along(t, cell))
 
 
-def tile_box(t: Item):
-    return _box(_centre(t), tile_sides(t), t.deg)
+def tile_box(t: Item, cell: float | None = None):
+    """The tile as drawn; with ``cell`` and the reach past it."""
+    return _box(_centre(t), tile_sides(t), t.deg,
+                reach_along(t, cell) if cell else (0, 0))
 
 
 def depth(a, b) -> float:
@@ -182,8 +200,9 @@ def row_of(anchor: Item, items: list[Item], cell: float) -> list[Item]:
     def spans(t):
         c = _centre(t)
         at = c[0] * along[0] + c[1] * along[1]
-        half = max(tile_sides(t)[0], real_sides(t, cell)[0]) / 2
-        return at - half, at + half, at
+        tile, real = tile_sides(t)[0] / 2, real_sides(t, cell)[0] / 2
+        lo, hi = reach_along(t, cell)
+        return at - max(tile, real + lo), at + max(tile, real + hi), at
 
     mine = fronts(anchor)
     line = []
@@ -215,7 +234,8 @@ def same_way(items: list[Item]) -> bool:
 
 def line_up(items: list[Item], cell: float, keep="start", gap_mm: float = 0) -> list[Item]:
     """``items`` side by side at their real size, in the order they stand,
-    fronts in line with the one that stays. Returns them in that order."""
+    fronts in line with the one that stays, and the floor each reaches over
+    left free. Returns them in that order."""
     if not items:
         return []
     along, face = _axes(items[0].deg)
@@ -230,19 +250,21 @@ def line_up(items: list[Item], cell: float, keep="start", gap_mm: float = 0) -> 
     c = _centre(ref)
     front = c[0] * face[0] + c[1] * face[1] + tile_sides(ref)[1] / 2
     sides = [real_sides(t, cell) for t in row]
-    gap = gap_mm / cell
-    total = sum(s[0] for s in sides) + gap * (len(row) - 1)
+    reach = [reach_along(t, cell) for t in row]
+    # What lies between a frame and the next one.
+    gaps = [a[1] + gap_mm / cell + b[0] for a, b in zip(reach, reach[1:], strict=False)]
+    total = sum(s[0] for s in sides) + sum(gaps)
     first = at(row[0]) - tile_sides(row[0])[0] / 2
     last = at(row[-1]) + tile_sides(row[-1])[0] / 2
     pos = {"start": first, "end": last - total}.get(keep, (first + last - total) / 2)
     flat = quarter(ref.deg) % 180 == 0
     out = []
-    for t, (w, d) in zip(row, sides, strict=True):
+    for t, (w, d), gap in zip(row, sides, [*gaps, 0], strict=True):
         s, f = pos + w / 2, front - d / 2
         cx, cy = along[0] * s + face[0] * f, along[1] * s + face[1] * f
         bw, bh = (w, d) if flat else (d, w)
         out.append(Item(
-            t.id, _r3(cx - bw / 2), _r3(cy - bh / 2), _r3(bw), _r3(bh), ref.deg, t.size,
+            t.id, _r3(cx - bw / 2), _r3(cy - bh / 2), _r3(bw), _r3(bh), ref.deg, t.size, t.reach,
         ))
         pos += w + gap
     return out
@@ -302,9 +324,10 @@ def in_the_way(before: list[Item], after: list[Item], others: list[Item], walls:
     """What the new places ``after`` of ``before`` would run into, as
     ``{"kind", "id", "tile"}``: another ``tile``, a ``wall``, a ``door`` or the
     plan's ``edge`` (no id). Each once, with the first of the row that meets
-    it. What a tile already stood in as far is left out."""
+    it. What a tile already stood in as far is left out. The edge is where a
+    tile can be stored, so only the frame counts for it."""
     slack = _touch(cell)
-    was = {t.id: (tile_box(t), real_box(t, cell)) for t in before}
+    was = {t.id: (tile_box(t, cell), real_box(t, cell)) for t in before}
     solid = []
     for t in others:
         box = real_box(t, cell)
@@ -320,13 +343,14 @@ def in_the_way(before: list[Item], after: list[Item], others: list[Item], walls:
             out.append({"kind": kind, "id": oid, "tile": tile})
 
     for t in after:
-        box = tile_box(t)
-        b = _bounds(box)
+        b = _bounds(tile_box(t))
+        box = tile_box(t, cell)
         stored = (t.x, t.y, t.x + t.w, t.y + t.h)
         if min(b[0], b[1], stored[0], stored[1]) < -slack \
                 or max(b[2], stored[2]) > grid[0] + slack \
                 or max(b[3], stored[3]) > grid[1] + slack:
             add("edge", None, t.id)
+        b = _bounds(box)
         for kind, oid, shape, sb in solid:
             if (kind, oid) in seen or _apart(b, sb):
                 continue
