@@ -59,6 +59,20 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 
 The rack is drawn without its doors here. They show in the [3D room](../../features/floor-plans/3d.md).
 
+### Connected racks {#connected-racks}
+
+**Connected racks** shows the racks this one has cables to beside it, with those cables. The racks with the most cables stand nearest. It is only a picture: the racks stand in a row, not as on the floor plan, and the way of the cables between them isn't stored.
+
+| To | Do this |
+|---|---|
+| See more than the first four racks | **Show 4 more** in the toolbar, up to 24 racks |
+| See which cables go to a rack | Point at the rack |
+| Open a rack | Click it, then **Open rack** |
+| Select a device or a port in it | Click the rack, then the device or the port |
+| See all of them | **Front**, **Rear** or **Reset view** |
+
+**Connected racks** is greyed out when the rack has no cables to other racks. Cables to a device that isn't in a rack don't count, and a cable to a patch panel counts for the rack the panel is in. You only see cables, devices and racks you have access to.
+
 ### Look {#look}
 
 The **Look** card on a rack or a rack type says how the rack is drawn: the frame, doors, side panels, top, base and color. A rack uses what its type has, for each field you leave on

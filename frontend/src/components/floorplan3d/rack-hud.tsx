@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import type { FloorPlanLiveState, Rack } from "@/lib/api"
 import { CapacityBar } from "@/components/cells/capacity-bar"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -37,12 +38,19 @@ export function RackHud({
   liveState,
   info,
   actions,
+  cables,
+  className,
 }: {
   tile: SceneTile
   liveState: FloorPlanLiveState | null
   /** The rack from the plan's racks, when loaded. */
   info?: Rack | null
-  actions: HudActionsProps
+  /** Left out, the card has no such buttons. */
+  actions?: HudActionsProps
+  /** How many cables it has to the rack whose page this is. */
+  cables?: { to: string; count: number }
+  /** Moves the card, e.g. `CARD_PLACE.bottom`. */
+  className?: string
 }) {
   const rack = tile.rack!
   const live = liveState?.tiles[tile.id]
@@ -60,7 +68,12 @@ export function RackHud({
   const devices = rackLive?.device_count ?? rack.devices.length
   const panel = detail?.panel_ports
   return (
-    <div className="absolute top-3 left-3 w-max max-w-[calc(100%-1.5rem)] min-w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        "absolute top-3 left-3 w-max max-w-[calc(100%-1.5rem)] min-w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        className
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <span className="font-mono text-[13px] font-semibold">
           {tile.label || rack.name}
@@ -71,6 +84,11 @@ export function RackHud({
         </span>
       </div>
       <div className="mt-1.5 grid">
+        {cables && (
+          <PanelRow label={`Cables to ${cables.to}`}>
+            <span className="num">{cables.count}</span>
+          </PanelRow>
+        )}
         <PanelRow label="Devices">
           <span className="num">{devices}</span>
         </PanelRow>
@@ -125,12 +143,15 @@ export function RackHud({
       <p className="mt-1 text-[11px] text-muted-foreground">
         double-click to zoom in
       </p>
-      <div className="mt-2">
-        <HudActions {...actions} />
-      </div>
+      {actions && (
+        <div className="mt-2">
+          <HudActions {...actions} />
+        </div>
+      )}
       <OpenLink
         to="/racks/$id"
         params={{ id: rack.id }}
+        search={cables ? { viz: "3d" } : {}}
         className="mt-1.5 w-full"
       >
         Open rack

@@ -324,6 +324,8 @@ class FloorPlanSceneParityTests(_PinnedScene):
             "has_fov": False, "mount": "floor", "mount_height_mm": None,
             "mount_drop_mm": None, "mount_tray": None, "mount_side": "under",
             "mount_tilt": 0, "height_above_floor_mm": None,
+            "aim_pan": None, "aim_tilt": None, "aim_roll": None, "fov_deg": None,
+            "fov_direction": None, "fov_distance": None, "fov_ptz": False,
         }
         body = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertTrue(body.pop("as_of"))

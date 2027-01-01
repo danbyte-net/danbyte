@@ -140,7 +140,7 @@ the lens, where the camera is [mounted](#mounting) and how it is aimed. 2D and 3
 |---|---|
 | **Aim** | **Turn**, **Tilt** and **Rotate**, as far as the camera itself can. **Reset** puts it back as it comes |
 | **Reach** | How far the view is drawn, 20 m when empty |
-| **Set by hand** | Your own direction, angle and reach, or a full circle with **PTZ**, instead of the lens. The camera turns to it. **Use the lens** goes back |
+| **Set by hand** | Your own direction, angle and reach, or a full circle with **PTZ**, instead of the lens. The camera turns to it. **Use the lens**, or a change to **Turn** or **Tilt**, goes back. **Rotate** works with both |
 
 **Front faces** says how the camera is fixed, and **Turn** turns it from there. With both at the start, a
 camera under a ceiling looks to the tile's front, and one on a wall straight out of the wall.

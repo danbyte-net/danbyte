@@ -58,6 +58,15 @@ means the type's.
 - Blanking panels are only drawn. They aren't devices, so they can't change a figure. Two free units together get one panel of two units when the pack has one.
 - A kit is assembled from named parts to each rack's own size. Frames and doors keep the thickness of their parts and only the space between grows.
 
+### Connected racks {#connected-racks}
+
+`GET /api/racks/{id}/connected/` (`scene_geo.connected_geo`) returns the racks with a cable straight to this one, the most cables first. A cable counts only when the reader may view the cable, the devices at both ends and the other rack. Hidden ones aren't counted, so no figure gives them away. `limit` is 4 by default and at most 24, and the number of queries doesn't grow with the racks.
+
+- Each rack's geometry is its own `scene/`, asked for only while the switch is on.
+- `connected-racks.ts` places the row and the bundles. It has no drawing code. A rack added later moves none of the others.
+- A cable starts where its way leaves the rack, or at the port when it has none. Ways that leave both racks through the floor run below it.
+- A connected rack is drawn plain until the camera is within 5 m or it is selected.
+
 ## Pathways {#pathways}
 
 `rack_pathways.py`. The list is worked out each time from the kit or frame, then the type, then the rack. A row in the database exists only for what somebody changed, or what something points at. A new version of a kit then reaches every rack that

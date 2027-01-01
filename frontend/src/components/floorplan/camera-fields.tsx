@@ -1,4 +1,9 @@
-import type { CameraJoint, FloorPlanTile, FovAnchor } from "@/lib/api"
+import type {
+  CameraAim,
+  CameraJoint,
+  FloorPlanTile,
+  FovAnchor,
+} from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Field, FormCheckbox } from "@/components/forms"
 import { Input } from "@/components/ui/input"
@@ -6,7 +11,7 @@ import { Slider } from "@/components/ui/slider"
 import { cn } from "@/lib/utils"
 
 import { AIM_FIELD, jointAngle, jointAt } from "./camera-pose"
-import { LENS_REACH_M, fovByHand, lensesOf, tileFov } from "./camera-view"
+import { LENS_REACH_M, lensesOf, tileFov } from "./camera-view"
 
 /** A drag of a slider: its edits between the two are one undo step. */
 export interface EditGesture {
@@ -19,6 +24,14 @@ type Change = (patch: Partial<FloorPlanTile>) => void
 const HEAD =
   "text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase"
 
+/** No view of its own set by hand: the lens says it. The reach stays. */
+const BY_LENS = {
+  fov_deg: null,
+  fov_direction: null,
+  fov_anchor: "",
+  fov_ptz: false,
+} as const
+
 const JOINT_LABEL: Record<CameraJoint["name"], string> = {
   pan: "Turn",
   tilt: "Tilt",
@@ -27,21 +40,32 @@ const JOINT_LABEL: Record<CameraJoint["name"], string> = {
 
 /** The aim of a camera whose model turns: only the joints it has, within
  * their limits. With a view set by hand the camera is turned to that
- * (hand-view.ts), so there is nothing to aim. */
+ * (hand-view.ts): the sliders show it, and Turn or Tilt takes over from
+ * there with the lens. Rotate goes with either. */
 export function AimFields({
   tile,
+  handAim,
   onChange,
   gesture,
 }: {
   tile: FloorPlanTile
+  /** How a view set by hand turns the camera (planHandAim). */
+  handAim?: CameraAim | null
   onChange: Change
   gesture?: EditGesture
 }) {
   const joints = tile.linked?.camera?.joints ?? []
   if (!joints.length) return null
-  if (tile.linked?.camera?.lenses.length && fovByHand(tile) && !tile.fov_ptz)
-    return null
-  const aimed = joints.some((j) => tile[AIM_FIELD[j.name]] != null)
+  const at = handAim ?? tile
+  const set = (j: CameraJoint, v: number) => {
+    const aim = { [AIM_FIELD[j.name]]: jointAngle(j, v) }
+    onChange(
+      handAim && j.name !== "roll" ? { ...handAim, ...BY_LENS, ...aim } : aim
+    )
+  }
+  const aimed = joints.some(
+    (j) => tile[AIM_FIELD[j.name]] != null && (!handAim || j.name === "roll")
+  )
   return (
     <div className="grid gap-3" data-part="aim">
       <div className="flex h-6 items-center justify-between">
@@ -66,15 +90,13 @@ export function AimFields({
           <FovSlider
             key={j.name}
             label={JOINT_LABEL[j.name]}
-            value={jointAt(j, tile)}
+            value={jointAt(j, at)}
             min={min}
             max={max}
             limit={max}
             unit="°"
             gesture={gesture}
-            onChange={(v) =>
-              onChange({ [AIM_FIELD[j.name]]: jointAngle(j, v) })
-            }
+            onChange={(v) => set(j, v)}
           />
         )
       })}

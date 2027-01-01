@@ -64,7 +64,7 @@ On the device's form, pick the **Rack** and then:
 | **Face** | **Front** or **Rear**. Empty takes both sides |
 | **Side (half-width)** | Left or right, for a [half-width](#half-width-devices) device |
 
-Or click a free unit in the drawing beside the fields. You can also press **Assign** at a free unit on the rack's page, or drag a device to another unit there.
+Or click a free unit in the drawing beside the fields, or drag the device there to another one. You can also press **Assign** at a free unit on the rack's page, or drag a device to another unit there.
 
 Danbyte refuses a place where the device doesn't fit:
 

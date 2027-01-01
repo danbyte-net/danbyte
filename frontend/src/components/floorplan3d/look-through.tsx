@@ -108,14 +108,15 @@ function LensCamera({
 }
 
 /** The button for the selected tile when it is a camera with a lens, and the
- * view through it: `room` goes in the canvas, `hud` over it. */
+ * view through it: `room` goes in the canvas, `hud` over it, `button` beside
+ * the mouse modes. */
 export function useLookThrough(
   data: ScenePayload | undefined,
   tileId: string | null,
   view: ViewControl,
   /** Somebody walks in the room: that has the view. */
   walking: boolean
-): { on: boolean; room: ReactNode; hud: ReactNode } {
+): { on: boolean; room: ReactNode; hud: ReactNode; button: ReactNode } {
   const [through, setThrough] = useState<string | null>(null)
   const [picture, setPicture] = useState<Picture | null>(null)
   const tile = tileId ? data?.tiles.find((t) => t.id === tileId) : undefined
@@ -140,25 +141,26 @@ export function useLookThrough(
       if (view.letGo === back) view.letGo = null
     }
   }, [on, back, view])
-  if (!lens || !tile || walking) return { on: false, room: null, hud: null }
+  if (!lens || !tile || walking)
+    return { on: false, room: null, hud: null, button: null }
   if (!on)
     return {
       on,
       room: null,
-      hud: (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2">
-          <BarButton
-            className="bg-popover/95"
-            onClick={() => setThrough(tile.id)}
-          >
-            <Video />
-            Look through
-          </BarButton>
-        </div>
+      hud: null,
+      button: (
+        <BarButton
+          className="bg-popover/95 dark:bg-popover/95"
+          onClick={() => setThrough(tile.id)}
+        >
+          <Video />
+          Look through
+        </BarButton>
       ),
     }
   return {
     on,
+    button: null,
     room: <LensCamera lens={lens} onPicture={setPicture} />,
     hud: (
       <div className="absolute inset-0 z-10 overflow-hidden" data-look-through>

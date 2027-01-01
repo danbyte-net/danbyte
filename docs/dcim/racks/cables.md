@@ -26,6 +26,7 @@ The **Pathways** tab of a rack lists the places for cables. You don't have to ad
 | **Manual** | It was added on this rack |
 
 - **Add** makes a new one. On the rack type's **Pathways** tab, it is for all racks of the type.
+- For a **Horizontal** one, the rack is drawn beside the form. Click a free unit to put it there, or drag it to another one.
 - **Edit** changes it for this rack. What you don't change goes on following the kit or type. **Reset** takes back your changes.
 - **Hide** says that this rack doesn't have it.
 
@@ -34,6 +35,8 @@ The fill limit is the part of the space that cables may use. It is 40 % until yo
 You need *change* on rack pathways at the rack's site. On a rack type you also need *change* on rack types, and you can't be limited to some sites.
 
 ### On the drawing {#pathways-elevation}
+
+Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cable manager** to add one there.
 
 Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.
 

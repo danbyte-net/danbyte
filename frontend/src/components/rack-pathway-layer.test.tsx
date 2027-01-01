@@ -214,6 +214,134 @@ const bar = async (key: string) =>
     return el
   })
 
+describe("a cable manager from an empty unit", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    apiMock.mockImplementation((path: string, init?: RequestInit) =>
+      path === "/api/racks/r1/" ? Promise.resolve(RACK) : serve(path, init)
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const unit = (face: string, u: number) =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[role=dialog] [data-face="${face}"] [data-unit="${u}"]:not([aria-hidden])`
+      )
+      if (!el) throw new Error(`no U${u}`)
+      return el
+    })
+  const from = () => screen.getByLabelText<HTMLInputElement>(/^From/).value
+  const to = () => screen.getByLabelText<HTMLInputElement>(/^To/).value
+
+  it("opens the form with the rack, and a press there picks the units", async () => {
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const links = await screen.findAllByRole("button", {
+      name: "Cable manager",
+    })
+    // Units run from U10 down: the third from the bottom is U3.
+    fireEvent.click(links[links.length - 3])
+    await screen.findByRole("dialog")
+    expect([from(), to()]).toEqual(["3", "3"])
+
+    fireEvent.click(await unit("rear", 5))
+    await waitFor(() => expect([from(), to()]).toEqual(["5", "5"]))
+
+    // U8 has a manager on the front: refused, and it says by what.
+    fireEvent.click(await unit("front", 8))
+    expect(await screen.findByText("Taken by U8 front")).toBeTruthy()
+    expect([from(), to()]).toEqual(["5", "5"])
+
+    fireEvent.click(screen.getByRole("button", { name: "Add pathway" }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(JSON.parse(writes()[0][1]!.body as string)).toMatchObject({
+      rack_id: "r1",
+      kind: "horizontal",
+      face: "rear",
+      u_from: 5,
+      u_to: 5,
+    })
+  })
+
+  it("drags to other units, and back when they are taken", async () => {
+    // Each face 100px wide, its units 42px high from the top.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const rear = !!this.closest('[data-face="rear"]')
+        const left = rear ? 200 : 0
+        return new DOMRect(left, 0, 100, this.dataset.unit ? 42 : 420)
+      }
+    )
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const links = await screen.findAllByRole("button", {
+      name: "Cable manager",
+    })
+    fireEvent.click(links[links.length - 3])
+    await unit("front", 3)
+    const at = (u: number, x = 50) => ({
+      button: 0,
+      clientX: x,
+      clientY: (10 - u) * 42 + 20,
+    })
+    const pull = async (from: number, to: number, x?: number) => {
+      const el = await waitFor(() => {
+        const o = document.querySelector("[data-part=placement]")
+        if (!o) throw new Error("no outline")
+        return o
+      })
+      fireEvent(
+        el,
+        new MouseEvent("pointerdown", { bubbles: true, ...at(from) })
+      )
+      fireEvent(window, new MouseEvent("pointermove", at(to, x)))
+    }
+    const drop = () => fireEvent(window, new MouseEvent("pointerup"))
+
+    await pull(3, 6)
+    expect(screen.getByText("U6 · Front")).toBeTruthy()
+    expect(from()).toBe("3")
+    drop()
+    expect([from(), to()]).toEqual(["6", "6"])
+
+    // Onto the manager in U8: red, and back where it was.
+    await pull(6, 8)
+    expect(document.querySelector("[data-clash]")).toBeTruthy()
+    drop()
+    expect(from()).toBe("6")
+    expect(document.querySelector("[data-clash]")).toBeNull()
+
+    // Escape lets go of it and leaves the dialog open.
+    await pull(6, 2)
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    drop()
+    expect(from()).toBe("6")
+
+    // To the rear, where U8 is free.
+    await pull(6, 8, 250)
+    drop()
+    expect(from()).toBe("8")
+    expect(
+      document.querySelector('[data-face="rear"] [data-part=placement]')
+    ).toBeTruthy()
+  })
+
+  it("isn't offered to who may not add pathways", async () => {
+    rights.edit = false
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    await waitFor(() =>
+      expect(document.querySelector('[data-unit="5"]')).toBeTruthy()
+    )
+    expect(screen.queryByRole("button", { name: "Cable manager" })).toBeNull()
+  })
+})
+
 describe("the Pathways layer", () => {
   it("draws only the horizontal managers when it is off", async () => {
     wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)

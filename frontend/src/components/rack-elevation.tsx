@@ -64,6 +64,7 @@ import {
   useRackPathways,
 } from "@/components/rack-pathway-layer"
 import type { PathwayLayer } from "@/components/rack-pathway-layer"
+import { AddManagerDialog } from "@/components/rack-pathways-pane"
 import { onFace } from "@/lib/rack-pathways"
 
 // Every mode draws mm-true rows so switching modes never resizes the rack:
@@ -149,6 +150,7 @@ export function RackElevation({
   const [modeState, setMode] = useState<RackDisplayMode>("names")
   const [labelsState, setLabels] = useState(true)
   const [assignUnit, setAssignUnit] = useState<number | null>(null)
+  const [managerUnit, setManagerUnit] = useState<number | null>(null)
   const [assignSide, setAssignSide] = useState<
     "side_left" | "side_right" | null
   >(null)
@@ -192,6 +194,9 @@ export function RackElevation({
   const face = controlledFace ?? faceState
   const mode = controlledMode ?? modeState
   const labels = controlledLabels ?? labelsState
+  // With the Pathways layer on, a press on the unit adds one.
+  const canAddManager =
+    !picker && !layer && !!pathwaysQ.data && pathwayRights.canAdd
 
   const q = useQuery({
     queryKey: ["rack-devices", rack.id],
@@ -521,7 +526,7 @@ export function RackElevation({
                     <span className="w-6 shrink-0 text-right font-mono text-[10px] text-muted-foreground tabular-nums">
                       {unit}
                     </span>
-                    {(canAddDevice || canMoveDevice) && (
+                    {(canAddDevice || canMoveDevice || canAddManager) && (
                       <span
                         className="ml-auto hidden items-center gap-1.5 group-hover/unit:flex"
                         // Its links are the devices'; the band's own press
@@ -544,6 +549,15 @@ export function RackElevation({
                             className="link rounded px-1 text-[10px] font-medium"
                           >
                             Assign
+                          </button>
+                        )}
+                        {canAddManager && (
+                          <button
+                            type="button"
+                            onClick={() => setManagerUnit(unit)}
+                            className="link rounded px-1 text-[10px] font-medium"
+                          >
+                            Cable manager
                           </button>
                         )}
                       </span>
@@ -755,6 +769,15 @@ export function RackElevation({
         side={assignSide}
         onOpenChange={(o) => !o && setAssignSide(null)}
       />
+      {canAddManager && (
+        <AddManagerDialog
+          rackId={rack.id}
+          face={face}
+          unit={managerUnit}
+          defaultFill={pathwaysQ.data?.fill_limit_pct ?? 40}
+          onClose={() => setManagerUnit(null)}
+        />
+      )}
       <AssignDeviceDialog
         rack={rack}
         unit={assignUnit}

@@ -14,6 +14,7 @@ import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import type {
+  CameraAim,
   DeviceRole,
   FloorPlanLinkKind,
   FloorPlanRiserOption,
@@ -90,7 +91,10 @@ export function TileInspector({
   onOpenContents,
   gesture,
   bearing,
+  handAim,
 }: {
+  /** How a view set by hand turns the camera. */
+  handAim?: CameraAim | null
   /** The way a camera's lens looks now (plan degrees). */
   bearing?: number
   /** Makes a slider's drag one undo step. */
@@ -310,7 +314,12 @@ export function TileInspector({
         onChange={onMounting}
       />
 
-      <AimFields tile={tile} onChange={onChange} gesture={gesture} />
+      <AimFields
+        tile={tile}
+        handAim={handAim}
+        onChange={onChange}
+        gesture={gesture}
+      />
 
       {tileHasFov(tile) && (
         <FovFields

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react"
-import type { ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { Camera } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import * as THREE from "three"
@@ -16,6 +16,7 @@ import { useDeviceLedsPayload } from "@/lib/use-device-leds"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useDrawnPluggables } from "@/lib/ports-outlined"
 import { useMe } from "@/lib/use-me"
+import { ConnectedRacksToggle } from "@/components/connected-racks-toggle"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
 import { PortsToggle } from "@/components/ports-toggle"
@@ -30,6 +31,9 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { PartMarkerAt } from "@/components/part-status"
 
 import type { FlyToRequest } from "./camera-rig"
+import { rowBox, rowViewpoint } from "./connected-racks"
+import { ConnectedRacks } from "./connected-racks-3d"
+import { useConnectedRacks } from "./use-connected-racks"
 import { useEscapeLadder } from "./escape"
 import { ViewControl } from "./view-control"
 import { ViewMenu } from "./view-menu"
@@ -48,6 +52,7 @@ import {
   soloTile,
 } from "./object-view"
 import type { ObjectView } from "./object-view"
+import { RackHud } from "./rack-hud"
 import { RackMesh } from "./rack-mesh"
 import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
 import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
@@ -143,7 +148,8 @@ export function RackScene({
       </div>
     )
   return (
-    <StackRoot>
+    // A view of its own for each rack: Open rack goes from one to the next.
+    <StackRoot key={rackId}>
       <WaysRoot cableId={cableId}>
         <RackView rack={scene.data} toolbar={toolbar} />
       </WaysRoot>
@@ -206,7 +212,30 @@ function RackView({
   const { faceplatePortLabels, faceplatePortLabelColor } = useMe()
   const portLabelsShown = usePortLabelsShown()
   const tile = useMemo(() => soloTile(rack.id, { rack }), [rack])
-  const tiles = useMemo(() => [tile], [tile])
+  // The connected racks beside it (connected-racks): a row, and the cables
+  // to them.
+  const connected = useConnectedRacks(rack)
+  const { row } = connected
+  const tiles = useMemo(() => [tile, ...row.map((n) => n.tile)], [tile, row])
+  const box = useMemo(
+    () => (row.length ? rowBox(rack, row) : null),
+    [rack, row]
+  )
+  const links = useMemo(() => {
+    const names = new Map(tiles.map((t) => [t.id, t.rack!.name]))
+    return new Map(
+      row.flatMap((n) =>
+        n.link.cables.map((c) => [
+          c.cable_id,
+          {
+            cable_id: c.cable_id,
+            label: c.label,
+            ends: c.ends.map((e) => ({ ...e, rackName: names.get(e.rack) })),
+          },
+        ])
+      )
+    )
+  }, [tiles, row])
   // The rack's model budget and LED request, held here so the stacks in
   // the same answer reach the stack cables and the device card.
   const [budget] = useState(newModelBudget)
@@ -218,13 +247,37 @@ function RackView({
   const ways = useContext(CableWaysContext)!
   const pluggables = useDrawnPluggables()
   const { width, depth, height } = rackFootprintM(rack)
-  const size = Math.max(width, depth, height)
+  const size = Math.max(
+    width,
+    depth,
+    height,
+    ...(box ? [box.max[0], -box.min[0]].map((x) => 2 * x) : [])
+  )
   const dist = fitDistance({ width, height, depth })
-  const viewpoint = (v: ObjectView) =>
-    objectViewpoint(height, dist, OBJECT_VIEWS[v].yaw, OBJECT_VIEWS[v].pitch)
-  const start = viewpoint("angle")
+  const sceneRef = useRef<HTMLDivElement | null>(null)
+  const viewpoint = (v: ObjectView) => {
+    if (!box)
+      return objectViewpoint(
+        height,
+        dist,
+        OBJECT_VIEWS[v].yaw,
+        OBJECT_VIEWS[v].pitch
+      )
+    const el = sceneRef.current
+    return rowViewpoint(
+      box,
+      v,
+      el?.clientHeight ? el.clientWidth / el.clientHeight : 2
+    )
+  }
+  const [start] = useState(() => viewpoint("angle"))
 
-  const [selection, setSelection] = useState<Sel | null>(null)
+  const [picked3d, setSelection] = useState<Sel | null>(null)
+  // What was picked in a rack that is gone again goes with it.
+  const selTile = tiles.find((t) => t.id === picked3d?.tileId) ?? null
+  const selection = selTile ? picked3d : null
+  const selRack = selTile?.rack ?? rack
+  const neighbour = row.find((n) => n.tile === selTile) ?? null
   // The stack cables' picked one (stack-cable-tools); a click on a port
   // with a stack cable picks that cable.
   const stackLinks = useStackScene()!.links
@@ -235,8 +288,9 @@ function RackView({
   }, [stackLinks, portSel?.deviceId, portSel?.portName])
   usePortCable({
     ways,
-    rack,
+    rack: selRack,
     port: portSel,
+    also: links,
     hidden: waysMode === "hide",
     portsFirst: pluggables === "ghost",
   })
@@ -268,7 +322,11 @@ function RackView({
     !!selection || !!ways.store.selected
   )
 
+  // The side the view was last asked for: the racks that come and go are
+  // looked at from it.
+  const sideRef = useRef<ObjectView>("angle")
   const look = (v: ObjectView) => {
+    sideRef.current = v
     const vp = viewpoint(v)
     flyToRef.current = {
       target: new THREE.Vector3(...vp.target),
@@ -277,10 +335,53 @@ function RackView({
     // A DOM button and a demand frameloop: kick the frame the rig needs.
     invalidateRef.current?.()
   }
+  const shownIds = connected.settled ? row.map((n) => n.link.id).join() : ""
+  const framed = useRef("")
+  useEffect(() => {
+    if (connected.on && !connected.settled) return
+    if (framed.current === shownIds) return
+    framed.current = shownIds
+    look(sideRef.current)
+    // Only when the racks in the row change.
+  }, [connected.on, connected.settled, shownIds])
   const picked =
     selection?.kind === "device" || selection?.kind === "port"
-      ? (rack.devices.find((d) => d.id === selection.deviceId) ?? null)
+      ? (selRack.devices.find((d) => d.id === selection.deviceId) ?? null)
       : null
+
+  // What the page's own rack and the ones beside it are drawn with.
+  const shared = {
+    plan: SOLO_PLAN,
+    leds,
+    budget,
+    selection,
+    showUNumbers: true,
+    showNames: false,
+    shellMode: "cutaway",
+    portLabelSource: portLabelsShown ? faceplatePortLabels : "",
+    portLabelColor: faceplatePortLabelColor,
+    onFlyTo: (target: THREE.Vector3, position: THREE.Vector3) => {
+      flyToRef.current = { target, position }
+      // Only a ref changed: kick the frame the rig reads it in.
+      invalidateRef.current?.()
+    },
+    onLegend,
+    onDeviceMenu: (dev, target, at) => {
+      setPartMenu(null)
+      view.claim(deviceMenus.open(dev, target, at))
+    },
+    onPortMenu: canSetStatus
+      ? (sel: Sel, at) =>
+          sel.deviceId &&
+          sel.portName &&
+          openPartMenu({
+            ...at,
+            deviceId: sel.deviceId,
+            marker: sel.portName,
+            side: sel.portSide === "model" ? undefined : sel.portSide,
+          })
+      : undefined,
+  } satisfies Omit<ComponentProps<typeof RackMesh>, "tile" | "onSelect">
 
   return (
     <div>
@@ -291,6 +392,13 @@ function RackView({
             <BarButton onClick={() => look("rear")}>Rear</BarButton>
           </div>
           <PortsToggle />
+          <ConnectedRacksToggle
+            on={connected.on}
+            none={connected.none}
+            more={connected.more}
+            capped={connected.capped}
+            onMore={connected.showMore}
+          />
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
           <RackDisplayMenu quality={quality} />
           <BarButton
@@ -303,6 +411,7 @@ function RackView({
         </>
       )}
       <div
+        ref={sceneRef}
         data-part="scene"
         className="relative h-[40rem] max-h-[80vh] w-full"
         onPointerDown={card.onPointerDown}
@@ -313,65 +422,53 @@ function RackView({
           lights={objectLights(size)}
           controls={{
             target: start.target,
-            maxDistance: dist * 2,
+            maxDistance:
+              Math.max(dist, box ? rowViewpoint(box, "front", 1.2).dist : 0) *
+              2,
+            bounds: box ?? undefined,
             requestRef: flyToRef,
             keyboard: false,
             view,
           }}
-          stamp={`${selection?.deviceId ?? ""}|${selection?.portName ?? ""}`}
+          stamp={`${selection?.tileId ?? ""}|${selection?.deviceId ?? ""}|${selection?.portName ?? ""}|${tiles.length}`}
           invalidateRef={invalidateRef}
           captureRef={captureRef}
           onPointerMissed={clearMarks}
         >
           <RackMesh
-            plan={SOLO_PLAN}
-            leds={leds}
-            budget={budget}
+            {...shared}
             tile={tile}
-            selection={selection}
-            showUNumbers
-            showNames={false}
-            shellMode="cutaway"
             engaged
             markReserved
-            portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
-            portLabelColor={faceplatePortLabelColor}
+            plate={!row.length}
             // The rack itself is the page: a click on its frame picks
             // nothing, and lets go of what was picked.
             onSelect={(sel) => setSelection(sel.kind === "rack" ? null : sel)}
-            onFlyTo={(target, position) => {
-              flyToRef.current = { target, position }
-              // Only a ref changed: kick the frame the rig reads it in.
-              invalidateRef.current?.()
-            }}
-            onLegend={onLegend}
-            onDeviceMenu={(dev, target, at) => {
-              setPartMenu(null)
-              view.claim(deviceMenus.open(dev, target, at))
-            }}
-            onPortMenu={
-              canSetStatus
-                ? (sel, at) =>
-                    sel.deviceId &&
-                    sel.portName &&
-                    openPartMenu({
-                      ...at,
-                      deviceId: sel.deviceId,
-                      marker: sel.portName,
-                      side: sel.portSide === "model" ? undefined : sel.portSide,
-                    })
-                : undefined
-            }
           />
+          {row.length > 0 && (
+            <ConnectedRacks
+              tile={tile}
+              row={row}
+              rack={{ ...shared, markReserved: true, onSelect: setSelection }}
+            />
+          )}
           <StackCables stacks={stacks} mode={stacksMode} />
           <WayTraceParts plan={SOLO_PLAN} tiles={tiles} />
           <TraceHighlight />
           <ShadowFloor size={size * 3} />
         </Stage>
         <ViewButtons onReset={() => look("angle")} besideBar />
+        {neighbour && selection?.kind === "rack" && (
+          <RackHud
+            tile={neighbour.tile}
+            liveState={null}
+            cables={{ to: rack.name, count: neighbour.link.cable_count }}
+            className={CARD_PLACE[card.place]}
+          />
+        )}
         {picked && selection?.kind === "device" && (
           <DeviceHud
-            tile={tile}
+            tile={selTile ?? tile}
             dev={picked}
             stack={stackOf(leds, picked.id)}
             className={CARD_PLACE[card.place]}
@@ -379,7 +476,7 @@ function RackView({
         )}
         {selection?.kind === "manager" && selection.deviceId && (
           <ManagerHud
-            rack={rack}
+            rack={selRack}
             id={selection.deviceId}
             onPickCable={(id) => ways.store.select(id)}
             className={CARD_PLACE[card.place]}
@@ -388,7 +485,7 @@ function RackView({
         {picked && selection?.kind === "port" && (
           <PortHud
             device={picked}
-            position={rackPortPosition(tile, picked)}
+            position={rackPortPosition(selTile ?? tile, picked)}
             selection={selection}
             showReserved
             className={CARD_PLACE[card.place]}
@@ -397,7 +494,8 @@ function RackView({
         <StackCableCard store={stackLinks} />
         <PickedWayCard
           store={ways.store}
-          ways={rack.ways ?? []}
+          ways={selRack.ways ?? []}
+          links={links}
           loops={ways.loops}
           className="right-2 bottom-2"
           trace={
