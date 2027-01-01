@@ -19,6 +19,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.fields import DateTimeField
 
 from . import tray_lay
 from .natural import natural_key
@@ -436,6 +437,7 @@ def run_data(tray, user, tenant) -> dict:
     members = {plan.trays[m.index].pk: m for m in plan.run_of[plan.at[tray.pk]]}
     here = plan.trays[plan.at[tray.pk]]
 
+    stamp = DateTimeField().to_representation
     rows = []
     for t in trays:
         if t.pk not in seen:
@@ -454,6 +456,7 @@ def run_data(tray, user, tenant) -> dict:
             "lanes": t.lanes,
             "cables": [cables.key(str(c)) for c in cables.in_tray[t.pk]],
             "fill": _fill(lanes, laid),
+            "updated_at": stamp(t.updated_at),
         })
     sets = {t.lane_set_id: t.lane_set for t in trays if t.lane_set_id}
     return {

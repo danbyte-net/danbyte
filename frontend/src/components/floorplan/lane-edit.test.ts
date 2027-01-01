@@ -4,6 +4,7 @@ import {
   addLane,
   bundlesOf,
   byHand,
+  changedTrays,
   draftOf,
   heldOf,
   joinAll,
@@ -21,7 +22,8 @@ import {
   setTakes,
   setWidth,
   startFrom,
-  useRunLanes,
+  tooFull,
+  sameAsRun,
 } from "./lane-edit"
 import type { At, LaneDraft, RunTray, Scope, TrayRun } from "./lane-edit"
 
@@ -108,7 +110,7 @@ describe("widths", () => {
     const on = moveBorder(d, at("b", "onward"), look(d, "b"), 1, 150)
     expect(["a", "b", "c"].map((t) => widths(on, t)[0])).toEqual([90, 150, 150])
     // Back to the run's.
-    expect(widths(useRunLanes(one, ["b"]), "b")).toEqual([90, 210])
+    expect(widths(sameAsRun(one, ["b"]), "b")).toEqual([90, 210])
   })
 
   it("leaves a tray with other widths alone, but not the one in view", () => {
@@ -275,5 +277,25 @@ describe("two sets of lanes in one run", () => {
     const all = joinAll(two, d)
     expect(payload(two, all).trays).toHaveLength(4)
     expect(payload(two, all)).toMatchObject({ lane_set: "s1", version: "v" })
+  })
+})
+
+describe("what an edit changes", () => {
+  const ids4 = ["a", "b", "c", "d"]
+  it("counts the trays that look different", () => {
+    const d = start()
+    expect(changedTrays(R, draftOf(R), d)).toEqual(ids4)
+    expect(changedTrays(R, d, d)).toEqual([])
+    // c11 runs through a, b and d, not c.
+    const moved = place(d, at(), heldOf(R, d), ["c11"], d.lanes[0].id)
+    expect(changedTrays(R, d, moved)).toEqual(["a", "b", "d"])
+    expect(
+      changedTrays(R, d, setSize(d, at("c", "tray"), "width_mm", 100))
+    ).toEqual(["c"])
+  })
+  it("finds the trays that are too full", () => {
+    const d = setSize(start(), at("b", "tray"), "side_height_mm", 10)
+    const cables = new Map(R.cables.map((c) => [c.id, c]))
+    expect([...tooFull(d, heldOf(R, d), cables)]).toEqual(["b"])
   })
 })

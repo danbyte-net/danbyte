@@ -34,6 +34,8 @@ export interface RunTray {
   lane_set: string | null
   lanes: TrayLaneWidth[]
   cables: string[]
+  /** Its version, for a plan edited beside this. */
+  updated_at?: string
 }
 
 export interface RunCable extends LaneCable {
@@ -442,7 +444,7 @@ export const setTakes = (
 })
 
 /** The run's lanes again, on trays that had others. */
-export const useRunLanes = (d: LaneDraft, trays: string[]): LaneDraft =>
+export const sameAsRun = (d: LaneDraft, trays: string[]): LaneDraft =>
   prune({
     ...d,
     trays: Object.fromEntries(
@@ -489,16 +491,14 @@ export function startFrom(d: LaneDraft, tray: string, kind: Preset): LaneDraft {
   )
 }
 
-/** The lanes another tray shows, without its cables. */
-export function copyLanes(d: LaneDraft, other: TrayRun): LaneDraft {
-  const from = draftOf(other)
-  return startWith(
+/** The lanes of another run, without its cables. */
+export const copyLanes = (d: LaneDraft, lanes: readonly Lane[]): LaneDraft =>
+  startWith(
     d,
-    lanesAt(from, other.tray).map((l) =>
-      newLane({ ...l, id: crypto.randomUUID(), optional: false, bundles: [] })
-    )
+    lanes
+      .filter((l) => !l.optional)
+      .map((l) => newLane({ ...l, id: crypto.randomUUID(), bundles: [] }))
   )
-}
 
 // ── cables by hand ───────────────────────────────────────────────────────
 
@@ -670,6 +670,43 @@ export function byHand(d: LaneDraft, tray: string): Set<string> {
     [...here.values()]
       .filter((p) => p.lane && on.has(p.lane))
       .map((p) => p.cable)
+  )
+}
+
+/** The trays that look different in `now` than in `was`: other lanes, sizes
+ * or cables in them. */
+export function changedTrays(
+  run: TrayRun,
+  was: LaneDraft,
+  now: LaneDraft
+): string[] {
+  const look = (d: LaneDraft) => {
+    const held = heldOf(run, d)
+    return (id: string) =>
+      id in d.trays
+        ? JSON.stringify([
+            d.lanes.length > 0,
+            lanesAt(d, id),
+            d.trays[id].width_mm,
+            d.trays[id].side_height_mm,
+            held[id],
+          ])
+        : ""
+  }
+  const [a, b] = [look(was), look(now)]
+  return Object.keys(now.trays).filter((id) => a(id) !== b(id))
+}
+
+/** Trays whose cables pile up over the side. */
+export function tooFull(
+  d: LaneDraft,
+  held: Held,
+  cables: ReadonlyMap<string, LaneCable>
+): Set<string> {
+  return new Set(
+    Object.keys(d.trays).filter((id) =>
+      layoutOf(d, held, cables, id).some((l) => l.tooFull)
+    )
   )
 }
 
