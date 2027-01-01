@@ -193,11 +193,6 @@ Danbyte is preparing its **first public preview**. It's already running real
 infrastructure, but expect some rough edges and moving parts while the public
 release settles. Feedback and issues are welcome.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/scout-logo-dark.svg">
-  <img src="docs/assets/brand/scout-logo-light-black.svg" alt="Danbyte Scout" width="130">
-</picture>
-
 A mobile app, **Danbyte Scout™**, is planned for Danbyte 1.0.0.
 
 > [!CAUTION]
@@ -221,4 +216,12 @@ it (including commercially) under the terms of that license.
 Danbyte™, Danbyte Outpost™ and Danbyte Scout™ are trademarks of the Danbyte
 project. [TRADEMARK.md](TRADEMARK.md) says how you may use the names and logos.
 
+---
 
+<p align="center">
+  <img src="docs/assets/brand/danbyte-logo-light.svg" alt="Danbyte" height="16">
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/danbyte-net/danbyte-outpost"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/outpost-logo-dark.svg"><img src="docs/assets/brand/outpost-logo-light-black.svg" alt="Danbyte Outpost" height="16"></picture></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/scout-logo-dark.svg"><img src="docs/assets/brand/scout-logo-light-black.svg" alt="Danbyte Scout" height="16"></picture>
+</p>
