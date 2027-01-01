@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import { coverHidden, coversKey, portCoverName } from "./port-covers"
+import { coverHidden, coversKey, isLidName, portCoverName } from "./port-covers"
 
 describe("port covers", () => {
+  it("knows a cable manager's lid from a port's cover", () => {
+    expect(isLidName("CM-2U-FINGER:cover")).toBe(true)
+    expect(isLidName("cover:port:Te1/1/1")).toBe(false)
+    expect(isLidName("path:vertical:left:front:cover")).toBe(false)
+  })
+
   it("reads cover:port: names only", () => {
     expect(portCoverName("cover:port:StackPort1/1")).toBe("StackPort1/1")
     expect(portCoverName("cover:port:")).toBeNull()

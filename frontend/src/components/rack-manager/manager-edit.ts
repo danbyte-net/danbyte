@@ -185,6 +185,37 @@ export function byHand(d: ManagerDraft): Set<string> {
   ])
 }
 
+/** Lead a whole bundle out another way, with its name. */
+export function moveBundle(
+  m: ManagerCables,
+  d: ManagerDraft,
+  from: WayOut,
+  number: number,
+  to: WayOut
+): ManagerDraft {
+  const b = bundlesOf(m, d, from).find((x) => x.number === number)
+  if (!b || from === to) return d
+  const ids = b.cables.filter(canLeave(m, d, to))
+  if (!ids.length) return d
+  const next = toWayOut(m, d, ids, to, null)
+  const made = d.bundles.find((x) => x.id === b.id)
+  if (!made) return next
+  // What can't come along keeps the bundle it was in.
+  const all = ids.length === b.cables.length
+  return {
+    ...next,
+    bundles: [
+      ...next.bundles.filter((x) => !all || x.id !== made.id),
+      {
+        ...made,
+        id: all ? made.id : crypto.randomUUID(),
+        way_out: to,
+        cables: ids,
+      },
+    ],
+  }
+}
+
 /** Keep cables inside the manager, between their two ports. */
 export function toInside(
   m: ManagerCables,
@@ -282,8 +313,8 @@ function own(
   return [{ ...d, bundles: [...d.bundles, made] }, made.id]
 }
 
-/** Who may leave this way: not one the reader may not view. One between two ports goes out by a side and comes
- * back to its port. */
+/** Who may leave this way: not one the reader may not view. One
+ * between two ports goes out by a side and comes back to its port. */
 export const canLeave = (m: ManagerCables, d: ManagerDraft, out: WayOut) => {
   const by = new Map(m.cables.map((c) => [c.id, c]))
   return (id: string) => {

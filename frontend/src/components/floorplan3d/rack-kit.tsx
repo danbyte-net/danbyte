@@ -1094,16 +1094,17 @@ export function buildKit(
       })
     }
     const cover = index.parts.find((q) => q.name === `${p.key}:cover`)
-    if (!cover || covers === "hide") continue
+    const lid = p.lid === "on" ? "solid" : p.lid === "off" ? "hide" : covers
+    if (!cover || lid === "hide") continue
     // Modelled on its manager with the same stretch: placed as it is.
     for (const pm of cover.meshes) {
       let material = dressAll(pm.material, repeatOf(cover, m))
-      if (covers === "ghost") material = ghosted(material, owned)
+      if (lid === "ghost") material = ghosted(material, owned)
       plain.push({
         geometry: pm.geometry,
         material,
         matrix: m.clone().multiply(pm.matrix),
-        renderOrder: covers === "ghost" ? TRANSPARENT_ORDER.ghost : 0,
+        renderOrder: lid === "ghost" ? TRANSPARENT_ORDER.ghost : 0,
       })
     }
   }

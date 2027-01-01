@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest"
 import {
   MOST_WORK,
   along,
+  bent,
+  drape,
   inManager,
   inVertical,
   layManagers,
+  sweep,
 } from "./manager-lay"
 import type {
   LayCable,
@@ -484,5 +487,32 @@ describe("layManagers", () => {
       layManagers({ managers: [m], verticals: [], cables: list })
     const [p, q] = [run(cables), run([...cables].reverse())]
     for (const c of cables) expect(q.get(c.id)).toEqual(p.get(c.id))
+  })
+})
+
+describe("the way up to the room", () => {
+  const upright = (line: P3[]) => {
+    const [a, b] = line.slice(-2)
+    return Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.abs(b[2] - a[2])
+  }
+
+  it("hangs: off level, then up in one curve", () => {
+    const line = drape([0, 0, 0], [0, 400, 300], 25, 0.6, 0.55)!
+    expect(line[0][2]).toBe(0)
+    expect(line[4][2]).toBeLessThan(60)
+    const [x, y, z] = line.at(-1)!
+    expect([x, y, Math.round(z)]).toEqual([0, 400, 300])
+    expect(upright(line)).toBeLessThan(0.15)
+    const whole: P3[] = [[-200, 0, 0], [0, 0, 0], ...line, [0, 400, 400]]
+    expect(bent(whole, 25)).not.toBe(null)
+    expect(drape([0, 0, 0], [0, 40, 300], 25, 0.6, 0.55)).toBeNull()
+  })
+
+  it("sweeps over in an S where it is near", () => {
+    const line = sweep([0, 0, 0], [0, 40, 200], 25)!
+    expect(
+      bent([[0, 0, -50], [0, 0, 0], ...line, [0, 40, 200], [0, 40, 260]], 25)
+    ).not.toBe(null)
+    expect(sweep([0, 0, 0], [0, 400, 100], 25)).toBeNull()
   })
 })

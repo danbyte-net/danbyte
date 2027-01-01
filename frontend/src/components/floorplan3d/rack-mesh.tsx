@@ -741,6 +741,7 @@ export function RackMesh({
           depthM={depth}
           managers={managers}
           draws={managerModels}
+          cables={waysMode}
           fill={waysFill}
           selectedId={managerId}
           focusId={focusDeviceId}

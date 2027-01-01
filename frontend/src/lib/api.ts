@@ -3930,6 +3930,7 @@ export type RackPathwaySubkind =
   | "gland"
   | "sealed"
 export type RackPathwayWayOut = "auto" | "left" | "right" | "rear"
+export type RackPathwayLid = "auto" | "on" | "off"
 export type RackPathwaySource = "kit" | "default" | "type" | "manual"
 
 /** The fields a pathway row sets (`/api/rack-pathways/`); on an overlay
@@ -3951,6 +3952,8 @@ export interface RackPathwayFields {
   fill_limit_pct: number | null
   /** Where the cables of a horizontal manager leave it; blank is auto. */
   way_out: RackPathwayWayOut | ""
+  /** A manager's lid; blank is auto: off while the 3D views show cables. */
+  lid: RackPathwayLid | ""
   name: string
   description: string
 }
@@ -3982,6 +3985,8 @@ export interface ResolvedPathway extends RackPathwayFields {
   addon: boolean
   /** A horizontal manager whose brush lets cables through to the rear. */
   through?: boolean
+  /** A manager whose model has a lid. */
+  has_lid?: boolean
   /** A row for a pathway its rack no longer inherits. */
   orphan: boolean
   /** The fields this level's or the type's rows changed. */
@@ -5736,6 +5741,7 @@ export interface AccessoryType {
     inner_w_mm: number | null
     inner_d_mm: number | null
     passes?: { kind: string }[]
+    has_lid?: boolean
   } | null
   model_url: string | null
   pack_import: {

@@ -10,6 +10,7 @@ import type {
   RackPathwayKind,
   RackPathwaySource,
   RackPathwaySubkind,
+  RackPathwayLid,
   RackPathwayWayOut,
   ResolvedPathway,
 } from "@/lib/api"
@@ -53,6 +54,19 @@ export const WAY_OUT_LABEL: Record<RackPathwayWayOut, string> = {
   right: "Right",
   rear: "Through to the rear",
 }
+
+export const LID_LABEL: Record<RackPathwayLid, string> = {
+  auto: "Auto",
+  on: "On",
+  off: "Off",
+}
+
+/** Whether a 3D view draws a manager's lid, which auto leaves to whether it
+ * shows cables. */
+export const lidShown = (
+  lid: RackPathwayLid | "" | undefined,
+  cables: "show" | "ghost" | "hide"
+) => lid === "on" || (lid !== "off" && cables === "hide")
 
 const FACE_LABEL = { front: "front", rear: "rear", full: "full depth" }
 const SURFACE_LABEL = { top: "Roof", bottom: "Floor", side: "Side panel" }
@@ -114,6 +128,7 @@ const TEXT_FIELDS = [
   "face",
   "surface",
   "way_out",
+  "lid",
   "name",
   "description",
 ] as const

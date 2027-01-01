@@ -11,6 +11,7 @@ import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import {
   KIND_LABEL,
   SUBKIND_LABEL,
+  LID_LABEL,
   WAY_OUT_LABEL,
   addPreset,
   dragSpan,
@@ -1045,6 +1046,9 @@ function PathwayFacts({ p }: { p: ResolvedPathway }) {
         <PanelRow label="Cables leave">
           {WAY_OUT_LABEL[p.way_out || "auto"]}
         </PanelRow>
+      )}
+      {p.has_lid && (
+        <PanelRow label="Lid">{LID_LABEL[p.lid || "auto"]}</PanelRow>
       )}
       {sizeText(p) && (
         <PanelRow label="Inner size">

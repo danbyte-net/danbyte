@@ -121,20 +121,35 @@ describe("what a dragged cable is over", () => {
   const d = draw()
   const g = gap("top:2")
 
+  const from = { x: 500, out: "left" } as const
+
   it("is the nearest opening it may use", () => {
     const hit = { kind: "opening", name: "top:2" }
-    expect(targetAt(d, g.x + 10, g.y, all)).toEqual(hit)
+    expect(targetAt(d, g.x + 10, g.y, all, from)).toEqual(hit)
     expect(
-      targetAt(d, g.x, g.y, { ...all, sides: new Set(["bottom"] as const) })
+      targetAt(
+        d,
+        g.x,
+        g.y,
+        { ...all, sides: new Set(["bottom"] as const) },
+        from
+      )
     ).toBeNull()
-    expect(targetAt(d, g.x + 90, g.y, all)).toBeNull()
   })
 
   it("is a side it may leave by", () => {
     const y = d.box.y + 20
-    expect(targetAt(d, 20, y, all)).toEqual({ kind: "out", out: "left" })
-    expect(targetAt(d, 20, y, { ...all, outs: new Set() })).toBeNull()
-    expect(targetAt(d, 20, d.height + 300, all)).toBeNull()
+    expect(targetAt(d, 20, y, all, from)).toEqual({ kind: "out", out: "left" })
+    expect(targetAt(d, 20, y, { ...all, outs: new Set() }, from)).toBeNull()
+    expect(targetAt(d, 20, d.height + 300, all, from)).toBeNull()
+  })
+
+  it("is the side it is pulled towards, a little is enough", () => {
+    const y = d.box.y + d.box.h / 2
+    const pulled = (by: number) => targetAt(d, from.x + by, y, all, from)
+    expect(pulled(20)).toBeNull()
+    expect(pulled(40)).toEqual({ kind: "out", out: "right" })
+    expect(pulled(-40)).toEqual({ kind: "out", out: "left" })
   })
 })
 

@@ -234,7 +234,8 @@ def racked_device_geo(d, img, feed_types, viewable_types) -> dict:
 
 #: A resolved pathway's fields the 3D views read (api.rack_pathways).
 PATHWAY_FIELDS = ("key", "source", "kind", "subkind", "side", "face", "surface", "u_from",
-                  "u_to", "inner_w_mm", "inner_d_mm", "fill_limit_pct", "label", "addon", "geo")
+                  "u_to", "inner_w_mm", "inner_d_mm", "fill_limit_pct", "label", "addon", "geo",
+                  "lid", "has_lid")
 
 
 def rack_pathways(r) -> list[dict]:

@@ -65,6 +65,7 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
+from .rack_pathways import LID_CHOICES as PATHWAY_LID_CHOICES
 from .rack_pathways import WAY_OUT_CHOICES as PATHWAY_WAY_OUT_CHOICES
 from .software_files import (
     checksum_type,
@@ -7838,6 +7839,11 @@ class RackPathway(TimestampedModel):
     way_out = models.CharField(
         max_length=5, choices=PATHWAY_WAY_OUT_CHOICES, blank=True, default="", db_default="",
         help_text="The side cables leave a horizontal manager by; rear: through its brush.",
+    )
+    lid = models.CharField(
+        max_length=4, choices=PATHWAY_LID_CHOICES, blank=True, default="", db_default="",
+        help_text="Whether a manager's lid is on. Auto: on, and off while the 3D views show "
+                  "cables.",
     )
     arrangement = models.JSONField(
         null=True, blank=True,

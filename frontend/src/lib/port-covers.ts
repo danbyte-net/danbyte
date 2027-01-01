@@ -22,6 +22,13 @@ export function portCoverName(gltfName: unknown): string | null {
   return name || null
 }
 
+/** What a cable manager's lid (`<its part>:cover`) is called among the
+ * covers: no port has this name. */
+export const LID_COVER = ":lid"
+
+export const isLidName = (gltfName: unknown) =>
+  typeof gltfName === "string" && /^[^:]+:cover$/.test(gltfName)
+
 /** The covers to hide on one device, as `covers` and `bay_covers` carry
  * them. */
 export type DeviceCovers = Pick<DeviceLeds, "covers" | "bay_covers">

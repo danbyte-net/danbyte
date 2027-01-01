@@ -52,6 +52,7 @@ function pathway(patch: Partial<ResolvedPathway> = {}): ResolvedPathway {
     inner_d_mm: 88,
     fill_limit_pct: 40,
     way_out: "",
+    lid: "",
     name: "",
     description: "",
     label: "Left rear",
