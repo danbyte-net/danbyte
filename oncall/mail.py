@@ -23,6 +23,12 @@ _WHY = {
 }
 
 
+#: To the standby or the second, when nobody had it before them (#658).
+_FIRST = {
+    Delivery.STANDBY: "You are on standby.",
+    Delivery.SECOND: "You are the second.",
+}
+
 #: The same about a problem somebody reported.
 _WHY_PROBLEM = {
     Delivery.STANDBY: "Nobody took it yet. You are on standby for {team}.",
@@ -41,7 +47,9 @@ def _problems(rows) -> list:
                  if getattr(d, "problem_id", None)}.values())
 
 
-def _why(delivery) -> str:
+def _why(delivery, first: dict) -> str:
+    if delivery.pk in first:
+        return f"{first[delivery.pk].format(team=delivery.team.name)} {_FIRST[delivery.reason]}"
     about = _WHY_PROBLEM if getattr(delivery, "problem_id", None) else {}
     return (about.get(delivery.reason) or _WHY[delivery.reason]).format(team=delivery.team.name)
 
@@ -102,6 +110,28 @@ def _table(alerts, heading="", title=alert_title) -> ek.Part:
          for a in alerts[:LISTED]], heading=heading, more=max(0, len(alerts) - LISTED))
 
 
+def _nobody_before(rows) -> dict:
+    """Of these messages, those that are the first of their round to reach
+    somebody: ``{id: why the person on call wasn't asked}``."""
+    from .steps import _about
+
+    if not rows:
+        return {}
+    before: dict = {}
+    for d in Delivery.objects.filter(
+            _about({r.subject_id for r in rows}), step__isnull=False).only(
+            "alert", "problem", "team", "round", "step", "reason", "status"):
+        before.setdefault((d.subject_id, d.team_id, d.round), []).append(d)
+    out = {}
+    for r in rows:
+        others = [d for d in before.get((r.subject_id, r.team_id, r.round), ()) if d.pk != r.pk]
+        if not any(d.status in Delivery.LIVE for d in others):
+            out[r.pk] = ("The person on call for {team} can't be reached."
+                         if any(d.reason == Delivery.ON_CALL for d in others)
+                         else "Nobody is on call for {team} now.")
+    return out
+
+
 def prepare(mail) -> None:
     """Read what the mail says besides its rows: how long until the next person
     is asked, and the turns that come, begin or are over."""
@@ -113,6 +143,7 @@ def prepare(mail) -> None:
     if steps and OnCallAlert.objects.filter(
             _about({k[0] for k in steps}), state=OnCallAlert.WAITING).exists():
         mail.next_minutes = min(steps.values())
+    mail.first = _nobody_before([d for d in mail.rows if d.step and d.reason in _FIRST])
     about = [d for d in mail.rows if d.reason in ABOUT_TURNS]
     if about:
         now = timezone.now()
@@ -184,7 +215,7 @@ def compose(mail) -> ek.Composed:
     subjects, leads, parts = [], [], []
     path = action = ""
 
-    leads += dict.fromkeys(_why(d) for d in asking)
+    leads += dict.fromkeys(_why(d, mail.first) for d in asking)
     if alerts:
         subjects.append(_summary(alerts, "firing"))
         parts.append(ek.facts([

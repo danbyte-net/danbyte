@@ -758,6 +758,8 @@ class Mail:
     link_hash: str
     #: Filled in by :func:`oncall.mail.prepare`.
     next_minutes: int | None = None
+    #: The messages that nobody had before: ``{id: why}``.
+    first: dict = field(default_factory=dict)
     #: ``{(team id, reason): {"start", "end", "next", "waiting"}}``
     turns: dict = field(default_factory=dict)
 

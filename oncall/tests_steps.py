@@ -32,6 +32,7 @@ from . import schedule as sc
 from . import steps
 from .models import (
     AlertDelivery,
+    OnCallAbsence,
     OnCallAlert,
     OnCallMember,
     OnCallShift,
@@ -1035,7 +1036,8 @@ class StandbyTests(Alerts):
         self.begin(self.alert())
         mail.outbox.clear()
         self.later(16)
-        self.assertIn("You are on standby for Network.", mail.outbox[0].body)
+        self.assertIn("Nobody acknowledged yet. You are on standby for Network.",
+                      mail.outbox[0].body)
 
     def test_after_the_standby_straight_to_the_fallback(self):
         OnCallTeam.objects.update(skip_second=True)
@@ -1058,6 +1060,58 @@ class StandbyTests(Alerts):
     def test_the_standby_is_asked_when_the_person_on_call_has_no_address(self):
         Contact.objects.filter(pk=self.anna.pk).update(email="")
         self.assertEqual(self.asked(), ["carla", "boss"])
+
+    def first(self):
+        """The mail about a new alert, in one line."""
+        mail.outbox.clear()
+        self.begin(self.alert())
+        return " ".join(mail.outbox[0].body.split())
+
+    def test_the_standby_is_the_first_to_hear_of_it(self):
+        Contact.objects.filter(pk=self.anna.pk).update(email="")
+        said = self.first()
+        self.assertEqual(self.to(), ["carla"])
+        self.assertIn(
+            "The person on call for Network can't be reached. You are on standby.", said)
+        self.assertNotIn("Nobody acknowledged", said)
+
+    def test_the_second_is_the_first_to_hear_of_it(self):
+        """The mail to the person on call fails, and there is no standby."""
+        OnCallMember.objects.update(standby=None)
+        a = self.alert()
+        self.begin(a)
+        AlertDelivery.objects.filter(contact=self.anna).update(status="failed")
+        mail.outbox.clear()
+        self.later(16)
+        said = " ".join(mail.outbox[0].body.split())
+        self.assertIn("The person on call for Network can't be reached. You are the second.", said)
+
+    def alerts_to(self):
+        """The calendar and the list of gaps, which say the same."""
+        day = timezone.now().date()
+        spans = self.get(f"/api/oncall/schedule/?from={day}&to={day + dt.timedelta(days=1)}")["spans"]
+        gaps = [s for s in spans if s["state"] == "gap" and s["alerts_to"]]
+        said = [[(r["contact"]["name"], r["role"], r["problem"]) for r in s["alerts_to"]] for s in gaps]
+        listed = [[(r["contact"]["name"], r["role"], r["problem"]) for r in g["alerts_to"]]
+                  for g in self.get("/api/oncall/gaps/?days=1")]
+        self.assertEqual(said[0], listed[0])
+        return said[0]
+
+    def test_the_calendar_says_who_gets_the_alerts_of_a_gap(self):
+        Contact.objects.filter(pk=self.anna.pk).update(email="")
+        self.assertEqual(self.alerts_to(), [("Carla", "standby", "")])
+        Contact.objects.filter(pk=self.carla.pk).update(email="")
+        self.assertEqual(self.alerts_to(), [("Boss", "fallback", "")])
+        Contact.objects.filter(pk=self.boss.pk).update(email="")
+        self.assertEqual(self.alerts_to(), [("Boss", "fallback", "no_email")])
+
+    def test_the_calendar_when_the_standby_goes_away_in_the_gap(self):
+        Contact.objects.filter(pk=self.anna.pk).update(email="")
+        OnCallAbsence.objects.create(
+            tenant=self.tenant, contact=self.carla, start=self.now + 60 * MIN,
+            end=self.now + 9 * 1440 * MIN)
+        self.assertEqual(
+            self.alerts_to(), [("Carla", "standby", ""), ("Boss", "fallback", "")])
 
     def test_acknowledged_by_the_standby(self):
         a = self.alert()
