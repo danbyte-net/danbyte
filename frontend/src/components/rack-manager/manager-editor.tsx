@@ -8,19 +8,16 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { CableList } from "@/components/cable-lay/cable-list"
 import type { CableGroup, ListCable } from "@/components/cable-lay/cable-list"
 import { Head, UndoRedo, undoKeys } from "@/components/cable-lay/editor-bar"
-import { MoveMenu } from "@/components/cable-lay/move-menu"
 import { PictureTip } from "@/components/cable-lay/picture-tip"
-import { bundleName } from "@/components/cable-lay/places"
-import type { CableFace, CableTarget } from "@/components/cable-lay/places"
-import { SectionView } from "@/components/cable-lay/section-view"
+import type { CableFace } from "@/components/cable-lay/places"
 import { useEditHistory } from "@/components/cable-lay/use-edit-history"
 import { WriteGate } from "@/components/change-sets/write-gate"
 import { EmptyState } from "@/components/empty-state"
-import { FillBadge } from "@/components/fill-badge"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { pathwaysKey } from "@/components/rack-pathways-pane"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,33 +26,35 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
+import type { Target } from "./manager-draw"
 import {
-  PANEL_MM,
   bundlesOf,
   byHand,
-  cableOf,
   canLeave,
   draftOf,
-  moveBundle,
+  dropOnOpening,
+  endsIn,
+  fullOf,
   nameBundle,
   openingOf,
-  openingSections,
-  outSections,
   payload,
-  spotOf,
   toAutomatic,
+  toInside,
   toOpening,
   toWayOut,
   wayOutOf,
 } from "./manager-edit"
-import type { ManagerCables, ManagerDraft, WayOut } from "./manager-edit"
+import type {
+  ManagerCable,
+  ManagerCables,
+  ManagerDraft,
+  WayOut,
+} from "./manager-edit"
 import { ARRANGE_ROWS } from "./manager-pictures"
+import { ManagerView } from "./manager-view"
+import { MoveCablesMenu } from "./move-cables-menu"
 
 const nobody: ReadonlySet<string> = new Set()
-/** An opening narrower than this has no room for its name (mm). */
-const NAMED_MM = 40
-
-type Part = "top" | "bottom" | "out"
 
 /** The cables in a horizontal cable manager: the opening each goes in by,
  * the way it leaves, and its bundle. */
@@ -147,42 +146,27 @@ function ManagerEditor({
   const h = useEditHistory<ManagerDraft>(start)
   const { draft, edit } = h
   const [picked, setPicked] = useState<ReadonlySet<string>>(nobody)
-  const [wanted, setWanted] = useState<string | null>(null)
   const [hot, setHot] = useState<string | null>(null)
-  const [hotBundle, setHotBundle] = useState<string | null>(null)
   const [outdated, setOutdated] = useState(false)
 
-  const views = useMemo(
-    () => ({
-      top: openingSections(m, draft, "top"),
-      bottom: openingSections(m, draft, "bottom"),
-      out: outSections(m, draft),
-    }),
-    [m, draft]
-  )
   const cables = useMemo(() => new Map(m.cables.map((c) => [c.id, c])), [m])
-  const faces = useMemo(() => {
-    const out = new Map<string, CableFace>()
-    for (const c of m.cables)
-      for (const at of ["A", "B", "out"] as const)
-        out.set(spotOf(c.id, at), {
-          id: spotOf(c.id, at),
-          label: c.label,
-          color: c.color || "var(--muted-foreground)",
-          hidden: c.hidden,
-        })
-    return out
-  }, [m])
-  const hand = useMemo(() => byHand(m, draft), [m, draft])
-
-  const all = [...views.top, ...views.bottom, ...views.out]
-  const current =
-    all.find((s) => s.id === wanted) ?? all.find((s) => s.cables.length)
-  const part: Part = views.out.some((s) => s.id === current?.id)
-    ? "out"
-    : views.top.some((s) => s.id === current?.id)
-      ? "top"
-      : "bottom"
+  const faces = useMemo(
+    () =>
+      new Map<string, CableFace>(
+        m.cables.map((c) => [
+          c.id,
+          {
+            id: c.id,
+            label: c.label,
+            color: c.color || "#9ca3af",
+            hidden: c.hidden,
+          },
+        ])
+      ),
+    [m]
+  )
+  const hand = useMemo(() => byHand(draft), [draft])
+  const full = useMemo(() => fullOf(m, draft), [m, draft])
 
   const dirty = useMemo(
     () =>
@@ -233,40 +217,35 @@ function ManagerEditor({
     return true
   }
 
-  const drop = (spots: readonly string[], to: CableTarget) => {
-    const out = views.out.find((s) => s.id === to.section)
-    if (!out) edit((d) => toOpening(m, d, spots, to.section))
-    else {
-      const way = to.section as WayOut
-      const ids = spots.map(cableOf)
-      const stay = ids.filter((id) => !canLeave(m, draft, way)(id))
-      if (stay.length) {
-        const c = cables.get(stay[0])
-        toast.info(
-          stay.length === 1 && c?.label
-            ? `The route of ${c.label} was set by hand. Change it on the cable.`
-            : "These cables have a route set by hand. Change it on the cable."
-        )
-      }
-      // Dropped where they are: nothing to do.
-      const ring = out.rings.find((r) => r.number === to.bundle)
-      const now = new Set(
-        bundlesOf(m, draft, way).find((b) => b.number === ring?.number)?.cables
+  const move = useCallback(
+    (d: ManagerDraft, ids: readonly string[], to: Target) =>
+      to.kind === "opening"
+        ? dropOnOpening(m, d, ids, to.name)
+        : // The ones that already leave there keep their bundle.
+          toWayOut(
+            m,
+            d,
+            ids.filter((id) => {
+              const c = cables.get(id)
+              return !!c && wayOutOf(c, d) !== to.out
+            }),
+            to.out,
+            null
+          ),
+    [m, cables]
+  )
+  const leaveBy = (out: WayOut, bundle: number | "new" | null) => {
+    const ids = [...picked]
+    const stay = ids.filter((id) => !canLeave(m, draft, out)(id))
+    if (stay.length) {
+      const c = cables.get(stay[0])
+      toast.info(
+        stay.length === 1
+          ? `${c?.label} can't leave there.`
+          : `${stay.length} cables can't leave there.`
       )
-      const moving = ids.filter((id) => !now.has(id))
-      if (moving.length)
-        edit((d) => toWayOut(m, d, moving, way, to.bundle ?? "new"))
     }
-    setPicked(nobody)
-    setWanted(to.section)
-  }
-  const automatic = () => {
-    edit((d) =>
-      part === "out"
-        ? toAutomatic(m, d, [...picked].map(cableOf))
-        : toOpening(m, d, [...picked], null)
-    )
-    setPicked(nobody)
+    edit((d) => toWayOut(m, d, ids, out, bundle))
   }
   const pick = useCallback(
     (ids: readonly string[], on: boolean) =>
@@ -279,122 +258,59 @@ function ManagerEditor({
       }),
     []
   )
-  const point = useCallback((spot: string | null) => {
-    setHot(spot)
-    setHotBundle(null)
-  }, [])
-  const choose = (id: string) => {
-    if (id !== current?.id) setPicked(nobody)
-    setWanted(id)
-  }
 
-  const row = (spot: string): ListCable[] => {
-    const c = cables.get(cableOf(spot))
-    const face = faces.get(spot)
-    if (!c || !face) return []
-    const end = c.ends.find((e) => spotOf(c.id, e.end) === spot)
+  const labelOf = (name: string | null) =>
+    m.openings.find((o) => o.name === name)?.label
+  /** Its way in words: from its port to where it goes. */
+  const wayOf = (c: ManagerCable) => {
+    const at = c.ends.map((e) => ({
+      port: [e.device, e.port].filter(Boolean).join(" "),
+      gap: endsIn(c, draft).includes(e)
+        ? labelOf(openingOf(c, e, draft))
+        : undefined,
+    }))
+    const out = wayOutOf(c, draft)
+    const [first, last] = [at.at(0), at.length > 1 ? at.at(-1) : undefined]
+    const far = first && first.port.startsWith(c.from) ? c.to : c.from
     return [
-      {
-        ...face,
-        ends:
-          part === "out"
-            ? [c.from, c.to].filter(Boolean).join(" to ")
-            : [end?.device, end?.port].filter(Boolean).join(" "),
-        byHand: hand.has(spot),
-      },
+      first?.port,
+      first?.gap,
+      out && m.ways_out.find((o) => o.way_out === out)?.label,
+      last?.gap,
+      last ? last.port : far,
     ]
+      .filter(Boolean)
+      .join(" → ")
   }
-  const groups: CableGroup[] = !current
-    ? []
-    : part === "out"
-      ? bundlesOf(m, draft, current.id as WayOut).map((b) => ({
-          key: `${current.id} ${b.id ?? b.number}`,
-          bundle: b,
-          cables: b.cables.flatMap((c) => row(spotOf(c, "out"))),
-        }))
-      : [
-          {
-            key: current.id,
-            bundle: null,
-            cables: current.cables.flatMap((c) => row(c.id)),
-          },
-        ]
-  const count = current?.cables.length ?? 0
-  const places =
-    part === "out"
-      ? views.out.map((s) => ({
-          id: s.id,
-          name: s.name,
-          bundles: bundlesOf(m, draft, s.id as WayOut),
-        }))
-      : views[part].map((s) => ({ id: s.id, name: s.name, bundles: null }))
-
-  const pointed = hot ? cables.get(cableOf(hot)) : undefined
-  const line = pointed
-    ? pointed.hidden
-      ? "Cable you may not view"
-      : [
-          pointed.label,
-          [pointed.from, pointed.to].filter(Boolean).join(" to "),
-          pointed.type,
-          `${pointed.diameter_mm} mm`,
-          // Where it goes in and out, as the drawing shows one at a time.
-          [
-            ...pointed.ends.flatMap(
-              (e) =>
-                m.openings.find((o) => o.name === openingOf(pointed, e, draft))
-                  ?.label ?? []
-            ),
-            m.ways_out.find((o) => o.way_out === wayOutOf(pointed, draft))
-              ?.label ?? "",
-          ]
-            .filter(Boolean)
-            .join(" → "),
-        ]
-          .filter(Boolean)
-          .join(", ")
-    : (hotBundle ?? " ")
-
-  /** The cable under the pointer, where this view shows it. */
-  const hotIn = (view: Part) => {
-    if (!hot) return null
-    const id = cableOf(hot)
-    const spots = views[view].flatMap((s) => s.cables.map((c) => c.id))
-    return spots.includes(hot)
-      ? hot
-      : (spots.find((s) => cableOf(s) === id) ?? null)
+  const row = (id: string): ListCable[] => {
+    const c = cables.get(id)
+    const face = faces.get(id)
+    return c && face ? [{ ...face, ends: wayOf(c), byHand: hand.has(id) }] : []
   }
-  const shared = {
-    faces,
-    current: current?.id ?? null,
-    readOnly: !canEdit,
-    onCurrent: choose,
-    onPick: setPicked,
-    onDropCables: drop,
-  }
-  const slots = (side: "top" | "bottom") => {
-    const sections = views[side]
-    if (!sections.length) return null
-    const deep = Math.max(
-      ...m.openings.filter((o) => o.side === side).map((o) => o.depth_mm)
-    )
-    return (
-      <SectionView
-        {...shared}
-        label={
-          side === "top" ? "Openings at the top" : "Openings at the bottom"
-        }
-        width={PANEL_MM}
-        height={deep}
-        sections={sections}
-        picked={part === side ? picked : nobody}
-        hot={hotIn(side)}
-        apart
-        unnamed={sections.some((s) => s.width < NAMED_MM)}
-        onHot={point}
-      />
-    )
-  }
+  const inside = m.cables.filter((c) => !wayOutOf(c, draft))
+  const groups: CableGroup[] = [
+    {
+      key: "in",
+      bundle: null,
+      place:
+        inside.length < m.cables.length ? "Between the ports here" : undefined,
+      cables: inside.flatMap((c) => row(c.id)),
+    },
+    ...m.ways_out.flatMap((o) =>
+      bundlesOf(m, draft, o.way_out).map((b) => ({
+        key: `${o.way_out} ${b.id ?? b.number}`,
+        bundle: b,
+        place: o.label,
+        cables: b.cables.flatMap(row),
+      }))
+    ),
+  ]
+  const tooFull = [
+    ...m.openings.map((o) => [o.name, o.label]),
+    ...m.ways_out.map((o) => [o.way_out, o.label]),
+  ]
+    .filter(([id]) => (full.get(id) ?? 0) > 100)
+    .map(([, label]) => label)
 
   return (
     <div
@@ -416,107 +332,66 @@ function ManagerEditor({
         )}
       </div>
 
-      <div className="-mx-6 grid min-h-0 gap-5 overflow-y-auto overscroll-contain px-6">
-        {m.openings.length > 0 && (
-          <section className="grid gap-1">
-            <h3 className="text-sm font-medium">Openings</h3>
-            {slots("top")}
-            {picture && (
-              <img
-                src={picture}
-                alt=""
-                className="mx-6 w-[calc(100%-3rem)] rounded-sm bg-zinc-950"
-              />
-            )}
-            {slots("bottom")}
-          </section>
-        )}
-        {views.out.length > 0 && (
-          <section className="grid gap-1">
-            <h3 className="text-sm font-medium">Ways out</h3>
-            <SectionView
-              {...shared}
-              label="Ways out"
-              width={m.ways_out.reduce((a, o) => a + o.width_mm, 0)}
-              height={Math.max(...m.ways_out.map((o) => o.height_mm))}
-              sections={views.out}
-              picked={part === "out" ? picked : nobody}
-              hot={hotIn("out")}
-              onHot={(spot, b) => {
-                setHot(spot)
-                const ring =
-                  b &&
-                  views.out
-                    .find((s) => s.id === b.section)
-                    ?.rings.find((r) => r.number === b.bundle)
-                setHotBundle(ring ? bundleName(ring) : null)
-              }}
-              onDropBundle={(from, to) => {
-                const ids =
-                  bundlesOf(m, draft, from.section as WayOut).find(
-                    (b) => b.number === from.bundle
-                  )?.cables ?? []
-                const way = to.section as WayOut
-                if (ids.length && !ids.some(canLeave(m, draft, way)))
-                  drop(
-                    ids.map((id) => spotOf(id, "out")),
-                    { section: way, bundle: "new" }
-                  )
-                else
-                  edit((d) =>
-                    moveBundle(
-                      m,
-                      d,
-                      from.section as WayOut,
-                      from.bundle,
-                      way,
-                      to.before
-                    )
-                  )
-                setPicked(nobody)
-                setWanted(to.section)
-              }}
-            />
-          </section>
-        )}
-        <p className="truncate text-center text-xs text-muted-foreground">
-          {line}
-        </p>
-
-        {current && (
-          <div className="grid min-w-0 content-start gap-3 border-t border-border pt-4">
-            <Head
-              title={
-                picked.size
-                  ? `${picked.size} chosen`
-                  : `${count} ${count === 1 ? "cable" : "cables"} in ${current.name}`
-              }
-              info={<FillBadge share={current.full / 100} />}
-              action={
-                canEdit && (
-                  <MoveMenu
-                    places={places}
-                    disabled={!picked.size}
-                    onMove={(to) => drop([...picked], to)}
-                    onAutomatic={automatic}
-                  />
-                )
-              }
-            />
-            <CableList
-              groups={groups}
-              picked={picked}
-              hot={hot}
-              readOnly={!canEdit}
-              empty="No cables here."
-              onPick={pick}
-              onHot={point}
-              onRename={(n, text) =>
-                edit((d) => nameBundle(m, d, current.id as WayOut, n, text))
-              }
-            />
-          </div>
-        )}
+      <div className="-mx-6 grid min-h-0 gap-4 overflow-y-auto overscroll-contain px-6">
+        <ManagerView
+          m={m}
+          draft={draft}
+          picture={picture}
+          faces={faces}
+          full={full}
+          picked={picked}
+          hot={hot}
+          readOnly={!canEdit}
+          onPick={setPicked}
+          onHot={setHot}
+          move={move}
+          onMove={(ids, to) => edit((d) => move(d, ids, to))}
+        />
+        <div className="grid min-w-0 content-start gap-3">
+          <Head
+            title={
+              picked.size
+                ? `${picked.size} chosen`
+                : `${m.cables.length} ${m.cables.length === 1 ? "cable" : "cables"}`
+            }
+            info={
+              tooFull.length > 0 && (
+                <Badge variant="warning">Too full: {tooFull.join(", ")}</Badge>
+              )
+            }
+            action={
+              canEdit && (
+                <MoveCablesMenu
+                  m={m}
+                  draft={draft}
+                  picked={picked}
+                  onOpening={(name) =>
+                    edit((d) => toOpening(m, d, [...picked], name))
+                  }
+                  onOut={leaveBy}
+                  onInside={() => edit((d) => toInside(m, d, [...picked]))}
+                  onAutomatic={() =>
+                    edit((d) => toAutomatic(m, d, [...picked]))
+                  }
+                />
+              )
+            }
+          />
+          <CableList
+            groups={groups}
+            picked={picked}
+            hot={hot}
+            readOnly={!canEdit}
+            empty="No cables."
+            onPick={pick}
+            onHot={setHot}
+            onRename={(n, text, group) =>
+              edit((d) =>
+                nameBundle(m, d, group.split(" ")[0] as WayOut, n, text)
+              )
+            }
+          />
+        </div>
       </div>
 
       {canEdit && (
@@ -531,13 +406,7 @@ function ManagerEditor({
             variant="outline"
             disabled={!hand.size}
             onClick={() => {
-              edit((d) =>
-                toAutomatic(
-                  m,
-                  toOpening(m, d, [...hand], null),
-                  [...hand].map(cableOf)
-                )
-              )
+              edit((d) => toAutomatic(m, d, [...hand]))
               setPicked(nobody)
             }}
           >

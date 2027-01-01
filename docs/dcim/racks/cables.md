@@ -92,17 +92,23 @@ In the API it is `way_out` on `/api/rack-pathways/`.
 
 Open a horizontal cable manager and choose **Arrange cables**. The button is on the manager's page, and on its card in the rack's 2D and 3D view when cables run through it.
 
-| | |
-|---|---|
-| **Openings** | The gaps at the top and the bottom, with the cables that go in there. Drag a cable to another opening on the same side |
-| **Ways out** | Left, right, or through to the rear. Drag a cable to another side and its route changes with it |
-| **Bundles** | Cables that lie together on the way out. Drop a cable on a bundle, or drag the strap to move the whole bundle. Give a bundle a name in the list below the drawing |
+You see the manager from its front, with the ports over and under it. Each cable is a line from its port, through an opening and along the manager, to where it goes.
 
-- You can also choose cables in the list and use **Move to…**.
+| To | Do this |
+|---|---|
+| Follow a cable | Point at it. Its path stands in the list below |
+| Use another opening | Drag the cable there. The openings it can use light up |
+| Lead it out another way | Drag it out to the left or the right, or onto the brush to lead it to the rear. Its route changes with it |
+| Lead one between two ports here around the side | Drag it out to the left or the right. It goes down the vertical cable manager there and comes back from the side to its other port |
+| Keep that one inside again | Drag it to an opening at its other port |
+| Put it in another bundle | Choose cables and use **Move to…**. Give a bundle a name in the list |
+
+- Hold ++ctrl++ to choose more than one cable. Drag one of them to move them all.
 - What you don't place is automatic: a cable goes in by the opening nearest to its port, and cables of one device make up a bundle. **All automatic** takes back everything that was placed.
 - An opening that is too full turns amber. You can still save.
-- A cable whose route was set by hand keeps its way out. Change that on the cable.
-- **Openings** needs a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where its openings are. Without one you only see **Ways out**.
+- **Left** and **Right** are there when the rack has a vertical cable manager on that side.
+- A cable whose route was set by hand keeps that route until you choose another way out for it here.
+- Openings need a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where they are. Without one you can only choose where cables leave.
 - In 3D a cable goes through the opening you chose, when it can get there: at most two or three openings to the side of its port, and with no other cable in the way. Otherwise 3D draws it through the nearest opening. Your choice is still saved.
 
 You need *view* on cable routes to see it and *change* on rack pathways to save.

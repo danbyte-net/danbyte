@@ -5,7 +5,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -62,9 +61,31 @@ const open = async (canEdit = true) => {
 const button = (name: string) => screen.getByRole("button", { name })
 const tick = (label: string) =>
   fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(label) }))
-const moveTo = async (name: string) => {
+const openMenu = () =>
   fireEvent.pointerDown(button("Move to…"), { button: 0, ctrlKey: false })
+/** Through the menu: a part of it, then the place. */
+const moveTo = async (part: string, name: string) => {
+  openMenu()
+  const sub = await screen.findByRole("menuitem", { name: part })
+  fireEvent.keyDown(sub, { key: "ArrowRight" })
   fireEvent.click(await screen.findByRole("menuitem", { name }))
+}
+const drawing = () => screen.getByRole("group", { name: /^Cables in/ })
+/** Drag a cable by its port. jsdom has no layout: the drawing is at 0, 0. */
+const dragTo = (id: string, x: number, y: number) => {
+  const svg = drawing()
+  const port = svg.querySelector(`g[data-cable="${id}"] rect`) as Element
+  const opts = { pointerId: 1, button: 0, bubbles: true }
+  fireEvent.pointerDown(port, { ...opts, clientX: 200, clientY: 30 })
+  fireEvent.pointerMove(svg, { ...opts, clientX: x, clientY: y })
+  fireEvent.pointerUp(svg, { ...opts, clientX: x, clientY: y })
+}
+const gapAt = (name: string) => {
+  const g = drawing().querySelector(`[data-gap="${name}"]`) as Element
+  return [
+    Number(g.getAttribute("x")) + Number(g.getAttribute("width")) / 2,
+    Number(g.getAttribute("y")) + 8,
+  ] as const
 }
 const sent = () => {
   const put = apiMock.mock.calls.find(([, i]) => i?.method === "PUT")
@@ -79,13 +100,18 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("the cables of a manager", () => {
+  it("says the path of each cable", async () => {
+    await open()
+    expect(screen.getByText("6 cables")).toBeTruthy()
+    expect(screen.getByText("sw1 Gic1 → Top 1 → Left → pp1")).toBeTruthy()
+  })
+
   it("moves one to another opening and saves it", async () => {
     await open()
-    expect(screen.getByText("6 cables in Top 1")).toBeTruthy()
     expect((button("Save") as HTMLButtonElement).disabled).toBe(true)
     tick("CBL-c1")
-    await moveTo("Top 3")
-    expect(screen.getByText("1 cable in Top 3")).toBeTruthy()
+    await moveTo("Opening at the top", "Top 3")
+    expect(screen.getByText("sw1 Gic1 → Top 3 → Left → pp1")).toBeTruthy()
     fireEvent.click(button("Undo"))
     expect((button("Save") as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(button("Redo"))
@@ -102,21 +128,34 @@ describe("the cables of a manager", () => {
     })
   })
 
-  it("leads one out the other way, and says why another stays", async () => {
+  it("moves one that is dragged to an opening or out to a side", async () => {
     await open()
-    const ways = screen.getByRole("group", { name: "Ways out" })
-    fireEvent.click(
-      within(ways.parentElement as HTMLElement).getByRole("button", {
-        name: /^Right/,
-      })
+    dragTo("c1", ...gapAt("top:2"))
+    expect(screen.getByText("sw1 Gic1 → Top 2 → Left → pp1")).toBeTruthy()
+    dragTo("c1", 880, gapAt("top:1")[1] + 20)
+    expect(screen.getByText("sw1 Gic1 → Top 2 → Right → pp1")).toBeTruthy()
+    // Also one whose route was set by hand before.
+    dragTo("m1", 10, gapAt("top:1")[1] + 20)
+    expect(screen.getByText("sw1 Gim1 → Top 1 → Left → pp1")).toBeTruthy()
+  })
+
+  it("picks a cable that is pressed in the drawing", async () => {
+    await open()
+    dragTo("c2", 200, 30)
+    expect(screen.getByText("1 chosen")).toBeTruthy()
+  })
+
+  it("names a bundle on its side", async () => {
+    await open()
+    const right = screen.getAllByRole("textbox", { name: /Name of bundle 1/ })
+    fireEvent.change(right[1], { target: { value: "Uplinks" } })
+    fireEvent.blur(right[1])
+    fireEvent.click(button("Save"))
+    await waitFor(() =>
+      expect(sent()?.bundles).toMatchObject([
+        { name: "Uplinks", way_out: "right", cables: ["c4", "m1"] },
+      ])
     )
-    expect(screen.getByText("2 cables in Right")).toBeTruthy()
-    tick("CBL-m1")
-    fireEvent.pointerDown(button("Move to…"), { button: 0, ctrlKey: false })
-    const left = await screen.findByRole("group", { name: "Left" })
-    fireEvent.click(within(left).getByRole("menuitem", { name: "New bundle" }))
-    expect(info.mock.calls[0][0]).toMatch(/CBL-m1 was set by hand/)
-    expect((button("Save") as HTMLButtonElement).disabled).toBe(true)
   })
 
   it("puts everything back to automatic", async () => {
@@ -134,7 +173,7 @@ describe("the cables of a manager", () => {
   it("offers to load it again after somebody else saved", async () => {
     await open()
     tick("CBL-c1")
-    await moveTo("Top 2")
+    await moveTo("Opening at the top", "Top 2")
     apiMock.mockRejectedValue(new ApiError(409, {}, "Conflict"))
     fireEvent.click(button("Save"))
     await screen.findByText(/was changed since you opened it/)

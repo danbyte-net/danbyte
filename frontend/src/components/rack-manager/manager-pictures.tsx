@@ -36,7 +36,7 @@ const ARROW = "fill-none stroke-foreground"
 export const ARRANGE_ROWS: readonly PictureRow[] = [
   {
     label: "Opening",
-    text: "Drag a cable to the opening it goes in by.",
+    text: "Drag a cable to another opening. The ones it can use light up.",
     picture: (
       <Picture>
         <path d="M18.5 4V36H78" strokeWidth={2.5} className={CABLE} />
@@ -50,7 +50,7 @@ export const ARRANGE_ROWS: readonly PictureRow[] = [
   },
   {
     label: "Way out",
-    text: "Drag a cable to the left or the right, or to the rear through a brush. Its route changes with it.",
+    text: "Drag a cable out to the left or the right, or onto a brush to lead it to the rear. Its route changes with it.",
     picture: (
       <Picture>
         <path d="M44 4V35H78" strokeWidth={2.5} className={CABLE} />
@@ -64,7 +64,7 @@ export const ARRANGE_ROWS: readonly PictureRow[] = [
   },
   {
     label: "Bundle",
-    text: "Drop a cable on a bundle to put it there. Drag the strap to move the whole bundle.",
+    text: "Cables that leave together have a strap. Choose cables and use Move to… to put them in another bundle.",
     picture: (
       <svg
         viewBox="0 0 88 50"

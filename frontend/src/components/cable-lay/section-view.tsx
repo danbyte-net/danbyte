@@ -58,8 +58,6 @@ export function SectionView({
   picked,
   hot,
   readOnly = false,
-  apart = false,
-  unnamed = false,
   onPress,
   onCurrent,
   onPick,
@@ -80,11 +78,6 @@ export function SectionView({
   /** The cable under the pointer, here or elsewhere. */
   hot: string | null
   readOnly?: boolean
-  /** The sections stand by themselves, like the gaps between fingers: each
-   * has its own outline. */
-  apart?: boolean
-  /** They are too narrow for their names. */
-  unnamed?: boolean
   /** With `readOnly`: a cable is pressed, to go to it. */
   onPress?: (cable: string) => void
   onCurrent: (section: string) => void
@@ -298,7 +291,7 @@ export function SectionView({
 
   return (
     <div ref={setBox} className="select-none">
-      <div className={cn("relative h-12", unnamed && "hidden")}>
+      <div className="relative h-12">
         {sections.map((s) => (
           <button
             key={s.id}
@@ -343,23 +336,6 @@ export function SectionView({
           onHot(null)
         }}
       >
-        {apart &&
-          sections.map((s) => (
-            <rect
-              key={s.id}
-              data-section={s.id}
-              x={X(s.x)}
-              y={top}
-              width={s.width * scale}
-              height={height * scale}
-              rx={3}
-              className={
-                s.tooFull
-                  ? "fill-amber-500/20 stroke-amber-500"
-                  : "fill-background stroke-zinc-400 dark:stroke-zinc-500"
-              }
-            />
-          ))}
         {sections.map(
           (s) =>
             (s.id === current ||
@@ -368,7 +344,6 @@ export function SectionView({
               <rect
                 key={s.id}
                 data-section-fill={s.id}
-                rx={apart ? 3 : undefined}
                 x={X(s.x)}
                 y={top}
                 width={s.width * scale}
@@ -407,7 +382,7 @@ export function SectionView({
             className="pointer-events-none stroke-foreground"
           />
         )}
-        {(apart ? [] : sections.slice(1)).map((s, n) => (
+        {sections.slice(1).map((s, n) => (
           <g
             key={s.id}
             data-grip={n + 1}
@@ -446,16 +421,14 @@ export function SectionView({
             )}
           </g>
         ))}
-        {!apart && (
-          <path
-            d={`M${left - 2} ${top}V${floor + 2}H${left + wide + 2}V${top}`}
-            fill="none"
-            strokeWidth={4}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            className="pointer-events-none stroke-zinc-400 dark:stroke-zinc-500"
-          />
-        )}
+        <path
+          d={`M${left - 2} ${top}V${floor + 2}H${left + wide + 2}V${top}`}
+          fill="none"
+          strokeWidth={4}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          className="pointer-events-none stroke-zinc-400 dark:stroke-zinc-500"
+        />
         {before && (
           <path
             d={`M${X(before.x)} ${Y(before.ring.y + before.ring.r)}V${Y(before.ring.y - before.ring.r)}`}

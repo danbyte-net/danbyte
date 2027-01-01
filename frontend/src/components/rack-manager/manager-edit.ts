@@ -1,6 +1,4 @@
 import type { HeldBundle } from "@/components/floorplan/tray-lanes"
-import { placeLane } from "@/components/floorplan/tray-lanes"
-import type { Section } from "@/components/cable-lay/places"
 
 /**
  * The cables in a horizontal cable manager while they are arranged
@@ -41,6 +39,12 @@ export interface ManagerCable {
     auto_opening: string | null
     port: string
     device: string
+    /** Right of the manager's middle, seen from its face; null: unknown. */
+    x_mm: number | null
+    /** It goes through the manager at this end. */
+    through: boolean
+    /** On the other face of the rack. */
+    behind: boolean
   }[]
   /** Blank: it stays in the manager. */
   way_out: WayOut | ""
@@ -63,6 +67,7 @@ export interface ManagerCables {
   id: string
   key: string
   label: string
+  u_height: number
   rack: { id: string; name: string }
   version: string
   fill_limit_pct: number
@@ -80,18 +85,13 @@ export interface ManagerCables {
 
 export interface ManagerDraft {
   openings: Partial<Record<string, Chosen>>
-  waysOut: Partial<Record<string, WayOut>>
+  /** `in`: between its two ports, inside the manager. */
+  waysOut: Partial<Record<string, WayOut | "in">>
   bundles: ManagerBundle[]
 }
 
 /** The width of a panel: the openings stand in it (mm). */
 export const PANEL_MM = 482.6
-
-/** A cable is drawn where it goes in and again where it leaves, so a place
- * in the drawing is a cable and its end, or its way out. */
-export const spotOf = (cable: string, at: End | "out") => `${cable} ${at}`
-export const cableOf = (spot: string) => spot.slice(0, spot.lastIndexOf(" "))
-const endOf = (spot: string) => spot.slice(spot.lastIndexOf(" ") + 1)
 
 export function draftOf(m: ManagerCables): ManagerDraft {
   const openings: ManagerDraft["openings"] = {}
@@ -99,13 +99,26 @@ export function draftOf(m: ManagerCables): ManagerDraft {
   for (const c of m.cables) {
     for (const e of c.ends)
       if (e.opening) openings[c.id] = { ...openings[c.id], [e.end]: e.opening }
-    if (c.way_out_by_hand && c.way_out) waysOut[c.id] = c.way_out
+    if (c.way_out_by_hand) waysOut[c.id] = c.way_out || "in"
   }
   return { openings, waysOut, bundles: m.bundles }
 }
 
-export const wayOutOf = (c: ManagerCable, d: ManagerDraft): WayOut | "" =>
-  d.waysOut[c.id] ?? c.auto_way_out
+export const wayOutOf = (c: ManagerCable, d: ManagerDraft): WayOut | "" => {
+  const out = d.waysOut[c.id] ?? c.auto_way_out
+  return out === "in" ? "" : out
+}
+
+/** The ends that go through the manager: both, or the first of one that
+ * leaves it. */
+export const endsIn = (c: ManagerCable, d: ManagerDraft) =>
+  wayOutOf(c, d) === ""
+    ? c.ends
+    : c.ends.filter((e) => e.through && !e.behind).slice(0, 1)
+
+/** It may run inside the manager, from one port to the other. */
+const canStay = (c: ManagerCable) =>
+  !c.hidden && c.ends.filter((e) => !e.behind).length === 2
 
 export const openingOf = (
   c: ManagerCable,
@@ -143,118 +156,105 @@ export function bundlesOf(
   return [...made, ...alone].map((b, i) => ({ ...b, number: i + 1 }))
 }
 
-const share = (cables: readonly { r: number }[], usable: number) =>
-  (100 * cables.reduce((a, c) => a + Math.PI * c.r * c.r, 0)) / usable
-
-/** The openings of one side with the cables that go in there, from above. */
-export function openingSections(
-  m: ManagerCables,
-  d: ManagerDraft,
-  side: "top" | "bottom"
-): Section[] {
-  const inside = new Map<string, [string, number][]>()
-  for (const c of m.cables)
-    for (const e of c.ends) {
-      const at = openingOf(c, e, d)
-      if (e.side !== side || !at) continue
-      const row = inside.get(at) ?? []
-      row.push([spotOf(c.id, e.end), c.diameter_mm])
-      inside.set(at, row)
-    }
-  return m.openings
-    .filter((o) => o.side === side)
-    .map((o) => {
-      const x = PANEL_MM / 2 + o.x_mm - o.width_mm / 2
-      const { cables } = placeLane(o.width_mm, "side", [
-        inside.get(o.name) ?? [],
-      ])
-      const full = share(cables, o.usable_mm2)
-      return {
-        id: o.name,
-        name: o.label,
-        x,
-        width: o.width_mm,
-        full,
-        tooFull: full > 100,
-        bundled: false,
-        divider: false,
-        cables: cables.map((c) => ({ ...c, x: x + c.x })),
-        rings: [],
-      }
-    })
+/** How full each opening and way out is, in percent. */
+export function fullOf(m: ManagerCables, d: ManagerDraft): Map<string, number> {
+  const room = new Map<string, number>([
+    ...m.openings.map((o) => [o.name, o.usable_mm2] as const),
+    ...m.ways_out.map((o) => [o.way_out, o.usable_mm2] as const),
+  ])
+  const full = new Map<string, number>()
+  const add = (at: string | null, mm: number) => {
+    const usable = at && room.get(at)
+    if (!usable) return
+    const area = (Math.PI * mm * mm) / 4
+    full.set(at, (full.get(at) ?? 0) + (100 * area) / usable)
+  }
+  for (const c of m.cables) {
+    for (const e of endsIn(c, d)) add(openingOf(c, e, d), c.diameter_mm)
+    add(wayOutOf(c, d), c.diameter_mm)
+  }
+  return full
 }
 
-/** The ways out side by side, with their bundles. */
-export function outSections(m: ManagerCables, d: ManagerDraft): Section[] {
-  const size = new Map(m.cables.map((c) => [c.id, c.diameter_mm]))
-  let x = 0
-  return m.ways_out.map((o) => {
-    const bundles = bundlesOf(m, d, o.way_out)
-    const { cables, rings } = placeLane(
-      o.width_mm,
-      "round",
-      bundles.map((b) =>
-        b.cables.map((c) => [spotOf(c, "out"), size.get(c) ?? 0] as const)
-      )
-    )
-    const full = share(cables, o.usable_mm2)
-    const left = x
-    x += o.width_mm
-    return {
-      id: o.way_out,
-      name: o.label,
-      x: left,
-      width: o.width_mm,
-      full,
-      tooFull: full > 100,
-      bundled: true,
-      divider: true,
-      cables: cables.map((c) => ({ ...c, x: left + c.x })),
-      rings: rings.map(({ group, ...r }) => ({
-        ...r,
-        x: left + r.x,
-        number: bundles[group].number,
-        id: bundles[group].id,
-        name: bundles[group].name,
-      })),
-    }
+/** Cables somebody chose something for. */
+export function byHand(d: ManagerDraft): Set<string> {
+  return new Set([
+    ...Object.keys(d.openings),
+    ...Object.keys(d.waysOut),
+    ...d.bundles.flatMap((b) => b.cables),
+  ])
+}
+
+/** Keep cables inside the manager, between their two ports. */
+export function toInside(
+  m: ManagerCables,
+  d: ManagerDraft,
+  ids: readonly string[]
+): ManagerDraft {
+  const some = m.cables.filter(
+    (c) => ids.includes(c.id) && canStay(c) && wayOutOf(c, d) !== ""
+  )
+  if (!some.length) return d
+  const mine = new Set(some.map((c) => c.id))
+  const waysOut = { ...d.waysOut }
+  for (const c of some)
+    if (c.auto_way_out === "") delete waysOut[c.id]
+    else waysOut[c.id] = "in"
+  return tidy({
+    ...d,
+    waysOut,
+    bundles: d.bundles.map((b) => ({
+      ...b,
+      cables: b.cables.filter((c) => !mine.has(c)),
+    })),
   })
 }
 
-/** Cables somebody put where they are, by their place. */
-export function byHand(m: ManagerCables, d: ManagerDraft): Set<string> {
-  const out = new Set<string>()
-  for (const [id, ends] of Object.entries(d.openings))
-    for (const end of Object.keys(ends ?? {})) out.add(spotOf(id, end as End))
-  const bundled = new Set(d.bundles.flatMap((b) => b.cables))
-  for (const c of m.cables)
-    if (d.waysOut[c.id] || bundled.has(c.id)) out.add(spotOf(c.id, "out"))
-  return out
+/** Lead cables to an opening they are dragged to. One that left by a side
+ * and is led to the opening at its other port stays inside again. */
+export function dropOnOpening(
+  m: ManagerCables,
+  d: ManagerDraft,
+  ids: readonly string[],
+  opening: string
+): ManagerDraft {
+  const side = m.openings.find((o) => o.name === opening)?.side
+  const back = m.cables.filter(
+    (c) => ids.includes(c.id) && !endsIn(c, d).some((e) => e.side === side)
+  )
+  return toOpening(
+    m,
+    toInside(
+      m,
+      d,
+      back.map((c) => c.id)
+    ),
+    ids,
+    opening
+  )
 }
 
-/** Lead cables through an opening; null: the one nearest to their port. */
+/** Lead cables through an opening, the ones with a port on its side. */
 export function toOpening(
   m: ManagerCables,
   d: ManagerDraft,
-  spots: readonly string[],
-  opening: string | null
+  ids: readonly string[],
+  opening: string
 ): ManagerDraft {
   const side = m.openings.find((o) => o.name === opening)?.side
   const openings = { ...d.openings }
   let changed = false
-  for (const spot of spots) {
-    const c = m.cables.find((x) => x.id === cableOf(spot))
-    const end = c?.ends.find((e) => e.end === endOf(spot))
-    if (!c || c.hidden || !end || (opening && end.side !== side)) continue
-    if (opening && openingOf(c, end, d) === opening) continue
-    if (!opening && !d.openings[c.id]?.[end.end]) continue
-    const { [end.end]: _was, ...rest } = openings[c.id] ?? {}
-    if (opening && opening !== end.auto_opening)
-      openings[c.id] = { ...rest, [end.end]: opening }
-    else if (Object.keys(rest).length) openings[c.id] = rest
-    else delete openings[c.id]
-    changed = true
-  }
+  for (const c of m.cables)
+    for (const e of c.ends) {
+      if (!ids.includes(c.id) || c.hidden || e.side !== side) continue
+      if (openingOf(c, e, d) === opening) continue
+      const { [e.end]: _was, ...rest } = openings[c.id] ?? {}
+      if (opening !== e.auto_opening)
+        openings[c.id] = { ...rest, [e.end]: opening }
+      else if (Object.keys(rest).length) openings[c.id] = rest
+      else delete openings[c.id]
+      changed = true
+    }
   return changed ? { ...d, openings } : d
 }
 
@@ -282,24 +282,26 @@ function own(
   return [{ ...d, bundles: [...d.bundles, made] }, made.id]
 }
 
-/** Who of these may leave another way: not one whose route was set by hand,
- * nor one the reader may not view. */
+/** Who may leave this way: not one the reader may not view. One between two ports goes out by a side and comes
+ * back to its port. */
 export const canLeave = (m: ManagerCables, d: ManagerDraft, out: WayOut) => {
   const by = new Map(m.cables.map((c) => [c.id, c]))
   return (id: string) => {
     const c = by.get(id)
-    return !!c && !c.hidden && (!c.route_by_hand || wayOutOf(c, d) === out)
+    if (!c || c.hidden) return false
+    const now = wayOutOf(c, d)
+    return now === out || now !== "" || out !== "rear"
   }
 }
 
-/** Lead cables out another way, into its bundle of that number or a new
- * one. */
+/** Lead cables out another way: into its bundle of that number, a new one,
+ * or (null) with the other cables of their device. */
 export function toWayOut(
   m: ManagerCables,
   d: ManagerDraft,
   ids: readonly string[],
   out: WayOut,
-  bundle: number | "new"
+  bundle: number | "new" | null
 ): ManagerDraft {
   const some = ids.filter(canLeave(m, d, out))
   if (!some.length) return d
@@ -310,7 +312,7 @@ export function toWayOut(
       ...d,
       bundles: [...d.bundles, { id: into, name: "", way_out: out, cables: [] }],
     }
-  else {
+  else if (bundle !== null) {
     const made = own(m, d, out, bundle)
     if (!made) return d
     ;[next, into] = made
@@ -333,7 +335,7 @@ export function toWayOut(
   })
 }
 
-/** Back to where they leave by themselves, in no bundle of their own. */
+/** Back to what they do by themselves. */
 export function toAutomatic(
   m: ManagerCables,
   d: ManagerDraft,
@@ -342,60 +344,18 @@ export function toAutomatic(
   const mine = new Set(
     ids.filter((id) => m.cables.some((c) => c.id === id && !c.hidden))
   )
-  if (!mine.size) return d
+  const hand = byHand(d)
+  if (![...mine].some((id) => hand.has(id))) return d
+  const others = <T>(all: Record<string, T>) =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => !mine.has(id)))
   return tidy({
-    ...d,
-    waysOut: Object.fromEntries(
-      Object.entries(d.waysOut).filter(([id]) => !mine.has(id))
-    ),
+    openings: others(d.openings),
+    waysOut: others(d.waysOut),
     bundles: d.bundles.map((b) => ({
       ...b,
       cables: b.cables.filter((c) => !mine.has(c)),
     })),
   })
-}
-
-/** Move a whole bundle: before another of its way out (`before` null: last),
- * or to another way out. */
-export function moveBundle(
-  m: ManagerCables,
-  d: ManagerDraft,
-  from: WayOut,
-  number: number,
-  to: WayOut,
-  before: number | null
-): ManagerDraft {
-  const b = bundlesOf(m, d, from).find((x) => x.number === number)
-  if (!b) return d
-  if (from !== to) {
-    const next = toWayOut(m, d, b.cables, to, "new")
-    if (next === d || !b.name) return next
-    // Its name goes with it.
-    const last = next.bundles.length - 1
-    return tidy({
-      ...next,
-      bundles: next.bundles
-        .map((x, i) => (i === last ? { ...x, name: b.name } : x))
-        .filter((x) => x.id !== b.id || x.cables.length),
-    })
-  }
-  // All of them get an order of their own.
-  let next = d
-  for (const x of bundlesOf(m, d, from))
-    if (!x.id) next = own(m, next, from, x.number)?.[0] ?? next
-  const rows = bundlesOf(m, next, from)
-  const moved = rows[number - 1]
-  const rest = rows.filter((x) => x !== moved)
-  const at = before === null ? -1 : rest.indexOf(rows[before - 1])
-  rest.splice(at < 0 ? rest.length : at, 0, moved)
-  const order = new Map(rest.map((x, i) => [x.id, i]))
-  const mine = next.bundles
-    .filter((x) => order.has(x.id))
-    .sort((p, q) => (order.get(p.id) ?? 0) - (order.get(q.id) ?? 0))
-  return {
-    ...next,
-    bundles: [...next.bundles.filter((x) => !order.has(x.id)), ...mine],
-  }
 }
 
 export function nameBundle(
